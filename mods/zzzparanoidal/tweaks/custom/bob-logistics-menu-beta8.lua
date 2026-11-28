@@ -11,7 +11,7 @@ for _, row in ipairs(layout.rows) do
         data:extend({{
             type = "item-subgroup",
             name = row.subgroup,
-            group = "bob-logistics",
+            group = row.group or "bob-logistics",
             order = row.order,
         }})
     end
