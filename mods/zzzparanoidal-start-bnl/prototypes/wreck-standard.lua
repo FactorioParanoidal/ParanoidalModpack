@@ -89,6 +89,8 @@ local function standardize(name, loot)
     end
     local time = config.mining_times[name] or config.mining_time
     wreck.minable = {mining_time = time, results = results(name, loot)}
+    -- The runtime tooltip describes access to cargo and fire instead of the stock diode.
+    if wreck.type == "container" then wreck.default_status = "none" end
     make_deconstructable(wreck)
     if wreck.type ~= "simple-entity" then mining_target(wreck, time) end
 end

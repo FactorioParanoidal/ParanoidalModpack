@@ -133,6 +133,7 @@ script.on_configuration_changed(function()
     util.ship_decal(s.ship) -- maps started before the logo (2.0.0) get it on the starliner too
     generator.refresh()
     professions.migrate()
+    fire.refresh_tooltips()
     events.refresh()
 end)
 

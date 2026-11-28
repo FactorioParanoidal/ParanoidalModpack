@@ -26,6 +26,7 @@ local quality = require("scripts.quality")
 local shipwreck = require("shipwreck-config")
 local scheduler = require("scripts.scheduler")
 local events = require("scripts.events")
+local tooltip = require("scripts.wreck-tooltip")
 local M = {}
 local cfg = config.fire
 
@@ -138,6 +139,7 @@ local function release(rec)
                 end
             end
         end
+        tooltip.refresh(entity, false)
     end
     rec.locked = nil
     if held and held.valid then held.destroy() end
@@ -410,6 +412,7 @@ function M.ignite(entity_or_rec, duration)
     end
     rec.burning = true
     lock(rec, entity)
+    tooltip.refresh(entity, true)
     -- Only the fire itself (scripted health) burns a wreck down; ground fires, impacts and
     -- explosions around can no longer destroy it with its cargo. Stays so after the fire.
     entity.destructible = false
@@ -929,6 +932,14 @@ function M.is_burning(entity)
     local s = storage.bnl and storage.bnl.fire
     local rec = s and WRECK[entity.name] and s.wrecks[reg_of(entity)]
     return rec ~= nil and rec.burning == true
+end
+
+-- Running fires in a save made before the tooltip was added also get a warning.
+function M.refresh_tooltips()
+    local s = storage.bnl and storage.bnl.fire
+    for _, rec in pairs(s and s.wrecks or {}) do
+        if rec.burning and rec.entity and rec.entity.valid then tooltip.refresh(rec.entity, true) end
+    end
 end
 
 -- Burning wrecks now (the objectives window, scripts/goals.lua).

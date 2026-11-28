@@ -3,6 +3,7 @@
 local config = require("shipwreck-config")
 local quality = require("scripts.quality")
 local fire = require("scripts.fire")
+local tooltip = require("scripts.wreck-tooltip")
 local M = {}
 
 local loot = {[config.ship] = config.ship_loot} -- wreck name -> loot entries
@@ -61,6 +62,7 @@ function M.on_tick(state)
         if not (target_name or (wreck and wreck.valid and wreck_of[wreck.name])) then
             watch[index] = nil -- points elsewhere now
         end
+        if target_name and wreck.type == "container" then tooltip.refresh(wreck) end
         if target_name and mining(player, wreck) and fire.is_burning(wreck) then
             -- first put it out, then mine it (scripts/fire.lua locks a burning wreck)
             if player.can_reach_entity(wreck) then fire.too_hot(player, wreck) end
@@ -86,6 +88,7 @@ function M.on_selected(state, event)
     local player = game.get_player(event.player_index)
     local selected = player and player.selected
     if selected and selected.valid and (targets[selected.name] or wreck_of[selected.name]) then
+        if selected.type == "container" then tooltip.refresh(selected) end
         state.watch = state.watch or {}
         if not state.watch[event.player_index] then
             state.watch[event.player_index] = true
