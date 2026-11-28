@@ -160,6 +160,6 @@ for i, tier in ipairs(tiers) do
         if icon.shift then icon.shift = { icon.shift[1] * 8, icon.shift[2] * 8 } end
     end
     technology.localised_name = name
-    technology.localised_description = table.deepcopy(description)
+    technology.localised_description = { "paranoidal-research-description.electric-loaders" }
     technology.custom_tooltip_fields = table.deepcopy(fields)
 end
