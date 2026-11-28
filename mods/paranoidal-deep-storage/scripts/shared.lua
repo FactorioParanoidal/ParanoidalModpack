@@ -47,6 +47,15 @@ function M.format_exact(n)
 	return (grouped:gsub("^ ", ""))
 end
 
+-- For liquids and rates: keep small fractions instead of showing a positive reading as zero.
+function M.format_fractional(n)
+	if n >= 1e15 or (n > 0 and n < 0.001) then return string.format("%.5g", n) end
+	local a, b = string.format("%.3f", n):match("^(%d+)%.(%d+)$")
+	if not a then return string.format("%.5g", n) end
+	b = b:gsub("0+$", "")
+	return M.format_exact(tonumber(a)) .. (b ~= "" and "." .. b or "")
+end
+
 -- One blank item-with-inventory per player: its GUI shows the player's inventory next to the item unit panel.
 function M.open_inventory(player)
 	local inventory = storage.blank_gui_inventories[player.index]

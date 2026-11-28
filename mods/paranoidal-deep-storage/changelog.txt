@@ -3,17 +3,35 @@ Version: 9.0.0
 Date: 2026-11-01
   Major Features:
     - One mod instead of deep-storage-unit 9.8.0 (Memory Storage, Paranoidal fork of 1.6.8 by notnotmelon, with the logistic memory units after Logistic Memory Units by restjack) and fluid-memory-storage 9.8.0 (Fluid Memory Storage, Paranoidal fork of 1.7.9 by notnotmelon). Prototype, technology, recipe, setting and locale key names are unchanged; gameplay, power formula, quality discount, refused items, temperature rule, packed units and windows work as before.
+    - A wide quantum view below compact storage controls shows stock, scale, signed net change and configured demand. Eleven procedural views can be switched per player, for both item and fluid units.
+    - A new 128x80 procedural renderer uses exact binary microtiles, separate geometry/pigment/detail caches and persistent sparse GUI cells. The display is 384x240; no prerecorded stock frames are used.
   Optimizations:
     - One scheduler updates both kinds (every unit once per second, as before) instead of one per mod, and one set of build, mine, clone and GUI handlers.
     - The windows are refreshed every 2 ticks only while a player has one open; before, each mod checked every connected player every 2 ticks all game long. Only changed display fields are written and the fluid panel reads one tank snapshot per refresh.
     - The power source is written only when the power usage changes (the number of stored stacks), and its buffer size is not read back on every update; the power setting is read once and the quality factor of a unit is cached.
     - The Alt-mode amount is rewritten only when the rounded text changes.
     - Graphics recompressed (lossy palette, tint masks lossless).
+    - The new quantum tile atlas is generated and compressed losslessly.
+    - The Interferometer samples only the bounds of its standing field. Structural caches, reusable glyphs and stationary-history detection avoid repeated rasterization; changed regions retain their GUI slots. Complex full redraws can still cost more than the old lower-detail views.
   Bugfixes:
     - RA-016: Mining transfers stored contents to one packed unit. If delivery cannot be confirmed, the payload is retained for manual recovery. Building from a ghost without consuming a packed unit no longer restores its contents.
     - Item memory units keep the Alt-mode total up to date without power; transfers still require power.
     - Mining a fluid memory unit preserves tank contents even before its first update has locked onto the fluid. Destruction still loses the contents.
+    - The fluid window no longer truncates small amounts or discards fractions in the stock tooltip.
+    - Bezel marks keep their neutral colour when the drawing or a transport trail crosses their tiles.
+    - Fractional line endpoints are clipped before rounding can put them below the drawing area.
   Changes:
+    - Phyllotaxis now fills the whole drawing area with a bounded moving age window of seeds. Stock opens and draws together two growth centres, changing the overall packing, seed shape and tilt instead of completing a small central colony.
+    - Gravity lens now uses a binary-lens field: critical curves merge and separate, with caustics mapped from those curves. Both views use stock-sized phase keys as well as logarithmic depth, so large-stock increments are not lost to the old logarithmic-only cache.
+    - Depth fractal now magnifies an addressed kaleidoscope; Tomograph advances through new sectional chambers. Their large-scale geometry keeps evolving at late stock ranges, without age compression or a final layer.
+    - Quantum tooltips explain that switching preserves shared observation history, but only the selected view is drawn. Hiding or closing the section stops its observations.
+    - Rebuilt Depth fractal, Tomograph, Quantum loom, Gravity lens and Prime mosaic around growing compound structures. Added Phyllotaxis, a golden-angle seed colony.
+    - Prime mosaic uses a verified 27-prime bank through 4503599627370449. At 2^53 and above it explicitly displays a normalized mantissa, not an exact decomposition of stock units.
+    - The storage form remains visible above the quantum section; short displays scroll the column. Existing mode IDs, player preferences, native actions and storage state are retained.
+    - The Depth fractal shifts the deep vanishing point and moves the whole filling edge of a near shutter. The Interferometer draws its standing wave at 1/128 scale without changing the stock, flow or power readings.
+    - Added Prime mosaic, a bounded decomposition into prime summands with a separate fractional remainder. In all views stock colours make the first hue turn from zero to 1,024 items or 102,400 fluid, then one turn per doubling; power and transport colours stay fixed.
+    - Added Stock cartographer, a procedural address route with an overview and a live 81-unit page. Depth fractal now fills portal shutters and carries into deeper seals; Gravity lens folds a narrow reference beam around the core.
+    - Redesigned five quantum projections with visible within-tier changes: perspective portals, a scan fan with an end view, a twisted ribbon, time terraces with magnified deviations, and a split-ray lens.
     - deep-storage-unit is no longer shipped and its optional dependency is removed: old 2.0 saves are no longer supported. Already migrated saves keep their data in this mod; in unmigrated 2.0 saves the contents of the item units are lost.
     - deep-storage-unit stays as a migration bridge (9.9.0): on the first load of an old save the item units are taken over with their contents. Hidden power sources and combinators already standing at a unit are taken over too, so combinator wires stay.
     - Fluid units of old saves are taken over without their counters: the fluid stored outside the tank is lost (agreed loss); the fluid in the tank stays and the unit locks to it again.

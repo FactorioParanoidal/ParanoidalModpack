@@ -11,6 +11,7 @@ local shared = require "scripts.shared"
 local item_unit = require "scripts.item-unit"
 local fluid_unit = require "scripts.fluid-unit"
 local variants = require "scripts.variants"
+local quantum = require "scripts.quantum.panel"
 
 local M = {}
 
@@ -105,6 +106,7 @@ local function update_power_and_status(content_flow, view, unit_data, status_of)
 	local status_flow = content_flow.status_flow
 	present(view, "status", status_flow, "status_text", "caption", status)
 	present(view, "status_icon", status_flow, "status_sprite", "sprite", img)
+	return energy, buffer_size
 end
 
 -- Frame body shared by both windows: power bar, status line and the entity preview.
@@ -112,7 +114,7 @@ local function add_body(main_frame, entity, preview_visible)
 	main_frame.style.width = 448
 	local content_frame = main_frame.add {type = "frame", name = "content_frame", direction = "vertical", style = "inside_shallow_frame_with_padding"}
 	local content_flow = content_frame.add {type = "flow", name = "content_flow", direction = "vertical"}
-	content_flow.style.vertical_spacing = 8
+	content_flow.style.vertical_spacing = 4
 	content_flow.style.margin = {-4, 0, -4, 0}
 	content_flow.style.vertical_align = "center"
 
@@ -135,13 +137,46 @@ local function add_body(main_frame, entity, preview_visible)
 	local entity_preview = content_flow.add {type = "entity-preview", name = "entity_preview", style = "mu_entity_preview"}
 	entity_preview.entity = entity
 	entity_preview.visible = preview_visible
-	entity_preview.style.height = 155
+	entity_preview.style.height = 72
 
 	local storage_flow = content_flow.add {type = "flow", name = "storage_flow", direction = "horizontal"}
 	storage_flow.style.vertical_align = "center"
 	storage_flow.add {type = "sprite-button", name = "content_sprite", style = "transparent_slot"}
 	storage_flow.add {type = "label", name = "current_storage"}
 	return content_flow
+end
+
+-- One anchor/focus owner; a compact form above the wide section. Reusing the root upgrades an old
+-- open window lazily without changing player.opened or the underlying storage.
+local function add_layout(root, entity, preview_visible)
+	root.clear()
+	root.caption = ""
+	root.style = "invisible_frame"
+	local dock = root.add {type = "scroll-pane", name = "pds_dock",
+		horizontal_scroll_policy = "never", vertical_scroll_policy = "auto"}
+	dock.style.padding = 0
+	dock.style.width = 468
+	local form = dock.add {type = "frame", name = "form", direction = "vertical", caption = {"entity-name." .. entity.name}}
+	form.style.maximal_height = 304
+	local body = add_body(form, entity, preview_visible)
+	form.add {type = "button", name = quantum.toggle_name, style = "mini_button", caption = {"pds-quantum.show"}}
+	return body
+end
+
+local function refresh_quantum(player, root, view, unit_data, proto, quality, total, unbound_fluid, energy, buffer, force)
+	if not view.quantum then view.quantum = {} end
+	local q = view.quantum
+	if not q.ready then quantum.layout(player, root, q) end
+	local tick = game.tick
+	if not quantum.due(q, tick, force) then return end
+	local fluid = root.tags.fluid == true
+	local pending = not proto and (unit_data.item ~= nil or
+		(fluid and unbound_fluid ~= nil) or (not fluid and not unit_data.inventory.is_empty()))
+	quantum.render(player, root, q, {
+		prototype = proto, quality = quality, amount = total, fluid = fluid, pending = pending,
+		watts = (unit_data.power or buffer) * 60,
+		charge = buffer > 0 and math.max(0, math.min(1, energy / buffer)) or 0,
+	}, tick)
 end
 
 -- Open window bookkeeping and the conditional refresh handler.
@@ -163,43 +198,56 @@ end
 -- Item units
 ---------------------------------------------------------------------------------------------------
 
-local function close_item_gui(player)
-	item_views[player.index] = nil
-	local gui = player.gui.relative[ITEM_GUI]
-	local logistic = gui and gui.tags.logistic
-	if gui then gui.destroy() end
-	if logistic then
-		if player.opened_gui_type == defines.gui_type.entity then player.opened = nil end
-	elseif player.opened_gui_type == defines.gui_type.item then
-		player.opened = nil
-	end
+local function owned_stack(player, stack)
+	local inventory = storage.blank_gui_inventories[player.index]
+	return stack ~= nil and stack.valid and inventory ~= nil and inventory.valid and stack == inventory[1]
 end
 
--- The panel stays only while the window it belongs to is open.
+-- The panel stays only while the specific target it belongs to is open.
 local function item_gui_still_open(player, gui)
-	if not gui.tags.logistic then return player.opened_gui_type == defines.gui_type.item end
+	if not gui.tags.logistic then
+		return player.opened_gui_type == defines.gui_type.item and owned_stack(player, player.opened)
+	end
 	if player.opened_gui_type ~= defines.gui_type.entity then return false end
 	local opened = player.opened
 	return opened ~= nil and opened.valid and opened.unit_number == gui.tags.unit_number
 end
 
-local function update_item_gui(player, gui)
+local function close_item_gui(player)
+	item_views[player.index] = nil
+	local gui = player.gui.relative[ITEM_GUI]
+	if not gui then return end
+	local owns_focus = item_gui_still_open(player, gui)
+	gui.destroy()
+	if owns_focus then player.opened = nil end
+end
+
+local populate_item_gui
+local function update_item_gui(player, gui, force)
 	local unit_data = storage.units[gui.tags.unit_number]
 	if not (unit_data and unit_data.entity.valid) or out_of_reach(player, unit_data.entity) then
 		close_item_gui(player)
 		return
 	end
-	if not unit_data.powersource.valid then return end -- recreated by the next unit update
 	local entity = unit_data.entity
+	if not gui.pds_dock or gui.pds_dock.type ~= "scroll-pane" then
+		populate_item_gui(gui, entity)
+		item_views[player.index] = nil
+	end
+	local view = view_for(item_views, player, gui)
+	if not unit_data.powersource.valid then
+		quantum.invalidate(view.quantum)
+		return -- recreated by the next unit update
+	end
 
-	local content_flow = gui.content_frame.content_flow
+	local content_flow = gui.pds_dock.form.content_frame.content_flow
 	local access = can_access(player, entity)
 	local item, quality = unit_data.item, unit_data.quality
-	local locked = item ~= nil and prototypes.item[item] ~= nil
+	local proto = item and prototypes.item[item]
+	local locked = proto ~= nil
 	local in_chest = locked and item_unit.inventory_count(unit_data) or 0
 	local total = locked and (unit_data.count + in_chest) or 0
 
-	local view = view_for(item_views, player, gui)
 	present(view, "storage", content_flow, "storage_flow", "visible", locked)
 	present(view, "separator", content_flow, "storage_seperator", "visible", locked)
 	present(view, "io", content_flow, "io_flow", "visible", locked)
@@ -208,7 +256,7 @@ local function update_item_gui(player, gui)
 
 	local item_name
 	if locked then
-		item_name = prototypes.item[item].localised_name
+		item_name = proto.localised_name
 		local flow = content_flow.storage_flow
 		present(view, "sprite", flow, "content_sprite", "sprite", "item/" .. item)
 		present(view, "quality", flow, "content_sprite", "quality", quality)
@@ -230,7 +278,7 @@ local function update_item_gui(player, gui)
 		present(view, "can_reset", io_flow, "mu_reset_filter", "enabled", access)
 	end
 
-	update_power_and_status(content_flow, view, unit_data, function()
+	local energy, buffer = update_power_and_status(content_flow, view, unit_data, function()
 		if not locked then
 			local refused = item_unit.unsafe_item(unit_data)
 			return refused and shared.refusal_text(refused) or {"entity-status.no-input-item"}, NOT_WORKING
@@ -238,25 +286,15 @@ local function update_item_gui(player, gui)
 			return {"entity-status.output-only", item_name}, YELLOW
 		end
 	end)
+	refresh_quantum(player, gui, view, unit_data, proto, quality, total, nil, energy, buffer, force)
 end
 
-local function build_item_gui(player, entity)
-	item_views[player.index] = nil
-	local unit_number = entity.unit_number
-	local logistic = is_logistic(entity.name)
-	local main_frame = player.gui.relative.add {
-		type = "frame", name = ITEM_GUI, caption = {"entity-name." .. entity.name}, direction = "vertical",
-		anchor = {
-			gui = logistic and defines.relative_gui_type.container_gui or defines.relative_gui_type.item_with_inventory_gui,
-			position = defines.relative_gui_position.right
-		}
-	}
-	main_frame.tags = {unit_number = unit_number, logistic = logistic}
+populate_item_gui = function(root, entity)
 	-- The chest window of a logistic unit already shows the building.
-	local content_flow = add_body(main_frame, entity, not logistic)
+	local content_flow = add_layout(root, entity, not root.tags.logistic)
 	content_flow.add {type = "line", name = "storage_seperator"}
 
-	local tags = {unit_number = unit_number}
+	local tags = {unit_number = entity.unit_number}
 	local io_flow = content_flow.add {type = "flow", name = "io_flow", direction = "horizontal"}
 	io_flow.style.vertical_align = "center"
 	io_flow.add {type = "sprite-button", name = "mu_bulk_insert", style = "inventory_slot", sprite = "bulk-insert", tooltip = {"mod-gui.bulk-insert"}, tags = tags}
@@ -264,7 +302,21 @@ local function build_item_gui(player, entity)
 	io_flow.add {type = "sprite-button", name = "mu_reset_filter", style = "inventory_slot", sprite = "utility/reset", tooltip = {"mod-gui.reset-filter"}, tags = tags}
 
 	content_flow.add {type = "sprite-button", name = "mu_no_input_item", style = "inventory_slot", tooltip = {"mod-gui.no-input-item"}, tags = tags}
-	return main_frame
+end
+
+local function build_item_gui(player, entity)
+	item_views[player.index] = nil
+	local logistic = is_logistic(entity.name)
+	local root = player.gui.relative.add {
+		type = "frame", name = ITEM_GUI, direction = "vertical",
+		anchor = {
+			gui = logistic and defines.relative_gui_type.container_gui or defines.relative_gui_type.item_with_inventory_gui,
+			position = defines.relative_gui_position.right
+		},
+		tags = {unit_number = entity.unit_number, logistic = logistic}
+	}
+	populate_item_gui(root, entity)
+	return root
 end
 
 local function get_item_unit(player, element)
@@ -350,48 +402,58 @@ end
 -- Fluid units
 ---------------------------------------------------------------------------------------------------
 
-local function fluid_gui_opened(player)
-	if player.opened_gui_type ~= defines.gui_type.custom then return false end
-	local opened = player.opened
-	return opened ~= nil and opened.valid and opened.name == FLUID_GUI
+local function fluid_gui_opened(player, gui)
+	return player.opened_gui_type == defines.gui_type.custom and player.opened == gui
 end
 
 local function close_fluid_gui(player)
 	fluid_views[player.index] = nil
 	local gui = player.gui.screen[FLUID_GUI]
 	if not gui then return end
-	if fluid_gui_opened(player) then player.opened = nil end
+	if fluid_gui_opened(player, gui) then player.opened = nil end
 	if gui.valid then gui.destroy() end
 end
 
-local function update_fluid_gui(player, gui)
+local populate_fluid_gui
+local function update_fluid_gui(player, gui, force)
 	local unit_data = storage.fluid_units[gui.tags.unit_number]
 	if not (unit_data and unit_data.entity.valid) or out_of_reach(player, unit_data.entity) then
 		close_fluid_gui(player)
 		return
 	end
-	if not unit_data.powersource.valid then return end -- recreated by the next unit update
 	local entity = unit_data.entity
+	if not gui.pds_dock or gui.pds_dock.type ~= "scroll-pane" then
+		populate_fluid_gui(gui, entity)
+		fluid_views[player.index] = nil
+	end
+	local view = view_for(fluid_views, player, gui)
+	if not unit_data.powersource.valid then
+		quantum.invalidate(view.quantum)
+		return -- recreated by the next unit update
+	end
 
-	local content_flow = gui.content_frame.content_flow
+	local content_flow = gui.pds_dock.form.content_frame.content_flow
 	local access = can_access(player, entity)
 	local item = unit_data.item
-	local locked = item ~= nil and prototypes.fluid[item] ~= nil
+	local proto = item and prototypes.fluid[item]
+	local locked = proto ~= nil
 	local fluid = entity.get_fluid(1)
 	local amount = locked and fluid and fluid.name == item and fluid.amount or 0
 	local total = locked and (unit_data.count + amount) or 0
 
-	local view = view_for(fluid_views, player, gui)
 	present(view, "storage", content_flow, "storage_flow", "visible", locked)
 	present(view, "temperature_visible", content_flow, "temperature", "visible", locked)
 	if locked then
-		local proto = prototypes.fluid[item]
 		local flow = content_flow.storage_flow
 		present(view, "sprite", flow, "content_sprite", "sprite", "fluid/" .. item)
 		present(view, "icon_tip", flow, "content_sprite", "elem_tooltip", {type = "fluid", name = item})
+		if view.volume_amount ~= total then
+			view.volume_amount, view.volume_text = total, shared.format_fractional(total)
+		end
+		local amount_text = total < 1000 and view.volume_text or shared.compactify(total)
 		present(view, "amount", flow, "current_storage", "caption",
-			{"", "[font=default-semibold][color=255,230,192]", proto.localised_name, ":[/color][/font] ", shared.compactify(total)})
-		present(view, "exact", flow, "current_storage", "tooltip", {"mod-gui.exact-amount", shared.format_exact(total)})
+			{"", "[font=default-semibold][color=255,230,192]", proto.localised_name, ":[/color][/font] ", amount_text})
+		present(view, "volume_tip", flow, "current_storage", "tooltip", {"pds-quantum.stock-fluid", view.volume_text})
 		local temperature = unit_data.temperature or proto.default_temperature
 		present(view, "temperature", content_flow, "temperature", "caption", {"mod-gui.fluid-temperature", string.format("%.1f", temperature)})
 	end
@@ -401,21 +463,18 @@ local function update_fluid_gui(player, gui)
 	present(view, "reset", content_flow, "fmu_reset_fluid", "visible", locked and total <= EPSILON)
 	present(view, "can_reset", content_flow, "fmu_reset_fluid", "enabled", access)
 
-	update_power_and_status(content_flow, view, unit_data, function()
+	local energy, buffer = update_power_and_status(content_flow, view, unit_data, function()
 		if not locked then return {"entity-status.no-input-fluid"}, NOT_WORKING end
 	end)
+	refresh_quantum(player, gui, view, unit_data, proto, nil, total, fluid, energy, buffer, force)
 end
 
-local function build_fluid_gui(player, entity)
-	fluid_views[player.index] = nil
-	local unit_number = entity.unit_number
-	local main_frame = player.gui.screen.add {type = "frame", name = FLUID_GUI, caption = {"entity-name.fluid-memory-unit"}, direction = "vertical"}
-	main_frame.tags = {unit_number = unit_number}
-	main_frame.auto_center = true
-	local content_flow = add_body(main_frame, entity, true)
+populate_fluid_gui = function(root, entity)
+	root.tags = {unit_number = entity.unit_number, fluid = true}
+	local content_flow = add_layout(root, entity, true)
 	content_flow.add {type = "label", name = "temperature"}
 
-	local tags = {unit_number = unit_number}
+	local tags = {unit_number = entity.unit_number}
 	local select_flow = content_flow.add {type = "flow", name = "select_flow", direction = "horizontal"}
 	select_flow.style.vertical_align = "center"
 	select_flow.add {
@@ -429,9 +488,15 @@ local function build_fluid_gui(player, entity)
 	select_flow.add {type = "label", caption = {"mod-gui.select-fluid"}}
 
 	content_flow.add {type = "sprite-button", name = "fmu_reset_fluid", style = "inventory_slot", sprite = "utility/reset", tooltip = {"mod-gui.reset-fluid"}, tags = tags}
+end
 
-	player.opened = main_frame
-	return main_frame
+local function build_fluid_gui(player, entity)
+	fluid_views[player.index] = nil
+	local root = player.gui.screen.add {type = "frame", name = FLUID_GUI, direction = "vertical"}
+	populate_fluid_gui(root, entity)
+	root.auto_center = true
+	player.opened = root
+	return root
 end
 
 local function get_fluid_unit(player, element)
@@ -473,7 +538,7 @@ local function refresh_player(player)
 	end
 	local fluid_gui = player.gui.screen[FLUID_GUI]
 	if fluid_gui then
-		if fluid_gui_opened(player) then
+		if fluid_gui_opened(player, fluid_gui) then
 			update_fluid_gui(player, fluid_gui)
 		else
 			fluid_gui.destroy() -- left over, e.g. after loading a save
@@ -485,11 +550,16 @@ local function refresh_player(player)
 	return item_open or fluid_open
 end
 
+local function active_gui(player)
+	local gui = player.gui.relative[ITEM_GUI]
+	if gui and item_gui_still_open(player, gui) then return gui, update_item_gui, item_views[player.index] end
+	gui = player.gui.screen[FLUID_GUI]
+	if gui and fluid_gui_opened(player, gui) then return gui, update_fluid_gui, fluid_views[player.index] end
+end
+
 local function refresh_after_click(player)
-	local item_gui = player.gui.relative[ITEM_GUI]
-	if item_gui then update_item_gui(player, item_gui) end
-	local fluid_gui = player.gui.screen[FLUID_GUI]
-	if fluid_gui then update_fluid_gui(player, fluid_gui) end
+	local gui, update = active_gui(player)
+	if gui then update(player, gui, true) end
 end
 
 on_refresh_tick = function()
@@ -519,10 +589,33 @@ function M.on_gui_click(event)
 	local element = event.element
 	if not (element and element.valid) then return end
 	local handler = click_handlers[element.name]
-	if not handler or element.get_mod() ~= script.mod_name then return end
+	local toggle = element.name == quantum.toggle_name
+	if not (handler or toggle) or element.get_mod() ~= script.mod_name then return end
 	local player = game.get_player(event.player_index)
+	if toggle then
+		local root, update, view = active_gui(player)
+		if root and root.pds_dock and view and view.quantum and quantum.toggle(player, root, view.quantum, element) then
+			update(player, root, true)
+		end
+		return
+	end
 	handler(player, element, event)
 	refresh_after_click(player)
+end
+
+function M.on_gui_selection_state_changed(event)
+	local element = event.element
+	if not (element and element.valid and element.name == quantum.select_name and element.get_mod() == script.mod_name) then return end
+	local player = game.get_player(event.player_index)
+	local root, update = active_gui(player)
+	if root and root.pds_dock and quantum.select(player, root, element) then update(player, root, true) end
+end
+
+function M.on_display_changed(event)
+	local player = game.get_player(event.player_index)
+	local root, update, view = active_gui(player)
+	if view and view.quantum then view.quantum.ready = false end
+	if root then update(player, root, true) end
 end
 
 function M.on_gui_elem_changed(event)
@@ -557,20 +650,16 @@ function M.on_gui_closed(event)
 	local gui_type = event.gui_type
 	if gui_type == defines.gui_type.custom then
 		local element = event.element
-		if element and element.valid and element.name == FLUID_GUI and element.get_mod() == script.mod_name then
-			element.destroy()
-		end
+		if element and element.valid and element == player.gui.screen[FLUID_GUI] then element.destroy() end
 		return
 	end
 	local gui = player.gui.relative[ITEM_GUI]
 	if not gui then return end
 	if gui_type == defines.gui_type.item then
-		if not gui.tags.logistic then gui.destroy() end
+		if not gui.tags.logistic and owned_stack(player, event.item) then gui.destroy() end
 	elseif gui_type == defines.gui_type.entity then
 		local entity = event.entity
-		if gui.tags.logistic and not (entity and entity.valid and entity.unit_number ~= gui.tags.unit_number) then
-			gui.destroy()
-		end
+		if gui.tags.logistic and entity and entity.valid and entity.unit_number == gui.tags.unit_number then gui.destroy() end
 	end
 end
 
@@ -582,6 +671,7 @@ end
 
 function M.on_player_removed(event)
 	item_views[event.player_index], fluid_views[event.player_index] = nil, nil
+	quantum.forget_player(event.player_index)
 	storage.open_guis[event.player_index] = nil
 	sync_refresh_handler()
 end

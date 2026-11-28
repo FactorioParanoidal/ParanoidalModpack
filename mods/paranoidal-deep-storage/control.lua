@@ -233,6 +233,8 @@ end)
 
 script.on_event(defines.events.on_gui_click, gui.on_gui_click)
 script.on_event(defines.events.on_gui_elem_changed, gui.on_gui_elem_changed)
+script.on_event(defines.events.on_gui_selection_state_changed, gui.on_gui_selection_state_changed)
+script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, gui.on_display_changed)
 script.on_event(defines.events.on_gui_opened, gui.on_gui_opened)
 script.on_event(defines.events.on_gui_closed, gui.on_gui_closed)
 script.on_event(defines.events.on_player_changed_surface, gui.on_player_changed_surface)
