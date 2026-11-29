@@ -8,6 +8,8 @@ local function AssemblerTweak(name)
 end
 
 AssemblerTweak("burner-assembling-machine")
+local burner = data.raw["assembling-machine"]["burner-assembling-machine"]
+if burner then burner.ingredient_count = 5 end -- Enough for assembling-machine-1.
 paralib.bobmods.lib.recipe.set_ingredients("burner-assembling-machine", {
 	{ type = "item", name = "motor", amount = 4 },
 	{ type = "item", name = "stone-brick", amount = 10 },

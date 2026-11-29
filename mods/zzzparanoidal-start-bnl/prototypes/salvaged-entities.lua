@@ -33,6 +33,7 @@ data:extend({
     alert_icon_shift = util.by_pixel(-3, -12),
     graphics_set = animations.assembler,
     crafting_categories = {"crafting", "basic-crafting", "advanced-crafting"},
+    ingredient_count = 6,
     crafting_speed = 0.25,
     match_animation_speed_to_activity = false,
     energy_source = {
