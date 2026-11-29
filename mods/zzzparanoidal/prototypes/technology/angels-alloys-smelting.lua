@@ -8,7 +8,7 @@ data:extend({
 		type = "technology",
 		name = "angels-alloys-smelting-1",
 		-- No recipes of its own: only a gate to levels 2 and 3, the description says so.
-		localised_description = { "technology-description.angels-alloys-smelting-1" },
+		localised_description = { "paranoidal-research-description.angels-alloys-smelting-1" },
 		icon = "__zzzparanoidal__/graphics/technology/casting-bronze-tech.png",
 		icon_size = 256,
 		upgrade = true,
@@ -32,6 +32,7 @@ data:extend({
 	{
 		type = "technology",
 		name = "angels-alloys-smelting-2",
+		localised_description = { "paranoidal-research-description.angels-alloys-smelting-2" },
 		icon = "__zzzparanoidal__/graphics/technology/casting-gunmetal-tech.png",
 		icon_size = 256,
 		upgrade = true,
@@ -56,6 +57,7 @@ data:extend({
 	{
 		type = "technology",
 		name = "angels-alloys-smelting-3",
+		localised_description = { "paranoidal-research-description.angels-alloys-smelting-3" },
 		icon = "__zzzparanoidal__/graphics/technology/casting-cobalt-steel-tech.png",
 		icon_size = 256,
 		upgrade = true,

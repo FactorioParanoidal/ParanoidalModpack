@@ -440,7 +440,7 @@ for metal, p in pairs(roll_alloys) do
 	table.insert(recipes, {
 		type = "recipe",
 		name = roll .. "-casting",
-		localised_name = { "item-name." .. roll },
+		localised_name = { "", { "item-name." .. roll }, " (", { "fluid-name.water" }, ")" },
 		categories = {"angels-strand-casting"},
 		subgroup = p.subgroup,
 		energy_required = 4,
@@ -476,7 +476,7 @@ for metal, p in pairs(roll_alloys) do
 	table.insert(recipes, {
 		type = "recipe",
 		name = roll .. "-casting-fast",
-		localised_name = { "item-name." .. roll },
+		localised_name = { "", { "item-name." .. roll }, " (", { "fluid-name.angels-liquid-coolant" }, ")" },
 		categories = {"angels-strand-casting-2"},
 		subgroup = p.subgroup,
 		energy_required = 2,

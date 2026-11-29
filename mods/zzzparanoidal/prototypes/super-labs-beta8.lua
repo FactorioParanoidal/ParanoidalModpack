@@ -63,7 +63,7 @@ for _, spec in ipairs(definitions) do
         type = "item", name = name, icon = icon, icon_size = 64,
         subgroup = "production-machine", order = "h[lab]", stack_size = 1,
         place_result = name,
-        localised_description = {"technology-description." .. name},
+        localised_description = {"entity-description." .. name},
     }
     prototypes[#prototypes + 1] = {
         type = "recipe", name = name, enabled = false, energy_required = spec.craft_time,
@@ -88,7 +88,7 @@ for _, spec in ipairs(definitions) do
         energy_usage = spec.power, researching_speed = spec.speed,
         inputs = table.deepcopy(inputs), module_slots = spec.slots,
         allowed_effects = {"speed", "productivity", "consumption", "pollution"},
-        localised_description = {"technology-description." .. name},
+        localised_description = {"entity-description." .. name},
     }
     prototypes[#prototypes + 1] = {
         type = "technology", name = name,
