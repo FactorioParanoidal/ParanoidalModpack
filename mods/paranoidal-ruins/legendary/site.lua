@@ -446,8 +446,11 @@ function S.solve(site, player)
   K.clear_renders(site)
   if kind.solved then kind.solved(site, K) end
   for _, unit in ipairs(K.list(site, "guardian")) do unit.die() end
-  local who = player and player.name or { "pd-legendary.someone" }
-  game.print({ "pd-legendary.solved", who, S.caption(site) }, { color = { 0.4, 1, 0.4 } })
+  local who = player and player.valid and player.name
+  local caption = S.caption(site)
+  local message = who and who ~= "" and { "pd-legendary.solved", who, caption }
+    or { "pd-legendary.solved-anonymous", caption }
+  game.print(message, { color = { 0.4, 1, 0.4 } })
   K.sound(site, "utility/research_completed", { x = site.x, y = site.y })
   for force_index in pairs(site.found) do
     local force = game.forces[force_index]
