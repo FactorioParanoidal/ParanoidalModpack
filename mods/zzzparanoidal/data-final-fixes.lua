@@ -399,6 +399,9 @@ require("tweaks.custom.elevated-rail-supports")
 require("tweaks.recipe.batch01-blue-beta8")
 require("tweaks.recipe.batch02-blue-beta8")
 require("tweaks.recipe.batch03-rest-beta8")
+-- Биопереработка: ранние фрукты, затем усилитель и отдельные линии цветных артефактов.
+require("tweaks.recipe.bio-progression")
+require("tweaks.technology.bio-progression")
 -- После синхронизаторов меню: иконка конвертации не заменяет иконку средней опоры.
 require("tweaks.recipe.iron-pole-upgrade")
 require("tweaks.custom.locale-overrides")
