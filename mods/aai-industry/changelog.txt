@@ -17,6 +17,7 @@ Date: 27. 02. 2026
     - Factorio 2.1: no zoom_to_world_daytime_color_lookup (utility constant removed in 2.1).
   Locale:
     - Corrected EN/RU setting help for Paranoidal recipe, lighting and drill overrides, first-tick science and research timing; settings and mechanics are unchanged.
+    - Fixed malformed electricity icon tags in Vietnamese offshore pump tooltips.
     - Updated Spanish translation, thanks to Spiderlove.
     - Added Ukrainian translation, thanks to Генріх Мхітарян.
 ---------------------------------------------------------------------------------------------------

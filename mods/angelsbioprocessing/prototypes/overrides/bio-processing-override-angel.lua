@@ -20,12 +20,13 @@ for _, item_name in pairs({
     for _, biome_name in pairs({ "temperate", "desert", "swamp" }) do
       for tier_number = 1, 5 do
         local recipe = data.raw["recipe"][string.format("angels-sorting-%s-%d", biome_name, tier_number)]
+        local crop_name = string.format("angels-%s-%d", biome_name, tier_number)
         if recipe.result == item_name then
-          origin_items[string.format("%s-%d", biome_name, tier_number)] = true
+          origin_items[crop_name] = true
         end
         for _, recipe_result in pairs(recipe.results) do
           if recipe_result.name == item_name then
-            origin_items[string.format("%s-%d", biome_name, tier_number)] = true
+            origin_items[crop_name] = true
           end
         end
       end
