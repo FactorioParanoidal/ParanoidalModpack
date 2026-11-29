@@ -272,13 +272,14 @@ function M.render(player, root, view, sample, tick, pass)
 	else
 		teeth, lit = model.power_marks(sample.watts, sample.charge)
 	end
-	local power_changed = not old or old.teeth ~= teeth or old.lit ~= lit
-	local power = power_changed and field.power(teeth, lit) or old.power
+	local levels = old and old.teeth == teeth and old.power_levels or {}
+	local power = levels[lit]
+	if not power then power=field.power(teeth,lit);levels[lit]=power end
 	local motion = dir == 0 and empty or field.motion(mode, desc, rate, track.phase, base, lanes, mark)
 	renderer.update(view.screen,base,power,motion,mark)
 	local draw = old or {}
 	draw.geometry, draw.base, draw.desc, draw.mark = geometry, base, desc, mark
-	draw.power, draw.teeth, draw.lit = power, teeth, lit
+	draw.power_levels, draw.teeth, draw.lit = levels, teeth, lit
 	draw.watts, draw.charge = sample.watts, sample.charge
 	view.draw = draw
 	captions(view, view.body or root.pds_dock.pds_quantum_window.quantum, sample, track, desc, mode, i)

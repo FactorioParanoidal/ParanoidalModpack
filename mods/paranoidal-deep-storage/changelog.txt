@@ -17,6 +17,11 @@ Date: 2026-11-01
     - Keep the exact quantum raster while separating sparse fine-mark overrides from the structural frame, reusing rail masks and reducing lens, seed and polygon work. Retain legacy GUI sprite IDs and omit unused power-rail masks.
     - Stop the unit timer when no storage exists. Rebuild only affected phases, keep slot order, and avoid redundant physical stack inspections on an empty or homogeneous lock. Keep sorting actual transfers.
     - Share identical lens/seed geometry within a GUI pass without sharing player history. Reduce seed and contour allocations, duplicate widget indexes and settled Timeline scans.
+    - Cull wholly off-screen seeds, evaluate the binary lens directly and share angular samples across loom strands without reducing raster detail.
+    - Reuse a weak-power warning in the unit's original 30-tick phase. Apply ordered additions and removals without rescanning an entire registry when the native iteration order permits it.
+    - Reuse unchanged MW text independently of the live power bar. A fresh single-slot witness can confirm the same refused item without rebuilding an inventory summary.
+    - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
+    - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
   Bugfixes:
     - Keep overlapping scripted units' helpers and circuit wires independent, including across forces. Resolve migrated item and quality names before a repaired helper queries physical stock.
     - Clear a donor's stale circuit signal when an empty unit adopts its helper. Follow arbitrary finite prototype rename chains and stop on a cycle.

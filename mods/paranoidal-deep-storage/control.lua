@@ -38,6 +38,7 @@ local function update_list(list, units, kind)
 end
 
 local function update_units(event)
+	shared.hide_due_warnings(event.tick)
 	local slot = event.tick % update_slots
 	local units, fluids = storage.units, storage.fluid_units
 	local item_bucket, fluid_bucket = registry.due(units, slot), registry.due(fluids, slot)
@@ -54,7 +55,11 @@ local function sync_scheduler()
 		scheduled = wanted
 	end
 end
-registry.population_changed = sync_scheduler
+registry.population_changed = function()
+	sync_scheduler()
+	-- No later phase can consume cancelled pulses once the last body is gone.
+	if not scheduled then storage.pds_warning_hides = nil end
+end
 
 script.on_init(setup)
 script.on_load(function()

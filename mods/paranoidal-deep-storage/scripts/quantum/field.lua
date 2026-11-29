@@ -68,7 +68,7 @@ function M.layers(mode, description, previous, pass)
 			end
 			material,detail = Paint.new(field_height),Paint.new(field_height)
 			if amount == 0 and not mode.history then mode.empty(material)
-			else mode.draw(material, shape, detail) end
+			else mode.draw(material, shape, detail, pass, cache and cache.mode==mode.id and cache.shape or nil) end
 		end
 		cache = {mode=mode.id,key=key,signature=description.signature,material=material,detail=detail,shape=shape,empty=amount==0}
 	end
@@ -119,19 +119,19 @@ function M.base(mode, description, previous)
 	return tiles,cache
 end
 
-local rail = {}
+local dim, bright = {}, {}
 function M.power(teeth, lit)
-	local key = teeth*21+lit
-	if rail[key] then return rail[key] end
-	local p = Paint.new()
-	-- A logarithmic demand rail; bright teeth are the filled part of the live power buffer.
-	for i = 1, teeth do
-		local x = 2 + i * 3
-		p:line(x, 37.5, x, 38.5, 1)
-		if i <= lit then p:line(x-.5, 37.5, x+.5, 37.5, 2) end
+	-- Adjacent teeth occupy disjoint tiles. Keep only the twenty reusable pairs
+	-- here; the current window owns charge levels at its current demand.
+	local tiles={}
+	for i=1,teeth do
+		if not dim[i] then
+			local x,p=2+i*3,Paint.new()
+			p:line(x,37.5,x,38.5,1);dim[i]=p:tiles(atlas.power)
+			p:line(x-.5,37.5,x+.5,37.5,2);bright[i]=p:tiles(atlas.power)
+		end
+		for k,id in pairs(i<=lit and bright[i] or dim[i]) do tiles[k]=id end
 	end
-	local tiles = p:tiles(atlas.power)
-	rail[key]=tiles
 	return tiles
 end
 

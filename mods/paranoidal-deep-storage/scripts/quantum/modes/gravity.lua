@@ -29,14 +29,19 @@ local function configuration(s)
 	return {{-x,-y,mass},{x,y,1-mass}}
 end
 local function determinant(x,y,wells)
-	local a,b=0,0
-	for _,w in ipairs(wells) do
-		local rx,ry=x-w[1],y-w[2]
-		local r2=rx*rx+ry*ry
-		if r2<1e-10 then return -1 end -- negative limiting sign at a point mass
-		local factor=w[3]/(r2*r2)
-		a=a+factor*(rx*rx-ry*ry);b=b+factor*2*rx*ry
-	end
+	-- The lens has exactly two masses. Keep their evaluation order, including the singularity guards.
+	local w=wells[1]
+	local rx,ry=x-w[1],y-w[2]
+	local r2=rx*rx+ry*ry
+	if r2<1e-10 then return -1 end
+	local factor=w[3]/(r2*r2)
+	local a,b=factor*(rx*rx-ry*ry),factor*2*rx*ry
+	w=wells[2]
+	rx,ry=x-w[1],y-w[2]
+	r2=rx*rx+ry*ry
+	if r2<1e-10 then return -1 end
+	factor=w[3]/(r2*r2)
+	a=a+factor*(rx*rx-ry*ry);b=b+factor*2*rx*ry
 	local shear=a*a+b*b
 	-- Bounded, sign-preserving determinant avoids an infinite value at a mass.
 	return (1-shear)/(1+shear)

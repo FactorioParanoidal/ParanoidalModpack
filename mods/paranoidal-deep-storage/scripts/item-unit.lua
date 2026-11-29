@@ -100,8 +100,8 @@ local function only_matches(contents, item, quality)
 end
 
 -- First item in the chest that the unit refuses to store, if any.
-function M.unsafe_item(unit_data)
-	for _, content in pairs(unit_data.inventory.get_contents()) do
+function M.unsafe_item(unit_data, contents)
+	for _, content in pairs(contents or unit_data.inventory.get_contents()) do
 		if not shared.is_storable(content.name) then return content.name end
 	end
 	return nil
@@ -231,6 +231,7 @@ end
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
 	registry.set(storage.units, unit_number, nil)
+	shared.clear_warning(unit_data)
 	shared.release_parts(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.icon)
@@ -274,6 +275,7 @@ local function update_display(unit_data, total)
 end
 
 function M.refresh_indicators(unit_data)
+	shared.clear_warning(unit_data)
 	M.update_icon(unit_data)
 	shared.clear_display_text(unit_data)
 	if unit_data.item and shared.indicators_enabled() then update_display(unit_data, M.total(unit_data)) end

@@ -3,7 +3,6 @@ local primes=require "scripts.quantum.primes"
 local Paint=require "scripts.quantum.paint"
 local M={id="mosaic",base=4,hue=2,accent_shift=2,mark_material=true}
 local floor,sqrt,sin,cos,pi=math.floor,math.sqrt,math.sin,math.cos,math.pi
-local cells={}
 function M.prepare(amount)
 	local whole=floor(amount)
 	local approximate=amount>=2^53
@@ -38,7 +37,6 @@ local function clip(poly,nx,ny,d)
 	return out
 end
 local function layout(n)
-	if cells[n] then return cells[n] end
 	local points,shards={},{}
 	for i=1,n do
 		local angle=i*pi*(3-sqrt(5))
@@ -56,33 +54,43 @@ local function layout(n)
 		end
 		local x,y=0,0
 		for _,v in ipairs(poly) do x,y=x+v[1]/#poly,y+v[2]/#poly end
-		local cell={centre={32+x,18+y*.59},rim={},facets={},fills={}}
+		local cell={centre={32+x,18+y*.59},rim={},fills={}}
 		for _,v in ipairs(poly) do cell.rim[#cell.rim+1]={32+x+(v[1]-x)*.91,18+(y+(v[2]-y)*.91)*.59} end
-		for j=1,6 do
-			local a,b=(j-1)*pi/3,j*pi/3
-			local nx,ny=sin(a),-cos(a)
-			local wedge=clip(cell.rim,nx,ny,nx*cell.centre[1]+ny*cell.centre[2])
-			nx,ny=-sin(b),cos(b)
-			cell.facets[j]=clip(wedge,nx,ny,nx*cell.centre[1]+ny*cell.centre[2])
-		end
 		shards[i]=cell
 	end
-	cells[n]=shards
 	return shards
+end
+-- Only raster fills are reused. Do not retain clipped polygon vertices after painting them.
+local function sector(cell,j)
+	local a,b=(j-1)*pi/3,j*pi/3
+	local nx,ny=sin(a),-cos(a)
+	local centre=cell.centre
+	local wedge=clip(cell.rim,nx,ny,nx*centre[1]+ny*centre[2])
+	nx,ny=-sin(b),cos(b)
+	return clip(wedge,nx,ny,nx*centre[1]+ny*centre[2])
 end
 function M.empty(p) p:diamond(32,18,5,3,1) end
 function M.shape_key(s) return s.detail.active end
-function M.draw(p,s)
-	for _,cell in ipairs(layout(s.detail.active)) do p:polygon(cell.rim,1) end
+function M.draw(p,s,_,pass,previous)
+	-- A visible Mosaic retains its visited tiers: crossing a prime boundary back and
+	-- forth must not recompute the Voronoi diagram. No module global roots the bank.
+	local levels=previous and previous.levels or {}
+	local n=s.detail.active
+	local shards=levels[n] or (pass and pass[M])
+	if not shards or #shards~=n then shards=layout(n) end
+	levels[n]=shards
+	if pass then pass[M]=shards end
+	s.levels,s.shards=levels,shards
+	for _,cell in ipairs(shards) do p:polygon(cell.rim,1) end
 end
-function M.mark(detail,s,_,p)
+function M.mark(detail,s,g,p)
 	local sum=s.detail
-	for i,cell in ipairs(layout(sum.active)) do
+	for i,cell in ipairs(g.shards) do
 		local centre,count=cell.centre,sum.counts[i]
 		if count>0 then
 			if not cell.fills[count] then
 				local shape=Paint.new(36)
-				for j=1,count do shape:polygon(cell.facets[j],j%2==0 and 2 or 1,true) end
+				for j=1,count do shape:polygon(sector(cell,j),j%2==0 and 2 or 1,true) end
 				cell.fills[count]=shape.patterns
 			end
 			p:merge(cell.fills[count])

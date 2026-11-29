@@ -99,12 +99,59 @@ local function item_empty(unit, snapshot)
 	return snapshot.empty
 end
 
+-- Between two inputs that printed the same hundredth, every intermediate value
+-- prints identically. Let the original formatter decide both endpoints, even at ties.
+local function supply_text(view, energy)
+	if view.energy_lo and energy >= view.energy_lo and energy <= view.energy_hi then return view.energy_text end
+	local text = energy == view.limit_raw and view.limit_text or format_energy(energy)
+	if view.energy_text ~= text then
+		view.energy_text, view.energy_lo, view.energy_hi = text, energy, energy
+	elseif energy < view.energy_lo then view.energy_lo = energy
+	else view.energy_hi = energy end
+	return text
+end
+
+local function read_refusal(view, unit, s)
+	local inventory, index = unit.inventory, view.refused_index
+	-- The index is only a hint. Prove the same refused name is still alone in
+	-- this inventory (include filtered and barred slots); never guess among two names.
+	if index and view.status_key == "refused" then
+		local size = #inventory
+		if index <= size then
+			local stack = inventory[index]
+			if stack.valid_for_read and stack.name == view.status_detail and inventory.count_empty_stacks(true, true) == size - 1 then
+				s.empty, s.refused = false, view.status_detail
+				return
+			end
+		end
+	end
+	view.refused_index = nil
+	if view.status_key == "refused" or not item_empty(unit, s) then
+		local contents = inventory.get_contents()
+		s.empty = not contents[1]
+		s.refused = item_unit.unsafe_item(unit, contents) or false
+		if s.refused and not contents[2] and contents[1].count == 1 then
+			local _, slot = inventory.find_item_stack{ name=s.refused, quality=contents[1].quality }
+			view.refused_index = slot
+		end
+	else s.refused = false end
+end
+
 local function update_power_and_status(content_flow, view, unit, s)
 	local energy, buffer, marked = s.energy, s.buffer, s.marked
 	if view.energy ~= energy or view.buffer ~= buffer or view.marked ~= marked then
 		local electric_flow = content_flow.electric_flow
 		present(view, "fill", electric_flow, "electricity", "value", buffer > 0 and energy / buffer or 0)
-		present(view, "power", electric_flow, "consumption", "caption", marked and "" or format_energy(energy) .. "/" .. format_energy(buffer))
+		if marked then
+			present(view, "power", electric_flow, "consumption", "caption", "")
+		else
+			if view.limit_raw ~= buffer then view.limit_raw, view.limit_text = buffer, format_energy(buffer) end
+			local supply = supply_text(view, energy)
+			if view.marked ~= marked or view.left_text ~= supply or view.right_text ~= view.limit_text then
+				present(view, "power", electric_flow, "consumption", "caption", supply .. "/" .. view.limit_text)
+				view.left_text, view.right_text = supply, view.limit_text
+			end
+		end
 		view.energy, view.buffer, view.marked = energy, buffer, marked
 	end
 	local factor = shared.unit_quality_factor(unit)
@@ -119,8 +166,8 @@ local function update_power_and_status(content_flow, view, unit, s)
 	elseif energy == 0 then key, icon = "no-power", NOT_WORKING
 	elseif not s.proto then
 		key, icon = s.is_fluid and "no-input-fluid" or "no-input-item", NOT_WORKING
-		if not s.is_fluid and not item_empty(unit, s) then
-			if s.refused == nil then s.refused = item_unit.unsafe_item(unit) or false end
+		if not s.is_fluid then
+			if s.refused == nil then read_refusal(view, unit, s) end
 			if s.refused then key, detail = "refused", s.refused end
 		end
 	elseif unit.output_only then key, icon, detail = "output-only", YELLOW, s.item

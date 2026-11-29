@@ -121,6 +121,7 @@ end
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
 	registry.set(storage.fluid_units, unit_number, nil)
+	shared.clear_warning(unit_data)
 	shared.release_parts(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.animation)
@@ -155,6 +156,7 @@ function M.ensure_valid(unit_data, unit_number)
 end
 
 function M.refresh_indicators(unit_data)
+	shared.clear_warning(unit_data)
 	M.render_animation(unit_data)
 	shared.clear_display_text(unit_data)
 	if unit_data.item and shared.indicators_enabled() then shared.update_display_text(unit_data, M.total(unit_data)) end

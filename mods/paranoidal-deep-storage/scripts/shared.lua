@@ -20,7 +20,10 @@ M.power_setting = "memory-unit-power-usage"
 M.indicators_setting = "pds-world-indicators"
 
 local show_indicators
-function M.reset_indicators() show_indicators = nil end
+function M.reset_indicators()
+	show_indicators = nil
+	storage.pds_warning_hides = nil -- the caller clears render objects on disable/configuration change
+end
 function M.indicators_enabled()
 	if show_indicators == nil then show_indicators = settings.global[M.indicators_setting].value end
 	return show_indicators
@@ -350,25 +353,52 @@ function M.update_power_usage(unit_data, count)
 	unit_data.power = power_usage
 end
 
+function M.clear_warning(unit)
+	local sprite = unit.weak_warning
+	if sprite and sprite.valid then sprite.destroy() end
+	unit.weak_warning = nil
+end
+
+-- Automatic visits are 60 ticks apart; forced updates never enter has_power.
+-- Hide each pulse on its own phase, not the globally synchronized blink clock.
+function M.hide_due_warnings(tick)
+	local hides = storage.pds_warning_hides
+	local list = hides and hides[tick]
+	if not list then return end
+	for _, sprite in ipairs(list) do if sprite.valid then sprite.visible = false end end
+	hides[tick] = nil
+	if not next(hides) then storage.pds_warning_hides = nil end
+end
+
+local function show_warning(unit, entity)
+	local sprite = unit.weak_warning
+	if sprite and sprite.valid and sprite.surface == entity.surface then
+		sprite.visible = true
+	else
+		M.clear_warning(unit)
+		sprite = rendering.draw_sprite {sprite="utility.electricity_icon", x_scale=0.5, y_scale=0.5,
+			target=entity, surface=entity.surface}
+		unit.weak_warning = sprite
+	end
+	local hides = storage.pds_warning_hides
+	if not hides then hides = {}; storage.pds_warning_hides = hides end
+	local due = game.tick + 30
+	local list = hides[due]
+	if not list then list = {}; hides[due] = list end
+	list[#list+1] = sprite
+end
+
 function M.has_power(unit_data)
 	local powersource = unit_data.powersource
 	local energy = powersource.energy
 	local buffer = unit_data.power or powersource.electric_buffer_size
 	local entity = unit_data.entity
 	if energy < buffer * 0.9 then
-		if energy ~= 0 and M.indicators_enabled() then
-			rendering.draw_sprite {
-				sprite = "utility.electricity_icon",
-				x_scale = 0.5,
-				y_scale = 0.5,
-				target = entity,
-				surface = entity.surface,
-				time_to_live = 30
-			}
-		end
+		if energy ~= 0 and M.indicators_enabled() then show_warning(unit_data, entity)
+		elseif unit_data.weak_warning then M.clear_warning(unit_data) end
 		return false
 	end
-
+	if unit_data.weak_warning then M.clear_warning(unit_data) end
 	return not entity.to_be_deconstructed()
 end
 

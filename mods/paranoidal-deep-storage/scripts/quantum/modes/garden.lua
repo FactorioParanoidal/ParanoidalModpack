@@ -8,15 +8,7 @@ local cycle,count=1597,210
 local tau=2*pi
 -- Consecutive Fibonacci numbers approximate the golden angle and make the seed
 -- address wrap exactly. A seed keeps its shape when the visible age window advances.
-local addresses={}
-local function address(index)
-	local a=addresses[index]
-	if not a then
-		a={tau*((index*610)%cycle)/cycle,tau*((index*55)%cycle)/cycle,index%4==0 and 1 or 2,index%7==0}
-		addresses[index]=a
-	end
-	return a
-end
+-- The two phase residues are cheap to compute and need no permanent record per seed.
 -- Paint:polygon consumes its points synchronously; no polygon escapes the call.
 local quad={{},{},{},{}}
 local function seed(p,x,y,size,a,width,tone,ca,sa)
@@ -49,9 +41,12 @@ function M.draw(p,s,detail)
 	local wave=tau*d.packing/128+depth*.37+material
 	local rotation=.19*sin(depth*.41+material)
 	local split=.38+.34*sin(wave)
+	-- Both the filled seed and its detail stroke fit within 3 design units of (x,y).
+	-- Paint clips to doubled pixel centres: x=0..127 and y=0..height-1.
+	local bottom=(math.max(p.height,detail.height)-1)*.5+3
 	for j=count-1,0,-1 do
-		local seed_data=address((head-j)%cycle)
-		local a=seed_data[1]+rotation
+		local index=(head-j)%cycle
+		local a=tau*((index*610)%cycle)/cycle+rotation
 		local r=1.65*sqrt((j+fraction)/count)
 		-- Relative angles and radii change: this is not rigid rotation of one bitmap.
 		local ripple=sin(3*a+wave)
@@ -66,15 +61,17 @@ function M.draw(p,s,detail)
 		local bx=side*sqrt(math.max(0,(modulus+real)*.5))
 		local by=(v>=0 and 1 or -1)*sqrt(math.max(0,(modulus-real)*.5))
 		local x,y=31.5+32*bx,17.5+17.5*by
-		local variation=seed_data[2]
-		local spread=sin(variation+wave)
-		local size=(1.65+.45*spread)*min(1,(j+fraction)*1.8)
-		local width=.72+.12*cos(variation-wave)
-		local tilt=math.atan2(by,bx-side*split)+.32*spread
-		local ca,sa=cos(tilt),sin(tilt)
-		seed(p,x,y,size,tilt,width,seed_data[3],ca,sa)
-		if seed_data[4] then
-			detail:line(x-size*.45*ca,y-size*.45*sa,x+size*.3*ca,y+size*.3*sa,2)
+		if x>=-3 and x<=66.5 and y>=-3 and y<=bottom then
+			local variation=tau*((index*55)%cycle)/cycle
+			local spread=sin(variation+wave)
+			local size=(1.65+.45*spread)*min(1,(j+fraction)*1.8)
+			local width=.72+.12*cos(variation-wave)
+			local tilt=math.atan2(by,bx-side*split)+.32*spread
+			local ca,sa=cos(tilt),sin(tilt)
+			seed(p,x,y,size,tilt,width,index%4==0 and 1 or 2,ca,sa)
+			if index%7==0 then
+				detail:line(x-size*.45*ca,y-size*.45*sa,x+size*.3*ca,y+size*.3*sa,2)
+			end
 		end
 	end
 	s.centres={{31.5-32*split,17.5,wave},{31.5+32*split,17.5,wave}}
