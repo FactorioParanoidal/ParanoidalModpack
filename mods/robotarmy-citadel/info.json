@@ -4,7 +4,7 @@
   "title": "Robot Army: Replicator Citadel",
   "author": "Paranoidal",
   "factorio_version": "2.1",
-  "description": "At 50 % evolution a fortified citadel of replicator droids appears far from the player base. It grows by one walled module chunk every 10 minutes (factories of its own droids, power plants, towers, minefields, repair docks, radars, jammers, armouries, computing cores and, from 25 modules, shields), sends every finished squad against the player base and becomes smarter, tougher and stronger with its modules. Uses the droids of Robot Army Reforged.",
+  "description": "A short signal keeps repeating from the wilds. The threat behind it grows whether or not you go looking for it. Watch for changes at the edges of your base.\n\nUses Robot Army Reforged droids. The citadel's arrival and warning can be configured.",
   "dependencies": [
     "base >= 2.0.60",
     "robotarmy-reforged >= 9.0.0",

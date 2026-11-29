@@ -4,7 +4,7 @@
 	"title": "Paranoidal Robot Attrition",
 	"author": "Factorio Paranoidal",
 	"homepage": "https://github.com/FactorioParanoidal/ParanoidalModpack",
-	"description": "Busy logistic networks occasionally lose a logistic robot: it crashes, its cargo stays on the ground in a crate that construction robots pick up. The more busy, fast and loaded the robots, the more crashes. Swarm safety research removes the crash explosion in smaller networks.",
+	"description": "Logistic robots can crash in busy networks. Charging queues are especially dangerous: check the network load in the roboport window and leave spare charging capacity.\n\nYou can recover cargo and repairable robot wrecks. Flammable cargo may catch fire, and explosive cargo can detonate even after safety research. Tougher robots and research reduce crash risk. Storms increase it.",
 	"factorio_version": "2.1",
 	"dependencies": [
 		"base >= 2.0.0",

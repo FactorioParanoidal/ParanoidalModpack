@@ -77,6 +77,7 @@ Date: 2026.11.16
     - Loading a save with a missing engine-group reference no longer crashes the helper sweep. Stale records use the existing cleanup, including removal of only one helper from a compressed pack.
     - Missing saved group/entity/surface references are also handled in squad, builder and mutation cleanup, pincer waves, flyer loss handling, temporary immunity, champion/corpse and super-hive records, cached demolisher attacks and map work queues. Healthy objects and surviving compressed carriers are kept.
   Locale:
+    - Summarises the champion and super-hive settings without listing spawn schedules and rewards. Keeps their effects on existing enemies.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
