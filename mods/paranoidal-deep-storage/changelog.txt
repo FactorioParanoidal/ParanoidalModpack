@@ -13,11 +13,12 @@ Date: 2026-11-01
     - Graphics recompressed (lossy palette, tint masks lossless).
     - The new quantum tile atlas is generated and compressed losslessly.
     - The Interferometer samples only the bounds of its standing field. Structural caches, reusable glyphs and stationary-history detection avoid repeated rasterization; changed regions retain their GUI slots. Complex full redraws can still cost more than the old lower-detail views.
-    - Skip empty inventory contents tables, identical circuit publications and redundant power-tier and GUI formatting work. Keep the original storage and presentation update periods. Several viewers of one unit share only the live snapshot of that refresh.
+    - Skip empty inventory contents tables, identical circuit publications and redundant power-tier and GUI formatting work. Keep the original storage and presentation update periods. Viewers of one unit reuse that refresh's live readings, not one another's permissions or history.
     - Keep the exact quantum raster while separating sparse fine-mark overrides from the structural frame, reusing rail masks and reducing lens, seed and polygon work. Retain legacy GUI sprite IDs and omit unused power-rail masks.
     - Stop the unit timer when no storage exists. Rebuild only affected phases, keep slot order, and avoid redundant physical stack inspections on an empty or homogeneous lock. Keep sorting actual transfers.
     - Share identical lens/seed geometry within a GUI pass without sharing player history. Reduce seed and contour allocations, duplicate widget indexes and settled Timeline scans.
   Bugfixes:
+    - Keep overlapping scripted units' helpers and circuit wires independent, including across forces. Resolve migrated item and quality names before a repaired helper queries physical stock.
     - Clear a donor's stale circuit signal when an empty unit adopts its helper. Follow arbitrary finite prototype rename chains and stop on a cycle.
     - Recognize a section toggle before the first refresh after load. Reattachment does not recenter an unchanged tank window; sparse widgets split in the same order with warm or cold view state.
     - A unit first registered through its window is added to the scheduler. Cloned helpers find their owner regardless of quality, and an adopted power source immediately gets its consumption. Plain chests declare the same 300-slot capacity for every quality.

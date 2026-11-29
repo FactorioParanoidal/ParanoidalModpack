@@ -94,6 +94,11 @@ function M.total(unit_data)
 	return unit_data.count + M.inventory_count(unit_data)
 end
 
+local function only_matches(contents, item, quality)
+	local first = contents[1]
+	return not first or (not contents[2] and first.name == item and first.quality == quality)
+end
+
 -- First item in the chest that the unit refuses to store, if any.
 function M.unsafe_item(unit_data)
 	for _, content in pairs(unit_data.inventory.get_contents()) do
@@ -120,7 +125,9 @@ function M.set_filter(unit_data, matches)
 	local item, quality = unit_data.item, unit_data.quality
 	local filter = {name = item, quality = quality}
 	-- A synchronous get_contents()/is_empty() witness is valid only for this lock.
-	if matches == nil then matches = inventory.is_empty() end
+	if matches == nil then
+		matches = inventory.is_empty() or only_matches(inventory.get_contents(), item, quality)
+	end
 	for i = 1, #inventory do
 		if not matches then
 			local stack = inventory[i]
@@ -224,8 +231,7 @@ end
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
 	registry.set(storage.units, unit_number, nil)
-	if unit_data.powersource and unit_data.powersource.valid then unit_data.powersource.destroy() end
-	if unit_data.combinator and unit_data.combinator.valid then unit_data.combinator.destroy() end
+	shared.release_parts(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.icon)
 	shared.destroy_render(unit_data.icon_quality)
@@ -236,7 +242,7 @@ function M.forget(unit_number, unit_data, lost)
 end
 
 -- False if the unit is gone. Lost hidden parts are recreated instead of deleting the unit.
-function M.ensure_valid(unit_data, unit_number)
+function M.ensure_valid(unit_data, unit_number, migrating)
 	local entity = unit_data.entity
 	if not (entity and entity.valid) then
 		M.forget(unit_number, unit_data, true)
@@ -254,7 +260,9 @@ function M.ensure_valid(unit_data, unit_number)
 	end
 	if repaired then
 		unit_data.previous_total = nil
-		shared.update_power_usage(unit_data, M.total(unit_data))
+		-- Migration resolves old item/quality names and reacquires the native
+		-- inventory before its mandatory final refresh. Do not query them here.
+		if not migrating then shared.update_power_usage(unit_data, M.total(unit_data)) end
 	end
 	return true
 end
@@ -396,8 +404,8 @@ function M.refresh(unit_data, unit_number)
 	end
 end
 
--- New record for a unit entity. Hidden parts already standing at their places are taken over.
-function M.register(entity, tags)
+-- One record per body, even when an earlier clone handler opened its native GUI.
+local function new_record(entity)
 	local unit_number = entity.unit_number
 	local unit_data = {
 		entity = entity,
@@ -408,9 +416,14 @@ function M.register(entity, tags)
 	attach_parts(unit_data)
 	registry.set(storage.units, unit_number, unit_data)
 	script.register_on_object_destroyed(entity)
+	return unit_data
+end
+
+function M.register(entity, tags)
+	local unit_data = new_record(entity)
 	M.fix_buffer_size(unit_data)
 	if tags and tags.name then M.restore_from_tags(unit_data, tags) end
-	M.refresh(unit_data, unit_number)
+	M.refresh(unit_data, entity.unit_number)
 	return unit_data
 end
 
@@ -419,7 +432,8 @@ function M.migrate(unit_number, unit_data)
 	unit_data.count = unit_data.count or 0
 	-- Caches: the quality chain, the setting or the power source may have changed.
 	unit_data.power, unit_data.power_factor = nil, nil
-	if not M.ensure_valid(unit_data, unit_number) then return end
+	shared.separate_shared_parts(unit_data)
+	if not M.ensure_valid(unit_data, unit_number, true) then return end
 	local entity = unit_data.entity
 	script.register_on_object_destroyed(entity)
 	unit_data.inventory = entity.get_inventory(chest)
@@ -450,20 +464,12 @@ end
 -- Cloned unit or one of its hidden parts (clone_area clones all of them, in any order).
 function M.on_cloned(source, destination)
 	local name = source.name
-	local surface = destination.surface
 	if variants.variants[name] then
 		local source_data = storage.units[source.unit_number]
-		local unit_data = {
-			entity = destination,
-			count = 0,
-			inventory = destination.get_inventory(chest),
-			lag_id = math.random(0, shared.update_slots - 1),
-		}
-		attach_parts(unit_data)
-		registry.set(storage.units, destination.unit_number, unit_data)
-		script.register_on_object_destroyed(destination)
+		local unit_data = storage.units[destination.unit_number] or new_record(destination)
 		if source_data then
-			unit_data.count = source_data.count
+			-- Early observation may already have moved physical surplus into this record.
+			unit_data.count = unit_data.count + source_data.count
 			if source_data.item then M.lock(unit_data, source_data.item, source_data.quality) end
 		end
 		M.fix_buffer_size(unit_data)
@@ -475,30 +481,7 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x - combinator_shift_x, position.y - combinator_shift_y}
 	end
-	local unit = shared.find_at(surface, variants.names, position, destination.force_index)
-	local unit_data = unit and storage.units[unit.unit_number]
-	if not unit_data then return end -- the unit itself is cloned later and adopts this part
-
-	if name == M.powersource_name then
-		if unit_data.powersource ~= destination then
-			if unit_data.powersource and unit_data.powersource.valid then
-				destination.destroy()
-			else
-				destination.destructible = false
-				unit_data.powersource = destination
-				unit_data.power = nil
-				shared.update_power_usage(unit_data, M.total(unit_data))
-			end
-		end
-	elseif unit_data.combinator ~= destination then
-		-- Keep the cloned combinator: it keeps the circuit wires of the cloned area.
-		if unit_data.combinator and unit_data.combinator.valid then unit_data.combinator.destroy() end
-		destination.operable = false
-		destination.destructible = false
-		unit_data.combinator = destination
-		unit_data.previous_total = nil
-		M.refresh(unit_data, unit.unit_number)
-	end
+	shared.adopt_cloned_part(M, storage.units, destination, position)
 end
 
 -- Mined unit: the unit item in the buffer is replaced by a packed unit with the contents.

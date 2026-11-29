@@ -277,9 +277,8 @@ function M.render(player, root, view, sample, tick, pass)
 	local motion = dir == 0 and empty or field.motion(mode, desc, rate, track.phase, base, lanes, mark)
 	renderer.update(view.screen,base,power,motion,mark)
 	local draw = old or {}
-	draw.geometry,draw.settled = geometry,settled
-	draw.mode, draw.amount, draw.base, draw.desc, draw.mark = mode.id, sample.amount, base, desc, mark
-	draw.power, draw.motion, draw.teeth, draw.lit = power, motion, teeth, lit
+	draw.geometry, draw.base, draw.desc, draw.mark = geometry, base, desc, mark
+	draw.power, draw.teeth, draw.lit = power, teeth, lit
 	draw.watts, draw.charge = sample.watts, sample.charge
 	view.draw = draw
 	captions(view, view.body or root.pds_dock.pds_quantum_window.quantum, sample, track, desc, mode, i)

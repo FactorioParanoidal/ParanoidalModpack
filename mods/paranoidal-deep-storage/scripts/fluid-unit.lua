@@ -121,8 +121,7 @@ end
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
 	registry.set(storage.fluid_units, unit_number, nil)
-	if unit_data.powersource and unit_data.powersource.valid then unit_data.powersource.destroy() end
-	if unit_data.combinator and unit_data.combinator.valid then unit_data.combinator.destroy() end
+	shared.release_parts(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.animation)
 	if lost and unit_data.item and (unit_data.count or 0) > EPSILON then
@@ -234,8 +233,8 @@ function M.refresh(unit_data, unit_number)
 	end
 end
 
--- New record for a unit entity. Hidden parts already standing at their places are taken over.
-function M.register(entity, tags)
+-- One record per body, even when an earlier clone handler opened its native GUI.
+local function new_record(entity)
 	local unit_number = entity.unit_number
 	local unit_data = {
 		entity = entity,
@@ -246,8 +245,13 @@ function M.register(entity, tags)
 	attach_parts(unit_data)
 	registry.set(storage.fluid_units, unit_number, unit_data)
 	script.register_on_object_destroyed(entity)
+	return unit_data
+end
+
+function M.register(entity, tags)
+	local unit_data = new_record(entity)
 	if tags and tags.name then M.restore_from_tags(unit_data, tags) end
-	M.refresh(unit_data, unit_number)
+	M.refresh(unit_data, entity.unit_number)
 	return unit_data
 end
 
@@ -256,6 +260,7 @@ function M.migrate(unit_number, unit_data)
 	unit_data.count = unit_data.count or 0
 	-- Caches: the quality chain, the setting or the power source may have changed.
 	unit_data.power, unit_data.power_factor = nil, nil
+	shared.separate_shared_parts(unit_data)
 	if not M.ensure_valid(unit_data, unit_number) then return end
 	local entity = unit_data.entity
 	script.register_on_object_destroyed(entity)
@@ -281,20 +286,12 @@ end
 -- Cloned unit or one of its hidden parts (clone_area clones all of them, in any order).
 function M.on_cloned(source, destination)
 	local name = source.name
-	local surface = destination.surface
 	if name == M.name then
 		local source_data = storage.fluid_units[source.unit_number]
-		local unit_data = {
-			entity = destination,
-			count = 0,
-			comfortable = M.comfortable(destination),
-			lag_id = math.random(0, shared.update_slots - 1),
-		}
-		attach_parts(unit_data)
-		registry.set(storage.fluid_units, destination.unit_number, unit_data)
-		script.register_on_object_destroyed(destination)
+		local unit_data = storage.fluid_units[destination.unit_number] or new_record(destination)
 		if source_data then
-			unit_data.count = source_data.count
+			-- Early observation may already have moved physical surplus into this record.
+			unit_data.count = unit_data.count + source_data.count
 			if source_data.item then M.lock(unit_data, source_data.item, source_data.temperature) end
 		end
 		M.refresh(unit_data, destination.unit_number)
@@ -305,30 +302,7 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x, position.y - combinator_offset_y}
 	end
-	local tank = shared.find_at(surface, M.name, position, destination.force_index)
-	local unit_data = tank and storage.fluid_units[tank.unit_number]
-	if not unit_data then return end -- the unit itself is cloned later and adopts this part
-
-	if name == M.powersource_name then
-		if unit_data.powersource ~= destination then
-			if unit_data.powersource and unit_data.powersource.valid then
-				destination.destroy()
-			else
-				destination.destructible = false
-				unit_data.powersource = destination
-				unit_data.power = nil
-				shared.update_power_usage(unit_data, M.total(unit_data))
-			end
-		end
-	elseif unit_data.combinator ~= destination then
-		-- Keep the cloned combinator: it keeps the circuit wires of the cloned area.
-		if unit_data.combinator and unit_data.combinator.valid then unit_data.combinator.destroy() end
-		destination.operable = false
-		destination.destructible = false
-		unit_data.combinator = destination
-		unit_data.previous_total = nil
-		M.refresh(unit_data, tank.unit_number)
-	end
+	shared.adopt_cloned_part(M, storage.fluid_units, destination, position)
 end
 
 -- Mined unit: the unit item in the buffer is replaced by a packed unit with the contents.

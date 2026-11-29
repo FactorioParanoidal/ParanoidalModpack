@@ -157,28 +157,68 @@ function M.clear_combinator(combinator)
 	if section and section.is_manual and section.get_slot(1).value then section.clear_slot(1) end
 end
 
--- find_entity(name, ...) means normal quality in 2.1. Match by name and exact
--- centre regardless of quality, so adopted parts keep their wires and owner.
-function M.find_at(surface, names, position, force_index, quality)
-	local x,y = position.x or position[1],position.y or position[2]
-	local fallback, foreign
-	for _, entity in ipairs(surface.find_entities_filtered{name=names, position=position}) do
-		local p = entity.position
-		if p.x==x and p.y==y then
-			if entity.force_index==force_index then
-				if not quality or entity.quality.name==quality then return entity end
-				fallback = fallback or entity
-			else foreign = foreign or entity end
+-- Script-built bodies can overlap, even across forces. Position finds candidates;
+-- only the actual references in unit records establish ownership. This disposable
+-- index is rebuilt on the first part operation after load. Healthy periodic visits do not use it.
+local claims, part_ids
+local function remember(unit, field, part)
+	local ids = part_ids[field]
+	local old, id = ids[unit], part and part.valid and part.unit_number or nil
+	if old == id then return end
+	if old then claims[old] = claims[old] > 1 and claims[old] - 1 or nil end
+	if id then claims[id] = (claims[id] or 0) + 1 end
+	ids[unit] = id
+end
+local function index_parts()
+	if claims then return end
+	claims, part_ids = {}, {powersource = {}, combinator = {}}
+	for _, units in ipairs({storage.units, storage.fluid_units}) do
+		for _, unit in pairs(units) do
+			remember(unit, "powersource", unit.powersource)
+			remember(unit, "combinator", unit.combinator)
 		end
 	end
-	return fallback,foreign
 end
-
+local function replace_part(unit, field, part)
+	index_parts()
+	local old = unit[field]
+	remember(unit, field, part)
+	unit[field] = part
+	if old and old ~= part and old.valid and not claims[old.unit_number] then old.destroy() end
+end
+function M.release_parts(unit)
+	replace_part(unit, "powersource", nil)
+	replace_part(unit, "combinator", nil)
+end
+-- Old overlapping records may already share a part. Keep the original and its
+-- wires for one record; the other runs the ordinary repair path before use.
+function M.separate_shared_parts(unit)
+	index_parts()
+	for field, ids in pairs(part_ids) do
+		local id = ids[unit]
+		if id and claims[id] > 1 then replace_part(unit, field, nil) end
+	end
+end
+local function centered(part, x, y)
+	local p = part.position
+	return p.x == x and p.y == y
+end
 local function find_or_create(entity, name, position)
-	local surface, quality = entity.surface, entity.quality
-	local part, foreign = M.find_at(surface, name, position, entity.force_index, quality.name)
+	index_parts()
+	local surface, quality, force = entity.surface, entity.quality, entity.force_index
+	local x, y = position.x or position[1], position.y or position[2]
+	local part, foreign
+	-- A bare find_entity name only includes normal quality in 2.1.
+	for _, candidate in ipairs(surface.find_entities_filtered{name=name, position=position}) do
+		if not claims[candidate.unit_number] and centered(candidate, x, y) then
+			if candidate.force_index == force then
+				if candidate.quality.name == quality.name then part = candidate; break end
+				part = part or candidate
+			else foreign = foreign or candidate end
+		end
+	end
 	if not part then
-		if foreign then foreign.destroy() end
+		if foreign then foreign.destroy() end -- unclaimed legacy helper, not another owner's wire
 		part = surface.create_entity {name = name, position = position, force = entity.force, quality = quality}
 	end
 	part.destructible = false
@@ -187,15 +227,48 @@ end
 
 function M.attach_powersource(unit_data, name)
 	local entity = unit_data.entity
-	unit_data.powersource = find_or_create(entity, name, entity.position)
+	replace_part(unit_data, "powersource", find_or_create(entity, name, entity.position))
 	unit_data.power = nil -- the buffer size of this power source is not known yet
 end
 
 function M.attach_combinator(unit_data, name, position)
 	local combinator = find_or_create(unit_data.entity, name, position)
 	combinator.operable = false
-	unit_data.combinator = combinator
+	replace_part(unit_data, "combinator", combinator)
 	unit_data.previous_total = nil
+end
+
+function M.adopt_cloned_part(kind, units, destination, position)
+	index_parts()
+	if claims[destination.unit_number] then return end
+	local field = destination.name == kind.powersource_name and "powersource" or "combinator"
+	local x, y = position.x or position[1], position.y or position[2]
+	local count, missing, receiver, needs_part = 0, 0, nil, nil
+	for _, body in ipairs(destination.surface.find_entities_filtered{name=kind.names, position=position, force=destination.force}) do
+		if centered(body, x, y) then
+			receiver = units[body.unit_number]
+			if not receiver then return end -- body not registered yet: leave clone available for first attachment
+			count = count + 1
+			if not (receiver[field] and receiver[field].valid) then missing, needs_part = missing + 1, receiver end
+		end
+	end
+	if count == 0 then return end -- helper cloned first
+	if count > 1 then
+		if missing == 0 then destination.destroy(); return end -- no receiver; keep every owner's working helpers/wires
+		if missing > 1 then return end -- no unique receiver; normal repair can adopt the unclaimed part
+		receiver = needs_part
+	end
+	if field == "powersource" and receiver.powersource and receiver.powersource.valid then destination.destroy(); return end
+	destination.destructible = false
+	replace_part(receiver, field, destination)
+	if field == "powersource" then
+		receiver.power = nil
+		M.update_power_usage(receiver, kind.total(receiver))
+	else
+		destination.operable = false -- keep the new combinator with the cloned area's wires
+		receiver.previous_total = nil
+		kind.refresh(receiver, receiver.entity.unit_number)
+	end
 end
 
 local power_usages = {
