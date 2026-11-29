@@ -181,7 +181,6 @@ require("tweaks.technology.red-green-infrastructure-beta8")
 require("tweaks.recipe.red-green-infrastructure-beta8")
 require("tweaks.technology.angels-early-beta8")
 require("tweaks.recipe.angels-early-beta8")
-require("tweaks.technology.gems-beta8")
 require("tweaks.recipe.gems-beta8")
 require("tweaks.entity.early-fluid-compatibility-beta8")
 require("tweaks.technology.bio-growing-beta8")
@@ -378,6 +377,7 @@ require("tweaks.entity.machinery-stats-1_1")
 require("tweaks.entity.pumpjack-colors-1_1")
 require("removals.area-mining-drill")
 require("removals.uranium-mining") -- «Продвинутая добыча» убрана: mining-with-fluid даёт burner-mechanics
+require("tweaks.technology.gems-beta8") -- Разделение ранних и поздних самоцветов перед оформлением технологий.
 require("tweaks.technology.icon-markers") -- Уровни и значки веток на иконках технологий, после всех правок иконок.
 -- Цена исследований Beta 8 (циклы, наука, время) после всех правок дерева; эффект эволюции считается ниже.
 require("tweaks.technology.research-beta8")
@@ -411,6 +411,7 @@ if mods["paranoidal-flammable-fluids"] then
 end
 -- Ветка качества: ранний модуль качества и тиры из двух предыдущих (до пересборки переработки).
 require("tweaks.recipe.quality-modules")
+require("tweaks.technology.gem-consumer-prerequisites") -- После переноса открытий схем качества.
 -- Пластина из слитка в печи (лестница качества): до anti-exploit и пересборки переработки.
 require("tweaks.recipe.ingot-plate-smelting")
 -- Слоты модулей АМ7–9 и электронных сборщиков 4–5 (лестница качества).
