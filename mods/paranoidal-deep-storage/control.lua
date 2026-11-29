@@ -8,6 +8,7 @@ local fluid_unit = require "scripts.fluid-unit"
 local variants = require "scripts.variants"
 local gui = require "scripts.gui"
 local takeover = require "scripts.takeover"
+local registry = require "scripts.registry"
 
 local update_slots = shared.update_slots
 
@@ -28,49 +29,45 @@ local function setup()
 	end
 end
 
--- Units grouped by update slot, both kinds in one pass. Rebuilt from storage only when the set of units
--- changes, so the update visits only the units due this tick.
-local buckets
-local function invalidate_buckets() buckets = nil end
-local function rebuild_buckets()
-	buckets = {}
-	for slot = 0, update_slots - 1 do buckets[slot] = {items = {}, fluids = {}} end
-	for unit_number, unit_data in pairs(storage.units) do
-		local bucket = buckets[unit_data.lag_id]
-		if bucket then bucket.items[#bucket.items + 1] = unit_number end
-	end
-	for unit_number, unit_data in pairs(storage.fluid_units) do
-		local bucket = buckets[unit_data.lag_id]
-		if bucket then bucket.fluids[#bucket.fluids + 1] = unit_number end
-	end
-end
-
 local function update_list(list, units, kind)
 	for i = 1, #list do
 		local unit_number = list[i]
 		local unit_data = units[unit_number]
-		if unit_data then
-			kind.update(unit_data, unit_number)
-		else
-			invalidate_buckets()
-		end
+		if unit_data then kind.update(unit_data, unit_number) end
 	end
 end
 
-script.on_nth_tick(shared.update_rate, function(event)
-	if not buckets then rebuild_buckets() end
-	local bucket = buckets[event.tick % update_slots]
-	update_list(bucket.items, storage.units, item_unit)
-	update_list(bucket.fluids, storage.fluid_units, fluid_unit)
-end)
+local function update_units(event)
+	local slot = event.tick % update_slots
+	local units, fluids = storage.units, storage.fluid_units
+	local item_bucket, fluid_bucket = registry.due(units, slot), registry.due(fluids, slot)
+	update_list(item_bucket, units, item_unit)
+	update_list(fluid_bucket, fluids, fluid_unit)
+end
+
+local scheduled = false
+local function sync_scheduler()
+	local wanted = (storage.units and next(storage.units) ~= nil) or
+		(storage.fluid_units and next(storage.fluid_units) ~= nil) or false
+	if wanted ~= scheduled then
+		script.on_nth_tick(shared.update_rate, wanted and update_units or nil)
+		scheduled = wanted
+	end
+end
+registry.population_changed = sync_scheduler
 
 script.on_init(setup)
-script.on_load(gui.on_load)
+script.on_load(function()
+	sync_scheduler()
+	gui.on_load()
+end)
 
 script.on_configuration_changed(function(changes)
 	setup()
-	invalidate_buckets()
+	registry.invalidate(storage.units)
+	registry.invalidate(storage.fluid_units)
 	shared.reset_power_multiplier()
+	shared.reset_indicators()
 	shared.record_migrations(changes)
 
 	-- Render objects are rebuilt from scratch.
@@ -82,6 +79,7 @@ script.on_configuration_changed(function(changes)
 		fluid_unit.migrate(unit_number, unit_data)
 	end
 	takeover.run()
+	sync_scheduler()
 end)
 
 -- Event filters.
@@ -138,7 +136,6 @@ local function on_created(event)
 	end
 	local tags = stack and stack.valid_for_read and stack.name == packed_name and stack.tags or nil
 	kind.register(entity, tags)
-	invalidate_buckets()
 end
 
 script.on_event(defines.events.on_built_entity, on_created, build_filter)
@@ -155,7 +152,6 @@ script.on_event(defines.events.on_entity_cloned, function(event)
 	else
 		item_unit.on_cloned(source, destination)
 	end
-	invalidate_buckets()
 end, clone_filter)
 
 -- The record of a unit entity and its kind; nil if it is not ours.
@@ -176,7 +172,6 @@ local function on_removed(event)
 	if not unit_data then return end
 	if event.buffer then kind.pack(unit_data, entity, event.buffer) end
 	kind.forget(unit_number, unit_data)
-	invalidate_buckets()
 end
 
 script.on_event(defines.events.on_player_mined_entity, on_removed, unit_filter)
@@ -191,7 +186,6 @@ script.on_event(defines.events.on_object_destroyed, function(event)
 	local unit_data, kind = find_unit(event.useful_id)
 	if unit_data then
 		kind.forget(event.useful_id, unit_data, true)
-		invalidate_buckets()
 	end
 end)
 
@@ -208,18 +202,31 @@ script.on_event(defines.events.on_robot_pre_mined, pre_mined, unit_filter)
 script.on_event(defines.events.on_marked_for_deconstruction, pre_mined, unit_filter)
 script.on_event(defines.events.on_space_platform_pre_mined, pre_mined, unit_filter)
 
-script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-	if event.setting ~= shared.power_setting then return end
-	shared.reset_power_multiplier()
-	for unit_number, unit_data in pairs(storage.units) do
-		if item_unit.ensure_valid(unit_data, unit_number) then
-			shared.update_power_usage(unit_data, item_unit.total(unit_data))
+local function change_unit_power(kind, units)
+	for unit_number, unit_data in pairs(units) do
+		unit_data.power_stacks = nil
+		if kind.ensure_valid(unit_data, unit_number) then
+			shared.update_power_usage(unit_data, kind.total(unit_data))
 		end
 	end
-	for unit_number, unit_data in pairs(storage.fluid_units) do
-		if fluid_unit.ensure_valid(unit_data, unit_number) then
-			shared.update_power_usage(unit_data, fluid_unit.total(unit_data))
-		end
+end
+
+local function refresh_indicators(kind, units)
+	for _, unit_data in pairs(units) do
+		if unit_data.entity and unit_data.entity.valid then kind.refresh_indicators(unit_data) end
+	end
+end
+
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+	if event.setting == shared.power_setting then
+		shared.reset_power_multiplier()
+		change_unit_power(item_unit, storage.units)
+		change_unit_power(fluid_unit, storage.fluid_units)
+	elseif event.setting == shared.indicators_setting then
+		shared.reset_indicators()
+		if not shared.indicators_enabled() then rendering.clear(script.mod_name) end
+		refresh_indicators(item_unit, storage.units)
+		refresh_indicators(fluid_unit, storage.fluid_units)
 	end
 end)
 

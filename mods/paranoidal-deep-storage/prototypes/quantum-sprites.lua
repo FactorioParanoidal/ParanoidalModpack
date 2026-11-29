@@ -16,11 +16,18 @@ local function sprite(id,index,tint)
 		x=index%32*12,y=math.floor(index/32)*6,width=12,height=6,tint=tint}
 end
 data:extend{sprite(0,0,{1,1,1})}
+-- Only these masks are produced by field.power, exhaustively checked over all
+-- (teeth, lit) pairs. Keep the same IDs, and keep full coverage for other inks.
+local rail_masks = {[0]={[16]=true,[17]=true,[64]=true,[68]=true},[1]={[48]=true,[128]=true,[224]=true}}
 for ink,hex in ipairs(atlas.ink) do
 	local tint={tonumber(hex:sub(1,2),16)/255,tonumber(hex:sub(3,4),16)/255,tonumber(hex:sub(5,6),16)/255}
 	local sprites={}
 	for exposure=0,1 do
-		for mask=1,255 do sprites[#sprites+1]=sprite(atlas.tile(ink,mask,exposure==1),exposure*255+mask,tint) end
+		for mask=1,255 do
+			if ink~=atlas.power or rail_masks[exposure][mask] then
+				sprites[#sprites+1]=sprite(atlas.tile(ink,mask,exposure==1),exposure*255+mask,tint)
+			end
+		end
 	end
 	data:extend(sprites)
 end

@@ -7,11 +7,12 @@
 --   count        - fluid in the counter, outside the tank
 --   comfortable  - amount kept in the tank
 --   previous_total - last total shown on the combinator/text
---   power, power_factor - power usage written to the power source, quality factor of the unit (caches)
---   text, shown, animation - render object ids, the rounded amount shown by `text`
+--   power, power_stacks, power_factor - power usage, number of stacks and quality factor (caches)
+--   text, animation - render object ids; shown_suffix/number cache the rounded label
 --   lag_id       - update slot
 
 local shared = require "scripts.shared"
+local registry = require "scripts.registry"
 
 local M = {}
 
@@ -71,7 +72,7 @@ function M.render_animation(unit_data)
 	shared.destroy_render(unit_data.animation)
 	unit_data.animation = nil
 	local item = unit_data.item
-	if not item then return end
+	if not item or not shared.indicators_enabled() then return end
 	local entity = unit_data.entity
 	local color = prototypes.fluid[item].base_color
 	unit_data.animation = rendering.draw_animation {
@@ -119,7 +120,7 @@ end
 
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
-	storage.fluid_units[unit_number] = nil
+	registry.set(storage.fluid_units, unit_number, nil)
 	if unit_data.powersource and unit_data.powersource.valid then unit_data.powersource.destroy() end
 	if unit_data.combinator and unit_data.combinator.valid then unit_data.combinator.destroy() end
 	shared.destroy_render(unit_data.text)
@@ -144,6 +145,7 @@ function M.ensure_valid(unit_data, unit_number)
 	end
 	if not (unit_data.combinator and unit_data.combinator.valid) then
 		shared.attach_combinator(unit_data, M.combinator_name, M.combinator_position(entity.position))
+		if not unit_data.item then shared.clear_combinator(unit_data.combinator) end
 		repaired = true
 	end
 	if repaired then
@@ -153,9 +155,17 @@ function M.ensure_valid(unit_data, unit_number)
 	return true
 end
 
-function M.update_exterior(unit_data, total)
+function M.refresh_indicators(unit_data)
+	M.render_animation(unit_data)
+	shared.clear_display_text(unit_data)
+	if unit_data.item and shared.indicators_enabled() then shared.update_display_text(unit_data, M.total(unit_data)) end
+end
+
+function M.update_exterior(unit_data, total, force)
+	local previous = unit_data.previous_total
 	unit_data.previous_total = total
-	shared.update_combinator(unit_data.combinator, {type = "fluid", name = unit_data.item, quality = "normal"}, total)
+	shared.update_combinator(unit_data.combinator, {type = "fluid", name = unit_data.item, quality = "normal"},
+		total, not force and previous or nil)
 	shared.update_display_text(unit_data, total)
 	shared.update_power_usage(unit_data, total)
 end
@@ -187,7 +197,7 @@ function M.update(unit_data, unit_number, force)
 
 	local total = unit_data.count + amount
 	if force or not unit_data.previous_total or math.abs(total - unit_data.previous_total) > EPSILON then
-		M.update_exterior(unit_data, total)
+		M.update_exterior(unit_data, total, force)
 	end
 end
 
@@ -219,6 +229,7 @@ function M.refresh(unit_data, unit_number)
 	if unit_data.item or M.detect_item(unit_data) then
 		M.update(unit_data, unit_number, true)
 	else
+		shared.clear_combinator(unit_data.combinator)
 		shared.update_power_usage(unit_data, 0)
 	end
 end
@@ -233,7 +244,7 @@ function M.register(entity, tags)
 		lag_id = math.random(0, shared.update_slots - 1)
 	}
 	attach_parts(unit_data)
-	storage.fluid_units[unit_number] = unit_data
+	registry.set(storage.fluid_units, unit_number, unit_data)
 	script.register_on_object_destroyed(entity)
 	if tags and tags.name then M.restore_from_tags(unit_data, tags) end
 	M.refresh(unit_data, unit_number)
@@ -280,7 +291,7 @@ function M.on_cloned(source, destination)
 			lag_id = math.random(0, shared.update_slots - 1),
 		}
 		attach_parts(unit_data)
-		storage.fluid_units[destination.unit_number] = unit_data
+		registry.set(storage.fluid_units, destination.unit_number, unit_data)
 		script.register_on_object_destroyed(destination)
 		if source_data then
 			unit_data.count = source_data.count
@@ -294,7 +305,7 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x, position.y - combinator_offset_y}
 	end
-	local tank = surface.find_entity(M.name, position)
+	local tank = shared.find_at(surface, M.name, position, destination.force_index)
 	local unit_data = tank and storage.fluid_units[tank.unit_number]
 	if not unit_data then return end -- the unit itself is cloned later and adopts this part
 
@@ -306,6 +317,7 @@ function M.on_cloned(source, destination)
 				destination.destructible = false
 				unit_data.powersource = destination
 				unit_data.power = nil
+				shared.update_power_usage(unit_data, M.total(unit_data))
 			end
 		end
 	elseif unit_data.combinator ~= destination then

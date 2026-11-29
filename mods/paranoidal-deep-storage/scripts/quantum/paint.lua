@@ -73,17 +73,21 @@ function Paint:polygon(points,tone,fill)
 	if fill then
 		local low,high=80,0
 		for _,p in ipairs(points) do low,high=min(low,p[2]*2),max(high,p[2]*2) end
+		local hits = self.scanline or {}
+		self.scanline = hits
 		for y=max(0,math.ceil(low)),min(self.height-1,floor(high)) do
-			local hits={}
 			for i,a in ipairs(points) do
 				local b=points[i%#points+1]
 				local ay,by=a[2]*2,b[2]*2
 				if (ay<=y and by>y) or (by<=y and ay>y) then hits[#hits+1]=(a[1]+(y-ay)/(by-ay)*(b[1]-a[1]))*2 end
 			end
-			table.sort(hits)
+			if #hits == 2 then
+				if hits[1] > hits[2] then hits[1],hits[2] = hits[2],hits[1] end
+			elseif #hits > 2 then table.sort(hits) end
 			for i=1,#hits-1,2 do
 				for x=max(0,math.ceil(hits[i])),min(127,floor(hits[i+1])) do put(self,x,y,tone) end
 			end
+			for i=#hits,1,-1 do hits[i]=nil end
 		end
 	else
 		for i,a in ipairs(points) do local b=points[i%#points+1];self:line(a[1],a[2],b[1],b[2],tone) end
@@ -92,13 +96,14 @@ end
 function Paint:merge(patterns)
 	for k,v in pairs(patterns) do self.patterns[k]=bor(self.patterns[k] or 0,v) end
 end
-function Paint:tiles(ink,into,under)
+function Paint:tiles(ink,into,under,fallback)
 	into=into or {}
 	for k,value in pairs(self.patterns) do
 		local mask=band(value,255)
 		local bright=value>=256
-		if under and under[k] then
-			mask=bor(mask,atlas.pattern(under[k]));bright=bright or atlas.exposure(under[k])==1
+		local bottom=(under and under[k]) or (fallback and fallback[k])
+		if bottom then
+			mask=bor(mask,atlas.pattern(bottom));bright=bright or atlas.exposure(bottom)==1
 		end
 		into[k]=atlas.tile(ink,mask,bright)
 	end

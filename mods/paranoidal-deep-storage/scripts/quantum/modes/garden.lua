@@ -2,23 +2,37 @@
 -- packing waves deform the whole bed, rather than only turning a finished rosette.
 local E=require "scripts.quantum.evolution"
 local model=require "scripts.quantum.model"
-local M={id="garden",base=13,hue=3,accent_shift=1}
+local M={id="garden",base=13,hue=3,accent_shift=1,shared_shape=true}
 local sin,cos,pi,sqrt,min,floor=math.sin,math.cos,math.pi,math.sqrt,math.min,math.floor
 local cycle,count=1597,210
 local tau=2*pi
 -- Consecutive Fibonacci numbers approximate the golden angle and make the seed
 -- address wrap exactly. A seed keeps its shape when the visible age window advances.
-local function angle(index) return tau*((index*610)%cycle)/cycle end
-local function seed(p,x,y,size,a,width,tone)
-	local dx,dy=cos(a)*size,sin(a)*size
-	local nx,ny=-sin(a)*size*width,cos(a)*size*width
-	p:polygon({{x+dx,y+dy},{x+dx*.25+nx,y+dy*.25+ny},{x-dx,y-dy},
-		{x+dx*.25-nx,y+dy*.25-ny}},tone,true)
+local addresses={}
+local function address(index)
+	local a=addresses[index]
+	if not a then
+		a={tau*((index*610)%cycle)/cycle,tau*((index*55)%cycle)/cycle,index%4==0 and 1 or 2,index%7==0}
+		addresses[index]=a
+	end
+	return a
 end
-function M.prepare(amount)
+-- Paint:polygon consumes its points synchronously; no polygon escapes the call.
+local quad={{},{},{},{}}
+local function seed(p,x,y,size,a,width,tone,ca,sa)
+	ca,sa=ca or cos(a),sa or sin(a)
+	local dx,dy=ca*size,sa*size
+	local nx,ny=-sa*size*width,ca*size*width
+	quad[1][1],quad[1][2]=x+dx,y+dy
+	quad[2][1],quad[2][2]=x+dx*.25+nx,y+dy*.25+ny
+	quad[3][1],quad[3][2]=x-dx,y-dy
+	quad[4][1],quad[4][2]=x+dx*.25-nx,y+dy*.25-ny
+	p:polygon(quad,tone,true)
+end
+function M.prepare(amount,magnitude)
 	return {feed=floor(math.fmod(amount,250*cycle)/31.25)%(cycle*8),
 		packing=floor(math.fmod(amount,12000)/12000*128)%128,
-		depth=floor(model.magnitude(amount)*32)}
+		depth=floor((magnitude or model.magnitude(amount))*32)}
 end
 function M.shape_key(s)
 	local d=s.detail
@@ -36,12 +50,13 @@ function M.draw(p,s,detail)
 	local rotation=.19*sin(depth*.41+material)
 	local split=.38+.34*sin(wave)
 	for j=count-1,0,-1 do
-		local index=(head-j)%cycle
-		local a=angle(index)+rotation
+		local seed_data=address((head-j)%cycle)
+		local a=seed_data[1]+rotation
 		local r=1.65*sqrt((j+fraction)/count)
 		-- Relative angles and radii change: this is not rigid rotation of one bitmap.
-		local theta=a+.22*sin(3*a+wave)*sin(r*1.7)+.06*cos(5*a-2*wave+depth*.11)
-		local radius=r*(1+.14*sin(3*a+wave)*sin(pi*r/1.65))
+		local ripple=sin(3*a+wave)
+		local theta=a+.22*ripple*sin(r*1.7)+.06*cos(5*a-2*wave+depth*.11)
+		local radius=r*(1+.14*ripple*sin(pi*r/1.65))
 		local u,v=radius*cos(theta),radius*sin(theta)
 		-- A bipolar (Cassini) map opens one bed into two growth centres.
 		-- Unlike a rigid rotation, this changes the large-scale packing and its waist.
@@ -51,13 +66,15 @@ function M.draw(p,s,detail)
 		local bx=side*sqrt(math.max(0,(modulus+real)*.5))
 		local by=(v>=0 and 1 or -1)*sqrt(math.max(0,(modulus-real)*.5))
 		local x,y=31.5+32*bx,17.5+17.5*by
-		local variation=tau*((index*55)%cycle)/cycle
-		local size=(1.65+.45*sin(variation+wave))*min(1,(j+fraction)*1.8)
+		local variation=seed_data[2]
+		local spread=sin(variation+wave)
+		local size=(1.65+.45*spread)*min(1,(j+fraction)*1.8)
 		local width=.72+.12*cos(variation-wave)
-		local tilt=math.atan2(by,bx-side*split)+.32*sin(variation+wave)
-		seed(p,x,y,size,tilt,width,index%4==0 and 1 or 2)
-		if index%7==0 then
-			detail:line(x-size*.45*cos(tilt),y-size*.45*sin(tilt),x+size*.3*cos(tilt),y+size*.3*sin(tilt),2)
+		local tilt=math.atan2(by,bx-side*split)+.32*spread
+		local ca,sa=cos(tilt),sin(tilt)
+		seed(p,x,y,size,tilt,width,seed_data[3],ca,sa)
+		if seed_data[4] then
+			detail:line(x-size*.45*ca,y-size*.45*sa,x+size*.3*ca,y+size*.3*sa,2)
 		end
 	end
 	s.centres={{31.5-32*split,17.5,wave},{31.5+32*split,17.5,wave}}

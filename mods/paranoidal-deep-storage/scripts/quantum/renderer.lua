@@ -20,12 +20,12 @@ end
 function M.attach(screen)
 	local state={rows={},cells={},tiles={}}
 	for y,gui in ipairs(screen.children) do
-		local row={gui=gui,pool={},entries={}}
+		local row={gui=gui,entries={}}
 		state.rows[y]=row
 		for _,widget in ipairs(gui.children) do
 			local tags=widget.tags
 			local entry={widget=widget,column=tags.column,span=tags.span}
-			row.pool[#row.pool+1]=widget;row.entries[#row.entries+1]=entry
+			row.entries[#row.entries+1]=entry
 			for x=entry.column,entry.column+entry.span-1 do state.cells[(y-1)*32+x]=entry end
 		end
 	end
@@ -36,7 +36,7 @@ local function add(state,row,y,index,column,span,id)
 		ignored_by_interaction=true,tags={column=column,span=span}}
 	widget.style.width=span*12;widget.style.height=6;widget.style.stretch_image_to_widget_size=true
 	local entry={widget=widget,column=column,span=span}
-	table.insert(row.pool,index,widget);table.insert(row.entries,index,entry)
+	table.insert(row.entries,index,entry)
 	for x=column,column+span-1 do state.cells[(y-1)*32+x]=entry end
 	return entry
 end
@@ -66,9 +66,12 @@ local function differences(dirty,now,old)
 	for k,v in pairs(now) do if old[k]~=v then dirty[k]=true end end
 	for k in pairs(old) do if not now[k] then dirty[k]=true end end
 end
-function M.update(state,base,power,motion)
+local empty={}
+function M.update(state,base,power,motion,mark)
+	mark=mark or empty
+	if state.base==base and state.power==power and state.motion==motion and state.mark==mark then return end
 	if not state.base then
-		for k=1,1280 do state.tiles[k]=motion[k] or power[k] or base[k] or 0 end
+		for k=1,1280 do state.tiles[k]=motion[k] or power[k] or mark[k] or base[k] or 0 end
 		for y,row in ipairs(state.rows) do
 			if #row.entries==0 then
 				local x=1
@@ -83,8 +86,9 @@ function M.update(state,base,power,motion)
 				-- Saved widgets have no local cache: initialize every occupied cell and blank.
 				for x=1,32 do
 					local k=(y-1)*32+x
-					if state.tiles[k]~=0 then single(state,k).sprite=path(state.tiles[k])
-					elseif state.cells[k].column==x then state.cells[k].widget.sprite=path(0) end
+					local id=state.tiles[k]
+					local widget=id~=0 and single(state,k) or (state.cells[k].column==x and state.cells[k].widget)
+					if widget and widget.sprite~=path(id) then widget.sprite=path(id) end
 				end
 			end
 		end
@@ -93,13 +97,26 @@ function M.update(state,base,power,motion)
 		if base~=state.base then differences(dirty,base,state.base) end
 		if power~=state.power then differences(dirty,power,state.power) end
 		if motion~=state.motion then differences(dirty,motion,state.motion) end
+		if mark~=state.mark then differences(dirty,mark,state.mark) end
+		local splits
 		for k in pairs(dirty) do
-			local id=motion[k] or power[k] or base[k] or 0
+			local id=motion[k] or power[k] or mark[k] or base[k] or 0
 			if state.tiles[k]~=id then
-				single(state,k).sprite=path(id);state.tiles[k]=id
+				state.tiles[k]=id
+				local entry=state.cells[k]
+				if entry.span==1 then entry.widget.sprite=path(id)
+				else
+					splits=splits or {}; splits[#splits+1]=k
+				end
 			end
 		end
+		-- Widget creation assigns observable GUI indices. A warm update must
+		-- split blanks in the same order as cold reattachment, even above key 1024.
+		if splits then
+			table.sort(splits)
+			for _,k in ipairs(splits) do single(state,k).sprite=path(state.tiles[k]) end
+		end
 	end
-	state.base,state.power,state.motion=base,power,motion
+	state.base,state.power,state.motion,state.mark=base,power,motion,mark
 end
 return M

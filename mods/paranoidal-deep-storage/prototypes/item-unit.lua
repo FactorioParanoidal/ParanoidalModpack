@@ -68,6 +68,7 @@ data:extend {
 		icon_mipmaps = 4,
 		name = "memory-unit",
 		inventory_size = 300,
+		quality_affects_inventory_size = false,
 		-- 2.0 ignores hr_version: use the high resolution sprite directly.
 		picture = {
 			filename = "__paranoidal-deep-storage__/graphics/entity/hr-memory-unit.png",
@@ -171,7 +172,6 @@ data:extend {
 		remove_decoratives = "false",
 		sprites = nothing,
 		activity_led_sprites = nothing,
-		activity_led_light_offsets = {{0, 0}, {0, 0}, {0, 0}, {0, 0}},
 		activity_led_light_offsets = {{0, 0}, {0, 0}, {0, 0}, {0, 0}},
 		selection_priority = 51,
 		placeable_by = {item = "memory-unit", count = 0}

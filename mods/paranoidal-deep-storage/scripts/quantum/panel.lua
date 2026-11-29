@@ -25,6 +25,28 @@ local function write_preferences(player)
 	return all[player.index]
 end
 
+-- Observations and their clock belong to an actual open window, not to the
+-- disposable Lua cache used to draw it. No game state is changed in on_load.
+local function existing_track(index, root)
+	local tracks = storage.pds_quantum_tracks
+	local track = tracks and tracks[index]
+	if track and track.root == root.index then return track end
+end
+
+function M.end_view(index, root_id)
+	local tracks = storage.pds_quantum_tracks
+	local track = tracks and tracks[index]
+	if track and (root_id == nil or root_id == track.root) then tracks[index] = nil end
+end
+
+local function start_track(index, root)
+	local tracks = storage.pds_quantum_tracks or {}
+	storage.pds_quantum_tracks = tracks
+	local track = {root = root.index}
+	tracks[index] = track
+	return track
+end
+
 local function build(parent)
 	local window = parent.add {type = "frame", name = "pds_quantum_window", direction = "vertical", caption = {L .. "title"}}
 	window.style.width = 448
@@ -56,13 +78,15 @@ function M.layout(player, root, view)
 	local dock = root.pds_dock
 	local form, window = dock.form, dock.pds_quantum_window
 	local wanted = not preferences(player).hidden
-	local changed = not view.ready or (window ~= nil) ~= wanted
+	local changed = (window ~= nil) ~= wanted
 	dock.style.maximal_height = math.max(160, math.floor(player.display_resolution.height / player.display_scale) - 72)
 	form.visible = true
 	form[M.toggle_name].caption = {L .. (wanted and "hide" or "show")}
 	if wanted then
 		if window and window.quantum.field.tags.renderer ~= 2 then
+			changed = true
 			window.destroy();window=nil
+			M.end_view(player.index, root.index)
 			view.screen,view.draw,view.labels=nil,nil,nil
 		end
 		if not window then window=build(dock) end
@@ -70,11 +94,13 @@ function M.layout(player, root, view)
 			local body=window.quantum
 			if #body[M.select_name].items ~= #choices then body[M.select_name].items=choices end
 			view.screen=renderer.attach(body.field)
+			view.body=body
+			view.track=existing_track(player.index,root)
 		end
-	elseif window then window.destroy() end
-	if not wanted then
-		view.screen,view.draw,view.track,view.labels=nil,nil,nil,nil
-		view.tick=nil
+	else
+		if window then window.destroy() end
+		M.end_view(player.index, root.index)
+		view.screen,view.draw,view.track,view.labels,view.body=nil,nil,nil,nil,nil
 	end
 	view.ready=true
 	if changed and root.tags.fluid then root.force_auto_center() end
@@ -98,10 +124,12 @@ end
 function M.forget_player(index)
 	local all = storage.pds_quantum_preferences
 	if all then all[index] = nil end
+	M.end_view(index)
 end
 
 function M.due(view, tick, force)
-	return view.screen and (force or not view.tick or tick - view.tick >= frame_step)
+	local last = view.track and view.track.tick
+	return view.screen and (force or not last or tick - last >= frame_step)
 end
 
 local function integer(n)
@@ -178,12 +206,12 @@ local function captions(view, body, sample, observation, desc, mode, position)
 	end
 end
 
-function M.render(player, root, view, sample, tick)
-	local elapsed = view.tick and math.max(0, tick - view.tick) or 0
-	view.tick = tick
+function M.render(player, root, view, sample, tick, pass)
 	local old = view.draw
-	local track = view.track or {}
+	local track = view.track or existing_track(player.index,root) or start_track(player.index,root)
 	view.track = track
+	local elapsed = track.tick and math.max(0, tick - track.tick) or 0
+	track.tick = tick
 	local proto = sample.prototype
 	local identity = proto and (proto.name .. ":" .. (sample.quality or "")) or nil
 	local changed = track.identity ~= identity or track.pending ~= sample.pending or not track.signature
@@ -204,28 +232,40 @@ function M.render(player, root, view, sample, tick)
 	local dir = rate ~= nil and (rate > 0 and 1 or rate < 0 and -1 or 0) or 0
 	if changed or track.dir ~= dir then track.phase = 0 end
 	track.dir = dir
+	local lanes
 	if dir ~= 0 then
-		local speed = model.transport(rate)
+		local speed
+		speed, lanes = model.transport(rate)
 		track.phase = ((track.phase or 0) + speed * elapsed / 60) % 1
 	end
 
 	local i = modes.by_id[preferences(player).mode or modes.default] or 1
 	local mode = modes.list[i]
 	local history_dirty=mode.history and history_changed
-	local settled=old and old.settled
+	local settled=track.settled
 	if history_dirty then
 		local history=track.history or empty
-		settled=#history>1 and tick-history[1].tick>=model.history_window
-		if settled then
-			for _,value in ipairs(history) do if value.amount~=sample.amount then settled=false;break end end
-		end
-		if settled and old and old.settled then history_dirty=false end
+		settled=#history>1 and tick-history[1].tick>=model.history_window and history[1].tick>=track.steady_since
+		if settled and track.settled then history_dirty=false end
 	end
-	local content_changed = not old or old.mode ~= mode.id or old.amount ~= sample.amount or changed or history_dirty
-	local desc = content_changed and field.describe(mode, sample.amount, track.signature, tick, track.history or empty) or old.desc
-	local base, geometry
-	if content_changed then base,geometry = field.base(mode,desc,old and old.geometry)
-	else base,geometry = old.base,old.geometry end
+	local content_changed = track.mode ~= mode.id or track.amount ~= sample.amount or changed or history_dirty
+	if content_changed then
+		track.mode,track.amount,track.draw_tick = mode.id,sample.amount,tick
+		track.still_history = nil
+		-- The stable Timeline keeps its last drawn positions even as equal-valued
+		-- observations slide through the live window. Keep those exact samples.
+		if mode.history and settled and track.history then
+			local still = {}
+			for i, value in ipairs(track.history) do still[i] = value end
+			track.still_history = still
+		end
+	end
+	track.settled=settled
+	local desc, base, geometry, mark
+	if content_changed or not old then
+		desc = field.describe(mode,sample.amount,track.signature,track.draw_tick,track.still_history or track.history or empty)
+		base,geometry,mark = field.layers(mode,desc,old and old.geometry,pass)
+	else desc,base,geometry,mark = old.desc,old.base,old.geometry,old.mark end
 	local teeth, lit
 	if old and old.watts == sample.watts and old.charge == sample.charge then
 		teeth, lit = old.teeth, old.lit
@@ -234,19 +274,20 @@ function M.render(player, root, view, sample, tick)
 	end
 	local power_changed = not old or old.teeth ~= teeth or old.lit ~= lit
 	local power = power_changed and field.power(teeth, lit) or old.power
-	local motion = dir == 0 and empty or field.motion(mode, desc, rate, track.phase, base)
-	renderer.update(view.screen,base,power,motion)
+	local motion = dir == 0 and empty or field.motion(mode, desc, rate, track.phase, base, lanes, mark)
+	renderer.update(view.screen,base,power,motion,mark)
 	local draw = old or {}
 	draw.geometry,draw.settled = geometry,settled
-	draw.mode, draw.amount, draw.base, draw.desc = mode.id, sample.amount, base, desc
+	draw.mode, draw.amount, draw.base, draw.desc, draw.mark = mode.id, sample.amount, base, desc, mark
 	draw.power, draw.motion, draw.teeth, draw.lit = power, motion, teeth, lit
 	draw.watts, draw.charge = sample.watts, sample.charge
 	view.draw = draw
-	captions(view, root.pds_dock.pds_quantum_window.quantum, sample, track, desc, mode, i)
+	captions(view, view.body or root.pds_dock.pds_quantum_window.quantum, sample, track, desc, mode, i)
 end
 
-function M.invalidate(view)
-	if view then view.track, view.tick = nil, nil end
+function M.invalidate(player, root, view)
+	M.end_view(player.index, root.index)
+	if view then view.track = nil end
 end
 
 return M

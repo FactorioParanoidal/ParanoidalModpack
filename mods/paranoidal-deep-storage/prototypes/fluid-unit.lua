@@ -103,8 +103,7 @@ data:extend {
 				{position = {0, -1}, direction = defines.direction.north, hide_connection_info = true},
 				{position = {1, 0},  direction = defines.direction.east, hide_connection_info = true},
 				{position = {-1, 0}, direction = defines.direction.west, hide_connection_info = true}
-			},
-			base_level = -1
+			}
 		},
 		two_direction_only = true,
 		collision_box = {{-1.2, -1.2}, {1.2, 1.2}},

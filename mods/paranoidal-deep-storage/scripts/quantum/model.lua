@@ -13,18 +13,25 @@ function M.magnitude(n)
 	return log(1 + n) / log2
 end
 
-local fibonacci = {1, 2}
-while true do
-	local i = #fibonacci
-	local next_value = fibonacci[i] + fibonacci[i - 1]
-	if next_value == math.huge then break end
-	fibonacci[i + 1] = next_value
+local logarithm = {[2]=log2}
+local fibonacci
+local function fib_table()
+	if fibonacci then return fibonacci end
+	fibonacci = {1, 2}
+	while true do
+		local i = #fibonacci
+		local next_value = fibonacci[i] + fibonacci[i - 1]
+		if next_value == math.huge then break end
+		fibonacci[i + 1] = next_value
+	end
+	return fibonacci
 end
 
 function M.scale(amount, base)
 	if amount == 0 then return nil, 0 end
 	if amount < 1 then return nil, amount end
 	if base == "fib" then
+		local fibonacci = fib_table()
 		local lo, hi = 1, #fibonacci
 		while lo < hi do
 			local mid = floor((lo + hi + 1) / 2)
@@ -34,7 +41,9 @@ function M.scale(amount, base)
 		return lo + 1, upper and (amount - lower) / (upper - lower) or amount / lower - 1
 	end
 	-- Verify the boundary; log rounding alone can misclassify a power or its predecessor.
-	local tier = floor(log(amount) / log(base))
+	local denom = logarithm[base]
+	if not denom then denom=log(base);logarithm[base]=denom end
+	local tier = floor(log(amount) / denom)
 	local power = base ^ tier
 	while power > amount do
 		tier = tier - 1
@@ -43,7 +52,7 @@ function M.scale(amount, base)
 	while power * base <= amount do
 		tier, power = tier + 1, power * base
 	end
-	return tier, min(1, log(amount / power) / log(base))
+	return tier, min(1, log(amount / power) / denom)
 end
 
 local function hash(s, seed)
@@ -65,10 +74,18 @@ function M.observe(state, tick, identity, amount, epsilon)
 	if not last or state.identity ~= identity or tick < last.tick or tick - last.tick > M.rate_window then
 		state.identity = identity
 		state.history = {{tick = tick, amount = amount}}
-		state.rate = nil
+		state.rate, state.steady_since = nil, tick
 		return true
 	end
 	if tick - last.tick < M.sample_period then return false end
+	if last.amount ~= amount then
+		state.steady_since = tick
+	elseif not state.steady_since then
+		-- An already open window from an older save has no equal-run timestamp.
+		local i = #history
+		while i > 1 and history[i-1].amount == amount do i = i-1 end
+		state.steady_since = history[i].tick
+	end
 	local cutoff = tick - M.history_window
 	while #history > 1 and history[2].tick <= cutoff do table.remove(history, 1) end
 	history[#history + 1] = {tick = tick, amount = amount}

@@ -10,11 +10,12 @@ function M.describe(mode, amount, signature, tick, history)
 	local tier, fraction = model.scale(amount, mode.base)
 	local description = {amount = amount, tier = tier, fraction = fraction, magnitude = model.magnitude(amount),
 		signature = signature, tick = tick, history = history}
-	if mode.prepare then description.detail = mode.prepare(amount) end
+	if mode.prepare then description.detail = mode.prepare(amount, description.magnitude) end
 	return description
 end
 
 -- Dark bezel and instrument marks are independent of the material geometry.
+local empty = {}
 local bezel = Paint.new()
 for _, x in ipairs({1, 62}) do
 	local dx = x == 1 and 1 or -1
@@ -33,7 +34,13 @@ local function framed(tiles)
 	return bezel:tiles(atlas.vacuum, tiles, tiles)
 end
 
-function M.base(mode, description, previous)
+-- The frame only depends on structural geometry and pigments. Leave exact
+-- marks as sparse overrides, so changing one does not touch the whole frame.
+local function same_signature(a,b)
+	return a==b or (a.seed==b.seed and a.twist==b.twist and a.offset==b.offset and a.lobes==b.lobes and a.fluid==b.fluid)
+end
+
+function M.layers(mode, description, previous, pass)
 	local amount = description.amount
 	-- 128 structural samples per doubling. Fine seams use the exact unquantized input.
 	-- This is a procedural scale step, not a raster-template approximation.
@@ -49,11 +56,23 @@ function M.base(mode, description, previous)
 			shape.magnitude = key/steps
 			shape.tier,shape.fraction = model.scale(shape.amount,mode.base)
 		end
-		local material, detail = Paint.new(field_height), Paint.new(field_height)
-		if amount == 0 and not mode.history then mode.empty(material)
-		else mode.draw(material, shape, detail) end
+		local material, detail
+		local other = pass and mode.shared_shape and pass[mode]
+		if other and other.key==key and other.empty==(amount==0) and same_signature(other.signature,description.signature) then
+			material,detail,shape = other.material,other.detail,other.shape
+		else
+			if mode.shared_shape then
+				-- An opted-in generator only sees its preparation and immutable material signature.
+				-- Its finished masks and landmarks contain no viewer or observation history.
+				shape = {detail=description.detail, signature=description.signature}
+			end
+			material,detail = Paint.new(field_height),Paint.new(field_height)
+			if amount == 0 and not mode.history then mode.empty(material)
+			else mode.draw(material, shape, detail) end
+		end
 		cache = {mode=mode.id,key=key,signature=description.signature,material=material,detail=detail,shape=shape,empty=amount==0}
 	end
+	if pass and mode.shared_shape then pass[mode] = cache end
 	local ink = amount > 0 and (2 + (mode.hue + description.signature.offset) % 5) or atlas.vacuum
 	local phase = atlas.phase(amount, description.signature.fluid)
 	local pigment = atlas.rotate(ink, phase)
@@ -62,25 +81,48 @@ function M.base(mode, description, previous)
 	if cache.pigment ~= pigment or cache.accent ~= accent then
 		local tiles = cache.material:tiles(pigment)
 		cache.colored = cache.detail:tiles(accent, tiles, tiles)
-		cache.frame = nil
+		local frame = tiles
+		if mode.mark and amount~=0 then
+			frame = {}
+			for k,v in pairs(tiles) do frame[k]=v end
+		end
+		cache.frame = framed(frame)
 		cache.pigment,cache.accent = pigment,accent
 	end
-	if cache.frame and not mode.mark then return cache.frame,cache end
-	local tiles = {}
-	for k,v in pairs(cache.colored) do tiles[k]=v end
-	if mode.mark and amount>0 then
-		local mark = Paint.new(field_height)
-		local material_mark = mode.mark_material and Paint.new(field_height) or nil
-		mode.mark(mark,description,cache.shape,material_mark)
-		if material_mark then material_mark:tiles(pigment,tiles,tiles) end
-		mark:tiles(accent,tiles,tiles)
+	if not mode.mark or amount==0 then return cache.frame,cache,empty end
+
+	local mark = Paint.new(field_height)
+	local material_mark = mode.mark_material and Paint.new(field_height) or nil
+	mode.mark(mark,description,cache.shape,material_mark)
+	local overrides = {}
+	if material_mark then material_mark:tiles(pigment,overrides,cache.colored) end
+	mark:tiles(accent,overrides,overrides,cache.colored)
+	for k,id in pairs(overrides) do
+		local datum = bezel_tiles[k]
+		if datum then
+			local mask = bit32.bor(atlas.pattern(id),atlas.pattern(datum))
+			id = atlas.tile(atlas.vacuum,mask,atlas.exposure(id)==1 or atlas.exposure(datum)==1)
+			overrides[k] = id
+		end
+		if id==cache.frame[k] then overrides[k]=nil end
 	end
-	tiles = framed(tiles)
-	if not mode.mark then cache.frame = tiles end
+	return cache.frame,cache,overrides
+end
+
+-- Flat composition for the catalogue and the pure renderer tests.
+function M.base(mode, description, previous)
+	local frame,cache,mark = M.layers(mode,description,previous)
+	if mark==empty then return frame,cache end
+	local tiles = {}
+	for k,v in pairs(frame) do tiles[k]=v end
+	for k,v in pairs(mark) do tiles[k]=v end
 	return tiles,cache
 end
 
+local rail = {}
 function M.power(teeth, lit)
+	local key = teeth*21+lit
+	if rail[key] then return rail[key] end
 	local p = Paint.new()
 	-- A logarithmic demand rail; bright teeth are the filled part of the live power buffer.
 	for i = 1, teeth do
@@ -88,12 +130,14 @@ function M.power(teeth, lit)
 		p:line(x, 37.5, x, 38.5, 1)
 		if i <= lit then p:line(x-.5, 37.5, x+.5, 37.5, 2) end
 	end
-	return p:tiles(atlas.power)
+	local tiles = p:tiles(atlas.power)
+	rail[key]=tiles
+	return tiles
 end
 
-function M.motion(mode, description, rate, phase, base)
-	if not rate or rate == 0 then return {} end
-	local _, lanes = model.transport(rate)
+function M.motion(mode, description, rate, phase, base, lanes, mark)
+	if not rate or rate == 0 then return empty end
+	if not lanes then local _, count = model.transport(rate); lanes=count end
 	local ink = rate > 0 and atlas.ingress or atlas.egress
 	local p = Paint.new(field_height)
 	local function path(t, lane)
@@ -109,7 +153,7 @@ function M.motion(mode, description, rate, phase, base)
 	for key in pairs(p.patterns) do
 		if bezel_tiles[key] then p.patterns[key] = nil end
 	end
-	return p:tiles(ink, nil, base)
+	return p:tiles(ink, nil, mark, base)
 end
 
 return M

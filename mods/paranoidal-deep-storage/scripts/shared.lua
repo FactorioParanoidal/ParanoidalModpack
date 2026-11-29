@@ -17,8 +17,16 @@ M.comfortable_slots = 150
 M.epsilon = 0.001
 
 M.power_setting = "memory-unit-power-usage"
+M.indicators_setting = "pds-world-indicators"
 
-function M.compactify(n)
+local show_indicators
+function M.reset_indicators() show_indicators = nil end
+function M.indicators_enabled()
+	if show_indicators == nil then show_indicators = settings.global[M.indicators_setting].value end
+	return show_indicators
+end
+
+local function compact_value(n)
 	n = floor(n)
 
 	local suffix = 1
@@ -26,17 +34,22 @@ function M.compactify(n)
 	while n >= 1000 do
 		new = floor(n / 100) / 10
 		if n == new then
-			return {"big-numbers.infinity"}
+			return "infinity"
 		else
 			n = new
 		end
 		suffix = suffix + 1
 	end
 
-	if suffix ~= 1 and floor(n) == n then n = tostring(n) .. ".0" end
+	return suffix, n
+end
 
+local function compact_text(suffix, n)
+	if n and suffix ~= 1 and floor(n) == n then n = tostring(n) .. ".0" end
 	return {"big-numbers." .. suffix, n}
 end
+
+function M.compactify(n) return compact_text(compact_value(n)) end
 
 -- Exact amount with digit groups: 1 234 567.
 function M.format_exact(n)
@@ -86,10 +99,10 @@ end
 -- Alt-mode amount. The rounded text changes far less often than the amount: it is written only when it differs
 -- from the one shown (unit_data.shown), the render object is looked up only then.
 function M.update_display_text(unit_data, total)
-	local text = M.compactify(total)
-	local key = text[1] .. "|" .. tostring(text[2])
-	if key == unit_data.shown and unit_data.text then return end
-
+	if not M.indicators_enabled() then return end
+	local suffix, number = compact_value(total)
+	if unit_data.text and unit_data.shown_suffix == suffix and unit_data.shown_number == number then return end
+	local text = compact_text(suffix, number)
 	local object = get_render(unit_data.text)
 	if object then
 		object.text = text
@@ -105,13 +118,13 @@ function M.update_display_text(unit_data, total)
 			color = {r = 1, g = 1, b = 1}
 		}.id
 	end
-	unit_data.shown = key
+	unit_data.shown_suffix, unit_data.shown_number = suffix, number
 end
 
 function M.clear_display_text(unit_data)
 	M.destroy_render(unit_data.text)
-	unit_data.text = nil
-	unit_data.shown = nil
+	unit_data.text, unit_data.shown_suffix, unit_data.shown_number = nil, nil, nil
+	unit_data.shown = nil -- pre-suffix cache in old saves
 end
 
 local function control_section(combinator)
@@ -119,31 +132,54 @@ local function control_section(combinator)
 	return control.get_section(1) or control.add_section()
 end
 
-function M.update_combinator(combinator, signal, count)
-	count = min(2147483647, floor(count))
-	control_section(combinator).set_slot(1, {
-		value = signal,
-		min = count,
-		max = count
-	})
+local function wire_count(total) return min(2147483647, floor(total)) end
+
+function M.update_combinator(combinator, signal, total, previous)
+	local count = wire_count(total)
+	local section = control_section(combinator)
+	if previous and wire_count(previous) == count and section.is_manual then
+		-- A script may have edited or replaced the slot since the last publication.
+		-- Read only on a would-be duplicate, and skip only an exact match.
+		local slot = section.get_slot(1)
+		local value = slot and slot.value
+		if type(value)=="table" and slot.min == count and slot.max == count and (value.type or "item") == signal.type
+			and value.name == signal.name and value.quality == signal.quality
+			and value.comparator == "=" and not slot.import_from and not slot.minimum_delivery_count
+			and (not slot.request_from or slot.request_from == "planet") then return end
+	end
+	section.set_slot(1, {value = signal, min = count, max = count})
 end
 
 function M.clear_combinator(combinator)
-	local section = control_section(combinator)
-	if section.get_slot(1).value then section.clear_slot(1) end
+	-- An absent section cannot be publishing a stale signal. Do not create one to clear it.
+	local control = combinator.get_control_behavior()
+	local section = control and control.get_section(1)
+	if section and section.is_manual and section.get_slot(1).value then section.clear_slot(1) end
 end
 
--- Hidden parts. A part already standing at its place (left by a lost unit, the previous owner mod of the
--- units or a clone) is taken over instead of creating a second one; the combinator keeps its circuit wires.
-local function find_or_create(entity, name, position)
-	local surface = entity.surface
-	local part = surface.find_entity(name, position)
-	if part and part.force_index ~= entity.force_index then
-		part.destroy()
-		part = nil
+-- find_entity(name, ...) means normal quality in 2.1. Match by name and exact
+-- centre regardless of quality, so adopted parts keep their wires and owner.
+function M.find_at(surface, names, position, force_index, quality)
+	local x,y = position.x or position[1],position.y or position[2]
+	local fallback, foreign
+	for _, entity in ipairs(surface.find_entities_filtered{name=names, position=position}) do
+		local p = entity.position
+		if p.x==x and p.y==y then
+			if entity.force_index==force_index then
+				if not quality or entity.quality.name==quality then return entity end
+				fallback = fallback or entity
+			else foreign = foreign or entity end
+		end
 	end
+	return fallback,foreign
+end
+
+local function find_or_create(entity, name, position)
+	local surface, quality = entity.surface, entity.quality
+	local part, foreign = M.find_at(surface, name, position, entity.force_index, quality.name)
 	if not part then
-		part = surface.create_entity {name = name, position = position, force = entity.force, quality = entity.quality}
+		if foreign then foreign.destroy() end
+		part = surface.create_entity {name = name, position = position, force = entity.force, quality = quality}
 	end
 	part.destructible = false
 	return part
@@ -230,8 +266,10 @@ M.unit_quality_factor = unit_quality_factor
 -- i.e. when the number of stored stacks changes; unit_data.power keeps the value written.
 local base_usage = 1000000 / 60
 function M.update_power_usage(unit_data, count)
-	local power_usage = (ceil(count / (unit_data.stack_size or 1000)) ^ 0.35) * power_multiplier() + base_usage
-	power_usage = power_usage * unit_quality_factor(unit_data)
+	local stacks = ceil(count / (unit_data.stack_size or 1000))
+	if unit_data.power ~= nil and unit_data.power_stacks == stacks then return end
+	local power_usage = ((stacks ^ 0.35) * power_multiplier() + base_usage) * unit_quality_factor(unit_data)
+	unit_data.power_stacks = stacks
 	if power_usage == unit_data.power then return end
 	local powersource = unit_data.powersource
 	powersource.power_usage = power_usage
@@ -245,7 +283,7 @@ function M.has_power(unit_data)
 	local buffer = unit_data.power or powersource.electric_buffer_size
 	local entity = unit_data.entity
 	if energy < buffer * 0.9 then
-		if energy ~= 0 then
+		if energy ~= 0 and M.indicators_enabled() then
 			rendering.draw_sprite {
 				sprite = "utility.electricity_icon",
 				x_scale = 0.5,
@@ -367,16 +405,16 @@ end
 
 -- Current name of a stored prototype, following recorded renames; nil if it is gone.
 function M.resolve(kind, name, exists)
-	local renames = storage.renames and storage.renames[kind] or {}
-	local steps = 0
-	while name and not exists(name) and steps < 32 do
-		local new = renames[name]
-		if not new then return nil end
-		name = new
-		steps = steps + 1
+	local renames = storage.renames and storage.renames[kind]
+	local seen
+	while type(name) == "string" do
+		if exists(name) then return name end
+		local next_name = renames and renames[name]
+		if not next_name or (seen and seen[name]) then return nil end
+		seen = seen or {}
+		seen[name] = true
+		name = next_name
 	end
-	if name and exists(name) then return name end
-	return nil
 end
 
 return M

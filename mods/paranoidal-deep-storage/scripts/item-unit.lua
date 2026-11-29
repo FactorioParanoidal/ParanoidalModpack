@@ -9,12 +9,13 @@
 --   previous_total      - last total applied to the combinator and power use
 --   display_total       - last total formatted for the Alt-mode label
 --   storage_unit        - logistic storage variant (cached on first use; the entity name never changes)
---   power, power_factor - power usage written to the power source, quality factor of the unit (caches)
---   text, shown, icon, icon_quality - render object ids, the rounded amount shown by `text`
+--   power, power_stacks, power_factor - power usage, number of stacks and quality factor (caches)
+--   text, icon, icon_quality - render object ids; shown_suffix/number cache the rounded label
 --   lag_id              - update slot
 
 local shared = require "scripts.shared"
 local variants = require "scripts.variants"
+local registry = require "scripts.registry"
 
 local M = {}
 
@@ -80,9 +81,12 @@ local function sync_storage_filter(unit_data)
 	end
 end
 
+-- get_item_count takes a synchronous value argument. Reuse it without caching the actual count.
+local count_filter = {}
 function M.inventory_count(unit_data)
 	if not unit_data.item then return 0 end
-	return unit_data.inventory.get_item_count {name = unit_data.item, quality = unit_data.quality}
+	count_filter.name, count_filter.quality = unit_data.item, unit_data.quality
+	return unit_data.inventory.get_item_count(count_filter)
 end
 
 -- Everything stored, chest included.
@@ -110,15 +114,17 @@ local function spill(entity, stack)
 	stack.clear()
 end
 
-function M.set_filter(unit_data)
+function M.set_filter(unit_data, matches)
 	local inventory = unit_data.inventory
 	local entity = unit_data.entity
 	local item, quality = unit_data.item, unit_data.quality
 	local filter = {name = item, quality = quality}
+	-- A synchronous get_contents()/is_empty() witness is valid only for this lock.
+	if matches == nil then matches = inventory.is_empty() end
 	for i = 1, #inventory do
-		local stack = inventory[i]
-		if stack.valid_for_read and (stack.name ~= item or stack.quality.name ~= quality) then
-			spill(entity, stack)
+		if not matches then
+			local stack = inventory[i]
+			if stack.valid_for_read and (stack.name ~= item or stack.quality.name ~= quality) then spill(entity, stack) end
 		end
 		inventory.set_filter(i, filter)
 	end
@@ -126,6 +132,7 @@ end
 
 function M.clear_filter(unit_data)
 	local inventory = unit_data.inventory
+	if not inventory.is_filtered() then return end
 	for i = 1, #inventory do
 		inventory.set_filter(i, nil)
 	end
@@ -138,7 +145,7 @@ function M.update_icon(unit_data)
 	unit_data.icon, unit_data.icon_quality = nil, nil
 
 	local item = unit_data.item
-	if not item then return end
+	if not item or not shared.indicators_enabled() then return end
 	local entity = unit_data.entity
 	unit_data.icon = rendering.draw_sprite {
 		sprite = "item/" .. item,
@@ -161,7 +168,7 @@ function M.update_icon(unit_data)
 	end
 end
 
-function M.lock(unit_data, item, quality)
+function M.lock(unit_data, item, quality, matches)
 	local prototype = prototypes.item[item]
 	unit_data.item = item
 	unit_data.quality = quality or "normal"
@@ -169,7 +176,7 @@ function M.lock(unit_data, item, quality)
 	unit_data.comfortable = prototype.stack_size * comfortable_slots(unit_data.entity)
 	unit_data.output_only = (not shared.is_storable(item)) or nil
 	unit_data.previous_total = nil
-	M.set_filter(unit_data)
+	M.set_filter(unit_data, matches)
 	M.update_icon(unit_data)
 	sync_storage_filter(unit_data)
 end
@@ -195,26 +202,28 @@ end
 -- Locks an empty unit to the first item put into it. Waits while the chest holds anything
 -- that cannot be stored: locking would spill it.
 function M.detect_item(unit_data)
-	local candidate
-	for _, content in pairs(unit_data.inventory.get_contents()) do
-		if not shared.is_storable(content.name) then return false end
-		candidate = candidate or content
-	end
-	if not candidate then
+	if unit_data.inventory.is_empty() then
 		-- An empty storage unit takes the item of a storage filter set by the player.
 		if not is_storage_unit(unit_data) then return false end
 		local name, quality = read_storage_filter(unit_data.entity)
 		if not (name and shared.is_storable(name) and prototypes.quality[quality]) then return false end
-		M.lock(unit_data, name, quality)
+		M.lock(unit_data, name, quality, true)
 		return true
 	end
-	M.lock(unit_data, candidate.name, candidate.quality)
+	local contents = unit_data.inventory.get_contents()
+	local candidate
+	for _, content in pairs(contents) do
+		if not shared.is_storable(content.name) then return false end
+		candidate = candidate or content
+	end
+	if not candidate then return false end
+	M.lock(unit_data, candidate.name, candidate.quality, #contents == 1)
 	return true
 end
 
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
-	storage.units[unit_number] = nil
+	registry.set(storage.units, unit_number, nil)
 	if unit_data.powersource and unit_data.powersource.valid then unit_data.powersource.destroy() end
 	if unit_data.combinator and unit_data.combinator.valid then unit_data.combinator.destroy() end
 	shared.destroy_render(unit_data.text)
@@ -240,6 +249,7 @@ function M.ensure_valid(unit_data, unit_number)
 	end
 	if not (unit_data.combinator and unit_data.combinator.valid) then
 		shared.attach_combinator(unit_data, M.combinator_name, M.combinator_position(entity.position))
+		if not unit_data.item then shared.clear_combinator(unit_data.combinator) end
 		repaired = true
 	end
 	if repaired then
@@ -255,9 +265,17 @@ local function update_display(unit_data, total)
 	unit_data.display_total = total
 end
 
-function M.update_exterior(unit_data, total)
+function M.refresh_indicators(unit_data)
+	M.update_icon(unit_data)
+	shared.clear_display_text(unit_data)
+	if unit_data.item and shared.indicators_enabled() then update_display(unit_data, M.total(unit_data)) end
+end
+
+function M.update_exterior(unit_data, total, force)
+	local previous = unit_data.previous_total
 	unit_data.previous_total = total
-	shared.update_combinator(unit_data.combinator, {type = "item", name = unit_data.item, quality = unit_data.quality}, total)
+	shared.update_combinator(unit_data.combinator, {type = "item", name = unit_data.item, quality = unit_data.quality},
+		total, not force and previous or nil)
 	shared.update_power_usage(unit_data, total)
 end
 
@@ -265,7 +283,7 @@ function M.update(unit_data, unit_number, force)
 	if not M.ensure_valid(unit_data, unit_number) then return end
 	if not force and not shared.has_power(unit_data) then
 		-- Inserters can still change the physical buffer; report the total without moving items.
-		if unit_data.item then update_display(unit_data, M.total(unit_data)) end
+		if unit_data.item and shared.indicators_enabled() then update_display(unit_data, M.total(unit_data)) end
 		return
 	end
 	if not unit_data.item and not M.detect_item(unit_data) then return end
@@ -274,7 +292,7 @@ function M.update(unit_data, unit_number, force)
 	local inventory = unit_data.inventory
 	local item, quality = unit_data.item, unit_data.quality
 	local comfortable = unit_data.comfortable
-	local inventory_count = inventory.get_item_count {name = item, quality = quality}
+	local inventory_count = M.inventory_count(unit_data)
 	local moved = false
 
 	if inventory_count > comfortable then
@@ -300,10 +318,17 @@ function M.update(unit_data, unit_number, force)
 
 	if moved then inventory.sort_and_merge() end
 	local total = unit_data.count + inventory_count
-	update_display(unit_data, total)
+	if shared.indicators_enabled() then update_display(unit_data, total) end
 	if force or total ~= unit_data.previous_total then
-		M.update_exterior(unit_data, total)
+		M.update_exterior(unit_data, total, force)
 	end
+end
+
+local function resize_chest(unit_data, overflow)
+	local entity = unit_data.entity
+	local ok, err = pcall(function() entity.set_inventory_size_override(chest, shared.buffer_slots, overflow) end)
+	if not ok then log("memory unit: chest size override failed: " .. tostring(err)) end
+	unit_data.inventory = entity.get_inventory(chest)
 end
 
 -- Keeps the chest at 300 slots whatever the unit quality. Items that do not fit go to the
@@ -313,11 +338,16 @@ function M.fix_buffer_size(unit_data)
 	local inventory = unit_data.inventory
 	local size = #inventory
 	if size == shared.buffer_slots then return end
+	if inventory.is_empty() then
+		-- No stacks can overflow. Nonempty legacy buffers still take the lossless path below.
+		resize_chest(unit_data)
+		return
+	end
 
 	local item, quality = unit_data.item, unit_data.quality
 	local to_counter = item and not unit_data.output_only
 	if to_counter then
-		local excess = inventory.get_item_count {name = item, quality = quality} - unit_data.comfortable
+		local excess = M.inventory_count(unit_data) - unit_data.comfortable
 		if excess > 0 then
 			unit_data.count = unit_data.count + inventory.remove {name = item, count = excess, quality = quality}
 		end
@@ -325,11 +355,7 @@ function M.fix_buffer_size(unit_data)
 	inventory.sort_and_merge()
 
 	local overflow = game.create_inventory(size)
-	local ok, err = pcall(function()
-		entity.set_inventory_size_override(chest, shared.buffer_slots, overflow)
-	end)
-	if not ok then log("memory unit: chest size override failed: " .. tostring(err)) end
-	unit_data.inventory = entity.get_inventory(chest)
+	resize_chest(unit_data, overflow)
 
 	for i = 1, #overflow do
 		local stack = overflow[i]
@@ -364,6 +390,8 @@ function M.refresh(unit_data, unit_number)
 	if unit_data.item or M.detect_item(unit_data) then
 		M.update(unit_data, unit_number, true)
 	else
+		-- An adopted/cloned combinator may still contain its donor's signal.
+		shared.clear_combinator(unit_data.combinator)
 		shared.update_power_usage(unit_data, 0)
 	end
 end
@@ -378,7 +406,7 @@ function M.register(entity, tags)
 		lag_id = math.random(0, shared.update_slots - 1)
 	}
 	attach_parts(unit_data)
-	storage.units[unit_number] = unit_data
+	registry.set(storage.units, unit_number, unit_data)
 	script.register_on_object_destroyed(entity)
 	M.fix_buffer_size(unit_data)
 	if tags and tags.name then M.restore_from_tags(unit_data, tags) end
@@ -432,7 +460,7 @@ function M.on_cloned(source, destination)
 			lag_id = math.random(0, shared.update_slots - 1),
 		}
 		attach_parts(unit_data)
-		storage.units[destination.unit_number] = unit_data
+		registry.set(storage.units, destination.unit_number, unit_data)
 		script.register_on_object_destroyed(destination)
 		if source_data then
 			unit_data.count = source_data.count
@@ -447,11 +475,7 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x - combinator_shift_x, position.y - combinator_shift_y}
 	end
-	local unit
-	for _, unit_name in ipairs(variants.names) do
-		unit = surface.find_entity(unit_name, position)
-		if unit then break end
-	end
+	local unit = shared.find_at(surface, variants.names, position, destination.force_index)
 	local unit_data = unit and storage.units[unit.unit_number]
 	if not unit_data then return end -- the unit itself is cloned later and adopts this part
 
@@ -463,6 +487,7 @@ function M.on_cloned(source, destination)
 				destination.destructible = false
 				unit_data.powersource = destination
 				unit_data.power = nil
+				shared.update_power_usage(unit_data, M.total(unit_data))
 			end
 		end
 	elseif unit_data.combinator ~= destination then
@@ -505,7 +530,7 @@ function M.pre_mined(unit_data)
 
 	local inventory = unit_data.inventory
 	local quality = unit_data.quality
-	local in_inventory = inventory.get_item_count {name = item, quality = quality}
+	local in_inventory = M.inventory_count(unit_data)
 	if in_inventory > 0 then
 		unit_data.count = unit_data.count + inventory.remove {name = item, count = in_inventory, quality = quality}
 	end
