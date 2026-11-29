@@ -97,7 +97,7 @@ function M.prepare(raw)
             type = "technology",
             name = research.name,
             localised_name = {"technology-name.ic-defect-control", tostring(level)},
-            localised_description = {"technology-description.ic-defect-control-preview"},
+            localised_description = {"technology-description.ic-defect-control-" .. level},
             icons = icons,
             order = "ic-defect-control-" .. string.format("%02d", level),
             prerequisites = prerequisites,

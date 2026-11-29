@@ -23,6 +23,7 @@ local individual = {
     "angels-basic-chemistry-2",
     "angels-basic-chemistry-3",
     "angels-bio-farm-advanced-upgrade-2",
+    "angels-bio-nutrient-paste-2",
     "angels-bio-paper-2",
     "angels-bio-paper-3",
     "angels-bio-processing-alien-2",
@@ -280,6 +281,7 @@ local individual = {
     "mercury-processing-2",
     "nuclear-fuel-2",
     "nuclear-fuel-3",
+    "paranoidal-beta8-big-lab",
     "phosphorus-processing-2",
     "ppd-transformers-2",
     "ppd-transformers-3",
@@ -345,6 +347,22 @@ local forwarded = {
     ["quality-module-3"] = "technology-description.quality-module",
     ["underground-energy-distribution-2"] = "technology-description.underground-energy-distribution",
 }
+
+-- EN/RU use the tier text via __1__; other locales keep the shared translation.
+local parameterized_series = {
+    ["effect-transmission"] = 3,
+    ["logistic-system"] = 3,
+}
+
+for base, levels in pairs(parameterized_series) do
+    for level = 1, levels do
+        local name = level == 1 and base or base .. "-" .. level
+        local technology = technologies[name]
+        if technology then
+            technology.localised_description = { "technology-description." .. base, { namespace .. name } }
+        end
+    end
+end
 
 for _, name in ipairs(individual) do
     local technology = technologies[name]
