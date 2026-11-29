@@ -2,6 +2,7 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - Ending the truce on Nauvis no longer posts a chat message. The truce and notifications on other surfaces are unchanged.
     - Native No Enemies suppresses truce information and enemy warnings the same way as a zero enemy base size.
     - Surface indexing and legacy upgrade reports are logged and shown in chat only with paranoidal-debug-chat enabled. AI debug prose and learning reports use Russian display names; saved tactic/state IDs, remote learning data and AI behaviour are unchanged.
     - The mod is renamed from RampantFixed to Paranoidal-Rampant (title "Paranoidal Rampant"). Prototype, setting, remote interface, command and storage names stay as they were; graphics and sound paths are __Paranoidal-Rampant__ now.

@@ -297,7 +297,7 @@ local function endTruce(map, siegeAIToggle, raidAIToggle)
 		map.state = AI_STATE_GROWING
 	end
 	-- Paranoidal: no "truce over" on a peaceful map (no enemy bases, nobody to attack).
-	if not peacefulMap.active() then
+	if map.surface.name ~= "nauvis" and not peacefulMap.active() then
 		game.print({"description.rampantFixed--peacefullModeEndNotification", map.surface.name})
 	end
 end
