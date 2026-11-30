@@ -13,6 +13,7 @@
 
 local shared = require "scripts.shared"
 local registry = require "scripts.registry"
+local telemetry = require "scripts.telemetry"
 
 local M = {}
 
@@ -57,15 +58,30 @@ function M.total(unit_data)
 	return unit_data.count + M.buffer(unit_data)
 end
 
--- One temperature for everything stored: mixing keeps the lower one, no weighted average.
--- Fluid that enters an empty unit keeps its own temperature.
+-- The physical reading belongs to the native segment. An isolated unit can
+-- enforce its colder temperature; connected tanks cannot have private temperatures.
+function M.observed_temperature(unit_data, amount, physical_temperature)
+	if amount <= EPSILON then return nil end
+	return physical_temperature or unit_data.temperature
+end
+
 function M.mix_temperature(unit_data, buffer_temperature)
 	if not buffer_temperature then return end
 	local stored = unit_data.temperature
-	local had_content = unit_data.count > EPSILON or (unit_data.previous_total or 0) > EPSILON
-	if not stored or not had_content or buffer_temperature < stored - TEMPERATURE_EPSILON then
+	if not stored or unit_data.count <= EPSILON or buffer_temperature < stored - TEMPERATURE_EPSILON then
 		unit_data.temperature = buffer_temperature
 	end
+end
+
+local function cool_owned_buffer(unit_data, entity, amount, temperature)
+	local segment = entity.get_fluid_segment_fluid(1)
+	-- The API changes the shared temperature even when setting only our volume.
+	-- Never use it if another storage owns any of that fluid.
+	if not segment or segment.amount ~= amount then return amount, temperature end
+	entity.set_fluid(1, {name=unit_data.item, amount=amount, temperature=unit_data.temperature})
+	local now, temperature = M.buffer(unit_data)
+	if amount ~= now then unit_data.count = unit_data.count + (amount - now) end
+	return now, temperature
 end
 
 function M.render_animation(unit_data)
@@ -89,6 +105,7 @@ function M.render_animation(unit_data)
 end
 
 function M.lock(unit_data, fluid, temperature)
+	if unit_data.item ~= fluid then telemetry.clear(unit_data) end
 	unit_data.item = fluid
 	unit_data.temperature = temperature or prototypes.fluid[fluid].default_temperature
 	unit_data.previous_total = nil
@@ -100,6 +117,7 @@ end
 -- Back to an empty unit without a filter. The counter is dropped: callers make sure it is empty
 -- or that its fluid no longer exists.
 function M.reset(unit_data)
+	telemetry.clear(unit_data)
 	unit_data.item = nil
 	unit_data.temperature = nil
 	unit_data.count = 0
@@ -171,9 +189,25 @@ function M.update_exterior(unit_data, total, force)
 	shared.update_power_usage(unit_data, total)
 end
 
+local function publish(unit_data, total, force)
+	local previous = unit_data.previous_total
+	if force or not previous or (total ~= previous and (math.abs(total-previous) > EPSILON or
+		math.floor(total) ~= math.floor(previous) or math.ceil(total/1000) ~= math.ceil(previous/1000))) then
+		M.update_exterior(unit_data, total, force)
+	end
+end
+
 function M.update(unit_data, unit_number, force)
 	if not M.ensure_valid(unit_data, unit_number) then return end
-	if not force and not shared.has_power(unit_data) then return end
+	if not force and not shared.has_power(unit_data) then
+		if unit_data.item then
+			local amount, physical_temperature = M.buffer(unit_data)
+			local total = unit_data.count + amount
+			telemetry.observe(unit_data, game.tick, total, M.observed_temperature(unit_data, total, physical_temperature), true)
+			publish(unit_data, total)
+		end
+		return
+	end
 	if not unit_data.item and not M.detect_item(unit_data) then return end
 
 	local entity = unit_data.entity
@@ -182,33 +216,43 @@ function M.update(unit_data, unit_number, force)
 	local amount, buffer_temperature = M.buffer(unit_data)
 	if amount > EPSILON then M.mix_temperature(unit_data, buffer_temperature) end
 
+	local moved = 0
 	if amount > comfortable then
 		local removed = entity.extract_fluid {name = item, amount = amount - comfortable} -- Factorio 2.1: remove_fluid{} renamed
 		unit_data.count = unit_data.count + removed
-		amount = amount - removed
+		moved = removed
 	elseif amount < comfortable and unit_data.count > EPSILON then
 		local to_add = math.min(comfortable - amount, unit_data.count)
 		if to_add > EPSILON then
 			local added = entity.insert_fluid {name = item, amount = to_add, temperature = unit_data.temperature}
 			unit_data.count = unit_data.count - added
-			amount = amount + added
+			moved = added
 		end
+	end
+	-- A native transfer changes the segment total; the tank is then assigned
+	-- its share. The return value is not necessarily the tank's local delta.
+	if moved > 0 then amount, buffer_temperature = M.buffer(unit_data) end
+	if amount > EPSILON and buffer_temperature and buffer_temperature - unit_data.temperature > TEMPERATURE_EPSILON then
+		amount, buffer_temperature = cool_owned_buffer(unit_data, entity, amount, buffer_temperature)
 	end
 	if unit_data.count < EPSILON then unit_data.count = 0 end
 
 	local total = unit_data.count + amount
-	if force or not unit_data.previous_total or math.abs(total - unit_data.previous_total) > EPSILON then
-		M.update_exterior(unit_data, total, force)
-	end
+	local temperature = M.observed_temperature(unit_data, total, amount > EPSILON and buffer_temperature or nil)
+	telemetry.observe(unit_data, game.tick, total, temperature, not force)
+	publish(unit_data, total, force)
 end
 
--- Moves the tank contents into the counter (before mining/deconstruction).
+-- Banks just this tank's share, leaving the rest of the segment in the network.
 function M.pre_mined(unit_data)
 	local fluid = unit_data.entity.get_fluid(1)
 	if not fluid or fluid.amount <= 0 then return end
 	-- A tank can fill before the first powered update has locked it.
-	if not unit_data.item then M.lock(unit_data, fluid.name, fluid.temperature) end
-	if fluid.name ~= unit_data.item then return end
+	if not unit_data.item then
+		M.lock(unit_data, fluid.name, fluid.temperature)
+		fluid = unit_data.entity.get_fluid(1)
+	end
+	if not fluid or fluid.name ~= unit_data.item then return end
 	M.mix_temperature(unit_data, fluid.temperature)
 	unit_data.count = unit_data.count + unit_data.entity.extract_fluid {name = fluid.name, amount = fluid.amount}
 end
@@ -292,6 +336,7 @@ function M.on_cloned(source, destination)
 		local source_data = storage.fluid_units[source.unit_number]
 		local unit_data = storage.fluid_units[destination.unit_number] or new_record(destination)
 		if source_data then
+			shared.note_body_clone(source, destination)
 			-- Early observation may already have moved physical surplus into this record.
 			unit_data.count = unit_data.count + source_data.count
 			if source_data.item then M.lock(unit_data, source_data.item, source_data.temperature) end
@@ -304,21 +349,16 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x, position.y - combinator_offset_y}
 	end
-	shared.adopt_cloned_part(M, storage.fluid_units, destination, position)
+	shared.adopt_cloned_part(M, storage.fluid_units, source, destination, position)
 end
 
 -- Mined unit: the unit item in the buffer is replaced by a packed unit with the contents.
 function M.pack(unit_data, entity, buffer)
 	if not buffer then return end -- destruction still loses the contents
-	local item, temperature = unit_data.item, unit_data.temperature
-	local count = unit_data.count or 0
-	-- Include any fluid still in the physical tank, even if mining bypassed the pre-mine hook.
-	local fluid = entity.get_fluid(1)
-	if fluid and fluid.amount > 0 and (not item or item == fluid.name) then
-		item = fluid.name
-		temperature = count > EPSILON and temperature and math.min(temperature, fluid.temperature) or fluid.temperature
-		count = count + fluid.amount
-	end
+	-- Bank the physical share once, while the tank is still valid. The engine
+	-- redistributes the remaining segment on removal; never pack that residue.
+	M.pre_mined(unit_data)
+	local item, temperature, count = unit_data.item, unit_data.temperature, unit_data.count or 0
 	if not (item and count > EPSILON) then return end
 
 	temperature = temperature or prototypes.fluid[item].default_temperature

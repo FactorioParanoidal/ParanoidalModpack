@@ -5,7 +5,14 @@ Date: 2026-11-01
     - One mod instead of deep-storage-unit 9.8.0 (Memory Storage, Paranoidal fork of 1.6.8 by notnotmelon, with the logistic memory units after Logistic Memory Units by restjack) and fluid-memory-storage 9.8.0 (Fluid Memory Storage, Paranoidal fork of 1.7.9 by notnotmelon). Prototype, technology, recipe, setting and locale key names are unchanged; gameplay, power formula, quality discount, refused items, temperature rule, packed units and windows work as before.
     - A wide quantum view below compact storage controls shows stock, scale, signed net change and configured demand. Eleven procedural views can be switched per player, for both item and fluid units.
     - A new 128x80 procedural renderer uses exact binary microtiles, separate geometry/pigment/detail caches and persistent sparse GUI cells. The display is 384x240; no prerecorded stock frames are used.
+    - Show observed stock records, the last full minute's net balance, cautious depletion estimates, and fluid temperature statistics above the quantum view.
+    - Append the whole active party to the existing cold archive by paying only for the new party's packing work.
+    - Add Automatic archiving research and opt-in stock thresholds; cancellation and unpacking do not immediately re-trigger archiving.
+    - Use the press artwork and native pictograms for archive actions, show elapsed dates in days/hours/minutes, and confirm packing and unpacking with an exact item count only.
+    - Research cold item archiving and infinite acceleration. Temporarily lock exchange to pack or unpack a party, with powered progress, cancellation, and a separate cold-storage demand.
   Optimizations:
+    - Skip work-buffer writes on a dry tick and compute archive energy and duration only when starting work.
+    - Reuse identical trigonometry and row terms in the fractal, loom and interference renderers without changing their rasters.
     - One scheduler updates both kinds (every unit once per second, as before) instead of one per mod, and one set of build, mine, clone and GUI handlers.
     - The windows are refreshed every 2 ticks only while a player has one open; before, each mod checked every connected player every 2 ticks all game long. Only changed display fields are written and the fluid panel reads one tank snapshot per refresh.
     - The power source is written only when the power usage changes (the number of stored stacks), and its buffer size is not read back on every update; the power setting is read once and the quality factor of a unit is cached.
@@ -23,6 +30,18 @@ Date: 2026-11-01
     - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
     - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
   Bugfixes:
+    - Inspecting a packed unit during its build event no longer consumes its contents as an empty body. A fluid deconstruction mark no longer drains neighbouring tanks before actual mining.
+    - Preserve physical stack data on manual withdrawal from legacy output-only units. Offer recovery for incompatible items in the plain unit, and require an empty native buffer to unpack an output-only material.
+    - Tie archive confirmations to the displayed material, quality and operation generation across mod reloads. A competing threshold edit no longer silently overwrites the other player's change.
+    - Show the selected view beside its scale, unlock Resonance dials at the exact powers of five, and refresh the current temperature independently of the depletion estimate.
+    - Honour an explicit threshold Apply or re-enable during unpacking. Cancellation still pauses auto-start. Observe rearm dips even without power and retry failed automatic starts on a bounded delay.
+    - Show why automatic archiving is waiting, and check the same buffer availability in manual confirmations and on start. Reject stale job actions and preserve unapplied threshold edits when another window updates the settings.
+    - Publish native buffer changes on the circuit and Alt display without power; keep deep exchange gated. Publish fluid counts crossing an integer or power-tier boundary even below the fluid epsilon.
+    - Read the actual tank share after native fluid transfers. Mining banks that share exactly once and no longer packs the fluid the engine leaves in the pipe network.
+    - Keep the lower mixing temperature in isolated tanks, without overriding temperatures of connected reservoirs. Report actual buffer and differing deep temperatures.
+    - Do not disable automatic archiving on transient upgrade marks or incompatible buffer contents. Restore exact slot filters after a rename during an archive job.
+    - Keep an existing unit's helper and wires when only another helper is cloned. Preserve any undelivered overflow stacks in the save rather than deleting their data.
+    - Avoid invalidated windows on display changes; keep the same GUI tree when geometry permits and offer scroll access at extreme scale.
     - Keep overlapping scripted units' helpers and circuit wires independent, including across forces. Resolve migrated item and quality names before a repaired helper queries physical stock.
     - Clear a donor's stale circuit signal when an empty unit adopts its helper. Follow arbitrary finite prototype rename chains and stop on a cycle.
     - Recognize a section toggle before the first refresh after load. Reattachment does not recenter an unchanged tank window; sparse widgets split in the same order with warm or cold view state.
@@ -35,6 +54,10 @@ Date: 2026-11-01
     - Bezel marks keep their neutral colour when the drawing or a transport trail crosses their tiles.
     - Fractional line endpoints are clipped before rounding can put them below the drawing area.
   Changes:
+    - Unify storage controls, stock telemetry, archive and quantum view in one bounded pane. Use a native player-inventory widget instead of the dummy column for plain units; retain native logistic requests and filters.
+    - Replace abbreviated show/hide buttons with a latched chart icon; click the drawing to cycle all eleven views, with the current view named in its tooltip.
+    - Remove the large checkerboard preview and overlapping status/power row. Bound archive buttons and wrap long labels; keep stock telemetry visible with the drawing hidden.
+    - Clarify the Archiving speed research description without changing existing jobs or research effects.
     - Added a default-on map setting for world indicators; disabling it hides only the memory units' Alt and power overlays and tank animation, not their windows or mechanics.
     - Phyllotaxis now fills the whole drawing area with a bounded moving age window of seeds. Stock opens and draws together two growth centres, changing the overall packing, seed shape and tilt instead of completing a small central colony.
     - Gravity lens now uses a binary-lens field: critical curves merge and separate, with caustics mapped from those curves. Both views use stock-sized phase keys as well as logarithmic depth, so large-stock increments are not lost to the old logarithmic-only cache.

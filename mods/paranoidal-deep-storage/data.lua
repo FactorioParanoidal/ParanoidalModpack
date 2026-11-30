@@ -1,5 +1,6 @@
 require "prototypes.gui-styles"
 require "prototypes.quantum-sprites"
 require "prototypes.item-unit"
+require "prototypes.archive"
 require "prototypes.logistic-units"
 require "prototypes.fluid-unit"

@@ -7,6 +7,7 @@ local M = {}
 local field_height = atlas.height - 4
 
 function M.describe(mode, amount, signature, tick, history)
+	amount = model.finite_stock(amount)
 	local tier, fraction = model.scale(amount, mode.base)
 	local description = {amount = amount, tier = tier, fraction = fraction, magnitude = model.magnitude(amount),
 		signature = signature, tick = tick, history = history}

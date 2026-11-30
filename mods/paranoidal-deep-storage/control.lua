@@ -9,6 +9,7 @@ local variants = require "scripts.variants"
 local gui = require "scripts.gui"
 local takeover = require "scripts.takeover"
 local registry = require "scripts.registry"
+local archive = require "scripts.archive"
 
 local update_slots = shared.update_slots
 
@@ -38,6 +39,7 @@ local function update_list(list, units, kind)
 end
 
 local function update_units(event)
+	shared.expire_clone_proofs(event.tick)
 	shared.hide_due_warnings(event.tick)
 	local slot = event.tick % update_slots
 	local units, fluids = storage.units, storage.fluid_units
@@ -58,12 +60,16 @@ end
 registry.population_changed = function()
 	sync_scheduler()
 	-- No later phase can consume cancelled pulses once the last body is gone.
-	if not scheduled then storage.pds_warning_hides = nil end
+	if not scheduled then
+		storage.pds_warning_hides = nil
+		shared.expire_clone_proofs()
+	end
 end
 
 script.on_init(setup)
 script.on_load(function()
 	sync_scheduler()
+	archive.sync()
 	gui.on_load()
 end)
 
@@ -85,6 +91,7 @@ script.on_configuration_changed(function(changes)
 	end
 	takeover.run()
 	sync_scheduler()
+	archive.sync()
 end)
 
 -- Event filters.
@@ -149,10 +156,13 @@ script.on_event(defines.events.script_raised_built, on_created, build_filter)
 script.on_event(defines.events.script_raised_revive, on_created, unit_filter)
 script.on_event(defines.events.on_space_platform_built_entity, on_created, unit_filter)
 
+clone_filter[#clone_filter + 1] = {filter = "name", name = archive.power_name}
 local fluid_parts = {[fluid_unit.name] = true, [fluid_unit.powersource_name] = true, [fluid_unit.combinator_name] = true}
 script.on_event(defines.events.on_entity_cloned, function(event)
 	local source, destination = event.source, event.destination
-	if fluid_parts[source.name] then
+	if source.name == archive.power_name then
+		destination.destroy()
+	elseif fluid_parts[source.name] then
 		fluid_unit.on_cloned(source, destination)
 	else
 		item_unit.on_cloned(source, destination)
@@ -169,13 +179,15 @@ local function find_unit(unit_number)
 end
 
 -- Mined units keep their contents in a packed item; destroyed units lose everything.
+local mined_events = {[defines.events.on_player_mined_entity]=true,[defines.events.on_robot_mined_entity]=true,
+	[defines.events.on_space_platform_mined_entity]=true}
 local function on_removed(event)
 	local entity = event.entity
 	if not (entity and entity.valid) then return end
 	local unit_number = entity.unit_number
 	local unit_data, kind = find_unit(unit_number)
 	if not unit_data then return end
-	if event.buffer then kind.pack(unit_data, entity, event.buffer) end
+	if mined_events[event.name] and event.buffer then kind.pack(unit_data, entity, event.buffer) end
 	kind.forget(unit_number, unit_data)
 end
 
@@ -194,18 +206,35 @@ script.on_event(defines.events.on_object_destroyed, function(event)
 	end
 end)
 
--- Before mining or deconstruction the chest or tank is emptied into the counter.
+-- Bank item stacks before robots can evacuate the chest. A fluid mark is not a withdrawal.
 local function pre_mined(event)
 	local entity = event.entity
 	if not (entity and entity.valid) then return end
 	local unit_data, kind = find_unit(entity.unit_number)
-	if unit_data then kind.pre_mined(unit_data) end
+	if not unit_data then return end
+	if unit_data.archive_guard and event.name == defines.events.on_marked_for_deconstruction then
+		local player = event.player_index and game.get_player(event.player_index)
+		entity.cancel_deconstruction(player and player.force or entity.force, player)
+		if player then player.create_local_flying_text{text={"pds-archive.protected"}, create_at_cursor=true} end
+		return
+	end
+	-- A connected segment would redistribute after every mark, including a
+	-- cancelled one. Fluid is banked exactly once by fluid_unit.pack at mining.
+	if kind ~= fluid_unit then kind.pre_mined(unit_data) end
 end
 
 script.on_event(defines.events.on_pre_player_mined_item, pre_mined, unit_filter)
 script.on_event(defines.events.on_robot_pre_mined, pre_mined, unit_filter)
 script.on_event(defines.events.on_marked_for_deconstruction, pre_mined, unit_filter)
 script.on_event(defines.events.on_space_platform_pre_mined, pre_mined, unit_filter)
+script.on_event(defines.events.on_marked_for_upgrade, function(event)
+	local entity = event.entity
+	local unit = storage.units[entity.unit_number]
+	if not unit or not unit.archive_guard then return end
+	local player = event.player_index and game.get_player(event.player_index)
+	entity.cancel_upgrade(player and player.force or entity.force, player)
+	if player then player.create_local_flying_text{text={"pds-archive.protected"}, create_at_cursor=true} end
+end, unit_filter)
 
 local function change_unit_power(kind, units)
 	for unit_number, unit_data in pairs(units) do
@@ -245,7 +274,8 @@ end)
 
 script.on_event(defines.events.on_gui_click, gui.on_gui_click)
 script.on_event(defines.events.on_gui_elem_changed, gui.on_gui_elem_changed)
-script.on_event(defines.events.on_gui_selection_state_changed, gui.on_gui_selection_state_changed)
+script.on_event(defines.events.on_gui_confirmed, gui.on_gui_confirmed)
+script.on_event(defines.events.on_gui_checked_state_changed, gui.on_gui_checked_state_changed)
 script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, gui.on_display_changed)
 script.on_event(defines.events.on_gui_opened, gui.on_gui_opened)
 script.on_event(defines.events.on_gui_closed, gui.on_gui_closed)

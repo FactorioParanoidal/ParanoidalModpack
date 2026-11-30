@@ -26,6 +26,9 @@ function M.draw(p,s,detail)
 	local winding=2+floor(floor(age)%12/3)
 	local radial,dx,dy,lift={},{},{},{}
 	for i=0,200 do radial[i],dx[i],dy[i],lift[i]=basis(i/200*start,age,winding,radius) end
+	local ribs=12+floor(f*8)+k%3*4
+	-- Rib endpoints differ only in radius offset; reuse both angles and lift.
+	for i=201,200+ribs do radial[i],dx[i],dy[i],lift[i]=basis((i-201)/ribs*start,age,winding,radius) end
 	for j=1,n do
 		local a=j*2*pi/n+age*.04
 		local cx=assemblies==1 and 31 or 31+14*cos(a)
@@ -41,12 +44,10 @@ function M.draw(p,s,detail)
 				px,py=x,y
 			end
 		end
-		local ribs=12+floor(f*8)+k%3*4
-		for i=0,ribs-1 do
-			local t=i/ribs*start
-			local x,y=knot(t,age,-.9,cx,cy,radius)
-			local nx,ny=knot(t,age,.9,cx,cy,radius)
-			p:line(x,y,nx,ny,1)
+		for i=201,200+ribs do
+			local r,x,y,z=radial[i],dx[i],dy[i],lift[i]
+			local a,b=r-.9,r+.9
+			p:line(cx+a*x,cy+a*.70*y+z,cx+b*x,cy+b*.70*y+z,1)
 		end
 		s.knots[#s.knots+1]={cx,cy,radius}
 	end

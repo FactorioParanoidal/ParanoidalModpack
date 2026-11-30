@@ -3,6 +3,7 @@
 local E=require "scripts.quantum.evolution"
 local M={id="tomograph",base=8,hue=2,accent_shift=2,quantized=true}
 local sin,cos,pi,floor=math.sin,math.cos,math.pi,math.floor
+local channel_angles={0,pi*.5,pi}
 function M.empty(p) p:ring(31,22,5,2,1);p:line(31,23,31,17,1,true) end
 local function section(address,depth,seed)
 	local x,y=29+1.9*depth,31-6.2*depth
@@ -34,7 +35,7 @@ function M.draw(p,s,detail)
 		local address,depth=level+j,j-phase
 		local slab=section(address,depth,seed)
 		if previous then
-			for _,a in ipairs({0,pi*.5,pi}) do
+			for _,a in ipairs(channel_angles) do
 				local ax,ay=at(previous,a);local bx,by=at(slab,a)
 				p:line(ax,ay,bx,by,1)
 			end

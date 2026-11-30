@@ -16,9 +16,10 @@ function M.draw(p,s,detail)
 		local radius=12*2^(phase-j)
 		local bend=.24+.085*sin(address*1.41421356237+seed)
 		local waist=.59+.075*cos(address*1.73205080757+seed)
+		local next_bend=.24+.085*sin((address+1)*1.41421356237+seed)
 		for sector=0,5 do
 			local axis=sector*pi/3
-			for _,mirror in ipairs({-1,1}) do
+			for mirror=-1,1,2 do
 				local ax,ay=point(radius*.47,axis)
 				local bx,by=point(radius*.95,axis+mirror*bend)
 				local cx,cy=point(radius*.66,axis+mirror*pi/6)
@@ -26,7 +27,7 @@ function M.draw(p,s,detail)
 				p:line(ax,ay,bx,by,1);p:line(bx,by,cx,cy,1)
 				p:line(cx,cy,dx,dy,1);p:line(dx,dy,ax,ay,1)
 				-- The fold exposes the next, half-sized mirrored facet as it expands.
-				local ex,ey=point(radius*.475,axis+mirror*(.24+.085*sin((address+1)*1.41421356237+seed)))
+				local ex,ey=point(radius*.475,axis+mirror*next_bend)
 				p:line(ax,ay,ex,ey,1)
 				if radius>=2 then detail:line(bx,by,dx,dy,2) end
 			end

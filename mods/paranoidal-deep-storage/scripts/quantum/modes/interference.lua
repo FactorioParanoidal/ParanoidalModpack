@@ -25,11 +25,12 @@ function M.draw(p, s)
 	-- No point outside this rectangle can pass the ellipse test below.
 	local left, right = max(2, ceil((31 - rx)*2)/2), min(61, floor((31 + rx)*2)/2)
 	for y = max(2, ceil((18 - ry)*2)/2), min(34, floor((18 + ry)*2)/2), 0.5 do
+		local v = y-18
+		local normal_y, y2 = (v/ry)^2, (v*stretch)^2
 		for x = left, right, 0.5 do
-			local u, v = x - 31, y - 18
-			local bound = (u / rx) ^ 2 + (v / ry) ^ 2
+			local u = x-31
+			local bound = (u / rx)^2 + normal_y
 			if bound <= 1 then
-				local y2 = (v * stretch) ^ 2
 				local a = sqrt((u + gap) ^ 2 + y2)
 				local b = sqrt((u - gap) ^ 2 + y2)
 				local amplitude = (cos(a * frequency) + cos(b * frequency + detune)) * (1 - 0.44 * bound)

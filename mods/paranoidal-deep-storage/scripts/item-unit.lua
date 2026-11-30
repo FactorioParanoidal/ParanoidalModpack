@@ -16,6 +16,8 @@
 local shared = require "scripts.shared"
 local variants = require "scripts.variants"
 local registry = require "scripts.registry"
+local telemetry = require "scripts.telemetry"
+local archive = require "scripts.archive"
 
 local M = {}
 
@@ -84,7 +86,7 @@ end
 -- get_item_count takes a synchronous value argument. Reuse it without caching the actual count.
 local count_filter = {}
 function M.inventory_count(unit_data)
-	if not unit_data.item then return 0 end
+	if not unit_data.item or unit_data.archive_job then return 0 end
 	count_filter.name, count_filter.quality = unit_data.item, unit_data.quality
 	return unit_data.inventory.get_item_count(count_filter)
 end
@@ -107,18 +109,6 @@ function M.unsafe_item(unit_data, contents)
 	return nil
 end
 
-local function spill(entity, stack)
-	entity.surface.spill_item_stack {
-		position = entity.position,
-		stack = stack,
-		enable_looted = true,
-		force = entity.force_index,
-		allow_belts = false,
-		use_start_position_on_failure = true,
-	}
-	stack.clear()
-end
-
 function M.set_filter(unit_data, matches)
 	local inventory = unit_data.inventory
 	local entity = unit_data.entity
@@ -128,13 +118,18 @@ function M.set_filter(unit_data, matches)
 	if matches == nil then
 		matches = inventory.is_empty() or only_matches(inventory.get_contents(), item, quality)
 	end
+	local overflow
 	for i = 1, #inventory do
 		if not matches then
 			local stack = inventory[i]
-			if stack.valid_for_read and (stack.name ~= item or stack.quality.name ~= quality) then spill(entity, stack) end
+			if stack.valid_for_read and (stack.name ~= item or stack.quality.name ~= quality) and not shared.spill_stack(entity, stack) then
+				overflow = overflow or game.create_inventory(#inventory)
+				if overflow[i].set_stack(stack) then stack.clear() end
+			end
 		end
 		inventory.set_filter(i, filter)
 	end
+	if overflow then shared.preserve_overflow(entity, overflow) end
 end
 
 function M.clear_filter(unit_data)
@@ -177,13 +172,15 @@ end
 
 function M.lock(unit_data, item, quality, matches)
 	local prototype = prototypes.item[item]
+	quality = quality or "normal"
+	if unit_data.item ~= item or unit_data.quality ~= quality then telemetry.clear(unit_data) end
 	unit_data.item = item
-	unit_data.quality = quality or "normal"
+	unit_data.quality = quality
 	unit_data.stack_size = prototype.stack_size
 	unit_data.comfortable = prototype.stack_size * comfortable_slots(unit_data.entity)
 	unit_data.output_only = (not shared.is_storable(item)) or nil
 	unit_data.previous_total = nil
-	M.set_filter(unit_data, matches)
+	if not unit_data.archive_job then M.set_filter(unit_data, matches) end
 	M.update_icon(unit_data)
 	sync_storage_filter(unit_data)
 end
@@ -191,6 +188,8 @@ end
 -- Back to an empty unit without a filter. The counter is dropped: callers make sure it is empty
 -- or that its item no longer exists.
 function M.reset(unit_data)
+	if unit_data.archive_guard then return end
+	telemetry.clear(unit_data)
 	unit_data.item = nil
 	unit_data.quality = nil
 	unit_data.stack_size = nil
@@ -198,6 +197,7 @@ function M.reset(unit_data)
 	unit_data.output_only = nil
 	unit_data.count = 0
 	unit_data.previous_total = nil
+	archive.observe_auto(unit_data, 0)
 	M.clear_filter(unit_data)
 	M.update_icon(unit_data)
 	sync_storage_filter(unit_data)
@@ -230,12 +230,17 @@ end
 
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
 function M.forget(unit_number, unit_data, lost)
+	archive.forget(unit_number, unit_data)
 	registry.set(storage.units, unit_number, nil)
 	shared.clear_warning(unit_data)
 	shared.release_parts(unit_data)
 	shared.destroy_render(unit_data.text)
 	shared.destroy_render(unit_data.icon)
 	shared.destroy_render(unit_data.icon_quality)
+	if lost and unit_data.archive then
+		log(string.format("memory unit %s disappeared: lost cold archive of %s x %s (%s)", unit_number,
+			unit_data.archive.count, unit_data.archive.item, unit_data.archive.quality))
+	end
 	if lost and unit_data.item and (unit_data.count or 0) > 0 then
 		log(string.format("memory unit %s disappeared without an event: lost %s x %s (%s)",
 			unit_number, unit_data.count, unit_data.item, unit_data.quality or "normal"))
@@ -249,6 +254,7 @@ function M.ensure_valid(unit_data, unit_number, migrating)
 		M.forget(unit_number, unit_data, true)
 		return false
 	end
+	if not (unit_data.inventory and unit_data.inventory.valid) then unit_data.inventory = entity.get_inventory(chest) end
 	local repaired = false
 	if not (unit_data.powersource and unit_data.powersource.valid) then
 		shared.attach_powersource(unit_data, M.powersource_name)
@@ -289,14 +295,36 @@ function M.update_exterior(unit_data, total, force)
 	shared.update_power_usage(unit_data, total)
 end
 
+local function publish(unit_data, total, force)
+	if shared.indicators_enabled() then update_display(unit_data, total) end
+	if force or total ~= unit_data.previous_total then M.update_exterior(unit_data, total, force) end
+end
+
 function M.update(unit_data, unit_number, force)
 	if not M.ensure_valid(unit_data, unit_number) then return end
-	if not force and not shared.has_power(unit_data) then
-		-- Inserters can still change the physical buffer; report the total without moving items.
-		if unit_data.item and shared.indicators_enabled() then update_display(unit_data, M.total(unit_data)) end
+	if unit_data.archive_job then
+		local previous = unit_data.previous_total
+		shared.update_combinator(unit_data.combinator, {type="virtual", name=archive.busy_signal, quality="normal"}, 1,
+			not force and previous == -1 and 1 or nil)
+		unit_data.previous_total = -1 -- different from all published active counts
+		shared.update_power_usage(unit_data, unit_data.count)
 		return
 	end
-	if not unit_data.item and not M.detect_item(unit_data) then return end
+	if not force and not shared.has_power(unit_data) then
+		-- Native exchange can change the physical buffer without powering deep stock
+		-- moves. Keep the signal, demand and Alt display at the observed amount.
+		if unit_data.item then
+			local total = M.total(unit_data)
+			archive.observe_auto(unit_data, total)
+			telemetry.observe(unit_data, game.tick, total, nil, true)
+			publish(unit_data, total)
+		else archive.observe_auto(unit_data, 0) end
+		return
+	end
+	if not unit_data.item and not M.detect_item(unit_data) then
+		archive.observe_auto(unit_data, 0)
+		return
+	end
 	sync_storage_filter(unit_data)
 
 	local inventory = unit_data.inventory
@@ -321,17 +349,17 @@ function M.update(unit_data, unit_number, force)
 	end
 
 	-- An item that can no longer be stored is released once everything was taken out.
-	if unit_data.output_only and unit_data.count == 0 and inventory_count == 0 then
+	if unit_data.output_only and not unit_data.archive and unit_data.count == 0 and inventory_count == 0 then
 		M.reset(unit_data)
 		return
 	end
 
 	if moved then inventory.sort_and_merge() end
 	local total = unit_data.count + inventory_count
-	if shared.indicators_enabled() then update_display(unit_data, total) end
-	if force or total ~= unit_data.previous_total then
-		M.update_exterior(unit_data, total, force)
-	end
+	telemetry.observe(unit_data, game.tick, total, nil, not force)
+	if force then archive.observe_auto(unit_data, total)
+	elseif archive.try_auto(unit_data, total) then return end
+	publish(unit_data, total, force)
 end
 
 local function resize_chest(unit_data, overflow)
@@ -344,6 +372,7 @@ end
 -- Keeps the chest at 300 slots whatever the unit quality. Items that do not fit go to the
 -- counter (the locked item) or are spilled (anything else); nothing is deleted.
 function M.fix_buffer_size(unit_data)
+	if unit_data.archive_job then return end
 	local entity = unit_data.entity
 	local inventory = unit_data.inventory
 	local size = #inventory
@@ -374,11 +403,11 @@ function M.fix_buffer_size(unit_data)
 				unit_data.count = unit_data.count + stack.count
 				stack.clear()
 			else
-				spill(entity, stack)
+				shared.spill_stack(entity, stack)
 			end
 		end
 	end
-	overflow.destroy()
+	shared.preserve_overflow(entity, overflow)
 end
 
 -- Contents of a packed unit (or of a unit taken over from deep-storage-unit). Renamed items follow
@@ -453,9 +482,14 @@ function M.migrate(unit_number, unit_data)
 				log("memory unit " .. unit_number .. ": quality " .. tostring(unit_data.quality) .. " removed, contents kept as normal")
 				quality = "normal"
 			end
+			local old_item, old_quality = unit_data.item, unit_data.quality
 			M.lock(unit_data, item, quality)
+			archive.migrate_filters(unit_data, old_item, old_quality)
+			if unit_data.archive then unit_data.archive.item, unit_data.archive.quality = item, quality end
 		else
-			game.print {"mod-gui.migrated-item", shared.compactify(unit_data.count), unit_data.item}
+			local lost = unit_data.count + (unit_data.archive and unit_data.archive.count or 0)
+			archive.discard_removed(unit_data)
+			game.print {"mod-gui.migrated-item", shared.compactify(lost), unit_data.item}
 			M.reset(unit_data)
 		end
 	end
@@ -470,8 +504,14 @@ function M.on_cloned(source, destination)
 		local source_data = storage.units[source.unit_number]
 		local unit_data = storage.units[destination.unit_number] or new_record(destination)
 		if source_data then
-			-- Early observation may already have moved physical surplus into this record.
-			unit_data.count = unit_data.count + source_data.count
+			shared.note_body_clone(source, destination)
+			-- No archived or frozen party follows a clone. Ordinary active
+			-- stock keeps its pre-archive clone behaviour.
+			archive.clone_buffer(source_data, unit_data)
+			if not source_data.archive_job then
+				-- Early observation may already have moved physical surplus here.
+				unit_data.count = unit_data.count + source_data.count
+			end
 			if source_data.item then M.lock(unit_data, source_data.item, source_data.quality) end
 		end
 		M.fix_buffer_size(unit_data)
@@ -483,14 +523,16 @@ function M.on_cloned(source, destination)
 	if name == M.combinator_name then
 		position = {position.x - combinator_shift_x, position.y - combinator_shift_y}
 	end
-	shared.adopt_cloned_part(M, storage.units, destination, position)
+	shared.adopt_cloned_part(M, storage.units, source, destination, position)
 end
 
 -- Mined unit: the unit item in the buffer is replaced by a packed unit with the contents.
 -- Only the unit item is replaced: anything else in the buffer (chest contents) stays.
 function M.pack(unit_data, entity, buffer)
 	local item = unit_data.item
-	local count = unit_data.count or 0
+	-- If an event supplies a mining buffer, use the ordinary packed item
+	-- for both parties. Script-raised destruction has no mining buffer.
+	local count = (unit_data.count or 0) + (unit_data.archive and unit_data.archive.count or 0)
 	if not (buffer and item and count > 0) then return end
 
 	shared.pack_mined(entity, buffer, {
@@ -510,6 +552,7 @@ end
 
 -- Before mining or deconstruction the chest is emptied into the counter.
 function M.pre_mined(unit_data)
+	if unit_data.archive_job then return end
 	local item = unit_data.item
 	if not item or unit_data.output_only then return end
 
@@ -520,5 +563,7 @@ function M.pre_mined(unit_data)
 		unit_data.count = unit_data.count + inventory.remove {name = item, count = in_inventory, quality = quality}
 	end
 end
+
+archive.refresh = function(unit) M.refresh(unit, unit.entity.unit_number) end
 
 return M

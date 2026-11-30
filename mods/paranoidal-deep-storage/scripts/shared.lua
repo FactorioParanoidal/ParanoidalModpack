@@ -164,6 +164,19 @@ end
 -- only the actual references in unit records establish ownership. This disposable
 -- index is rebuilt on the first part operation after load. Healthy periodic visits do not use it.
 local claims, part_ids
+local clone_tick, clone_donors
+
+function M.expire_clone_proofs(tick)
+	if clone_tick and clone_tick ~= tick then clone_tick, clone_donors = nil, nil end
+end
+
+function M.note_body_clone(source, destination)
+	local tick = game.tick
+	M.expire_clone_proofs(tick)
+	if not clone_donors then clone_tick, clone_donors = tick, {} end
+	clone_donors[destination.unit_number] = source.unit_number
+end
+
 local function remember(unit, field, part)
 	local ids = part_ids[field]
 	local old, id = ids[unit], part and part.valid and part.unit_number or nil
@@ -241,27 +254,34 @@ function M.attach_combinator(unit_data, name, position)
 	unit_data.previous_total = nil
 end
 
-function M.adopt_cloned_part(kind, units, destination, position)
+function M.adopt_cloned_part(kind, units, source, destination, position)
 	index_parts()
 	if claims[destination.unit_number] then return end
 	local field = destination.name == kind.powersource_name and "powersource" or "combinator"
 	local x, y = position.x or position[1], position.y or position[2]
-	local count, missing, receiver, needs_part = 0, 0, nil, nil
+	local donors = field == "combinator" and clone_tick == game.tick and clone_donors
+	local count, missing, receiver, needs_part, matched = 0, 0, nil, nil, nil
 	for _, body in ipairs(destination.surface.find_entities_filtered{name=kind.names, position=position, force=destination.force}) do
 		if centered(body, x, y) then
-			receiver = units[body.unit_number]
-			if not receiver then return end -- body not registered yet: leave clone available for first attachment
+			local id = body.unit_number
+			receiver = units[id]
+			if not receiver then return end -- body not registered yet: leave clone for first attachment
 			count = count + 1
+			local donor = donors and units[donors[id]]
+			if donor and donor[field] == source then
+				if matched then return end -- two cloned bodies do not establish a unique owner
+				matched = receiver
+			end
 			if not (receiver[field] and receiver[field].valid) then missing, needs_part = missing + 1, receiver end
 		end
 	end
 	if count == 0 then return end -- helper cloned first
-	if count > 1 then
-		if missing == 0 then destination.destroy(); return end -- no receiver; keep every owner's working helpers/wires
-		if missing > 1 then return end -- no unique receiver; normal repair can adopt the unclaimed part
-		receiver = needs_part
-	end
-	if field == "powersource" and receiver.powersource and receiver.powersource.valid then destination.destroy(); return end
+	if matched then
+		receiver = matched
+		donors[receiver.entity.unit_number] = nil
+	elseif missing == 1 then receiver = needs_part
+	elseif missing > 1 then return -- normal repair can adopt an unclaimed part
+	else destination.destroy(); return end -- a helper alone may never replace a healthy owner's wires
 	destination.destructible = false
 	replace_part(receiver, field, destination)
 	if field == "powersource" then
@@ -341,15 +361,31 @@ M.unit_quality_factor = unit_quality_factor
 -- Fluids count with a "stack size" of 1000. The power source is written only when the usage changes,
 -- i.e. when the number of stored stacks changes; unit_data.power keeps the value written.
 local base_usage = 1000000 / 60
+local function power_for_stacks(unit_data, stacks)
+	return ((stacks ^ 0.35) * power_multiplier() + base_usage) * unit_quality_factor(unit_data)
+end
+
+function M.nominal_power_usage(unit_data, count)
+	return power_for_stacks(unit_data, ceil(count / (unit_data.stack_size or 1000)))
+end
+
 function M.update_power_usage(unit_data, count)
 	local stacks = ceil(count / (unit_data.stack_size or 1000))
 	if unit_data.power ~= nil and unit_data.power_stacks == stacks then return end
-	local power_usage = ((stacks ^ 0.35) * power_multiplier() + base_usage) * unit_quality_factor(unit_data)
+	local power_usage = power_for_stacks(unit_data, stacks)
+	local job, archive = unit_data.archive_job, unit_data.archive
+	if job and job.operation == "pack" then
+		-- Only the frozen active party moves to the work interface.
+		power_usage = archive and archive.reference * 0.1 or 0
+	elseif archive and not job then power_usage = power_usage + archive.reference * 0.1 end
 	unit_data.power_stacks = stacks
 	if power_usage == unit_data.power then return end
 	local powersource = unit_data.powersource
 	powersource.power_usage = power_usage
-	powersource.electric_buffer_size = power_usage
+	-- The dedicated work interface pays for packaging. Do not carry the old
+	-- operating charge into it or make a zero-size GUI buffer.
+	powersource.electric_buffer_size = math.max(1, power_usage)
+	if power_usage == 0 then powersource.energy = 0 end
 	unit_data.power = power_usage
 end
 
@@ -388,12 +424,16 @@ local function show_warning(unit, entity)
 	list[#list+1] = sprite
 end
 
+function M.has_charge(energy, demand)
+	return energy >= demand * 0.9
+end
+
 function M.has_power(unit_data)
 	local powersource = unit_data.powersource
 	local energy = powersource.energy
 	local buffer = unit_data.power or powersource.electric_buffer_size
 	local entity = unit_data.entity
-	if energy < buffer * 0.9 then
+	if not M.has_charge(energy, buffer) then
 		if energy ~= 0 and M.indicators_enabled() then show_warning(unit_data, entity)
 		elseif unit_data.weak_warning then M.clear_warning(unit_data) end
 		return false
@@ -460,6 +500,35 @@ function M.refusal_text(name)
 	local localised_name = prototypes.item[name] and prototypes.item[name].localised_name or name
 	if reason == "spoil" then return {"entity-status.cannot-store", localised_name} end
 	return {"entity-status.cannot-store-data", localised_name}
+end
+
+-- Keep the complete native stacks if the world cannot accept a spill. The
+-- exceptional escrow is not part of the active/cold counter and is never replayed.
+function M.spill_stack(entity, stack)
+	local surface = entity.surface
+	if surface.platform then return false end
+	local count = stack.count
+	local drops = surface.spill_item_stack{position=entity.position, stack=stack, enable_looted=true,
+		force=entity.force_index, allow_belts=false, use_start_position_on_failure=true, drop_full_stack=true}
+	local delivered = 0
+	for _, drop in ipairs(drops) do
+		if drop.valid and drop.stack.valid_for_read then delivered = delivered + drop.stack.count end
+	end
+	if delivered >= count then stack.clear(); return true end
+	if delivered > 0 then stack.count = count - delivered end
+	return false
+end
+
+function M.preserve_overflow(entity, overflow)
+	if overflow.is_empty() then overflow.destroy(); return end
+	local records = storage.pds_overflow_conflicts or {}
+	storage.pds_overflow_conflicts = records
+	local number = entity.unit_number
+	local list = records[number] or {}
+	records[number] = list
+	list[#list+1] = {surface=entity.surface.name, position=entity.position, inventory=overflow}
+	log("Memory storage "..number..": undelivered stacks retained in storage.pds_overflow_conflicts")
+	game.print{"mod-gui.memory-buffer-conflict", number}
 end
 
 -- Mining is not cancellable here. If another handler took the shell, don't mint a

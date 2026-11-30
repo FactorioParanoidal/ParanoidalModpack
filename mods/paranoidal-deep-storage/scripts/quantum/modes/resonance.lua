@@ -1,5 +1,5 @@
 -- Each orbit is a modular dial with a prime number of stops. The stations read N modulo p.
-local M = {id = "resonance", base = 5, hue = 4, quantized = 512}
+local M = {id = "resonance", base = 5, hue = 4}
 local min, floor, cos, sin, pi = math.min, math.floor, math.cos, math.sin, math.pi
 local fmod = math.fmod -- `%` in Lua 5.2 can overflow the quotient product for very large doubles.
 local primes = {3, 5, 7, 11, 13, 17, 19, 23}
@@ -9,9 +9,17 @@ function M.empty(p)
 	p:diamond(31, 18, 4, 3)
 end
 
+local function orbits_at(s) return min(#primes, 1 + (s.tier or 0)) end
+
+function M.shape_key(s)
+	-- Keep the radius quantized, but a newly unlocked dial is an exact datum.
+	return floor(s.magnitude * 512) * (#primes + 1) + orbits_at(s)
+end
+
 function M.draw(p, s)
-	local orbits = min(#primes, 1 + (s.tier or 0))
-	local g = s.magnitude / (s.magnitude + 7)
+	local orbits = orbits_at(s)
+	local magnitude = floor(s.magnitude * 512) / 512
+	local g = magnitude / (magnitude + 7)
 	local aspect = 0.52 + 0.05 * s.signature.twist
 	local angle_offset = s.signature.twist * 0.65
 	s.orbit_data={}

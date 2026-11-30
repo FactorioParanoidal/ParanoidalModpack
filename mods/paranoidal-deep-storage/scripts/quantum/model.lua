@@ -28,6 +28,7 @@ local function fib_table()
 end
 
 function M.scale(amount, base)
+	amount = M.finite_stock(amount)
 	if amount == 0 then return nil, 0 end
 	if amount < 1 then return nil, amount end
 	if base == "fib" then
@@ -108,6 +109,8 @@ function M.transport(rate)
 end
 
 function M.power_marks(watts, charge)
+	if not watts or watts ~= watts then watts = 0 end
+	if not charge or charge ~= charge then charge = 0 end
 	local teeth = watts > 0 and min(20, 1 + floor(log(1 + watts / 1e6, 2) * 4)) or 0
 	return teeth, floor(teeth * max(0, min(charge, 1)) + 0.5)
 end
