@@ -373,6 +373,7 @@ if data.raw.item["ash"] and mods["pycoalprocessing"] then
 
     if BI.Settings.BI_Bio_Fuel then
         thxbob.lib.recipe.replace_ingredient("bi-biomass-3", "bi-ash", "ash")
+        data.raw.recipe["bi-biomass-3"].localised_description[2] = "[img=item/ash]"
         thxbob.lib.recipe.replace_ingredient("bi-sulfur", "bi-ash", "ash")
         thxbob.lib.recipe.replace_ingredient("bi-sulfur-angels", "bi-ash", "ash")
 
