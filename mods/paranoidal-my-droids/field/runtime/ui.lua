@@ -1,0 +1,480 @@
+local C = require("field.shared")
+local U = require("field.runtime.common")
+local R = require("field.runtime.registry")
+local Job = require("field.runtime.jobs")
+local S = require("field.runtime.stock")
+local M = {}
+local L = U.label
+local root_name = "my-droids-field"
+local names = {repair="SEAM ШОВ Шов шов",courier="LOT ЛОТ Лот лот",scout="DEW РОСА Роса роса",
+               lab="ASSAY ПРОБА Проба проба",power="RESERVE РЕЗЕРВ Резерв резерв"}
+local port_names = {C.role.courier.port,C.role.lab.port}
+
+local function child(p,kind,name,caption,style)
+  return p.add{type=kind,name=name,caption=caption,style=style}
+end
+local function dropdown(p,name,items,index)
+  local e=p.add{type="drop-down",name=name,items=items,selected_index=index or 1}
+  e.style.horizontally_stretchable=true
+  return e
+end
+local function label(p,name,caption,style)
+  local e=child(p,"label",name,caption,style)
+  e.style.single_line=false
+  return e
+end
+local function button(p,name,key)
+  return child(p,"button",name,L(key or name))
+end
+local function line(p,name)
+  return p.add{type="flow",name=name,direction="horizontal"}
+end
+local function point_name(e)
+  return string.format("%.1f, %.1f",e.position.x,e.position.y)
+end
+local function coordinates(p)
+  return string.format("%.1f, %.1f",p.x,p.y)
+end
+
+local function counts(p,role)
+  local docks, returns = p.force.get_entity_count(C.role[role].dock), 0
+  local slots=R.state().slots
+  for i=1,C.slots do
+    local r=slots[i]
+    if r and r.force==p.force.index and r.role==role and r.phase=="recovery" then returns=returns+1 end
+  end
+  return docks,returns
+end
+
+local function populate(v,p,prefer)
+  local entries, captions = {}, {L("pick")}
+  local docks,returns=counts(p,v.role)
+  if returns==0 then v.tab="stations" end
+  local nav=v.root.nav
+  nav.visible=returns>0
+  nav.stations.toggled=v.tab=="stations"
+  nav.returns.toggled=v.tab=="recovery"
+  v.root.filters.visible=docks>0 or returns>0
+  local only_here=v.root.filters.here.state
+  local filter=v.root.filters.search.text:lower():gsub("^#", "")
+  local function matches(name)
+    return filter=="" or name:lower():find(filter,1,true)~=nil
+  end
+  local function add(r,e)
+    local role=r and r.role or C.station[e.name]
+    local surface=(r and game.get_surface(r.surface)) or (not r and e.surface) or nil
+    local site=surface and surface.name or "—"
+    if only_here and surface~=p.physical_surface then return end
+    local id=r and "#"..r.id or "—"
+    local pos=e and point_name(e) or coordinates(r.last_pos)
+    if not matches(id.." "..names[role].." "..role.." "..site.." "..pos) then return end
+    entries[#entries+1]={id=r and r.id, dock=e, key=r and "r"..r.id or "d"..e.unit_number}
+    captions[#captions+1]=L(r and r.phase=="recovery" and "entry-recovery" or "entry",L("role-"..role),id,site,pos)
+  end
+  local state=R.state()
+  for i=1,C.slots do
+    local r=state.slots[i]
+    if r and r.force==p.force.index and r.role==v.role and ((v.tab=="recovery")== (r.phase=="recovery")) then
+      add(r,U.valid(r.dock) and r.dock or nil)
+    end
+  end
+  local note=L(v.tab=="recovery" and "recovery-guide" or "list-guide")
+  if v.tab~="recovery" and docks>0 then
+    local d=C.role[v.role]
+    local selected=U.near(p,p.selected) and p.selected or nil
+    local body=selected and state.by_id[state.bodies[selected.unit_number]]
+    if body and body.role==v.role and not prefer then prefer="r"..body.id end
+    if selected and selected.name==d.dock then
+      local r=R.find(selected)
+      if not prefer then prefer=r and "r"..r.id or "d"..selected.unit_number end
+      if not r then add(nil,selected) end
+    end
+    local near=p.physical_surface.find_entities_filtered{name=d.dock,force=p.force,position=p.physical_position,radius=30,limit=33}
+    table.sort(near,function(a,b) return a.unit_number<b.unit_number end)
+    for i=1,math.min(32,#near) do
+      local e=near[i]
+      if e~=selected and not R.find(e) then add(nil,e) end
+    end
+    if #near>32 then note=L("list-limited") end
+  end
+  local index=1
+  for i,entry in ipairs(entries) do if entry.key==prefer then index=i+1;break end end
+  if index==1 and #entries>0 then index=2 end
+  v.entries=entries
+  v.root.station.items=captions
+  v.root.station.selected_index=index
+  v.root.station.visible=#entries>0
+  v.root.guide.visible=#entries>0
+  v.root.guide.caption=note
+end
+
+local function selection(v,p)
+  local entry=v.entries[v.root.station.selected_index-1]
+  if not entry then return end
+  if entry.id then
+    local r=R.state().by_id[entry.id]
+    if r and r.force==p.force.index and r.role==v.role and ((v.tab=="recovery")== (r.phase=="recovery")) then
+      return r,r.dock,entry.key
+    end
+  elseif U.valid(entry.dock) and entry.dock.force==p.force and C.station[entry.dock.name]==v.role then
+    return R.find(entry.dock),entry.dock,entry.key
+  end
+end
+
+local function qname(q)
+  return prototypes.quality[q] and prototypes.quality[q].localised_name or q
+end
+
+local function endpoints(v,p,r)
+  local list, captions={},{L("pick-port")}
+  local name=C.role[r.role].port
+  local found=r.dock.surface.find_entities_filtered{name=name,force=r.dock.force,position=r.dock.position,radius=C.role[r.role].max,limit=25}
+  local eligible={}
+  for _,e in ipairs(found) do
+    if U.radius(r.role,r.dock.position,e.position) then eligible[#eligible+1]=e end
+  end
+  table.sort(eligible,function(a,b)
+    local d1,d2=U.dist(r.dock.position,a.position),U.dist(r.dock.position,b.position)
+    return d1<d2 or d1==d2 and a.unit_number<b.unit_number
+  end)
+  for i=1,math.min(24,#eligible) do
+    local e=eligible[i]
+    list[i]=e
+    local owner=R.state().assigned[e.unit_number]
+    captions[i+1]=L(owner and "port-assigned" or "port-available",point_name(e),owner or "")
+  end
+  local selection_index=1
+  if p.selected then
+    for i,e in ipairs(list) do if e==p.selected then selection_index=i+1;break end end
+  end
+  v.options=list
+  dropdown(v.root.body.config,"endpoint",captions,selection_index)
+  if #found==25 then label(v.root.body.config,"endpoint-note",L("ports-limited")) end
+end
+
+local function return_ports(v,p,r)
+  local list,captions={},{L("pick-port")}
+  if not r.surface_deleted and p.physical_surface.index~=r.surface then return list,captions end
+  local function add(e)
+    if U.near(p,e) and S.chest(e) then
+      for _,old in ipairs(list) do if old==e then return end end
+      list[#list+1]=e
+      captions[#captions+1]=L("return-port",e.localised_name,point_name(e))
+    end
+  end
+  add(p.selected)
+  for _,nameset in ipairs({C.docks,port_names}) do
+    local found=p.physical_surface.find_entities_filtered{name=nameset,force=p.force,position=p.physical_position,radius=30,limit=32}
+    table.sort(found,function(a,b) return a.unit_number<b.unit_number end)
+    for _,e in ipairs(found) do add(e) end
+  end
+  return list,captions
+end
+
+local function numbered_buttons(box,key,extra)
+  button(box,key.."1")
+  if extra then button(box,key.."2") end
+end
+
+local function configure(v,p,r,dock)
+  local config=v.root.body.config
+  config.clear()
+  v.options,v.qualities={},{ }
+  if not r then return end
+  if r.phase=="recovery" then
+    v.options, v.return_labels=return_ports(v,p,r)
+    dropdown(config,"endpoint",v.return_labels,#v.options==1 and 2 or 1)
+    return
+  end
+  if not U.valid(dock) then return end
+  local role=r.role
+  if role=="repair" then
+    dropdown(config,"distance",{L("radius",8),L("radius",16)},r.range==16 and 2 or 1)
+    button(config,"apply")
+  elseif role=="scout" then
+    local point=r.point or {}
+    local row=line(config,"point")
+    for _,key in ipairs({"x","y"}) do
+      label(row,"axis"..key,key:upper())
+      local e=row.add{type="textfield",name=key,text=point[key] and tostring(point[key]) or "",numeric=true,allow_negative=true,allow_decimal=true}
+      e.style.width=72
+    end
+    button(row,"my-position");button(row,"apply")
+  else
+    endpoints(v,p,r)
+    numbered_buttons(line(config,"bind"),"bind",role=="lab")
+    numbered_buttons(line(config,"unbind"),"unbind",role=="lab")
+    if role=="courier" then
+      local row=line(config,"cargo")
+      label(row,"item-caption",L("item"))
+      row.add{type="choose-elem-button",name="item",elem_type="item",item=r.item}
+      local all,q={},{L("any-quality")}
+      for n,proto in pairs(prototypes.quality) do all[#all+1]={name=n,level=proto.level} end
+      table.sort(all,function(a,b) return a.level<b.level or a.level==b.level and a.name<b.name end)
+      local i=1
+      for j,proto in ipairs(all) do
+        v.qualities[j]=proto.name;q[j+1]=qname(proto.name)
+        if r.filter_quality==proto.name then i=j+1 end
+      end
+      dropdown(row,"grade",q,i)
+      button(config,"apply")
+    elseif role=="lab" then
+      for i=1,2 do
+        local port=r.ports[i]
+        if port then
+          local row=line(config,"table"..i)
+          local mode=port.mode
+          dropdown(row,"mode",{L("mode-wood"),L("mode-specimen")},mode=="specimen" and 2 or 1)
+          button(row,"mode"..i)
+        end
+      end
+    end
+  end
+end
+
+local function inventory_status(r)
+  local t={""}
+  for i=1,C.escrow_size do
+    local s=r.stock[i]
+    if s.valid_for_read then
+      t[#t+1]=(#t==1 and "" or "; ")
+      t[#t+1]=L("stock-entry",s.count,s.prototype.localised_name,qname(s.quality.name),
+        s.is_repair_tool and L("durability",string.format("%.1f",s.durability)) or "")
+    end
+  end
+  return #t>1 and t or L("empty")
+end
+
+local function set_action(e,enabled,r,dock)
+  e.enabled=not not enabled
+  e.tags={ns=root_name,action=e.name,id=r and r.id,rev=r and r.rev,unit=U.valid(dock) and dock.unit_number or nil}
+end
+
+local function assign_actions(element,enabled,r,dock)
+  for _,e in ipairs(element.children) do
+    if e.type=="button" then set_action(e,enabled,r,dock)
+    elseif e.type=="flow" then assign_actions(e,enabled,r,dock) end
+  end
+end
+
+local function paint(v,p,rebuild)
+  local root=v.root
+  local r,dock,key=selection(v,p)
+  local box=root.body
+  local role=r and r.role or U.valid(dock) and C.station[dock.name]
+  local recover=r and r.phase=="recovery"
+  local config_rev=r and r.config_rev
+  if rebuild or v.key~=key or v.config_rev~=config_rev then
+    v.key,v.config_rev=key,config_rev
+    root.note.caption=""
+    configure(v,p,r,dock)
+    box.actions.proof.state=false
+  end
+  box.directive.caption=L("directive-"..v.role)
+  box.hint.caption=not role and (v.tab=="recovery" and L("no-recovery") or
+    {"my-droids.field-build", "[item="..C.role[v.role].dock.."]", {"entity-name."..C.role[v.role].dock}}) or ""
+  box.hint.visible=not role
+  box.phase.visible=not not role
+  box.phase.caption=r and L("phase-"..r.phase) or role and L("phase-uncommissioned") or ""
+  local ok=r and U.valid(r.stock)
+  box.energy.visible=r and not recover or false
+  box.energy.value=r and r.energy/C.traction or 0
+  box.meter.caption=r and not recover and L("meter",string.format("%.0f",r.energy/1000),qname(r.quality),
+    r.role=="power" and L("freight",string.format("%.0f",r.freight/1000)) or "") or ""
+  box.stock.caption=ok and L("stock",inventory_status(r)) or ""
+  local tech=role and p.force.technologies[C.role[role].tech]
+  local researched=tech and tech.researched
+  local why=r and r.reason or role and (researched and "need-chassis" or "research")
+  box.reason.caption=why and L("why-"..why) or ""
+  local dock_near=U.near(p,dock)
+  local body_near=r and U.near(p,r.body)
+  box.access.caption=role and not recover and not dock_near and L("near-dock") or ""
+  local route={""}
+  if r and not recover then
+    for i=1,2 do
+      local port=r.ports[i]
+      if port and U.valid(port.entity) then
+        route[#route+1]=L("route",i,point_name(port.entity),r.role=="lab" and L("mode-"..port.mode) or "")
+      end
+    end
+    if r.point then route[#route+1]=L("survey-point",coordinates(r.point)) end
+    if r.last_sample then route[#route+1]=L("last-sample",coordinates(r.last_sample)) end
+    if r.outcome and r.amount then route[#route+1]=L("result",L("why-"..r.outcome),string.format("%.0f",r.amount)) end
+  end
+  box.route.caption=route
+  local at_home=ok and r.phase=="home" and r.stock.is_empty()
+  assign_actions(box.config,dock_near and at_home,r,dock)
+  local a=box.actions
+  a.enroll.visible=role and not r or false
+  set_action(a.enroll,dock_near and researched,r,dock)
+  a.start.visible=r and not recover and not r.enabled or false
+  a.start.caption=L(r and r.role=="scout" and "sample" or "start")
+  set_action(a.start,dock_near and at_home,r,dock)
+  a.pause.visible=r and r.enabled and not recover or false
+  set_action(a.pause,dock_near,r,dock)
+  a.recall.visible=r and not recover and r.phase~="home" or false
+  set_action(a.recall,dock_near or r and r.phase=="stranded" and body_near,r,dock)
+  a.proof.visible=(r and not recover and (r.phase=="home" or r.phase=="stranded")) or false
+  a.retire.visible=a.proof.visible
+  set_action(a.retire,body_near and a.proof.visible,r,dock)
+  a.recover.visible=not not recover
+  set_action(a.recover,recover and #v.options>0,r,dock)
+end
+
+function M.detach(index)
+  R.state().views[index]=nil
+end
+
+function M.mount(p,parent,role,height)
+  local root=parent.add{type="flow",direction="vertical",name=root_name}
+  root.style.horizontally_stretchable=true
+  local nav=line(root,"nav")
+  button(nav,"stations");button(nav,"returns")
+  local filters=line(root,"filters")
+  local search=filters.add{type="textfield",name="search",text="",tooltip=L("search-hint")}
+  search.style.horizontally_stretchable=true
+  search.style.minimal_width=48
+  button(filters,"refresh","search")
+  filters.add{type="checkbox",name="here",state=false,caption=L("here")}
+  dropdown(root,"station",{L("pick")})
+  label(root,"guide","")
+  local box=root.add{type="scroll-pane",name="body",vertical_scroll_policy="auto",horizontal_scroll_policy="never"}
+  box.style.horizontally_stretchable=true
+  box.style.maximal_height=height
+  label(box,"directive", "", "heading_2_label")
+  label(box,"hint", "")
+  label(box,"phase", "", "bold_label")
+  local energy=child(box,"progressbar","energy")
+  energy.style.horizontally_stretchable=true
+  label(box,"meter", "")
+  label(box,"stock", "")
+  label(box,"route", "")
+  label(box,"reason", "", "bold_label")
+  label(box,"access", "")
+  box.add{type="flow",name="config",direction="vertical"}
+  local a=box.add{type="flow",name="actions",direction="vertical"}
+  for _,name in ipairs({"enroll","start","pause","recall","recover"}) do button(a,name) end
+  a.add{type="checkbox",name="proof",state=false,caption=L("retire-confirm")}
+  button(a,"retire")
+  label(root,"note", "")
+  local docks,returns=counts(p,role)
+  local v={root=root,role=role,tab=docks==0 and returns>0 and "recovery" or "stations",entries={},options={}}
+  R.state().views[p.index]=v
+  populate(v,p)
+  paint(v,p,true)
+  return root
+end
+
+function M.resize(index,height)
+  local v=R.state().views[index]
+  if v and U.valid(v.root) then v.root.body.style.maximal_height=height end
+end
+
+local function inside(element,root)
+  while U.valid(element) do
+    if element==root then return true end
+    element=element.parent
+  end
+  return false
+end
+
+local function context(event)
+  local v=R.state().views[event.player_index]
+  local p=game.get_player(event.player_index)
+  if v and p and U.valid(v.root) and U.valid(event.element) and inside(event.element,v.root) then return v,p end
+end
+
+local function refresh(v,p,key)
+  populate(v,p,key or v.key)
+  paint(v,p,true)
+end
+
+function M.selection(event)
+  local v,p=context(event)
+  if v and event.element==v.root.station then paint(v,p,true) end
+end
+
+function M.confirm(event)
+  local v,p=context(event)
+  if v and event.element==v.root.filters.search then refresh(v,p) end
+end
+
+local function change(v,p,r,action)
+  local config=v.root.body.config
+  if action=="start" then return Job.start(r) end
+  if action=="pause" then return Job.pause(r) end
+  if action=="recall" then return Job.recall(r,game.tick) end
+  if action=="my-position" and config.point then
+    config.point.x.text=tostring(p.physical_position.x)
+    config.point.y.text=tostring(p.physical_position.y)
+    return true,nil,true
+  end
+  if action=="apply" then
+    if r.role=="repair" then return Job.configure(r,{range=config.distance.selected_index==2 and 16 or 8}) end
+    if r.role=="courier" then return Job.configure(r,{item=config.cargo.item.elem_value,quality=v.qualities[config.cargo.grade.selected_index-1]}) end
+    if r.role=="scout" then return Job.configure(r,{x=tonumber(config.point.x.text),y=tonumber(config.point.y.text)}) end
+  end
+  local bind=action:match("^bind([12])$")
+  if bind then
+    local entity=v.options[config.endpoint.selected_index-1]
+    if not U.valid(entity) then return false,"pick-port" end
+    return R.bind(r,tonumber(bind),entity)
+  end
+  local unbind=action:match("^unbind([12])$")
+  if unbind then return R.bind(r,tonumber(unbind),nil) end
+  local mode=action:match("^mode([12])$")
+  if mode then return Job.configure(r,{slot=tonumber(mode),mode=config["table"..mode].mode.selected_index==1 and "wood" or "specimen"}) end
+  return false,"bad-choice"
+end
+
+function M.click(event)
+  local v,p=context(event)
+  if not v then return end
+  local el,root=event.element,v.root
+  if el==root.nav.returns or el==root.nav.stations then
+    v.tab=el==root.nav.returns and "recovery" or "stations"
+    root.filters.search.text=""
+    refresh(v,p)
+    return
+  end
+  if el==root.filters.refresh or el==root.filters.here then refresh(v,p);return end
+  local tags=el.tags
+  if tags.ns~=root_name then return end
+  local r,dock,key=selection(v,p)
+  local action=tags.action
+  local ok,why,keep=false,"stale",false
+  if action=="enroll" and not r and U.near(p,dock) and tags.unit==dock.unit_number then
+    r,why=R.enroll(dock)
+    ok=r~=nil
+    if ok then key="r"..r.id end
+  elseif r and tags.id==r.id and R.get(tags.id,tags.rev,p)==r then
+    if action=="recover" then
+      local dest=v.options[root.body.config.endpoint.selected_index-1]
+      if U.near(p,dest) then ok,why=R.recover(r,dest) else why="need-port" end
+    elseif action=="retire" then
+      if U.near(p,r.body) and (r.phase=="home" or r.phase=="stranded") then
+        if root.body.actions.proof.state then R.retire(r,"written-off");ok=true else why="confirm-loss" end
+      else why="near-body" end
+    elseif U.near(p,r.dock) or (action=="recall" and r.phase=="stranded" and U.near(p,r.body)) then
+      if R.validate(r) then ok,why,keep=change(v,p,r,action) end
+    else why="near-dock" end
+  end
+  if not keep then
+    if ok or why=="stale" or why=="full" then refresh(v,p,key) else paint(v,p,false) end
+    root.note.caption=ok and L("ok") or L("why-"..(why or "stale"))
+  end
+end
+
+function M.tick()
+  for index,v in pairs(R.state().views) do
+    local p=game.get_player(index)
+    if p and p.connected and U.valid(v.root) then
+      if game.tick%120==0 then populate(v,p,v.key) end
+      paint(v,p,false)
+    else
+      M.detach(index)
+    end
+  end
+end
+
+return M

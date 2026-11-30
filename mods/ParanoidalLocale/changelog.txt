@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.26.0
+  Compatibility:
+    - Followed the droid package replacement in the optional dependency and Russian mod name and description.
   Bugfixes:
     - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:

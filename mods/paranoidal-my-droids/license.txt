@@ -1,0 +1,5 @@
+Paranoidal My Droids combines the locally maintained Paranoidal ports of M-O and NAN-E with BnL Field Service.
+See licenses/mo.txt (Sweepbot/Klaudia and the Paranoidal additions, MIT) and
+licenses/nane.txt (Informatron/Earendel and the Paranoidal additions, MIT).
+Field Service and the integration changes are original contributions for the Paranoidal modpack.
+This is an unofficial fan project. WALL-E, M-O and Buy n Large belong to their respective rights holders.

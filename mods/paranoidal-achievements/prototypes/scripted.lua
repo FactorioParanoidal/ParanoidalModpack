@@ -31,6 +31,9 @@ local function cargo(id, items, icon)
     needs = {any_item = items, entities = {"rocket-silo"}}, icon = icon}
 end
 
+local active = script and script.active_mods or mods
+local common_droids = active["paranoidal-my-droids"] and "paranoidal-my-droids"
+
 local list = {
   -- resources
   {id = "robinson", kind = "script", theme = "resources", tracker = "wreck",
@@ -179,9 +182,9 @@ for _, entry in ipairs({
   {id = "district-control", kind = "script", theme = "energy", tracker = "owner-facts", params = {source = "district"},
     mods = {"paranoidal-power-districts"}, needs = {entities = {"ppd-transformer-40"}}, icon = {entity = "ppd-transformer-40"}},
   {id = "mo-cycle", kind = "script", theme = "character", tracker = "owner-facts", params = {source = "mo"},
-    mods = {"Paranoidal-Droid-M-O"}, needs = {entities = {"droid-m-o-dock"}}, icon = {entity = "droid-m-o-dock"}},
+    mods = {common_droids or "Paranoidal-Droid-M-O"}, needs = {entities = {"droid-m-o-dock"}}, icon = {entity = "droid-m-o-dock"}},
   {id = "memory-restored", kind = "script", theme = "character", tracker = "owner-facts", params = {source = "memory"},
-    mods = {"Paranoidal-NAN-E"}, needs = {items = {"nan-e"}}, icon = {item = "nan-e"}},
+    mods = {common_droids or "Paranoidal-NAN-E"}, needs = {items = {"nan-e"}}, icon = {item = "nan-e"}},
   {id = "not-discard", kind = "script", theme = "quality", tracker = "workshop", params = {normalized = true},
     mods = {"ic-more-qualities"}, needs = {entities = {"ic-refine-workshop"}}, icon = {entity = "ic-refine-workshop"}},
   {id = "order-accepted", kind = "script", theme = "quality", tracker = "owner-facts", params = {source = "order"},

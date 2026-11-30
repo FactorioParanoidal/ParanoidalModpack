@@ -7,7 +7,7 @@ local mods = script.active_mods
 local watched_windows = {}
 for _, entry in ipairs(icons) do
     local owner = entry[1]
-    if mods[owner] and (owner == "factoryplanner" or owner == "ModuleInserterEx") then
+    if mods[owner] and (owner == "factoryplanner" or owner == "ModuleInserterEx" or owner == "paranoidal-my-droids") then
         watched_windows[owner] = entry
     end
 end

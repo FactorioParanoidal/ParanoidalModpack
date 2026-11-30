@@ -20,4 +20,5 @@ Date: 2026-11-01
   Saves:
     - Nothing is lost: none of the three mods kept data in storage. Decorations already on the map stay; only new map areas use the settings. The value of unpollock-avoid-resources in mod-settings.dat is ignored.
   Compatibility:
+    - Leave cleaning to M-O from paranoidal-my-droids as well as from its previous standalone package.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

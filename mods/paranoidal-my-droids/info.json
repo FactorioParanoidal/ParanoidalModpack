@@ -1,0 +1,23 @@
+{
+  "name": "paranoidal-my-droids",
+  "version": "1.0.1",
+  "title": "Paranoidal My Droids",
+  "author": "FactorioParanoidal; Sweepbot by Klaudia; Informatron by Earendel",
+  "homepage": "https://github.com/FactorioParanoidal/ParanoidalModpack",
+  "description": "Seven BnL droids in one mod: M-O, NAN-E, and five physical field services. One contextual Droid Menu. Intended for new Paranoidal 2.1 maps.",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1.24",
+    "quality",
+    "aai-industry",
+    "bobelectronics",
+    "angelsbioprocessing",
+    "? GUI_Unifyer",
+    "? Paranoidal-Alien-biomes",
+    "? paranoidal-rain",
+    "? paranoidal-ruins",
+    "! Paranoidal-Droid-M-O",
+    "! Paranoidal-NAN-E",
+    "! Paranoidal-BnL-Field-Service"
+  ]
+}

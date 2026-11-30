@@ -1,0 +1,25 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.0.1
+Date: 2026-11-30
+  Optimizations:
+    - Repacked 19 PNG textures and icons, saving 214257 bytes in total without changing their dimensions.
+  Bugfixes:
+    - The Droid Menu recovers from a partial window instead of crashing and uses translated station names in all five field-service instructions.
+    - M-O still looks for dirt that doesn't need the bin when the bin is full, and retries if it cannot spawn at its station.
+    - Field Service stops jobs when their research is revoked and debits reserve charge according to the energy actually delivered.
+    - NAN-E counts memory cards and decoding materials of any grade, no longer consumes a paid fragment at the first meeting, and keeps recovered cards when errands are interrupted.
+    - NAN-E keeps her owner's force, retries placing the Axiom-6 husk, and reveals the camp on its original surface.
+    - Merging teams preserves NAN-E's case progress and paid readings. Revoking a lamp or umbrella upgrade removes its active effect.
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 2026-11-27
+  Major Features:
+    - Combines M-O, NAN-E and the five BnL field services in one mod for new maps, retaining the recipe, technology, quality and service IDs and both achievement event interfaces.
+    - One Droid Menu (Alt+N) with sections for researched services, actual stations and cargo still in custody. NAN-E appears only after a personal encounter or acquisition and keeps her original pages.
+  Changes:
+    - M-O unloads into regular adjacent chests, not into the other droids' dedicated stations and ports.
+    - Removes the two standalone shortcut buttons and NAN-E's separate toolbar button.
+  Optimizations:
+    - Recompressed 57 of 142 PNGs with pingo (147037 bytes saved); kept geometry and exact decoded pixels for technical layers.
+  Saves:
+    - No import of the three old mods' state. Start a new map.

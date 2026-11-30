@@ -178,6 +178,9 @@ local icons = {
         {"left", "bpsb-toggle-gui"}),
     -- Paranoidal: нажатие обрабатывает сам WideChests по имени кнопки (объединитель в руку или из руки).
     create_icon_entry("WideChests", "widechests_button", "WideChests_merge-chest-button", {'guiu.widechests_button'}, nil, nil, nil),
+    -- My Droids owns its button, tooltip and clicks. Only style it and reflect the common window.
+    create_icon_entry("paranoidal-my-droids", "item/bnl-field-chassis", "my-droids-button", nil, true, nil,
+        {"screen", "my-droids-window"}),
     -- Paranoidal: Factorissimo creates its dispatcher button itself and handles the click; highlighted while the window is open.
     create_icon_entry("Paranoidal-factorissimo-4", "factorissimo2_button", "factorissimo_dispatch_button", nil, nil, nil,
         {"screen", "factorissimo_dispatch_frame"}),

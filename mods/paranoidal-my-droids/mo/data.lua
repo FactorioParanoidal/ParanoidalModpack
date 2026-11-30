@@ -1,0 +1,6 @@
+require("mo.prototypes.sounds")
+require("mo.prototypes.effects")
+require("mo.prototypes.decoratives")
+require("mo.prototypes.bot")
+require("mo.prototypes.dock")
+require("mo.prototypes.technology")

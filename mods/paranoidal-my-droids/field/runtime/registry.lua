@@ -1,0 +1,231 @@
+local C = require("field.shared")
+local U = require("field.runtime.common")
+local Stock = require("field.runtime.stock")
+local Drive = require("field.runtime.drive")
+local Power = require("field.runtime.power")
+local Field = require("field.runtime.field")
+local M = {}
+
+function M.state() return storage.field_service end
+function M.init()
+  storage.field_service = {schema=1, next_id=0, slots={}, by_id={}, docks={}, bodies={}, reg={}, assigned={}, claims={}, views={}}
+  Field.tree_list(M.state())
+end
+
+function M.register(entity,r,kind,port)
+  local id = script.register_on_object_destroyed(entity)
+  M.state().reg[id] = {id=r.id, kind=kind, slot=port, unit=entity.unit_number}
+  return id
+end
+
+function M.find(dock)
+  local s=M.state()
+  return U.valid(dock) and s.by_id[s.docks[dock.unit_number]] or nil
+end
+
+function M.mark(r,phase,reason)
+  if r.phase~=phase or r.reason~=reason then
+    r.phase, r.reason = phase, reason
+    r.rev=r.rev+1
+  end
+end
+
+function M.unclaim(r)
+  if r.job and r.job.claim and M.state().claims[r.job.claim]==r.id then
+    M.state().claims[r.job.claim]=nil
+  end
+end
+
+function M.unbind(r,slot)
+  local p=r.ports[slot]
+  if not p then return end
+  local s=M.state()
+  if s.assigned[p.unit]==r.id then s.assigned[p.unit]=nil end
+  s.reg[p.reg]=nil
+  r.ports[slot]=nil
+  r.rev,r.config_rev=r.rev+1,r.config_rev+1
+end
+
+function M.bind(r,slot,entity)
+  if r.phase~="home" or r.job or not r.stock.is_empty() then return false,"busy" end
+  if not (r.role=="courier" or r.role=="lab" or r.role=="power") or (slot~=1 and (slot~=2 or r.role~="lab")) then
+    return false,"wrong-port"
+  end
+  if not U.valid(entity) then M.unbind(r,slot); return true end
+  if not U.scope(r,entity) or entity.name~=C.role[r.role].port or not U.radius(r.role,r.dock.position,entity.position) then
+    return false,"wrong-port"
+  end
+  local held=M.state().assigned[entity.unit_number]
+  if r.ports[slot] and r.ports[slot].entity==entity then return true end
+  if held then return false,"port-used" end
+  M.unbind(r,slot)
+  r.ports[slot]={entity=entity,unit=entity.unit_number,reg=M.register(entity,r,"port",slot),mode="wood"}
+  M.state().assigned[entity.unit_number]=r.id
+  r.rev,r.config_rev=r.rev+1,r.config_rev+1
+  r.wake=0
+  return true
+end
+
+function M.enroll(dock)
+  local s=M.state()
+  if not U.valid(dock) or not C.station[dock.name] then return nil,"wrong-port" end
+  if M.find(dock) then return nil,"stale" end
+  local role=C.station[dock.name]
+  local tech=dock.force.technologies[C.role[role].tech]
+  if not (tech and tech.researched) then return nil,"research" end
+  local slot
+  for i=1,C.slots do if not s.slots[i] then slot=i;break end end
+  if not slot then return nil,"limit" end
+  local inv=Stock.chest(dock)
+  local n=Stock.index(inv,Stock.plain,C.chassis)
+  if not n then return nil,"no-chassis" end
+  local chassis=inv[n]
+  local r={id=s.next_id+1, slot=slot, dock=dock, dock_unit=dock.unit_number, rev=1, config_rev=0, job_seq=0, force=dock.force.index,
+    surface=dock.surface.index, role=role, quality=chassis.quality.name, phase="home", reason="charging",
+    enabled=false, energy=0, freight=0, range=8, cell=0, ports={}, mode="wood", next_port=1,
+    last_tick=game.tick, wake=game.tick, old_minable=dock.minable_flag, last_pos=U.xy(dock.position)}
+  local spawn=Drive.spawn_point(r)
+  if not spawn then return nil,"no-place" end
+  local body=dock.surface.create_entity{name=C.role[role].body, position=spawn, force=dock.force,
+    quality=chassis.quality, create_build_effect_smoke=false, snap_to_grid=false, raise_built=false}
+  if not (U.valid(body) and body.commandable and U.scope(r,body)) then
+    if U.valid(body) then body.destroy() end
+    return nil,"no-place"
+  end
+  local input=dock.surface.create_entity{name=role=="power" and C.charge_power or C.charge,
+    position=dock.position,force=dock.force,quality=dock.quality,raise_built=false,create_build_effect_smoke=false}
+  if not U.scope(r,input) then
+    body.destroy()
+    if U.valid(input) then input.destroy() end
+    return nil,"no-place"
+  end
+  input.energy=0
+  Drive.clear(body)
+  r.stock=game.create_inventory(C.escrow_size)
+  -- No user calls, raised events or tasks between successful validation, payment and registration.
+  if chassis.count==1 then chassis.clear() else chassis.count=chassis.count-1 end
+  r.body, r.input, r.body_unit=body, input, body.unit_number
+  r.dock_reg, r.body_reg, r.input_reg=M.register(dock,r,"dock"),M.register(body,r,"body"),M.register(input,r,"input")
+  s.next_id, s.slots[slot], s.by_id[r.id], s.docks[r.dock_unit], s.bodies[r.body_unit]=r.id,r,r,r.id,r.id
+  dock.minable_flag=false
+  return r
+end
+
+function M.release_record(r)
+  if U.valid(r.stock) then
+    if not r.stock.is_empty() then return false end
+    r.stock.destroy()
+  end
+  local s=M.state()
+  s.slots[r.slot],s.by_id[r.id]=nil,nil
+  return true
+end
+
+function M.retire(r,reason,deleted,dying)
+  if r.phase=="recovery" then
+    if deleted then r.surface_deleted=true; r.rev=r.rev+1 end
+    return
+  end
+  local s=M.state()
+  M.unclaim(r)
+  M.unbind(r,1); M.unbind(r,2)
+  s.docks[r.dock_unit], s.bodies[r.body_unit]=nil,nil
+  s.reg[r.dock_reg], s.reg[r.body_reg], s.reg[r.input_reg]=nil,nil,nil
+  if U.scope(r,r.body) then
+    r.last_pos=U.xy(r.body.position)
+    if r.body~=dying then r.body.destroy() end
+  end
+  if U.scope(r,r.input) and r.input~=dying then r.input.destroy() end
+  if U.scope(r,r.dock) and r.dock~=dying then r.dock.minable_flag=r.old_minable end
+  if U.valid(r.tag) then r.tag.destroy() end
+  r.dock,r.body,r.input,r.tag,r.travel,r.job=nil,nil,nil,nil,nil,nil
+  r.output_tag=nil -- An undelivered specimen isn't a field discovery.
+  r.surface_deleted=deleted or nil
+  r.energy,r.freight,r.enabled=0,0,false
+  M.mark(r,"recovery",reason)
+  M.release_record(r)
+end
+
+function M.validate(r)
+  if r.phase=="recovery" then return false end
+  if not U.scope(r,r.dock) then M.retire(r,"dock-lost");return false end
+  if not U.scope(r,r.body) then M.retire(r,"body-lost");return false end
+  if not U.scope(r,r.input) then M.retire(r,"input-lost");return false end
+  if not U.valid(r.stock) then M.retire(r,"no-stock");return false end
+  for i=1,2 do
+    local p=r.ports[i]
+    if p and (not U.scope(r,p.entity) or not U.radius(r.role,r.dock.position,p.entity.position)) then M.unbind(r,i) end
+  end
+  return true
+end
+
+function M.get(id,rev,player)
+  local r=M.state().by_id[id]
+  if not r or r.rev~=rev or r.force~=player.force.index then return end
+  return r
+end
+
+function M.claimed(r,entity)
+  if not U.scope(r,entity) then return false end
+  local s=M.state()
+  return s.assigned[entity.unit_number]==r.id and
+    (r.ports[1] and r.ports[1].entity==entity or r.ports[2] and r.ports[2].entity==entity)
+end
+
+function M.recover(r,destination)
+  if r.phase~="recovery" or not U.valid(destination) or destination.force.index~=r.force then return false,"stale" end
+  if not r.surface_deleted and destination.surface.index~=r.surface then return false,"wrong-surface" end
+  local inv=Stock.chest(destination)
+  if not inv then return false,"need-port" end
+  if Stock.move_all(r.stock,inv) then M.release_record(r);return true end
+  r.rev=r.rev+1
+  return false,"full"
+end
+
+function M.built(entity)
+  if U.valid(entity) and entity.name==C.terminal then Power.set_terminal(entity,false) end
+end
+
+function M.cloned(destination)
+  if not U.valid(destination) then return end
+  local name=destination.name
+  if C.bodies[name] or name==C.charge or name==C.charge_power then
+    destination.destroy()
+  elseif name==C.terminal then
+    Power.set_terminal(destination,true)
+  else
+    local inv=Stock.chest(destination)
+    if inv then inv.clear();destination.minable_flag=true end
+  end
+end
+
+function M.destroyed(registration)
+  local s=M.state()
+  local reg=s.reg[registration]
+  if not reg then return end
+  s.reg[registration]=nil
+  local r=s.by_id[reg.id]
+  if not r then return end
+  if reg.kind=="port" then
+    local p=r.ports[reg.slot]
+    if p and p.reg==registration then M.unbind(r,reg.slot) end
+  elseif r[reg.kind.."_reg"]==registration then M.retire(r,reg.kind.."-lost") end
+end
+
+function M.died(e)
+  local s=M.state()
+  if not (C.station[e.name] or C.bodies[e.name]) then return end
+  local which=C.station[e.name] and "dock" or "body"
+  local id=(which=="dock" and s.docks or s.bodies)[e.unit_number]
+  local r=s.by_id[id]
+  if r and r[which]==e then M.retire(r,which.."-lost",false,e) end
+end
+
+function M.surface(index,deleted)
+  for i=1,C.slots do
+    local r=M.state().slots[i]
+    if r and r.surface==index then M.retire(r,deleted and "surface-deleted" or "surface-cleared",deleted) end
+  end
+end
+
+return M
