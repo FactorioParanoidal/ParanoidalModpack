@@ -10,6 +10,11 @@ local fmt = data.fmt
 
 local G = {}
 
+function G.panel_title(player)
+	local name = player.name
+	return name ~= "" and {"panel-title", name} or {"panel-title-anonymous"}
+end
+
 local FRAME = "char-panel"
 local OLD_PASSPORT = "rpg-stats-passport" -- separate window of the first version
 local SHELL = 3                           -- layout version kept in the window tags
@@ -1277,7 +1282,7 @@ function G.on_snapshot(force_index)
 			local button = mod_gui.get_button_flow(player).btcharxp
 			local sn = snapshot(player)
 			if button and sn then
-				button.tooltip = {"", {"panel-title", player.name}, "\n", L("button-summary", L("status-" .. sn.status),
+				button.tooltip = {"", G.panel_title(player), "\n", L("button-summary", L("status-" .. sn.status),
 					fmt.int(sn.charted), fmt.int(tech_pct(sn)))}
 			end
 		end

@@ -118,7 +118,9 @@ local function crafting_queue_list(e)
             color = "[color=1.0,0.1,0.1]"
         end
 
-        game.print("" .. player.name .. ": заказов в очереди — " .. count .. "; новые заказы — " .. color .. mode .. "[/color]", player.chat_color)
+        local name = player.name
+        local prefix = name ~= "" and name .. ": заказов" or "Заказов"
+        game.print(prefix .. " в очереди — " .. count .. "; новые заказы — " .. color .. mode .. "[/color]", player.chat_color)
     end
 end
 

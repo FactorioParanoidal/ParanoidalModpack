@@ -17,6 +17,7 @@ Date: 2026-10-21
   Changes:
     - Updated mod description.
   Bugfixes:
+    - Reset command status no longer leaves a blank actor name.
     - Auto mode no longer spams "attempt to index local 'character' (a nil value)" (nanobots-auto.lua:194) every tick after the player dies; players without a character are skipped until respawn.
     - Removed extraneous zipped version of Russian localization.
     - Fixed bug preventing Bob's mods recipe replacements from working.

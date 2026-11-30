@@ -9,14 +9,16 @@ function Chat.OnChat(event)
         return
     end
     local player = game.players[event.player_index]
+    local name = player.name
+    local message = name ~= "" and name .. ": " .. event.message or event.message
 
     if Sandbox.IsPlayerInsideSandbox(player) then
         local mainForce = Force.GetPlayerMainForce(player)
-        mainForce.print(player.name .. ": " .. event.message, player.chat_color)
+        mainForce.print(message, player.chat_color)
     else
         local sandboxForce = Force.GetPlayerSandboxForce(player)
         if sandboxForce ~= nil then
-            sandboxForce.print(player.name .. ": " .. event.message, player.chat_color)
+            sandboxForce.print(message, player.chat_color)
         end
     end
 end

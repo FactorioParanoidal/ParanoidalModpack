@@ -396,11 +396,12 @@ function M.choose(player, key)
         s.paused = nil
         game.tick_paused = false
     end
-    util.say({"bnl.profession-chosen", player.name, {"bnl-profession." .. key}}, false)
+    local name = util.display_name(player)
+    util.say({"bnl.profession-chosen", name, {"bnl-profession." .. key}}, false)
     if late then
-        journal.add("profession-late", {player.name, {"bnl-profession." .. key}}, {silent = true})
+        journal.add("profession-late", {name, {"bnl-profession." .. key}}, {silent = true})
     else
-        journal.add("profession-" .. key, {player.name}, {silent = true})
+        journal.add("profession-" .. key, {name}, {silent = true})
     end
     share_if_all_chose()
     goals.brief(player)

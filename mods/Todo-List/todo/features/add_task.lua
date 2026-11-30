@@ -25,10 +25,7 @@ function todo.get_task_from_add_dialog(dialog)
     local title = dialog.todo_add_task_table["todo_new_task_title"].text
 
     local assignees = dialog.todo_add_task_table["todo_add_assignee_drop_down"]
-    local assignee
-    if (assignees.selected_index > 1) then
-        assignee = assignees.items[assignees.selected_index]
-    end
+    local assignee = todo.selected_assignee(assignees)
 
     local add_top_checkbox = dialog.todo_add_task_table["todo_add_top"]
     local should_add_to_top = add_top_checkbox.state

@@ -356,7 +356,8 @@ function manager.refresh_banners(player_data)
 	if paused then
 		local by = storage.manager.paused_by
 		local who = by and by > 0 and game.get_player(by)
-		caption = who and { "cybersyn-gui.dispatch-paused-by", who.name } or { "cybersyn-gui.dispatch-paused" }
+		local name = who and who.name
+		caption = name and name ~= "" and { "cybersyn-gui.dispatch-paused-by", name } or { "cybersyn-gui.dispatch-paused" }
 	end
 	for _, t in ipairs(tabs) do
 		local banner = refs[t.name .. "_banner"]

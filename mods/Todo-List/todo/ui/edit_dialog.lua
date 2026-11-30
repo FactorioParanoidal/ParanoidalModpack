@@ -57,7 +57,7 @@ function todo.create_edit_task_dialog(player, id)
         caption = { todo.translate(player, "add_assignee") }
     })
 
-    local players, lookup, c = todo.get_player_list(player)
+    local players, lookup, c, names = todo.get_player_list(player)
 
     local assign_index = 1
     if task and task.assignee then
@@ -70,6 +70,7 @@ function todo.create_edit_task_dialog(player, id)
         style = "todo_dropdown_default",
         name = "todo_edit_assignee_drop_down",
         items = players,
+        tags = {assignee_names = names},
         selected_index = assign_index
     })
 
@@ -83,7 +84,7 @@ function todo.create_edit_task_dialog(player, id)
         type = "label",
         style = "todo_label_default",
         name = "todo_edit_created_by_playername",
-        caption = task.created_by or { "todo.noone" }
+        caption = todo.display_player_name(task.created_by)
     })
 
     table.add({
@@ -97,7 +98,7 @@ function todo.create_edit_task_dialog(player, id)
         type = "label",
         style = "todo_label_default",
         name = "todo_edit_updated_by_playername",
-        caption = task.updated_by or { "todo.noone" }
+        caption = todo.display_player_name(task.updated_by)
     })
 
     table.add({

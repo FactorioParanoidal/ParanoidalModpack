@@ -213,7 +213,7 @@ function todo.add_task_to_table(player, table, task, completed, is_first, is_las
             type = "label",
             style = "todo_label_default",
             name = "todo_main_task_assignee_" .. id,
-            caption = task.assignee
+            caption = todo.display_player_name(task.assignee)
         })
     else
         table.add({

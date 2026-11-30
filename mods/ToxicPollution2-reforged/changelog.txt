@@ -13,6 +13,7 @@ Date: 2026-10-29
     - get_player_status now reads current personal conditions without changing intoxication, armor resource or module energy. Removed stored status snapshots, freshness checks and snapshot-only invalidation handlers; inventory changes still enable normal armor-refill retries.
     - Paranoidal packaging: moved standalone regression fixtures out of the distributed mod into the local test collection.
   Bugfixes:
+    - Smog death announcements use a complete sentence even without a player name.
     - Lasting smog/damage warnings end with their condition instead of keeping an accidental short-alert deadline, including old saved alerts. New/escalating warnings and sharp smog increases may sound; numeric refreshes and severity downgrades stay silent. Sound preferences and hazard thresholds are unchanged; EN/RU tips match the policy.
     - Exhausted grid armor can refill on its normal player update after a filter becomes available, including in clean air, without double consumption or equipment loss.
     - Recovery zones use final runtime energy-source prototypes and no longer miss a working absorber after eight idle candidates.

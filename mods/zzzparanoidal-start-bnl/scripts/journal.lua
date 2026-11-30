@@ -49,6 +49,38 @@ local function sealed(entry)
     return SEALED[key] or key:sub(1, 7) == "letter-"
 end
 
+-- Old journal entries store the rendered parameters, not the player index.
+local function survivor_names(list)
+    if type(list) ~= "table" or list[1] ~= "" then return list end
+    if list[3] == " (" and list[5] == ")" and list[2] == "" then
+        return {"", util.display_name(), list[3], list[4], list[5]}
+    end
+    if list[3] == ", " then
+        local first, rest = survivor_names(list[2]), survivor_names(list[4])
+        if first ~= list[2] or rest ~= list[4] then return {"", first, list[3], rest} end
+    end
+    return list
+end
+
+local function body_caption(body)
+    if type(body) ~= "table" or type(body[1]) ~= "string" then return body end
+    local key = body[1]:match("^bnl%-journal%-text%.(.+)$")
+    if not key then return body end
+    if key == "insurance-act" then
+        local names = survivor_names(body[9])
+        if names ~= body[9] then
+            local copy = {table.unpack(body)}
+            copy[9] = names
+            return copy
+        end
+    elseif body[2] == "" and (key:match("^profession%-") or key:match("^safe%-open%-") or key == "expedition-note") then
+        local copy = {table.unpack(body)}
+        copy[2] = util.display_name()
+        return copy
+    end
+    return body
+end
+
 -- Current goals of a player (scripts/goals.lua sets it): a list of captions, shown pinned on top.
 M.goals = nil
 
@@ -84,7 +116,7 @@ local function fill(frame, player)
         end
         local text = row.add({type = "flow", direction = "vertical"})
         text.add({type = "label", caption = {"", "[font=default-bold]", clock(entry.tick), "  ", entry.title, "[/font]"}})
-        local body = text.add({type = "label", caption = entry.text})
+        local body = text.add({type = "label", caption = body_caption(entry.text)})
         body.style.single_line = false
         body.style.maximal_width = sealed(entry) and 504 or 560
     end

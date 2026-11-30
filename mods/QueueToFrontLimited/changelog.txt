@@ -5,6 +5,7 @@ Version: 2.0.3
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2023.11.24
   Bugfixes:
+    - Avoid a dangling name separator in the crafting queue report for unnamed players.
     - Paranoidal: bracket queue reordering with optional ic-more-qualities return accounting, including queue-limit exits, so restored crafts do not cause defects in spare items.
   Changes:
     - If queue to front enabled and only one item is in the queue then dont do anything

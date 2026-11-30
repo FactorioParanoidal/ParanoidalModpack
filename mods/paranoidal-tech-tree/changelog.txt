@@ -24,6 +24,7 @@ Version: 0.3.0
     - The "View" menu is replaced by the toolbar buttons and the settings window.
     - Goal messages go only to players who keep "Goal messages in chat" on.
   Bugfixes:
+    - Goal chat messages omit the actor when no player name is available.
     - Localised search took minutes to show results: every translation answer postponed the result refresh by another half second, so it waited for the whole translation. Now an answer refreshes the results only when it matches the query and never postpones an already scheduled refresh.
     - Technologies that only give bonuses showed an empty "Unlocked recipes" block; the bonuses are listed now.
     - Number agreement of research units in Russian ("1 цикл", "5 циклов").

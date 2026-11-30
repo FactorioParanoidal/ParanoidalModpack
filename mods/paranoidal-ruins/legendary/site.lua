@@ -350,8 +350,10 @@ local function discover(site, player)
   if site.found[force.index] then return end
   site.found[force.index] = game.tick
   local kind = kinds.by_name[site.kind]
-  game.print({ "pd-legendary.discovered", player.name, S.caption(site), { "pd-legendary-tier." .. kind.tier } },
-    { color = { 1, 0.75, 0.2 } })
+  local name, caption, tier = player.name, S.caption(site), { "pd-legendary-tier." .. kind.tier }
+  local message = name ~= "" and { "pd-legendary.discovered", name, caption, tier }
+    or { "pd-legendary.discovered-anonymous", caption, tier }
+  game.print(message, { color = { 1, 0.75, 0.2 } })
   force.print({ "pd-legendary-lore." .. site.kind })
   force.print({ "pd-legendary-hint." .. site.kind }, { color = { 0.6, 0.9, 1 } })
   if C.ferocity().truce then force.print({ "pd-legendary.truce-note" }) end

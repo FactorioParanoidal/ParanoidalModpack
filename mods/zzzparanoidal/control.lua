@@ -38,9 +38,10 @@ end
 -- from some corpse marker
 script.on_event(defines.events.on_pre_player_died, function(event)
 	local player = game.players[event.player_index]
+	local name = player.name
 	player.force.add_chart_tag(player.surface, {
 		position = player.position,
-		text = "Труп: " .. player.name .. "; Время: " .. math.floor(game.tick / 60 / 60 / 60) .. ":" .. (math.floor(
+		text = (name ~= "" and "Труп: " .. name or "Труп") .. "; Время: " .. math.floor(game.tick / 60 / 60 / 60) .. ":" .. (math.floor(
 			game.tick / 60 / 60
 		) % 60),
 		icon = {

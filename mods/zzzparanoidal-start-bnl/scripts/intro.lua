@@ -22,9 +22,7 @@ function M.init()
 end
 
 local function welcome(player)
-    local name = player.name
-    if not name or name == "" then name = {"bnl.fallback-player-name"} end
-    player.print({"bnl.player-crash-landed", name}, {color = util.CHAT_COLOR})
+    player.print({"bnl.player-crash-landed", util.display_name(player)}, {color = util.CHAT_COLOR})
 end
 
 function M.on_player_created(player)

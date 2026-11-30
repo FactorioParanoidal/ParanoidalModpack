@@ -957,7 +957,8 @@ end
 local function acked_line(a, now)
 	local who = a.player_index and game.get_player(a.player_index)
 	local until_text = a.until_tick and logic.format_duration(a.until_tick - now) or nil
-	return { "cybersyn-gui.unserved-ack-tooltip-acked", who and who.name or "-",
+	local name = who and who.name
+	return { "cybersyn-gui.unserved-ack-tooltip-acked", name and name ~= "" and name or "-",
 		until_text and { "cybersyn-gui.unserved-ack-for", until_text } or { "cybersyn-gui.problems-ack-until-clear" } }
 end
 

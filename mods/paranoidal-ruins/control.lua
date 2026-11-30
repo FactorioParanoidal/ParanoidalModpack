@@ -226,8 +226,10 @@ local function discover(player, ruin)
     local caption = ruin_caption(ruin.size, ruin.name)
     if first then
       local types, without_enemy_bases = collection()
-      force.print({ "pd-ruins.discovered-new", player.name, caption,
-        count_found(found[force.index], nil, without_enemy_bases), total_types(types) })
+      local count, total = count_found(found[force.index], nil, without_enemy_bases), total_types(types)
+      local name = player.name
+      force.print(name ~= "" and { "pd-ruins.discovered-new", name, caption, count, total }
+        or { "pd-ruins.discovered-new-anonymous", caption, count, total })
     else
       player.print({ "pd-ruins.discovered-again", caption })
     end

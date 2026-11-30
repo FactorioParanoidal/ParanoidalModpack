@@ -49,7 +49,7 @@ function todo.create_add_task_dialog(player)
         caption = { todo.translate(player, "add_assignee") }
     })
 
-    local players, lookup, c = todo.get_player_list(player)
+    local players, lookup, c, names = todo.get_player_list(player)
 
     local assign_index = 1
     if todo.is_auto_assign(player) and c == 1 then
@@ -60,6 +60,7 @@ function todo.create_add_task_dialog(player)
         style = "todo_dropdown_default",
         name = "todo_add_assignee_drop_down",
         items = players,
+        tags = {assignee_names = names},
         selected_index = assign_index
     })
 

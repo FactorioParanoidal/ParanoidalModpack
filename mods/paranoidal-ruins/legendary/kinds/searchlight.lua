@@ -93,7 +93,9 @@ local function alarm(site, ctx, K, p)
   local d = site.data
   d.alarms = d.alarms + 1
   d.alarm_until = ctx.tick + K.ticks(25)
-  K.say(site, { "pd-legendary-searchlight.alarm", p.player.name, d.alarms })
+  local name = p.player.name
+  K.say(site, name ~= "" and { "pd-legendary-searchlight.alarm", name, d.alarms }
+    or { "pd-legendary-searchlight.alarm-anonymous", d.alarms })
   K.sound(site, "utility/alert_destroyed", p.pos)
   for _, g in ipairs(GUARDHOUSES) do
     for _ = 1, 2 + math.min(3, d.alarms) do

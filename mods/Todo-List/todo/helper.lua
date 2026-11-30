@@ -5,24 +5,37 @@
   - used in multiple places
 ]]--
 
-function todo.get_player_list(current_player)
-    local result = { { todo.translate(current_player, "unassigned") } }
+function todo.display_player_name(name)
+    if name == "" then return { "todo.local-player" } end
+    return name or { "todo.noone" }
+end
 
+function todo.get_player_list(current_player)
+    local items = { { todo.translate(current_player, "unassigned") } }
+    local names = { false } -- keep the array dense; index 1 remains unassigned
+    local lookup = {}
     local count = 0
     for _, player in pairs(game.players) do
-        table.insert(result, player.name)
+        local name = player.name
         count = count + 1
+        items[count + 1] = todo.display_player_name(name)
+        names[count + 1] = name
+        lookup[name] = count + 1
     end
 
-    local lookup = {}
-    for i, player in ipairs(result) do
-        lookup[player] = i
-    end
-
-    todo.log("Created Assignee list: " .. serpent.block(result))
+    todo.log("Created Assignee list: " .. serpent.block(items))
     todo.log("Players in the game : " .. count)
 
-    return result, lookup, count
+    return items, lookup, count, names
+end
+
+function todo.selected_assignee(dropdown)
+    local index = dropdown.selected_index
+    if index <= 1 then return nil end
+    local names = dropdown.tags.assignee_names
+    -- A dialog already open in an old save contains the raw names as items.
+    if not names then return dropdown.items[index] end
+    return names[index]
 end
 
 --[[

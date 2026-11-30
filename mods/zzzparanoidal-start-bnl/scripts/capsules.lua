@@ -35,7 +35,7 @@ function M.on_player_created(player)
     surface.create_entity({name = "medium-scorchmark-tintable", position = spot})
     local stand = surface.find_non_colliding_position("character", util.add(spot, {x = 0, y = 2.5}), 10, 0.5)
     if stand then player.teleport(stand, surface) end
-    util.say({"bnl.capsule-landed", player.name, math.floor(util.distance(spot, util.ship_position()))})
+    util.say({"bnl.capsule-landed", util.display_name(player), math.floor(util.distance(spot, util.ship_position()))})
     if util.probation_left(player) > 0 then
         player.print({"bnl.probation-capsule", math.ceil(util.probation_left(player) / 3600)}, {color = util.CHAT_COLOR})
     end

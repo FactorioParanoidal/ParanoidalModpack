@@ -292,7 +292,9 @@ local function artillery_on_player_selected_area(event) -- Toggles "Auto targeti
 		end
 		if game.is_multiplayer() then
 			local player = game.players[event.player_index]
-			local message = ("Player " .. player.name .. " on surface " .. player.surface.name .. " has ")
+			local name = player.name
+			local message = name ~= "" and "Player " .. name .. " on surface " .. player.surface.name .. " has "
+				or player.surface.name .. ": "
 			if i ~= 0 and j == 0 then
 				player.force.print(message .. "отключено " .. i .. " ед. артиллерийской техники")
 			elseif i == 0 and j ~= 0 then
@@ -355,7 +357,9 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 							end
 						end
 						if count > 0 then
-							game.print("ИГРОК: " .. player.name .. "\nКоличество включённых элементов экипировки: " .. count)
+							local name = player.name
+							local prefix = name ~= "" and "ИГРОК: " .. name .. "\n" or ""
+							game.print(prefix .. "Количество включённых элементов экипировки: " .. count)
 						end
 					end
 				end
@@ -402,7 +406,9 @@ end
 -- EMERGENCY LOCATOR BEACON
 local function signal_flare(player)
 	if settings.global["disable-flare"].value then
-		player.force.print({"", "[img=utility.danger_icon] [color=1,0.1,0.1]", {"entity-name.character"}, " " .. player.name .. " [gps=" .. math.floor(player.position.x+0.5) .. "," .. math.floor(player.position.y+0.5) .. "][/color] [img=utility.danger_icon]"})
+		local name = player.name
+		local suffix = name ~= "" and " " .. name or ""
+		player.force.print({"", "[img=utility.danger_icon] [color=1,0.1,0.1]", {"entity-name.character"}, suffix .. " [gps=" .. math.floor(player.position.x+0.5) .. "," .. math.floor(player.position.y+0.5) .. "][/color] [img=utility.danger_icon]"})
 	else
 		player.print({"", {"error.error-message-box-title"}, ": ", {"technology-name.military"}, " ", {"entity-name.beacon"}, " ", {"gui-mod-info.status-disabled"}})
 	end

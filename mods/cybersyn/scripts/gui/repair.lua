@@ -261,7 +261,7 @@ function repair.handle.repair_fail_click(player, pd, refs, e)
 			return
 		end
 		actions.audit(ACTION_FAIL_DELIVERY, id, player, { "cybersyn-gui.action-fail-delivery" },
-			{ "cybersyn-messages.audit-fail-delivery", player.name, tag }, id, nil)
+			{ "cybersyn-messages.audit-fail-delivery", actions.actor_name(player), tag }, id, nil)
 	end)
 end
 
@@ -295,7 +295,7 @@ function repair.handle.repair_recount_click(player, pd, refs, e)
 		end
 		local tag = stop and stop.valid and entity_richtext(stop) or tostring(id)
 		actions.audit(ACTION_RECOUNT_DELIVERIES, id, player, { "cybersyn-gui.action-recount" },
-			{ "cybersyn-gui.action-recount-done", player.name, tag, tostring(before.total), tostring(after.total),
+			{ "cybersyn-gui.action-recount-done", actions.actor_name(player), tag, tostring(before.total), tostring(after.total),
 				deliveries_text(before.deliveries), deliveries_text(after.deliveries) }, nil, id)
 	end)
 end
@@ -348,9 +348,8 @@ function repair.allow_lists_command(command)
 		return
 	end
 	repair.start_allow_job(player)
-	local name = player and player.name or "server"
 	actions.audit(ACTION_REFRESH_ALLOW_LISTS, nil, player, "/" .. command.name,
-		{ "cybersyn-messages.audit-allow-lists", name, tostring(#storage.manager.repair_job.ids) })
+		{ "cybersyn-messages.audit-allow-lists", actions.actor_name(player), tostring(#storage.manager.repair_job.ids) })
 end
 
 commands.add_command("cybersyn-refresh-allow-lists", { "cybersyn-messages.refresh-allow-lists-command-help" },

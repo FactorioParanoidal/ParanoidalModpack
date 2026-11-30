@@ -9,6 +9,7 @@ Version: 19.15.2
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-05-20
   Bugfixes:
+    - Show Local player instead of a blank assignee or author, without changing saved assignments or export values.
     - Fixed non-recoverable crash when interacting with a task or subtask that was deleted by another player while a dialog was open (multiplayer race condition).
     - Ghost tasks/subtasks now disappear immediately from all players' UI when the stale interaction is detected.
     - Added player notifications when a subtask could not be saved or edited because the parent task or subtask no longer exists.

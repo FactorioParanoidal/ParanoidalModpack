@@ -549,7 +549,7 @@ function confirm_settings_page(player_index)
             end
         end
         local main_message = {"milestones.message_settings_changed"}
-        if game.is_multiplayer() then
+        if game.is_multiplayer() and player.name ~= "" then
             main_message = {"milestones.message_settings_changed_multiplayer", player.name}
         end
         local full_message = {"", main_message}

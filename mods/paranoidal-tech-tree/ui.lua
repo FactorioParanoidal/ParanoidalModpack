@@ -1381,7 +1381,8 @@ function M.click(e)
     local goal = Goal.get(force)
     if goal then
       local t = force.technologies[goal.tech]
-      Goal.announce(force, {"ptt.goal-cleared", p.name, t and t.localised_name or goal.tech})
+      local tech, name = t and t.localised_name or goal.tech, p.name
+      Goal.announce(force, name ~= "" and {"ptt.goal-cleared", name, tech} or {"ptt.goal-cleared-anonymous", tech})
       Goal.clear(force)
     end
     M.refresh_force(force); M.panel(p); M.refresh(p)

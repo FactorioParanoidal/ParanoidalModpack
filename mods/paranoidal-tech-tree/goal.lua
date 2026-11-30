@@ -109,8 +109,11 @@ end
 function M.set(force, tech, player)
   local t = force.technologies[tech]
   if not t or t.researched then return false end
-  goals()[force.index] = { tech = tech, by = player and player.name or nil, ours = {} }
-  M.announce(force, { "ptt.goal-set", player and player.name or "?", t.localised_name })
+  local name = player and player.valid and player.name
+  if name == "" then name = nil end
+  goals()[force.index] = { tech = tech, by = name or nil, ours = {} }
+  M.announce(force, name and { "ptt.goal-set", name, t.localised_name }
+    or { "ptt.goal-set-anonymous", t.localised_name })
   M.fill(force)
   return true
 end

@@ -1967,7 +1967,9 @@ local function render_banner(state, panel)
 	banner.visible = paused
 	if paused then
 		local who = by and by > 0 and game.get_player(by)
-		banner.banner_label.caption = who and { "cybersyn-gui.dispatch-paused-by", who.name } or { "cybersyn-gui.dispatch-paused" }
+		local name = who and who.name
+		banner.banner_label.caption = name and name ~= "" and { "cybersyn-gui.dispatch-paused-by", name }
+			or { "cybersyn-gui.dispatch-paused" }
 		banner.banner_label.tooltip = { "cybersyn-gui.dispatch-paused-tooltip" }
 	end
 	-- The banner takes height from the train panel's body, which is capped to stay above the hotbar.

@@ -181,7 +181,9 @@ function KIND.lever(site, key, player, entity, K)
     d.relic = false
     K.feat(site, "colosseum-coward", player)
   end
-  K.say(site, { "pd-legendary-colosseum.cashout", player and player.name or "?", d.wave })
+  local name = player and player.valid and player.name
+  K.say(site, name and name ~= "" and { "pd-legendary-colosseum.cashout", name, d.wave }
+    or { "pd-legendary-colosseum.cashout-anonymous", d.wave })
   K.solve(site, player)
 end
 

@@ -123,7 +123,7 @@ local function nearest_name(safe)
             if not best_d or d < best_d then best, best_d = player, d end
         end
     end
-    return best and best.name or {"bnl.fallback-player-name"}
+    return util.display_name(best)
 end
 
 -- One look at the lock: the right letters count up, a letter seen right latch_polls times clicks.
@@ -199,7 +199,7 @@ local function on_selected(event)
     if not (player and player.selected == s.entity) then return end
     local values = values_of(s.entity)
     if values and all_right(values, s.code) then
-        open(s, player.name)
+        open(s, util.display_name(player))
         return
     end
     local text = util.joke(values == nil and "safe-no-signal" or "safe-wrong-code")
@@ -219,7 +219,7 @@ events.on(defines.events.on_player_used_capsule, function(event)
     local s = state()
     local player = game.get_player(event.player_index)
     local code = s and s.code
-    journal.add("expedition-note", {player and player.name or "?", code and code[3] or "???"}, {open = true})
+    journal.add("expedition-note", {util.display_name(player), code and code[3] or "???"}, {open = true})
     if s then
         s.note_read = true
         goals.refresh()

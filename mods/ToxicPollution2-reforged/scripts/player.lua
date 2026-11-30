@@ -56,7 +56,8 @@ local function killed(player, data)
 	storage.kills[player.index] = (storage.kills[player.index] or 0) + 1
 	data.x = 0
 	Alerts.reset(player, data)
-	player.force.print({ "tpr-message.killed", player.name })
+	local name = player.name
+	player.force.print(name ~= "" and { "tpr-message.killed", name } or { "tpr-message.killed-anonymous" })
 end
 
 -- Full evaluation; `apply` = false only reads (status command, remote).

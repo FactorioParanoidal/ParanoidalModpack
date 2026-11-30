@@ -102,7 +102,9 @@ function KIND.step(site, p, K)
     K.say(site, { "pd-legendary-frozen.start", math.floor(K.ticks(90) / 60) })
   end
   if d.loop and rx >= CLOCK[1] and rx < CLOCK[3] + 1 and ry >= CLOCK[2] and ry < CLOCK[4] + 1 then
-    K.say(site, { "pd-legendary-frozen.stopped", p.player.name })
+    local name = p.player.name
+    K.say(site, name ~= "" and { "pd-legendary-frozen.stopped", name }
+      or { "pd-legendary-frozen.stopped-anonymous" })
     K.solve(site, p.player)
     return
   end

@@ -4,6 +4,11 @@ local M = {}
 
 M.CHAT_COLOR = {r = 1, g = 0.72, b = 0.25}
 
+function M.display_name(player)
+    local name = player and player.valid and player.name
+    return name and name ~= "" and name or {"bnl.fallback-player-name"}
+end
+
 function M.pos(p)
     return {x = p.x or p[1], y = p.y or p[2]}
 end

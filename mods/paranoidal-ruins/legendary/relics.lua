@@ -304,8 +304,10 @@ function R.on_pre_player_died(player)
   if moved > 0 then
     L.anchor_ready[player.force.index] = game.tick + 60 * 60 * 20
     F.player(player, "anchor", { member = "pd-relic-time-anchor" })
-    player.force.print({ "pd-legendary-relic.anchor-saved", player.name,
-      string.format("[gps=%d,%d,%s]", math.floor(anchor.position.x), math.floor(anchor.position.y), anchor.surface.name) })
+    local gps = string.format("[gps=%d,%d,%s]", math.floor(anchor.position.x), math.floor(anchor.position.y), anchor.surface.name)
+    local name = player.name
+    player.force.print(name ~= "" and { "pd-legendary-relic.anchor-saved", name, gps }
+      or { "pd-legendary-relic.anchor-saved-anonymous", gps })
   end
 end
 

@@ -6,13 +6,15 @@ local interface = {}
 interface.queue_resets = {}
 
 function interface.reset_mod(are_you_sure)
-    local player_name = game.player and game.player.name or 'script'
+    local name = game.player and game.player.name
+    local named = name and name ~= ''
     if are_you_sure then
         storage = {}
         events.dispatch('on_init')
-        game.print('Полный сброс выполнен игроком ' .. player_name)
+        game.print(named and 'Полный сброс выполнен игроком ' .. name or 'Полный сброс выполнен')
     else
-        game.print('Полный сброс запущен, но уверенности у игрока ' .. player_name .. ' не было')
+        game.print(named and 'Полный сброс запущен, но уверенности у игрока ' .. name .. ' не было'
+            or 'Полный сброс не подтверждён')
     end
 end
 

@@ -432,7 +432,7 @@ if script.active_mods["GUI_Unifyer"] then
 	local flow = mod_gui.get_button_flow(player)
 	if flow.btcharxp then flow.btcharxp.destroy() end
 	flow.add{name="btcharxp", type="sprite-button", sprite="rpg_button",
-		tooltip={"panel-title", player.name}, style=mod_gui.button_style}
+		tooltip=stats_gui.panel_title(player), style=mod_gui.button_style}
 end
 
 -- create new ones	
@@ -445,7 +445,7 @@ local Topframe = player.gui.top.add{name="chartopframe", direction = "horizontal
 	Topframe.style.margin = {0,10,5,10}
 	Topframe.style.padding = {0,9,0,0}
 
-Topframe.add{name="btcharxp", type="sprite-button", sprite = "entity/character", tooltip = {"panel-title", player.name}, style = mod_gui.top_button_style, visible = false} -- "mod_gui_button"}
+Topframe.add{name="btcharxp", type="sprite-button", sprite = "entity/character", tooltip = stats_gui.panel_title(player), style = mod_gui.top_button_style, visible = false} -- "mod_gui_button"}
 
 local tabFrame = Topframe.add{type = "table", name = "tabtopframexp", column_count = 1, visible = false}
 Level = storage.personalxp.Level[name]

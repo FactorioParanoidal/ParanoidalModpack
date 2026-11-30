@@ -319,7 +319,7 @@ function M.act(open)
     local chosen = storage.bnl.professions and storage.bnl.professions.chosen or {}
     for index, key in pairs(chosen) do
         local player = game.get_player(index)
-        if player then people[#people + 1] = {"", player.name, " (", {"bnl-profession." .. key}, ")"} end
+        if player then people[#people + 1] = {"", util.display_name(player), " (", {"bnl-profession." .. key}, ")"} end
     end
     local stars = 5
     if lost > 10 then stars = stars - 1 end

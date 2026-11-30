@@ -7,6 +7,7 @@ Version: 2.0.7
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 15.11.2024
   Bugfixes:
+    - Do not leave an empty name field in artillery, equipment, or emergency beacon messages.
     - Fixed breaking changes from base game version 2.0.18 related to new shortcut icons (thanks to hankthesnake and yavis1231).
     - Fixed that it was possible to set "zoom out of world limit" to very low values that didn't actually work anymore.
     - Fixed an error when closing a GUI of an entity with grid when the "Vehicle: Enable logistics while moving" setting was disabled (thanks to Factory077 and Hellpest).
