@@ -22,6 +22,11 @@ local REMOVAL_EVENTS = {
 	defines.events.script_raised_destroy,
 }
 local registered = nil
+local DRAG_SLOTS = { output = false }
+
+local function sameContext(player, entity)
+	return entity.valid and entity.surface == player.physical_surface and entity.force == player.force
+end
 
 local function unwrap(cache) -- pending events of old saves hold helper wrappers
 	return type(cache) == "table" and rawget(cache, "__on") or cache
@@ -72,11 +77,18 @@ function this.handleTick(event) -- handles distribution events
 			cache = unwrap(cache)
 			local player = _(game.get_player(player_index))
 
-			if player:is("valid player") then
-				if player:setting("distributionMode") == "distribute" then
-					this.distributeItems(player, cache)
-				else
-					this.balanceItems(player, cache)
+			if player:is("valid player") and player:setting("enableDragDistribute") and itemstate.canRedistribute(cache.item) then
+				local targets = metatables.new("entityAsIndex")
+				for entity in util.epairs(cache.entities) do
+					if sameContext(player, entity) then targets[entity] = entity end
+				end
+				cache.entities = targets
+				if #targets > 0 then
+					if player:setting("distributionMode") == "distribute" then
+						this.distributeItems(player, cache)
+					else
+						this.balanceItems(player, cache)
+					end
 				end
 			end
 
@@ -112,6 +124,7 @@ function this.distributeItems(player, cache)
 		local itemsInserted = 0
 		local color
 		local transfer = itemstate.begin(item, quality, {player, entity})
+		local spills
 		
 		if amount > 0 then
 			local takenFromPlayer = player:removeItems(item, amount, takeFromInv, takeFromCar, false, quality)
@@ -119,22 +132,19 @@ function this.distributeItems(player, cache)
 			if takenFromPlayer < amount then color = config.colors.insufficientItems end
 			
 			if takenFromPlayer > 0 then
-				itemsInserted = entity:customInsert(player, item, takenFromPlayer, takeFromCar, false, replaceItems, useFuelLimit, useAmmoLimit, false, {
-					-- if modules are recipe ingredients, dont put into module slots
-					-- modules = not entity:is("crafting machine") or not _(entity.get_recipe()):hasIngredient(item),
-					output = false,
-				}, quality)
+				itemsInserted = entity:customInsert(player, item, takenFromPlayer, takeFromCar, false, replaceItems,
+					useFuelLimit, useAmmoLimit, false, DRAG_SLOTS, quality)
 
 				local failedToInsert = takenFromPlayer - itemsInserted
 				if failedToInsert > 0 then
-					player:returnItems(item, failedToInsert, takeFromCar, false, quality)
+					spills = player:returnItems(item, failedToInsert, takeFromCar, false, quality)
 					color = config.colors.targetFull
 				end
 			end
 		else
 			color = config.colors.insufficientItems
 		end
-		itemstate.finish(transfer, {entity, player})
+		itemstate.finish(transfer, {entity, player}, spills)
 		
 		-- feedback
 		entity:spawnDistributionText(player,item, itemsInserted, 0, color, quality)
@@ -165,14 +175,12 @@ function this.balanceItems(player, cache)
 		totalItems = player:removeItems(item, totalItems, takeFromInv, takeFromCar, false, quality)
 	end
 
-	-- collect all items from all entities
+	-- Collect only the roles this drag can refill, not e.g. recipe outputs.
+	local drainOrder = {}
 	_(cache.entities):where("valid", function(entity)
-		local count = _(entity):itemcount(item, nil, nil, quality)
-		local removed = 0
-		if count > 0 then
-			removed = entity.remove_item{ name = item, quality = quality, count = count }
-			totalItems = totalItems + removed
-		end
+		local count, removed, inventories = _(entity):distributionStock(item, quality, DRAG_SLOTS, true)
+		totalItems = totalItems + removed
+		drainOrder[#drainOrder + 1] = {inventories = inventories}
 
 		-- save entities in new list
 		entitiesToProcess[entity] = entity
@@ -195,11 +203,8 @@ function this.balanceItems(player, cache)
 			
 			amount = amount - itemCount.remaining
 			if amount > 0 then
-				local itemsInserted = entity:customInsert(player, item, amount, takeFromCar, false, replaceItems, useFuelLimit, useAmmoLimit, false, {
-					-- if modules are recipe ingredients, dont put into module slots
-					-- modules = not entity:is("crafting machine") or not _(entity.get_recipe()):hasIngredient(item),
-					output = false,
-				}, quality)
+				local itemsInserted = entity:customInsert(player, item, amount, takeFromCar, false, replaceItems,
+					useFuelLimit, useAmmoLimit, false, DRAG_SLOTS, quality)
 
 				itemCount.current = itemCount.current + itemsInserted
 				totalItems = totalItems - itemsInserted
@@ -226,14 +231,13 @@ function this.balanceItems(player, cache)
 																				   or config.colors.default, quality)
 	end)
 
+	local spills
 	if totalItems > 0 then
-		player:returnItems(item, totalItems, takeFromCar, false, quality)
+		spills = player:returnItems(item, totalItems, takeFromCar, false, quality)
 	end
 
-	local drainOrder = {}
-	for index = 2, #involved do drainOrder[#drainOrder + 1] = involved[index] end
 	drainOrder[#drainOrder + 1] = player
-	itemstate.finish(transfer, drainOrder)
+	itemstate.finish(transfer, drainOrder, spills)
 end
 
 function this.on_fast_entity_transfer_hook(event) -- fires on every CTRL+click: keep it trivial
@@ -262,6 +266,8 @@ function this.on_selected_entity_changed(event)
 	if _(selected):isIgnored(player) then return end
 
 	local item = cursor_stack.name
+	cache.selectedEvent = nil
+	if not itemstate.canRedistribute(item) then return end
 	local quality = cursor_stack.quality.name
 	cache.selectedEvent = {
 		tick             = event.tick,
@@ -277,11 +283,11 @@ function this.on_player_fast_transferred(event)
 	local index = event.player_index
 	local cache = storage.cache[index]
 	local selectedEvent = cache and cache.selectedEvent
-	if not (selectedEvent and selectedEvent.tick == event.tick and selectedEvent.item) then return end
+	if not (selectedEvent and selectedEvent.tick == event.tick and itemstate.canRedistribute(selectedEvent.item)) then return end
 
 	local player   = _(game.get_player(index)); if player:isnot("valid player") or not player:setting("enableDragDistribute") then return end
 	local selected = _(player.selected)       ; if selected:isnot("valid") or selected:isIgnored(player) then return end
-	if event.entity ~= selected:toPlain() then return end
+	if event.entity ~= selected:toPlain() or not sameContext(player, selected) then return end
 
 	local quality = selectedEvent.quality or "normal"
 	cache.item             = selectedEvent.item
@@ -372,7 +378,7 @@ function this.onStackTransferred(entity, player, cache) -- handle vanilla drag s
 
 	if distributionMode == "balance" then
 		_(cache.entities):where("valid", function(entity)
-			totalItems = totalItems + _(entity):itemcount(item, nil, nil, quality)
+			totalItems = totalItems + _(entity):distributionStock(item, quality, DRAG_SLOTS, false)
 		end)
 	end
 
@@ -432,6 +438,8 @@ end
 function this.resetCache(cache)
 	cache.item = nil
 	cache.quality = nil
+	cache.selectedEvent = nil
+	cache.applyTick = nil
 	cache.half = false
 	cache.entities = metatables.new("entityAsIndex")
 	visuals.unmark(cache)
@@ -459,19 +467,25 @@ function this.on_player_died(event) -- resets distribution cache and events for 
 	local cache = storage.cache[event.player_index]
 	
 	if cache then
-		this.resetCache(cache)
-		
 		local distrEvents = storage.distrEvents -- remove distribution event
 		local bucket = cache.applyTick and distrEvents[cache.applyTick]
 		if bucket then
 			bucket[event.player_index] = nil
 			if next(bucket) == nil then distrEvents[cache.applyTick] = nil end
 		end
-		cache.applyTick = nil
+		this.resetCache(cache)
 		this.updateRegistration()
 	end
 end
 
 this.on_player_left_game = this.on_player_died
+
+function this.on_player_removed(event)
+	this.on_player_died(event)
+	local index = event.player_index
+	storage.cache[index] = nil
+	storage.settings[index] = nil
+	for _, players in pairs(storage.guiEvents) do players[index] = nil end
+end
 
 return this

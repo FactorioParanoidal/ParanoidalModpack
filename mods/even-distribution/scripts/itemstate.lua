@@ -9,6 +9,17 @@
 local this = {}
 
 local EPSILON = 1e-6
+local instanceTypes = {
+	["item-with-tags"] = true, ["item-with-label"] = true, ["item-with-inventory"] = true,
+	["item-with-entity-data"] = true, ["armor"] = true, ["blueprint"] = true, ["blueprint-book"] = true,
+	["deconstruction-item"] = true, ["upgrade-item"] = true, ["selection-tool"] = true,
+}
+
+-- Do not run count-based automation on items whose instance cannot be reconstructed.
+function this.canRedistribute(item)
+	local prototype = item and prototypes.item[item]
+	return prototype ~= nil and not instanceTypes[prototype.type]
+end
 
 local function plain(object)
 	if type(object) == "table" and object.toPlain then return object:toPlain() end
@@ -136,25 +147,30 @@ function this.begin(item, quality, controls)
 		before = total(item, quality, field, unit, inventories, stacks)}
 end
 
--- Ends a transfer: drains what it created from `drainOrder` (targets first, then the player). Controls that
--- joined the transfer later (a new target) can be listed in `extra`.
-function this.finish(transfer, drainOrder, extra)
+-- Ends a transfer, counting any new ground stacks from the refund. Correct those first
+-- rather than leaving a full magazine on the ground and draining unrelated player stock.
+function this.finish(transfer, drainOrder, spills)
 	if not transfer then return end
-	local controls = transfer.controls
-	if extra then
-		controls = {}
-		for __, control in ipairs(transfer.controls) do controls[#controls + 1] = control end
-		for __, control in ipairs(extra) do controls[#controls + 1] = control end
+	local inventories, stacks = collect(transfer.controls)
+	local ground = {}
+	for __, entity in ipairs(spills or {}) do
+		if entity.valid then ground[#ground + 1] = entity.stack end
 	end
-	local inventories, stacks = collect(controls)
 	local after = total(transfer.item, transfer.quality, transfer.field, transfer.unit, inventories, stacks)
+		+ total(transfer.item, transfer.quality, transfer.field, transfer.unit, {}, ground)
 	local gain = after - transfer.before
 	if transfer.field == "ammo" then gain = math.floor(gain + EPSILON) end
 	if gain <= EPSILON then return end
+	gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, {}, ground)
 	for __, control in ipairs(drainOrder) do
-		local targetInventories, targetStacks = collect({control})
-		gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, targetInventories, targetStacks)
 		if gain <= EPSILON then return end
+		local targetInventories, targetStacks
+		if type(control) == "table" and rawget(control, "inventories") then
+			targetInventories, targetStacks = control.inventories, {}
+		else
+			targetInventories, targetStacks = collect({control})
+		end
+		gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, targetInventories, targetStacks)
 	end
 end
 

@@ -77,7 +77,8 @@ local function countAllQualities(inv, item)
 end
 
 function control:remainingRequest(item, quality)
-	return self:request(item, quality) - self:itemcount(item, nil, nil, quality)
+    local inv = self:inventory("main")
+    return self:request(item, quality) - (inv and inv.get_item_count{ name = item, quality = quality or "normal" } or 0)
 end
 
 function control:inventory(name)
@@ -86,7 +87,7 @@ function control:inventory(name)
                (self.type == "container" and self.get_inventory(defines.inventory.chest)) or
                (self.type == "logistic-container" and self.get_inventory(defines.inventory.chest)) or
                (self.type == "car" and self.get_inventory(defines.inventory.car_trunk)) or
-               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.car_trunk)) or
+               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.spider_trunk)) or
                (self.type == "cargo-wagon" and self.get_inventory(defines.inventory.cargo_wagon)) or
                (self.type == "rocket-silo" and self.get_inventory(defines.inventory.rocket_silo_rocket))
 
@@ -105,7 +106,7 @@ function control:inventory(name)
     elseif name == "ammo" then
         return (self.type == "ammo-turret" and self.get_inventory(defines.inventory.turret_ammo)) or
                (self.type == "car" and self.get_inventory(defines.inventory.car_ammo)) or
-               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.car_ammo)) or
+               (self.type == "spider-vehicle" and self.get_inventory(defines.inventory.spider_ammo)) or
                (self.type == "artillery-wagon" and self.get_inventory(defines.inventory.artillery_wagon_ammo)) or
                (self.type == "artillery-turret" and self.get_inventory(defines.inventory.artillery_turret_ammo)) or
                (self.type == "character" and self.get_inventory(defines.inventory.character_ammo)) or
@@ -168,6 +169,40 @@ function control:qualityContents(name)
     return result
 end
 
+-- Balance only stock in roles that this transfer can fill. A returned catalyst in an
+-- excluded output is neither counted as a share nor removed to fund another target.
+function control:distributionStock(item, quality, allowed, collect)
+    local prototype = prototypes.item[item]
+    local inventories = {}
+    local function add(role)
+        local inv = self:inventory(role)
+        if not (inv and inv.valid) then return end
+        for _, other in ipairs(inventories) do if other == inv then return end end
+        inventories[#inventories + 1] = inv
+    end
+    if allowed.fuel ~= false and prototype.fuel_categories then add("fuel") end
+    if allowed.ammo ~= false and prototype.type == "ammo" then add("ammo") end
+    if allowed.input ~= false then add("input") end
+    if allowed.output ~= false and self:recipe():hasProduct(item) then add("output") end
+    if allowed.modules ~= false then add("modules") end
+    if allowed.roboport ~= false and self.type == "roboport" then
+        add("roboport_robot")
+        add("roboport_material")
+    end
+    if allowed.main ~= false then add("main") end
+
+    local id = { name = item, quality = quality }
+    local count, removed = 0, 0
+    for _, inv in ipairs(inventories) do
+        local stock = inv.get_item_count(id)
+        count = count + stock
+        if collect and stock > 0 then
+            removed = removed + inv.remove{ name = item, quality = quality, count = stock }
+        end
+    end
+    return count, removed, inventories
+end
+
 local function insert(self, name, item, amount, quality)
     if amount <= 0 then return 0 end
     local inv = self:inventory(name)
@@ -217,10 +252,11 @@ local function replaceInferior(self, inv, list, item, limit, player, takenFromCa
                 end
             end
 
+            local spills
             if returnToPlayer > 0 then
-                player:returnItems(inferior, returnToPlayer, takenFromCar, takenFromTrash, inferiorQuality)
+                spills = player:returnItems(inferior, returnToPlayer, takenFromCar, takenFromTrash, inferiorQuality)
             end
-            itemstate.finish(transfer, {player})
+            itemstate.finish(transfer, {player}, spills)
         end
     end
 

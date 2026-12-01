@@ -27,7 +27,7 @@ local CHESTS   = { ["container"] = true, ["logistic-container"] = true }
 local TURRETS  = { ["ammo-turret"] = true, ["artillery-turret"] = true, ["artillery-wagon"] = true }
 local VEHICLES = { ["car"] = true, ["spider-vehicle"] = true }
 local OUTPUT_PRODUCERS = { ["furnace"] = true, ["assembling-machine"] = true }
-local REQUESTER_TYPES = { ["logistic-container"] = true, ["infinity-container"] = true, ["spider-vehicle"] = true }
+local REQUESTER_TYPES = { ["logistic-container"] = true, ["infinity-container"] = true, ["spider-vehicle"] = true, ["car"] = true }
 
 -- prototype-derived memos (deterministic, per session)
 local labInputs = {}  -- lab prototype name -> set of accepted items
@@ -96,21 +96,24 @@ local function recipeSets(rec)
 	return rec.ingredients, rec.products
 end
 
-local function isRequester(rec)
-	if rec.requester == nil then
-		local entity = rec.entity
-		rec.requester = rec.prototype.logistic_mode == "requester" or
-			(rec.type == "spider-vehicle" and entity.get_logistic_point(defines.logistic_member_index.character_requester) ~= nil)
+local function requesterPoint(rec)
+	if rec.point == nil then
+		local point = rec.w:requesterPoint()
+		rec.point = (point and point.valid and point) or false
 	end
-	return rec.requester
+	return rec.point
+end
+
+local function isRequester(rec)
+	return rec.prototype.logistic_mode == "requester" or (VEHICLES[rec.type] and requesterPoint(rec) ~= false)
 end
 
 -- Paranoidal: requests of every quality; a filter counts for the qualities it matches
 local function requestOf(rec, item, quality)
 	if rec.requests == nil then
 		rec.requests = {} -- name -> array of filters
-		local point = rec.w:requesterPoint()
-		if point and point.valid then
+		local point = requesterPoint(rec)
+		if point then
 			for __,filter in pairs(point.filters or {}) do
 				if filter and filter.name then
 					local list = rec.requests[filter.name] or {}
@@ -199,7 +202,8 @@ function this.isTarget(rec, item, prototype, dropToChests, dropToOutput, quality
 		if entity.can_insert(id) then
 			if fuelMatch and rec.w:inventory("fuel").can_insert(id) then return true end
 			if ingredient then return true end
-			if requester and requestOf(rec, item, quality) - entity.get_item_count(id) > 0 then return true end
+			local inv = requester and rec.w:inventory("main")
+			if inv and requestOf(rec, item, quality) > inv.get_item_count(id) then return true end
 			if chest and chestContents(rec)[qualities.key(item, quality)] ~= nil then return true end
 			if lab and rec.w:inventory("lab_input").can_insert(id) then return true end
 			if TURRETS[entityType] and isAmmo and protocache.supportsAmmo(rec.prototype, prototype) then return true end
@@ -216,48 +220,24 @@ function this.isTarget(rec, item, prototype, dropToChests, dropToOutput, quality
 	return false
 end
 
--- quality: Paranoidal, the quality of the item (nil = normal)
-function this.insert(player, rec, item, amount, options, quality)
-	local entity, entityType = rec.w, rec.type
-	local useFuelLimit, useAmmoLimit = options.useFuelLimit, options.useAmmoLimit
-
-	if entityType == "furnace" and entity:recipe():isnot("valid") then
-		return entity:customInsert(player, item, amount, false, true, false, useFuelLimit, useAmmoLimit, false, {
-			fuel = true, ammo = false, input = false, output = false, modules = false, roboport = false, main = false,
-		}, quality)
-
+local function insertionPolicy(rec, item, options)
+	local entityType = rec.type
+	if entityType == "furnace" and rec.w:recipe():isnot("valid") then
+		return {fuel = true, ammo = false, input = false, output = false, modules = false, roboport = false, main = false}, false
 	elseif CRAFTING[entityType] then
 		local ingredients, products = recipeSets(rec)
-		return entity:customInsert(player, item, amount, false, true, false, useFuelLimit, useAmmoLimit, false, {
-			fuel     = true,
-			ammo     = false,
-			input    = ingredients[item] == true,
-			output   = options.dropToOutput and entityType ~= "rocket-silo" and products[item] == true,
-			modules  = false,
-			roboport = false,
-			main     = false,
-		}, quality)
-
+		return {
+			fuel = true, ammo = false, input = ingredients[item] == true,
+			output = options.dropToOutput and entityType ~= "rocket-silo" and products[item] == true,
+			modules = false, roboport = false, main = false,
+		}, false
 	elseif rec.prototype.logistic_mode == "requester" then
-		return entity:customInsert(player, item, amount, false, true, false, useFuelLimit, useAmmoLimit, true, {
-			fuel = false, ammo = false, input = false, output = false, modules = false, roboport = false, main = true,
-		}, quality)
-
-	elseif entityType == "spider-vehicle" and isRequester(rec) then
-		return entity:customInsert(player, item, amount, false, true, false, useFuelLimit, useAmmoLimit, true, {
-			fuel = true, ammo = true, input = false, output = false, modules = false, roboport = false, main = true,
-		}, quality)
-
+		return {fuel = false, ammo = false, input = false, output = false, modules = false, roboport = false, main = true}, true
 	elseif VEHICLES[entityType] then
-		return entity:customInsert(player, item, amount, false, true, false, useFuelLimit, useAmmoLimit, false, {
-			fuel = true, ammo = true, input = false, output = false, modules = false, roboport = false, main = false,
-		}, quality)
+		local requester = isRequester(rec) or false
+		return {fuel = true, ammo = true, input = false, output = false, modules = false, roboport = false, main = requester}, requester
 	end
-
-	-- Default priority insertion
-	return entity:customInsert(player, item, amount, false, true, false, useFuelLimit, useAmmoLimit, false, {
-		fuel = true, ammo = true, input = true, output = false, modules = false, roboport = true, main = true,
-	}, quality)
+	return {fuel = true, ammo = true, input = true, output = false, modules = false, roboport = true, main = true}, false
 end
 
 local function markOnce(player, rec, marked)
@@ -272,13 +252,14 @@ end
 -- distribute (or balance) one trash item of one quality; returns true if any entity was a target
 function this.processItem(player, records, item, totalItems, options, offY, marked, quality)
 	local prototype = prototypes.item[item]
-	if not prototype then return false end
+	if not itemstate.canRedistribute(item) then return false end
 	quality = quality or "normal"
 
 	local targets = {}
 	for __,rec in ipairs(records) do
 		if this.isTarget(rec, item, prototype, options.dropToChests, options.dropToOutput, quality) then
-			targets[#targets + 1] = { rec = rec }
+			local allowed, limit = insertionPolicy(rec, item, options)
+			targets[#targets + 1] = { rec = rec, allowed = allowed, limit = limit }
 		end
 	end
 	if #targets == 0 then return false end
@@ -290,15 +271,11 @@ function this.processItem(player, records, item, totalItems, options, offY, mark
 
 	totalItems = player:removeItems(item, totalItems, true, false, true, quality)
 
-	-- current counts (balance mode also collects the item from every target first)
+	local drainOrder = {}
 	for __,target in ipairs(targets) do
-		local entity = target.rec.entity
-		local count = entity.get_item_count({ name = item, quality = quality })
-		local removed = 0
-		if options.balance and count > 0 then
-			removed = entity.remove_item{ name = item, quality = quality, count = count }
-			totalItems = totalItems + removed
-		end
+		local count, removed, inventories = target.rec.w:distributionStock(item, quality, target.allowed, options.balance)
+		totalItems = totalItems + removed
+		drainOrder[#drainOrder + 1] = {inventories = inventories}
 		target.original  = count
 		target.current   = count - removed
 		target.remaining = options.balance and (count - removed) or 0 -- amount above the balanced level
@@ -324,7 +301,8 @@ function this.processItem(player, records, item, totalItems, options, offY, mark
 
 				local full = false
 				if amount > 0 then
-					local inserted = this.insert(player, rec, item, amount, options, quality)
+					local inserted = rec.w:customInsert(player, item, amount, false, true, false,
+						options.useFuelLimit, options.useAmmoLimit, target.limit, target.allowed, quality)
 					target.current = target.current + inserted
 					totalItems = totalItems - inserted
 
@@ -360,14 +338,13 @@ function this.processItem(player, records, item, totalItems, options, offY, mark
 		end
 	end
 
+	local spills
 	if totalItems > 0 then
-		player:returnItems(item, totalItems, false, true, quality)
+		spills = player:returnItems(item, totalItems, false, true, quality)
 	end
 
-	local drainOrder = {}
-	for index = 2, #involved do drainOrder[#drainOrder + 1] = involved[index] end
 	drainOrder[#drainOrder + 1] = player
-	itemstate.finish(transfer, drainOrder)
+	itemstate.finish(transfer, drainOrder, spills)
 
 	return true
 end

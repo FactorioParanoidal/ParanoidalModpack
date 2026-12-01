@@ -68,6 +68,40 @@ function setup.createPlayerCache(index)
 	metatables.use(storage.cache[index].entities, "entityAsIndex")
 end
 
+local function migrateTrash(player, prefs)
+	local rules = prefs and prefs.customTrash
+	if not rules then return end
+	local point = player:requesterPoint()
+	if not (point and point.valid) then return end
+
+	local section, slot
+	for item, count in pairs(rules) do
+		if storage.defaultTrash[item] == count then
+			rules[item] = nil
+		elseif prototypes.item[item] and type(count) == "number" and count >= 0 and count <= 4294967295 and count % 1 == 0 then
+			if not section then
+				section = point.add_section() -- private to this requester, not a force-wide named group
+				if not section then return end
+				slot = 1
+			end
+			section.set_slot(slot, {value = {type = "item", name = item}, min = 0, max = count})
+			local stored = section.get_slot(slot)
+			if stored and stored.value and (stored.value.type or "item") == "item" and stored.value.name == item
+				and (stored.min or 0) == 0 and stored.max == count then
+				rules[item] = nil
+				slot = slot + 1
+			end
+		end
+	end
+	if section and slot == 1 then point.remove_section(section.index) end
+	if next(rules) == nil then prefs.customTrash = nil end
+end
+
+function setup.on_player_joined_game(event)
+	local player = game.get_player(event.player_index)
+	if player then migrateTrash(_(player), storage.settings[event.player_index]) end
+end
+
 function setup.migrateSettings(player)
 	local settings = storage.settings[player.index] or {}
 	storage.settings[player.index] = settings
@@ -108,37 +142,15 @@ function setup.migrateSettings(player)
 		settings.cleanupDropRange       = player.mod_settings["max-inventory-cleanup-drop-range"].value
 
 		if player:is("valid") then
-			local logisticPoint = _(player:requesterPoint())
-
-			-- move custom trash to logistic slots
-			if settings.customTrash and logisticPoint:is("valid") then
-				
-				local section = logisticPoint.add_section("Even Distribution (migrated settings)")
-				local slotCount = 1
-				
-				_(settings.customTrash)
-					:wherepair(function(item) -- {item,count}
-								return storage.defaultTrash[item[1]] ~= item[2]
-							end, 
-							function(item,count)
-								section.set_slot(slotCount, {
-									name = item,
-									min = 0,
-									max = count,
-								})
-								slotCount = slotCount + 1
-							end)
-
-				settings.customTrash = nil
-			end
-
-			-- add default logistic slots
-			if player:setting("enableInventoryCleanupHotkey") and _(player:logisticSlots()):is("empty") then 
+			migrateTrash(player, settings)
+			if not settings.customTrash and player:setting("enableInventoryCleanupHotkey") and _(player:logisticSlots()):is("empty") then
 				setup.addDefaultLogisticSlots(player)
 			end
 		end
-
 		dlog("Player ("..player.name..") settings migrated from none to 1.0.0")
+	else
+		-- A previous attempt can be refused, e.g. before personal logistics research.
+		if player:is("valid") then migrateTrash(player, settings) end
 	end
 
 	-- Add default logistic slot configuration

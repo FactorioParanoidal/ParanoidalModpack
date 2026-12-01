@@ -137,7 +137,7 @@ function player:playeritemcount(item, includeInv, includeCar, quality)
 	end
 
 	if includeCar and self.driving and self:has("valid", "vehicle") then
-		local vehicleInv = _(self.vehicle):inventory("car_trunk")
+		local vehicleInv = _(self.vehicle):inventory("main")
 		if _(vehicleInv):is("valid") then count = count + vehicleInv.get_item_count(withQuality(item, quality)) end
 	end
 		   
@@ -189,7 +189,7 @@ function player:removeItems(item, amount, takeFromInv, takeFromCar, takeFromTras
 	end
 	
 	if takeFromCar and self.driving and self:has("valid", "vehicle") then
-		local vehicleInv = _(self.vehicle):inventory("car_trunk")
+		local vehicleInv = _(self.vehicle):inventory("main")
 		if _(vehicleInv):is("valid") then removed = removed + vehicleInv.remove{ name = item, quality = quality, count = amount - removed } end
 	end
 	
@@ -201,7 +201,7 @@ function player:returnItems(item, amount, takenFromCar, takenFromTrash, quality)
 	local remaining = amount - self.insert{ name = item, quality = quality, count = amount }
 	
 	if remaining > 0 and takenFromCar and self.driving and self:has("valid", "vehicle") then
-        local vehicleInv = _(self.vehicle):inventory("car_trunk")
+        local vehicleInv = _(self.vehicle):inventory("main")
         if _(vehicleInv):is("valid") then remaining = remaining - vehicleInv.insert{ name = item, quality = quality, count = remaining } end
 	end
 	
@@ -212,8 +212,8 @@ function player:returnItems(item, amount, takenFromCar, takenFromTrash, quality)
 	
 	if remaining > 0 then
 		self.print({"cant-clear-cursor", {"item-name."..item}})
-		self.surface.spill_item_stack{
-			position = self.position, 
+		return self.physical_surface.spill_item_stack{
+			position = self.physical_position,
 			stack = { name = item, quality = quality, count = remaining },
 			enable_looted = false,
 			allow_belts = false
