@@ -2,6 +2,11 @@ local util = require("script/script_util")
 local names = require("shared")
 local teleporter_name = names.entities.teleporter
 local teleporter_sticker = names.entities.teleporter_sticker
+local jump_completed = script.generate_event_name()
+
+remote.add_interface("paranoidal-teleporter-facts", {
+  get_jump_completed_event = function() return jump_completed end,
+})
 
 local script_data =
 {
@@ -166,7 +171,10 @@ local make_teleporter_gui = function(player, source)
 
   local force = source.force
   local network = script_data.networks[force.name]
-  if not network then return end
+  if not network then
+    unlink_teleporter(player)
+    return
+  end
 
   local gui = player.gui.screen
   local frame = gui.add{type = "frame", direction = "vertical", ignored_by_interaction = false}
@@ -294,7 +302,7 @@ local refresh_teleporter_frames = function()
   local players = game.players
   for player_index, source in pairs (script_data.player_linked_teleporter) do
     local player = players[player_index]
-    local frame = get_teleporter_frame(player)
+    local frame = player and player.valid and get_teleporter_frame(player)
     if frame then
       print("Обновляю окно")
       make_teleporter_gui(player, source)
@@ -433,7 +441,15 @@ local gui_actions =
     local destination_position = destination.position
     local player = game.players[event.player_index]
     if not (player and player.valid) then return end
+    local source = script_data.player_linked_teleporter[player.index]
+    if not (source and source.valid and source ~= destination and source.force == destination.force) then return end
     local origin_surface, origin_position = player.surface, player.position
+    local fact = {
+      player_index = player.index,
+      force_index = player.force.index,
+      source_surface_index = origin_surface.index,
+      destination_surface_index = destination_surface.index,
+    }
     if not player.teleport(destination_position, destination_surface) then
       player.print({"paranoidal-teleport-failed"})
       return
@@ -446,6 +462,7 @@ local gui_actions =
       unlink_teleporter(player)
       if destination.valid then add_recent(player, destination) end
     end
+    script.raise_event(jump_completed, fact)
   end,
 
   search_text_changed = function(event, param)
@@ -508,6 +525,10 @@ local teleporter_triggered = function(entity, character)
   local player = character.player
   if not player or player.controller_type ~= defines.controllers.character
     or script_data.player_linked_teleporter[player.index] then return end
+  local network = script_data.networks[entity.force.name]
+  local known = script_data.teleporter_map[entity.unit_number]
+  local label = known and known.flying_text
+  if not (network and label and label.valid and network[label.text] == known) then return end
   if not player.teleport(entity.position) then return end
   if not (entity.valid and character.valid and player.valid and player.character == character) then return end
   entity.disabled_by_script = true
@@ -580,11 +601,67 @@ local on_player_removed = function(event)
   unlink_teleporter(player)
 end
 
-local resync_all_teleporters = function()
-  for force, network in pairs (script_data.networks) do
-    for name, teleporter_data in pairs (network) do
-      resync_teleporter(name, teleporter_data)
+local function reindex_teleporters()
+  local rows, recorded = {}, {}
+  for previous_force, network in pairs(script_data.networks) do
+    for name, data in pairs(network) do
+      local pad = data.teleporter
+      if pad and pad.valid then
+        local unit = pad.unit_number
+        local row = {name = name, data = data, unit = unit, force = pad.force.name,
+          resident = pad.force.name == previous_force}
+        local other = recorded[unit]
+        if not other or (row.resident and not other.resident) or (row.resident == other.resident and row.name < other.name) then
+          recorded[unit] = row
+        end
+      else
+        clear_teleporter_data(data)
+      end
     end
+  end
+  -- A save can already contain a pad orphaned from its old name index.
+  for unit, data in pairs(script_data.teleporter_map) do
+    local pad = data.teleporter
+    if not recorded[unit] and pad and pad.valid then
+      local label = data.flying_text
+      recorded[unit] = {unit = unit, data = data, force = pad.force.name,
+        name = label and label.valid and label.text or "Teleporter " .. unit, resident = false}
+    end
+  end
+  local reserved = {}
+  for _, row in pairs(recorded) do
+    rows[#rows + 1] = row
+    reserved[row.force] = reserved[row.force] or {}
+    reserved[row.force][row.name] = true
+  end
+  table.sort(rows, function(a, b)
+    if a.resident ~= b.resident then return a.resident end
+    return a.unit < b.unit
+  end)
+
+  -- Old rename buttons reference old labels, which are about to be retired.
+  for index, frame in pairs(script_data.rename_frames) do
+    close_gui(frame)
+    script_data.rename_frames[index] = nil
+  end
+  script_data.networks, script_data.teleporter_map, script_data.tag_map = {}, {}, {}
+  for _, row in ipairs(rows) do
+    local network = get_network(row.data.teleporter.force)
+    local name, suffix = row.name, 2
+    if network[name] then
+      repeat
+        name = row.name .. " (" .. suffix .. ")"
+        suffix = suffix + 1
+      until not network[name] and not reserved[row.force][name]
+    end
+    network[name] = row.data
+    script_data.teleporter_map[row.unit] = row.data
+    resync_teleporter(name, row.data)
+  end
+  -- A legacy stale network may already have linked a player without a frame.
+  for index, source in pairs(script_data.player_linked_teleporter) do
+    local player = game.get_player(index)
+    if player and player.valid then make_teleporter_gui(player, source) end
   end
 end
 
@@ -759,6 +836,7 @@ teleporters.events =
   [defines.events.on_player_died] = on_player_removed,
   [defines.events.on_player_left_game] = on_player_removed,
   [defines.events.on_player_changed_force] = on_player_removed,
+  [defines.events.on_forces_merged] = reindex_teleporters,
 
   [defines.events.on_chart_tag_modified] = on_chart_tag_modified,
   [defines.events.on_chart_tag_removed] = on_chart_tag_removed,
@@ -784,8 +862,6 @@ teleporters.on_load = function()
   filter_deaths()
 end
 
-teleporters.on_configuration_changed = function()
-  resync_all_teleporters()
-end
+teleporters.on_configuration_changed = reindex_teleporters
 
 return teleporters
