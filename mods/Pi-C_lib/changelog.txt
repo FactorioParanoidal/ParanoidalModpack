@@ -5,11 +5,12 @@ Version: 2.0.4
 Date: 2025-09-08
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
-Uploaded by:
+  Uploaded by:
     - Pi-C
 
   Bugfixes:
     - Fixed potential crash function debugging.created_msg (file libs/debugging.lua).I'd copied a function call but didn't change the name of the argument, so an undeclared variable would be used.
+    - Uses the current mod name and read-only runtime prototype tables for item, fluid and recipe lookups; data-stage writers keep their original owners.
 
   Changes:
     - Added function assert.is_same_signal_id (file libs/assertions.lua). When comparing SignalIDs, it takes into account that SignalID::type is nil instead of "item" when SignalIDs are read, and that SignalID::quality may be a LuaQualityPrototype, a string (LuaQualityPrototype::name), or nil (defaults to "normal").
@@ -24,7 +25,7 @@ Uploaded by:
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 2025-09-08
-Uploaded by:
+  Uploaded by:
     - Pi-C
 
   Bugfixes:

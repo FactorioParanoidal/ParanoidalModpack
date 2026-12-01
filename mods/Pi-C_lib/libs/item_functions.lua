@@ -46,20 +46,19 @@ common.show("item_types", item_types)
     common.entered_function({name_or_item})
 
     local name = get_name(name_or_item)
-    local item_type
-
-    if types_by_item[name] then
-      item_type = types_by_item[name]
-    else
+    local item_type = name and types_by_item[name]
+    if name and not item_type then
       if data then
-        for t, type_name in pairs(item_types) do
-          if data.raw[type_name][name] then
+        for type_name in pairs(item_types) do
+          local family = data.raw[type_name]
+          if family and family[name] then
             item_type = type_name
             break
           end
         end
-      elseif game then
-        item_type = game.item_prototypes[name] and game.item_prototypes[name].type
+      elseif prototypes then
+        local prototype = prototypes.item[name]
+        item_type = prototype and prototype.type
       end
       types_by_item[name] = item_type
     end
@@ -74,13 +73,11 @@ common.show("item_types", item_types)
 
     local name = get_name(name_or_item)
     local basic_type
-    if types_by_item[name] then
-      basic_type = "item"
-    elseif fluids[name] then
-      basic_type = "fluid"
-    else
-      if (data and data.raw.fluid[name]) or
-          (game and game.fluid_prototypes[name]) then
+    if name then
+      if types_by_item[name] or item_stuff.get_type(name) then
+        basic_type = "item"
+      elseif fluids[name] or (data and (data.raw.fluid or {})[name])
+          or (prototypes and prototypes.fluid[name]) then
         fluids[name] = true
         basic_type = "fluid"
       end

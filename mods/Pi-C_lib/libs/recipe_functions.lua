@@ -64,20 +64,20 @@ return function(mod_args)
     end
   end
 
-  -- Get actual recipe data
-  local function check_recipe(recipe_or_name)
+  -- Data writers only receive mutable data.raw recipes. Runtime readers can also use prototypes.
+  local function check_recipe(recipe_or_name, readable)
     local ret
 
     local t = type(recipe_or_name)
     if data then
       ret = (t == "table" and recipe_or_name.type == "recipe" and recipe_or_name) or
             data.raw.recipe[recipe_or_name]
-    elseif game then
+    elseif readable and prototypes then
       if (t == "table" or t == "userdata") and
           recipe_or_name.object_name == "LuaRecipePrototype" then
         ret = recipe_or_name
       elseif t == "string" then
-        ret = game.recipe_prototypes[recipe_or_name]
+        ret = prototypes.recipe[recipe_or_name]
       end
     end
 
@@ -944,7 +944,7 @@ return function(mod_args)
 
     -- Sanitize arguments
     check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     local ret = {}
 
@@ -953,8 +953,10 @@ return function(mod_args)
       local name, amount, amount_min, amount_max
       local results, crafting_time
 
-      -- Get results for difficulty
-      if difficulty == "" then
+      -- Runtime has a single read-only recipe, not writable difficulty tables.
+      if not data then
+        results, crafting_time = recipe.products, recipe.energy
+      elseif difficulty == "" then
         recipe_stuff.result_check(recipe)
         results = recipe.results
         crafting_time = recipe.energy_required or 0.5
@@ -1067,7 +1069,7 @@ common.show("ret", ret)
   recipe_stuff.get_recipe_results = function(recipe_in)
     common.entered_function({recipe_in})
 
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     local ret
     common.writeDebug("Получение результатов рецепта %s",
@@ -1093,7 +1095,7 @@ common.show("ret", ret)
 
     -- Sanitize arguments
     check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     if type(result_name) ~= "string" then
       error(string.format("%s не является допустимым именем результата!", result_name))
@@ -1114,7 +1116,7 @@ common.show("ret", ret)
   recipe_stuff.recipe_has_result = function(recipe_in, result_name)
     common.entered_function({recipe_in, result_name})
 
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     if type(result_name) ~= "string" then
       error(string.format("%s не является допустимым именем результата!", result_name))
@@ -1139,13 +1141,13 @@ common.show("ret", ret)
 
     -- Sanitize arguments
     check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     local ret = {}
     local ingredients
 
     if recipe then
-      if difficulty == "" then
+      if not data or difficulty == "" then
         ingredients = recipe.ingredients
       else
         if not recipe[difficulty] then
@@ -1220,8 +1222,8 @@ common.show("ret", ret)
               -- Average minimum/maximum temperatures
               i_data.min_max_cnt = (i_data.min_max_cnt > 0) and (1/i_data.min_max_cnt) or 1
 
-              i_data.minimum_temperature = i_data.minimum_temperature * i_data.min_max_count
-              i_data.maximum_temperature = i_data.maximum_temperature * i_data.min_max_count
+              i_data.minimum_temperature = i_data.minimum_temperature * i_data.min_max_cnt
+              i_data.maximum_temperature = i_data.maximum_temperature * i_data.min_max_cnt
 
               -- No temperature yet, keep minumum/maximum temperature?
               if not i_data.temperature then
@@ -1263,7 +1265,7 @@ common.show("ret", ret)
   recipe_stuff.get_recipe_ingredients = function(recipe_in)
     common.entered_function({recipe_in})
 
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     local ret
     if recipe then
@@ -1286,7 +1288,7 @@ common.show("ret", ret)
 
     -- Sanitize arguments
     check_difficulty(difficulty)
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
     if type(ingredient) ~= "string" then
       error(string.format("%s не является допустимым именем ингредиента!", ingredient))
     end
@@ -1305,7 +1307,7 @@ common.show("ret", ret)
   recipe_stuff.recipe_has_ingredient = function(recipe_in, ingredient)
     common.entered_function({recipe_in, ingredient})
 
-    local recipe = check_recipe(recipe_in)
+    local recipe = check_recipe(recipe_in, true)
 
     if type(ingredient) ~= "string" then
       error(string.format("%s не является допустимым именем ингредиента!", ingredient))
@@ -1314,7 +1316,7 @@ common.show("ret", ret)
     local ret, ingredients
 
     if recipe then
-      ingredients = recipe_stuff.get_recipe_ingredients(recipe.ingredients)
+      ingredients = recipe_stuff.get_recipe_ingredients(recipe)
       ret = ingredients and ingredients[ingredient]
     end
   --~ common.show("Return", ret)

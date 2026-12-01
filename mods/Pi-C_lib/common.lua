@@ -12,7 +12,7 @@ end
 ------------------------------------------------------------------------------------
 
 PClib_log("Entered file " .. debug.getinfo(1).source)
-require("util")
+local util = require("util")
 
 
 local common, mod_prefix
@@ -163,7 +163,7 @@ return function(mod_args)
 
   ----------------------------------------------------------------------------------
   -- Get mod name and path to mod
-  common.modName = mod_args.mod_name or (script and script.active_mod)
+  common.modName = mod_args.mod_name or (script and script.mod_name)
   if common.modName == nil and not include_other then
     error("Отсутствует аргумент 'mod_name'!")
 
