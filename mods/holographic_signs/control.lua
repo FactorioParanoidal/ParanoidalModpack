@@ -1027,58 +1027,70 @@ end
 
 
 
-function update_force_research_durations(force, current_research)
-  local force_table = storage.force_research[force.name]
-  local current_progress = force.research_progress
-  local research_time = current_research.research_unit_energy * get_research_unit_count(current_research)
-
-  local last_research_progress = force_table.last_research_progress or 0
-  local last_research_progress_tick = force_table.last_research_progress_tick or 0
-  local progress_delta = current_progress - last_research_progress
-  local tick_delta = game.tick - last_research_progress_tick
-
-  local research_speed = (progress_delta * research_time) / tick_delta
-
-  force_table.last_research_progress = current_progress
-  force_table.last_research_progress_tick = game.tick
-  force_table.research_speed = research_speed
-
-  local duration_text = "[img=infinity]"
-    if research_speed > 0 then
-      local level = current_research.level
-      local progress = get_research_progress(current_research, level)
-      local duration = (1 - progress)
-          * get_research_unit_count(current_research, level)
-          * current_research.research_unit_energy
-          / research_speed
-      duration_text = format_t(duration)
-    end
-	force_table.duration_text = duration_text
-end
-
-
-
 function get_force_research_time_remaining(force)
-if not storage.force_research[force.name] then storage.force_research[force.name] = {} end
-local last_check = storage.force_research[force.name].last_research_progress_tick or 0
-if game.tick - last_check  > 60 then 
-    local current_research = force.current_research
-    if current_research then
-       update_force_research_durations(force, current_research)
-	   else
-	   storage.force_research[force.name].duration_text = "[img=infinity]"
-	   end
-  end
-return storage.force_research[force.name].duration_text
+	local research = force.current_research
+	if not research then
+		storage.force_research[force.name] = nil
+		return "[img=infinity]"
+	end
+
+	local sample = storage.force_research[force.name]
+	local progress, tick = force.research_progress, game.tick
+	if not sample or sample.force ~= force or sample.technology ~= research.name or sample.level ~= research.level
+		or progress < sample.progress then
+		storage.force_research[force.name] = {
+			force = force, technology = research.name, level = research.level,
+			progress = progress, tick = tick, duration_text = "…"
+		}
+		return "…"
+	end
+
+	local elapsed = tick - sample.tick
+	if elapsed > 60 then
+		local delta = progress - sample.progress
+		-- For one research level its cost cancels out: compare progress fractions per tick.
+		sample.duration_text = delta > 0 and format_t((1 - progress) * elapsed / delta) or "[img=infinity]"
+		sample.progress, sample.tick = progress, tick
+	end
+	return sample.duration_text
 end
 
+script.on_event(defines.events.on_research_started, function(event)
+	if storage.force_research then storage.force_research[event.research.force.name] = nil end
+end)
 
-function Copy_Sign_Data(Entity, Sign_Data)
-	Sign_Data.entity = Entity 
-	Sign_Data.maptag = nil
-	Sign_Data.animation = nil
-	Sign_Data.the_plain_text = nil
-	Sign_Data.big_hologram_render=nil
+local sign_fields = {"text", "textbox", "show_textbox", "add_tag", "plain_text", "state", "input", "sub_option"}
+local choice_fields = {"icon", "input_signal", "input_item", "input_fluid", "input_entity"}
+
+-- Blueprint/ghost tags are data, not a deep copy of the live sign and its LuaObjects.
+local function portable_sign_data(source)
+	if type(source) ~= "table" then return end
+	local data = {}
+	for _, key in ipairs(sign_fields) do
+		local value = source[key]
+		local kind = type(value)
+		if kind == "string" or kind == "number" or kind == "boolean" then data[key] = value end
+	end
+	for _, key in ipairs(choice_fields) do
+		local choice = source[key]
+		if type(choice) == "string" then
+			data[key] = choice -- Legacy selectors, fluid and entity names.
+		elseif type(choice) == "table" and type(choice.name) == "string" then
+			data[key] = {name = choice.name, type = type(choice.type) == "string" and choice.type or nil,
+				quality = type(choice.quality) == "string" and choice.quality or nil}
+		end
+	end
+	local color = source.text_color
+	if type(color) == "table" and type(color.r) == "number" and type(color.g) == "number" and type(color.b) == "number" then
+		data.text_color = {r = color.r, g = color.g, b = color.b, a = type(color.a) == "number" and color.a or nil}
+	end
+	return data
+end
+
+function Copy_Sign_Data(Entity, source)
+	local Sign_Data = portable_sign_data(source)
+	if not Sign_Data then return end
+	Sign_Data.entity = Entity
 	local NUN = Entity.unit_number
 	if storage.signs[NUN] then 
 		if storage.signs[NUN].the_plain_text then 
@@ -1108,9 +1120,8 @@ local old = event.source
 if event.name == defines.events.on_entity_cloned and accumulator_names[new.name] then track_accumulator(new) return end
 if new.name=='hs_holo_sign' and old.name=='hs_holo_sign' then
 local UN = old.unit_number
-if storage.signs[UN] then 
-	local Sign_Data = table.deepcopy(storage.signs[UN])
-	Copy_Sign_Data(new, Sign_Data)
+if storage.signs[UN] then
+	Copy_Sign_Data(new, storage.signs[UN])
 	end
 	end
 end
@@ -1123,33 +1134,32 @@ function on_player_setup_blueprint(event)
   local player = game.get_player(event.player_index)
   if not (player and player.valid) then return end
 
-  local item = player.cursor_stack
-  if not (item and item.valid_for_read) then
-    item = player.blueprint_to_setup
-    if not (item and item.valid_for_read) then return end
+  local blueprint = event.stack
+  if not (blueprint and blueprint.valid_for_read and blueprint.is_blueprint) then
+    local record = event.record
+    if record and record.valid and record.type == "blueprint" then
+      blueprint = record
+    else
+      blueprint = player.blueprint_to_setup
+      if not (blueprint and blueprint.valid_for_read and blueprint.is_blueprint) then blueprint = player.cursor_stack end
+      if not (blueprint and blueprint.valid_for_read and blueprint.is_blueprint) then return end
+    end
   end
-  local count = item.get_blueprint_entity_count()
+  local count = blueprint.get_blueprint_entity_count()
   if count == 0 then return end
 
   for index, entity in pairs(event.mapping.get()) do
-    if entity.valid and entity.name == "hs_holo_sign" then
-	  local UN = entity.unit_number
-	  if storage.signs[UN] then 
-		local Sign_Data = table.deepcopy(storage.signs[UN])	 
-			if index <= count then
-			  item.set_blueprint_entity_tag(index, "Sign_Data", Sign_Data)
-			  end
-		end
+    if index <= count and entity.valid and entity.name == "hs_holo_sign" then
+      local data = portable_sign_data(storage.signs[entity.unit_number])
+      if data then blueprint.set_blueprint_entity_tag(index, "Sign_Data", data) end
     end
-    end
+  end
 end
 script.on_event(defines.events.on_player_setup_blueprint, on_player_setup_blueprint)
 
 
 function restore_data_from_tags(entity, tags)
-  local Sign_Data = tags.Sign_Data
-  if not Sign_Data then return end
-  Copy_Sign_Data(entity, Sign_Data)
+  Copy_Sign_Data(entity, tags.Sign_Data)
 end
 
 local ghost_revived_event = function(event)
@@ -1178,15 +1188,13 @@ script.on_event(defines.events.on_forces_merged, function() storage.hs_accumulat
 function on_post_entity_died(event)
   local UN = event.unit_number
   if not UN then return end
-  if storage.signs[UN] then
-  local Sign_Data = table.deepcopy(storage.signs[UN])
-  if not Sign_Data then return end
   local ghost = event.ghost
   if not (ghost and ghost.valid) then return end
+  local data = portable_sign_data(storage.signs[UN])
+  if not data then return end
   local tags = ghost.tags or {}
-  tags.Sign_Data = Sign_Data
+  tags.Sign_Data = data
   ghost.tags = tags
-  end
 end
 script.on_event(defines.events.on_post_entity_died, on_post_entity_died)
 
