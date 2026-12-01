@@ -82,28 +82,15 @@ minime.show("Scaled HR image", img.hr_version.filename)
 end
 
 
-local function recurse(tab)
-  --~ minime.entered_function({tab})
---~ if character.name == "character-jetpack" then
-  --~ minime.entered_function({tab})
---~ end
-
-  for p, picture in pairs(tab) do
-minime.show("p", p)
-    if type(picture) == "table" then
-      if picture.filename or picture.filenames or picture.stripes then
-        scale_image(picture)
-      else
-        recurse(picture)
-      end
-    else
-      minime.writeDebug("Deadend! No picture: %s", {picture}, "line")
-    end
+local function recurse(picture)
+  if type(picture) ~= "table" then return end
+  if picture.layers then
+    recurse(picture.layers)
+  elseif picture.filename or picture.filenames or picture.stripes then
+    scale_image(picture)
+  else
+    for _, child in pairs(picture) do recurse(child) end
   end
-  --~ minime.entered_function("leave")
---~ if character.name == "character-jetpack" then
-  --~ minime.entered_function("leave")
---~ end
 end
 
 
@@ -211,51 +198,10 @@ else
                            character.tool_attack_distance/scale_factor})
       end
 
-      minime.writeDebugNewBlock("Trying to scale armor anims of %s!",
-                                {minime.argprint(character)})
-      -- Apply scale_factor to character graphics
-      --~ for _, armor_level in pairs(character.animations) do
---~ minime.show("Checking armor_level", _)
-        --~ for a, animation in pairs(animation_list) do
---~ minime.show(a, animation)
-          --~ animation = armor_level[animation] or {}
---~ minime.show("Adjusted animation", animation)
---~ minime.show("type(animation.layers)", type(animation.layers))
-          --~ for p, picture in pairs(animation.layers or {}) do
-            --~ scale_image(picture)
-          --~ end
-        --~ end
-      --~ end
-minime.show("type(character.animations)", type(character.animations))
-minime.show("character.animations.filename", character.animations.filename)
-minime.show("character.animations.filenames", character.animations.filenames)
-minime.show("character.animations.stripes", character.animations.stripes)
-      for _, armor_level in pairs(character.animations or minime.EMPTY_TAB) do
-minime.show("Checking armor_level", _)
-        for a, animation in pairs(animation_list) do
-minime.show(a, animation)
-          animation = armor_level[animation] or minime.EMPTY_TAB
-minime.show("Adjusted animation", animation)
-minime.show("type(animation.layers)", type(animation.layers))
-          for p, picture in pairs(animation.layers or {}) do
-            if armor_level.filename or
-                armor_level.filenames or
-                armor_level.stripes then
-
-              minime.writeDebug("Scaling single image!")
-              scale_image(character.animations)
-            else
-              minime.writeDebug("Recursing character.animations!")
-              recurse(character.animations)
-            end
-          end
-        end
+      -- CharacterArmorAnimation fields can have a direct sheet or nested layers.
+      for _, armor_level in ipairs(character.animations or minime.EMPTY_TAB) do
+        for _, name in ipairs(animation_list) do recurse(armor_level[name]) end
       end
-minime.show("scale_factor", scale_factor)
-minime.show("character.animations", character.animations)
---~ if character.name == "character-jetpack" then
-  --~ error("Break!")
---~ end
       -- Apply scale factor to character.corpse, if it exists
       if character.corpse then
         corpse = corpses[character.corpse]

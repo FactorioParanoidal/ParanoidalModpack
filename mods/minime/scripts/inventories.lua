@@ -25,6 +25,14 @@ local function is_special_stack(stack)
   return ret
 end
 
+-- Use the full native stack copy unless equality of an ordinary stack is established.
+local function same_stack(src, dst)
+  return dst.valid_for_read and src.name == dst.name and src.count == dst.count and
+         not (src.item_number or dst.item_number) and src.quality.name == dst.quality.name and
+         src.health == dst.health and src.spoil_tick == dst.spoil_tick and
+         (not src.is_tool or src.durability == dst.durability) and
+         (not src.is_ammo or src.ammo == dst.ammo)
+end
 
 local function move_stack(inventory, src_index, dst_index)
 
@@ -102,10 +110,8 @@ minime.show("DST slots", #dst)
       if src[i].valid_for_read then
         is_special = is_special_stack(src[i])
 
-        -- Skip slots that have the same contents in src and dstand are not a
-        -- special stack (so we can update armor equipment, blueprints etc.)!
-        if not is_special and dst[i].valid_for_read and
-            (src[i].name == dst[i].name) and (src[i].count == dst[i].count) then
+        -- Special holders still need a native full-stack copy (equipment, tags etc.).
+        if not is_special and same_stack(src[i], dst[i]) then
           minime.writeDebug("Ячейка %s пропущена: её содержимое совпадает с содержимым исходной ячейки!",
                             {i})
 

@@ -1,6 +1,7 @@
 minime.entered_file()
 
 local minime_character = {}
+local crafting_queue = require("scripts.crafting-queue")
 
 
 ------------------------------------------------------------------------------------
@@ -1255,56 +1256,35 @@ minime.show("dst_logistics", dst_logistics)
       minime.writeDebug("Да: обновляем состояние свойства 'enabled'!")
       dst_logistics.enabled = src_logistics.enabled
 
-      --Update sections
-      minime.writeDebugNewBlock("Updating sections!")
-      local s_section, d_section
-
-      local function copy_property(p)
-        minime.writeDebug("Копировать свойство '%s'?", {p})
-        if (d_section[p] == s_section[p]) or
-              (type(p) == "table" and
-                util.table.compare(s_section[p], d_section[p])) then
-          minime.writeDebug("Нет: src и dst совпадают!")
-        else
-          minime.writeDebug("Да!")
-          d_section[p] = table.deepcopy(s_section[p])
+      -- Engine-managed sections are not writable; copy only manual sections in order.
+      local function manual_sections(point)
+        local indices = {}
+        for i = 1, point.sections_count do
+          local section = point.get_section(i)
+          if section and section.valid and section.is_manual then indices[#indices + 1] = i end
         end
-minime.show("d_section[p]", d_section[p])
+        return indices
       end
-
-
-      for s = 1, src_logistics.sections_count do
-        minime.writeDebugNewBlock("Checking section %s!", {s})
-
-        s_section = src_logistics.get_section(s)
-        d_section = dst_logistics.get_section(s)
-
-        if s_section and s_section.valid then
-          minime.writeDebug("Найден действительный раздел в src!")
-
-          -- Create section?
-          minime.writeDebug("Есть ли раздел %s в dst?", {s})
-          if d_section and d_section.valid then
-            minime.writeDebug("Да!")
-            copy_property("group")
-          else
-            minime.writeDebug("Нет: добавляем новый раздел!")
-            d_section = dst_logistics.add_section(s_section.group)
+      local source, target = manual_sections(src_logistics), manual_sections(dst_logistics)
+      for i, index in ipairs(source) do
+        local from = src_logistics.get_section(index)
+        local to = target[i] and dst_logistics.get_section(target[i]) or dst_logistics.add_section(from.group)
+        if to and to.valid and to.is_manual then
+          if to.group ~= from.group then to.group = from.group end
+          -- Shared group filters already match; only write an actual difference.
+          if not util.table.compare(from.filters, to.filters) then
+            to.filters = table.deepcopy(from.filters)
           end
-minime.show("d_section", d_section)
-
-          minime.writeDebugNewBlock("Копирование в секцию dst!")
-          copy_property("filters")
-          copy_property("active")
-          copy_property("multiplier")
+          if to.active ~= from.active then to.active = from.active end
+          if to.multiplier ~= from.multiplier then to.multiplier = from.multiplier end
+        else
+          minime.writeDebug("Не удалось скопировать раздел %s!", {index})
         end
       end
-
-      if dst_logistics.sections_count > src_logistics.sections_count then
-        minime.writeDebugNewBlock("Removing excess sections from dst!")
-        for s = src_logistics.sections_count + 1, dst_logistics.sections_count do
-          minime.writeDebug("Удаляем раздел %s!", {s})
-          dst_logistics.remove_section(s)
+      -- Removal compacts the remaining section indices. Do not remove an engine-owned section.
+      for i = #target, #source + 1, -1 do
+        if not dst_logistics.remove_section(target[i]) then
+          minime.writeDebug("Не удалось удалить раздел %s!", {target[i]})
         end
       end
 
@@ -1499,25 +1479,7 @@ minime.show("in_editor()", in_editor())
   else
     minime.writeDebug("Да!")
 
-    player_data.crafting_queue = {}
-
-    local i, item, add_this
-
-    while player.crafting_queue do
-      i = player.crafting_queue_size
-      item = player.crafting_queue[i]
-
-      -- Store the last crafting queue item. This will be the recipe for a main
-      -- product, not a prerequisite recipe!
-      add_this = { count = item.count, recipe = item.recipe }
-      player_data.crafting_queue[i] = add_this
-      minime.writeDebug("Добавлен предмет в очередь крафта player_data.crafting: %s", {add_this})
-
-      -- Remove last recipe (and any prerequisites) from player's crafting queue!
-      minime.writeDebug("Отменяется крафт элемента очереди %s: %s",
-                        {i, item}, "line")
-      player.cancel_crafting({index = i, count = item.count})
-    end
+    crafting_queue.capture(player, player_data, old_char)
   end
 
   ------------------------------------------------------------------------------------
@@ -1840,27 +1802,8 @@ minime.show("old_page", old_page)
       minime.writeDebug("Персонаж не изменился: восстановление из резервной копии пропущено!")
     end
 
-    -- Try to resume crafting if we have stored a crafting queue!
-    local items = player_data.crafting_queue
-    if items then
-      minime.writeDebug("Возобновляем крафт!")
-      local crafting
-      local cnt = 0
-      for i, item in pairs(items or {}) do
-        cnt = cnt + 1
-        minime.writeDebug("Рецепт %s добавлен в очередь крафта: %s",
-                          {cnt , items[i]}, "line")
-        crafting = player.begin_crafting(items[i])
-        minime.writeDebug("Крафт %s предметов.", {crafting})
-        player_data.crafting_queue[i] = nil
-        minime.writeDebug("Удалён player_data.crafting_queue[%s]!", {i})
-      end
-      player_data.crafting_queue = nil
-      minime.writeDebug("Очередь крафта удалена из данных игрока!")
-    else
-      minime.writeDebug("Для игрока %s не сохранена очередь крафта!",
-                        {minime.argprint(player)})
-    end
+    -- Replay the saved requests in order; the same body can resume its actual head craft.
+    crafting_queue.restore(player, player_data)
 
     -- If the old character was followed by combat bots, turn the bots over
     -- to the new character!
