@@ -265,8 +265,9 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 
 	if enable_chest or enable_warehouse or enable_trashdump then
 		table.insert(data.raw['selection-tool'][MergingChests.merge_selection_tool_name].select.entity_filters, entity_data.chest_name)
-		-- No generated variants means no minimum, not an invalid zero-sized constraint.
-		if max_area > 0 then
+		-- Standalone chests use their own inventory settings and leave item stack sizes alone.
+		-- The pack provider consumes this area constraint in its later stack-size pass.
+		if max_area > 0 and mods["paranoidal-stack-sizes"] then
 			require("__paranoidal-stack-sizes__/requests").minimum("item", entity_data.chest_name, max_area, "wide-chests-area")
 		end
 	end
