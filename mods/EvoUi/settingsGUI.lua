@@ -1,9 +1,5 @@
 if not EvoUi then EvoUi = {} end
 
-if not storage.EvoUi then storage.EvoUi = {} end
-if not storage.settings then storage.settings = {} end
-
-
 local function toggle_always_visible(event)
     local player = game.players[event.player_index]
 
@@ -76,6 +72,17 @@ local function add_sensor_table_row(table, sensor, always_visible, in_popup)
     end
 end
 
+function EvoUi.refresh_settings_sensors(player)
+    local root = player.gui.center.EvoUi_settingsGUI
+    local player_data = storage.EvoUi and storage.EvoUi[player.name]
+    if not (root and root.valid and player_data) then return end
+    local sensor_table = root.sensors_frame.table
+    sensor_table.clear()
+    for _, sensor in ipairs(EvoUi.value_sensors) do
+        add_sensor_table_row(sensor_table, sensor, player_data.always_visible, player_data.in_popup)
+    end
+end
+
 function EvoUi.on_settings_click(event)
     if event.element.name == "EvoUi_settings_gui_settings_open" then
         EvoUi.EvoUi_settings(event)
@@ -99,7 +106,6 @@ function EvoUi.EvoUi_settings(event)
     end
 
     EvoUi.create_player_globals(player)
-    local player_data = storage.EvoUi[player.name]
 
     local root = player.gui.center.add{type="frame",
                                        direction="vertical",
@@ -114,8 +120,9 @@ function EvoUi.EvoUi_settings(event)
 
     local update_freq_flow = core_settings.add{type="flow", name="update_freq_flow", direction="horizontal"}
     update_freq_flow.add{type="label", caption={"settings.core_settings.update_freq_left"}}
-    local textfield = update_freq_flow.add{type="textfield", name="textfield", style="short_number_textfield"}
-    textfield.text=tostring(storage.settings.update_delay)
+    local delay = storage.settings.update_delay
+    update_freq_flow.add{type="textfield", name="textfield", style="short_number_textfield",
+                         text=tostring(delay), tags={initial_update_delay=delay}}
     update_freq_flow.add{type="label", caption={"settings.core_settings.update_freq_right"}}
 
     local sensors_frame = root.add{type="frame",
@@ -124,11 +131,8 @@ function EvoUi.EvoUi_settings(event)
                                    direction="vertical",
                                    style="bordered_frame"}
 
-    local table = sensors_frame.add{type="table", name="table", column_count=4}
-
-    for _, sensor in ipairs(EvoUi.value_sensors) do
-        add_sensor_table_row(table, sensor, player_data.always_visible, player_data.in_popup)
-    end
+    sensors_frame.add{type="table", name="table", column_count=4}
+    EvoUi.refresh_settings_sensors(player)
 
     local buttons = root.add{type="flow", name="buttons", direction="horizontal"}
     buttons.add{type="button", name="EvoUi_settings_gui_settings_close", caption={"settings_close"}}
@@ -138,13 +142,14 @@ end
 function EvoUi.EvoUi_settings_close(event)
     local player = game.players[event.player_index]
 
-    local new_update_freq = tonumber(player.gui.center.EvoUi_settingsGUI.core_settings.update_freq_flow.textfield.text)
-    if new_update_freq ~= nil then
-        storage.settings.update_delay = new_update_freq
+    local root = player.gui.center.EvoUi_settingsGUI
+    if not root then return end
+    local field = root.core_settings.update_freq_flow.textfield
+    local initial = field.tags.initial_update_delay
+    local requested = tonumber(field.text)
+    if initial ~= nil and requested ~= nil and requested ~= initial and requested ~= storage.settings.update_delay then
+        storage.settings.update_delay = requested
         EvoUi.update_interval()
     end
-
-    if player.gui.center.EvoUi_settingsGUI ~= nil then
-        player.gui.center.EvoUi_settingsGUI.destroy()
-    end
+    root.destroy()
 end

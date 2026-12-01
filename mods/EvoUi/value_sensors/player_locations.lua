@@ -55,11 +55,13 @@ function sensor:settings_gui(player_index)
 end
 
 local function directions(source, destination)
-    -- Directions to or from positionless things? Hrm.
-    if not source.position or not destination.position then return {"direction.unknown"} end
+    local origin, target = source.position, destination.position
+    if not (source.surface and source.surface == destination.surface and origin and target) then
+        return {"direction.unknown"}
+    end
 
-    local delta_x = destination.position.x - source.position.x
-    local delta_y = destination.position.y - source.position.y
+    local delta_x = target.x - origin.x
+    local delta_y = target.y - origin.y
 
     if math.abs(delta_x) < 2 and math.abs(delta_y) < 2 then return '' end
 
@@ -92,6 +94,7 @@ function sensor:update_ui(owner)
     local player = game.players[owner.player_index]
     local sensor_settings = storage.EvoUi[player.name].sensor_settings[self.name]
     local gui_list = owner[self.name].player_list
+    local displayed = {}
 
     for _, p in pairs(game.players) do
         local player_name = p.name
@@ -103,6 +106,7 @@ function sensor:update_ui(owner)
                 if gui_list.error == nil then
                     gui_list.add{type="label", name="error", caption={"sensor.player_locations.err_no_name"}}
                 end
+                displayed.error = true
                 break
             end
         end
@@ -166,7 +170,14 @@ function sensor:update_ui(owner)
         end
 
         gui_list[player_name].caption = desc
+        displayed[player_name] = true
         ::next_player::
+    end
+
+    local children = gui_list.children
+    for i = #children, 1, -1 do
+        local child = children[i]
+        if not displayed[child.name] then child.destroy() end
     end
 end
 

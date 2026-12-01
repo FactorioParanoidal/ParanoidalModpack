@@ -10,18 +10,19 @@ local function remote_rebuild(player_name)
         return
     end
 
-    if not game.players[player_name] then
+    local player = game.get_player(player_name)
+    if not (player and player.valid) then
         EvoUi.log({"err_nosuchplayer", tostring(player_name)})
         return
     end
 
-    if not storage.EvoUi or not storage.EvoUi[player_name] then
-        EvoUi.log({"err_noplayerdata", player_name})
+    if not storage.EvoUi or not storage.EvoUi[player.name] then
+        EvoUi.log({"err_noplayerdata", player.name})
         return
     end
 
-    storage.EvoUi[player_name] = nil
-    EvoUi.new_player({ player_index = player_name })
+    storage.EvoUi[player.name] = nil
+    EvoUi.new_player({ player_index = player.index })
 end
 
 --
@@ -119,13 +120,14 @@ local function remove_remote_sensor(sensor_name)
         -- impossible to know if the sensor was removed in advance, so just return a status
         return false
     end
-    EvoUi.hide_sensor(sensor)
-    for idx, sensor in pairs(EvoUi.value_sensors) do
-        if sensor.name == ("remote_sensor_" .. sensor_name) then
+    for idx, registered in ipairs(EvoUi.value_sensors) do
+        if registered == sensor then
             table.remove(EvoUi.value_sensors, idx)
+            break
         end
     end
     storage.remote_sensors[sensor_name] = nil
+    EvoUi.retire_sensor(sensor.name)
     return true
 end
 

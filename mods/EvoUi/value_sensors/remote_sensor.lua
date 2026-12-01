@@ -35,13 +35,18 @@ local remote_initialized = false
 function RemoteSensor.initialize()
     if remote_initialized then return end
 
-     -- Initialize any remote sensors that were previously saved
-    if storage.remote_sensors then
-        for _, sensor_data in pairs(storage.remote_sensors) do
-            if not RemoteSensor.get_by_name(sensor_data.name) then
-                RemoteSensor.new(sensor_data)
-            end
+    -- Restoring a saved registration must not revive an absent provider.
+    EvoUi.validate_sensors()
+    -- Initialize any surviving remote sensors that were previously saved
+    local restored = false
+    for _, sensor_data in pairs(storage.remote_sensors or {}) do
+        if not RemoteSensor.get_by_name(sensor_data.name) then
+            RemoteSensor.new(sensor_data)
+            restored = true
         end
+    end
+    if restored then
+        for _, player in pairs(game.players) do EvoUi.refresh_settings_sensors(player) end
     end
 
     remote_initialized = true

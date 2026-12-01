@@ -48,7 +48,7 @@ function EvoUi.mod_update(data)
             --mod_update_0_4_205()
         end
 
-        EvoUi.validate_sensors(data.mod_changes)
+        EvoUi.validate_sensors()
     end
 end
 
@@ -68,32 +68,43 @@ function EvoUi.on_gui_click(event)
     end
 end
 
--- Iterate through all value_sensors, if any are associated with a mod_name that
--- has been removed, remove the sensor from the list of value_sensors.
-function EvoUi.validate_sensors(mod_changes)
+function EvoUi.validate_sensors()
+    local active_mods = script.active_mods
+    local retired = {}
+    -- Optional built-in sensors may not exist at all in the new Lua session.
+    if not active_mods.NightBrightness then retired.season = true end
+    for name, sensor_data in pairs(storage.remote_sensors or {}) do
+        if not active_mods[sensor_data.mod_name] then
+            storage.remote_sensors[name] = nil
+            retired["remote_sensor_" .. name] = true
+        end
+    end
     for i = #EvoUi.value_sensors, 1, -1 do
         local sensor = EvoUi.value_sensors[i]
-        if sensor.mod_name and mod_changes[sensor.mod_name] then
-            -- mod removed, remove sensor from ui
-            if mod_changes[sensor.mod_name].new_version == nil then
-                EvoUi.hide_sensor(sensor)
-                table.remove(EvoUi.value_sensors, i)
-            end
+        if sensor.mod_name and not active_mods[sensor.mod_name] then
+            retired[sensor.name] = true
+            table.remove(EvoUi.value_sensors, i)
         end
     end
+    for name in pairs(retired) do EvoUi.retire_sensor(name) end
 end
 
-function EvoUi.hide_sensor(sensor)
-    for player_name, data in pairs(storage.EvoUi) do
-        if data.always_visible then
-            data.always_visible[sensor["name"]] = false
-        end
+function EvoUi.retire_sensor(name)
+    for _, data in pairs(storage.EvoUi or {}) do
+        if data.always_visible then data.always_visible[name] = nil end
+        if data.in_popup then data.in_popup[name] = nil end
+        if data.sensor_settings then data.sensor_settings[name] = nil end
     end
     for _, player in pairs(game.players) do
-        local player_settings = storage.EvoUi[player.name]
-
-        local sensor_flow = player.gui.top.EvoUi_root.sensor_flow
-        EvoUi.update_av(player, sensor_flow.always_visible)
+        local root = player.gui.top.EvoUi_root
+        if root and root.valid and root.sensor_flow then
+            for _, flow in pairs(root.sensor_flow.children) do
+                if flow[name] then flow[name].destroy() end
+            end
+        end
+        local editor = player.gui.center[name .. "_settings"]
+        if editor then editor.destroy() end
+        EvoUi.refresh_settings_sensors(player)
     end
 end
 
@@ -119,7 +130,8 @@ function EvoUi.update_gui(event)
             EvoUi.new_player({player_index = player_index})
             player_settings = storage.EvoUi[player.name]
         else
-            if not (player_settings.sensor_settings and player_settings.sensor_settings.season) then
+            if not player_settings.sensor_settings or
+               (script.active_mods.NightBrightness and not player_settings.sensor_settings.season) then
                 -- Saves made before the season sensor: add its defaults without a version change.
                 EvoUi.create_player_globals(player)
             end
@@ -186,7 +198,7 @@ function EvoUi.create_player_globals(player)
 
     -- Paranoidal: the season sensor (NightBrightness) gets its options once, also in older saves;
     -- it is hidden by default (the player enables it in the EvoUI settings).
-    if not player_settings.sensor_settings['season'] then
+    if script.active_mods.NightBrightness and not player_settings.sensor_settings['season'] then
         player_settings.sensor_settings['season'] = {
             ['show_season_day'] = true,
             ['show_next'] = false,
