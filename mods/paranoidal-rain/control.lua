@@ -32,6 +32,18 @@ require("scripts.rods")
 require("scripts.forecast")
 local commands_module = require("scripts.commands")
 
+local function prune_weather_jobs()
+  R.jobs.purge(nil, function(job)
+    local index = job.surface_index
+    if not storage.cfg.enabled or not R.surfaces.is_rain(index) then return true end
+    if job.kind == "chain" then return not storage.cfg.chain end
+    return not R.fire.can_quench(index)
+  end)
+  for index in pairs(storage.fire and storage.fire.cells or {}) do
+    if not R.fire.can_quench(index) then R.fire.forget(index) end
+  end
+end
+
 -- Rebuild everything that depends on settings and the surface list.
 local function reconcile()
   R.players.invalidate()
@@ -42,13 +54,12 @@ local function reconcile()
   R.pollution.reconcile()
   R.solar.reset_all()
   R.sound.reconcile()
-  R.jobs.purge()
+  prune_weather_jobs()
   R.thunder.clear_sounds()
   if storage.weather then
     for index in pairs(storage.weather) do
       if not R.surfaces.is_rain(index) then
         R.weather.forget(index)
-        R.fire.forget(index)
         R.thunder.forget(index)
       end
     end
@@ -198,14 +209,17 @@ local function surfaces_changed()
   R.surfaces.rebuild()
   R.weather.ensure()
   R.chunks.reconcile()
+  prune_weather_jobs()
 end
 script.on_event(E.on_surface_created, surfaces_changed)
 script.on_event(E.on_surface_imported, surfaces_changed)
 script.on_event(E.on_surface_renamed, surfaces_changed)
 script.on_event(E.on_surface_cleared, function(event)
-  R.chunks.forget(event.surface_index)
-  R.pollution.forget(event.surface_index)
-  R.fire.forget(event.surface_index)
+  local index = event.surface_index
+  R.chunks.forget(index)
+  R.pollution.forget(index)
+  R.fire.forget(index)
+  R.jobs.purge(nil, function(job) return job.surface_index == index end)
   R.chunks.reconcile()
 end)
 script.on_event(E.on_surface_deleted, function(event)
@@ -229,8 +243,15 @@ end)
 script.on_event(E.on_chunk_generated, function(event)
   local index = event.surface.index
   if not R.surfaces.is_rain(index) then return end
-  R.chunks.on_chunk_generated(index)
+  R.chunks.on_chunk_generated(index, event.position)
   R.pollution.on_chunk_generated(index, event.position)
+end)
+
+script.on_event(E.on_chunk_deleted, function(event)
+  local index = event.surface_index
+  if not R.surfaces.is_rain(index) then return end
+  R.chunks.on_chunk_deleted(index, event.positions)
+  R.pollution.on_chunk_deleted(index, event.positions)
 end)
 
 script.on_event(defines.events.on_prain_fire_created, R.fire.on_created)
@@ -278,6 +299,7 @@ remote.add_interface("paranoidal-rain", {
     if phase ~= "wet" and phase ~= "dry" then return false end
     R.weather.start_phase(index, phase, math.max(1, math.floor(tonumber(duration_ticks) or 3600)), options)
     R.chunks.reconcile()
+    prune_weather_jobs()
     return true
   end,
   get_events = function()

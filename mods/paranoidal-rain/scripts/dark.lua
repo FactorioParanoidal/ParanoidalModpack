@@ -33,23 +33,25 @@ local function drop(list, player_index)
   list[player_index] = nil
 end
 
-local function corners(player)
+local function view_character(player)
+  if player.controller_type ~= defines.controllers.character then return nil end
   local character = player.character
-  if character and character.valid and character.surface_index == player.surface_index then
-    return { entity = character, offset = { -HALF_W, -HALF_H } }, { entity = character, offset = { HALF_W, HALF_H } },
-        "entity"
-  end
-  local p = player.position
-  return { p.x - HALF_W, p.y - HALF_H }, { p.x + HALF_W, p.y + HALF_H }, "position"
+  if character and character.valid and character.surface_index == player.surface_index then return character end
 end
 
-local function draw(player, color, ttl)
-  local left_top, right_bottom, mode = corners(player)
-  local obj = rendering.draw_rectangle { color = color, filled = true, left_top = left_top,
+local function corners(player, character)
+  if character then
+    return { entity = character, offset = { -HALF_W, -HALF_H } }, { entity = character, offset = { HALF_W, HALF_H } }
+  end
+  local p = player.position
+  return { p.x - HALF_W, p.y - HALF_H }, { p.x + HALF_W, p.y + HALF_H }
+end
+
+local function draw(player, color, ttl, character)
+  local left_top, right_bottom = corners(player, character)
+  return rendering.draw_rectangle { color = color, filled = true, left_top = left_top,
     right_bottom = right_bottom, surface = player.surface, players = { player.index }, render_mode = "game",
     time_to_live = ttl }
-  local p = player.position
-  return obj, mode, p.x, p.y
 end
 
 -- Darkness of a rain surface for its players (on_tick every UPDATE ticks).
@@ -67,18 +69,20 @@ function M.update(index, players, alpha)
       if d then drop(list, player.index) end
     else
       local obj = d and object(d.id)
-      local character = player.character
-      local wants = (character and character.valid) and "entity" or "position"
+      local character = view_character(player)
+      local wants = character and "entity" or "position"
       local moved = false
       if d and d.mode == "position" then
         local p = player.position
         local dx, dy = p.x - d.x, p.y - d.y
         moved = dx * dx + dy * dy > MOVE * MOVE
       end
-      if not (obj and obj.valid) or d.surface ~= index or d.mode ~= wants or moved then
+      if not (obj and obj.valid) or d.surface ~= index or d.mode ~= wants or d.character ~= character or moved then
         if d then drop(list, player.index) end
-        local new, mode, x, y = draw(player, { 0, 0, 0, alpha })
-        list[player.index] = { id = new.id, surface = index, mode = mode, x = x, y = y, alpha = alpha }
+        local new = draw(player, { 0, 0, 0, alpha }, nil, character)
+        local p = player.position
+        list[player.index] = { id = new.id, surface = index, mode = wants, character = character,
+          x = p.x, y = p.y, alpha = alpha }
       elseif math.abs(d.alpha - alpha) > 0.003 then
         obj.color = { 0, 0, 0, alpha }
         d.alpha = alpha
@@ -121,7 +125,7 @@ function M.flash(player, strength)
     local obj = object(old.id)
     if obj and obj.valid then obj.destroy() end
   end
-  local obj = draw(player, { strength, strength, strength, strength }, FLASH_HOLD + FLASH_FADE + 1)
+  local obj = draw(player, { strength, strength, strength, strength }, FLASH_HOLD + FLASH_FADE + 1, view_character(player))
   list[player.index] = { id = obj.id, start = game.tick, peak = strength }
 end
 

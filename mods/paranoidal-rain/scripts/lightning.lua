@@ -370,7 +370,7 @@ local function peaceful_map()
 end
 
 R.jobs.handler("chain", function(job)
-  if peaceful_map() then return end
+  if not storage.cfg.enabled or not storage.cfg.chain or not R.surfaces.is_rain(job.surface_index) or peaceful_map() then return end
   local surface = R.surfaces.get(job.surface_index)
   if surface then chain_from(surface, { x = job.x, y = job.y }, job.left, job.visited, job.draw) end
 end)

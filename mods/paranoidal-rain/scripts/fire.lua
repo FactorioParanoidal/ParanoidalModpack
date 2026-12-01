@@ -52,10 +52,14 @@ local function quench_enabled(index)
   return storage.cfg.fire_quench
 end
 
+function M.can_quench(index)
+  return storage.cfg.enabled and R.surfaces.is_rain(index) and quench_enabled(index)
+end
+
 function M.register(fire)
   if not (fire and fire.valid) or fire.type ~= "fire" then return end
   local index = fire.surface_index
-  if not R.weather.is_raining(index) or not quench_enabled(index) then return end
+  if not M.can_quench(index) or not R.weather.is_raining(index) then return end
   local class = class_of(fire.name)
   if class == "exempt" then return end
   if class == "acid" then
@@ -75,7 +79,7 @@ function M.register(fire)
   if not cell then
     cell = { fires = {}, total = 0 }
     by_surface[key] = cell
-    R.jobs.after(LOOK, { kind = "quench", surface_index = index, key = key })
+    R.jobs.after(LOOK, { kind = "quench", surface_index = index, key = key, cell = cell })
   end
   cell.fires[#cell.fires + 1] = fire
   cell.total = cell.total + 1
@@ -83,7 +87,10 @@ end
 
 R.jobs.handler("wash", function(job)
   local fire = job.entity
-  if fire.valid and R.weather.is_raining(job.surface_index) then fire.destroy { raise_destroy = true } end
+  local index = job.surface_index
+  if fire and fire.valid and fire.surface_index == index and M.can_quench(index) and R.weather.is_raining(index) then
+    fire.destroy { raise_destroy = true }
+  end
 end)
 
 local function steam(surface, position, count, name)
@@ -93,9 +100,9 @@ local function steam(surface, position, count, name)
   end
 end
 
-local function drop_cell(index, key)
+local function drop_cell(index, key, cell)
   local by_surface = st().cells[index]
-  if not by_surface then return end
+  if not by_surface or by_surface[key] ~= cell then return end
   by_surface[key] = nil
   if next(by_surface) == nil then st().cells[index] = nil end
 end
@@ -104,10 +111,10 @@ R.jobs.handler("quench", function(job)
   local index, key = job.surface_index, job.key
   local by_surface = st().cells[index]
   local cell = by_surface and by_surface[key]
-  if not cell then return end
+  if not cell or (job.cell and job.cell ~= cell) then return end
   local surface = R.surfaces.get(index)
-  if not surface or not R.weather.is_raining(index) or not quench_enabled(index) then
-    drop_cell(index, key) -- the rain stopped: the fire burns on
+  if not surface or not M.can_quench(index) or not R.weather.is_raining(index) then
+    drop_cell(index, key, cell) -- the rain stopped: the fire burns on
     return
   end
 
@@ -127,10 +134,11 @@ R.jobs.handler("quench", function(job)
     end
   end
   if n == 0 then
-    drop_cell(index, key)
+    drop_cell(index, key, cell)
     return
   end
 
+  job.cell = cell
   if not cell.waves then
     -- size the fire up: total time from the first flame, number of waves and the pause between them
     local duration = max(LOOK + WAVE_MIN, storage.cfg.fire_quench_ticks * min(1, cell.total / BIG_FIRE))
@@ -164,20 +172,20 @@ R.jobs.handler("quench", function(job)
   local remaining = n - k
   if remaining == 0 then
     steam(surface, centre, min(MAX_STEAM, 2 + floor(cell.total / 3)), "prain-steam")
-    drop_cell(index, key)
+    drop_cell(index, key, cell)
     return
   end
   for i = 1, remaining do fires[i] = fires[i + k] end
   for i = remaining + 1, n do fires[i] = nil end
   cell.fires = fires
   cell.waves = max(1, cell.waves - 1) -- flames that joined late go out with the last wave
-  R.jobs.after(cell.interval, { kind = "quench", surface_index = index, key = key })
+  R.jobs.after(cell.interval, job)
 end)
 
 -- The rain started: register every flame burning on the surface now.
 function M.on_rain_start(index)
   local surface = R.surfaces.get(index)
-  if not surface or not quench_enabled(index) then return end
+  if not surface or not M.can_quench(index) then return end
   for _, fire in pairs(surface.find_entities_filtered { type = "fire" }) do M.register(fire) end
 end
 
@@ -188,7 +196,7 @@ end
 -- Direct trigger: no temporary entity for every new flame (including dry weather).
 function M.on_created(event)
   local index = event.surface_index
-  if not storage.cfg.enabled or not R.weather.is_raining(index) or not quench_enabled(index) then return end
+  if not M.can_quench(index) or not R.weather.is_raining(index) then return end
   local fire = event.source_entity
   if not (fire and fire.valid and fire.type == "fire") then fire = event.target_entity end
   if not (fire and fire.valid and fire.type == "fire") then
@@ -206,7 +214,7 @@ function M.on_marker(event)
   local marker = event.entity
   if not (marker and marker.valid) or marker.name ~= "prain-fire-marker" then return end
   local fire = event.source
-  if storage.cfg.enabled and R.weather.is_raining(marker.surface_index) and quench_enabled(marker.surface_index) then
+  if M.can_quench(marker.surface_index) and R.weather.is_raining(marker.surface_index) then
     if not (fire and fire.valid and fire.type == "fire") then
       -- not confirmed for 2.0 that source is the fire (Dynamic Rain relied on it in 2.1): look at the marker spot
       fire = marker.surface.find_entities_filtered { position = marker.position, radius = 0.5, type = "fire",

@@ -37,17 +37,24 @@ function M.run(tick)
   end
 end
 
+local EFFECTS = { wash = true, quench = true, chain = true }
+
 -- Drop jobs of a deleted surface and jobs left in the past (older saves, settings changes).
-function M.purge(surface_index)
+-- For a weather reset, cancel only effect jobs, not pending releases of loads or radar holds.
+function M.purge(surface_index, cancel_effect)
   local jobs = storage.jobs
   if not jobs then return end
   local now = game.tick
   for tick, list in pairs(jobs) do
     if tick < now then
       jobs[tick] = nil
-    elseif surface_index then
+    elseif surface_index or cancel_effect then
       for i = #list, 1, -1 do
-        if list[i].surface_index == surface_index then table.remove(list, i) end
+        local job = list[i]
+        if (surface_index and job.surface_index == surface_index)
+            or (cancel_effect and EFFECTS[job.kind] and cancel_effect(job)) then
+          table.remove(list, i)
+        end
       end
       if #list == 0 then jobs[tick] = nil end
     end

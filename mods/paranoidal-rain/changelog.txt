@@ -7,6 +7,9 @@ Date: 2026-11-02
   Compatibility:
     - The optional dependency follows the rename of RampantFixed to Paranoidal-Rampant, so the rain still loads after its enemies.
   Bugfixes:
+    - Retire deleted chunks from thunder and pollution cleaning, without duplicating regenerated chunks.
+    - Cancel stale fire and lightning effects when their weather context is removed or disabled, leaving outage releases intact.
+    - Anchor darkness and flashes to the current view instead of the remote viewer's physical character.
     - Lightning has no harmful effects in native No Enemies; queued discharges stop if the map becomes harmless, while existing outages still expire.
     - Overlapping lightning and BnL magnetic storms keep radars off until both outages end, in either order; a radar already disabled before lightning stays disabled.
   Major Features:
