@@ -26,9 +26,14 @@ local function give_packs(force, count)
         local n = each + (i <= extra and 1 or 0)
         if n > 0 then
             local inserted = player.insert({name = PACK, count = n})
-            if inserted < n and player.character then
-                player.surface.spill_item_stack({position = player.character.position, stack = {name = PACK, count = n - inserted},
-                    enable_looted = true, allow_belts = false})
+            if inserted < n then
+                local character = player.character
+                if not (character and character.valid) then character = player.cutscene_character end
+                local body = character and character.valid and character
+                local surface = body and body.surface or player.physical_surface
+                local position = body and body.position or player.physical_position
+                surface.spill_item_stack({position = position, stack = {name = PACK, count = n - inserted},
+                    enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
             end
         end
     end

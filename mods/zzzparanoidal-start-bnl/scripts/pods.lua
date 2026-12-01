@@ -15,6 +15,7 @@ local cfg = config.pods
 
 local WARNING = 8 * 60
 local CHEST = "iron-chest"
+local wait_for_biofarm_site
 
 local function state()
     return storage.bnl and storage.bnl.pods
@@ -44,27 +45,41 @@ end
 
 -- Announces a pod and launches it after the warning; items = {name, min, max}, {list = {entries}}
 -- or {stacks = {{name, count, quality}}} (a reward rolled in advance, scripts/loot.lua).
-function M.drop(surface, center, items, range, message)
+function M.drop(surface, center, items, range, message, recipient)
     local target = target_near(surface, center, range or cfg.distance) or target_near(surface, center, {8, 30})
-    if not target then return end
+    if not target then return false end
     falling.warn(surface, target, "pod", WARNING + 150)
     falling.shadow(surface, target, "pod", game.tick + WARNING + config.falling.flight)
     util.say({message or "bnl.pod-incoming", util.gps(target, surface)})
-    scheduler.after(WARNING, "pod-launch", {surface = surface.index, target = target, items = items})
+    scheduler.after(WARNING, "pod-launch", {surface = surface.index, target = target, items = items,
+        recipient = recipient, player = recipient and recipient.index})
     falling.sound_before(surface, target, game.tick + WARNING)
+    return true
 end
 
 scheduler.handler("pod-launch", function(job)
+    local recipient = job.recipient
+    if recipient and not recipient.valid then return end
     local surface = game.get_surface(job.surface)
-    if surface then falling.launch(surface, job.target, "pod", {items = job.items}) end
+    local launched = surface and falling.launch(surface, job.target, "pod", {items = job.items, recipient = recipient})
+    if recipient and not launched then wait_for_biofarm_site(recipient) end
 end)
 
 falling.landers.pod = function(surface, position, data)
+    local recipient = data and data.recipient
+    if recipient and not recipient.valid then return end
     local spot = surface.find_non_colliding_position(CHEST, position, 6, 0.5)
-    if not spot then return end
+    if not spot then
+        if recipient then wait_for_biofarm_site(recipient) end
+        return
+    end
     util.clear(surface, util.area(spot, 1))
-    local chest = surface.create_entity({name = CHEST, position = spot, force = "player", create_build_effect_smoke = false})
-    if not chest then return end
+    local chest = surface.create_entity({name = CHEST, position = spot, force = recipient and recipient.force or "player",
+        create_build_effect_smoke = false})
+    if not chest then
+        if recipient then wait_for_biofarm_site(recipient) end
+        return
+    end
     local items = data and data.items
     if items and items.stacks then
         for _, stack in ipairs(items.stacks) do
@@ -180,17 +195,78 @@ events.on(defines.events.on_research_finished, function(event)
 end)
 
 -- The biologist's big bio farm, delivered near the player at config.pods.biofarm_tick.
-function M.schedule_biofarm(player_index)
+function M.schedule_biofarm(player)
     if not util.item_exists(cfg.biofarm[1]) then return end
-    scheduler.at(math.max(game.tick + 3600, util.landing_tick() + cfg.biofarm_tick), "pod-biofarm", {player = player_index})
+    scheduler.at(math.max(game.tick + 3600, util.landing_tick() + cfg.biofarm_tick), "pod-biofarm",
+        {player = player.index, player_ref = player})
+end
+
+local function delivery_location(player)
+    local body = player.character
+    if not (body and body.valid) then body = player.cutscene_character end
+    if body and body.valid then return body.surface, body.position end
+    -- LuaPlayer.character can be nil for a disconnected player with a physical controller.
+    if player.physical_controller_type == defines.controllers.character then
+        return player.physical_surface, player.physical_position
+    end
+    return player.surface, player.position
+end
+
+wait_for_biofarm_site = function(player)
+    local s = state()
+    if not (s and player.valid) then return end
+    local surface, center = delivery_location(player)
+    s.biofarm_wait = s.biofarm_wait or {}
+    s.biofarm_wait[player.index] = {player = player, surface = surface, position = util.pos(center)}
+    events.refresh()
+end
+
+local function try_biofarm(player)
+    local surface, center = delivery_location(player)
+    if not M.drop(surface, util.pos(center), cfg.biofarm, {15, 35}, "bnl.pod-biofarm", player) then
+        wait_for_biofarm_site(player)
+    end
 end
 
 scheduler.handler("pod-biofarm", function(job)
     local player = game.get_player(job.player)
-    if not (player and player.valid) then return end
-    local center = player.character and player.character.position or player.position
-    M.drop(player.surface, util.pos(center), cfg.biofarm, {15, 35}, "bnl.pod-biofarm")
+    if not (player and player.valid) or (job.player_ref and job.player_ref ~= player) then return end
+    try_biofarm(player)
 end)
+
+-- A refused one-off drop waits for a new physical position/rejoin, without a
+-- polling job or a second outstanding delivery.
+local function retry_biofarm(event, joined)
+    local s = state()
+    local waiting = s and s.biofarm_wait
+    local request = waiting and waiting[event.player_index]
+    if not request then return end
+    local player = game.get_player(event.player_index)
+    if player and player.valid and player == request.player then
+        local surface, center = delivery_location(player)
+        if not joined and surface == request.surface and util.distance(center, request.position) < 8 then return end
+        waiting[event.player_index] = nil
+        try_biofarm(player)
+    else
+        waiting[event.player_index] = nil
+    end
+    events.refresh()
+end
+
+events.dynamic(defines.events.on_player_changed_position, retry_biofarm, function()
+    local s = state()
+    return s and s.biofarm_wait and next(s.biofarm_wait) ~= nil
+end)
+events.on(defines.events.on_player_joined_game, function(event) retry_biofarm(event, true) end)
+
+function M.retire_biofarm(index)
+    scheduler.cancel("pod-launch", function(job) return job and job.player == index end)
+    local s = state()
+    if s and s.biofarm_wait then
+        s.biofarm_wait[index] = nil
+        events.refresh()
+    end
+end
 
 function M.on_destroyed(registration)
     local s = state()

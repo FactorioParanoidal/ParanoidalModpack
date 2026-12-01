@@ -17,6 +17,7 @@ local cfg = config.distress
 
 local NAME = "bnl-distress-beacon"
 local RECEIVER = "bnl-distress-receiver"
+local CIRCUIT = {defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green}
 
 local function state()
     return storage.bnl and storage.bnl.distress
@@ -44,13 +45,35 @@ end
 -- The beacon has said everything it had to say: an ordinary radar from now on, same place,
 -- quality and health share. Returns the new entity (or the old one when it cannot be replaced).
 local function to_receiver(entity)
-    if not (entity and entity.valid and util.entity_exists(RECEIVER)) then return entity end
+    if not (entity and entity.valid and util.entity_exists(RECEIVER) and entity.can_be_destroyed()) then return entity end
     local surface, position, force = entity.surface, entity.position, entity.force
     local quality, health = entity.quality.name, entity.health / entity.max_health
-    entity.destroy({raise_destroy = true})
+    -- Keep the live radar and its network intact until the replacement and all
+    -- of its links have been accepted. Do not publish a provisional build.
     local receiver = surface.create_entity({name = RECEIVER, position = position, force = force, quality = quality,
-        create_build_effect_smoke = false, raise_built = true})
-    if receiver then receiver.health = receiver.max_health * health end
+        direction = entity.direction, snap_to_grid = false, preserve_ghosts_and_corpses = true,
+        create_build_effect_smoke = false})
+    if not (receiver and receiver.valid) then return entity end
+    for _, id in ipairs(CIRCUIT) do
+        local source = entity.get_wire_connector(id, false)
+        if source then
+            for _, wire in pairs(source.connections) do
+                if wire.target.valid then
+                    local target = receiver.get_wire_connector(id, true)
+                    if not (target and target.connect_to(wire.target, false, wire.origin)) then
+                        receiver.destroy()
+                        return entity
+                    end
+                end
+            end
+        end
+    end
+    receiver.health = receiver.max_health * health
+    if not entity.destroy({raise_destroy = true}) then
+        receiver.destroy()
+        return entity
+    end
+    if receiver.valid then script.raise_script_built({entity = receiver}) end
     return receiver
 end
 
@@ -114,7 +137,7 @@ scheduler.handler("distress-reply", function()
     local beacon = s.beacon
     if beacon and beacon.valid then
         s.beacon = to_receiver(beacon)
-        util.say({"bnl.distress-receiver"}, false)
+        if s.beacon ~= beacon and s.beacon and s.beacon.valid then util.say({"bnl.distress-receiver"}, false) end
     end
     local surface = game.get_surface(s.surface or 1)
     if surface and s.position then

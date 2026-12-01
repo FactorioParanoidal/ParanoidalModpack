@@ -144,7 +144,21 @@ script.on_load(function()
     events.refresh()
 end)
 
+local function retire_player(index)
+    if not storage.bnl then return end
+    local function owned(job) return job and job.player == index end
+    scheduler.cancel("capsule-kit", owned)
+    scheduler.cancel("profession-probation", owned)
+    scheduler.cancel("pod-biofarm", owned)
+    pods.retire_biofarm(index)
+    professions.retire(index)
+end
+
+events.on(defines.events.on_player_removed, function(event) retire_player(event.player_index) end)
+
 events.on(defines.events.on_player_created, function(event)
+    -- Older maps may already contain an abandoned record under a newly assigned index.
+    retire_player(event.player_index)
     start.on_player_created(state(), event)
     update_tick()
     local player = game.get_player(event.player_index)
@@ -158,6 +172,8 @@ end)
 events.on(defines.events.on_player_joined_game, function(event)
     local player = game.get_player(event.player_index)
     if player then professions.on_joined(player) end
+    local s = storage.shipwreck
+    if s and s.mining_cargo then mining.recover_cargo(s) end
 end)
 
 -- Every 5 ticks: the start fill tolerates the delay and the wreck selection lag (83 ms) is invisible.

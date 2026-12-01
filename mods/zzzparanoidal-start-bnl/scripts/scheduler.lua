@@ -32,11 +32,12 @@ function M.after(delay, kind, data)
     return M.at(game.tick + math.max(1, math.floor(delay)), kind, data)
 end
 
-function M.cancel(kind)
+function M.cancel(kind, match)
     local q = queue()
     if not q then return end
     for i = #q, 1, -1 do
-        if q[i].kind == kind then table.remove(q, i) end
+        local job = q[i]
+        if job.kind == kind and (not match or match(job.data)) then table.remove(q, i) end
     end
     if not q[1] then script.on_nth_tick(INTERVAL, nil) end
 end

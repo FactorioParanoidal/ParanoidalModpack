@@ -439,12 +439,19 @@ local function on_chunk_generated(event)
     local key = p.x .. ":" .. p.y
     local list = t.waiting[key]
     if not list then return end
-    t.waiting[key] = nil
     local surface = event.surface
+    local keep = {}
     for _, id in ipairs(list) do
         local obj = t.objects[id]
-        if obj and not obj.placing and obj.surface == surface.index and ready(surface, obj.position) then place_later(obj) end
+        if obj and not obj.placing then
+            if obj.surface ~= surface.index then
+                keep[#keep + 1] = id
+            elseif ready(surface, obj.position) then
+                place_later(obj)
+            end
+        end
     end
+    t.waiting[key] = keep[1] and keep or nil
     if not next(t.waiting) then events.refresh() end
 end
 

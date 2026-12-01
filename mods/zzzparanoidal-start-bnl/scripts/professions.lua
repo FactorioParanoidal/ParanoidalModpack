@@ -219,20 +219,44 @@ local function give_stack(player, stack)
     return nil
 end
 
+-- No guard remains: return the reserve to the crash site, not to an arbitrary
+-- player who may later be assigned a former guard's index.
+local function return_ammo(s)
+    local ship = storage.shipwreck and storage.shipwreck.ship
+    local position, surface = util.ship_position(), game.surfaces.nauvis
+    if ship and ship.valid then position, surface = ship.position, ship.surface end
+    if not (surface and surface.valid) then return end
+    local remain = {}
+    for _, stack in ipairs(s.ammo_pool) do
+        if util.item_exists(stack.name) and prototypes.quality[stack.quality] then
+            local dropped = surface.spill_item_stack({position = position, stack = stack,
+                enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+            for _, item in ipairs(dropped) do
+                if item.valid and item.stack.valid_for_read then stack.count = stack.count - item.stack.count end
+            end
+        end
+        if stack.count > 0 then remain[#remain + 1] = stack end
+    end
+    s.ammo_pool = remain[1] and remain or nil
+end
+
 -- The pool goes to the guards in equal shares, the remainder to the first one.
 local function share_ammo()
     local s = state()
-    if not s.ammo_pool or s.ammo_shared then return end
-    s.ammo_shared = true
+    if not (s and s.ammo_pool) or s.ammo_shared then return end
     scheduler.cancel("guard-ammo-share")
     local guards = {}
     for _, index in ipairs(s.guards or {}) do
         local player = game.get_player(index)
         if player and player.valid then guards[#guards + 1] = player end
     end
+    if not guards[1] then
+        return_ammo(s)
+        return
+    end
     local pool = s.ammo_pool
     s.ammo_pool = nil
-    if not guards[1] then return end
+    s.ammo_shared = true
     local got, rest = {}, {}
     for _, stack in ipairs(pool) do
         local part = math.floor(stack.count / #guards)
@@ -273,13 +297,13 @@ end
 -- the guard; multiplayer: shared among the guards chosen within config.professions.ammo_share_wait.
 local function collect_for_guards()
     local s = state()
-    if s.ammo_pool or s.ammo_shared or not (s.guards and s.guards[1]) then return end
+    if s.ammo_shared or not (s.guards and s.guards[1]) then return end
     if not (storage.shipwreck and storage.shipwreck.filled) then return end
-    s.ammo_pool = collect_wreck_ammo()
+    s.ammo_pool = s.ammo_pool or collect_wreck_ammo()
     if not game.is_multiplayer() then
         share_ammo()
     else
-        scheduler.after(cfg.ammo_share_wait, "guard-ammo-share")
+        if not scheduler.has("guard-ammo-share") then scheduler.after(cfg.ammo_share_wait, "guard-ammo-share") end
         share_if_all_chose()
     end
 end
@@ -348,7 +372,7 @@ local function apply(player, key, late)
         end
     end
     if spec.prospect then geology.prospect() end
-    if spec.biofarm then pods.schedule_biofarm(player.index) end
+    if spec.biofarm then pods.schedule_biofarm(player) end
 end
 
 -- Water for the start fires, ready in hand: the water kit (and the water of a profession's kit, the
@@ -381,12 +405,13 @@ function M.choose(player, key)
     -- multiplayer: the first player to choose gets everything at once, the later ones after the
     -- probation (an extra quick login must not bring another kit and more research)
     if not late then M.give_water(player, key) end
-    s.first = s.first or player.index
-    local wait = s.first ~= player.index and util.probation_left(player) or 0
+    local first = s.first == nil
+    if first then s.first = player.index end
+    local wait = not first and util.probation_left(player) or 0
     if wait > 0 then
         s.pending = s.pending or {}
         s.pending[player.index] = key
-        scheduler.after(math.max(60, wait), "profession-probation", {player = player.index})
+        scheduler.after(math.max(60, wait), "profession-probation", {player = player.index, player_ref = player})
         player.print({late and "bnl.probation-profession-late" or "bnl.probation-profession", math.ceil(wait / 3600)},
             {color = util.CHAT_COLOR})
     else
@@ -412,6 +437,7 @@ scheduler.handler("profession-probation", function(job)
     local key = s and s.pending and s.pending[job.player]
     if not key then return end
     local player = game.get_player(job.player)
+    if job.player_ref and job.player_ref ~= player then return end
     local late = is_late(s, job.player)
     if not (player and player.valid) or (not late and util.since_landing() > config.probation.give_up) then
         s.pending[job.player] = nil
@@ -427,6 +453,25 @@ scheduler.handler("profession-probation", function(job)
     player.print({late and "bnl.probation-done-late" or "bnl.probation-done"}, {color = util.CHAT_COLOR})
     share_if_all_chose()
 end)
+
+function M.retire(index)
+    local s = state()
+    if not s then return end
+    for _, field in ipairs({"chosen", "open", "late", "pending", "watered"}) do
+        if s[field] then s[field][index] = nil end
+    end
+    for i = #(s.guards or {}), 1, -1 do
+        if s.guards[i] == index then table.remove(s.guards, i) end
+    end
+    -- Keep already-earned force bonuses and the first-choice marker.
+    if s.paused and not next(s.open) then
+        s.paused = nil
+        game.tick_paused = false
+    end
+    if s.ammo_pool and not (s.guards and s.guards[1]) and not scheduler.has("guard-ammo-share") then
+        scheduler.after(1, "guard-ammo-share")
+    end
+end
 
 local function on_click(event)
     local element = event.element

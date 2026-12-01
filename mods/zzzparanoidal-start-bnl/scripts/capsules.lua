@@ -31,7 +31,7 @@ function M.on_player_created(player)
     if not pod then return end
     -- the kit comes after the probation (config.probation): a quick extra login gets an empty pod
     scheduler.after(math.max(60, util.probation_left(player)), "capsule-kit",
-        {pod = pod, player = player.index, kit = (n - 1) % #cfg.kits + 1})
+        {pod = pod, player = player.index, player_ref = player, kit = (n - 1) % #cfg.kits + 1})
     surface.create_entity({name = "medium-scorchmark-tintable", position = spot})
     local stand = surface.find_non_colliding_position("character", util.add(spot, {x = 0, y = 2.5}), 10, 0.5)
     if stand then player.teleport(stand, surface) end
@@ -44,7 +44,8 @@ end
 scheduler.handler("capsule-kit", function(job)
     local pod = job.pod
     local player = game.get_player(job.player)
-    if not (pod and pod.valid and player and player.valid) or util.since_landing() > config.probation.give_up then return end
+    if not (pod and pod.valid and player and player.valid)
+        or (job.player_ref and job.player_ref ~= player) or util.since_landing() > config.probation.give_up then return end
     local wait = player.connected and util.probation_left(player) or config.probation.check
     if wait > 0 then
         scheduler.after(math.max(wait, config.probation.check), "capsule-kit", job)

@@ -4,6 +4,7 @@ local config = require("shipwreck-config")
 local quality = require("scripts.quality")
 local fire = require("scripts.fire")
 local tooltip = require("scripts.wreck-tooltip")
+local util = require("scripts.util")
 local M = {}
 
 local loot = {[config.ship] = config.ship_loot} -- wreck name -> loot entries
@@ -102,6 +103,35 @@ local function is_start(state, entity)
     return state.start[script.register_on_object_destroyed(entity)] == true
 end
 
+local function spill_cargo(surface, position, stack)
+    local dropped = surface.spill_item_stack({position = position, stack = stack, drop_full_stack = true,
+        enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+    local left = stack.count
+    for _, item in ipairs(dropped) do
+        if item.valid and item.stack.valid_for_read then left = left - item.stack.count end
+    end
+    if left <= 0 then stack.clear() else stack.count = left end
+end
+
+function M.recover_cargo(state)
+    local pending = state.mining_cargo
+    if not pending then return end
+    for i = #pending, 1, -1 do
+        local record = pending[i]
+        local surface = record.surface and record.surface.valid and record.surface or game.surfaces.nauvis
+        if surface and surface.valid then
+            local stack = record.inventory[1]
+            local position = surface == record.surface and record.position or util.ship_position()
+            if stack.valid_for_read then spill_cargo(surface, position, stack) end
+            if not stack.valid_for_read then
+                record.inventory.destroy()
+                table.remove(pending, i)
+            end
+        end
+    end
+    if #pending == 0 then state.mining_cargo = nil end
+end
+
 -- Contents go to the player before the mining result, so the result buffer holds only loot.
 function M.on_pre_player_mined(state, event)
     local entity = event.entity
@@ -109,16 +139,33 @@ function M.on_pre_player_mined(state, event)
     if not is_start(state, entity) then return end
     local player = game.get_player(event.player_index)
     local inventory = entity.get_inventory(defines.inventory.chest)
-    if not (player and inventory) or inventory.is_empty() then return end
+    if not (player and inventory) then return end
+    M.recover_cargo(state)
+    if inventory.is_empty() then return end
+    local surface = entity.surface
+    local position = player.physical_surface == surface and player.physical_position or entity.position
     for i = 1, #inventory do
         local stack = inventory[i]
         if stack.valid_for_read then
+            local count = stack.count
             local inserted = player.insert(stack)
-            if inserted < stack.count then
-                local rest = {name = stack.name, count = stack.count - inserted, quality = stack.quality.name}
-                entity.surface.spill_item_stack({position = player.position, stack = rest, enable_looted = true, allow_belts = false})
+            if inserted >= count then
+                stack.clear()
+            else
+                stack.count = count - inserted
+                spill_cargo(surface, position, stack)
+                if stack.valid_for_read then
+                    -- A refused spill must survive the impending removal of this wreck.
+                    local buffer = game.create_inventory(1)
+                    buffer[1].transfer_stack(stack)
+                    if buffer[1].valid_for_read then
+                        state.mining_cargo = state.mining_cargo or {}
+                        table.insert(state.mining_cargo, {surface = surface, position = position, inventory = buffer})
+                    else
+                        buffer.destroy()
+                    end
+                end
             end
-            stack.clear()
         end
     end
 end
