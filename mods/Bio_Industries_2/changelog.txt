@@ -6,6 +6,10 @@ Version: 2.0.34
     - Clarified Bio Industries and Noxys Trees setting tooltips against current code, corrected unavailable zero-value examples for Bob modules, and added contextual images; setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
+  Bugfixes:
+    - Paranoidal: preserve better or equal soil when using fertilizers, seed bombs or an arboretum; seed planting still runs in the combined modes.
+    - Paranoidal: use the target translation diagnostics API, preserve all fertilizer fluid tints, and connect the three wooden chest sizes in every direction.
+    - Paranoidal: retain ingredient constraints, remove all adjacent matching recipe rows, and correct recycling yield encoding, per-output time and malformed-row diagnostics.
   Changes:
     - Paranoidal: hand crafting can make the big wooden pole as an intermediate for its lighted and huge variants.
     - Paranoidal: reduced the large bio accumulator input/output limits from 25MW to 2.5MW; its 300MJ capacity and recipe are unchanged.

@@ -102,17 +102,21 @@ end
 
 
 ------------------------------------------------------------------------------------
--- Fertilizer was used on tiles where nothing may grow (concrete, musk floor etc.):
--- restore these tiles and take back the items the player/robot got for them.
+-- Restore paving or soil that already had at least the target fertility. Preserve
+-- the existing take-back of mining products on protected paving.
 local function fertilizer_used(event, surface)
     local barren = trees.get_barren_tiles()
     local player = event.player_index and game.get_player(event.player_index)
     local robot = event.robot
     local restore = {}
+    local target = event.tile.name
+    local target_rank = trees.fertility[target]
     for _, t in pairs(event.tiles) do
         local old_name = t.old_tile.name
         local products = barren[old_name]
-        if products then
+        local old_rank = trees.fertility[old_name]
+        local keep_soil = old_name ~= target and target_rank and old_rank and old_rank >= target_rank
+        if products or keep_soil then
             restore[#restore + 1] = { name = old_name, position = t.position }
             if type(products) == "table" then
                 for _, product in ipairs(products) do

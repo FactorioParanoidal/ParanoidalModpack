@@ -29,13 +29,48 @@ local function get_old_quantity(ingredients, old)
   return amount
 end
 
+-- Keep ingredient constraints separate from probabilistic product normalization.
+local function put_ingredient(list, item, operation)
+  for i, current in ipairs(list) do
+    if type(current) == "table" and current.name == item.name and current.type == item.type then
+      if operation == "set" then
+        list[i] = item
+      elseif operation == "add" then
+        local combined = table.deepcopy(current)
+        for key, value in pairs(item) do
+          if key ~= "amount" and key ~= "ignored_by_stats" then
+            local previous = combined[key]
+            if previous == nil then
+              combined[key] = value
+            elseif previous ~= value and not (type(previous) == "table" and type(value) == "table" and table.compare(previous, value)) then
+              log("Conflicting ingredient " .. key .. " for " .. item.name)
+              return false
+            end
+          end
+        end
+        if type(current.amount) ~= "number" then return false end
+        combined.amount = current.amount + item.amount
+        if current.ignored_by_stats or item.ignored_by_stats then
+          combined.ignored_by_stats = (current.ignored_by_stats or 0) + (item.ignored_by_stats or 0)
+        end
+        list[i] = combined
+      end
+      return true
+    end
+  end
+  table.insert(list, item)
+  return true
+end
+
 local function replace_ingredient(ingredients, old, new, new_type)
   local amount = get_old_quantity(ingredients, old)
   if amount > 0 then
     amount = quantity_convertion(amount, old, new)
-    thxbob.lib.item.remove(ingredients, old)
-    thxbob.lib.item.add(ingredients, { type = new_type, name = new, amount = amount })
-    return true
+    if old == new then return true end
+    if put_ingredient(ingredients, { type = new_type, name = new, amount = amount }, "add") then
+      thxbob.lib.item.remove(ingredients, old)
+      return true
+    end
   end
   return false
 end
@@ -107,7 +142,7 @@ function thxbob.lib.recipe.add_new_ingredient(recipe, item_in)
     and thxbob.lib.item.get_type(item.name)
   then
     if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.add_new(data.raw.recipe[recipe].ingredients, item)
+      put_ingredient(data.raw.recipe[recipe].ingredients, item, "new")
     end
   else
     if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
@@ -127,7 +162,7 @@ function thxbob.lib.recipe.add_ingredient(recipe, item_in)
     and thxbob.lib.item.get_type(item.name)
   then
     if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.add(data.raw.recipe[recipe].ingredients, item)
+      put_ingredient(data.raw.recipe[recipe].ingredients, item, "add")
     end
   else
     if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
@@ -158,7 +193,7 @@ function thxbob.lib.recipe.set_ingredient(recipe, item_in)
     and thxbob.lib.item.get_type(item.name)
   then
     if data.raw.recipe[recipe].ingredients then
-      thxbob.lib.item.set(data.raw.recipe[recipe].ingredients, item)
+      put_ingredient(data.raw.recipe[recipe].ingredients, item, "set")
     end
   else
     if not (type(recipe) == "string" and data.raw.recipe[recipe]) then
@@ -267,17 +302,18 @@ end
 
 local function duplicate_ingredient_check(recipe_name, ingredients)
   local new_ingredients = {}
-  local items = {}
+  local items = {item = {}, fluid = {}}
   local rebuild = false
-  for i, ingredient in ipairs(ingredients) do
+  for _, ingredient in ipairs(ingredients) do
     local item = thxbob.lib.item.ingredient(ingredient)
-    if item then -- duplicate value
-      if items[item.name] then
+    if item then
+      local seen = items[item.type]
+      if seen[item.name] then
         rebuild = true
-        log("Duplicate item " .. item.name .. " found on recipe " .. recipe_name .. ".")
+        log("Duplicate ingredient " .. item.name .. " found on recipe " .. recipe_name .. ".")
       else
-        items[item.name] = true
-        thxbob.lib.item.add(new_ingredients, ingredient)
+        seen[item.name] = true
+        new_ingredients[#new_ingredients + 1] = item
       end
     else --invalid value
       rebuild = true
@@ -404,6 +440,30 @@ if mods["recycler"] then
     end
   end
 
+  local function update_recycling_values(target, source, item_name)
+    local count = 1
+    for _, result in ipairs(source.results) do
+      if result.type == "item" and result.name == item_name then
+        count = result.amount or (result.amount_min == result.amount_max and result.amount_min)
+        if type(count) ~= "number" or count <= 0 then
+          log("No fixed positive output count for recycling " .. item_name)
+          return false
+        end
+      end
+    end
+    local results = {}
+    for _, ingredient in ipairs(source.ingredients) do
+      if ingredient.type == "item" then
+        local exact = ingredient.amount / count / 4
+        local amount = math.floor(exact)
+        results[#results + 1] = {type = "item", name = ingredient.name, amount = amount, extra_count_fraction = exact - amount}
+      end
+    end
+    target.energy_required = math.max((source.energy_required or 0.5) / 16 / count, 0.0011)
+    target.results = results
+    return true
+  end
+
   function thxbob.lib.recipe.update_recycling_recipe_single(recipe_name, replace_icon)
     --Requires that the target recycling recipe's prefix is the same as the source used for recipe_name
     if type(recipe_name) == "string" then
@@ -412,25 +472,7 @@ if mods["recycler"] then
       local target_recipe = data.raw.recipe[target_recipe_name]
       if source_recipe then
         if target_recipe then
-          local new_time = source_recipe.energy_required or 0.5
-          target_recipe.energy_required = new_time / 16
-          target_recipe.results = {}
-          local source_output_amount = 1
-          for i, source_results in pairs(source_recipe.results) do
-            if source_results.name == recipe_name then
-              source_output_amount = source_results.amount
-            end
-          end
-          for i, outputs in pairs(source_recipe.ingredients) do
-            if source_recipe.ingredients[i].type == "item" then
-              table.insert(target_recipe.results, {
-                type = "item",
-                name = source_recipe.ingredients[i].name,
-                amount = source_recipe.ingredients[i].amount / source_output_amount / 4,
-                extra_count_fraction = source_recipe.ingredients[i].amount / source_output_amount % 4 / 4,
-              })
-            end
-          end
+          if not update_recycling_values(target_recipe, source_recipe, recipe_name) then return end
 
           --Tries to find replacement icon if item of same name exists. If not, icon replacement will have do be done manually if desired.
           if replace_icon == true then
@@ -494,25 +536,7 @@ if mods["recycler"] then
         local item_name = string.sub(recycling_recipe, 1, -11)
         local target_recipe = data.raw.recipe[recycling_recipe]
         local source_recipe = data.raw.recipe[desired_recipe]
-        local new_time = source_recipe.energy_required or 0.5
-        target_recipe.energy_required = new_time / 16
-        target_recipe.results = {}
-        local source_output_amount = 1
-        for i, source_results in pairs(source_recipe.results) do
-          if source_results.name == item_name then
-            source_output_amount = source_results.amount
-          end
-        end
-        for i, outputs in pairs(source_recipe.ingredients) do
-          if source_recipe.ingredients[i].type == "item" then
-            table.insert(target_recipe.results, {
-              type = "item",
-              name = source_recipe.ingredients[i].name,
-              amount = source_recipe.ingredients[i].amount / source_output_amount / 4,
-              extra_count_fraction = source_recipe.ingredients[i].amount / source_output_amount % 4 / 4,
-            })
-          end
-        end
+        if not update_recycling_values(target_recipe, source_recipe, item_name) then return end
 
         if replace_icon == true then
           local item_type = thxbob.lib.item.get_type(item_name)

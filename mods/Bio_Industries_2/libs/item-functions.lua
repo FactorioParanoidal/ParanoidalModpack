@@ -58,7 +58,7 @@ function thxbob.lib.item.ingredient_simple(inputs) --doesn't care if the item ac
       return nil
     end
 
-    if inputs.type then
+    if inputs.type == "item" or inputs.type == "fluid" then
       item.type = inputs.type
     else
       log(debug.traceback())
@@ -72,13 +72,17 @@ function thxbob.lib.item.ingredient_simple(inputs) --doesn't care if the item ac
       else
         item.amount = math.floor(item.amount)
       end
-    end
-    if item.type == "fluid" then
+      item.quality_change = inputs.quality_change
+      item.quality_min = inputs.quality_min
+      item.quality_max = inputs.quality_max
+      item.spoil_weight = inputs.spoil_weight
+    else
       item.temperature = inputs.temperature
       item.minimum_temperature = inputs.minimum_temperature
       item.maximum_temperature = inputs.maximum_temperature
       item.fluidbox_index = inputs.fluidbox_index
       item.fluidbox_multiplier = inputs.fluidbox_multiplier
+      item.optional_fluidbox_indexes = table.deepcopy(inputs.optional_fluidbox_indexes)
     end
 
     item.ignored_by_stats = inputs.ignored_by_stats
@@ -86,7 +90,6 @@ function thxbob.lib.item.ingredient_simple(inputs) --doesn't care if the item ac
     return item
   else
     log(debug.traceback())
-    thxbob.lib.error.ingredient(item)
     return nil
   end
 end
@@ -96,9 +99,6 @@ function thxbob.lib.item.ingredient(inputs) --returns a valid ingredient only if
   if item then
     return item
   else
-    if inputs and inputs.name then
-      log(inputs.name)
-    end
     log(debug.traceback())
     thxbob.lib.error.ingredient(inputs)
     return nil
@@ -144,7 +144,7 @@ function thxbob.lib.item.result_simple(inputs)
 
     if item.type == "item" then
       if item.amount then
-        if type(item.amount) ~= "number" or item.amount < 1 then
+        if item.amount < 0 then
           item.amount = 1
         else
           item.amount = math.floor(item.amount)
@@ -206,9 +206,6 @@ function thxbob.lib.item.result(inputs) --returns a valid result only if the ite
   if item then
     return item
   else
-    if inputs and inputs.name then
-      log(inputs.name)
-    end
     log(debug.traceback())
     thxbob.lib.error.result(inputs)
     return nil
@@ -304,8 +301,9 @@ end
 
 function thxbob.lib.item.remove(list, item)
   if type(list) == "table" and type(item) == "string" then
-    for i, object in ipairs(list) do
-      if object.name == item then
+    for i = #list, 1, -1 do
+      local object = list[i]
+      if type(object) == "table" and object.name == item then
         table.remove(list, i)
       end
     end

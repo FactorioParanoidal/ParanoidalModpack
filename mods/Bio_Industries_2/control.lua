@@ -69,7 +69,7 @@ end
 -- on_configuration_changed and the migration of the runtime rework; idempotent.
 local function setup_storage()
     if BioInd.is_debug then
-        game.check_prototype_translations()
+        helpers.check_prototype_translations()
     end
     storage.bi = storage.bi or {}
 
@@ -150,8 +150,10 @@ local function on_trigger_created_entity(event)
     elseif seed_bomb_tiles[name] then
         local surface = entity.surface
         local position = entity.position
-        if not trees.get_barren_tiles()[surface.get_tile(position.x, position.y).name] then
-            surface.set_tiles({ { name = seed_bomb_tiles[name], position = position } })
+        local current = surface.get_tile(position.x, position.y).name
+        local target = seed_bomb_tiles[name]
+        if not trees.get_barren_tiles()[current] and (trees.fertility[current] or 1) < trees.fertility[target] then
+            surface.set_tiles({ { name = target, position = position } })
         end
         trees.seed_planted_trigger(entity, event.tick)
     end

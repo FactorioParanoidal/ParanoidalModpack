@@ -9,23 +9,9 @@ local M = {}
 local trees = require("control_tree")
 local fertility = trees.fertility
 
--- If a recipe with NORMAL FERTILIZER is used, don't fertilize tiles set have "true"
--- set! (Fertile tiles set to true in this table can't be made more fertile with
--- normal fertilizer, and nothing should grow on the other tiles.)
-local Terrain_Check_1 = {
-    ["grass-1"] = true,                  -- Fertility: 100%
-    ["grass-3"] = true,                  -- Fertility: 85%
-    ["vegetation-green-grass-1"] = true, -- Fertility: 100%
-    ["vegetation-green-grass-3"] = true, -- Fertility: 85%
-}
-
--- If a recipe with ADVANCED FERTILIZER is used, don't fertilize tiles set have "true" set!
--- (Fertile tiles in this table can't be made more fertile, and nothing should grow on the
---  the others tiles!)
-local Terrain_Check_2 = {
-    ["grass-1"] = true,                  -- Fertility: 100%
-    ["vegetation-green-grass-1"] = true, -- Fertility: 100%
-}
+local function can_improve(current, target)
+    return fertility[current] and fertility[current] < fertility[target]
+end
 
 local plant_radius = 75
 
@@ -93,20 +79,14 @@ local function check_ingredients(arboretum)
     return need, recipe.name, inventory, quality_name
 end
 
-local function consume_ingredients(arboretum, inventory, need, quality)
+local function consume_ingredients(arboretum, inventory, need, quality, skip_item)
     for item, amount in pairs(need.items) do
-        inventory.remove({ name = item, count = amount, quality = quality })
+        if item ~= skip_item then
+            inventory.remove({ name = item, count = amount, quality = quality })
+        end
     end
     for fluid, amount in pairs(need.fluids) do
         arboretum.extract_fluid({ name = fluid, amount = amount }) -- Factorio 2.1: remove_fluid{} renamed
-    end
-end
-
--- Fertilizer is not wasted on ground that is already fertile enough.
-local function refund(inventory, need, item, quality)
-    local amount = need.items[item]
-    if amount then
-        inventory.insert({ name = item, count = amount, quality = quality })
     end
 end
 
@@ -165,24 +145,24 @@ function M.process(entry, tick)
             end
         end
 
-        -- Fertilize the ground with normal fertilizer. Ignore tiles listed in Terrain_Check_1!
+        -- Fertilize eligible ground below the normal fertilizer's target rank.
     elseif recipe_name == "bi-arboretum-r2" then
         for k = 1, 10 do
             new_position = get_new_position(pos)
             current = surface.get_tile(new_position.x, new_position.y).name
-            if fertility[current] and not Terrain_Check_1[current] then
+            if can_improve(current, terrain_name_g3) then
                 consume_ingredients(arboretum, inventory, need, quality)
                 set_tile(current, terrain_name_g3, surface, new_position)
                 break
             end
         end
 
-        -- Fertilize the ground with advanced fertilizer. Ignore tiles listed in Terrain_Check_2!
+        -- Fertilize eligible ground below the advanced fertilizer's target rank.
     elseif recipe_name == "bi-arboretum-r3" then
         for k = 1, 10 do
             new_position = get_new_position(pos)
             current = surface.get_tile(new_position.x, new_position.y).name
-            if fertility[current] and current ~= terrain_name_g1 then
+            if can_improve(current, terrain_name_g1) then
                 consume_ingredients(arboretum, inventory, need, quality)
                 set_tile(current, terrain_name_g1, surface, new_position)
                 break
@@ -196,11 +176,11 @@ function M.process(entry, tick)
             current = surface.get_tile(new_position.x, new_position.y).name
             plant = { name = "seedling", position = new_position, force = "neutral" }
             if surface.can_place_entity(plant) and fertility[current] then
-                consume_ingredients(arboretum, inventory, need, quality)
-                if Terrain_Check_1[current] then
-                    refund(inventory, need, "fertilizer", quality)
+                local improve = can_improve(current, terrain_name_g3)
+                consume_ingredients(arboretum, inventory, need, quality, not improve and "fertilizer" or nil)
+                if improve then
+                    set_tile(current, terrain_name_g3, surface, new_position)
                 end
-                set_tile(current, terrain_name_g3, surface, new_position)
                 plant_seedling(surface, plant, tick)
                 break
             end
@@ -213,11 +193,11 @@ function M.process(entry, tick)
             current = surface.get_tile(new_position.x, new_position.y).name
             plant = { name = "seedling", position = new_position, force = "neutral" }
             if surface.can_place_entity(plant) and fertility[current] then
-                consume_ingredients(arboretum, inventory, need, quality)
-                if Terrain_Check_2[current] then
-                    refund(inventory, need, "bi-adv-fertilizer", quality)
+                local improve = can_improve(current, terrain_name_g1)
+                consume_ingredients(arboretum, inventory, need, quality, not improve and "bi-adv-fertilizer" or nil)
+                if improve then
+                    set_tile(current, terrain_name_g1, surface, new_position)
                 end
-                set_tile(current, terrain_name_g1, surface, new_position)
                 plant_seedling(surface, plant, tick)
                 break
             end

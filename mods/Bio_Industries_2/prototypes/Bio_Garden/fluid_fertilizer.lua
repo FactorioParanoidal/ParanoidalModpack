@@ -13,15 +13,14 @@ local function make_colors(color)
     return (v * f) % 1
   end
 
-  ret = {
+  return {
     base = color,
     flow = {r = mult(r, 3), g = mult(g, 3), b = mult(b, 3), a = .25},
     primary = {r = r, g = g, b = b, a = .5},
     secondary = {r = mult(r, .5), g = mult(g, .5), b = mult(b, .5), a = .25},
     tertiary = {r = mult(r, 2), g = mult(g, 2), b = mult(b, 2), a = .25},
-    secondary = black,
+    quaternary = black,
   }
-  return ret
 end
 
 local fertilizer_fluid_colors = make_colors({r = 0.098, g = 0.811, b = 0.269, a = .5})
