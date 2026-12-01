@@ -64,7 +64,7 @@ local function on_tick(e)
     end
   end
   if t % 60 == 30 then map.tick() end
-  if t % 3600 == 45 and next(storage.pending) then bpwires.cleanup(t) end
+  if t % 3600 == 45 and (next(storage.pending) or storage.bp_ambiguous) then bpwires.cleanup(t) end
 end
 
 local function register_tick()
@@ -166,7 +166,7 @@ local function on_built(e)
     storage.conv[entity.unit_number] = entity
   elseif entity.type == "electric-pole" then
     guard.on_pole_built(entity, e.player_index and game.get_player(e.player_index) or nil)
-    if next(storage.pending) then bpwires.on_built(entity) end
+    if next(storage.pending) or storage.bp_ambiguous then bpwires.on_built(entity) end
   end
 end
 
@@ -242,6 +242,25 @@ script.on_event(E.on_player_rotated_entity, function(e)
   end
 end)
 
+-- Picker requests this native notification only for the final successful teleport;
+-- its separate custom notification must not run this reconciliation a second time.
+script.on_event(E.script_raised_teleported, function(event)
+  local entity = event.entity
+  if not (entity and entity.valid and entity.unit_number) then return end
+  local pos, old = entity.position, event.old_position
+  if event.old_surface_index == entity.surface.index and pos.x == old.x and pos.y == old.y then return end
+  local unit = entity.unit_number
+  local m, lb, mt = storage.tr[unit], storage.lb[unit], storage.meters[unit]
+  if m and m.e == entity then
+    bpwires.forget(unit, event.old_surface_index)
+    if build.move_transformer(m) then engine.update_marks(m) end
+  elseif lb and lb.e == entity then
+    build.move_load_bank(lb)
+  elseif mt and mt.e == entity then
+    meter.move(mt)
+  end
+end, REMOVE_FILTER)
+
 script.on_event(E.on_entity_settings_pasted, function(e)
   local a, b = e.source, e.destination
   if not (a and b and a.valid and b.valid) then return end
@@ -308,6 +327,7 @@ script.on_event(E.on_surface_deleted, function(e)
   local alt = storage.alt[e.surface_index]
   storage.alt[e.surface_index] = nil
   storage.pending[e.surface_index] = nil
+  if storage.bp_ambiguous then storage.bp_ambiguous[e.surface_index] = nil end
   if alt and alt.valid then game.delete_surface(alt) end
 end)
 

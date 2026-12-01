@@ -2,7 +2,7 @@
 -- copy-paste keeps their copper wires in the transformer's tags: the offset and name of every pole (or other
 -- transformer) of the same blueprint that a bushing was wired to. When the transformer is built from it, the wires
 -- come back to the poles standing there; poles still to be built get theirs when they are built. A rotated or flipped
--- blueprint is recognised: of the 8 variants the one under which most recorded poles or their ghosts are found is used.
+-- blueprint is recognised from the matching poles/ghosts. Different equally supported transforms are not guessed.
 local S = require("shared")
 
 local M = {}
@@ -43,11 +43,11 @@ function M.record(m, index_of)
             local other, oside = owner_of_bushing(o)
             if other and other.e.valid and index_of[other.e.unit_number] then
               local op = other.e.position
-              out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = other.e.name, t = oside }
+              out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = other.e.name, t = oside, q = other.e.quality.name }
             end
           elseif o.unit_number and index_of[o.unit_number] then
             local op = o.position
-            out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = o.name }
+            out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = o.name, q = o.quality.name }
           end
         end
       end
@@ -56,27 +56,34 @@ function M.record(m, index_of)
   return out
 end
 
--- the wire connector a recorded wire goes to at (x, y): a built pole, or a bushing of a built transformer
-local function target_con(surface, x, y, w)
-  local ent = surface.find_entity(w.n, { x, y })
-  if not ent then return nil end
-  if w.t then
-    local o = storage.tr[ent.unit_number]
-    local p = o and (w.t == "i" and o.pin or o.pout)
-    return p and p.valid and p.get_wire_connector(copper, true) or nil
-  end
-  return ent.get_wire_connector(copper, true)
+local function matches(entity, x, y, w, force, ghost)
+  if not entity.valid or entity.force ~= force or w.q and entity.quality.name ~= w.q then return false end
+  local name = ghost and entity.ghost_name or entity.name
+  local p = entity.position
+  return name == w.n and (w.t or (ghost and entity.ghost_type or entity.type) == "electric-pole")
+    and math.abs(p.x - x) < 0.001 and math.abs(p.y - y) < 0.001
 end
 
-local function ghost_at(surface, x, y, name)
-  for _, g in ipairs(surface.find_entities_filtered({ ghost_name = name, position = { x, y }, radius = 0.1 })) do
-    if g.valid then return g end
+local function endpoint(e, x, y, w, ghost)
+  local filter = { position = { x, y }, radius = 0.1, force = e.force }
+  if ghost then filter.type, filter.ghost_name = "entity-ghost", w.n else filter.name = w.n end
+  for _, part in ipairs(e.surface.find_entities_filtered(filter)) do
+    if matches(part, x, y, w, e.force, ghost) then return part end
   end
-  return nil
+end
+
+-- The copper connector of a built pole, or the selected bushing of a built transformer.
+local function connector(entity, w)
+  if w.t then
+    local m = storage.tr[entity.unit_number]
+    local pole = m and m.e == entity and m[w.t == "i" and "pin" or "pout"]
+    return pole and pole.valid and pole.get_wire_connector(copper, true)
+  end
+  return entity.get_wire_connector(copper, true)
 end
 
 local function connect(m, side, con)
-  local pole = side == "i" and m.pin or m.pout
+  local pole = m[side == "i" and "pin" or "pout"]
   if not (pole and pole.valid and con and con.valid) then return false end
   return pole.get_wire_connector(copper, true).connect_to(con, false, PLAYER)
 end
@@ -97,42 +104,77 @@ local function add_pending(surface, x, y, entry)
   l[#l + 1] = entry
 end
 
--- a transformer was built with recorded wires
+local function valid_wire(w)
+  return type(w) == "table" and type(w.x) == "number" and type(w.y) == "number"
+    and math.abs(w.x) < math.huge and math.abs(w.y) < math.huge and type(w.n) == "string"
+    and (w.s == "i" or w.s == "o") and (w.t == nil or w.t == "i" or w.t == "o")
+    and (w.q == nil or type(w.q) == "string")
+end
+
+local function resolve(m, wires)
+  local e = m.e
+  local surface, pos = e.surface, e.position
+  local best, best_n, best_signature, tied = nil, 0, nil, false
+  for v = 1, 8 do
+    local n, signature = 0, {}
+    for _, w in ipairs(wires) do
+      if valid_wire(w) then
+        local x, y = transform(v, w.x, w.y)
+        x, y = pos.x + x, pos.y + y
+        signature[#signature + 1] = ("%.6f:%.6f:%s:%s:%s:%s"):format(x, y, w.s, w.t or "", w.n, w.q or "")
+        if endpoint(e, x, y, w) or endpoint(e, x, y, w, true) then n = n + 1 end
+      end
+    end
+    if n >= best_n and n > 0 then
+      table.sort(signature)
+      local id = table.concat(signature, "\n")
+      if n > best_n then best, best_n, best_signature, tied = v, n, id, false
+      elseif id ~= best_signature then tied = true end
+    end
+  end
+  if tied then return false end
+  if not best then return true end
+  for _, w in ipairs(wires) do
+    if valid_wire(w) then
+      local x, y = transform(best, w.x, w.y)
+      x, y = pos.x + x, pos.y + y
+      local part = endpoint(e, x, y, w)
+      local con = part and connector(part, w)
+      if con then
+        connect(m, w.s, con)
+      elseif part or endpoint(e, x, y, w, true) then
+        add_pending(surface, x, y, { u = m.unit, s = w.s, n = w.n, t = w.t, q = w.q, x = x, y = y })
+      end
+    end
+  end
+  return true
+end
+
 function M.restore(m, wires)
   local e = m.e
   if not (e and e.valid and type(wires) == "table" and #wires > 0) then return end
-  local surface, pos = e.surface, e.position
-  local best, best_n = 1, 0
-  for v = 1, 8 do
-    local n = 0
-    for _, w in ipairs(wires) do
-      if type(w) == "table" and type(w.x) == "number" and type(w.y) == "number" and type(w.n) == "string" then
-        local x, y = transform(v, w.x, w.y)
-        x, y = pos.x + x, pos.y + y
-        if surface.find_entity(w.n, { x, y }) or ghost_at(surface, x, y, w.n) then n = n + 1 end
-      end
-    end
-    if n > best_n then best, best_n = v, n end
-  end
-  if best_n == 0 then return end
-  for _, w in ipairs(wires) do
-    if type(w) == "table" and type(w.x) == "number" and type(w.y) == "number" and type(w.n) == "string"
-      and (w.s == "i" or w.s == "o") and (w.t == nil or w.t == "i" or w.t == "o") then
-      local x, y = transform(best, w.x, w.y)
-      x, y = pos.x + x, pos.y + y
-      local con = target_con(surface, x, y, w)
-      if con then
-        connect(m, w.s, con)
-      elseif ghost_at(surface, x, y, w.n) then
-        add_pending(surface, x, y, { u = m.unit, s = w.s, n = w.n, t = w.t })
-      end
-    end
+  if not resolve(m, wires) then
+    storage.bp_ambiguous = storage.bp_ambiguous or {}
+    local pending = storage.bp_ambiguous[e.surface.index] or {}
+    storage.bp_ambiguous[e.surface.index] = pending
+    pending[m.unit] = { wires = wires, tick = game.tick }
   end
 end
 
 -- an entity was built where a recorded wire waits for it (a pole, or a transformer for bushing-to-bushing wires)
 function M.on_built(entity)
-  local s = storage.pending[entity.surface.index]
+  local si = entity.surface.index
+  local unknown = storage.bp_ambiguous and storage.bp_ambiguous[si]
+  if unknown then
+    for u, row in pairs(unknown) do
+      local m = storage.tr[u]
+      if not m or not m.e.valid or m.e.surface ~= entity.surface or game.tick - row.tick >= KEEP
+        or (m.e.force == entity.force and resolve(m, row.wires)) then unknown[u] = nil end
+    end
+    if not next(unknown) then storage.bp_ambiguous[si] = nil end
+    if not next(storage.bp_ambiguous) then storage.bp_ambiguous = nil end
+  end
+  local s = storage.pending[si]
   if not s then return end
   local p = entity.position
   local k = key(p.x, p.y)
@@ -141,25 +183,31 @@ function M.on_built(entity)
   local keep = {}
   for _, w in ipairs(l) do
     local m = storage.tr[w.u]
-    if m and m.e.valid and w.n == entity.name then
-      local con
-      if w.t then
-        local o = storage.tr[entity.unit_number]
-        local pole = o and (w.t == "i" and o.pin or o.pout)
-        con = pole and pole.valid and pole.get_wire_connector(copper, true)
-      else
-        con = entity.get_wire_connector(copper, true)
-      end
-      if con then connect(m, w.s, con) end
-    elseif m and m.e.valid then
-      keep[#keep + 1] = w
+    if m and m.e.valid and m.e.surface == entity.surface then
+      local con = matches(entity, w.x or p.x, w.y or p.y, w, m.e.force) and connector(entity, w)
+      if con then connect(m, w.s, con) else keep[#keep + 1] = w end
     end
   end
   s[k] = (#keep > 0) and keep or nil
 end
 
--- drop wires whose pole never came
+-- A moved body is no longer an anchor for its old blueprint coordinates.
+function M.forget(unit, si)
+  for k, entries in pairs(storage.pending[si] or {}) do
+    for i = #entries, 1, -1 do if entries[i].u == unit then table.remove(entries, i) end end
+    if #entries == 0 then storage.pending[si][k] = nil end
+  end
+  local unknown = storage.bp_ambiguous and storage.bp_ambiguous[si]
+  if unknown then unknown[unit] = nil end
+end
+
+-- drop wires whose pole never came, and ambiguous restores that never gained a witness
 function M.cleanup(t)
+  for si, unknown in pairs(storage.bp_ambiguous or {}) do
+    for u, row in pairs(unknown) do if not storage.tr[u] or t - row.tick >= KEEP then unknown[u] = nil end end
+    if not next(unknown) then storage.bp_ambiguous[si] = nil end
+  end
+  if storage.bp_ambiguous and not next(storage.bp_ambiguous) then storage.bp_ambiguous = nil end
   for si, s in pairs(storage.pending) do
     for k, l in pairs(s) do
       local keep = {}

@@ -124,6 +124,12 @@ function M.update(mt)
   if mt.screen then drop_screen(mt) end
 end
 
+function M.move(mt)
+  if mt.eei and mt.eei.valid then mt.eei.destroy() end
+  mt.eei, mt.last = nil, nil
+  M.update(mt)
+end
+
 function M.tick()
   for _, mt in pairs(storage.meters) do M.update(mt) end
 end

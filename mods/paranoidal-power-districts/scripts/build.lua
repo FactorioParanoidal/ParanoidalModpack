@@ -40,7 +40,8 @@ local function steam_power_by_category()
       if p.type == "fluid" and p.name == "steam" and r.energy > 0 then
         local amount = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
         local temp = p.temperature or steam.default_temperature
-        local watts = amount * (p.probability or 1) * (temp - steam.default_temperature) * steam.heat_capacity / r.energy
+        local chance = (p.independent_probability or 1) * (p.shared_probability or 1)
+        local watts = amount * chance * (temp - steam.default_temperature) * steam.heat_capacity / r.energy
         if watts > 0 then
           for _, c in ipairs(r.categories) do
             local l = by_cat[c]
@@ -223,10 +224,33 @@ function M.ensure_parts(m)
   if not (m.pin and m.pout and m.ain and m.aout and m.ein and m.eout) then return false end
   M.register_bushings(m)
   M.size_buffers(m)
-  -- an empty new input must not fill at the prototype limit before the first transfer sets the rate
-  if new_in then M.set_rate(m, M.charge_rate(m)) end
+  -- An empty new input must not fill at the prototype limit before the first transfer sets the rate.
+  if new_in or m.move_buffers then
+    local rate = m.move_buffers and m.move_buffers.rate or M.charge_rate(m)
+    m.rate = nil
+    M.set_rate(m, rate)
+  end
   M.apply_priority(m)
   M.check_links(m)
+  local held = m.move_buffers
+  if held then
+    m.ein.energy = math.min(held.input, m.ein.electric_buffer_size)
+    m.eout.energy = math.min(held.output, m.eout.electric_buffer_size)
+    m.ie_last = m.ein.energy
+    m.move_buffers = nil
+  end
+  local wires = m.move_wires
+  if wires then
+    for k, targets in pairs(wires) do
+      local con = m[k].get_wire_connector(copper, true)
+      for _, target in ipairs(targets) do
+        if target.valid and target.owner.surface == surface and target.owner.force == force then
+          con.connect_to(target, true, defines.wire_origin.player)
+        end
+      end
+    end
+    m.move_wires = nil
+  end
   return true
 end
 
@@ -368,6 +392,38 @@ function M.relocate_poles(m)
   end
 end
 
+-- Rebuild the hidden geometry at an accepted body move, without continuing to
+-- draw from the old network if any new helper cannot yet be placed.
+function M.move_transformer(m)
+  local function energy(e) return e and e.valid and e.energy or 0 end
+  local held = m.move_buffers
+  m.move_buffers = held or { input = energy(m.ein), output = energy(m.eout), rate = m.rate }
+  local wires = m.move_wires or {}
+  for _, k in ipairs({ "pin", "pout" }) do
+    local p = m[k]
+    if p and p.valid then
+      local con = p.get_wire_connector(copper, false)
+      if con then
+        local targets = wires[k] or {}
+        for _, connection in ipairs(con.real_connections) do
+          if connection.origin == defines.wire_origin.player then targets[#targets + 1] = connection.target end
+        end
+        wires[k] = targets
+      end
+    end
+  end
+  m.move_wires = wires
+  M.destroy_parts(m)
+  m.surface = m.e.surface.index
+  m.in_net, m.out_net, m.ps_bypass, m.gathered = nil, nil, nil, false
+  storage.topo_dirty = true
+  storage.next_plan = math.min(storage.next_plan, game.tick + 1)
+  if M.ensure_parts(m) then return true end
+  -- A partial rebuild must not participate in the district before the regular repair pass.
+  M.destroy_parts(m)
+  return false
+end
+
 -- our combinators output only what the script writes: drop sections that came from a blueprint, a pasted vanilla
 -- combinator or anything else (removing a section never touches a shared logistic group)
 function M.reset_signals(entity)
@@ -409,8 +465,24 @@ function M.ensure_load_bank(lb)
   local e = lb.e
   if not (e and e.valid) then return false end
   lb.eei = e.surface.create_entity({ name = S.LOAD_BANK_EEI, position = e.position, force = e.force, create_build_effect_smoke = false })
-  if lb.eei then lb.eei.destructible = false end
+  if lb.eei then
+    lb.eei.destructible = false
+    if lb.move_energy then
+      local power = (lb.cur or 0) / 60
+      lb.eei.power_usage = power
+      lb.eei.electric_buffer_size = math.max(power * 4, 1)
+      lb.eei.energy = math.min(lb.move_energy, lb.eei.electric_buffer_size)
+      lb.move_energy = nil
+    end
+  end
   return lb.eei ~= nil
+end
+
+function M.move_load_bank(lb)
+  local old = lb.eei
+  if old and old.valid then lb.move_energy = old.energy; old.destroy() end
+  lb.eei, lb.did = nil, nil
+  M.ensure_load_bank(lb)
 end
 
 return M
