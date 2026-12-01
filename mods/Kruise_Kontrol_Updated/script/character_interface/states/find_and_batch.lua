@@ -53,13 +53,21 @@ local job_filters =
 local search_radii = { 8, 16, 32 }
 
 function Find_and_batch:find_in_radius(radius)
+    local force_index
+    if self.job_type == "upgrade" then
+        local current = self.character.entity.force.index
+        self.param.force = self.param.force or current -- pre-fix saved batches had no force filter
+        force_index = self.param.force
+        if current ~= force_index then return {}, 0 end
+    end
     local entities = self.character:find_nearby_entities(radius, self.param)
     local filter = job_filters[self.job_type]
     local fail_cache = self.fail_cache
     local result = {}
     local count = 0
     for _, entity in pairs(entities) do
-        if (not filter or filter(entity)) and not fail_cache[entity_key(entity)] then
+        if entity.valid and (not force_index or entity.force.index == force_index) and
+            (not filter or filter(entity)) and not fail_cache[entity_key(entity)] then
             count = count + 1
             result[count] = entity
         end
@@ -98,7 +106,7 @@ function Find_and_batch:update()
         return
     end
 
-    self.character:batch_job(self.job_type, entities)
+    self.character:batch_job(self.job_type, entities, self.job_type == "upgrade" and self.param.force or nil)
 end
 
 return setmetatable(Find_and_batch, { __call = function(this, ...) return Find_and_batch.new(...) end })

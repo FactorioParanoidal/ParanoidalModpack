@@ -2,13 +2,17 @@ local Upgrade = {}
 
 Upgrade.metatable = { __index = Upgrade }
 
-function Upgrade.new(Character, target)
-    return setmetatable({ type = "upgrade", character = Character, target = assert(target) }, Upgrade.metatable)
+function Upgrade.new(Character, target, force_index)
+    return setmetatable({ type = "upgrade", character = Character, target = assert(target),
+        force_index = force_index or Character.entity.force.index }, Upgrade.metatable)
 end
 
 function Upgrade:update()
     local character, target = self.character, self.target
-    if not target.valid then
+    local body = character.entity
+    self.force_index = self.force_index or body.force.index
+    if not target.valid or target.surface ~= body.surface or target.force.index ~= self.force_index or
+        body.force.index ~= self.force_index then
         character:pop_state()
         return
     end
@@ -40,7 +44,7 @@ function Upgrade:update()
         return target.surface.create_entity {
             name = prototype.name,
             position = target.position,
-            force = target.force,
+            force = self.force_index,
             direction = target.direction,
             player = character.entity.player,
             fast_replace = true,

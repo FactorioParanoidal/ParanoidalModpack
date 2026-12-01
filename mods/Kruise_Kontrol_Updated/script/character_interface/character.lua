@@ -160,8 +160,8 @@ function Character:mine(entity, amount)
     self:push_state(States.mining(self, entity, amount))
 end
 
-function Character:batch_job(job_type, entities)
-    self:push_state(States.batch_job(self, job_type, entities))
+function Character:batch_job(job_type, entities, force_index)
+    self:push_state(States.batch_job(self, job_type, entities, force_index))
 end
 
 function Character:find_and_batch(job_type, param, first_target)
@@ -176,8 +176,8 @@ function Character:repair(entity)
     self:push_state(States.repair(self, entity))
 end
 
-function Character:upgrade(entity)
-    self:push_state(States.upgrade(self, entity))
+function Character:upgrade(entity, force_index)
+    self:push_state(States.upgrade(self, entity, force_index))
 end
 
 function Character:attack(entity, timeout)
@@ -299,8 +299,8 @@ function Character:determine_job(entity, position)
 
         if entity.to_be_upgraded() then
             self:remark { "upgrade-command" }
-            self:find_and_batch("upgrade", { to_be_upgraded = true })
-            self:upgrade(entity)
+            self:find_and_batch("upgrade", { to_be_upgraded = true, force = force.index })
+            self:upgrade(entity, force.index)
             return
         end
 

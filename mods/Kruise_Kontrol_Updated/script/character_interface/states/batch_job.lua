@@ -2,12 +2,13 @@ local Batch_job = {}
 
 Batch_job.metatable = {__index = Batch_job}
 
-function Batch_job.new(Character, job_type, entities)
+function Batch_job.new(Character, job_type, entities, force_index)
   local state =
   {
     type = "batch_job",
     character = Character,
     job_type = job_type,
+    force_index = force_index,
     entities = entities
   }
   return setmetatable(state, Batch_job.metatable)
@@ -24,8 +25,15 @@ function Batch_job:get_next_target()
   local target = self.target
   local remaining = {}
   local count = 0
+  local body = self.character.entity
+  local upgrading = self.job_type == "upgrade"
+  if upgrading then
+    self.force_index = self.force_index or body.force.index
+    if body.force.index ~= self.force_index then return end
+  end
   for _, entity in pairs (self.entities) do
-    if entity.valid and entity ~= target then
+    if entity.valid and entity ~= target and (not upgrading or
+        (entity.force.index == self.force_index and entity.surface == body.surface and entity.to_be_upgraded())) then
       count = count + 1
       remaining[count] = entity
     end
@@ -58,7 +66,7 @@ function Batch_job:update()
   elseif self.job_type == "repair" then
     self.character:repair(self.target)
   elseif self.job_type == "upgrade" then
-    self.character:upgrade(self.target)
+    self.character:upgrade(self.target, self.force_index)
   else
     error("Неизвестный тип пакетного задания "..self.job_type)
   end
