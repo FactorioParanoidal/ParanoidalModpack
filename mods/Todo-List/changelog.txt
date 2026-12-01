@@ -2,13 +2,14 @@
 Version: 19.15.2
   Changes:
     - Import and export results appear in their existing windows without routine chat or sound. Failed imports retain the input; successful imports show the added count and clear it against accidental repeats. Empty and partial exports have distinct results.
-    - Invalid encoded/JSON input and malformed task records are rejected before task insertion; valid export format, task ordering and subtask handling are unchanged. Raw import failures remain in the engine log and opt-in debug output.
+    - Invalid encoded/JSON input and malformed task records are rejected before task insertion; valid export format and parent task ordering are unchanged. Raw import failures remain in the engine log and opt-in debug output.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Failed task imports ask the player to check the complete export string. Import diagnostics are Russian; no request to contact the author. Parsing is unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-05-20
   Bugfixes:
+    - Reopen every completed subtask on import, appending them in their exported order after the already-open steps.
     - Show Local player instead of a blank assignee or author, without changing saved assignments or export values.
     - Fixed non-recoverable crash when interacting with a task or subtask that was deleted by another player while a dialog was open (multiplayer race condition).
     - Ghost tasks/subtasks now disappear immediately from all players' UI when the stale interaction is detected.

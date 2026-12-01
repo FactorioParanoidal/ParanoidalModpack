@@ -100,12 +100,15 @@ function todo.import_tasks(encoded, player)
         local task = todo.assemble_task(task_to_import, player)
         task.created_by = task_to_import.created_by
 
-        if (task_to_import.subtasks) then
-            task.subtasks = task_to_import.subtasks
-
-            for _, subtask in pairs(task.subtasks.done) do
-                todo.mark_subtask_open(task, subtask.id)
+        local subtasks = task_to_import.subtasks
+        if subtasks then
+            -- Imported parents start open. Append all completed steps in their stored order
+            -- without compacting the list being read.
+            for _, subtask in ipairs(subtasks.done) do
+                table.insert(subtasks.open, subtask)
             end
+            subtasks.done = {}
+            task.subtasks = subtasks
         end
 
         todo.log(serpent.block(task))
