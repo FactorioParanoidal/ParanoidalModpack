@@ -69,10 +69,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.gems.enabled == true then
-      if data.raw.resource["gem-ore"] then
+      if data.raw.resource["bob-gem-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-gem-ore",
-          get = "gem-ore",
+          get = "bob-gem-ore",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -86,7 +86,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "gem-ore",
+          output_name = "bob-gem-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -103,10 +103,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.gold.enabled == true then
-      if data.raw.resource["gold-ore"] then
+      if data.raw.resource["bob-gold-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-gold-ore",
-          get = "gold-ore",
+          get = "bob-gold-ore",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -120,7 +120,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "gold-ore",
+          output_name = "bob-gold-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -137,10 +137,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.lead.enabled == true then
-      if data.raw.resource["lead-ore"] then
+      if data.raw.resource["bob-lead-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-lead-ore",
-          get = "lead-ore",
+          get = "bob-lead-ore",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -154,7 +154,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "lead-ore",
+          output_name = "bob-lead-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -171,10 +171,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.nickel.enabled == true then
-      if data.raw.resource["nickel-ore"] then
+      if data.raw.resource["bob-nickel-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-nickel-ore",
-          get = "nickel-ore",
+          get = "bob-nickel-ore",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -188,7 +188,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "nickel-ore",
+          output_name = "bob-nickel-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -205,10 +205,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.quartz.enabled == true then
-      if data.raw.resource["quartz"] then
+      if data.raw.resource["bob-quartz"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-quartz",
-          get = "quartz",
+          get = "bob-quartz",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -222,7 +222,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "quartz",
+          output_name = "bob-quartz",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -239,10 +239,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.rutile.enabled == true then
-      if data.raw.resource["rutile-ore"] then
+      if data.raw.resource["bob-rutile-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-rutile-ore",
-          get = "rutile-ore",
+          get = "bob-rutile-ore",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -256,7 +256,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "rutile-ore",
+          output_name = "bob-rutile-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -273,10 +273,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.silver.enabled == true then
-      if data.raw.resource["silver-ore"] then
+      if data.raw.resource["bob-silver-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-silver-ore",
-          get = "silver-ore",
+          get = "bob-silver-ore",
           order = "b",
           sheet = 3,
           infinite = true,
@@ -290,7 +290,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "silver-ore",
+          output_name = "bob-silver-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -307,10 +307,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.thorium.enabled == true then
-      if data.raw.resource["thorium-ore"] then
+      if data.raw.resource["bob-thorium-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-thorium-ore",
-          get = "thorium-ore",
+          get = "bob-thorium-ore",
           order = "b",
           sheet = 2,
           infinite = true,
@@ -324,7 +324,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "thorium-ore",
+          output_name = "bob-thorium-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -341,10 +341,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.tin.enabled == true then
-      if data.raw.resource["tin-ore"] then
+      if data.raw.resource["bob-tin-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-tin-ore",
-          get = "tin-ore",
+          get = "bob-tin-ore",
           order = "b",
           sheet = 2,
           infinite = true,
@@ -358,7 +358,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "tin-ore",
+          output_name = "bob-tin-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,
@@ -409,10 +409,10 @@ if mods["bobores"] then
     end
 
     if bobmods.ores.zinc.enabled == true then
-      if data.raw.resource["zinc-ore"] then
+      if data.raw.resource["bob-zinc-ore"] then
         angelsmods.functions.add_resource("make", {
           name = "infinite-zinc-ore",
-          get = "zinc-ore",
+          get = "bob-zinc-ore",
           order = "b",
           sheet = 2,
           infinite = true,
@@ -426,7 +426,7 @@ if mods["bobores"] then
           normal = 1500,
           maximum = 6000,
           acid_to_mine = "sulfuric-acid",
-          output_name = "zinc-ore",
+          output_name = "bob-zinc-ore",
           output_min = 1,
           output_max = 1,
           output_probability = angelsmods.ores.loweryield,

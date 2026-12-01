@@ -26,7 +26,7 @@ if not angelsmods.functions.make_resource then
           life_time = 180,
           pictures = {
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-1.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-1.png",
               priority = "extra-high",
               tint = input.tint,
               width = 5,
@@ -34,7 +34,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-2.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-2.png",
               priority = "extra-high",
               tint = input.tint,
               width = 7,
@@ -42,7 +42,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-3.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-3.png",
               priority = "extra-high",
               tint = input.tint,
               width = 6,
@@ -50,7 +50,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-4.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-4.png",
               priority = "extra-high",
               tint = input.tint,
               width = 9,
@@ -58,7 +58,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-5.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-5.png",
               priority = "extra-high",
               tint = input.tint,
               width = 5,
@@ -66,7 +66,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-6.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-6.png",
               priority = "extra-high",
               tint = input.tint,
               width = 6,
@@ -74,7 +74,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-7.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-7.png",
               priority = "extra-high",
               tint = input.tint,
               width = 7,
@@ -82,7 +82,7 @@ if not angelsmods.functions.make_resource then
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-8.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-8.png",
               priority = "extra-high",
               tint = input.tint,
               width = 6,
@@ -92,56 +92,56 @@ if not angelsmods.functions.make_resource then
           },
           shadows = {
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-1.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-1.png",
               priority = "extra-high",
               width = 5,
               height = 5,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-2.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-2.png",
               priority = "extra-high",
               width = 7,
               height = 5,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-3.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-3.png",
               priority = "extra-high",
               width = 6,
               height = 7,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-4.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-4.png",
               priority = "extra-high",
               width = 9,
               height = 8,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-5.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-5.png",
               priority = "extra-high",
               width = 5,
               height = 5,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-6.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-6.png",
               priority = "extra-high",
               width = 6,
               height = 4,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-7.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-7.png",
               priority = "extra-high",
               width = 7,
               height = 8,
               frame_count = 1,
             },
             {
-              filename = "__angelsinfiniteores__/graphics/entity/ores-particle/ore-particle-shadow-8.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores-particle/ore-particle-shadow-8.png",
               priority = "extra-high",
               width = 6,
               height = 5,
@@ -171,7 +171,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 1 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-11.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-11.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -187,7 +187,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 2 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-12.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-12.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -203,7 +203,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 3 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-13.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-13.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -219,7 +219,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 4 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-14.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-14.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -235,7 +235,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 5 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-15.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-15.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -251,7 +251,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 6 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-16.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-16.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -267,7 +267,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 7 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-17.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-17.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -283,7 +283,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 8 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-18.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-18.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -304,7 +304,7 @@ if not angelsmods.functions.make_resource then
           end
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-" .. sheet_id .. ".png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-" .. sheet_id .. ".png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -319,7 +319,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 10 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-20.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-20.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -334,7 +334,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 11 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-21.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-21.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -349,7 +349,7 @@ if not angelsmods.functions.make_resource then
         if input.sheet == 12 then
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-22.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-22.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -370,7 +370,7 @@ if not angelsmods.functions.make_resource then
       if input.sheet == 1 then
         return {
           sheet = {
-            filename = "__angelsinfiniteores__/graphics/entity/patches/fissure.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/patches/fissure.png",
             tint = input.tint,
             priority = "extra-high",
             width = 256,
@@ -383,7 +383,7 @@ if not angelsmods.functions.make_resource then
       if input.sheet == 2 then
         return {
           sheet = {
-            filename = "__angelsinfiniteores__/graphics/entity/patches/gas.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/patches/gas.png",
             tint = input.tint,
             priority = "extra-high",
             width = 64,
@@ -396,7 +396,7 @@ if not angelsmods.functions.make_resource then
       if input.sheet == 3 then
         return {
           sheet = {
-            filename = "__angelsinfiniteores__/graphics/entity/patches/liquid.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/patches/liquid.png",
             tint = input.tint,
             priority = "extra-high",
             width = 75,
@@ -445,7 +445,7 @@ if not angelsmods.functions.make_resource then
           end
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-11-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-11-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -467,7 +467,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.4
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-12-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-12-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -489,7 +489,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.8
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-13-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-13-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -511,7 +511,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.3
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-14-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-14-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -533,7 +533,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.3
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-15-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-15-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -555,7 +555,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.3
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-16-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-16-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -577,7 +577,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.3
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-17-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-17-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -599,7 +599,7 @@ if not angelsmods.functions.make_resource then
           input.gfx_alpha_max = 0.3
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/ores/ore-18-hr-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/ores/ore-18-hr-glow.png",
               priority = "extra-high",
               tint = input.tint,
               width = 128,
@@ -631,7 +631,7 @@ if not angelsmods.functions.make_resource then
           end
           return {
             sheet = {
-              filename = "__angelsinfiniteores__/graphics/entity/patches/fissure-glow.png",
+              filename = "__angelsrefininggraphics__/graphics/entity/patches/fissure-glow.png",
               tint = input.tint,
               priority = "extra-high",
               width = 256,
