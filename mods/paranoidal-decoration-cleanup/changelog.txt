@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-11-01
   Locale:
+    - Match the Russian mod description in the catalogue and use the current optional mod title.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
   Major Features:
