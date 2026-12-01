@@ -21,6 +21,9 @@ Date: 2026-10-30
     - Paranoidal: remote interface RocketExplosions2: get_reliability(silo), set_next_outcome(force_name, outcome) for scenarios and tests.
     - Paranoidal: the technologies show what they do in the tooltip.
   Bugfixes:
+    - Report a failed replacement separately from the health of a real silo or construction site.
+    - Remove reliability labels from the ledger when their silos are destroyed.
+    - Fix the indentation of the 1.1.3 and 1.1.4 changelog entries.
     - The researched level was one too high from level 6 on (a level counted before it was researched, the infinite level 7 counted as researched one level early).
     - The explosion is created as neutral explicitly.
     - The rocket and cargo pod of a failed launch are always removed, so they never reach on_rocket_launched or leave the surface.
@@ -38,14 +41,14 @@ Date: 2026-10-30
 Version: 1.1.4
 Date: 2021-04-06
   Changes:
-	- fast bugfix / DrD_AVEL
+    - fast bugfix / DrD_AVEL
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.3
 Date: 2021-04-06
   Changes:
     - Minor bugfixing, hide debugging infos / darkfrei
-	- Minor balancing / darkfrei
-	- added RU locale / DrD_AVEL
+    - Minor balancing / darkfrei
+    - added RU locale / DrD_AVEL
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.2
 Date: 2021-04-05

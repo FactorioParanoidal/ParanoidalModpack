@@ -244,6 +244,12 @@ local function forget(unit_number)
 	storage.silos[unit_number] = nil
 end
 
+local function watch_silo(record)
+	if not record.registration then
+		record.registration = script.register_on_object_destroyed(record.entity)
+	end
+end
+
 local function track(silo)
 	if not (silo and silo.valid and silo.type == "rocket-silo" and silo.unit_number) then
 		return
@@ -257,6 +263,7 @@ local function track(silo)
 		record = {entity = silo}
 		storage.silos[silo.unit_number] = record
 	end
+	watch_silo(record)
 	update_label(record)
 end
 
@@ -265,7 +272,7 @@ local function update_labels(force)
 	for unit_number, record in pairs(storage.silos) do
 		local silo = record.entity
 		if not (silo and silo.valid) then
-			storage.silos[unit_number] = nil
+			forget(unit_number)
 		elseif exempt(silo) then
 			forget(unit_number)
 		elseif not force or silo.force == force then
@@ -347,9 +354,10 @@ end
 -- Scheduler
 
 local on_tick
+local bind_saved_labels = false
 
 local function register_tick()
-	if storage.pending and #storage.pending > 0 then
+	if bind_saved_labels or (storage.pending and #storage.pending > 0) then
 		script.on_event(defines.events.on_tick, on_tick)
 	else
 		script.on_event(defines.events.on_tick, nil)
@@ -431,7 +439,7 @@ local function throw_back(silo)
 	end
 	local module_inventory = silo.get_module_inventory()
 	local modules = module_inventory and module_inventory.get_contents() or {}
-	silo.destroy({raise_destroy = true})
+	if not silo.destroy({raise_destroy = true}) then return nil, false, 0 end
 	local site
 	if remote.interfaces[RSC] and remote.interfaces[RSC].create_site then
 		site = remote.call(RSC, "create_site", {
@@ -495,12 +503,17 @@ local function carry_out_failure(job, tick)
 	end
 	local where = gps(surface, position)
 	local message = {"", {"re2-message.failure-" .. kind, where, percent(job.chance), job.number}, " ", quip(kind)}
-	if rolled_back then
-		message = {"", message, "\n", {"re2-message.rollback", string.format("%.0f%%", fraction * 100)}, " ", quip("rollback")}
+	if target and target.valid then
+		local health = string.format("%.0f%%", target.health / target.max_health * 100)
+		if rolled_back then
+			message = {"", message, "\n", {"re2-message.rollback", health}, " ", quip("rollback")}
+		elseif kind ~= "accident" then
+			message = {"", message, "\n", {"re2-message.rebuilt", health}}
+		else
+			message = {"", message, "\n", {"re2-message.accident-health", health}}
+		end
 	elseif kind ~= "accident" then
-		message = {"", message, "\n", {"re2-message.rebuilt", string.format("%.0f%%", fraction * 100)}}
-	else
-		message = {"", message, "\n", {"re2-message.accident-health", string.format("%.0f%%", fraction * 100)}}
+		message = {"", message, "\n", {"re2-message.rebuild-failed"}}
 	end
 	if dropped and dropped > 0 then
 		message = {"", message, " ", {"re2-message.modules-dropped", dropped}}
@@ -536,6 +549,14 @@ local function run(job, tick)
 end
 
 on_tick = function(event)
+	if bind_saved_labels then
+		bind_saved_labels = false
+		for unit, record in pairs(storage.silos) do
+			local silo = record.entity
+			if silo and silo.valid and not exempt(silo) then watch_silo(record) else forget(unit) end
+		end
+		storage.silo_lifecycle_bound = true
+	end
 	local due, keep = {}, {}
 	for _, job in ipairs(storage.pending) do
 		if job.tick <= event.tick then
@@ -644,6 +665,12 @@ script.on_event(defines.events.script_raised_built, on_built, silo_filter)
 script.on_event(defines.events.script_raised_revive, on_built, silo_filter)
 script.on_event(defines.events.on_entity_cloned, on_built, silo_filter)
 
+script.on_event(defines.events.on_object_destroyed, function(event)
+	if event.type ~= defines.target_type.entity then return end
+	local record = storage.silos[event.useful_id]
+	if record and record.registration == event.registration_number then forget(event.useful_id) end
+end)
+
 -- force.rockets_launched grows when the cargo pod has left the surface, after on_rocket_launched.
 script.on_event(defines.events.on_cargo_pod_finished_ascending, function(event)
 	local pod = event.cargo_pod
@@ -705,6 +732,7 @@ local function scan()
 		end
 	end
 	update_labels()
+	storage.silo_lifecycle_bound = true
 end
 
 script.on_init(function()
@@ -720,9 +748,9 @@ script.on_configuration_changed(function()
 end)
 
 script.on_load(function()
-	if storage.pending and #storage.pending > 0 then
-		script.on_event(defines.events.on_tick, on_tick)
-	end
+	-- No game-state writes on load. Bind pre-existing label records once on tick.
+	bind_saved_labels = not storage.silo_lifecycle_bound
+	register_tick()
 end)
 
 ---------------------------------------------------------------------------------------------------
