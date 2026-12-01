@@ -47,9 +47,6 @@ local function initialize()
 	for name in pairs(game.forces) do
 		game.forces[name].reset_technology_effects()
 	end
-	if storage.shortcuts_light == nil then
-		storage.shortcuts_light = {}
-	end
 	if storage.toggle_rail == nil then
 		storage.toggle_rail = {}
 	end
@@ -80,26 +77,21 @@ script.on_configuration_changed(configuration_changed)
 -- EQUIPMENT FUNCTIONS
 ---------------------------------------------------------------------------------------------------
 local function update_armor(player)
-	local power_armor = player.get_inventory(defines.inventory.character_armor)
-	if power_armor and power_armor.valid then
-		if power_armor[1].valid_for_read then
-			if power_armor[1].grid and power_armor[1].grid.valid and power_armor[1].grid.width > 0 then
-				storage.shortcuts_armor[player.index] = power_armor[1].grid
-			else
-				table.remove(storage.shortcuts_armor, player.index)
-			end
-		else
-			table.remove(storage.shortcuts_armor, player.index)
-		end
-	end
+	local character = player.character
+	local wearer = character and character.valid and character or player
+	local armor = wearer.get_inventory(defines.inventory.character_armor)
+	local stack = armor and armor.valid and armor[1]
+	local grid = stack and stack.valid_for_read and stack.grid
+	if not (grid and grid.valid and grid.width > 0) then grid = nil end
+	storage.shortcuts_armor[player.index] = grid
+	return grid
 end
 
 local function update_state(event, equipment_type) -- toggles the armor
 	local player = game.players[event.player_index]
 	if player.character then
-		update_armor(player)
-		local grid = storage.shortcuts_armor[event.player_index]
-		if grid and grid.valid then
+		local grid = update_armor(player)
+		if grid then
 			for _, equipment in pairs(grid.equipment) do
 				if equipment.valid and equipment.type == equipment_type then
 					local name = equipment.name
@@ -167,9 +159,8 @@ end
 ---------------------------------------------------------------------------------------------------
 local function reset_state(event, toggle) -- verifies placement of equipment and armor switching
 	local player = game.players[event.player_index]
-	update_armor(player)
-	local grid = storage.shortcuts_armor[event.player_index]
-	if grid and grid.valid then
+	local grid = update_armor(player)
+	if grid then
 		local e_equipment = event.equipment
 		if e_equipment and toggle == 1 then -- placed equipment
 			local type = e_equipment.type
@@ -329,49 +320,98 @@ end)
 ---------------------------------------------------------------------------------------------------
 -- PREPARE UNINSTAL
 ---------------------------------------------------------------------------------------------------
+local function same_equipment_layout(a, b)
+	local ashape, bshape = a.shape, b.shape
+	if ashape.width ~= bshape.width or ashape.height ~= bshape.height then return false end
+	local ap, bp = ashape.points, bshape.points
+	if (ap == nil) ~= (bp == nil) then return false end
+	if ap then
+		if #ap ~= #bp then return false end
+		for i, p in ipairs(ap) do
+			if p.x ~= bp[i].x or p.y ~= bp[i].y then return false end
+		end
+	end
+	local ac, bc = a.equipment_categories, b.equipment_categories
+	if #ac ~= #bc then return false end
+	local categories = {}
+	for _, category in ipairs(ac) do categories[category] = true end
+	for _, category in ipairs(bc) do if not categories[category] then return false end end
+	return true
+end
+
+local function put_with_energy(grid, name, position, quality, energy)
+	local ok, equipment = pcall(grid.put, {name=name, position=position, quality=quality})
+	if not (ok and equipment and equipment.valid) then return nil, false end
+	if energy > equipment.max_energy then return equipment, false end
+	local written = pcall(function() equipment.energy = energy end)
+	return equipment, written and equipment.valid and equipment.energy == energy
+end
+
+local function prepare_equipment(player, grid, equipment)
+	local old_name = equipment.name
+	local new_name = string.sub(old_name, 10)
+	local prototype = prototypes.equipment[new_name]
+	if not (prototype and prototype.type == equipment.type and not prototype.burner_prototype and
+		not equipment.burner and not equipment.to_be_removed and equipment.prototype.take_result and
+		same_equipment_layout(equipment.prototype, prototype)) then return false end
+
+	local position, quality, energy = equipment.position, equipment.quality.name, equipment.energy
+	local grid_id = grid.unique_id
+	local receipt = grid.take{equipment=equipment}
+	if not receipt then return false end
+	local replacement, accepted = put_with_energy(grid, new_name, position, quality, energy)
+	if accepted then return true end
+
+	-- A refusal must not consume the old equipment. Roll back to its exact position and grade.
+	local installed = replacement and replacement.valid and replacement or nil
+	if installed and grid.take{equipment=installed} then installed = nil end
+	if not installed and grid.valid and not grid.get(position) then
+		local original, restored = put_with_energy(grid, old_name, position, quality, energy)
+		if restored then return false end
+		installed = original
+	end
+
+	-- Last-resort custody if even the original cannot be put back. Do not report readiness for removal.
+	local recovery = storage.shortcuts_uninstall_recovery or {}
+	storage.shortcuts_uninstall_recovery = recovery
+	recovery[#recovery+1] = {player_index=player.index, player_name=player.name,
+		grid_id=grid_id, equipment=old_name, position=position, quality=quality, energy=energy,
+		item=not installed and receipt or nil, installed_as=installed and installed.name or nil}
+	return false
+end
+
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 	local mode = settings.global["ick-prepare-uninstall"].value
 	if event.setting_type == "runtime-global" and event.setting == "ick-prepare-uninstall" and mode ~= "" then
 
 		local function enable_equipment(equipment_types)
+			local ready = not next(storage.shortcuts_uninstall_recovery or {})
 			for _, player in pairs(game.players) do
-				local armor = player.get_inventory(defines.inventory.character_armor)
-				if armor and armor.valid and armor[1].valid_for_read then
-					local grid = armor[1].grid
-					if grid and grid.valid and grid.get_contents() then
-						local count = 0
-						for _, equipment_type in pairs(equipment_types) do
-							for i, equipment in pairs(grid.equipment) do
-								local name = equipment.name
-								if string.sub(name, 1, 9) == "disabled-" and equipment.type == equipment_type then
-									local position = equipment.position
-									local quality = equipment.quality
-									grid.take{name = name, position = position}
-									local new_equipment = grid.put{name = string.sub(name, 10), position = position, quality = quality}
-									if storage.shortcuts_armor[i] and storage.shortcuts_armor[i].get(position) then
-										new_equipment.energy = storage.shortcuts_armor[i].get(position).energy
-										storage.shortcuts_armor[i] = grid
-									end
-									count = count + 1
-								end
-							end
+				local grid = update_armor(player)
+				if grid then
+					local count = 0
+					for _, equipment in pairs(grid.equipment) do
+						if equipment.valid and equipment_types[equipment.type] and string.sub(equipment.name, 1, 9) == "disabled-" then
+							if prepare_equipment(player, grid, equipment) then count = count + 1 else ready = false end
 						end
-						if count > 0 then
-							local name = player.name
-							local prefix = name ~= "" and "ИГРОК: " .. name .. "\n" or ""
-							game.print(prefix .. "Количество включённых элементов экипировки: " .. count)
-						end
+					end
+					if count > 0 then
+						local name = player.name
+						local prefix = name ~= "" and "ИГРОК: " .. name .. "\n" or ""
+						game.print(prefix .. "Количество включённых элементов экипировки: " .. count)
 					end
 				end
 			end
+			return ready
 		end
 
-		if mode == "uninstall" then
-			enable_equipment({"active-defense-equipment", "belt-immunity-equipment", "night-vision-equipment"})
-			game.print("\nГОТОВО К УДАЛЕНИЮ")
-		elseif mode == "active-defense-equipment" or mode == "belt-immunity-equipment" or mode == "night-vision-equipment" then
-			enable_equipment({mode})
-			game.print("Можно отключить настройку, соответствующую " .. mode)
+		local equipment_types = { ["active-defense-equipment"] = true, ["belt-immunity-equipment"] = true, ["night-vision-equipment"] = true }
+		if mode == "uninstall" or equipment_types[mode] then
+			if enable_equipment(mode == "uninstall" and equipment_types or {[mode] = true}) then
+				game.print(mode == "uninstall" and "\nГОТОВО К УДАЛЕНИЮ" or ("Можно отключить настройку, соответствующую " .. mode))
+			else
+				game.print({"Shortcuts-ick.uninstall-incomplete"})
+			end
 		else
 			game.print("Неизвестный режим. Проверьте название режима в команде.")
 		end
@@ -385,19 +425,14 @@ end)
 ---------------------------------------------------------------------------------------------------
 -- CHARACTER LAMP
 local function toggle_light(player)
-	if player.character then
-		if storage.shortcuts_light[player.index] == nil then
-			storage.shortcuts_light[player.index] = true
+	local character = player.character
+	if character and character.valid then
+		if character.is_flashlight_enabled() then
+			character.disable_flashlight()
+		else
+			character.enable_flashlight()
 		end
-		if storage.shortcuts_light[player.index] then
-			player.character.disable_flashlight()
-			storage.shortcuts_light[player.index] = false
-			player.set_shortcut_toggled("flashlight-toggle", false)
-		elseif storage.shortcuts_light[player.index] == false then
-			player.character.enable_flashlight()
-			storage.shortcuts_light[player.index] = true
-			player.set_shortcut_toggled("flashlight-toggle", true)
-		end
+		player.set_shortcut_toggled("flashlight-toggle", character.is_flashlight_enabled())
 	else
 		player.print({"", {"error.error-message-box-title"}, ": ", {"player-doesnt-exist", {"gui.character"}}, " (", {"controller.god"}, "): ", {"entity-name.small-lamp"}, " ", {"gui-mod-info.status-disabled"}})
 	end
@@ -415,6 +450,23 @@ local function signal_flare(player)
 end
 
 -- GRID
+local function clear_grid(player_index)
+	local grid = storage.shortcuts_grid and storage.shortcuts_grid[player_index]
+	if not grid then return end
+	storage.shortcuts_grid[player_index] = nil
+	for _, id in pairs(grid) do
+		local line = rendering.get_object_by_id(id)
+		if line and line.valid then line.destroy() end
+	end
+end
+
+script.on_event(defines.events.on_player_removed, function(event)
+	local index = event.player_index
+	if storage.shortcuts_armor then storage.shortcuts_armor[index] = nil end
+	if storage.shortcuts_jetpack then storage.shortcuts_jetpack[index] = nil end
+	clear_grid(index)
+end)
+
 local function draw_grid(player_index)
 	local player = game.players[player_index]
 	if storage.shortcuts_grid[player_index] == nil then
@@ -479,11 +531,7 @@ local function draw_grid(player_index)
 		end
 	else
 		player.set_shortcut_toggled("draw-grid", false)
-		local grid = storage.shortcuts_grid[player_index]
-		for i=1,(#grid) do
-			rendering.get_object_by_id(grid[i]).destroy()
-			grid[i] = nil
-		end
+		clear_grid(player_index)
 	end
 end
 
@@ -656,16 +704,17 @@ local function update_shortcuts(driver, vehicle_setting, prototype_name)
 end
 
 local function vehicle_shortcuts(player, name, vehicle_types, parameter)
-	if player.driving then
+	local admitted_vehicle = player and player.valid and player.driving and player.vehicle
+	if admitted_vehicle and admitted_vehicle.valid then
 		local continue = false
 		for _, type in pairs(vehicle_types) do
-			if player.vehicle.type == type then
+			if admitted_vehicle.type == type then
 				continue = true
 				break
 			end
 		end
 		if continue then
-			local vehicle = player.vehicle
+			local vehicle = admitted_vehicle
 			if parameter == "auto_target_with_gunner" then
 				local params = player.vehicle.vehicle_automatic_targeting_parameters
 				if player.vehicle.vehicle_automatic_targeting_parameters.auto_target_with_gunner then
@@ -686,18 +735,16 @@ local function vehicle_shortcuts(player, name, vehicle_types, parameter)
 					player.vehicle.vehicle_automatic_targeting_parameters = params
 				end
 				vehicle = player.vehicle.vehicle_automatic_targeting_parameters
-			elseif parameter == "logistic_point_enabled" then
-				if vehicle.get_requester_point().enabled then
-					vehicle.get_requester_point().enabled = false
-				else
-					vehicle.get_requester_point().enabled = true
+			elseif parameter == "logistic_point_enabled" or parameter == "trash_not_requested" then
+				-- A user-bound input reaches this path even when its shortcut is unavailable.
+				local point = vehicle.get_requester_point()
+				if not (point and point.valid) then return end
+				local key = parameter == "logistic_point_enabled" and "enabled" or "trash_not_requested"
+				point[key] = not point[key]
+				for _, driver in pairs({vehicle.get_driver(), vehicle.get_passenger()}) do
+					update_shortcuts(driver, point[key], name)
 				end
-			elseif parameter == "trash_not_requested" then
-				if vehicle.get_requester_point().trash_not_requested then
-					vehicle.get_requester_point().trash_not_requested = false
-				else
-					vehicle.get_requester_point().trash_not_requested = true
-				end
+				return
 			else
 				if parameter == "manual_mode" then
 					vehicle = player.vehicle.train
@@ -711,14 +758,6 @@ local function vehicle_shortcuts(player, name, vehicle_types, parameter)
 			if parameter == "manual_mode" then
 				for _, driver in pairs(vehicle.passengers) do
 					update_shortcuts(driver, vehicle[parameter], name)
-				end
-			elseif parameter == "logistic_point_enabled" then
-				for _, driver in pairs({player.vehicle.get_driver(), player.vehicle.get_passenger()}) do
-					update_shortcuts(driver, vehicle.get_requester_point().enabled, name)
-				end
-			elseif parameter == "trash_not_requested" then
-				for _, driver in pairs({player.vehicle.get_driver(), player.vehicle.get_passenger()}) do
-					update_shortcuts(driver, vehicle.get_requester_point().trash_not_requested, name)
 				end
 			elseif parameter == "enable_logistics_while_moving" then
 				if vehicle.type == "car" or vehicle.type == "spider-vehicle" then

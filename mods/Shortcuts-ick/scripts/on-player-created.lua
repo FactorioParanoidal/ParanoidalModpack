@@ -98,7 +98,8 @@ function ick_reset_available_shortcuts(player)
 
 	-- SET SHORTCUTS TOGGLED
 	if setting["flashlight-toggle"].value then
-		player.set_shortcut_toggled("flashlight-toggle", true)
+		local character = player.character
+		player.set_shortcut_toggled("flashlight-toggle", character ~= nil and character.valid and character.is_flashlight_enabled())
 	end
 
 end
