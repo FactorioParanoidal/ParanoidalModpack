@@ -2,8 +2,13 @@ require "gui"
 local paranoidal_debug = require("paranoidal-debug-chat")
 
 local function onGuiClick(event)
-	if event.element.name == "close" then
-		event.element.parent.destroy()
+	local element = event.element
+	if not (element and element.valid and element.name == "close") then return end
+	local player = game.get_player(event.player_index)
+	local legend = player and player.valid and player.gui.left.EMC_frame
+	if legend and legend.valid and element.parent == legend and legend.close == element
+		and legend.get_mod() == script.mod_name and element.get_mod() == script.mod_name then
+		legend.destroy()
 	end
 end
 	
@@ -40,12 +45,11 @@ local function destroyOldMainGuiButton()
 end
 
 local function modChange(event)
-	if event.mod_changes == nil then return end
-	if event.mod_changes.Wr_Enhanced_Map_Colors == nil then return end
+	local change = event.mod_changes and event.mod_changes[script.mod_name]
+	if not change then return end
 
-	local previousOldEMCModVersion = event.mod_changes.Wr_Enhanced_Map_Colors.old_version
-	local currentNewEMCModVersion = event.mod_changes.Wr_Enhanced_Map_Colors.new_version
-
+	local previousOldEMCModVersion, currentNewEMCModVersion = change.old_version, change.new_version
+	if not (previousOldEMCModVersion or currentNewEMCModVersion) then return end
 	destroyOldMainGuiButton()
 	if previousOldEMCModVersion == nil then 
 		rechart("Enhanced Map Colors установлен впервые: обновление цветов карты")
@@ -55,7 +59,7 @@ local function modChange(event)
 		rechart("Enhanced Map Colors удалён: обновление цветов карты")
 		return
 	end --mod removed ¯\_(ツ)_/¯
-	if tostring(tostring(previousOldEMCModVersion) <= tostring(currentNewEMCModVersion)) then
+	if helpers.compare_versions(previousOldEMCModVersion, currentNewEMCModVersion) < 0 then
 		rechart("Enhanced Map Colors обновлён: обновление цветов карты")
 		return
 	end	-- mod was updated, rechart map
