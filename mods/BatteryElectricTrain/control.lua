@@ -1,14 +1,17 @@
 require("names")
 
 local function player_print(player_index, msg)
-	local printer = game.players[player_index] or game
+	local printer = (player_index and game.get_player(player_index)) or game
 	printer.print(msg)
 end
 
 
-local function on_loc_remove(event) -- entity, player_index
-	local burner = event.entity.burner
-	local burning = burner.currently_burning
+local function on_loc_remove(event)
+	-- Only successful mining has a result buffer. A mark or a failed mining
+	-- attempt must not consume the active battery.
+	local entity = event.entity
+	local burner = entity.valid and entity.burner
+	local burning = burner and burner.currently_burning
 
 	if not burning then
 		return
@@ -22,7 +25,7 @@ local function on_loc_remove(event) -- entity, player_index
 		return
 	end
 
-	if burner.burnt_result_inventory.insert({name=fuel.."-empty", quality=burning.quality}) > 0 then
+	if event.buffer.insert({name=fuel.."-empty", quality=burning.quality}) == 1 then
 		burner.currently_burning = nil
 	else
 		player_print(event.player_index, {"bet-notice.full"})
@@ -41,8 +44,8 @@ local function maybe_install_locomotive_handler()
 
 	local handler = settings.global[setting_return_partial_batteries].value and on_loc_remove
 
-	install_handler(defines.events.on_marked_for_deconstruction,	handler)
-	install_handler(defines.events.on_pre_player_mined_item,		handler)
+	install_handler(defines.events.on_player_mined_entity, handler)
+	install_handler(defines.events.on_robot_mined_entity, handler)
 end
 
 

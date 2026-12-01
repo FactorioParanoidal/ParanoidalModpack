@@ -7,6 +7,8 @@ Date: 2025-11-21
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - Brazilian Portuguese locale added, provided by Slondo (https://mods.factorio.com/user/Slondo).
   Bugfixes:
+    - Return the active battery pack only when mining a locomotive succeeds, not when it is marked for removal.
+    - Bound the capacity multiplier to the recipe amount limit and keep charging time positive at high efficiency.
     - Returning a partially discharged battery preserves the burning battery's quality; a failed insertion still leaves the fuel untouched.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

@@ -56,7 +56,7 @@ local function MakeChargingRecipe(name)
 		name = item_name,
 		categories = {name_cat_recipe_chg},
 		enabled = false,
-		energy_required = math.floor(get_fuel_value(name) / charging_power / settings.startup[setting_charging_efficiency].value + 0.99),
+		energy_required = math.max(1, math.floor(get_fuel_value(name) / charging_power / settings.startup[setting_charging_efficiency].value + 0.99)),
 		ingredients = {{type = "item", name = name.."-empty", amount = 1}},
 		results = {{type = "item", name = item_name, amount = 1}},
 		allow_decomposition = false,
