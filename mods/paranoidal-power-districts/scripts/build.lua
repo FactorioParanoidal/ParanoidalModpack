@@ -1,6 +1,7 @@
 -- Building, repairing and removing transformers and load banks with their hidden parts.
 local S = require("shared")
 local state = require("scripts.state")
+local util = require("__core__/lualib/util")
 
 local M = {}
 local D = defines.direction
@@ -38,10 +39,9 @@ local function steam_power_by_category()
     end
     for _, p in ipairs(plain and r.products or {}) do
       if p.type == "fluid" and p.name == "steam" and r.energy > 0 then
-        local amount = p.amount or ((p.amount_min or 0) + (p.amount_max or 0)) / 2
+        local amount = util.product_amount(p)
         local temp = p.temperature or steam.default_temperature
-        local chance = (p.independent_probability or 1) * (p.shared_probability or 1)
-        local watts = amount * chance * (temp - steam.default_temperature) * steam.heat_capacity / r.energy
+        local watts = amount * (temp - steam.default_temperature) * steam.heat_capacity / r.energy
         if watts > 0 then
           for _, c in ipairs(r.categories) do
             local l = by_cat[c]
@@ -444,7 +444,8 @@ function M.add_load_bank(entity, tags)
     eei.power_usage = 0
     eei.electric_buffer_size = 1
   end
-  local t = tags and tags.ppd or {}
+  local t = tags and tags.ppd
+  if type(t) ~= "table" then t = {} end
   local lb = { e = entity, eei = eei, unit = unit, force = entity.force.index,
     mode = (t.mode == 1 or t.mode == 2 or t.mode == 3) and t.mode or 1,
     w = type(t.w) == "number" and math.max(0, math.min(S.LOAD_BANK_MAX, t.w)) or 0, cur = 0 }
