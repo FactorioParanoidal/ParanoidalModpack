@@ -265,7 +265,7 @@ end
 
 
 --the_event = biterzilla,soldiers,worms,volcano,invasion,swarm
-function CreateNewEvent(the_event,surfacename, forcename)
+function CreateNewEvent(requested_event,surfacename, forcename)
 validate_surfaces_list()
 
 local sufaces_tab = table.deepcopy(storage.surfaces)
@@ -275,7 +275,7 @@ if surfacename then add_list(sufaces_tab, surfacename) end
 for s=1,#sufaces_tab do
 local next_waves={}
 local surface = game.surfaces[sufaces_tab[s]]
-local evo
+local the_event, evo = requested_event, nil
 if not the_event then the_event,evo=pick_event(nil,surface) end
 if not evo then evo=get_evo_here(surface) end 
 
@@ -496,12 +496,22 @@ local evo = get_evo_here(surface)
 						end
 
 
-				elseif the_event=='biterzilla' then
+				elseif the_event=='biterzilla' or the_event=='ultimate_boss' then
 					local spawn = surface.find_nearest_enemy{position=position, max_distance=500, force=pforce}
 					if spawn then
 						spawn = get_random_pos_near(spawn.position,30)
-						local _, zilla = create_biterzilla(surface,spawn,pcount,position,nil,nil,nil,evo)
-						announce_boss(pforce, zilla, surface, "bm-txt-biterzilla")
+						local ultimate = the_event=='ultimate_boss'
+						local kind = ultimate and 'bm_fake_human_ultimate_boss_cannon_20' or nil
+						local _, zilla = create_biterzilla(surface,spawn,pcount,position,nil,nil,kind,evo)
+						announce_boss(pforce, zilla, surface, ultimate and "bm-txt-ultimate_boss" or "bm-txt-biterzilla")
+						end
+
+				elseif the_event=='spidertron' then
+					local spawn = position
+					if storage.spawn_near_nests then spawn = get_pos_near_enemy_nest(surface,spawn,pforce) end
+					if spawn then
+						local spider = create_spidertron(surface,spawn,pcount,evo)
+						announce_boss(pforce, spider, surface, "bm-txt-spidertron")
 						end
 
 
@@ -531,18 +541,21 @@ end
 
 
 
-function Create_Silo_Attack(the_event)
-if not the_event then the_event=pick_event() end
-if the_event then 
-for s=#storage.rocket_silos,1,-1 do
-	local silo=storage.rocket_silos[s]
-	if not (silo and silo.valid) then table.remove(storage.rocket_silos,s)
-		else
-
-		local pforce = silo.force
-		local surface = silo.surface
-		local pcount = count_players_on_surface(surface, pforce)		
-		if pcount>0 and #pforce.connected_players>0 and bm_target_allowed(surface, pforce) then Create_Position_Event(the_event, surface, silo.position, pforce) end
+function Create_Silo_Attack(requested_event)
+local silos = storage.rocket_silos
+compact_valid_entities(silos)
+local selection = {}
+for i = #silos, 1, -1 do
+	local silo = silos[i]
+	if silo and silo.valid then
+		local pforce, surface = silo.force, silo.surface
+		if bm_target_allowed(surface, pforce) and #pforce.connected_players > 0 and count_players_on_surface(surface, pforce) > 0 then
+			local the_event = requested_event or selection[surface]
+			if the_event == nil then
+				the_event = pick_event(nil, surface) or false
+				selection[surface] = the_event
+			end
+			if the_event then Create_Position_Event(the_event, surface, silo.position, pforce) end
 		end
 	end
 end
@@ -560,11 +573,14 @@ if storage.days>0 then
 		storage.next_event = game.tick + (storage.days * (7 + math.random(-2,2)) * 60 * 60)
 		end
 
-	if storage.next_silo_event < game.tick and storage.enable_silo_attack then 
-		Create_Silo_Attack()
-		storage.next_silo_event = game.tick + (storage.days * (7 + math.random(-4,-2)) * 60 * 60)
-		end
-	end
+end
+
+if storage.days > 0 and storage.next_silo_event < game.tick and storage.enable_silo_attack then
+	Create_Silo_Attack()
+	storage.next_silo_event = game.tick + (storage.days * (7 + math.random(-4,-2)) * 60 * 60)
+else
+	compact_valid_entities(storage.rocket_silos)
+end
 end)
 
 
@@ -629,7 +645,7 @@ local qt = math.min(10, math.max(2,math.ceil(evo * 10 + math.random(math.ceil(pc
 local group 
 local one_humie 
 for x=1, qt do
-	local humie = get_random_human_soldier()
+	local humie = get_random_human_soldier(evo, surface)
 	local position = surface.find_non_colliding_position(humie, spawn, 100, 1)
 	if position then
 		if not group then group = surface.create_unit_group{position = position, force = game.forces.enemy} end
@@ -1121,10 +1137,12 @@ end)
 
 script.on_nth_tick(60*3, function (event)
 
-	if #storage.next_wave>0 and storage.next_wave[1].tick < game.tick  then 
-		Call_next_wave(storage.next_wave[1])
-		table.remove(storage.next_wave,1)
-		end
+	-- Keep the one-wave budget, but service the earliest due entry across surfaces.
+	local index, deadline = nil, game.tick
+	for i, wave in ipairs(storage.next_wave) do
+		if wave.tick < deadline then index, deadline = i, wave.tick end
+	end
+	if index then Call_next_wave(table.remove(storage.next_wave, index)) end
 
 for k=#storage.bm_volcano,1,-1 do
 	local V=storage.bm_volcano[k]
@@ -1327,7 +1345,7 @@ local ent = event.entity
 local surface = ent.surface
 if ent.type=='tree' and in_list(storage.surfaces, surface.name)  then
 	if math.random()<=storage.tree_events_chance then
-		local the_event=pick_event({'biterzilla','volcano',"spidertron", "demolisher", "flying_saucer","soldiers"})
+		local the_event=pick_event({'biterzilla','volcano',"spidertron", "demolisher", "flying_saucer","soldiers"}, surface)
 		if the_event then 
 			local pforce = player.force
 			Create_Position_Event(the_event, surface, ent.position, pforce)	

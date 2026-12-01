@@ -25,6 +25,10 @@ Version: 2.1.2
     - Paranoidal fork: spidertron, demolisher and ultimate boss events have their own alert messages
     - Paranoidal fork: Russian locale for the peaceful setting and the new alert messages
   Bugfixes:
+    - Select random events and ordinary soldier tiers using the target surface, including silo and tree events.
+    - Prune invalid silos even without an attack and dispatch supported spidertron and ultimate boss silo events.
+    - Service the earliest due swarm wave without increasing the per-tick wave budget.
+    - Consolidate the two recorded entries for the same historical version 0.16.6.
     - Recovered the missing byte in the electroshock explosion Ogg page from its original checksum; no re-encoding.
     - Bosses search for a free position within 64 tiles; failed placement no longer announces a boss or opens its camera.
     - Native No Enemies prevents monster events and new reinforcements, even with the peaceful-mode override enabled.
@@ -353,6 +357,7 @@ Version: 0.16.6
   Changes:
     - 2 New Giant Worms.
     - Small changes to biter invasions.
+    - Added new monster: the Brood Mother.
 ---------------------------------------------------------------------------------------------------
 Version: 0.16.5
   Changes:
@@ -365,7 +370,3 @@ Version: 0.16.3
     - Added new monster: the Incendiary Spitter. 
     - New devastating effects for spitters.
     - Big monsters enter world from a big hole.
----------------------------------------------------------------------------------------------------
-Version: 0.16.6
-  Changes:
-    - Added new monster: the Brood Mother.
