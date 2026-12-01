@@ -427,13 +427,21 @@ local function mark(surface_index, x, y, value)
     if (marks[k] or 0) < value then marks[k] = value end
 end
 
+local function live_keep_margin(job, surface, c)
+    local d = job.distance
+    local area = {{(c.x - d) * 32, (c.y - d) * 32}, {(c.x + d + 1) * 32, (c.y + d + 1) * 32}}
+    -- Use the same entity roles as the seed scan, but at the time of deletion.
+    return (#job.forces.owned > 0 and surface.count_entities_filtered{area=area, force=job.forces.owned, limit=1} > 0)
+        or surface.count_entities_filtered{area=area, type="character", limit=1} > 0
+end
+
 local function delete_one(job, surface, c)
     if not surface.is_chunk_generated(c) then return false end
     if job.mode == "trim" and is_visible(job.visible, surface, c) then return false end
     local reason = classify(surface, c.x, c.y, job.forces, job.rects)
     if not allowed(job.mode, reason) then return false end
     if job.mode == "trim" then
-        if surface.get_pollution({c.x * 32 + 16, c.y * 32 + 16}) > 0 then return false end
+        if surface.get_pollution({c.x * 32 + 16, c.y * 32 + 16}) > 0 or live_keep_margin(job, surface, c) then return false end
         mark(surface.index, c.x, c.y, AS_GENERATED)
         per_surface(storage.trimmed, surface.index)[key(c.x, c.y)] = true
     else
@@ -493,8 +501,12 @@ local function process_job(job)
         job.i = last + 1
         if job.i > #todo then finish_scan(job) end
     elseif job.state == "delete" then
-        -- Refresh the viewer list per batch, including for jobs already deleting in old saves.
-        if job.mode == "trim" then job.visible = force_viewers(force_sets()) end
+        -- The original scan remains a keep floor. New forces/buildings and
+        -- characters can only remove candidates from this deletion batch.
+        if job.mode == "trim" then
+            job.forces = force_sets()
+            job.visible = force_viewers(job.forces)
+        end
         local chunks, last = job.chunks, math.min(job.i + DELETE_PER_TICK - 1, #job.chunks)
         for i = job.i, last do
             if delete_one(job, surface, chunks[i]) then job.deleted = job.deleted + 1 else job.skipped = job.skipped + 1 end
@@ -623,6 +635,32 @@ local function snapshot_ore(surface, positions)
     end
 end
 
+-- Preserve as many generated tiles as can fit at their minima, without ever
+-- promoting a tile above its regenerated amount. Only then allocate extra stock.
+local function cap_infinite(list, limit, minimum)
+    local retained, excess = {}, 0
+    for i, entity in ipairs(list) do
+        local baseline = math.min(minimum, entity.amount)
+        if baseline > 0 and baseline <= limit then
+            retained[i] = baseline
+            limit = limit - baseline
+            excess = excess + entity.amount - baseline
+        end
+    end
+    local ratio = excess > 0 and math.min(1, limit / excess) or 0
+    for i, entity in ipairs(list) do
+        local baseline = retained[i]
+        if baseline then
+            local extra = math.min(limit, floor((entity.amount - baseline) * ratio))
+            limit = limit - extra
+            local amount = baseline + extra
+            if amount < entity.amount then entity.amount = amount end
+        else
+            entity.destroy()
+        end
+    end
+end
+
 -- Cuts the regenerated ore of the chunk down to what it had before deletion.
 local function cap_ore(surface, x, y, totals)
     local by_name = {}
@@ -640,18 +678,14 @@ local function cap_ore(surface, x, y, totals)
     for name, list in pairs(by_name) do
         local limit = totals ~= 0 and totals[name] or 0
         if list.sum > limit then
-            local ratio = limit / list.sum
             local proto = prototypes.entity[name]
-            local infinite = proto.infinite_resource
-            local minimum = infinite and math.max(1, proto.minimum_resource_amount) or 1
-            for _, entity in ipairs(list) do
-                local amount = floor(entity.amount * ratio)
-                if infinite and limit > 0 then
-                    entity.amount = math.max(minimum, amount)
-                elseif amount >= 1 then
-                    entity.amount = amount
-                else
-                    entity.destroy()
+            if proto.infinite_resource then
+                cap_infinite(list, limit, math.max(1, proto.minimum_resource_amount))
+            else
+                local ratio = limit / list.sum
+                for _, entity in ipairs(list) do
+                    local amount = floor(entity.amount * ratio)
+                    if amount >= 1 then entity.amount = amount else entity.destroy() end
                 end
             end
         end

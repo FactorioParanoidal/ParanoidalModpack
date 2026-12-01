@@ -19,6 +19,9 @@ Date: 2026-10-31
     - Map trimming scans the generated map and builds an exact building and radar coverage index across ticks instead of pre-scanning the map and comparing each candidate against all radars. The radar snapshot reads the range once per prototype and quality.
     - Removed prototype fields that Factorio 2.0 does not read (stackable, show_in_library, toggleable).
   Bugfixes:
+    - Recheck the live keep distance from buildings and characters before trimming a chunk.
+    - Cap the total of regenerated infinite ore without raising it above the recorded amount.
+    - Restore the changelog categories for versions 1.0.0 through 1.0.2.
     - Map trimming skips chunks that became visible or were removed before deletion.
     - Map trimming no longer crashes with "Invalid SurfaceIdentification" in on_tick: LuaForce.is_chunk_visible takes the surface first, then the chunk position.
   Compatibility:
@@ -29,14 +32,15 @@ Version: 1.0.2
 Date: 2024-10-27:
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
-Bugfixes:
+  Bugfixes:
     - update to 2.0
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.1
 Date: 2021-11-24:
-Bugfixes:
+  Bugfixes:
     - Fixed incorrect name
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2021-11-24:
+  Info:
     - Release
