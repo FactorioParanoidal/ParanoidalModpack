@@ -946,6 +946,7 @@ end
 
 
 function on_force_created(event) 
+stats.on_force_created(event.force)
 local name = event.force.name
 SetForceValues(name)
 end
@@ -977,6 +978,7 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, ReadRunTimeSettin
 
 --script.on_event(defines.events.on_tick, on_tick )
 script.on_event(defines.events.on_force_created,on_force_created)
+script.on_event(defines.events.on_forces_merging, stats.on_forces_merging)
 script.on_configuration_changed(on_configuration_changed)
 script.on_init(On_Init)
 script.on_event("key-I", function(event) open_close_char_gui(game.players[event.player_index]) end)

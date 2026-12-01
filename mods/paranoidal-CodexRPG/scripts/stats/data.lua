@@ -425,12 +425,55 @@ local announce -- set by the window module: function(force, id, record)
 function M.set_announcer(fn) announce = fn end
 
 local function force_record(s, index)
+	local owner = game.forces[index]
 	local f = s.forces[index]
-	if not f then
+	if not f or f.owner and f.owner ~= owner then
 		f = {milestones = {}, kills_by = {}}
 		s.forces[index] = f
 	end
+	f.owner = owner
+	if f.snapshot and not f.snapshot.chunk_count_live then f.snapshot = nil end
 	return f
+end
+
+local function retire_force(s, index)
+	s.forces[index] = nil
+	if s.polled then s.polled[index] = nil end
+	if s.job and s.job.force == index then s.job = nil end
+	local queue = s.queue or {}
+	for i = #queue, 1, -1 do
+		if queue[i] == index then table.remove(queue, i) end
+	end
+end
+
+function M.on_force_created(force)
+	local s = storage.rpg_stats
+	if s then retire_force(s, force.index) end
+end
+
+function M.on_forces_merging(event)
+	local s = storage.rpg_stats
+	if not s then return end
+	local source, destination = event.source, event.destination
+	local prior = s.forces[source.index]
+	if prior and (not prior.owner or prior.owner == source)
+		and not is_sandbox(source.name) and not is_sandbox(destination.name) then
+		local target = force_record(s, destination.index)
+		for id, record in pairs(prior.milestones) do
+			local existing = target.milestones[id]
+			if not existing or record.tick and (not existing.tick or record.tick < existing.tick) then
+				target.milestones[id] = record
+			end
+		end
+		for reason, count in pairs(prior.kills_by) do
+			target.kills_by[reason] = (target.kills_by[reason] or 0) + count
+		end
+	end
+	retire_force(s, source.index)
+	local target = s.forces[destination.index]
+	if target then target.snapshot = nil end
+	if s.polled then s.polled[destination.index] = nil end
+	if s.job and s.job.force == destination.index then s.job.reset = true end
 end
 
 local function mark(f, id, record)
@@ -529,15 +572,14 @@ local function backfill_estimates(s, force)
 	for _, id in ipairs(ids) do estimate(s, force, id, f.milestones[id]) end
 end
 
--- Bounding box and count of generated chunks on the planet, counted once for old saves.
+-- Conservative bounding box of generated chunks on the planet, seeded for old saves.
 local function backfill_world(s)
 	local surface = planet()
-	s.world = {generated = 0}
+	s.world = {}
 	if not surface then return end
 	local w = s.world
 	for chunk in surface.get_chunks() do
 		if surface.is_chunk_generated(chunk) then
-			w.generated = w.generated + 1
 			local x, y = chunk.x, chunk.y
 			if not w.x1 then w.x1, w.x2, w.y1, w.y2 = x, x, y, y
 			else
@@ -585,7 +627,7 @@ end
 
 -- Storage root. Created lazily from events (never from on_load).
 -- new_game: chunks that already exist at on_init still raise on_chunk_generated afterwards (seen in
--- the engine), so a new map is counted from events only; an old save is counted once here.
+-- the engine), so only old saves need to seed the bounding box here.
 function M.root(new_game)
 	local s = storage.rpg_stats
 	if s then
@@ -593,7 +635,7 @@ function M.root(new_game)
 		return s
 	end
 	s = {version = VERSION, since = game.tick, since_move = game.tick, since3 = game.tick, forces = {},
-		players = {}, world = {generated = 0}, depleted = 0, planet = planet_index()}
+		players = {}, world = {}, depleted = 0, planet = planet_index()}
 	storage.rpg_stats = s
 	if not new_game then backfill_world(s) end
 	for _, force in pairs(game.forces) do
@@ -658,7 +700,7 @@ function M.on_built(event)
 	if not id then return end
 	local force = entity.force
 	local f = storage.rpg_stats and storage.rpg_stats.forces[force.index]
-	if f and f.milestones[id] then return end -- the usual case: one table lookup
+	if f and (not f.owner or f.owner == force) and f.milestones[id] then return end
 	if not M.player_force(force) then return end
 	if id == "reactor" and not nuclear(entity.prototype) then return end
 	local player = event.player_index and game.get_player(event.player_index)
@@ -795,7 +837,6 @@ function M.on_chunk_generated(event)
 	if not s or event.surface.name ~= PLANET then return end
 	local w = s.world
 	local x, y = event.position.x, event.position.y
-	w.generated = w.generated + 1
 	if not w.x1 then w.x1, w.x2, w.y1, w.y2 = x, x, y, y
 	else
 		if x < w.x1 then w.x1 = x elseif x > w.x2 then w.x2 = x end
@@ -806,7 +847,11 @@ end
 function M.on_surface_cleared(surface_index)
 	local s = storage.rpg_stats
 	local surface = game.surfaces[surface_index]
-	if s and surface and surface.name == PLANET then s.world = {generated = 0} end
+	if s and surface and surface.name == PLANET then
+		s.world = {}
+		if s.job then s.job.reset = true end
+		for _, record in pairs(s.forces) do record.snapshot = nil end
+	end
 end
 
 ---------------------------------------------------------------------------------------------
@@ -1059,18 +1104,22 @@ function STEP.sweep(job, force)
 			if x > w.x2 then
 				job.y, job.sweep_x, job.sweep_row = y + 1, nil, nil
 			else
-				-- Reserve room for the chart reads and the following pole query.
-				local count = math.min(16, w.x2 - x + 1, math.floor((BUDGET - ops - 1) / 2))
+				-- Reserve room for generation/chart reads and the following pole query.
+				local count = math.min(16, w.x2 - x + 1, math.floor((BUDGET - ops - 1) / 3))
 				if count < 1 then break end
 				local last = x + count - 1
 				local dy2 = (y - job.sy) ^ 2
 				local pos = {0, y}
 				for cx = x, last do
 					pos[1] = cx
-					if force.is_chunk_charted(surface, pos) then
-						a.charted = a.charted + 1
-						local d2 = (cx - job.sx) ^ 2 + dy2
-						if d2 > a.far2 then a.far2 = d2 end
+					-- Count distinct generated cells and this force's chart in the same sweep.
+					if surface.is_chunk_generated(pos) then
+						a.generated = a.generated + 1
+						if force.is_chunk_charted(surface, pos) then
+							a.charted = a.charted + 1
+							local d2 = (cx - job.sx) ^ 2 + dy2
+							if d2 > a.far2 then a.far2 = d2 end
+						end
 					end
 				end
 				job.sweep_x, job.sweep_i = last + 1, 1
@@ -1078,7 +1127,7 @@ function STEP.sweep(job, force)
 				job.sweep_poles = surface.find_entities_filtered({
 					area = {{x * 32, y * 32}, {(last + 1) * 32, (y + 1) * 32}},
 					type = "electric-pole", force = force})
-				ops = ops + 2 * count + 1
+				ops = ops + 3 * count + 1
 			end
 		else
 			if BUDGET - ops < 4 then break end
@@ -1399,7 +1448,7 @@ function STEP.finish(job, force)
 
 	-- world
 	sn.charted = a.charted
-	sn.generated = storage.rpg_stats.world.generated
+	sn.generated, sn.chunk_count_live = a.generated, true
 	sn.far_m = math.sqrt(a.far2) * 32
 	sn.footprint = a.footprint
 	sn.ruins = ruins_summary(force)
@@ -1518,7 +1567,7 @@ local function new_job(force)
 		if pack then packs[pack] = true end
 	end
 	return {
-		force = force.index, phase = 1, i = 1, surfaces = base_surfaces(), packs = packs,
+		force = force.index, owner = force, phase = 1, i = 1, surfaces = base_surfaces(), packs = packs,
 		acc = {
 			items_in = {}, items_out = 0, ammo_used = 0, fluids_made = 0, fluids_used = 0, fluids_in = {},
 			built = {}, mined = {}, killed = {}, lost = {},
@@ -1526,7 +1575,7 @@ local function new_job(force)
 			q = {}, defects = 0, defectable = 0, rq = {}, spm = {}, pollution_now = 0, pack_out = {}, pack_q = {}, qms = {},
 			tech_total = 0, tech_done = 0, tech_top_cost = 0, tier_total = 0, tier_done = 0,
 			recipes = 0,
-			charted = 0, far2 = 0, footprint = 0,
+			generated = 0, charted = 0, far2 = 0, footprint = 0,
 			power_now = {}, power_hour = {}, power_use = {}, networks = 0, nets = {}, peak = {},
 		},
 	}
@@ -1542,20 +1591,25 @@ end
 
 tick_handler = function()
 	local s = storage.rpg_stats
-	local job = s and s.job
-	if not job then unregister() return end
-	local force = game.forces[job.force]
+	if not s then unregister() return end
+	local job = s.job
 	local done_force
-	if not (force and force.valid) then
-		s.job = nil
-	else
-		local name = PHASES[job.phase]
-		if STEP[name](job, force) then
-			job.phase = job.phase + 1
-			job.i = 1
-			if job.phase > #PHASES then
-				s.job = nil
-				done_force = force.index
+	if job then
+		local force = game.forces[job.force]
+		if not M.player_force(force) or job.owner and job.owner ~= force then
+			s.job = nil
+		elseif job.reset or not job.owner or job.acc.generated == nil then
+			-- An in-flight old sweep cannot be resumed with only half its denominator.
+			s.job = new_job(force)
+		else
+			local name = PHASES[job.phase]
+			if STEP[name](job, force) then
+				job.phase = job.phase + 1
+				job.i = 1
+				if job.phase > #PHASES then
+					s.job = nil
+					done_force = force.index
+				end
 			end
 		end
 	end
@@ -1563,7 +1617,7 @@ tick_handler = function()
 		local queue = s.queue or {}
 		while #queue > 0 and not s.job do
 			local nf = game.forces[table.remove(queue, 1)]
-			if nf and nf.valid then s.job = new_job(nf) end
+			if M.player_force(nf) then s.job = new_job(nf) end
 		end
 		if not s.job then unregister() end
 	end
@@ -1573,7 +1627,9 @@ end
 function M.busy(force_index)
 	local s = storage.rpg_stats
 	if not s then return false end
-	if s.job and s.job.force == force_index then return true end
+	if s.job and s.job.force == force_index and (not s.job.owner or s.job.owner == game.forces[force_index]) then
+		return true
+	end
 	for _, fi in ipairs(s.queue or {}) do if fi == force_index then return true end end
 	return false
 end
@@ -1597,14 +1653,15 @@ end
 
 function M.on_load()
 	local s = storage.rpg_stats
-	if s and s.job then register() end
+	if s and (s.job or s.queue and #s.queue > 0) then register() end
 end
 
 -- For other mods and diagnostics: the last snapshot of a force, or nil.
 function M.get_snapshot(force_index)
 	local s = storage.rpg_stats
 	local f = s and s.forces[force_index]
-	return f and f.snapshot
+	local snapshot = f and f.owner == game.forces[force_index] and f.snapshot
+	return snapshot and snapshot.chunk_count_live and snapshot or nil
 end
 
 M.fmt = fmt

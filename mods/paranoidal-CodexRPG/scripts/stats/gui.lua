@@ -206,8 +206,7 @@ local function find(element, name)
 end
 
 local function snapshot(player)
-	local f = storage.rpg_stats and storage.rpg_stats.forces[player.force.index]
-	return f and f.snapshot
+	return data.get_snapshot(player.force.index)
 end
 
 local function tech_pct(sn)

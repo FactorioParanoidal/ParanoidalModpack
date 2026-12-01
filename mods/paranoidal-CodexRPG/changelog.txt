@@ -21,6 +21,8 @@ Date: 2026-11-06
   Optimizations:
     - The statistics report can yield within each map row and within oversized electrical networks. Peak sampling stays within the tick budget and skips poles that have moved to another network.
   Bugfixes:
+    - Computes charted and generated map coverage from the same distinct cells on Nauvis.
+    - Keeps Codex milestones with their actual force, transfers them on a merge and retires obsolete snapshots.
     - Use a standalone Base journal tooltip when the player has no name.
     - Player-only RPG windows and admin resets no longer try to access a missing player when called by the server.
     - Attribute levels gifted by other mods (remote gift_levels) for Reach distance now apply to the character at once (build, reach, item drop and resource reach distance), not only after respawn.
@@ -108,12 +110,9 @@ Version: 1.0.0
 
 
 ---------------------------------------------------------------------------------------------------
----------------------------------------------------------------------------------------------------
-
-# Before Fork:
-
----------------------------------------------------------------------------------------------------
 Version: 1.3.2
+  Info:
+    - Before Fork:
   Changes:
     - New gui panel with close button
     - Player tag editor (suffix name) on a upper-right button
