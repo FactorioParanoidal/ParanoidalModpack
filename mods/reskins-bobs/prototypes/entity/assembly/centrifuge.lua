@@ -29,6 +29,20 @@ local tier_map = {
 	["bob-centrifuge-3"] = { tier = 3, prog_tier = 5 },
 }
 
+local function centrifuge_part(animation)
+	-- Leave the original descriptor for the late pack pass, including IC's still previews.
+	if mods["zzzparanoidal"] then
+		return animation
+	end
+
+	local base = table.deepcopy(animation)
+	local path = animation.filename:sub(1, -5) .. "-gfx-"
+	animation.filename = path .. "animation.png"
+	base.filename = path .. "static.png"
+	base.frame_count, base.repeat_count, base.line_length = 1, animation.frame_count, 1
+	return { layers = { base, animation } }
+end
+
 for name, map in pairs(tier_map) do
 	---@type data.AssemblingMachinePrototype
 	local entity = data.raw[inputs.type][name]
@@ -82,7 +96,7 @@ for name, map in pairs(tier_map) do
 	entity.graphics_set.idle_animation = {
 		layers = {
 			-- Centrifuge C
-			{
+			centrifuge_part({
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-C.png",
 				priority = "high",
 				scale = 0.5,
@@ -91,7 +105,7 @@ for name, map in pairs(tier_map) do
 				height = 214,
 				frame_count = 64,
 				shift = util.by_pixel(-0.25, -26.5),
-			},
+			}),
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-C-shadow.png",
 				draw_as_shadow = true,
@@ -104,7 +118,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(16.75, -10),
 			},
 			-- Centrifuge B
-			{
+			centrifuge_part({
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-B.png",
 				priority = "high",
 				scale = 0.5,
@@ -113,7 +127,7 @@ for name, map in pairs(tier_map) do
 				height = 234,
 				frame_count = 64,
 				shift = util.by_pixel(23, 6.5),
-			},
+			}),
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-B-mask.png",
 				priority = "high",
@@ -148,7 +162,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(63.25, 15.25),
 			},
 			-- Centrifuge A
-			{
+			centrifuge_part({
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-A.png",
 				priority = "high",
 				scale = 0.5,
@@ -157,7 +171,7 @@ for name, map in pairs(tier_map) do
 				height = 246,
 				frame_count = 64,
 				shift = util.by_pixel(-26.25, 3.5),
-			},
+			}),
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-A-mask.png",
 				priority = "high",
