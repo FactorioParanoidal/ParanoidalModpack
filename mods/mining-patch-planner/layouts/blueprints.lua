@@ -397,7 +397,7 @@ function layout:collect_entities(state)
 	local s_ix = attempt.s_ix or 0
 	local s_iy = attempt.s_iy or 0
 	local s_ie = attempt.s_ie or 1
-	local progress, progress_cap = 0, 1000 * state.performance_scaling
+	local progress, progress_cap = 0, floor(1000 * state.performance_scaling)
 	--local ix, iy, ie = s_ix, s_iy, s_ie
 	for iy = s_iy, county do
 	--while iy <= county do
@@ -461,7 +461,7 @@ function layout:collect_entities(state)
 				end
 
 				progress = progress + 1
-				if progress > progress_cap then
+				if progress >= progress_cap then
 					attempt.s_ix, attempt.s_iy, attempt.s_ie = ix, iy, ie
 					return true
 				end
@@ -1322,6 +1322,7 @@ function layout:prepare_other(state)
 			thing = "other",
 			name = name,
 			quality = other.quality,
+			tags = other.ent.tags,
 			grid_x = other.origin_x,
 			grid_y = other.origin_y,
 			extent_w = struct.extent_w,

@@ -889,20 +889,16 @@ function mpp_util.validate_blueprint(player, blueprint)
 
 	local miners, _ = enums.get_available_miners()
 	
-	local cost = blueprint.cost_to_build
-	local drills = {}
-	-- for name, drill in pairs(miners) do
-	-- 	if cost[name] then
-	-- 		drills[#drills+1] = drill.localised_name
-	-- 	end
-	-- end
-
-	for _, price in ipairs(cost) do
-		---@cast price ItemCountWithQuality
-		if miners[price.name] then
-			drills[#drills+1] = miners[price.name].localised_name
+	local drills, seen = {}, {}
+	for _, entity in ipairs(blueprint.get_blueprint_entities() or {}) do
+		local name = entity.name
+		local prototype = prototypes.entity[name]
+		if prototype and prototype.type == "mining-drill" and not seen[name] then
+			seen[name] = true
+			drills[#drills+1] = prototype.localised_name
 		end
 	end
+	if #drills == 1 and not miners[next(seen)] then drills = {} end
 
 	if #drills > 1 then
 		local msg = {"", "[color=red]", {"mpp.msg_blueprint_different_miners"}, "[/color]" }

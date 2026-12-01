@@ -23,6 +23,14 @@ storage = storage --[[@as MppStorage]]
 
 script.on_init(conf.initialize_storage)
 
+script.on_event(defines.events.on_player_removed, function(event)
+	local index = event.player_index
+	task_runner.remove_player_tasks(index)
+	local player_data = storage.players[index]
+	if player_data then algorithm.clear_selection(player_data) end
+	conf.remove_player(index)
+end)
+
 ---@param event EventData
 function task_runner_handler(event)
 	if #storage.immediate_tasks > 0 then
@@ -254,7 +262,11 @@ end
 
 script.on_event(defines.events.on_player_cursor_stack_changed, cursor_stack_check)
 
-script.on_event(defines.events.on_player_changed_surface, cursor_stack_check)
+script.on_event(defines.events.on_player_changed_surface, function(event)
+	local player_data = storage.players[event.player_index]
+	if player_data then algorithm.clear_selection(player_data) end
+	cursor_stack_check(event)
+end)
 
 script.on_event(defines.events.on_research_finished, function(event)
 	---@cast event EventData.on_research_finished
@@ -332,6 +344,7 @@ script.on_event(defines.events.on_built_entity, function(event)
 	---@type BeltinatorState
 	local beltinator_state = {
 		type = "belt_planner",
+		player_index = event.player_index,
 		surface = player.surface,
 		player = player,
 		coords = spec.coords,

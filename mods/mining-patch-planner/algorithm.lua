@@ -34,6 +34,7 @@ require_layout("blueprints")
 ---@field type TaskType
 ---@field direction_choice string
 ---@field player LuaPlayer
+---@field player_index uint32? Owner index, available even after the LuaPlayer becomes invalid
 ---@field surface LuaSurface
 ---@field coords Coords
 
@@ -133,6 +134,7 @@ local function create_state(event)
 	state.surface = event.surface
 	state.is_space = compatibility.is_space(event.surface.index)
 	state.player = game.get_player(event.player_index)
+	state.player_index = event.player_index
 
 	-- fill in player option properties
 	local player_choices = player_data.choices
@@ -181,6 +183,7 @@ local function process_entities(entities, available_resource_categories)
 	local x2, y2 = -math.huge, -math.huge
 	local _, cached_resource_categories = enums.get_available_miners()
 	for _, entity in pairs(entities) do
+		if not entity.valid then goto continue end
 		local name, proto = entity.name, entity.prototype
 		local category = proto.resource_category
 
@@ -195,6 +198,7 @@ local function process_entities(entities, available_resource_categories)
 			if x2 < x then x2 = x end
 			if y2 < y then y2 = y end
 		end
+		::continue::
 	end
 
 	local resource_counts = {}
@@ -257,6 +261,9 @@ function algorithm.on_player_selected_area(event)
 	end
 
 	local direction = state.direction_choice
+	if player_data.selection_surface ~= event.surface then
+		algorithm.clear_selection(player_data)
+	end
 	local collected_resources = player_data.selection_collection
 
 	local new = find_new_resources(event.entities, player_data.selection_cache)
@@ -370,6 +377,10 @@ end
 function algorithm.on_player_alt_selected_area(event)
 	---@type PlayerData
 	local player_data = storage.players[event.player_index]
+	if player_data.selection_surface ~= event.surface then
+		algorithm.clear_selection(player_data)
+		player_data.selection_surface = event.surface
+	end
 
 	local selection_collection = player_data.selection_collection
 	local selection_render = player_data.selection_render
@@ -476,6 +487,7 @@ function algorithm.clear_selection(player_data)
 			renderObject.destroy()
 		end
 	end
+	player_data.selection_surface = nil
 	player_data.selection_render = {}
 	player_data.selection_collection = {}
 	player_data.selection_cache = {}

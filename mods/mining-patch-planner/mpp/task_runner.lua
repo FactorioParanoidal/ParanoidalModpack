@@ -3,7 +3,39 @@ local belt_planner = require("mpp.belt_planner")
 
 local task_runner = {}
 
+local function release_layout(state)
+	local inventory = state.blueprint_inventory
+	if inventory and inventory.valid then inventory.destroy() end
+	local preview = state._preview_rectangle
+	if preview and preview.valid then preview.destroy() end
+end
+
+local function live_owner(state)
+	local player = state.player
+	return player and player.valid and storage.players[player.index]
+		and game.get_player(player.index) == player
+end
+
+function task_runner.remove_player_tasks(index)
+	for _, queue in ipairs{storage.tasks, storage.immediate_tasks} do
+		for i = #queue, 1, -1 do
+			local task = queue[i]
+			local player = task.player
+			if task.player_index == index or (player and player.valid and player.index == index) then
+				if task.type == "layout" then release_layout(task) end
+				table.remove(queue, i)
+			end
+		end
+	end
+end
+
 function task_runner.mining_patch_task(state)
+	-- Queues from older saves may have an invalid LuaPlayer but no saved index.
+	if not live_owner(state) then
+		release_layout(state)
+		table.remove(storage.tasks, 1)
+		return
+	end
 	local layout = algorithm.layouts[state.layout_choice]
 
 	local last_callback = state._callback
@@ -17,7 +49,8 @@ function task_runner.mining_patch_task(state)
 		success, tick_result = pcall(layout.tick, layout, state)
 		if success == false then
 			game.print(tick_result)
-			tick_result = false
+			-- Retire the job but do not report a successful finish.
+			last_callback, tick_result = nil, false
 		end
 	end
 
@@ -44,16 +77,20 @@ function task_runner.mining_patch_task(state)
 		end
 	elseif tick_result == false then
 		local player = state.player
-		if state.blueprint then state.blueprint.clear() end
-		if state.blueprint_inventory then state.blueprint_inventory.destroy() end
-		if state._preview_rectangle and state._preview_rectangle.valid then
-			state._preview_rectangle.destroy()
-		end
-		
+		release_layout(state)
+
 		---@type PlayerData
 		local player_data = storage.players[player.index]
 		state._previous_state = nil
-		player_data.tick_expires = math.huge
+		if last_callback == "finish" then
+			for _, ghost in ipairs(state._collected_ghosts) do
+				if ghost.valid and ghost.type == "entity-ghost" and ghost.ghost_type == "mining-drill" then
+					player_data.tick_expires = math.huge
+					player.play_sound{path="utility/build_blueprint_large"}
+					break
+				end
+			end
+		end
 		if __DebugAdapter then
 			player_data.last_state = state
 		else
@@ -75,7 +112,6 @@ function task_runner.mining_patch_task(state)
 			}
 		end
 
-		state.player.play_sound{path="utility/build_blueprint_large"}
 		table.remove(storage.tasks, 1)
 		mpp_util.update_undo_button(player_data)
 	elseif tick_result ~= true then
@@ -85,7 +121,7 @@ end
 
 ---@param state BeltinatorState
 function task_runner.belt_plan_task(state)
-	belt_planner.layout(state)
+	if live_owner(state) then belt_planner.layout(state) end
 end
 
 return task_runner

@@ -4,6 +4,11 @@ Version: 1.7.19
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 35 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-02
+  Bugfixes:
+    - Retired queued work for removed players and kept collected resources on their original surface.
+    - Fixed both convolution resume boundaries and the blueprint collection quota.
+    - Limited the completion sound to finished layouts that placed drill ghosts.
+    - Accepted mixed qualities of a single drill type and preserved saved tags when placing loader shell ghosts.
   Changes:
     - Throughput overlay now automatically accounts for mining drills that stack output items.
     - Minimum required Factorio version bumped up to 2.0.77 due to Lua API requirement for above change.

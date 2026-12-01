@@ -22,6 +22,7 @@ local conf = {}
 ---@field selection_collection LuaEntity[] Selected resources
 ---@field selection_cache table<number, table<number, true>> Acceleration structure
 ---@field selection_render LuaRenderObject[] Selection overlay
+---@field selection_surface LuaSurface? Surface owning the selection
 ---@field belt_planner_blueprint LuaItemStack?
 ---@field belt_planner_stack BeltPlannerSpecification[]
 
@@ -341,12 +342,12 @@ script.on_event(defines.events.on_player_created, function(e)
 	conf.initialize_global(e.player_index)
 end)
 
-script.on_event(defines.events.on_player_removed, function(e)
-	---@cast e EventData.on_player_removed
-	if storage.players[e.player_index].blueprint_items then
-		storage.players[e.player_index].blueprint_items.destroy()
-	end
-	storage.players[e.player_index] = nil
-end)
+function conf.remove_player(player_index)
+	local player_data = storage.players[player_index]
+	if not player_data then return end
+	local inventory = player_data.blueprint_items
+	if inventory and inventory.valid then inventory.destroy() end
+	storage.players[player_index] = nil
+end
 
 return conf
