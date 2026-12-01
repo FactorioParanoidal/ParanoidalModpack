@@ -69,7 +69,11 @@ local function build_index()
       if type(result) == "table" then
         local name = result.name or result[1]
         local amount = result.amount or result.amount_max or result[2] or 1
-        if name and result.probability ~= 0 and amount > 0 then producible[name] = true end
+        local independent = result.independent_probability or result.probability or 1
+        local shared = result.shared_probability
+        if name and amount > 0 and independent > 0 and (not shared or shared.max > shared.min) then
+          producible[name] = true
+        end
       end
     end
   end

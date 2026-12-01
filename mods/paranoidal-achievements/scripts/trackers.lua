@@ -513,17 +513,23 @@ trackers["fly"] = {
 }
 
 trackers["teleport"] = {
-  events = {
-    on_player_changed_position = function(event, entries, core)
-      local player, distance = step(event, core)
-      if not player or distance < 20 or player.physical_vehicle then return end
-      local near = player.physical_surface.count_entities_filtered({name = "teleporter", position = player.physical_position,
-        radius = 8, limit = 1})
-      if near == 0 then return end
+  custom = function()
+    local interface, method = "paranoidal-teleporter-facts", "get_jump_completed_event"
+    if not has_remote(interface, method) then return nil end
+    local id = remote.call(interface, method)
+    if type(id) ~= "number" then return nil end
+    return {[id] = function(event, entries, core)
+      if type(event.player_index) ~= "number" or type(event.force_index) ~= "number"
+        or type(event.source_surface_index) ~= "number" or type(event.destination_surface_index) ~= "number" then return end
+      local player = player_of(event)
+      if not player or player.force.index ~= event.force_index then return end
+      local source = game.get_surface(event.source_surface_index)
+      local destination = game.get_surface(event.destination_surface_index)
+      if not (source and destination) or core.is_sandbox_surface(source) or core.is_sandbox_surface(destination) then return end
       local total = add(core.player_data(player.index), "teleports")
       each(entries, function(entry) core.progress(player, entry, total) end)
-    end,
-  },
+    end}
+  end,
 }
 
 trackers["speed"] = {
@@ -556,33 +562,43 @@ trackers["robot-crash"] = {
   end},
 }
 
--- At least params.busy busy logistic robots in one network of the force for `amount` minutes in a row without a
--- crash (crash count of paranoidal-robot-attrition).
+-- A qualifying interval has the same live network at both samples and no recorded force crash.
+local QUIET_SAMPLE = 600
 trackers["quiet-sky"] = {
-  poll = {every = 600, run = function(entries, core)
-    local api = remote.interfaces["paranoidal-robot-attrition"]
-    if not (api and api.get_crash_count) then return end
+  poll = {every = QUIET_SAMPLE, run = function(entries, core)
+    if not has_remote("paranoidal-robot-attrition", "get_crash_count") then return end
     for _, force in ipairs(core.player_forces()) do
       local data = core.force_data(force.index)
       local crashes = remote.call("paranoidal-robot-attrition", "get_crash_count", force.index)
-      local busiest = 0
-      for surface_name, networks in pairs(force.logistic_networks) do
-        if not core.is_sandbox_surface(game.get_surface(surface_name)) then
-          for _, network in pairs(networks) do
-            local busy = network.all_logistic_robots - network.available_logistic_robots
-            if busy > busiest then busiest = busy end
+      if type(crashes) == "number" then
+        local previous = data.quiet_sky
+        local tick = game.tick
+        if previous and (previous.crashes ~= crashes or tick - previous.tick ~= QUIET_SAMPLE) then previous = nil end
+        local current = {tick = tick, crashes = crashes, entries = {}}
+        for _, entry in ipairs(entries) do
+          local runs = {}
+          local old = previous and previous.entries[entry.id]
+          local longest = 0
+          for surface_name, networks in pairs(force.logistic_networks) do
+            if not core.is_sandbox_surface(game.get_surface(surface_name)) then
+              for _, network in pairs(networks) do
+                if network.valid and network.all_logistic_robots - network.available_logistic_robots >= entry.params.busy then
+                  local id = network.network_id
+                  local run = old and old[id]
+                  local ticks = run and run.network.valid and run.network == network and run.ticks + QUIET_SAMPLE or 0
+                  runs[id] = {network = network, ticks = ticks}
+                  longest = math.max(longest, ticks)
+                end
+              end
+            end
           end
+          current.entries[entry.id] = runs
+          if longest >= entry.amounts[1] * MINUTE then core.unlock(force, entry) end
         end
+        -- Legacy scalar had no network identity and cannot prove a partial streak. Earned IDs are untouched.
+        data.quiet_sky = current
+        data.quiet_ticks, data.quiet_crashes = nil, nil
       end
-      each(entries, function(entry)
-        if busiest >= entry.params.busy and data.quiet_crashes == crashes then
-          data.quiet_ticks = (data.quiet_ticks or 0) + 600
-        else
-          data.quiet_ticks = 0
-        end
-        if data.quiet_ticks >= entry.amounts[1] * MINUTE then core.unlock(force, entry) end
-      end)
-      data.quiet_crashes = crashes
     end
   end},
 }

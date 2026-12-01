@@ -30,7 +30,7 @@ function M.merge(state, event)
         if source then
             local known = {refined=true, repaired=true, normalized_repairs=true, owner_facts=true, electric_kills=true, launches=true, paints=true, auto_deconstructed=true,
                 gases=true, bosses=true, legendary=true, gases_tick=true, launch_ticks=true,
-                quiet_ticks=true, quiet_crashes=true}
+                quiet_ticks=true, quiet_crashes=true, quiet_sky=true}
             for _, field in ipairs({"refined", "repaired", "normalized_repairs", "electric_kills", "launches", "paints", "auto_deconstructed"}) do
                 if source[field] then own[field] = (own[field] or 0) + source[field] end
             end
@@ -53,7 +53,7 @@ function M.merge(state, event)
             end
         end
         own.gases_tick = nil
-        own.quiet_ticks, own.quiet_crashes = 0, nil
+        own.quiet_ticks, own.quiet_crashes, own.quiet_sky = nil, nil, nil
         state.unlocked.forces[destination_index] = union(state.unlocked.forces[destination_index], state.unlocked.forces[source_index])
     end
     for unit, record in pairs(state.world.cargo_pods or {}) do
