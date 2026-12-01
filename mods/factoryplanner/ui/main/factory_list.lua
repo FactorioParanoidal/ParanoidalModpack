@@ -6,14 +6,16 @@ local DELETION_DELAY = 15 * 60 * 60  -- Ticks to deletion after factory trashing
 ---@param metadata DeleteFactoryForGoodMetadata
 local function delete_factory_for_good(metadata)
     local player = game.get_player(metadata.player_index)  ---@cast player -nil
-    local factory = OBJECT_INDEX[metadata.factory_id]  ---@as Factory
+    local factory = OBJECT_INDEX[metadata.factory_id]  ---@as Factory?
+    if not factory or not factory.archived or not factory.parent
+            or factory.parent.parent ~= lib.globals.player_table(player).realm then return end
     local adjacent_factory = lib.context.remove(player, factory)
 
     local selected_factory = lib.context.get(player, "Factory")  ---@as Factory?
     if selected_factory and selected_factory.id == factory.id then
         lib.context.set(player, adjacent_factory or factory.parent)
     end
-    factory.parent:remove(factory)
+    factory.parent:delete(factory)
 
     if not main_dialog.is_in_focus(player) then return end
     -- Refresh all if the archive is currently open
@@ -408,7 +410,7 @@ function factory_list.delete_factory(player)
     if factory.archived then
         local adjacent_factory = lib.context.remove(player, factory)
         local district = factory.parent
-        factory.parent:remove(factory)
+        district:delete(factory)
 
         lib.context.set(player, adjacent_factory or district)
         lib.gui.run_refresh(player, "all")

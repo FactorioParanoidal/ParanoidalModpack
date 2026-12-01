@@ -5,6 +5,10 @@ Date: 23. 10. 2026
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Retire only the removed player's scheduled work and skip callbacks for missing factories.
+    - Give copied and imported plans independent productivity bonuses and one owned blueprint inventory; release it when discarded.
+    - Include mining liquid for infinite deposits and extra item rolls in productive yield estimates.
+    - Skip disabled lines for exact machine targets, invalidate affected solver bases after productivity changes, and keep qualified priorities on unchanged temperatures.
     - Paranoidal: notify GUI Unifier after changing main window visibility so the toolbar reflects it even while the game is paused.
     - Cursor blueprints keep filters and combinator entries of different qualities or comparison operators separate from new exact normal entries.
     - Prevented a negative compact navigation width at small resolutions or large UI scales, including rebuilds of a hidden compact window; preferences and calculations are unchanged.

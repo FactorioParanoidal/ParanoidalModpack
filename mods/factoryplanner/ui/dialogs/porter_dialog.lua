@@ -165,6 +165,7 @@ local function import_factories(player, _, _)
     local content_frame = modal_elements.content_frame
     local textfield_export_string = modal_elements.import_textfield
 
+    lib.porter.discard_import(modal_data)
     local import_table, error = lib.porter.process_export_string(player, textfield_export_string.text)
 
     ---@param caption LocalisedString
@@ -227,8 +228,8 @@ local function export_factories(player, _, _)
     local factories_to_export = {}
 
     for factory_id, checkbox in pairs(modal_elements.factory_checkboxes) do
-        if checkbox.state == true then
-            local factory = modal_data.factories[factory_id]
+        local factory = modal_data.factories[factory_id]
+        if checkbox.state == true and factory.parent then
             table.insert(factories_to_export, factory)
         end
     end
@@ -253,8 +254,8 @@ end
 ---@param player LuaPlayer
 ---@param action GUICloseAction
 local function close_import_dialog(player, action)
+    local modal_data = lib.globals.modal_data(player)  ---@as PorterDialogModalData
     if action == "submit" then
-        local modal_data = lib.globals.modal_data(player)  ---@as PorterDialogModalData
         local district = lib.context.get(player, "District")  ---@as District
 
         local first_factory = nil
@@ -274,6 +275,7 @@ local function close_import_dialog(player, action)
         lib.context.set(player, first_factory)
         lib.gui.run_refresh(player, "all")
     end
+    lib.porter.discard_import(modal_data)
 end
 
 

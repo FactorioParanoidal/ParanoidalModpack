@@ -561,6 +561,9 @@ local function handle_productivity_bonus_change(player, tags, event)
     local factory = lib.context.get(player, "Factory")  ---@as Factory
     local bonus = tonumber(event.element.text)  -- nil if invalid or empty
     if bonus then bonus = math.floor(bonus / 100 * MAGIC_NUMBERS.effect_precision + 1e-4) end
+    if factory.productivity_boni[tags.recipe_name] == bonus then return end
+    -- Detach even plans that were duplicated before the copy fix.
+    factory.productivity_boni = lib.flib.shallow_copy(factory.productivity_boni)
     factory.productivity_boni[tags.recipe_name] = bonus
     lib.globals.modal_data(player)--[[@as UtilityDialogModalData]].recalculate = true
 end

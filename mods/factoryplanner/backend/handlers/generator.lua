@@ -262,9 +262,7 @@ function generator.recipes.generate(context)
             if proto.mineable_properties.required_fluid then
                 table.insert(recipe.additional_unlock_requirements, {type="mining-with-fluid"})
                 table.insert(recipe.additional_unlock_requirements, {type="fluid", name=proto.mineable_properties.required_fluid})
-            end
-
-            if not proto.infinite_resource and proto.mineable_properties.required_fluid then
+                -- An infinite deposit still expends mining fluid; keep the same per-op units.
                 table.insert(ingredients, {
                     type = "fluid",
                     name = proto.mineable_properties.required_fluid,

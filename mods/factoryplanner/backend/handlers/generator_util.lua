@@ -18,10 +18,23 @@ local _util = {}
 local function generate_formatted_product(product)
     local base_amount, proddable_amount = 0, 0  ---@type number, number
     local catalyst_amount = product.ignored_by_productivity or 0
+    local extra = product.extra_count_fraction or 0
 
-    if product.amount_min ~= nil and product.amount_max ~= nil then
+    if product.type == "item" then
+        local min = product.amount or product.amount_min--[[@as number]]
+        local max = product.amount or product.amount_max--[[@as number]]
+        local count = max - min + 1
+        base_amount = (min + max) / 2 + extra
+
+        -- Average the eligible part of each integer outcome, including the extra-item roll.
+        local first = math.max(min, catalyst_amount + 1)
+        if first <= max then
+            proddable_amount = (first + max - 2 * catalyst_amount) / 2 * (max - first + 1) / count
+        end
+        proddable_amount = proddable_amount + extra * math.max(0, max - math.max(min, catalyst_amount) + 1) / count
+    elseif product.amount_min ~= nil and product.amount_max ~= nil then
         local min, max = product.amount_min, product.amount_max
-        base_amount = (min + max) / 2 + (product.extra_count_fraction or 0)
+        base_amount = (min + max) / 2 + extra
 
         -- When a recipe has a random output affected by prod and with a catalyst specified,
         -- prod only applies when the output rolls above the catalyst amount
@@ -33,7 +46,7 @@ local function generate_formatted_product(product)
         -- the probability that it rolls at least the catalyst amount
         if cat_min == 0 then proddable_amount = proddable_amount * (cat_max + 1) / (max - min + 1) end
     else  ---@cast product.amount -nil
-        base_amount = product.amount + (product.extra_count_fraction or 0)
+        base_amount = product.amount + extra
         proddable_amount = math.max(base_amount - catalyst_amount, 0)
     end
 

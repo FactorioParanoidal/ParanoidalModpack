@@ -31,6 +31,10 @@ local dev_export_string = "eNrtWUtv2zAM/i8+R0WdrTvk2MNOGzBsuw2BIct0KlQPV5KzBln++
 ---@param player_table PlayerTable
 local function reset_ui_state(player_table)
     -- The UI table gets replaced because the whole interface is reset
+    local ui_state = player_table.ui_state
+    if ui_state and ui_state.modal_dialog_type == "import" then
+        lib.porter.discard_import(ui_state.modal_data)
+    end
     player_table.ui_state = {
         last_action = nil,
         views_data = nil,
@@ -260,7 +264,17 @@ listeners.game = {
         player_init(player--[[@cast -nil]])
     end),
     on_player_removed = (function(event)
-        storage.players[event.player_index] = nil
+        local index = event.player_index
+        local player_table = storage.players[index]
+        if player_table then
+            local ui_state = player_table.ui_state
+            if ui_state and ui_state.modal_dialog_type == "import" then
+                lib.porter.discard_import(ui_state.modal_data)
+            end
+            for district in player_table.realm:iterator() do player_table.realm:remove(district) end
+        end
+        lib.nth_tick.cancel_player(index)
+        storage.players[index] = nil
     end),
 
     on_force_created = (function(event)

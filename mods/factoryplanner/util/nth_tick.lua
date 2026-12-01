@@ -6,10 +6,17 @@ local _nth_tick = {}
 local function register_nth_tick_handler(tick)
     script.on_nth_tick(tick, function(nth_tick_data)
         if nth_tick_data.tick == 0 then return end
-        local event_data = storage.nth_tick_events[nth_tick_data.nth_tick]
-        local handler = GLOBAL_HANDLERS[event_data.handler_name]
-        handler(event_data.metadata)
-        lib.nth_tick.cancel(tick)
+        local event_data = storage.nth_tick_events[tick]
+        if not event_data then return end
+
+        -- Saved callbacks can outlive a player (including callbacks queued by an older version).
+        local index = event_data.metadata.player_index
+        local player = index and game.get_player(index)
+        if not index or (player and player.valid and storage.players[index]) then
+            local handler = GLOBAL_HANDLERS[event_data.handler_name]
+            handler(event_data.metadata)
+        end
+        if storage.nth_tick_events[tick] == event_data then _nth_tick.cancel(tick) end
     end)
 end
 
@@ -35,6 +42,13 @@ end
 function _nth_tick.cancel(tick)
     script.on_nth_tick(tick, nil)
     storage.nth_tick_events[tick] = nil
+end
+
+---@param player_index PlayerIndex
+function _nth_tick.cancel_player(player_index)
+    for tick, event_data in pairs(storage.nth_tick_events) do
+        if event_data.metadata.player_index == player_index then _nth_tick.cancel(tick) end
+    end
 end
 
 function _nth_tick.register_all()

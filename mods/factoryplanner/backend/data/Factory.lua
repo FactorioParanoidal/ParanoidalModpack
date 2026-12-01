@@ -23,15 +23,16 @@ script.register_metatable("Factory", Factory)
 
 ---@param name string?
 ---@param solver_name SolverName
+---@param defer_inventory boolean?
 ---@return Factory
-local function init(name, solver_name)
+local function init(name, solver_name, defer_inventory)
     local object = Object.init({
         archived = false,
         --owner = nil,
         --shared = false,
 
         name = name,
-        blueprints_inventory = game.create_inventory(MAGIC_NUMBERS.blueprint_limit),
+        blueprints_inventory = not defer_inventory and game.create_inventory(MAGIC_NUMBERS.blueprint_limit) or nil,
         notes = "",
         productivity_boni = {},
         first = nil,
@@ -208,6 +209,11 @@ function Factory:clear_solver_cache()
     self.top_floor:clear_solver_cache()
 end
 
+function Factory:destroy_blueprints()
+    local inventory = self.blueprints_inventory
+    if inventory and inventory.valid then inventory.destroy() end
+end
+
 
 ---@class PackedFactory: PackedObject
 ---@field class "Factory"
@@ -243,21 +249,28 @@ end
 ---@param packed_self PackedFactory
 ---@return Factory factory
 local function unpack(packed_self)
-    local unpacked_self = init(packed_self.name, packed_self.top_floor.solver)
-
-    unpacked_self.blueprints_inventory = game.create_inventory(MAGIC_NUMBERS.blueprint_limit)
-    for index, blueprint in pairs(packed_self.blueprint_strings) do
-        unpacked_self.blueprints_inventory[index].import_stack(blueprint)
-    end
-
+    local unpacked_self = init(packed_self.name, packed_self.top_floor.solver, true)
     unpacked_self.notes = packed_self.notes
-    unpacked_self.productivity_boni = packed_self.productivity_boni
+    unpacked_self.productivity_boni = lib.flib.shallow_copy(packed_self.productivity_boni)
 
     unpacked_self.first = Object.unpack(packed_self.items, FactoryItem.unpack, unpacked_self)  ---@as FactoryItem
 
     unpacked_self.top_floor = Floor.unpack(packed_self.top_floor)
     unpacked_self.top_floor.parent = unpacked_self
 
+    -- Once the plan itself has been unpacked, allocate its one script inventory.
+    local inventory = game.create_inventory(MAGIC_NUMBERS.blueprint_limit)
+    unpacked_self.blueprints_inventory = inventory
+    local ok, err = pcall(function()
+        for index, blueprint in pairs(packed_self.blueprint_strings) do
+            -- -1 means the blueprint was imported with errors (e.g. unavailable content).
+            assert(inventory[index].import_stack(blueprint) ~= 1, "Failed to import a factory blueprint")
+        end
+    end)
+    if not ok then
+        unpacked_self:destroy_blueprints()
+        error(err, 0)
+    end
     return unpacked_self
 end
 
@@ -265,7 +278,11 @@ end
 ---@return Factory clone
 function Factory:clone(player)
     local clone = unpack(self:pack(false))
-    clone:validate(player)
+    local ok, err = pcall(clone.validate, clone, player)
+    if not ok then
+        clone:destroy_blueprints()
+        error(err, 0)
+    end
     return clone
 end
 
@@ -279,6 +296,8 @@ function Factory:validate(player)
     self.valid = self:_validate(player) and self.valid
     self.valid = self.top_floor:validate(player) and self.valid
 
+    -- Old copies can still share this map; validation must not edit another plan.
+    self.productivity_boni = lib.flib.shallow_copy(self.productivity_boni)
     -- Remove any invalid boni, no need to mark the factory as invalid
     for recipe_name, _ in pairs(self.productivity_boni) do
         if not PRODUCTIVITY_RECIPES[recipe_name] then

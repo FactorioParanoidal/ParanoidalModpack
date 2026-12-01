@@ -67,17 +67,30 @@ function _porter.process_export_string(player, export_string)
     if not pcall(function()  -- Unpacking and validating could be pcall-ed separately, but that's too many slow pcalls
         for _, packed_factory in pairs(export_table.factories) do
             local unpacked_factory = Factory.unpack(packed_factory)
+            table.insert(import_table.factories, unpacked_factory)
             -- The string can come from a save that has different substitutions applied
             unpacked_factory:refresh_lines(player)
             unpacked_factory:validate(player)
-            table.insert(import_table.factories, unpacked_factory)
         end
-    end) then return nil, "unpacking_failure" end
+    end) then
+        for _, factory in ipairs(import_table.factories) do factory:destroy_blueprints() end
+        return nil, "unpacking_failure"
+    end
 
     -- This is not strictly a decoding failure, but close enough
     if #import_table.factories == 0 then return nil, "decoding_failure" end
 
     return import_table, nil
+end
+
+-- A preview owns only the factories that have not been accepted into a district.
+---@param modal_data PorterDialogModalData?
+function _porter.discard_import(modal_data)
+    if not modal_data then return end
+    for _, factory in pairs(modal_data.factories or {}) do
+        if not factory.parent then factory:destroy_blueprints() end
+    end
+    modal_data.factories = nil
 end
 
 ---@alias UpdatedMods table<string, { old: VersionString, current: VersionString }>

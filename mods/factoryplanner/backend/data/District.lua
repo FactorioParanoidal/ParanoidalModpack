@@ -54,10 +54,17 @@ function District:remove(factory)
     -- Make sure the nth_tick handlers are cleaned up
     if factory.tick_of_deletion then lib.nth_tick.cancel(factory.tick_of_deletion) end
     if factory.tick_of_solver_update then lib.nth_tick.cancel(factory.tick_of_solver_update) end
+    factory.tick_of_deletion, factory.tick_of_solver_update = nil, nil
 
     factory.parent = nil
     self:_remove(factory)
     self.needs_refresh = true
+end
+
+---@param factory Factory
+function District:delete(factory)
+    self:remove(factory)
+    factory:destroy_blueprints()
 end
 
 ---@param factory Factory

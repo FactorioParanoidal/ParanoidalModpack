@@ -113,14 +113,10 @@ end
 ---@param fluid_name string
 ---@param temperature float?
 function Recipe:set_temperature(fluid_name, temperature)
+    if self.temperatures[fluid_name] == temperature then return end
     self.temperatures[fluid_name] = temperature
-
-    local priority_item = self.priority_item  -- priority is specific to one temperature
-    if priority_item and (priority_item.base_name or priority_item.name) == fluid_name then
-        self.priority_item = nil
-    end
-
     self:build_items()
+    self:validate_priority_item()
 end
 
 
@@ -213,8 +209,11 @@ function Recipe:migrate_temperatures()
     end
 
     self:build_items()
+    self:validate_priority_item()
+end
 
-    -- A priority item the recipe doesn't have anymore would pace the line by an item it never sees
+function Recipe:validate_priority_item()
+    -- Compare qualified identities, not just names of the underlying fluids.
     local priority_item = self.priority_item
     if priority_item and not priority_item.simplified then
         self.priority_item = nil

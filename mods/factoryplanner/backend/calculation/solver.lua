@@ -69,8 +69,7 @@ local function resolve_machine_requirements(factory)
         local line = (line_object.class == "Floor") and line_object.first or line_object  ---@cast line Line
 
         -- Skip over lines that are blocked or don't calculate machine counts at all
-        local blocker = line:get_blocker()
-        if line.recipe.proto.energy > MINIMUM_ENERGY and (not blocker or blocker == "disabled") then
+        if not line:get_blocker() and line.recipe.proto.energy > MINIMUM_ENERGY then
             local recipe_items = {product=line.recipe.products, ingredient=line.recipe.ingredients}
             for category, items in pairs(recipe_items) do
                 for _, item in pairs(items) do
@@ -129,6 +128,14 @@ local function generate_line_data(player, factory, line, requirement)
     local mod_changed = line.machine:update_mod_effects(force)
     local recipe_changed = line.recipe:update_effects(force, factory)
     if mod_changed or recipe_changed then line.machine:summarize_effects() end
+    if recipe_changed then
+        -- A factory-wide bonus can change the best route even on an unselected floor.
+        local floor = line.parent
+        while floor.class == "Floor" do
+            floor:clear_solver_cache(true)
+            floor = floor.parent
+        end
+    end
 
     -- Lab speed bonus is multiplicative, not additive to effects
     if machine_proto.prototype_category == "lab" then
@@ -387,7 +394,6 @@ local function generate_floor_data(player, factory, floor, machine_requirements)
         solver_choice = floor.solver,
         line_ids = {},
         gaussian_free_items = free_items,
-        simplex_basis = floor.simplex_basis_cache,
         simplex_item_weights = {},
     }  ---@type FloorData
 
@@ -418,6 +424,8 @@ local function generate_floor_data(player, factory, floor, machine_requirements)
         end
     end
 
+    -- Descendant lines may have invalidated this floor's basis while updating effects.
+    floor_data.simplex_basis = floor.simplex_basis_cache
     if #floor_data.line_ids > 0 then floor_data_map[floor.id] = floor_data end
     return floor_data_map, line_data_map
 end
@@ -790,7 +798,13 @@ listeners.global = {
     update_solver = function(metadata)
         ---@cast metadata UpdateSolverMetadata
         local player = game.get_player(metadata.player_index)  ---@as LuaPlayer
-        local factory = OBJECT_INDEX[metadata.factory_id]
+        local factory = OBJECT_INDEX[metadata.factory_id]  ---@as Factory?
+        if not factory or not factory.parent
+                or factory.parent.parent ~= lib.globals.player_table(player).realm then return end
+        if not factory.valid then
+            factory.tick_of_solver_update = nil
+            return
+        end
         solver.update(player, factory)
 
         -- Scheduled updates run without user interaction, so the interface needs a refresh
