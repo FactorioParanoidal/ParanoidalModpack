@@ -25,13 +25,13 @@ function util.get_selected_item(selected)
     return selected.name
   elseif type == "entity" then
     local entity = prototypes.entity[selected.name]
-    local item = (entity.items_to_place_this or {})[1]
+    local item = entity and (entity.items_to_place_this or {})[1]
     if item then
       return item.name
     end
   elseif type == "recipe" then
     local recipe = prototypes.recipe[selected.name]
-    local product = recipe.products[1]
+    local product = recipe and recipe.products[1]
     if product and product.type == "item" then
       return product.name
     end
@@ -73,10 +73,27 @@ function util.is_cheating(player)
   return player.controller_type == defines.controllers.editor
 end
 
+-- Accept legacy prototype handles but resolve both fields against the current registry.
+local function prototype_name(value)
+  if type(value) == "string" then return value end
+  return value and value.valid and value.name or nil
+end
+
+function util.resolve_cursor_item(item)
+  if not item then return end
+  local name, quality = prototype_name(item.name), prototype_name(item.quality)
+  local current_item, current_quality = name and prototypes.item[name], quality and prototypes.quality[quality]
+  if current_item and current_item.valid and current_quality and current_quality.valid then
+    return {name = current_item, quality = current_quality}
+  end
+end
+
 --- @param player LuaPlayer
 --- @param item ItemWithQualityID
 --- @return boolean success
 function util.set_cursor(player, item)
+  item = util.resolve_cursor_item(item)
+  if not item then return false end
   if player.controller_type == defines.controllers.remote then
     player.cursor_ghost = item
     return true

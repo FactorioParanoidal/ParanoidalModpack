@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.2
 Date: 2024-12-17
+  Bugfixes:
+    - Quick craft sizes the queue for the selected product (including ranged yields); cursor recall validates saved items and qualities and retires removed players' history.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.

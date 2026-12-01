@@ -56,28 +56,28 @@ local function on_quick_craft(e)
     return
   end
 
-  -- TODO: Crafting functions cannot have quality specified; Add this to the API.
+  local selected_item = selected.base_type ~= "recipe" and util.get_selected_item(selected)
+  local target_count = player.mod_settings["cen-quick-craft-count"].value
   for _, recipe in pairs(recipes) do
-    local craftable_count = player.cheat_mode and math.huge or player.get_craftable_count(recipe.name) --[[@as uint]]
-    if craftable_count == 0 then
-      goto continue
+    local craftable_count = player.cheat_mode and math.huge or player.get_craftable_count(recipe.name)
+    if craftable_count > 0 then
+      local main = recipe.main_product or recipe.products[1]
+      local name = selected_item or (main and main.name)
+      local kind = selected_item and "item" or (main and main.type)
+      local possible_yield = 0
+      for _, product in pairs(recipe.products) do
+        local shared = product.shared_probability
+        if product.name == name and product.type == kind and
+            (product.independent_probability or 1) > 0 and (not shared or shared.max > shared.min) then
+          possible_yield = possible_yield + (product.amount or product.amount_max or 0)
+        end
+      end
+      -- Budget for the maximum ranged output; don't queue extra paid crafts to cover a random shortfall.
+      if possible_yield > 0 then
+        local count = math.min(craftable_count, math.ceil(target_count / possible_yield))
+        if player.begin_crafting({ recipe = recipe.name, count = count }) > 0 then break end
+      end
     end
-    local main_product = recipe.main_product or recipe.products[1]
-    if not main_product then
-      goto continue
-    end
-    local craft_count_setting = player.mod_settings["cen-quick-craft-count"].value --[[@as uint]]
-    local main_product_amount = main_product.amount
-    if not main_product_amount then
-      goto continue
-    end
-    local craft_count = math.min(craftable_count, math.ceil(craft_count_setting / main_product_amount) --[[@as uint]])
-    player.begin_crafting({ recipe = recipe.name, count = craft_count })
-    -- Language server and formatter don't like a label after break...
-    do
-      break
-    end
-    ::continue::
   end
 end
 
