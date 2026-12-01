@@ -45,4 +45,20 @@ script.on_event(defines.events.on_research_finished, function(event)
   reevaluate(event.research.force)
 end)
 
+script.on_event(defines.events.on_forces_merging, function(event)
+  local index = event.source.index
+  local source = storage.nuclearTests and storage.nuclearTests[index]
+  if not source then return end
+  local destination = counts(event.destination)
+  for detonation, n in pairs(source) do
+    destination[detonation] = (destination[detonation] or 0) + n
+  end
+  storage.nuclearTests[index] = nil
+end)
+
+script.on_event(defines.events.on_forces_merged, function(event)
+  -- The game retains the destination's technology state. Check its prerequisites, not the source's.
+  reevaluate(event.destination)
+end)
+
 return {testDetonation = testDetonation, reevaluate = reevaluate, count = count}

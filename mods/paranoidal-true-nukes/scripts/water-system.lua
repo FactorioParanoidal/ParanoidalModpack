@@ -80,6 +80,14 @@ depthsForCraterWater[-1][-1] = "nuclear-shallow"
 depthsForCraterWater[-1][0] = "water-mud"
 
 
+local function retire_surface(surface_index)
+  if storage.cratersFast then storage.cratersFast[surface_index] = nil end
+  if storage.cratersFastData then storage.cratersFastData[surface_index] = nil end
+  for id, chunk in pairs(storage.cratersSlow or {}) do
+    if chunk.surface == surface_index then storage.cratersSlow[id] = nil end
+  end
+end
+
 local function fastFill(event)
   -- fast crater filling
   if(storage.cratersFast==nil) then
@@ -97,7 +105,8 @@ local function fastFill(event)
   end
   for surface,chunks in pairs(storage.cratersFast) do
     if(not game.surfaces[surface]) then
-      storage.cratersFast[surface] = nil;
+      storage.cratersFast[surface] = nil
+      storage.cratersFastData[surface] = nil
     else
       storage.cratersFastData[surface].synch = storage.cratersFastData[surface].synch+1
       if(storage.cratersFastData[surface].synch == 5) then
@@ -106,6 +115,7 @@ local function fastFill(event)
       if(storage.cratersFastItterationCount == 1) then
         storage.cratersFastData[surface].xCountSoFar = 0
         storage.cratersFastData[surface].xDone = {}
+        storage.cratersFastData[surface].xCount = table_size(chunks)
       end
       for x,xchunks in pairs(chunks) do
         if(storage.cratersFastData[surface].xDone[x]==nil) then  --ignore all the ones we have already done
@@ -114,7 +124,6 @@ local function fastFill(event)
         end
         storage.cratersFastData[surface].xDone[x] = 1
         storage.cratersFastData[surface].xCountSoFar = storage.cratersFastData[surface].xCountSoFar + 1
-        local count = 0;
         for y,foundChunkH in pairs(xchunks) do
           local tileChanges = {}
           local ghostChanges = {}
@@ -130,7 +139,6 @@ local function fastFill(event)
             targetTiles = game.surfaces[surface].find_tiles_filtered{area={{x*8, y*8}, {x*8+8, y*8+8}}, name=craterTypes2}
           end
           if(#targetTiles>0) then
-            count = count+1;
             local relevantTiles = game.surfaces[surface].find_tiles_filtered{area={{x*8-1, y*8-1}, {x*8+9, y*8+9}}, name=waterTypes}
 
             local tileH = {}
@@ -254,27 +262,22 @@ local function fastFill(event)
               game.surfaces[surface].create_entity{name="tile-ghost",position=ghost.pos,inner_name=ghost.ghost_name,force=ghost.force}
             end
             xchunks[y] = chunkH; -- just to set the height back to being correct, in case it has changed (e.g. a new, higher water level has been found)
-            if storage.cratersFastData[surface].synch==1 and not hasHeightDiff then
+            if storage.cratersFastData[surface].synch == 1 and not hasHeightDiff then
               xchunks[y] = nil
-              if next(xchunks) == nil then
-                storage.cratersFastData[surface].xCount = storage.cratersFastData[surface].xCount-1
-                chunks[x] = nil
-              end
-              if next(chunks) == nil then
-                storage.cratersFast[surface] = nil
-                storage.cratersFastData[surface] = nil
-              end
             end
-          elseif(storage.cratersFastData[surface].synch ~= 1) then
-            count = count+1;
-          else
-            xchunks[y] = nil;
+          elseif storage.cratersFastData[surface].synch == 1 then
+            xchunks[y] = nil
           end
         end
-        if (count==0) then
-          chunks[x] = nil;
+        if next(xchunks) == nil then
+          chunks[x] = nil
+          storage.cratersFastData[surface].xCount = storage.cratersFastData[surface].xCount - 1
         end
         end
+      end
+      if next(chunks) == nil then
+        storage.cratersFast[surface] = nil
+        storage.cratersFastData[surface] = nil
       end
     end
   end
@@ -296,7 +299,7 @@ local function slowFill(event)
           prob = prob/8
         elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth1Only, limit = 1} == 0)) then
           prob = prob/4
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
+        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth2Only, limit = 1} == 0)) then
           prob = prob/2
         end
         prob = prob - math.floor((chunk.t-30)/3)
@@ -310,7 +313,7 @@ local function slowFill(event)
           prob = prob/32
         elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth1Only, limit = 1} == 0)) then
           prob = prob/16
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
+        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth2Only, limit = 1} == 0)) then
           prob = prob/2
         end
         prob = prob - math.floor((chunk.t-30)/3)
@@ -324,7 +327,7 @@ local function slowFill(event)
           prob = prob/32
         elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth1Only, limit = 1} == 0)) then
           prob = prob/4
-        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
+        elseif(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth2Only, limit = 1} == 0)) then
           prob = prob/2
         end
         prob = prob - math.floor((chunk.t-30)/3)
@@ -412,5 +415,6 @@ return {
   depthsForCraterWater = depthsForCraterWater,
   fastFill = fastFill,
   slowFill = slowFill,
-  check_fill = check_fill
+  check_fill = check_fill,
+  retire_surface = retire_surface
 }

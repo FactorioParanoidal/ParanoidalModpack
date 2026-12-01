@@ -37,6 +37,28 @@ end
 script.on_init(init_storage)
 script.on_configuration_changed(init_storage)
 
+-- Index-keyed work is valid only for the lifetime of the admitting surface.
+-- Retire it while the old index still denotes that surface, before it can be reused.
+script.on_event(defines.events.on_pre_surface_deleted, function(event)
+  local index = event.surface_index
+  for id, wave in pairs(storage.blastWaves or {}) do
+    if wave.s == index then storage.blastWaves[id] = nil end
+  end
+  for id, wave in pairs(storage.thermalBlasts or {}) do
+    if wave.surface_index == index then storage.thermalBlasts[id] = nil end
+  end
+  for id, job in pairs(storage.chunkJobs or {}) do
+    if job.data.surface_index == index then storage.chunkJobs[id] = nil end
+  end
+  for id, job in pairs(storage.detonationJobs or {}) do
+    if job.surface_index == index then storage.detonationJobs[id] = nil end
+  end
+  local lazy = storage.optimisedNukes or {}
+  for i = #lazy, 1, -1 do
+    if lazy[i].surface_index == index then table.remove(lazy, i) end
+  end
+  water.retire_surface(index)
+end)
 
 local corpseMap = {}
 corpseMap["biter-spawner"] = "biter-spawner-corpse"
@@ -83,7 +105,12 @@ local CHUNK_JOB_MAX_CHUNKS = 32
 local optimisedChunkLoadHandler -- defined below
 
 local function run_chunk_jobs()
-  local id, job = next(storage.chunkJobs)
+  local queue = storage.chunkJobs
+  local id, job = next(queue)
+  while job and not game.surfaces[job.data.surface_index] do
+    queue[id] = nil
+    id, job = next(queue)
+  end
   if not id then return end
   local killed, hit, craters, chunks = 0, 0, 0, 0
   while job.i <= #job.chunks and killed < CHUNK_JOB_DEATH_BUDGET and hit < CHUNK_JOB_HIT_BUDGET
@@ -118,7 +145,11 @@ local function tickHandler(event)
   end
   if(next(storage.blastWaves) ~= nil) then
     for i,blast in pairs(storage.blastWaves) do
-      blast_system.move_blast(i,blast,0, corpseMap)
+      if game.surfaces[blast.s] then
+        blast_system.move_blast(i,blast,0, corpseMap)
+      else
+        storage.blastWaves[i] = nil
+      end
     end
     --  else
     --    Profiler.Stop(false, "")

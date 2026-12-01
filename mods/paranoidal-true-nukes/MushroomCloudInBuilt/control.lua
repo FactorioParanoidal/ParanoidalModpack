@@ -98,7 +98,7 @@ local function everyTick(event)
 	if storage.TN_lightEffects ~= nil then
 		for i, effects in pairs(storage.TN_lightEffects) do
 			effects.ttl = effects.ttl - 1
-			if effects.ttl <= 0 then
+			if effects.ttl <= 0 or not effects.ids.glow.valid then
 				storage.TN_lightEffects[i] = nil
 			else
 				local maxDur = effects.maxDur
