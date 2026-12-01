@@ -99,6 +99,7 @@ end
 
 local function is_complex(stack)
   return stack.grid or stack.is_blueprint or stack.is_blueprint_book or stack.is_armor
+    or stack.is_item_with_tags or stack.is_item_with_label
     or stack.is_item_with_inventory or stack.is_item_with_entity_data
     or stack.is_deconstruction_item or stack.is_upgrade_item
 end

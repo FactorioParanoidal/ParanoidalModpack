@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
+  Bugfixes:
+    - Vehicle loadout copying leaves tagged and labelled items untouched instead of recreating them without their payload.
   Balancing:
     - Vehicle nuclear reactor: 10 MW instead of 20 MW (Paranoidal decision 2026-11-05); it burns nuclear fuel half as fast.
   Locale:
