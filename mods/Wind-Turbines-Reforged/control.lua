@@ -95,6 +95,13 @@ local function attach(turbine)
     storage.turbines[script.register_on_object_destroyed(turbine)] = record
 end
 
+-- A turbine owner is a role, not a normal-quality item request.
+local function turbine_at(surface, name, position)
+    for _, turbine in ipairs(surface.find_entities_filtered({ name = name, position = position, radius = 0.1 })) do
+        if turbine.valid and turbine.position.x == position.x and turbine.position.y == position.y then return turbine end
+    end
+end
+
 -- Rebuilds the registry from the map: turbines from older saves, migrations or other mods.
 local function reconcile()
     storage.turbines = {}
@@ -103,7 +110,7 @@ local function reconcile()
             attach(turbine)
         end
         for _, companion in pairs(surface.find_entities_filtered({ name = companion_names })) do
-            if not surface.find_entity(owners[companion.name], companion.position) then companion.destroy() end
+            if not turbine_at(surface, owners[companion.name], companion.position) then companion.destroy() end
         end
     end
 end
@@ -223,7 +230,7 @@ local function on_destroyed(event)
     storage.turbines[event.registration_number] = nil
     local surface = record.surface
     -- After a fast replace the new turbine already uses the same pole and base.
-    if not surface.valid or surface.find_entity(record.name, record.position) then return end
+    if not surface.valid or turbine_at(surface, record.name, record.position) then return end
     local tier = tiers[record.name]
     for _, name in ipairs({ tier.pole, tier.base }) do
         local companion = surface.find_entity(name, record.position)
