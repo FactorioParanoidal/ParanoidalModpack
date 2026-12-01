@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.4.2
   Bugfixes:
+    - Bounded the effective flat-plus-research bonus by the existing effect ladder and report the applied ceiling without rewriting saved inputs.
+    - Applied multi-digit research ordinals and preserved distinct category, tier and ordinal order keys.
     - Player-admin commands now explain the player requirement to the server console before touching research effects.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

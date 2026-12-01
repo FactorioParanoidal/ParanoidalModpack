@@ -10,7 +10,7 @@ do
     for _, tiers in pairs(config) do
         count = math.max(count, #tiers)
         for _, tier in ipairs(tiers) do
-            count = math.max(tier.technology_count)
+            count = math.max(count, 1, tier.technology_count)
         end
     end
     ordering_table = data_utils.create_ordering_table(count)

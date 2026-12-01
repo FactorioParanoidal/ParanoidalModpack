@@ -120,8 +120,17 @@ local function update_for_force_and_category(force, category)
 
     local internal_technology_count = category.internal_technology_spec.count
     local internal_value_scale = category.internal_technology_spec.value_scale
+    local requested_units = math.ceil(bonus / internal_value_scale - 0.01)
+    local maximum_units = math.pow(2, internal_technology_count) - 1
+    -- Keep the saved input and earned levels. Only the effective QoL contribution
+    -- is bounded by the effect ladder already generated for this category.
+    if requested_units > maximum_units then
+        log({'qol-effect-limits.saturated', force.name, category.name,
+            ('%.12g'):format(bonus), ('%.12g'):format(maximum_units * internal_value_scale)})
+    end
+    local effective_units = math.min(requested_units, maximum_units)
     for _, effect in ipairs(category.effects) do
-        local remainder = math.ceil(bonus / internal_value_scale - 0.01)
+        local remainder = effective_units
         if category.effect_settings and
             category.effect_settings[effect] and
             not setting_effect_enabled(category.name, category.effect_settings[effect])
@@ -180,21 +189,15 @@ end
             technology_index  number
 ]=]
 local function parse_research_name(research_name)
-    local category_name, tier_index, technology_index = research_name:match('^qol%-([a-z-]-)%-(%d+)%-(%d)$')
+    local category_name, tier_index, technology_index = research_name:match('^qol%-([a-z-]-)%-(%d+)%-(%d+)$')
     if not category_name then return end
 
     local tiers = config[category_name]
     local category = categories.map[category_name]
     tier_index, technology_index = tonumber(tier_index), tonumber(technology_index)
-
-    if not tiers or
-        not category or
-        not tier_index or
-        not technology_index or
-        tier_index < 1 or
-        tier_index > #tiers or
-        technology_index < 1
-        then
+    local tier = tiers and tiers[tier_index]
+    -- An infinite tier is emitted once at ordinal 1; its live level is read separately.
+    if not category or not tier or technology_index < 1 or technology_index > math.max(1, tier.technology_count) then
         game.print(('[qol] предупреждение: неизвестная технология, ошибка или конфликт с другим модом? %q'):format(research_name))
         return
     end
