@@ -1,34 +1,25 @@
-local function regenerate_entity(ore)
-  if prototypes.entity[ore] and prototypes.entity[ore].autoplace_specification then
-    game.regenerate_entity(ore)
-  end
-end
+local resource_names = {
+  "bob-tin-ore", "bob-lead-ore", "bob-quartz", "bob-silver-ore", "bob-zinc-ore",
+  "bob-gold-ore", "bob-bauxite-ore", "bob-rutile-ore", "tungsten-ore",
+  "bob-nickel-ore", "bob-cobalt-ore", "bob-gem-ore",
+  "bob-lithia-water", "bob-ground-water", "bob-thorium-ore",
+}
 
 remote.add_interface("bobores", {
   Regenerate = function()
-    --    for _, player in pairs(game.players) do
-    --      player.print("Regenerating all ores now, this may take some time...")
-    --    end
-    regenerate_entity("bob-tin-ore")
-    regenerate_entity("bob-lead-ore")
-    regenerate_entity("bob-quartz")
-    regenerate_entity("bob-silver-ore")
-    regenerate_entity("bob-zinc-ore")
-    regenerate_entity("bob-gold-ore")
-    regenerate_entity("bob-bauxite-ore")
-    regenerate_entity("bob-rutile-ore")
-    regenerate_entity("tungsten-ore")
-
-    regenerate_entity("bob-nickel-ore")
-    regenerate_entity("bob-cobalt-ore")
-    regenerate_entity("bob-gem-ore")
-
-    regenerate_entity("bob-lithia-water")
-    regenerate_entity("bob-ground-water")
-
-    regenerate_entity("bob-thorium-ore")
-    for i, player in ipairs(game.players) do
-      player.print("Все руды успешно восстановлены!")
+    local requested = {""}
+    for _, name in ipairs(resource_names) do
+      local prototype = prototypes.entity[name]
+      if prototype and prototype.autoplace_specification then
+        game.regenerate_entity(name)
+        requested[#requested + 1] = (#requested > 1 and ", " or "") .. name
+      end
+    end
+    local notice = #requested > 1
+      and {"bobores-notice.regeneration-requested", requested}
+      or {"bobores-notice.no-regeneration"}
+    for _, player in pairs(game.players) do
+      player.print(notice)
     end
   end,
 })
