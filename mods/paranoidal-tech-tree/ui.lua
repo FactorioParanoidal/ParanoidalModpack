@@ -194,10 +194,11 @@ local function context(p)
   local queue, qi = G.queue(force)
   local target = s.pinned or s.selected
   local ctx = { g=g, done=done, queue=queue, qi=qi, goal=Goal.get(force), mark=G.marker() }
-  -- "N left" counters depend only on the researched set; reuse them for queue-only events.
-  local sig = 0
-  for _ in pairs(done) do sig = sig + 1 end
-  if not (s.rcache and s.rcache.sig == sig) then s.rcache = { sig = sig, map = {} } end
+  -- Reuse counters for queue-only events; a same-size swap is not the same researched set.
+  local cache = s.rcache
+  if not (cache and cache.graph_serial == g.serial and G.same_members(cache.done, done)) then
+    s.rcache = { graph_serial = g.serial, done = done, map = {} }
+  end
   ctx.rcache = s.rcache.map
   ctx.plan = target and G.plan(g, force, target, done) or nil
   return ctx

@@ -42,6 +42,10 @@ function M.set(index, key, value) prefs(index).opts[key] = value end
 
 function M.reset(index) prefs(index).opts = {} end
 
+function M.remove(index)
+  if storage.ptt_prefs then storage.ptt_prefs[index] = nil end
+end
+
 -- Active filters of the tree: status ("all" when absent) and science-pack era key (nil = all).
 function M.filters(index) return prefs(index).filters end
 

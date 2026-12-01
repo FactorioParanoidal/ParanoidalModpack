@@ -16,13 +16,25 @@ local function goals()
   return storage.ptt_goals
 end
 
-function M.get(force) return goals()[force.index] end
+function M.get(force)
+  if not (force and force.valid) then return nil end
+  local goal = goals()[force.index]
+  if not goal then return nil end
+  -- A legacy goal attached to a surviving force keeps its settings. New records have a real owner.
+  if goal.force == nil then
+    goal.force = force
+  elseif not goal.force.valid or goal.force ~= force then
+    goals()[force.index] = nil
+    return nil
+  end
+  return goal
+end
 
 -- Shared graph cache; built lazily per force, rebuilt when the visible set changes.
 function M.graph(force)
   storage.native_graphs = storage.native_graphs or {}
   local g = storage.native_graphs[force.index]
-  if not g then
+  if not g or g.force ~= force then
     g = G.build(force.technologies, function(item)
       local proto = prototypes.item[item]
       return proto and proto.subgroup and proto.subgroup.name == "science-pack" or false
@@ -30,6 +42,7 @@ function M.graph(force)
     -- Serial of this build: background translation restarts its walk when the graph is replaced.
     storage.ptt_graph_serial = (storage.ptt_graph_serial or 0) + 1
     g.serial = storage.ptt_graph_serial
+    g.force = force
     storage.native_graphs[force.index] = g
   end
   return g
@@ -93,6 +106,14 @@ end
 -- other scripts), which raises on_research_finished and calls fill again. Nested calls
 -- only request another pass, so the chain runs as a loop instead of a recursion.
 local filling, pending = false, {}
+
+function M.retire_force(index)
+  goals()[index] = nil
+  pending[index] = nil
+  if storage.native_graphs then storage.native_graphs[index] = nil end
+  if storage.ptt_new then storage.ptt_new[index] = nil end
+end
+
 function M.fill(force)
   pending[force.index] = force
   if filling then return end
@@ -111,7 +132,7 @@ function M.set(force, tech, player)
   if not t or t.researched then return false end
   local name = player and player.valid and player.name
   if name == "" then name = nil end
-  goals()[force.index] = { tech = tech, by = name or nil, ours = {} }
+  goals()[force.index] = { force = force, tech = tech, by = name or nil, ours = {} }
   M.announce(force, name and { "ptt.goal-set", name, t.localised_name }
     or { "ptt.goal-set-anonymous", t.localised_name })
   M.fill(force)
@@ -170,6 +191,19 @@ function M.on_cancelled(e)
   end
   for _, n in ipairs(names) do if goal.ours then goal.ours[n] = nil end end
   M.fill(force)
+end
+
+function M.on_merged(event)
+  M.retire_force(event.source_index)
+  local destination = event.destination
+  -- The destination keeps its own goal (including pause). The engine owns queue merging.
+  if storage.native_graphs then storage.native_graphs[destination.index] = nil end
+  local goal = M.get(destination)
+  if goal and goal.ours then
+    local _, queued = G.queue(destination)
+    for name in pairs(goal.ours) do if not queued[name] then goal.ours[name] = nil end end
+  end
+  M.fill(destination)
 end
 
 function M.validate()

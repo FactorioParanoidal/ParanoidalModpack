@@ -159,6 +159,13 @@ function M.snapshot(force)
   return done
 end
 
+function M.same_members(a, b)
+  if a == b then return true end
+  if not (a and b) or table_size(a) ~= table_size(b) then return false end
+  for name in pairs(a) do if not b[name] then return false end end
+  return true
+end
+
 function M.queue(force)
   local list, index = {}, {}
   for i, t in ipairs(force.research_queue or {}) do list[i] = t.name; index[t.name] = i end

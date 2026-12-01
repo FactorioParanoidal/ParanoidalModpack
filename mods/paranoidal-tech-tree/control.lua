@@ -1,6 +1,7 @@
 local UI=require("ui")
 local Goal=require("goal")
 local Toolbar=require("toolbar")
+local Prefs=require("prefs")
 script.on_init(function()
   storage.native_players={}; storage.native_graphs={}; storage.ptt_goals={}
   Toolbar.all()
@@ -60,6 +61,11 @@ local function refresh(force, full_panel)
     end
   end
 end
+script.on_event(defines.events.on_force_created,function(e) Goal.retire_force(e.force.index) end)
+script.on_event(defines.events.on_forces_merged,function(e)
+  Goal.on_merged(e)
+  refresh(e.destination, true)
+end)
 script.on_event(defines.events.on_research_finished,function(e)
   UI.research_finished(e.research)
   Goal.on_finished(e)
@@ -86,4 +92,9 @@ script.on_nth_tick(15,function()
   end
 end)
 script.on_event(defines.events.on_player_left_game,function(e) UI.close(game.get_player(e.player_index)) end)
+script.on_event(defines.events.on_player_removed,function(e)
+  Prefs.remove(e.player_index)
+  -- Includes pending search translations. The retired LuaPlayer is not needed here.
+  if storage.native_players then storage.native_players[e.player_index] = nil end
+end)
 remote.add_interface("paranoidal-tech-tree", UI.remote)
