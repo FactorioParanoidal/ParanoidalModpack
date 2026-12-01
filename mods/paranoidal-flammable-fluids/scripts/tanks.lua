@@ -16,7 +16,7 @@ function M.is_burning(entity)
   return id ~= nil and storage.tanks ~= nil and storage.tanks[id] ~= nil
 end
 
-function M.ignite(entity, cause)
+function M.ignite(entity, cause, fuse_run)
   if not entity.valid then return end
   local id = entity.unit_number
   if not id then return end
@@ -33,9 +33,11 @@ function M.ignite(entity, cause)
   end
   local duration = settings.global["flo-tank-burn-time"].value * 60
   local tick = game.tick
-  tanks[id] = { entity = entity, start = tick, finish = tick + duration, initial = content.energy, updates = 0 }
+  local ignition = FO.sched.next_ignition()
+  tanks[id] = { entity = entity, start = tick, finish = tick + duration, initial = content.energy, updates = 0,
+    ignition = ignition, fuse_run = fuse_run or FO.core.current_fuse() }
   FO.alerts.tank(entity, duration, cause)
-  FO.sched.schedule(1, { kind = "tank", id = id })
+  FO.sched.schedule(1, { kind = "tank", id = id, ignition = ignition })
 end
 
 local function catastrophe(id, st, content)
@@ -44,12 +46,14 @@ local function catastrophe(id, st, content)
   if next(storage.tanks) == nil then storage.tanks = nil end
   local rec = FO.core.record(entity, content, true)
   rec.cause = { "flo-cause.overheat" }
+  rec.fuse_run = st.fuse_run or rec.fuse_run
   FO.core.run(rec, entity)
   FO.core.die_silently(entity) -- the explosion is done: its death must not explode volatile contents again
 end
 
 ---Killed while burning: the catastrophe happens right now.
 function M.burning_tank_died(entity, event)
+  local st = storage.tanks[entity.unit_number]
   storage.tanks[entity.unit_number] = nil
   if next(storage.tanks) == nil then storage.tanks = nil end
   if FO.protection.entity(entity) then return end
@@ -57,13 +61,14 @@ function M.burning_tank_died(entity, event)
   if not content or content.energy <= C.MIN_ENERGY then return end
   local rec = FO.core.record(entity, content, true)
   rec.cause = FO.core.cause_of(event)
+  rec.fuse_run = st.fuse_run or rec.fuse_run
   FO.core.dispatch(rec, entity)
 end
 
 local function update(task)
   local tanks = storage.tanks
   local st = tanks and tanks[task.id]
-  if not st then return end
+  if not (st and task.ignition and task.ignition == st.ignition) then return end
   local entity = st.entity
   if not entity.valid then -- mined or removed by a script
     tanks[task.id] = nil
@@ -128,7 +133,7 @@ local function update(task)
     local radius = math.max(box.right_bottom.x - pos.x, box.right_bottom.y - pos.y)
     FO.fx.scan_hazards(surface, pos, radius + 6, entity, true)
   end
-  FO.sched.schedule(C.TANK_UPDATE, task)
+  if storage.tanks and storage.tanks[task.id] == st then FO.sched.schedule(C.TANK_UPDATE, task) end
 end
 
 FO.sched.register("tank", update)

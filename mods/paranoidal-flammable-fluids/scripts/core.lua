@@ -8,6 +8,7 @@ local M = {}
 FO.core = M
 
 local processing = false -- true while our own explosion/fuse damages entities
+local active_fuse -- incident of any synchronous chain reactions during the current effect
 local silenced = nil      -- unit number of an entity we kill ourselves after its explosion (die())
 
 ---Run fn with chain reactions queued instead of recursing.
@@ -26,6 +27,17 @@ function M.settings()
     d_mult = s["flo-damage-mult"].value * 1.0,   --default 5
     d_pow = 1.0 / s["flo-damage-power"].value,   --default 1/2.5
   }
+end
+
+function M.current_fuse()
+  return active_fuse
+end
+
+function M.guarded_fuse(run, fn, ...)
+  local previous = active_fuse
+  active_fuse = run
+  M.guarded(fn, ...)
+  active_fuse = previous
 end
 
 ---Kill an entity whose explosion was already handled: its on_entity_died must not explode it again
@@ -111,6 +123,7 @@ function M.record(entity, content, catastrophe)
     fraction = content.fraction or 0,
     damage_type = content.damage_type or "fire",
     neighbours = M.fluid_neighbours(entity),
+    fuse_run = active_fuse,
     catastrophe = catastrophe or nil,
     what = entity.localised_name,
   }
@@ -189,7 +202,7 @@ local function explode(rec, cfg, source)
 
   -- the fire runs on through connected pipes
   for _, neighbour in pairs(rec.neighbours or {}) do
-    FO.fuse.ignite(neighbour, (rec.chain or 0) + 1)
+    FO.fuse.ignite(neighbour, (rec.chain or 0) + 1, nil, rec.fuse_run)
   end
 
   FO.alerts.explosion(rec, first_flame)
@@ -199,7 +212,8 @@ end
 
 ---Explode now (inside the guard), ignoring the budget.
 function M.run(rec, source)
-  M.guarded(explode, rec, M.settings(), source)
+  rec.fuse_run = rec.fuse_run or {}
+  M.guarded_fuse(rec.fuse_run, explode, rec, M.settings(), source)
 end
 
 ---Explode now if possible, otherwise on a later tick (chain reaction or busy tick).

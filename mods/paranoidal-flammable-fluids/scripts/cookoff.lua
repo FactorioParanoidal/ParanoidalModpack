@@ -107,9 +107,10 @@ function M.start(entity)
   if total < 1 then return end
   if FO.protection.entity(entity) then return end
   storage.cook = storage.cook or {}
-  storage.cook[id] = { entity = entity, pops = 0, interval = C.COOK_START_INTERVAL }
+  local ignition = FO.sched.next_ignition()
+  storage.cook[id] = { entity = entity, pops = 0, interval = C.COOK_START_INTERVAL, ignition = ignition }
   FO.alerts.cookoff(entity)
-  FO.sched.schedule(C.COOK_START_INTERVAL * FO.weather.slowdown(entity.surface), { kind = "cook", id = id })
+  FO.sched.schedule(C.COOK_START_INTERVAL * FO.weather.slowdown(entity.surface), { kind = "cook", id = id, ignition = ignition })
 end
 
 local function shrapnel(surface, pos, radius, damage, damage_type, entity)
@@ -119,7 +120,7 @@ end
 
 local function pop(task)
   local st = storage.cook and storage.cook[task.id]
-  if not st then return end
+  if not (st and task.ignition and task.ignition == st.ignition) then return end
   local entity = st.entity
   if not entity.valid then
     forget(task.id)
@@ -160,6 +161,7 @@ local function pop(task)
     pick.class == "fire" and "fire" or "explosion", entity)
   -- The threshold pop counts even when its own blast destroys the store.
   if st.pops == C.COOK_ACHIEVEMENT then FO.ach.near("flo-cookoff", surface, pos, 100) end
+  if not (storage.cook and storage.cook[task.id] == st) then return end
   if not entity.valid then -- destroyed by its own ammunition
     forget(task.id)
     return

@@ -71,11 +71,9 @@ end
 FO.sched.register("trap", function(task)
   local entity = task.entity
   if not (entity and entity.valid) then return end
-  if entity.unit_number then
-    storage.fuse_seen = storage.fuse_seen or {}
-    storage.fuse_seen[entity.unit_number] = game.tick
-  end
-  FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" }, alert = true })
+  local run = {}
+  if entity.unit_number then run[entity.unit_number] = true end
+  FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" }, alert = true, run = run })
 end)
 
 local function check()

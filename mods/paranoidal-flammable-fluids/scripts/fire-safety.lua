@@ -341,7 +341,9 @@ local function add(entity)
   end
   local active = rec.active
   if active then set_active(s, id, rec, false) end
+  local previous_surface = rec.surface
   place(rec)
+  if previous_surface and previous_surface ~= rec.surface then rec.queue = {} end
   if active then set_active(s, id, rec, true) end
   slots(s)[id % SLOTS + 1][id] = true
   draw(rec, tier, c)
@@ -527,14 +529,20 @@ local function step(rec, tier, c)
     rec.hold = rec.hold - 1
     return true
   end
+  local turret = rec.entity
+  local surface = turret.surface
+  if rec.surface ~= surface.index then rec.queue = {}; return false end
   local queue = rec.queue
   local target = queue[1]
-  while target and target.entity and not target.entity.valid do -- already out from a neighbouring jet
+  -- Water was charged for the service cycle, as when a target is put out by another jet.
+  -- A queued point is not permission to shoot outside the current zone after a move.
+  while target and (not in_zone(turret, tier, target)
+      or (target.entity and (not target.entity.valid or target.entity.surface ~= surface))) do
     table.remove(queue, 1)
     target = queue[1]
   end
   if not target then return false end
-  local px, py = gun_pivot(rec.entity)
+  local px, py = gun_pivot(turret)
   local desired = (math.atan2(target.x - px, py - target.y) / (2 * math.pi)) % 1
   local diff = (desired - rec.orientation + 0.5) % 1 - 0.5
   if math.abs(diff) <= g.rotation_speed then

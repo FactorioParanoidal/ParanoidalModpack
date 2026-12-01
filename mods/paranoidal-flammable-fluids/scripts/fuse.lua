@@ -8,20 +8,16 @@ local M = {}
 FO.fuse = M
 
 ---Light the fuse on an entity (each entity burns once per fire).
-function M.ignite(entity, chain, cause)
+function M.ignite(entity, chain, cause, run)
   if not (entity and entity.valid) then return end
+  run = run or {}
   local id = entity.unit_number
   if id then
-    local seen = storage.fuse_seen
-    if not seen then
-      seen = {}
-      storage.fuse_seen = seen
-    end
-    if seen[id] then return end
-    seen[id] = game.tick
+    if run[id] then return end
+    run[id] = true
   end
   FO.sched.schedule(C.FUSE_DELAY * FO.weather.slowdown(entity.surface),
-    { kind = "fuse", entity = entity, chain = chain or 0, cause = cause })
+    { kind = "fuse", entity = entity, chain = chain or 0, cause = cause, run = run })
 end
 
 local function scorch(entity, damage, damage_type)
@@ -34,8 +30,10 @@ local function step(task)
   local entity_type = entity.type
   if C.FUSE_STOP_TYPES[entity_type] then return end
   if FO.protection.entity(entity) then return end
+  local run = task.run or {}
+  if entity.unit_number then run[entity.unit_number] = true end
   if entity_type == "storage-tank" and FO.tanks.is_tank(entity) then
-    FO.tanks.ignite(entity, task.cause or { "flo-cause.fuse" })
+    FO.tanks.ignite(entity, task.cause or { "flo-cause.fuse" }, run)
     return
   end
 
@@ -51,10 +49,10 @@ local function step(task)
   local neighbours = FO.core.fluid_neighbours(entity) -- read first: the pipe may die below
   local cfg = FO.core.settings()
   local damage = cfg.d_mult * (content.energy * 10) ^ cfg.d_pow
-  if damage > 0 then FO.core.guarded(scorch, entity, damage, "fire") end
+  if damage > 0 then FO.core.guarded_fuse(run, scorch, entity, damage, "fire") end
 
   for _, neighbour in ipairs(neighbours) do
-    if neighbour.valid then M.ignite(neighbour, chain + 1, task.cause) end
+    if neighbour.valid then M.ignite(neighbour, chain + 1, task.cause, run) end
   end
   if chain + 1 == C.FUSE_ACHIEVEMENT then FO.ach.near("flo-fuse", surface, pos, 150) end
 end

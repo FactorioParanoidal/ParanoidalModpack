@@ -57,10 +57,47 @@ function M.pending()
   return storage.sched ~= nil and next(storage.sched) ~= nil
 end
 
--- Per-fire bookkeeping is dropped when nothing burns any more.
+function M.next_ignition()
+  local n = (storage.flo_next_ignition or 0) + 1
+  storage.flo_next_ignition = n
+  return n
+end
+
+-- Adopt saved, unversioned schedules on the first allowed tick, never in on_load.
+-- A live legacy ignition with a single task keeps its due time. For ambiguous legacy duplicates,
+-- keep at most one chain and do not let an earlier possible orphan debit the new record.
+local function bind_legacy(sched)
+  if storage.flo_ignitions_bound then return end
+  local seen = storage.fuse_seen or {}
+  local pending = { tank = {}, cook = {} }
+  local runs = { tank = storage.tanks, cook = storage.cook }
+  for due, bucket in pairs(sched) do
+    for _, task in ipairs(bucket) do
+      local kind = task.kind
+      if kind == "fuse" and not task.run then
+        task.run = seen
+      elseif pending[kind] and not task.ignition then
+        local run = runs[kind] and runs[kind][task.id]
+        if run and not run.ignition then
+          local match = pending[kind][task.id]
+          if not match or due > match.due then pending[kind][task.id] = { due = due, task = task } end
+        end
+      end
+    end
+  end
+  for _, kind in ipairs({ "tank", "cook" }) do
+    for id, match in pairs(pending[kind]) do
+      local ignition = M.next_ignition()
+      runs[kind][id].ignition = ignition
+      match.task.ignition = ignition
+    end
+  end
+  storage.fuse_seen = nil
+  storage.flo_ignitions_bound = true
+end
+
 local function idle_cleanup()
   storage.sched = nil
-  storage.fuse_seen = nil
   storage.checked = nil
   storage.checked_n = nil
 end
@@ -69,6 +106,7 @@ on_tick = function(event)
   local sched = storage.sched
   local tick = event.tick
   if sched then
+    bind_legacy(sched)
     local bucket = sched[tick]
     if bucket then
       sched[tick] = nil
