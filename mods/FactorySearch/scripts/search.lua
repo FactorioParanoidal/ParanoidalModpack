@@ -56,17 +56,17 @@ end
 
 ---@param control_behavior LuaCombinatorControlBehavior
 ---@param target_item SignalID
----@return number?
-local function get_signal_last_tick(control_behavior, target_item)
+---@return boolean
+local function sends_signal(control_behavior, target_item)
   if target_item.quality == "any" then
-    local count = 0
     for _, quality in pairs(quality_names) do
-      count = count + (control_behavior.get_signal_last_tick({name = target_item.name, type = target_item.type, quality = quality}) or 0)
+      local count = control_behavior.get_signal_last_tick({name = target_item.name, type = target_item.type, quality = quality})
+      if count and count ~= 0 then return true end
     end
-    return count
-  else
-    return control_behavior.get_signal_last_tick(target_item)
+    return false
   end
+  local count = control_behavior.get_signal_last_tick(target_item)
+  return count ~= nil and count ~= 0
 end
 
 -- Mod-specific overrides for "Entity" search
@@ -106,7 +106,7 @@ local request_entities = list_to_map{ "logistic-container", "character", "spider
 local item_logistic_entities = list_to_map{ "transport-belt", "splitter", "underground-belt", "linked-belt", "lane-splitter", "loader", "loader-1x1", "inserter", "logistic-robot", "construction-robot" }
 local fluid_logistic_entities = list_to_map{ "pipe", "pipe-to-ground", "pump", "valve" }
 local ground_entities = list_to_map{ "item-entity" }  -- force = "neutral"
-local signal_entities = list_to_map{ "assembling-machine", "furnace", "roboport", "train-stop", "arithmetic-combinator", "decider-combinator", "selector-combinator", "constant-combinator", "accumulator", "rail-signal", "rail-chain-signal", "wall", "container", "logistic-container", "inserter", "storage-tank", "mining-drill" }
+local signal_entities = list_to_map{ "assembling-machine", "furnace", "roboport", "train-stop", "arithmetic-combinator", "decider-combinator", "selector-combinator", "constant-combinator", "accumulator", "reactor", "rail-signal", "rail-chain-signal", "wall", "container", "logistic-container", "inserter", "storage-tank", "mining-drill" }
 
 local function add_entity_type(type_list, to_add_list)
   for name, _ in pairs(to_add_list) do
@@ -300,23 +300,19 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
             ::break_both::
           elseif entity_type == "arithmetic-combinator" or entity_type == "decider-combinator" or entity_type == "selector-combinator" then
             ---@cast control_behavior LuaCombinatorControlBehavior
-            local signal_count = get_signal_last_tick(control_behavior, target_item)
-            if signal_count and signal_count ~= 0 then
+            if sends_signal(control_behavior, target_item) then
               SearchResults.add_entity(entity, surface_data.signals)
               SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
             end
           elseif entity_type == "reactor" and target_is_item then  -- TODO reactors can also burn fluids
-            if control_behavior.read_fuel then
-              local signal_count = get_item_count(entity.burner.inventory, target_item_and_quality)
-              if signal_count > 0 then
+            local burner = entity.burner
+            if control_behavior.read_fuel and burner then
+              local currently_burning = burner.currently_burning
+              if get_item_count(burner.inventory, target_item_and_quality) > 0 or
+                (currently_burning and target_name == currently_burning.name.name and
+                  (target_quality_is_any or target_quality == currently_burning.quality.name)) then
                 SearchResults.add_entity(entity, surface_data.signals)
                 SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
-              else
-                local currently_burning = entity.burner.currently_burning
-                if currently_burning and target_name == currently_burning.name.name and (target_quality_is_any or target_quality == currently_burning.quality.name) then
-                  SearchResults.add_entity(entity, surface_data.signals)
-                  SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
-                end
               end
             end
           elseif entity_type == "roboport" and target_is_item then
@@ -752,6 +748,7 @@ function Search.blocking_search(force, state, target_item, surface_list, type_li
 
   local data = {}
   local statistics = {}
+  local result_surfaces = {}
 
   for _, surface in pairs(surface_list) do
     if not surface.valid then goto continue end
@@ -817,17 +814,19 @@ function Search.blocking_search(force, state, target_item, surface_list, type_li
     end
 
     if surface == player.surface then
-      generate_distance_data(surface_data, player.physical_position)
+      generate_distance_data(surface_data, player.position)
     end
     sort_surface_data(surface_data, player)
-    data[surface.name] = surface_data
-    statistics[surface.name] = surface_statistics
+    local index = surface.index
+    data[index] = surface_data
+    statistics[index] = surface_statistics
+    result_surfaces[index] = surface
     ::continue::
   end
 
   local player_data = storage.players[player.index]
   local refs = player_data.refs
-  SearchGui.build_results(data, statistics, refs.result_flow)
+  SearchGui.build_results(data, statistics, player_data, force, result_surfaces)
   SearchGui.hide_search_progress(refs)
   refs.sort_results_dropdown.enabled = true
   storage.current_searches[player.index] = nil
@@ -838,26 +837,44 @@ local function owns_position(box, p)
     and p.y >= box.left_top.y and p.y < box.right_bottom.y
 end
 
-function on_tick()
-  local player_index, search_data = next(storage.current_searches)
-  if not player_index or not search_data then return end
+local function requested_surfaces(player, state)
+  return state.all_surfaces and filtered_surfaces() or {player.surface}
+end
 
-  -- First, check to see if we can trigger a blocking search
+local function reset_scan(search_data, player)
+  -- Old saved jobs lack the full original scope. Restart those from the current view.
+  search_data.surfaces = search_data.surfaces or requested_surfaces(player, search_data.state)
+  search_data.force = player.force
+  search_data.data = {}
+  search_data.statistics = {}
+  search_data.result_surfaces = {}
+  search_data.current_surface_search_data = nil
+  search_data.search_complete = false
+  search_data.not_started_surfaces = {}
+  for i, surface in ipairs(search_data.surfaces) do
+    search_data.not_started_surfaces[i] = surface
+  end
+end
+
+local function advance_search(player, player_data, search_data)
+  local refs = player_data.refs
+  local force = player.force
+  if not search_data.surfaces or not search_data.force.valid or search_data.force ~= force then
+    SearchGui.invalidate_force_results(player, player_data)
+    reset_scan(search_data, player)
+  end
+
   if search_data.blocking then
-    if search_data.tick_triggered + DEBOUNCE_TICKS < game.tick then
-      -- TODO Check player is still online?
-      Search.blocking_search(search_data.force, search_data.state, search_data.target_item, search_data.not_started_surfaces, search_data.type_list, search_data.neutral_type_list, search_data.player)
-    end
+    Search.blocking_search(force, search_data.state, search_data.target_item, search_data.not_started_surfaces,
+      search_data.type_list, search_data.neutral_type_list, player)
     return
   end
 
   if search_data.search_complete then
-    local player_data = storage.players[player_index]
-    local refs = player_data.refs
-    SearchGui.build_results(search_data.data, search_data.statistics, refs.result_flow)
+    SearchGui.build_results(search_data.data, search_data.statistics, player_data, force, search_data.result_surfaces)
     SearchGui.hide_search_progress(refs)
     refs.sort_results_dropdown.enabled = true
-    storage.current_searches[player_index] = nil
+    storage.current_searches[player.index] = nil
     return
   end
 
@@ -882,9 +899,7 @@ function on_tick()
     }
 
     -- Update results
-    local player_data = storage.players[player_index]
-    local refs = player_data.refs
-    SearchGui.build_results(search_data.data, search_data.statistics, refs.result_flow, false, true)
+    SearchGui.build_results(search_data.data, search_data.statistics, player_data, force, search_data.result_surfaces, true)
     return  -- Start next surface processing on next tick
   end
 
@@ -896,7 +911,6 @@ function on_tick()
   end
 
   local current_surface = current_surface_search_data.surface
-  local force = search_data.force
   local chunks_processed = 0
   -- Zero was permitted by older settings, but must not stall a search.
   local chunks_per_tick = math.max(1, settings.global["fs-chunks-per-tick"].value)
@@ -904,13 +918,15 @@ function on_tick()
     local chunk = chunk_iterator()
     if not chunk then
       -- Surface is complete
-      if current_surface_search_data.surface == search_data.player.surface then
-        generate_distance_data(current_surface_search_data.surface_data, search_data.player.physical_position)
+      if current_surface == player.surface then
+        generate_distance_data(current_surface_search_data.surface_data, player.position)
       end
-      sort_surface_data(current_surface_search_data.surface_data, search_data.player)
+      sort_surface_data(current_surface_search_data.surface_data, player)
 
-      search_data.data[current_surface.name] = current_surface_search_data.surface_data
-      search_data.statistics[current_surface.name] = current_surface_search_data.surface_statistics
+      local index = current_surface.index
+      search_data.data[index] = current_surface_search_data.surface_data
+      search_data.statistics[index] = current_surface_search_data.surface_statistics
+      search_data.result_surfaces[index] = current_surface
       search_data.current_surface_search_data = nil
 
       return
@@ -1002,13 +1018,26 @@ function on_tick()
   end
 end
 
+local function on_tick()
+  for index, search_data in pairs(storage.current_searches) do
+    local player = game.get_player(index)
+    local player_data = storage.players[index]
+    if not player or not player.valid or not search_data.player.valid or player ~= search_data.player or
+      not player_data or not player_data.refs.frame.valid then
+      storage.current_searches[index] = nil
+    elseif not search_data.blocking or search_data.tick_triggered + DEBOUNCE_TICKS < game.tick then
+      advance_search(player, player_data, search_data)
+      return -- Retain the single-search work budget; a debouncing player is not ready work.
+    end
+  end
+end
+
 ---@param target_item SignalID
----@param force LuaForce
 ---@param state SearchGuiState
 ---@param player LuaPlayer
 ---@param immediate? boolean
 ---@return boolean
-function Search.find_machines(target_item, force, state, player, immediate)
+function Search.find_machines(target_item, state, player, immediate)
   local target_name = target_item.name
   if target_name == nil then
     -- 'Unknown signal selected'
@@ -1072,29 +1101,18 @@ function Search.find_machines(target_item, force, state, player, immediate)
   local type_list = map_to_list(entity_types)
   local neutral_type_list = map_to_list(neutral_entity_types)
 
-  local surface_list
-  if not state.all_surfaces then
-    surface_list = {player.surface}
-  else
-    surface_list = filtered_surfaces()
-  end
-
   local non_blocking_setting = settings.global["fs-non-blocking-search"].value
   local non_blocking_search = non_blocking_setting == "on" or (non_blocking_setting == "multiplayer" and game.is_multiplayer())
   local search_data = {
     blocking = not non_blocking_search,
     tick_triggered = game.tick - (immediate and DEBOUNCE_TICKS or 0),
-    force = force,
     state = state,
     target_item = target_item,
     type_list = type_list,
     neutral_type_list = neutral_type_list,
     player = player,
-    data = {},
-    statistics = {},
-    not_started_surfaces = surface_list,
-    search_complete = false
   }
+  reset_scan(search_data, player)
   storage.current_searches[player.index] = search_data
   return true
 end

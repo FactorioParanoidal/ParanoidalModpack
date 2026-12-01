@@ -7,6 +7,9 @@ Date: 8 June 2026
   Changes:
     - Paranoidal packaging: moved the upstream publication workflow out of the distributed mod into the local development workspace.
   Bugfixes:
+    - Queued searches retire with the player, restart with the current force and no longer wait for another player's debounce. Player removal also clears recent selections.
+    - Search results use the viewed position for distance and cannot navigate to a replacement surface or expose results from a former force.
+    - Fixed the Name and Count sort choices, item captions and selection notifications, reactor signal discovery and signal matching across qualities.
     - Stale search results can no longer open or highlight a deleted surface.
     - Non-blocking searches advance even at a saved chunk budget of zero and count boundary entities and map tags only in their own chunk.
     - Search excludes auto-trash-only requests and zero-count combinator rules; any-quality item searches include qualities below normal.

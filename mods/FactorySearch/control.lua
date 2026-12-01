@@ -44,6 +44,8 @@ Interop = require "scripts.remote"
 ---@field pinned? boolean
 ---@field ignore_close? boolean
 ---@field sort_results_by "name"|"distance"|"count"
+---@field result_force? LuaForce
+---@field result_surfaces? table<uint32, LuaSurface>
 
 ---@class (exact) SearchGuiState
 ---@field all_qualities boolean
@@ -74,8 +76,10 @@ Interop = require "scripts.remote"
 ---@field type_list string[]
 ---@field neutral_type_list string[]
 ---@field player LuaPlayer
----@field data table<SurfaceName, SurfaceData>
----@field statistics table<SurfaceName, SurfaceStatistics>
+---@field data table<uint32, SurfaceData>
+---@field statistics table<uint32, SurfaceStatistics>
+---@field result_surfaces table<uint32, LuaSurface>
+---@field surfaces LuaSurface[] Original request scope, retained if the force changes.
 ---@field not_started_surfaces LuaSurface[]
 ---@field search_complete boolean
 ---@field current_surface_search_data? CurrentSurfaceSearchData Used for non-blocking searches
@@ -104,7 +108,7 @@ Interop = require "scripts.remote"
 
 ---@class ResultLocationData
 ---@field position MapPosition
----@field surface SurfaceName
+---@field surface_index uint32
 ---@field selection_boxes BoundingBox[]
 ---@field group_selection_box BoundingBox
 
@@ -299,6 +303,19 @@ Control.on_configuration_changed = on_configuration_changed
 Control.events = {
   [defines.events.on_surface_created] = update_surface_count,
   [defines.events.on_surface_deleted] = update_surface_count,
+  [defines.events.on_player_removed] = function(event)
+    local index = event.player_index
+    storage.current_searches[index] = nil
+    storage.players[index] = nil
+    if storage.recent_external_items then storage.recent_external_items[index] = nil end
+  end,
+  [defines.events.on_player_changed_force] = function(event)
+    local player = game.get_player(event.player_index)
+    local player_data = storage.players[event.player_index]
+    if player and player.valid and player_data and player_data.refs.frame.valid then
+      SearchGui.invalidate_force_results(player, player_data)
+    end
+  end,
 }
 
 event_handler.add_libraries{

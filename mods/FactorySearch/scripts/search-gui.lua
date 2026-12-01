@@ -2,24 +2,34 @@ local interop = require("scripts.remote")
 
 local SearchGui = {}
 
+local sort_options = {
+  {id = "name", label = {"description.name"}},
+  {id = "distance", label = {"search-gui.distance"}},
+  {id = "count", label = {"gui-logistic.count"}},
+}
+local sort_labels = {}
+for i, option in ipairs(sort_options) do sort_labels[i] = option.label end
+
 ---@param signal SignalID
----@return LocalisedString
+---@return LocalisedString?
 local function get_signal_name(signal)
-  if signal.name then
-    if signal.type == "item" then
-      return prototypes.item[signal.name].localised_name
-    elseif signal.type == "fluid" then
-      return prototypes.fluid[signal.name].localised_name
-    elseif signal.type == "virtual" then
-      return prototypes.virtual_signal[signal.name].localised_name
-    end
+  if not signal.name then return end
+  local signal_type = signal.type or "item"
+  local prototype
+  if signal_type == "item" then
+    prototype = prototypes.item[signal.name]
+  elseif signal_type == "fluid" then
+    prototype = prototypes.fluid[signal.name]
+  elseif signal_type == "virtual" then
+    prototype = prototypes.virtual_signal[signal.name]
   end
+  return prototype and prototype.localised_name
 end
 
----@param surface_name string
+---@param surface_index uint32
 ---@param entity_groups EntityGroup[]
 ---@return GuiElemDef[]
-function SearchGui.build_surface_category_results(surface_name, entity_groups)
+function SearchGui.build_surface_category_results(surface_index, entity_groups)
   local gui_elements = {}
   for _, group in pairs(entity_groups) do
     local entity_name = group.entity_name
@@ -88,7 +98,7 @@ function SearchGui.build_surface_category_results(surface_name, entity_groups)
         tooltip = {"", "[font=default-bold]", group.localised_name, "[/font]", distance_info, extra_info, "\n", {"search-gui.result-tooltip"}},
         style = "slot_button",
         number = group.resource_count or group.count,
-        tags = {position = group.avg_position, surface = surface_name, selection_boxes = group.selection_boxes, group_selection_box = group.selection_box},
+        tags = {position = group.avg_position, surface_index = surface_index, selection_boxes = group.selection_boxes, group_selection_box = group.selection_box},
         handler = {[defines.events.on_gui_click] = SearchGui.open_location_on_map}
       }
     )
@@ -97,23 +107,19 @@ function SearchGui.build_surface_category_results(surface_name, entity_groups)
 end
 
 ---@param include_surface_name boolean?
----@param surface_name string
+---@param surface LuaSurface
 ---@return GuiElemDef
-function SearchGui.build_surface_name(include_surface_name, surface_name)
+function SearchGui.build_surface_name(include_surface_name, surface)
   if include_surface_name then
-    local surface = game.get_surface(surface_name)
     local display_name
-    -- Capitalize first letter
-    if not surface then
-      display_name = surface_name:gsub("^%l", string.upper)
-    elseif surface.platform then
+    if surface.platform then
       display_name = surface.platform.name
     elseif surface.planet then
       display_name = surface.planet.prototype.localised_name
     elseif surface.localised_name then
       display_name = surface.localised_name
     else
-      display_name = surface_name:gsub("^%l", string.upper)
+      display_name = surface.name:gsub("^%l", string.upper)
     end
     return  {
       type = "label",
@@ -200,27 +206,34 @@ function SearchGui.build_surface_count(surface_statistics, surface_name_included
   return flow
 end
 
----@param data table<SurfaceName, SurfaceData>
----@param statistics table<SurfaceName, SurfaceStatistics>
----@param frame LuaGuiElement
----@param check_result_found? boolean Default: true
----@param include_surface_name? boolean Whether to show the surface name when there's only one surface in `data`
-function SearchGui.build_results(data, statistics, frame, check_result_found, include_surface_name)
+---@param data table<uint32, SurfaceData>
+---@param statistics table<uint32, SurfaceStatistics>
+---@param player_data PlayerData
+---@param force LuaForce?
+---@param surfaces table<uint32, LuaSurface>?
+---@param partial boolean?
+function SearchGui.build_results(data, statistics, player_data, force, surfaces, partial)
+  local frame = player_data.refs.result_flow
   if not (frame and frame.valid) then return end
 
   frame.clear()
-
+  -- Keep only identities published by this view, not a mutable reference to the scan table.
+  local published = {}
+  player_data.result_force = force
+  player_data.result_surfaces = published
   local surface_count = 0
-  for _, _ in pairs(data) do
-    surface_count = surface_count + 1
+  for index, surface in pairs(surfaces or {}) do
+    if surface.valid then
+      published[index] = surface
+      surface_count = surface_count + 1
+    end
   end
-
-  if surface_count > 1 then
-    include_surface_name = true
-  end
+  local include_surface_name = partial or surface_count > 1
 
   local result_found = false
-  for surface_name, surface_data in pairs(data) do
+  for index, surface_data in pairs(data) do
+    local surface = published[index]
+    if not surface then goto continue end
     local surface_contains_results = false
     for _, category_data in pairs(surface_data) do
       -- TODO surface_statistics check here?
@@ -232,8 +245,8 @@ function SearchGui.build_results(data, statistics, frame, check_result_found, in
     end
 
     gui.add(frame, {
-      SearchGui.build_surface_name(include_surface_name, surface_name),
-      SearchGui.build_surface_count(statistics[surface_name], include_surface_name),
+      SearchGui.build_surface_name(include_surface_name, surface),
+      SearchGui.build_surface_count(statistics[index], include_surface_name),
       {
         type = "frame",
         direction = "vertical",
@@ -243,61 +256,61 @@ function SearchGui.build_results(data, statistics, frame, check_result_found, in
             type = "table",
             column_count = 10,
             style = "slot_table",  --       padding = 0, TODO 2.0
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.consumers)
+            children = SearchGui.build_surface_category_results(index, surface_data.consumers)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.producers)
+            children = SearchGui.build_surface_category_results(index, surface_data.producers)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.storage)
+            children = SearchGui.build_surface_category_results(index, surface_data.storage)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.logistics)
+            children = SearchGui.build_surface_category_results(index, surface_data.logistics)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.modules)
+            children = SearchGui.build_surface_category_results(index, surface_data.modules)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.entities)
+            children = SearchGui.build_surface_category_results(index, surface_data.entities)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.ground_items)
+            children = SearchGui.build_surface_category_results(index, surface_data.ground_items)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.requesters)
+            children = SearchGui.build_surface_category_results(index, surface_data.requesters)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.signals)
+            children = SearchGui.build_surface_category_results(index, surface_data.signals)
           },
           {
             type = "table",
             column_count = 10,
             style = "slot_table",
-            children = SearchGui.build_surface_category_results(surface_name, surface_data.map_tags)
+            children = SearchGui.build_surface_category_results(index, surface_data.map_tags)
           },
         }
       }
@@ -305,7 +318,7 @@ function SearchGui.build_results(data, statistics, frame, check_result_found, in
     ::continue::
   end
 
-  if not result_found and check_result_found ~= false then
+  if not result_found and not partial then
     frame.clear()
     gui.add(frame, {
       {
@@ -356,6 +369,18 @@ end
 function SearchGui.hide_search_progress(refs)
   refs.searching_label.visible = false
   refs.search_progressbar.visible = false
+end
+
+function SearchGui.invalidate_force_results(player, player_data)
+  player_data.result_force = nil
+  player_data.result_surfaces = nil
+  local refs = player_data.refs
+  SearchGui.clear_results(refs.result_flow)
+  ResultLocation.clear_markers(player)
+  if not storage.current_searches[player.index] then
+    SearchGui.hide_search_progress(refs)
+    refs.sort_results_dropdown.enabled = true
+  end
 end
 
 ---@param refs SearchGuiRefs
@@ -453,7 +478,7 @@ function SearchGui.build(player)
                     },
                     {
                       type = "drop-down",
-                      items = {{"description.name"}, {"search-gui.distance"}, {"gui-logistic.count"}},
+                      items = sort_labels,
                       selected_index = 1,
                       mouse_button_filter = {"left"},
                       ref = {"sort_results_dropdown"},
@@ -756,7 +781,7 @@ function SearchGui.open_location_on_map(player, player_data, element, mouse_butt
     return
   end
   if not shown then
-    element.enabled = false
+    if element.valid then element.enabled = false end
     return
   end
 
@@ -806,35 +831,36 @@ function SearchGui.start_search(player, player_data, _, _, immediate)
   local refs = player_data.refs
   local elem_button = refs.item_select
   local item = elem_button.elem_value --[[@as SignalID]]
+  storage.current_searches[player.index] = nil
+  player_data.result_force = nil
+  player_data.result_surfaces = nil
+  refs.subheader_title.caption = item and get_signal_name(item) or ""
+  local search_started = false
   if item then
-    -- Broadcast item/fluid selection to other mods (interop spec v1)
-    if item.name and (item.type == "item" or item.type == "fluid") then
-      interop.raise_item_selected(player.index, item.name)
-    end
-    local force = player.force --[[@as LuaForce]]
     local state = generate_state(refs)
-    local state_valid = is_valid_state(state)
-    if state_valid then
+    if is_valid_state(state) then
       if state.all_qualities then
         item.quality = "any"
       end
-      refs.sort_results_dropdown.enabled = false
-      local search_started = Search.find_machines(item, force, state, player, immediate)
-      refs.subheader_title.caption = get_signal_name(item) or ""
+      search_started = Search.find_machines(item, state, player, immediate)
       if search_started then
         SearchGui.build_loading_results(refs) -- Counting chunks for a percentage would block startup.
       else
-        SearchGui.build_results({}, {}, refs.result_flow)
+        SearchGui.build_results({}, {}, player_data)
       end
     else
       SearchGui.build_invalid_state(refs.result_flow)
-      storage.current_searches[player.index] = nil
     end
   else
     SearchGui.clear_results(refs.result_flow)
-    refs.subheader_title.caption = ""
     ResultLocation.clear_markers(player)
-    storage.current_searches[player.index] = nil
+  end
+  refs.sort_results_dropdown.enabled = not search_started
+  if not search_started then SearchGui.hide_search_progress(refs) end
+
+  -- SignalID reads omit the type for items; interop v1 still publishes their names.
+  if item and item.name and (not item.type or item.type == "item" or item.type == "fluid") then
+    interop.raise_item_selected(player.index, item.name)
   end
 end
 
@@ -847,9 +873,8 @@ end
 ---@param player LuaPlayer
 ---@param player_data PlayerData
 function SearchGui.sort_results_dropdown_changed(player, player_data)
-  local dropdown = player_data.refs.sort_results_dropdown
-  local sort_results_by_options = {"count", "distance", "name"}
-  player_data.sort_results_by = sort_results_by_options[dropdown.selected_index]
+  local option = sort_options[player_data.refs.sort_results_dropdown.selected_index]
+  if option then player_data.sort_results_by = option.id end
 end
 
 ---@param player_data PlayerData

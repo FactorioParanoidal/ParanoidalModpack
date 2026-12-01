@@ -18,7 +18,8 @@ function ResultLocation.clear_markers(player)
   else
     local objects = rendering.get_all_objects("FactorySearch")
     for _, object in pairs(objects) do
-      if object.players[1].index == player.index then
+      local viewers = object.valid and object.players
+      if viewers and viewers[1] and viewers[1].index == player.index then
         object.destroy()
       end
     end
@@ -26,7 +27,7 @@ function ResultLocation.clear_markers(player)
 end
 
 ---@param player LuaPlayer
----@param surface SurfaceName
+---@param surface LuaSurface
 ---@param selection_boxes BoundingBox[]
 function ResultLocation.draw_markers(player, surface, selection_boxes)
   local time_to_live = player.mod_settings["fs-highlight-duration"].value * 60
@@ -81,7 +82,7 @@ function ResultLocation.draw_markers(player, surface, selection_boxes)
 end
 
 ---@param player LuaPlayer
----@param surface SurfaceName
+---@param surface LuaSurface
 ---@param selection_box BoundingBox
 function ResultLocation.draw_chart_marker(player, surface, selection_box)
   local time_to_live = player.mod_settings["fs-highlight-duration"].value * 60
@@ -99,14 +100,14 @@ function ResultLocation.draw_chart_marker(player, surface, selection_box)
 end
 
 ---@param player LuaPlayer
----@param surface SurfaceName
+---@param surface LuaSurface
 ---@param position MapPosition
 function ResultLocation.draw_arrow(player, surface, position)
   local character = player.character
   if (not character) and remote.interfaces["space-exploration"] then
     character = remote.call("space-exploration", "get_player_character", { player = player })
   end
-  if character and character.surface.name == surface and not (character.position.x == position.x and character.position.y == position.y) then
+  if character and character.valid and character.surface == surface and not (character.position.x == position.x and character.position.y == position.y) then
     -- Skip arrow if positions are identical (i.e. target is character)
     rendering.draw_sprite{
       sprite = "fs_arrow",
@@ -122,25 +123,36 @@ function ResultLocation.draw_arrow(player, surface, position)
   end
 end
 
+local function resolve_surface(player, data)
+  local player_data = storage.players[player.index]
+  local force = player_data and player_data.result_force
+  if not (force and force.valid and force == player.force) then return end
+
+  -- Both surface names and indices can be reused. Tags only carry the lookup key;
+  -- the result view retains the actual surface object from the scan.
+  local surfaces = player_data.result_surfaces
+  local surface = surfaces and surfaces[data.surface_index]
+  if surface and surface.valid then return surface end
+end
+
 ---@param player LuaPlayer
 ---@param data ResultLocationData
 function ResultLocation.highlight(player, data)
-  local surface_name = data.surface
-  local surface = game.surfaces[surface_name]
-  if not (surface and surface.valid) then return false end
+  local surface = resolve_surface(player, data)
+  if not surface then return false end
 
   ResultLocation.clear_markers(player)
-  ResultLocation.draw_markers(player, surface_name, data.selection_boxes)
-  ResultLocation.draw_arrow(player, surface_name, data.position)
-  ResultLocation.draw_chart_marker(player, surface_name, data.group_selection_box)
+  ResultLocation.draw_markers(player, surface, data.selection_boxes)
+  ResultLocation.draw_arrow(player, surface, data.position)
+  ResultLocation.draw_chart_marker(player, surface, data.group_selection_box)
   return true
 end
 
 ---@param player LuaPlayer
 ---@param data ResultLocationData
 function ResultLocation.open(player, data)
-  local surface = game.surfaces[data.surface]
-  if not (surface and surface.valid) then return false end
+  local surface = resolve_surface(player, data)
+  if not surface then return false end
 
   local position = data.position
   local zoom_level = player.mod_settings["fs-initial-zoom"].value * player.display_resolution.width / 1920
