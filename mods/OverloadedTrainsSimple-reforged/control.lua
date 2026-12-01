@@ -104,6 +104,12 @@ local function carriage_info(name)
   return info
 end
 
+local function measure_fluid(train)
+  local fluid = 0
+  for _, amount in pairs(train.get_fluid_contents()) do fluid = fluid + amount end
+  return fluid
+end
+
 -- Cargo as full-slot equivalents (quality does not change stack size) and total fluid amount.
 local function measure(train)
   local slots = 0
@@ -115,11 +121,7 @@ local function measure(train)
       end
     end
   end
-  local fluid = 0
-  for _, amount in pairs(train.get_fluid_contents()) do
-    fluid = fluid + amount
-  end
-  return slots, fluid
+  return slots, measure_fluid(train)
 end
 
 -- Returns the applied factor, the unclamped factor and the cargo mass.
@@ -130,11 +132,6 @@ local function factor_for(weight, slots, fluid)
   end
   local raw = weight / (weight + mass)
   return raw < minimum_factor and minimum_factor or raw, raw, mass
-end
-
-local function train_factor(train)
-  local slots, fluid = measure(train)
-  return factor_for(train.weight, slots, fluid)
 end
 
 -- Full braking deceleration (tiles/tick^2, without friction) and length of the train.
@@ -149,7 +146,8 @@ local function train_physics(train)
   local first = carriages[1]
   local bonus = first and first.force.train_braking_force_bonus or 0
   local weight = train.weight
-  return weight > 0 and brake * (1 + bonus) / weight or 0, length
+  local base = weight > 0 and brake / weight or 0
+  return base * (1 + bonus), length, base
 end
 
 local function top_speed(train, speed)
@@ -230,6 +228,8 @@ local function reset_curves(record)
   record.segs = {}
   record.sf = 1
   record.walk_due = 0
+  record.walk_end = nil
+  record.walk_occupied = false
   record.known = 0
   record.ps = nil
   record.podo = nil
@@ -275,8 +275,10 @@ local function track(state, train)
     forget(state, id)
     return nil
   end
-  local k, raw = train_factor(train)
-  if not manual and k >= 1 and not curves_on then
+  local slots, fluid = measure(train)
+  local k, raw = factor_for(train.weight, slots, fluid)
+  local fluid_capable = fluid_weight > 0 and #train.fluid_wagons > 0
+  if not manual and k >= 1 and not curves_on and not fluid_capable then
     forget(state, id)
     return nil
   end
@@ -287,11 +289,12 @@ local function track(state, train)
   end
   record.train = train
   record.k = k
+  record.slots, record.fluid_capable = slots, fluid_capable
   record.manual = manual
   record.speed = train.speed
   record.tick = game.tick
   record.streak = 0
-  record.brake, record.len = train_physics(train)
+  record.brake, record.len, record.brake_base = train_physics(train)
   reset_curves(record)
   schedule(state, record, game.tick + 1)
   return raw
@@ -427,10 +430,27 @@ local function walk_position(record, train, speed, horizon, tick)
     record.cmode = WALK_MODE
   end
   local s = record.odo
+  local leading = speed < 0 and BACK or FRONT
+  if record.walk_end ~= leading then
+    -- The old ahead segments have no meaning from the opposite end. Hold the
+    -- cap only for curves actually under the consist, not near the old front.
+    record.walk_occupied = record.walk_end ~= nil or #record.segs > 0
+    record.walk_end = leading
+    record.segs, record.sf, record.walk_due, record.known = {}, 1, 0, 0
+  end
   if tick < record.walk_due then
     return s
   end
   record.walk_due = tick + WALK_PERIOD
+  if record.walk_occupied then
+    record.walk_occupied = false
+    for _, rail in pairs(train.get_rails()) do
+      if rail.valid and CURVE_TYPES[rail.type] then
+        record.walk_occupied = true
+        break
+      end
+    end
+  end
   -- Keep the segments the front has already entered: the rest of the train may still be on them.
   -- Segments ahead are found again; a start seen before keeps its old value, so the measured
   -- distance does not jitter with the position of the front within its rail.
@@ -453,7 +473,7 @@ local function walk_position(record, train, speed, horizon, tick)
     return s0
   end
   local known = s
-  local rail_end = train.get_rail_end(speed < 0 and BACK or FRONT)
+  local rail_end = train.get_rail_end(leading)
   local rail = rail_end and rail_end.rail
   if rail then
     local position = rail.position
@@ -500,7 +520,12 @@ end
 -- Returns the highest speed allowed now (tiles/tick, absolute) and the ticks the train may sleep.
 local function curve_limit(record, train, speed, abs, tick)
   local vmax = top_speed(train, speed)
-  local brake = record.brake
+  if record.brake_base == nil then
+    record.brake, record.len, record.brake_base = train_physics(train)
+  end
+  local stock = train.front_stock
+  local brake = record.brake_base * (1 + (stock and stock.force.train_braking_force_bonus or 0))
+  record.brake = brake
   if vmax <= 0 or brake <= 0 then
     return huge, MAX_SLEEP
   end
@@ -518,6 +543,7 @@ local function curve_limit(record, train, speed, abs, tick)
     if sleep_cap < 1 then
       sleep_cap = 1
     end
+    if record.walk_occupied then return vlim, sleep_cap end
   end
   record.last_s = s
 
@@ -585,9 +611,16 @@ local function wake(state, record, tick)
   local gain = 0
   if speed ~= 0 and previous * speed >= 0 and abs > previous_abs then
     gain = abs - previous_abs
-    if record.manual and previous == 0 then
-      -- A parked manual train may have been loaded by hand: measure it again on departure.
-      record.k = train_factor(train)
+    if record.slots == nil or record.manual and previous == 0 then
+      -- Existing save or manual departure: refresh both kinds of cargo once.
+      local slots, fluid = measure(train)
+      record.slots = slots
+      record.fluid_capable = fluid_weight > 0 and #train.fluid_wagons > 0
+      record.k = factor_for(train.weight, slots, fluid)
+    elseif record.fluid_capable then
+      -- Fluid can be used by a wagon while it moves. Only sample at a wake
+      -- that applies inertia; leave cargo wagon inventories on the stop policy.
+      record.k = factor_for(train.weight, record.slots, measure_fluid(train))
     end
     if record.k < 1 then
       target = previous_abs + gain * record.k
@@ -595,7 +628,7 @@ local function wake(state, record, tick)
   end
 
   local delay
-  if record.k < 1 or record.manual then
+  if record.k < 1 or record.manual or record.fluid_capable then
     if gain > GROWTH_EPSILON * elapsed then
       record.streak = 0
       delay = 1
@@ -677,8 +710,8 @@ local function on_train_changed_state(event)
   local was_stopped = WAITING[old_state] or MANUAL_STATE[old_state]
 
   if not was_stopped then
-    -- Moving automatic train: its cargo cannot have changed since it was last measured. A changed
-    -- path is detected by the curve look-ahead itself.
+    -- Reuse the composition and slot estimates while moving; fluid is sampled
+    -- when applying inertia and a changed path is detected by curve look-ahead.
     if record then
       if not train.manual_mode and WAITING[train.state] then
         forget(state, id)
