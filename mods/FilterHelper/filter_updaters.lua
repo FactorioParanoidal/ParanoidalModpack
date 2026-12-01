@@ -15,7 +15,8 @@ end
 
 local function update_filter_slot(entity, slot, clicked_item)
     local effective_type = fh_util.get_effective_type(entity)
-    local filter_to_set = effective_type == "mining-drill" and clicked_item.name or clicked_item
+    local non_item = effective_type == "mining-drill" or effective_type == "asteroid-collector"
+    local filter_to_set = non_item and clicked_item.name or clicked_item
     entity.set_filter(slot, filter_to_set)
 
     if effective_type == "inserter" and settings.global["fh-set-filter-on-inserter"].value then
@@ -118,6 +119,13 @@ local function find_section(entity)
     end
 end
 
+-- LogisticFilter.min is a whole int32 in raw slot units; the engine applies
+-- the section's multiplier afterwards. Round up to the nearest whole unit.
+local REQUEST_MAX = 2147483647
+local function request_units(items, multiplier)
+    return math.min(REQUEST_MAX, math.ceil(items / multiplier))
+end
+
 local logistic_chest_updater = {
     condition = function(entity)
         if fh_util.get_effective_type(entity) ~= "logistic-container" then
@@ -156,18 +164,21 @@ local logistic_chest_updater = {
                 found_index, found_filter = index, filter
             end
         end
+        local multiplier = found_section.multiplier
+        if multiplier <= 0 then return { "fh.requests-zero-multiplier" } end
         local stack_size = prototypes.item[clicked_item.name].stack_size
         local found_count = (found_filter and found_filter.min) or 0
-        local amount_to_set = found_count + stack_size
-        if modifiers.shift then
-            amount_to_set = found_count + 5 * stack_size
-        end
+        local amount_to_set
         if modifiers.control then
-            amount_to_set = stack_size * fh_util.get_effective_prototype(entity).get_inventory_size(defines.inventory.chest, entity.quality)
+            local slots = fh_util.get_effective_prototype(entity).get_inventory_size(defines.inventory.chest, entity.quality)
+            amount_to_set = request_units(stack_size * slots, multiplier)
+        else
+            local delta = request_units(stack_size * (modifiers.shift and 5 or 1), multiplier)
+            amount_to_set = found_count + delta
         end
         found_filter = found_filter or {}
         found_filter.value = found_filter.value or { name = clicked_item.name, quality = clicked_item.quality, comparator = "=" }
-        found_filter.min = amount_to_set
+        found_filter.min = math.min(amount_to_set, found_filter.max or REQUEST_MAX, REQUEST_MAX)
         -- Let the engine report an overlapping range rather than silently adding a masked request.
         local conflict = found_section.set_slot(found_index or found_section.filters_count + 1, found_filter)
         if conflict then return { "gui-logistic-section.conflict-error", conflict } end
@@ -177,11 +188,10 @@ local logistic_chest_updater = {
         if not found_section then
             return
         end
+        local multiplier = found_section.multiplier
+        if multiplier <= 0 and not modifiers.control then return { "fh.requests-zero-multiplier" } end
         local stack_size = prototypes.item[clicked_item.name].stack_size
-        local amount_to_remove = stack_size
-        if modifiers.shift then
-            amount_to_remove = 5 * stack_size
-        end
+        local amount_to_remove = not modifiers.control and request_units(stack_size * (modifiers.shift and 5 or 1), multiplier)
         local new_filters = found_section.filters
         for _, filter in pairs(new_filters) do
             local value = filter.value

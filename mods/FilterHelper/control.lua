@@ -82,10 +82,29 @@ local function build_sprite_buttons(player_global, updater)
     local button_table = player_global.elements.button_table
     button_table.clear()
 
-    local items = spoil_closure(player_global.items)
+    local drill = fh_util.get_effective_type(player_global.entity) == "mining-drill"
+    local items = drill and player_global.items or spoil_closure(player_global.items)
     local active_items = player_global.active_items
 
     for item_id, item in pairs(items) do
+        if drill then
+            local resource = prototypes.entity[item.name]
+            if resource and resource.type == "resource" then
+                local sprite = "entity/" .. resource.name
+                button_table.add {
+                    type = "sprite-button",
+                    sprite = helpers.is_valid_sprite_path(sprite) and sprite or "utility/questionmark",
+                    tags = {
+                        action = active_items[item_id] and "fh_deselect_button" or "fh_select_button",
+                        item = item,
+                    },
+                    tooltip = {"", resource.localised_name, "\n", updater.button_description},
+                    style = active_items[item_id] and "yellow_slot_button" or "slot_button",
+                    mouse_button_filter = { "left", "right" },
+                }
+            end
+            goto continue
+        end
         local elem_type
         local prototype_name
         local item_value
