@@ -8,18 +8,19 @@ function create_arrow(entity, player_index)
   }
 end
 
--- Remove marker from provided entity, clear it from storage and return true if one was found
--- Markers are indexed by player first so loop over any players that have marker sets active
+-- Remove markers for this target from every owner's set.
 function delete_arrow(entity)
-  storage.arrows = storage.arrows or {}
-  for i,_ in pairs(storage.arrows) do
-    if storage.arrows[i][entity.unit_number] then
-      storage.arrows[i][entity.unit_number].destroy()
-      storage.arrows[i][entity.unit_number] = nil
-      return true
+  local found = false
+  local unit_number = entity.unit_number
+  for _, arrows in pairs(storage.arrows or {}) do
+    local arrow = arrows[unit_number]
+    if arrow then
+      if arrow.valid then arrow.destroy() end
+      arrows[unit_number] = nil
+      found = true
     end
   end
-  return false
+  return found
 end
 
 -- Remove all markers belonging to provided player and return true if any were removed
@@ -28,8 +29,10 @@ function clear_arrows(player_index)
   storage.arrows[player_index] = storage.arrows[player_index] or {}
   local destroyed = false
   for _,arrow in pairs(storage.arrows[player_index]) do
-    arrow.destroy()
-    destroyed = true
+    if arrow.valid then
+      arrow.destroy()
+      destroyed = true
+    end
   end
   storage.arrows[player_index] = nil
   return destroyed
