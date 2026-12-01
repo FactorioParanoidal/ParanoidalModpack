@@ -41,7 +41,7 @@ function R.on_built(entity)
   if not (entity and entity.valid and R.SCRIPTED[entity.name]) then return end
   local L = state()
   local id = entity.unit_number
-  L.relics[id] = { entity = entity, name = entity.name, force = entity.force.index, born = game.tick }
+  L.relics[id] = { entity = entity, name = entity.name, born = game.tick }
   -- the first supply pod 30 minutes after placing too: rebuilding the beacon gives no early pod
   if entity.name == "pd-relic-rescue-beacon" then L.relics[id].next_drop = game.tick + RESCUE_EVERY end
   local reg = script.register_on_object_destroyed(entity)
@@ -73,13 +73,24 @@ local function of_force(name, force_index, surface_index)
   local out = {}
   local L = storage.legend
   for _, r in pairs(L and L.relics or {}) do
-    if r.name == name and r.force == force_index and r.entity.valid
+    if r.name == name and r.entity.valid and r.entity.force.index == force_index
       and (surface_index == nil or r.entity.surface_index == surface_index) then
       out[#out + 1] = r.entity
     end
   end
   table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
   return out
+end
+
+function R.on_forces_merged(event)
+  local L = storage.legend
+  local ready = L and L.anchor_ready
+  local deadline = ready and ready[event.source_index]
+  if deadline then
+    local dest = event.destination.index
+    ready[dest] = math.max(ready[dest] or 0, deadline)
+    ready[event.source_index] = nil
+  end
 end
 
 -- Minelayer: plants land mines from its inventory around itself, and makes one itself every minute.
@@ -90,26 +101,50 @@ local function minelayer(r)
   local count = surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force })
   if count >= 24 then return end
   local inv = e.get_inventory(defines.inventory.chest)
-  local name, quality = nil, nil
+  local names = {}
+  for _, content in ipairs(inv.get_contents()) do
+    if not names[content.name] then names[content.name] = content end
+  end
+  local stock
   for _, mine in ipairs(MINES) do
-    if prototypes.item[mine] and inv.get_item_count(mine) > 0 then
-      for _, content in pairs(inv.get_contents()) do
-        if content.name == mine then quality = content.quality break end
-      end
-      inv.remove({ name = mine, count = 1, quality = quality })
-      name = mine
-      break
-    end
+    stock = names[mine]
+    if stock then break end
   end
   r.cycles = (r.cycles or 0) + 1
-  if not name and r.cycles % 6 == 0 then name, quality = "land-mine", nil end
-  if not name then return end
+  if not stock and r.cycles % 6 ~= 0 then return end
+  local name, quality = stock and stock.name or "land-mine", stock and stock.quality
   for _ = 1, 12 do
     local a, d = math.random() * 2 * math.pi, 5 + math.random() * 9
     local pos = { x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d }
     if surface.can_place_entity({ name = name, position = pos, force = e.force }) then
-      surface.create_entity({ name = name, position = pos, force = e.force, quality = quality, raise_built = true })
-      return
+      local mine = surface.create_entity({ name = name, position = pos, force = e.force, quality = quality })
+      if mine then
+        -- Publish the build only after pairing it with the paid grade (or the free cycle).
+        if stock and inv.remove({ name = name, count = 1, quality = quality }) ~= 1 then
+          mine.destroy()
+        else
+          script.raise_script_built({ entity = mine })
+        end
+        return
+      end
+    end
+  end
+end
+
+local function matches(stack, content)
+  return stack.valid_for_read and stack.name == content.name and stack.quality.name == content.quality
+end
+
+local function spend(inv, content, count)
+  -- The synchronous exchange has counted these exact inputs, and a standard output
+  -- cannot merge into them. Do not copy or reconstruct a partially retained stack.
+  for i = 1, #inv do
+    if count == 0 then break end
+    local stack = inv[i]
+    if matches(stack, content) then
+      local take = math.min(count, stack.count)
+      if take == stack.count then stack.clear() else stack.count = stack.count - take end
+      count = count - take
     end
   end
 end
@@ -117,20 +152,39 @@ end
 -- Scales of Themis: k+1 items of defect grade -k become one standard item.
 local function scales(r)
   local inv = r.entity.get_inventory(defines.inventory.chest)
-  for _, content in pairs(inv.get_contents()) do
+  for _, content in ipairs(inv.get_contents()) do
+    if not inv.valid then return end
     local grade = tonumber((content.quality or ""):match("^ic%-defect%-([1-5])$"))
     if grade then
       local need = grade + 1
-      local batches = math.floor(content.count / need)
-      if batches > 0 and inv.can_insert({ name = content.name, count = 1 }) then
-        local removed = inv.remove({ name = content.name, count = batches * need, quality = content.quality })
-        local made = math.floor(removed / need)
-        local rest = removed - made * need
-        if made > 0 then
-          inv.insert({ name = content.name, count = made })
-          F.force(r.entity.force, "themis", { member = r.name, amount = made * need })
+      local count = inv.get_item_count({ name = content.name, quality = content.quality })
+      local batches = math.floor(count / need)
+      local made = batches > 0 and inv.insert({ name = content.name, count = batches }) or 0
+      if made > 0 then
+        spend(inv, content, made * need)
+        local left = batches - made
+        local last = inv.supports_bar() and inv.get_bar() - 1 or #inv
+        -- A complete exchange can also make room by consuming an entire input slot.
+        -- Replace that slot atomically; never debit a partial stack speculatively.
+        for i = 1, last do
+          if left == 0 then break end
+          local stack = inv[i]
+          if matches(stack, content) then
+            local count = stack.count
+            local trade = math.ceil(count / need)
+            if trade <= left and stack.set_stack({ name = content.name, count = trade }) then
+              spend(inv, content, trade * need - count)
+              made, left = made + trade, left - trade
+            end
+          end
         end
-        if rest > 0 then inv.insert({ name = content.name, count = rest, quality = content.quality }) end
+        -- A debit can also have opened ordinary room in another slot.
+        if left > 0 then
+          local extra = inv.insert({ name = content.name, count = left })
+          spend(inv, content, extra * need)
+          made = made + extra
+        end
+        F.force(r.entity.force, "themis", { member = r.name, amount = made * need })
       end
     end
   end
@@ -240,9 +294,10 @@ function R.on_tick(tick)
 end
 
 -- Forerunner gates: stepping on one sends the player to the next gate of the force (ring order).
+local gate_moving = {}
 function R.on_player_changed_position(player)
   local L = storage.legend
-  if not (L and L.relics) or not next(L.relics) then return end
+  if not (L and L.relics) or not next(L.relics) or gate_moving[player.index] then return end
   local char = player.character
   if not (char and char.valid) then return end
   local gates = of_force("pd-relic-forerunner-gate", player.force.index, player.surface_index)
@@ -258,8 +313,11 @@ function R.on_player_changed_position(player)
       local dest = { x = target.position.x, y = target.position.y + 1.6 }
       local mover = player.vehicle or char
       dest = target.surface.find_non_colliding_position(mover.name, dest, 4, 0.5) or dest
+      gate_moving[player.index] = true
+      local moved = mover.teleport(dest)
+      gate_moving[player.index] = nil
+      if not moved then return end
       L.gate_cooldown[player.index] = game.tick
-      mover.teleport(dest)
       target.surface.create_entity({ name = "spark-explosion", position = dest })
       F.player(player, "gate", { member = "pd-relic-forerunner-gate" })
       return

@@ -87,6 +87,8 @@ function M.on_surface_removed(surface_index) S.on_surface_removed(surface_index)
 
 function M.on_force_created() if storage.legend then S.setup_force() end end
 
+M.on_forces_merged = R.on_forces_merged
+
 function M.on_setting_changed(name)
   if name == "pd-legendary-ferocity" then S.setup_force() end
 end

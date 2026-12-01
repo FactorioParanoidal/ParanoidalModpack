@@ -27,6 +27,10 @@ Date: 2026-11-01
     - Locales: English and Russian only (the core's German, Finnish, Korean and Polish files covered only its own settings).
     - Saves: the storage of the three old mods cannot move to a new mod name and is lost (agreed): the discovery journal, the radar ruin signals, the legendary sites, relics and their facts, the anti-repeat cycles and surfaces excluded by other mods (the default list stays). Ruins already standing in the world, their buildings and both forces stay; legendary sites of an old save are no longer protected or played.
   Bugfixes:
+    - Scales of Themis only charge and report delivered conversions. Minelayers use the chosen quality and only pay for planted mines.
+    - Refused sanctuary paving returns the original quality and spills any uninserted remainder.
+    - Deleting a ruin's chunks clears its outstanding discovery and radar signals. Discovery and legendary participation follow the physical character.
+    - Forerunner gates only report actual moves. Relics follow their live force; force merges preserve the time anchor's remaining cooldown.
     - Ruin discovery, completion, challenge and time-anchor announcements omit player attribution when no player name is available.
     - Respect No Enemies and zero enemy-base size in ordinary and legendary ruins: skip encounters that require native enemies; omit surviving biters, spawners and worms from the other new sites. The neutral wreck, traps and existing entities stay; unavailable types are excluded from collection progress.
     - The Labyrinth's pacifist feat requires a living Minotaur. If the Cemetery's Founder cannot be created, the lever can be tried again instead of locking the encounter.

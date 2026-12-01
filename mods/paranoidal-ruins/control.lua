@@ -197,6 +197,50 @@ local function signal_ruin(surface_index, force_index)
   return { x = choice.x, y = choice.y }
 end
 
+local function retire_chunk_ruins(event)
+  local pending = storage.pending
+  if not pending or not next(pending) then return end
+  local touched = {}
+  local surface = event.surface_index
+  for _, pos in ipairs(event.positions) do
+    local x0, y0 = pos.x * 32, pos.y * 32
+    -- Even a large normal ruin is at most 16 tiles from its center chunk.
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        local key = surface .. ":" .. (pos.x + dx) .. ":" .. (pos.y + dy)
+        local bucket = pending[key]
+        if bucket then
+          for i = #bucket, 1, -1 do
+            local ruin = bucket[i]
+            local half = ruin.half
+            if ruin.x + half >= x0 and ruin.x - half < x0 + 32
+              and ruin.y + half >= y0 and ruin.y - half < y0 + 32 then
+              clear_signals(ruin)
+              table.remove(bucket, i)
+              touched[key] = true
+            end
+          end
+          if #bucket == 0 then pending[key] = nil end
+        end
+      end
+    end
+  end
+  for force_index, list in pairs(storage.signal_wait or {}) do
+    for key in pairs(touched) do
+      if list[key] then
+        list[key] = nil
+        for _, ruin in ipairs(pending[key] or {}) do
+          if ruin.signals and ruin.signals[force_index] == true then
+            list[key] = true
+            break
+          end
+        end
+      end
+    end
+    if next(list) == nil then storage.signal_wait[force_index] = nil end
+  end
+end
+
 local function on_chunk_charted(event)
   local wait = storage.signal_wait
   local list = wait and wait[event.force.index]
@@ -430,7 +474,11 @@ end)
 script.on_event(defines.events.on_player_changed_position, legendary.on_player_changed_position)
 script.on_event(defines.events.on_pre_player_died, legendary.on_pre_player_died)
 script.on_event(defines.events.on_player_respawned, legendary.on_player_respawned)
-script.on_event(defines.events.on_chunk_deleted, legendary.on_chunk_deleted)
+script.on_event(defines.events.on_chunk_deleted, function(event)
+  retire_chunk_ruins(event)
+  legendary.on_chunk_deleted(event)
+end)
+script.on_event(defines.events.on_forces_merged, legendary.on_forces_merged)
 do
   -- relics that die in battle (not mined) are gone: fact "relic-died"
   local filters = {}

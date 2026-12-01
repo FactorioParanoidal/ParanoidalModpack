@@ -48,7 +48,7 @@ function K.players(site, margin)
   local out = {}
   for _, player in pairs(game.connected_players) do
     local char = player.character
-    if char and char.valid and player.surface_index == site.surface then
+    if char and char.valid and char.surface_index == site.surface then
       local pos = char.position
       if K.inside(site, pos, margin or C.AWAKE_MARGIN) then
         local rx, ry = pos.x - site.x, pos.y - site.y
@@ -68,7 +68,9 @@ end
 
 function K.float(site, pos, text, color)
   for _, p in ipairs(K.players(site, C.AWAKE_MARGIN)) do
-    p.player.create_local_flying_text({ text = text, position = pos, color = color, time_to_live = 120 })
+    if p.player.surface_index == site.surface then
+      p.player.create_local_flying_text({ text = text, position = pos, color = color, time_to_live = 120 })
+    end
   end
 end
 

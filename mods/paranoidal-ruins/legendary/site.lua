@@ -370,10 +370,10 @@ end
 local function scan(L)
   for _, player in pairs(game.connected_players) do
     local char = player.character
-    if char and char.valid and L.index[player.surface_index] then
+    if char and char.valid and L.index[char.surface_index] then
       local pos = char.position
       local cx, cy = math.floor(pos.x / 32), math.floor(pos.y / 32)
-      local per = L.index[player.surface_index]
+      local per = L.index[char.surface_index]
       local seen = {}
       for dx = -1, 1 do
         for dy = -1, 1 do
@@ -572,11 +572,23 @@ function S.on_built_tile(event)
   if #revert == 0 then return end
   surface.set_tiles(revert, true, true, true, false)
   local player = event.player_index and game.get_player(event.player_index)
-  if player and event.item then
-    player.insert({ name = event.item.name, count = #revert, quality = event.quality and event.quality.name or nil })
+  if not event.item then return end
+  local stack = { name = event.item.name, count = #revert, quality = event.quality and event.quality.name }
+  local inventory = event.inventory
+  if inventory and inventory.valid then
+    stack.count = stack.count - inventory.insert(stack)
+  elseif player and player.valid then
+    stack.count = stack.count - player.insert(stack)
+  end
+  if stack.count > 0 then
+    local robot = event.robot
+    local pos = robot and robot.valid and robot.surface_index == event.surface_index and robot.position
+      or player and player.valid and player.physical_surface == surface and player.physical_position
+      or revert[1].position
+    surface.spill_item_stack({ position = pos, stack = stack, allow_belts = false, use_start_position_on_failure = true })
+  end
+  if player and player.valid then
     player.create_local_flying_text({ text = { "pd-legendary.no-build" }, position = player.position, color = { 1, 0.4, 0.3 } })
-  elseif event.robot and event.robot.valid and event.item then
-    surface.spill_item_stack({ position = event.robot.position, stack = { name = event.item.name, count = #revert } })
   end
 end
 
@@ -675,14 +687,15 @@ function S.on_player_changed_position(event)
   local L = storage.legend
   if not L then return end
   local player = game.get_player(event.player_index)
-  if not (player and player.character and L.index[player.surface_index]) then return end
-  local pos = player.character.position
-  local site = S.site_at(player.surface_index, pos, 2)
+  local char = player and player.character
+  if not (char and char.valid and L.index[char.surface_index]) then return end
+  local pos = char.position
+  local site = S.site_at(char.surface_index, pos, 2)
   if not (site and site.state == "dormant") then return end
   local kind = kinds.by_name[site.kind]
   if kind.step then
     kind.step(site, {
-      player = player, char = player.character, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
+      player = player, char = char, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
       inside = K.inside(site, pos, 0), vehicle = player.vehicle,
     }, K)
   end
