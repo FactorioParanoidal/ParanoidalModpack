@@ -88,15 +88,20 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(e)
     read_settings()
   elseif e.setting == SETTINGS.period then
     read_settings()
-    -- Re-anchor the timers at now, keeping the relative progress of the current cycle.
     local now = game.tick
     local new_period = storage.cfg.consume_period_ticks
     for _, d in pairs(storage.landfills or {}) do
-      if d.next_tick and d.start_tick then
-        local span = math.max(1, d.next_tick - d.start_tick)
-        local p = math.min(span, math.max(0, now - d.start_tick)) / span
+      -- Leave a due cycle for the worker. A setting event never consumes a slot.
+      if d.next_tick and d.start_tick and d.next_tick > now then
+        local period = d.cycle_period or math.max(1, d.next_tick - d.start_tick)
+        local elapsed = math.max(0, now - d.start_tick) / period
+        local remaining = math.max(0, (d.remaining_at_start or 1) - elapsed)
+        -- Keep unrounded work separately from the integer deadline so successive
+        -- changes don't treat a shortened remainder as another full cycle.
         d.start_tick = now
-        d.next_tick = now + math.max(1, math.floor(new_period * (1 - p)))
+        d.cycle_period = new_period
+        d.remaining_at_start = remaining
+        d.next_tick = now + math.max(1, math.floor(new_period * remaining))
       end
     end
   end
@@ -157,13 +162,12 @@ script.on_nth_tick(CHECK_INTERVAL, function()
     local ent = data.entity
     if not (ent and ent.valid) then
       landfills[unit] = nil
-    elseif not data.next_tick then
+    elseif not data.next_tick or data.next_tick <= tick then
+      if data.next_tick then consume(ent, data, c) end
       data.start_tick = tick
       data.next_tick = tick + c.consume_period_ticks
-    elseif data.next_tick <= tick then
-      consume(ent, data, c)
-      data.start_tick = tick
-      data.next_tick = tick + c.consume_period_ticks
+      data.cycle_period = nil
+      data.remaining_at_start = nil
     end
   end
 end)

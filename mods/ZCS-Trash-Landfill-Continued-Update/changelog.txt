@@ -4,6 +4,8 @@ Date: 26.08.2025
   Graphics:
     - Paranoidal: replaced 1 PNG with a smaller user-recompressed Beta-7 file selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Bugfixes:
+    - Paranoidal: preserve the landfill's cycle progress through repeated period changes without deferring an already-due cycle.
+    - Fix the indentation of the six changelog continuation lines below.
     - Paranoidal local fork: each cycle destroys the next non-empty slot instead of losing the cycle on an empty slot.
     - Paranoidal local fork: pollution is attributed to the landfill in the production statistics (it was not counted there).
     - Paranoidal local fork: removed landfills are tracked through on_object_destroyed, including removal without events; dropped the position-based recovery that could bind two records to one landfill.
@@ -19,13 +21,13 @@ Date: 26.08.2025
     - Consumo: 1 slot por ciclo (por defecto 60 s) y configurable vía ajustes.
     - Polución: proporcional al tamaño del stack con fórmula exponencial y tope (cap).
     - Ajustes en caliente (runtime-global):
-        • zcs_trash_period_seconds  — segundos por ciclo
-        • zcs_trash_pollution_per_item — polución base por ítem
-        • zcs_trash_pollution_exponent — exponente (>1 = crece más con stacks grandes)
-        • zcs_trash_pollution_cap — límite máximo de polución por slot (0 = sin límite)
+      • zcs_trash_period_seconds  — segundos por ciclo
+      • zcs_trash_pollution_per_item — polución base por ítem
+      • zcs_trash_pollution_exponent — exponente (>1 = crece más con stacks grandes)
+      • zcs_trash_pollution_cap — límite máximo de polución por slot (0 = sin límite)
     - Receta/tecnología:
-        • Receta: 60 stone-brick, 20 stone-wall, 8 steel-plate, 12 copper-plate, 12 iron-plate (sin concrete).
-        • Tecnología: requiere "stone-wall" + "steel-processing".
+      • Receta: 60 stone-brick, 20 stone-wall, 8 steel-plate, 12 copper-plate, 12 iron-plate (sin concrete).
+      • Tecnología: requiere "stone-wall" + "steel-processing".
     - Localización: nombres/desc. de entidad, ítem, receta, tecnología y ajustes (es/en).
     - Arte: sprite entity 637×637 (picture.size=637); iconos 32×32.
   Fixes:
