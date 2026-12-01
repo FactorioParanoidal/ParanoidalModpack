@@ -8,7 +8,7 @@ function angelsmods.functions.make_seed(plant)
         enabled = true,
         energy_required = 0.5,
         ingredients = {
-          { type = item, name = plant, amount = 1 },
+          { type = "item", name = plant, amount = 1 },
         },
         results = {
           { type = "item", name = plant .. "-seed", amount = 1 },
@@ -27,7 +27,7 @@ end
 function angelsmods.functions.modify_trees()
   for _, tree in pairs(data.raw["tree"]) do
     --CHECK FOR SINGLE RESULTS
-    if tree.minable.result then
+    if tree.minable and tree.minable.result then
       --CHECK FOR VANILLA TREES RAW WOOD x 4
       if tree.minable.result == "wood" and tree.minable.count == 4 then
         tree.minable = {
@@ -36,16 +36,13 @@ function angelsmods.functions.modify_trees()
           results = { { type = "item", name = "wood", amount_min = 1, amount_max = 6 } },
         }
       end
-    else
-      --CHECK FOR RESULTS TABLE
-      if tree.minable.results then
-        for k, results in pairs(tree.minable.results) do
-          --CHECK FOR RESULT RAW-WOOD x 4
-          if results.name == "wood" and results.amount == 4 then
-            results.amount = nil
-            results.amount_min = 1
-            results.amount_max = 6
-          end
+    elseif tree.minable and tree.minable.results then
+      for _, result in pairs(tree.minable.results) do
+        --CHECK FOR RESULT RAW-WOOD x 4
+        if result.name == "wood" and result.amount == 4 then
+          result.amount = nil
+          result.amount_min = 1
+          result.amount_max = 6
         end
       end
     end

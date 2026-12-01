@@ -1,3 +1,14 @@
+local function refugium_animation(sheet)
+  -- The pack converts the original leaves later, after IC has copied the machines.
+  if mods["zzzparanoidal"] then return sheet end
+  local path = sheet.filename:sub(1, -5)
+  local base = table.deepcopy(sheet)
+  base.filename = path .. "-gfx-static.png"
+  base.frame_count, base.line_length, base.repeat_count = 1, 1, sheet.frame_count
+  sheet.filename = path .. "-gfx-animation.png"
+  return { layers = { base, sheet } }
+end
+
 circuit_connector_definitions["angels-bio-refugium-fish"] =
   circuit_connector_definitions.create_vector(universal_connector_template, {
     {
@@ -143,7 +154,7 @@ data:extend({
       },
       working_visualisations = {
         {
-          animation = {
+          animation = refugium_animation({
             filename = "__angelsbioprocessinggraphics__/graphics/entity/bio-refugium/bio-refugium-fish.png",
             width = 288,
             height = 288,
@@ -151,7 +162,7 @@ data:extend({
             frame_count = 49,
             shift = { 0, 0 },
             animation_speed = 49 / 90,
-          },
+          }),
         },
       },
     },
@@ -235,7 +246,7 @@ data:extend({
       },
       working_visualisations = {
         {
-          animation = {
+          animation = refugium_animation({
             filename = "__angelsbioprocessinggraphics__/graphics/entity/bio-refugium/bio-refugium-puffer.png",
             width = 224,
             height = 256,
@@ -243,7 +254,7 @@ data:extend({
             frame_count = 36,
             shift = { 0, -0.5 },
             animation_speed = 36 / 60,
-          },
+          }),
         },
       },
     },
