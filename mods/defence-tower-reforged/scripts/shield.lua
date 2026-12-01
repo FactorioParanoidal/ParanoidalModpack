@@ -405,6 +405,14 @@ local function inside(g, x, y, r)
 	return abs(x - g.x) <= r and abs(y - g.y) <= r
 end
 
+local function live_cover(g, surface, force, p, range)
+	if not (g and g.on and g.surface == surface and g.force == force) then return false end
+	local tower = g.entity
+	if not (tower.valid and tower.surface_index == surface and tower.force_index == force) then return false end
+	local pos = tower.position
+	return abs(p.x - pos.x) <= range and abs(p.y - pos.y) <= range
+end
+
 -- A turret that is eligible, not switched off and inside at least one shielding tower of its force
 -- gets a record. The towers near it come from the chunk map of the repair side.
 local function cover_turret(turret, tick)
@@ -423,7 +431,7 @@ local function cover_turret(turret, tick)
 	local found
 	for uid in pairs(list) do
 		local g = gens[uid]
-		if g and g.on and g.force == f and g.surface == s and inside(g, p.x, p.y, r) then
+		if live_cover(g, s, f, p, r) then
 			found = found or {}
 			found[#found + 1] = g
 		end
@@ -435,6 +443,30 @@ local function cover_turret(turret, tick)
 	for i = 1, #found do
 		link(t, found[i])
 	end
+	return t
+end
+
+-- An individual entity can change force without a force-merge event. Cull
+-- only obsolete links; a current-owner tower may already have linked it.
+local function reconcile(t, tick)
+	local turret = t.turret
+	local p, s, f = turret.position, turret.surface_index, turret.force_index
+	local r = hooks.range_of(f)
+	for i = #t.gens, 1, -1 do
+		local g = gens[t.gens[i]]
+		if not live_cover(g, s, f, p, r) then
+			if g and g.members[t.unit] then
+				g.members[t.unit] = nil
+				g.count = g.count - 1
+			end
+			table.remove(t.gens, i)
+		end
+	end
+	if #t.gens == 0 then
+		drop(t)
+		return cover_turret(turret, tick)
+	end
+	t.x, t.y, t.surface, t.force = p.x, p.y, s, f
 	return t
 end
 
@@ -731,6 +763,7 @@ local function look_turret(t, tick)
 		drop(t) -- removed by any means; nothing else tracks covered turrets
 		return
 	end
+	if reconcile(t, tick) ~= t then return end
 	stats.looks = stats.looks + 1
 	local h = turret.health
 	local lost = t.max - h
@@ -791,7 +824,10 @@ function S.on_tick(event)
 	flush()
 	if later then
 		for i = 1, #later do
-			look_gen(later[i], tick)
+			local g = later[i]
+			-- A second move in the same tick may have left two keys due now.
+			-- Consume the live deadline only once, not once per old key.
+			if gens[g.unit] == g and g.due == tick then look_gen(g, tick) end
 		end
 	end
 end
@@ -856,6 +892,8 @@ function S.on_lethal(event)
 		return
 	end
 	local tick = event.tick
+	t = reconcile(t, tick)
+	if not t then return end
 	local paid = pay(t, t.top, tick)
 	flush()
 	if paid < MIN_SAVE then
@@ -1062,7 +1100,14 @@ function S.on_cloned(event)
 	end
 end
 
--- A tower or a turret moved by a script (script_raised_teleported, Even Pickier Dollies).
+local function same_site(record, entity)
+	local p = entity.position
+	return record and record.x == p.x and record.y == p.y
+		and record.surface == entity.surface_index and record.force == entity.force_index
+end
+
+-- Native and Dolly notifications about the same accepted move converge on the
+-- recorded pose; a later move to a different position in this tick still counts.
 function S.on_moved(entity, tick)
 	if not (entity and entity.valid) then
 		return
@@ -1071,6 +1116,7 @@ function S.on_moved(entity, tick)
 	local name = entity.name
 	if name == TOWER then
 		local g = gens[unit]
+		if same_site(g, entity) then return end
 		local energy = g and g.buf and g.buf.valid and g.buf.energy or 0
 		remove_gen(unit)
 		add_gen(entity, energy, tick)
@@ -1080,9 +1126,8 @@ function S.on_moved(entity, tick)
 		return
 	end
 	local t = turrets[unit]
-	if t then
-		drop(t)
-	end
+	if same_site(t, entity) then return end
+	if t then drop(t) end
 	cover_turret(entity, tick)
 end
 

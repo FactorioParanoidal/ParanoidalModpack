@@ -45,8 +45,9 @@ function M.level_value(base, steps, done)
 	if done <= 0 then
 		return base
 	end
-	local step = (base * 10 ^ math.ceil(done / steps) - base) / steps
-	return base + step * ((done - 1) % steps + 1)
+	local start = base * 10 ^ math.floor((done - 1) / steps)
+	local progress = ((done - 1) % steps + 1) / steps
+	return start * (1 + 9 * progress)
 end
 
 function M.buffer_name(size, rate)

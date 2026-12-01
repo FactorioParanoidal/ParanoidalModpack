@@ -602,6 +602,14 @@ local function update(T)
     return
   end
 
+  if entity.force_index ~= T.force or entity.surface_index ~= T.surface then
+    -- The cached power/repair state still belongs to the old tower owner.
+    T.targets = {}
+    set_warning(T, false)
+    deactivate(T)
+    return
+  end
+
   local eei = T.eei
   if not (eei and eei.valid) then
     eei = create_energy(T)
@@ -619,7 +627,7 @@ local function update(T)
 
   for k, e in pairs(targets) do
     local missing
-    if e.valid then
+    if e.valid and e.surface == surface and e.force == force then
       local health = e.health
       if health and health > 0 then
         local m = e.max_health - health
@@ -637,12 +645,16 @@ local function update(T)
       if not (stack.valid_for_read and stack.is_repair_tool) then no_pack = true break end
       local speed = pack_speed(stack)
       if speed <= 0 then no_pack = true break end
-      local heal = missing < shot and missing or shot
+      local wanted = min(missing, shot)
+      -- One beam may spend only the current pack. Subsequent beams can use
+      -- the next pack in the stack after this pack has been used up.
+      local durability = min(stack.durability, wanted / speed)
+      if durability <= 0 then no_pack = true break end
+      local heal = min(wanted, durability * speed)
       local cost = heal * ENERGY_PER_HP
       if energy < cost then break end
       energy = energy - cost
-      -- One repair pack heals speed * durability HP, the same as repairing by hand.
-      stack.drain_durability(heal / speed)
+      stack.drain_durability(durability)
       e.health = e.health + heal
       if heal >= missing then targets[k] = nil end
       surface.create_entity
@@ -1103,6 +1115,8 @@ function R.on_moved(entity)
   if not (entity and entity.valid and entity.name == TURRET) then return end
   local T = data.turrets[entity.unit_number]
   if T then
+    local p = entity.position
+    if T.x == p.x and T.y == p.y and T.force == entity.force_index and T.surface == entity.surface_index then return end
     relocate(T)
     placement.tower_changed(entity)
   end
