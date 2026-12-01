@@ -154,16 +154,14 @@ function check_container_for_items_pay_part(container,items)
 local paid_all =true
 local paid=0
 for k=#items,1,-1 do
-	local has = container.get_item_count(items[k].name)
-	local count = items[k].count 
+	local count = items[k].count
 	local removed = container.remove_item(items[k])
 	paid = paid + removed
 	if removed==count then
 		table.remove(items,k)
 		else
 		paid_all=false 
-		if removed>0 then 
-			paid = paid + removed
+		if removed>0 then
 			items[k].count = items[k].count - removed
 			end		
 		end

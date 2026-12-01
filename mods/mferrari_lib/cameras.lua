@@ -238,9 +238,14 @@ end
 -- Gui click
 function CameraClose(player,gui)
 local frame = gui.parent.parent
-local name = frame.name
-del_list(storage.active_player_cameras[player.name], name)
-table.remove(storage.active_player_cameras[player.name],c)
+local cams = storage.active_player_cameras[player.name]
+if cams then del_list(cams, frame.name) end
+for i = #storage.mf_frame_cameras, 1, -1 do
+	if storage.mf_frame_cameras[i].camframe == frame then
+		table.remove(storage.mf_frame_cameras, i)
+		break
+	end
+end
 frame.destroy()
 end
 
@@ -313,10 +318,12 @@ if #storage.mf_frame_cameras>0 then
 				if mf_camera_chart and game.tick%60==0 then
 					if cam.position then player.force.chart(game.surfaces[cam.surface_index], GetAreaAroundPos(cam.position,20)) end
 					end
-				end
 			end
+		else
+			table.remove(storage.mf_frame_cameras, K)
 		end
 	end
+end
 end
 
 
@@ -371,6 +378,7 @@ end
 
 
 function close_all_cameras_from_surface(surface)
+if type(surface) == "number" then surface = game.surfaces[surface] end
 for K=#storage.mf_frame_cameras,1,-1 do
 	local camera_props = storage.mf_frame_cameras[K]
 	local frame = camera_props.camframe

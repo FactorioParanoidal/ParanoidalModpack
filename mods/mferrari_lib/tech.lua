@@ -101,7 +101,7 @@ function get_techs_available_for_force(force,excludes,with_ingredients, allow_lo
   function GetTechCost(tech,mp)
     local ing = tech.research_unit_ingredients
     local c = tech.research_unit_count
-    if c<=0 then c=game.evaluate_expression(tech.research_unit_count_formula, {L=tech.level, l=tech.level}) end
+    if c<=0 then c=helpers.evaluate_expression(tech.research_unit_count_formula, {L=tech.level, l=tech.level}) end
     mp=mp or 1
     local cost = {}
     for k,i in pairs (ing) do

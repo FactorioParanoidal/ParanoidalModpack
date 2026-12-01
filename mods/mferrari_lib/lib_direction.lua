@@ -1,6 +1,7 @@
 
 --- @class lib_direction
 local lib_direction = {}
+local direction_count = 16
 
 --- defines.direction.north
 lib_direction.north = defines.direction.north
@@ -23,7 +24,7 @@ lib_direction.southwest = defines.direction.southwest
 --- @param direction defines.direction
 --- @return defines.direction
 function lib_direction.opposite(direction)
-  return (direction + 4) % 8 --[[@as defines.direction]]
+  return (direction + direction_count / 2) % direction_count --[[@as defines.direction]]
 end
 
 --- Calculate the next four-way or eight-way direction.
@@ -31,7 +32,7 @@ end
 --- @param eight_way? boolean
 --- @return defines.direction
 function lib_direction.next(direction, eight_way)
-  return (direction + (eight_way and 1 or 2)) % 8 --[[@as defines.direction]]
+  return (direction + (eight_way and 2 or 4)) % direction_count --[[@as defines.direction]]
 end
 
 --- Calculate the previous four-way or eight-way direction.
@@ -39,14 +40,14 @@ end
 --- @param eight_way? boolean
 --- @return defines.direction
 function lib_direction.previous(direction, eight_way)
-  return (direction + (eight_way and -1 or -2)) % 8 --[[@as defines.direction]]
+  return (direction - (eight_way and 2 or 4)) % direction_count --[[@as defines.direction]]
 end
 
 --- Calculate an orientation from a direction.
 --- @param direction defines.direction
 --- @return RealOrientation
 function lib_direction.to_orientation(direction)
-  return direction / 8 --[[@as RealOrientation]]
+  return direction / direction_count --[[@as RealOrientation]]
 end
 
 --- Calculate a vector from a direction.
@@ -113,12 +114,9 @@ end
 --- @return defines.direction
 function lib_direction.from_positions(source, target, round)
   local deg = math.deg(math.atan2(target.y - source.y, target.x - source.x))
-  local direction = (deg + 90) / 45
-  if direction < 0 then
-    direction = direction + 8
-  end
+  local direction = ((deg + 90) / (360 / direction_count)) % direction_count
   if round then
-    direction = math_round(direction)
+    direction = math_round(direction) % direction_count
   end
   return direction --[[@as defines.direction]]
 end

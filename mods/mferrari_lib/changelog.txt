@@ -14,6 +14,10 @@ Version: 0.6.6
     - Read temperature and aux together when choosing worms for a scripted attack.
     - Keep an existing speech bubble when the text is unchanged.
   Bugfixes:
+    - Credit each removed item once in partial payments.
+    - Remove only the closed camera's slot and retire camera records for the surface being deleted.
+    - Use Factorio 2.1 direction units in turn, orientation and position conversions.
+    - Use the current event, log file and formula evaluation APIs in legacy runtime helpers.
     - Remove expired speech bubbles from the registry; nest placement searches within 64 tiles and falls back to the original origin if needed.
     - CallFrenzyAttack checks for enemy nests when a different force's spawner is found first, so Rampant can handle or refuse the attack.
     - Paranoidal fork: CallFrenzyAttack no longer reads an invalid target entity
