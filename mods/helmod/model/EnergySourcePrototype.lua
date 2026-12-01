@@ -248,7 +248,7 @@ end
 ---@return table
 function BurnerPrototype:toData()
   local data = {}
-  data.emissions = self.lua_prototype.emissions
+  data.emissions_per_joule = self.lua_prototype.emissions_per_joule
   data.effectivity = self.lua_prototype.effectivity
   data.fuel_inventory_size = self.lua_prototype.fuel_inventory_size
   data.burnt_inventory_size = self.lua_prototype.burnt_inventory_size
@@ -261,7 +261,7 @@ end
 ---Return string
 ---@return string
 function BurnerPrototype:toString()
-  return game.table_to_json(self:toData())
+  return helpers.table_to_json(self:toData())
 end
 
 -------------------------------------------------------------------------------

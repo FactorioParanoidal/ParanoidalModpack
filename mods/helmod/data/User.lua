@@ -571,69 +571,62 @@ function User.update()
     end
 end
 
-function User.queryTranslate(localised_string, name)
-    local translated_ids = User.get("translated_ids") or {}
-    local translated_id = Player.native().request_translation(localised_string)
-    if translated_id == nil then return nil end
-    translated_ids[translated_id] = name or true
-    User.set("translated_ids", translated_ids)
-    return translated_id
+---Get the current player's locale-scoped translation state. Older saved data is refreshed lazily.
+function User.getTranslationState()
+    local data_user = User.get()
+    if data_user.translation_epoch == nil or data_user.translation_locale ~= Player.native().locale then
+        User.resetTranslate()
+    end
+    return data_user
 end
+
+function User.queryTranslate(localised_string, name, selector)
+    local state = User.getTranslationState()
+    local key = selector .. "/" .. name
+    if state.translated[key] ~= nil then return nil end
+    local pending = state.translation_pending[selector]
+    if not pending then
+        pending = {}
+        state.translation_pending[selector] = pending
+    end
+    if pending[name] then return pending[name] end
+    local id = Player.native().request_translation(localised_string)
+    if id ~= nil then
+        state.translated_ids[id] = { selector = selector, name = name }
+        pending[name] = id
+    end
+    return id
+end
+
 -------------------------------------------------------------------------------
 ---Add translate
----@param request EventData.on_string_translated --{player_index=number, localised_string=#string, result=#string, translated=#boolean}
+---@param request EventData.on_string_translated
 function User.addTranslate(request)
-    local translated_ids = User.get("translated_ids") or {}
-    local name = translated_ids[request.id]
-    -- skip if is not helmod request
-    if name == nil then return end
-    translated_ids[request.id] = nil
-    User.set("translated_ids", translated_ids)
+    local state = User.getTranslationState()
+    local entry = state.translated_ids[request.id]
+    if not entry then return end  -- foreign request or obsolete locale
+    state.translated_ids[request.id] = nil
+    state.translation_pending[entry.selector][entry.name] = nil
+    -- Keep failed lookups as resolved fallback-to-ID, not permanently pending.
+    state.translated[entry.selector .. "/" .. entry.name] = request.translated and request.result or false
+end
 
-    if request.translated == true then
-        if type(name) == "string" then
-            User.get("translated")[name] = request.result
-            return
-        end
-
-        local localised_string = request.localised_string
-        local string_translated = request.result
-        if type(localised_string) == "table" then
-            local localised_value = localised_string[1]
-            if localised_value ~= nil and localised_value ~= "" then
-                local _, key = string.match(localised_value, "([^.]*).([^.]*)")
-                if key ~= nil and key ~= "" then
-                    local translated = User.get("translated")
-                    translated[key] = string_translated
-                end
-            end
-        end
-    end
+function User.getTranslate(name, selector)
+    return User.getTranslationState().translated[selector .. "/" .. name] or name
 end
 
 -------------------------------------------------------------------------------
----Is translate
----@return boolean
-function User.isTranslate()
-    local translated = User.get("translated")
-    return translated ~= nil and table.size(translated) > 0
-end
-
--------------------------------------------------------------------------------
----Get translate
----@param name string
----@return any
-function User.getTranslate(name)
-    local translated = User.get("translated")
-    if translated == nil or translated[name] == nil then return name end
-    return translated[name]
-end
-
--------------------------------------------------------------------------------
----Reset translate
+---Reset the current player's translations and derived selector groups only.
 function User.resetTranslate()
     local data_user = User.get()
-    data_user["translated"] = {}
+    data_user.translation_locale = Player.native().locale
+    data_user.translation_epoch = (data_user.translation_epoch or 0) + 1
+    data_user.translated = {}
+    data_user.translated_ids = {}
+    data_user.translation_pending = {}
+    for _, cached in pairs(data_user.cache or {}) do
+        cached.list_group, cached.list_subgroup, cached.list_group_elements = nil, nil, nil
+    end
 end
 
 -------------------------------------------------------------------------------

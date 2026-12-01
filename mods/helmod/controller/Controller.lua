@@ -195,6 +195,7 @@ function Controller:cleanController(player)
       end
     end
   end
+  User.set("panel_close_before_main", {})
 end
 
 -------------------------------------------------------------------------------
@@ -527,20 +528,23 @@ function Controller:onGuiSetting(event)
   end
 end
 
-Controller.panel_close_before_main = {}
 -------------------------------------------------------------------------------
 ---Prepare main display
 ---
 function Controller:openMainPanel()
   if self:isOpened() then
-    if #Controller.panel_close_before_main == 0 then
-      self:cleanController(Player.native())
-      game.tick_paused = false
-    else
-      local last_form_name = Controller.panel_close_before_main[#Controller.panel_close_before_main]
-      local view = Controller:getView(last_form_name)
-      view:close()
+    local stack = User.get("panel_close_before_main")
+    while #stack > 0 do
+      local view = self:getView(stack[#stack])
+      if view and view:isOpened() then
+        view:close()
+        return
+      end
+      -- Older entries can survive a destroyed form or a view no longer registered after load.
+      table.remove(stack)
     end
+    self:cleanController(Player.native())
+    game.tick_paused = false
   else
     local current_tab = "HMProductionPanel"
     local parameter_name = string.format("%s_%s", current_tab, "objects")

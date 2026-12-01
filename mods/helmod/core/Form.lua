@@ -347,7 +347,7 @@ function Form:open(event)
   end
 
   if self.panel_close_before_main then
-    table.insert(Controller.panel_close_before_main, self.classname)
+    table.insert(User.get("panel_close_before_main"), self.classname)
   end
   return true
 end
@@ -607,10 +607,9 @@ function Form:close(force)
   end
 
   if self.panel_close_before_main then
-    for index, value in ipairs(Controller.panel_close_before_main) do
-      if self.classname == value then
-        table.remove(Controller.panel_close_before_main, index)
-      end
+    local stack = User.get("panel_close_before_main")
+    for index = #stack, 1, -1 do
+      if self.classname == stack[index] then table.remove(stack, index) end
     end
   end
 end

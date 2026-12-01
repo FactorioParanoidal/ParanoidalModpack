@@ -8,6 +8,12 @@ Date: 2026-06-19
   Features:
     - Added pipette tool to create combinator from input or ouput items
   Bugfixes:
+    - Isolated planner close order and selector translation caches by player, classifier and locale.
+    - Corrected hidden-product tooltip labels and omitted row counts.
+    - Filtered ordinary recipe hosts by fixed recipe and compatible fluid port roles and counts.
+    - Kept fluid temperature constraints distinct and tested compatibility in producer-to-input order in both solvers.
+    - Applied productivity exclusions before averaging a roll and preserved the roll when splitting it by output quality.
+    - Updated electric and burner debug serializers to the Factorio 2.1 API.
     - The building-summary combinator keeps separate signals for the same item at different qualities.
     - Small display ratios and large UI scales no longer produce nonpositive index-table columns or a negative prototype-filter panel minimum height; saved ratios and model calculations are unchanged.
     - Paranoidal: opening a recipe selector from a product waits for that product's translation before filtering, including with a partially populated translation cache. The first opening now uses the translated name and shows the same recipes as reopening the window.

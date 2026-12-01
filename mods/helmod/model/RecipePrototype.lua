@@ -128,6 +128,58 @@ RecipePrototype = newclass(Prototype, function(base, object, object_type)
     end
 end)
 
+local function fluid_rows(rows)
+    local fluids = {}
+    for _, row in ipairs(rows or {}) do
+        if row.type == "fluid" then fluids[#fluids + 1] = row end
+    end
+    return fluids
+end
+
+local function fits_fluid_role(rows, boxes, filters_apply)
+    if #rows > #boxes then return false end
+    local assigned = {}
+    local function assign(row, seen)
+        local index = row.fluidbox_index or 0
+        for i, box in ipairs(boxes) do
+            if not seen[i] and (index == 0 or index == i)
+                and (not filters_apply or not box.filter or box.filter.name == row.name) then
+                seen[i] = true
+                if not assigned[i] or assign(assigned[i], seen) then
+                    assigned[i] = row
+                    return true
+                end
+            end
+        end
+        return false
+    end
+    for _, row in ipairs(rows) do
+        if not assign(row, {}) then return false end
+    end
+    return true
+end
+
+-- Runtime fluidbox prototypes carry roles and entity indices. Fuel boxes do not serve recipes.
+local function fits_recipe(machine, recipe_name, inputs, outputs)
+    local fixed_recipe = machine.fixed_recipe
+    if fixed_recipe and fixed_recipe.name ~= recipe_name then return false end
+    if #inputs == 0 and #outputs == 0 then return true end
+
+    local energy_source = machine.fluid_energy_source_prototype
+    local fuel = energy_source and energy_source.fluid_box
+    local spent = energy_source and energy_source.output_fluid_box
+    local in_boxes, out_boxes = {}, {}
+    for _, box in ipairs(machine.fluidbox_prototypes or {}) do
+        if (not fuel or box.index ~= fuel.index) and (not spent or box.index ~= spent.index) then
+            if box.production_type == "input" then in_boxes[#in_boxes + 1] = box end
+            if box.production_type == "output" then out_boxes[#out_boxes + 1] = box end
+        end
+    end
+    -- The API explicitly ignores prototype filters on assembling machines.
+    local filters_apply = machine.type ~= "assembling-machine"
+    return fits_fluid_role(inputs, in_boxes, filters_apply) and fits_fluid_role(outputs, out_boxes, filters_apply)
+end
+
 --- Return allowed machines
 ---@return table
 function RecipePrototype:getAllowedMachines()
@@ -140,6 +192,10 @@ function RecipePrototype:getAllowedMachines()
         all_productions = Player.getOffshorePumps(self.lua_prototype.name)
     else
         local recipe_ingredient_count = self:getIngredientCount()
+        local recipe_native = self.lua_type == defines.mod.recipes.recipe.name
+            and self.lua_prototype ~= nil and self.lua_prototype.object_name == "LuaRecipePrototype"
+        local fluid_inputs = recipe_native and fluid_rows(self:getRawIngredients())
+        local fluid_outputs = recipe_native and fluid_rows(self:getRawProducts())
         local all_ready = {}
         local categories = self:getAllCategories()
         local categories_machines = Player.getCategoriesMachines()
@@ -153,7 +209,8 @@ function RecipePrototype:getAllowedMachines()
                         local factory_ingredient_count = factory_prototype:getIngredientCount()
                         --- check ingredient limitation
                         if factory_ingredient_count >= recipe_ingredient_count then
-                            is_valid = true
+                            is_valid = not recipe_native
+                                or fits_recipe(factory_prototype:native(), self.lua_prototype.name, fluid_inputs, fluid_outputs)
                         end
                         --- check mineable require
                         if self.lua_prototype.name ~= nil and self.lua_type == defines.mod.recipes.resource.name then
@@ -441,39 +498,24 @@ function RecipePrototype:getQualityProducts(factory, quality)
         quality_effect = factory.effects.quality or 0
     end
 
-    if quality_effect > 0 then
-        local quality_products = {}
-        local probability_results = ModelCompute.computeQualityProbability(lua_quality, quality_effect)
-        if probability_results ~= nil then
-            for key, probability_result in pairs(probability_results) do
-                for _, raw_product in pairs(raw_products) do
-                    if raw_product.type == "item" then
-                        if key == 0 then
-                            raw_product.quality = probability_result.name
-                            raw_product.quality_probality = probability_result.probability
-                        else
-                            local quality_product = Product(raw_product):clone()
-                            quality_product.quality = probability_result.name
-                            quality_product.quality_probality = probability_result.probability
-                            table.insert(quality_products, quality_product)
-                        end
-                    end
-                end
+    local probability_results = ModelCompute.computeQualityProbability(lua_quality, quality_effect)
+    if probability_results == nil then return raw_products end
+    local quality_products = {}
+    for _, raw_product in ipairs(raw_products) do
+        if raw_product.type == "item" then
+            for i = 0, #probability_results do
+                local probability_result = probability_results[i]
+                -- Keep the raw roll and its exclusions intact until expected yields are computed.
+                local quality_product = table.deepcopy(raw_product)
+                quality_product.quality = probability_result.name
+                quality_product.quality_probality = probability_result.probability
+                quality_products[#quality_products + 1] = quality_product
             end
-        end
-        if #quality_products > 0 then
-            for _, quality_product in pairs(quality_products) do
-                table.insert(raw_products, quality_product)
-            end
-        end
-    else
-        for _, raw_product in pairs(raw_products) do
-            if raw_product.type == "item" then
-                raw_product.quality = lua_quality.name
-            end
+        else
+            quality_products[#quality_products + 1] = raw_product
         end
     end
-    return raw_products
+    return quality_products
 end
 
 -------------------------------------------------------------------------------

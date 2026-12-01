@@ -28,6 +28,7 @@ function EventController.start()
 
   EventController.pcallEvent(defines.events.on_player_created, EventController.onPlayerCreated)
   EventController.pcallEvent(defines.events.on_player_joined_game, EventController.onPlayerJoinedGame)
+  EventController.pcallEvent(defines.events.on_player_locale_changed, EventController.onPlayerLocaleChanged)
   EventController.pcallEvent(defines.events.on_runtime_mod_setting_changed, EventController.onRuntimeModSettingChanged)
   EventController.pcallEvent(defines.events.on_console_command, EventController.onConsoleCommand)
   EventController.pcallEvent(defines.events.on_gui_location_changed, EventController.onGuiLocationChanged)
@@ -205,11 +206,16 @@ function EventController.onNthTick(NthTickEvent)
 end
 
 -------------------------------------------------------------------------------
+---On player locale changed
+function EventController.onPlayerLocaleChanged(event)
+  if Player.load(event).native() then User.resetTranslate() end
+end
+
+-------------------------------------------------------------------------------
 ---On string translated
----@param event table {player_index=number, localised_ string=string, result=string, translated=boolean}
+---@param event EventData.on_string_translated
 function EventController.onStringTranslated(event)
-  Player.load(event)
-  Controller:onStringTranslated(event)
+  if Player.load(event).native() then Controller:onStringTranslated(event) end
 end
 
 

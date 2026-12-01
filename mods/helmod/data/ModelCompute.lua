@@ -585,6 +585,16 @@ function ModelCompute.prepareBlockObjectives(block)
 end
 
 -------------------------------------------------------------------------------
+-- Re-key saved inputs by their actual descriptors. In old plans a one-sided
+-- requirement had a bare key, but its stored descriptor still has the bound.
+local function saved_inputs(elements)
+    local inputs = {}
+    for _, element in pairs(elements or {}) do
+        if element.input ~= nil then inputs[Product(element):getTableKey()] = element.input end
+    end
+    return inputs
+end
+
 ---Prepare products and ingredients of block
 ---@param block BlockData
 function ModelCompute.prepareBlockElements(block)
@@ -684,22 +694,21 @@ function ModelCompute.prepareBlockElements(block)
             end
         end
 
+        local product_inputs = block.by_factory ~= true and saved_inputs(block.products) or {}
+        local ingredient_inputs = block.by_factory ~= true and saved_inputs(block.ingredients) or {}
         -- prepare state
         -- state = 0 => product
         -- state = 1 => main product
         -- state = 2 => remaining product
         for i, block_product in pairs(block_products) do
             local product_key = Product(block_product):getTableKey()
-            -- copy input value
-            if block.by_factory ~= true and block.products ~= nil and block.products[product_key] ~= nil then
-                block_product.input = block.products[product_key].input
-            end
+            block_product.input = product_inputs[product_key]
             -- set state
             if block_product.type == "fluid" then
                 local main_fluid = true;
                 for key, block_ingredient in pairs(block_ingredients) do
                     if block_ingredient.type == "fluid" and block_ingredient.name == block_product.name then
-                        if ModelCompute.checkLinkedTemperatureFluid(block_product, block_ingredient, true) then
+                        if Product.acceptsFluid(block_product, block_ingredient) then
                             main_fluid = false
                         end
                     end
@@ -720,16 +729,13 @@ function ModelCompute.prepareBlockElements(block)
 
         for i, block_ingredient in pairs(block_ingredients) do
             local ingredient_key = Product(block_ingredient):getTableKey()
-            -- copy input value
-            if block.by_factory ~= true and block.ingredients ~= nil and block.ingredients[ingredient_key] ~= nil then
-                block_ingredient.input = block.ingredients[ingredient_key].input
-            end
+            block_ingredient.input = ingredient_inputs[ingredient_key]
             -- set state
             if block_ingredient.type == "fluid" then
                 local main_fluid = true;
                 for key, block_product in pairs(block_products) do
                     if block_product.type == "fluid" and block_product.name == block_ingredient.name then
-                        if ModelCompute.checkLinkedTemperatureFluid(block_ingredient, block_product, true) then
+                        if Product.acceptsFluid(block_product, block_ingredient) then
                             main_fluid = false
                         end
                     end
@@ -750,52 +756,6 @@ function ModelCompute.prepareBlockElements(block)
         block.products = block_products
         block.ingredients = block_ingredients
     end
-end
--------------------------------------------------------------------------------
----Check Linked Temperature Fluid
----@param item1 table
----@param item2 table
----@param by_product boolean
----@return boolean
-function ModelCompute.checkLinkedTemperatureFluid(item1, item2, by_product)
-    local result = false
-
-    local product, ingredient
-    if by_product ~= false then
-        product = item1
-        ingredient = item2
-    else
-        product = item2
-        ingredient = item1
-    end
-    if product.key == ingredient.key then
-        return true
-    end
-
-    local T = product.temperature
-    local T2 = ingredient.temperature
-    local T2min = ingredient.minimum_temperature
-    local T2max = ingredient.maximum_temperature
-    if T ~= nil or T2 ~= nil or T2min ~= nil or T2max ~= nil then
-        ---traitement seulement si une temperature
-        if T2min == nil and T2max == nil then
-            ---Temperature sans intervale
-            if T == nil or T2 == nil or T2 == T then
-                result = true
-            end
-        else
-            ---Temperature avec intervale
-            ---securise les valeurs
-            T = T or 25
-            T2min = T2min or -defines.constant.max_float
-            T2max = T2max or defines.constant.max_float
-            if T >= T2min and T <= T2max then
-                result = true
-            end
-        end
-    end
-
-    return result
 end
 -------------------------------------------------------------------------------
 ---Compute production block
@@ -1171,8 +1131,7 @@ function ModelCompute.computeQualityProbability(lua_quality, quality_effect)
     if current_probability < 0 then
         current_probability = 0
     end
-    local result = {name = lua_quality.name, probability = current_probability}
-    table.insert(results, 0, result)
+    results[0] = {name = lua_quality.name, probability = current_probability}
     return results
 end
 
@@ -1203,7 +1162,7 @@ function ModelCompute.computeNextQualityProbability(lua_quality, quality_effect)
         quality_effect = 1
     end
     local result = {name = lua_quality.name, probability = quality_effect - previous_probability}
-    table.insert(results, 0, result)
+    table.insert(results, 1, result)
     return results
 end
 

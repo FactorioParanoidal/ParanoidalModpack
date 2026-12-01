@@ -332,8 +332,8 @@ function SolverMatrix:get_block_matrix(block, parameters)
                 
                 child_factory_speed = recipe.factory.speed or 0
 
-                child_products = recipe_prototype:getProducts(recipe.factory)
-                child_ingredients = recipe_prototype:getIngredients(recipe.factory)
+                child_products = recipe_prototype:getQualityProducts(recipe.factory, recipe.quality)
+                child_ingredients = recipe_prototype:getQualityIngredients(recipe.factory, recipe.quality)
             end
 
             
@@ -372,6 +372,7 @@ function SolverMatrix:get_block_matrix(block, parameters)
                 lua_products[product_key] = {
                     name = lua_product.name,
                     type = lua_product.type,
+                    quality = lua_product.quality,
                     amount = product_amount,
                     temperature = lua_product.temperature,
                     minimum_temperature = lua_product.minimum_temperature,
@@ -396,6 +397,7 @@ function SolverMatrix:get_block_matrix(block, parameters)
                     lua_ingredients[ingredient_key] = {
                         name = lua_ingredient.name,
                         type = lua_ingredient.type,
+                        quality = lua_ingredient.quality,
                         amount = ingredient_amount,
                         temperature = lua_ingredient.temperature,
                         minimum_temperature = lua_ingredient.minimum_temperature,
@@ -702,47 +704,10 @@ function SolverMatrix:linkTemperatureFluid(matrix, by_product)
 end
 
 -------------------------------------------------------------------------------
----Check Linked Temperature Fluid
----@param item1 table
----@param item2 table
----@param by_product boolean
----@return boolean
-function SolverMatrix:checkLinkedTemperatureFluid(item1, item2, by_product)
-    local result = false
-
-    local product, ingredient
-    if by_product ~= false then
-        product = item1
-        ingredient = item2
-    else
-        product = item2
-        ingredient = item1
-    end
-
-    if product.key ~= ingredient.key then
-        local T = product.product.temperature
-        local T2 = ingredient.product.temperature
-        local T2min = ingredient.product.minimum_temperature
-        local T2max = ingredient.product.maximum_temperature
-        if T ~= nil or T2 ~= nil or T2min ~= nil or T2max ~= nil then
-            ---traitement seulement si une temperature
-            if T2min == nil and T2max == nil then
-                ---Temperature sans intervale
-                if T == nil or T2 == nil or T2 == T then
-                    result = true
-                end
-            else
-                ---Temperature avec intervale
-                ---securise les valeurs
-                T = T or 25
-                T2min = T2min or -defines.constant.max_float
-                T2max = T2max or defines.constant.max_float
-                if T >= T2min and T <= T2max then
-                    result = true
-                end
-            end
-        end
-    end
-
-    return result
+---Translate signed columns to physical roles before checking compatibility.
+function SolverMatrix:checkLinkedTemperatureFluid(positive, negative, by_product)
+    -- get_block_matrix negates all recipe rows for an ingredient solve.
+    local product, ingredient = positive, negative
+    if by_product == false then product, ingredient = negative, positive end
+    return product.key ~= ingredient.key and Product.acceptsFluid(product.product, ingredient.product)
 end

@@ -897,47 +897,10 @@ function SolverLinkedMatrix:linkTemperatureFluid(matrix, by_product)
 end
 
 -------------------------------------------------------------------------------
----Check Linked Temperature Fluid
----@param item1 table
----@param item2 table
----@param by_product boolean
----@return boolean
-function SolverLinkedMatrix:checkLinkedTemperatureFluid(item1, item2, by_product)
-    local result = false
-
-    local product, ingredient
-    if by_product ~= false then
-        product = item1
-        ingredient = item2
-    else
-        product = item2
-        ingredient = item1
-    end
-
-    if product.key ~= ingredient.key then
-        local T = product.product.temperature
-        local T2 = ingredient.product.temperature
-        local T2min = ingredient.product.minimum_temperature
-        local T2max = ingredient.product.maximum_temperature
-        if T ~= nil or T2 ~= nil or T2min ~= nil or T2max ~= nil then
-            ---traitement seulement si une temperature
-            if T2min == nil and T2max == nil then
-                ---Temperature sans intervale
-                if T == nil or T2 == nil or T2 == T then
-                    result = true
-                end
-            else
-                ---Temperature avec intervale
-                ---securise les valeurs
-                T = T or 25
-                T2min = T2min or -defines.constant.max_float
-                T2max = T2max or defines.constant.max_float
-                if T >= T2min and T <= T2max then
-                    result = true
-                end
-            end
-        end
-    end
-
-    return result
+---Translate signed columns to physical roles before checking compatibility.
+function SolverLinkedMatrix:checkLinkedTemperatureFluid(positive, negative, by_product)
+    -- get_block_matrix negates all recipe rows for an ingredient solve.
+    local product, ingredient = positive, negative
+    if by_product == false then product, ingredient = negative, positive end
+    return product.key ~= ingredient.key and Product.acceptsFluid(product.product, ingredient.product)
 end

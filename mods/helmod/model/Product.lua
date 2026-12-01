@@ -55,20 +55,10 @@ function Product:getTableKey()
       if T ~= nil then
         return string.format("%s#%s", self.lua_prototype.name,T)
       end
-      local Tmin = self.lua_prototype.minimum_temperature 
+      local Tmin = self.lua_prototype.minimum_temperature
       local Tmax = self.lua_prototype.maximum_temperature
       if Tmin ~= nil or Tmax ~= nil then
-        Tmin = Tmin or -1e300
-        Tmax = Tmax or 1e300
-        if Tmin < -1e300 and Tmax < 1e300 then
-          return string.format("%s#inf#%s", self.lua_prototype.name, Tmax)
-        end
-        if Tmin > -1e300 and Tmax > 1e300 then
-          return string.format("%s#%s#inf", self.lua_prototype.name, Tmin)
-        end
-        if Tmin > -1e300 and Tmax < 1e300 then
-          return string.format("%s#%s#%s", self.lua_prototype.name, Tmin, Tmax)
-        end
+        return string.format("%s#%s#%s", self.lua_prototype.name, Tmin or "inf", Tmax or "inf")
       end
     end
     if self.lua_prototype.quality == nil or self.lua_prototype.quality == "normal" then
@@ -77,6 +67,25 @@ function Product:getTableKey()
     return string.format("%s#%s", self.lua_prototype.name,self.lua_prototype.quality or "normal")
   end
   return "unknow"
+end
+
+-------------------------------------------------------------------------------
+---Whether the physical output satisfies an input, regardless of the solving direction.
+function Product.acceptsFluid(product, ingredient)
+  if product.name ~= ingredient.name then return false end
+  local exact = ingredient.temperature
+  local low = ingredient.minimum_temperature
+  local high = ingredient.maximum_temperature
+  if exact == nil and low == nil and high == nil then return true end
+
+  local temperature = product.temperature
+  if temperature == nil then
+    local fluid = Player.getFluidPrototype(product.name)
+    temperature = fluid and fluid.default_temperature
+  end
+  if temperature == nil then return false end
+  return (exact == nil or temperature == exact)
+    and (low == nil or temperature >= low) and (high == nil or temperature <= high)
 end
 
 -------------------------------------------------------------------------------
@@ -124,27 +133,9 @@ function Product:getElementAmount()
   local element = self.lua_prototype
   if element == nil then return 0 end
 
-  local amount = element.amount
-  if amount ~= nil then
-    ---In 0.17, it seems probability can be used with just 'amount' and it
-    ---doesn't need to use amount_min/amount_max
-    local probability = probability_of(element)
-    if probability ~= nil then
-      amount = amount * probability
-    end
-  else
-    local probability = probability_of(element)
-    if probability ~= nil and element.amount_min ~= nil and  element.amount_max ~= nil then
-      amount = ((element.amount_min + element.amount_max) * probability / 2)
-    end
-  end
-
-  if element.extra_count_fraction ~= nil then
-    local extra_count_fraction = element.extra_count_fraction or 0
-    amount = amount + extra_count_fraction
-  end
-
-  return amount or 0
+  local minimum = element.amount or element.amount_min or 0
+  local maximum = element.amount or element.amount_max or minimum
+  return ((minimum + maximum) / 2 + (element.extra_count_fraction or 0)) * (probability_of(element) or 1)
 end
 
 -------------------------------------------------------------------------------
@@ -154,23 +145,25 @@ function Product:getBonusAmount()
   local element = self.lua_prototype
   if element == nil then return 0 end
 
-  local catalyst_amount = element.catalyst_amount or 0
-  local probability = probability_of(element) or 1
-  local amount = 0
-  ---If amount not specified, amount_min, amount_max and probability must all be specified.
-  ---Minimal amount of the item or fluid to give. Has no effect when amount is specified.
-  ---Maximum amount of the item or fluid to give. Has no effect when amount is specified.
-  if probability_of(element) ~= nil and element.amount_min ~= nil and  element.amount_max ~= nil then
-    amount = (element.amount_min + element.amount_max) / 2
+  -- The catalyst field is used by Helmod's own synthetic products, not by ItemProduct.
+  local ignored = element.ignored_by_productivity or element.catalyst_amount or 0
+  local chance = probability_of(element) or 1
+  local minimum = element.amount or element.amount_min or 0
+  local maximum = element.amount or element.amount_max or minimum
+  local extra = element.extra_count_fraction or 0
+  if minimum == maximum then return math.max(0, minimum + extra - ignored) * chance end
+  if self:getType() == "item" then
+    local total = maximum - minimum + 1
+    local first = math.max(minimum, ignored + 1)
+    local count = math.max(0, maximum - first + 1)
+    local total_yield = count * (first + maximum - 2 * ignored) / 2
+    local extra_rolls = math.max(0, maximum - math.max(minimum, ignored) + 1)
+    return (total_yield + extra_rolls * extra) * chance / total
   end
-
-  if element.amount ~= nil then
-    amount = element.amount
-  end
-  if amount >= catalyst_amount then
-    return (amount - catalyst_amount) * probability
-  end
-  return 0
+  -- A fluid range is continuous; only the interval above the exclusion contributes.
+  local first = math.max(minimum, ignored)
+  if first >= maximum then return 0 end
+  return (first + maximum - 2 * ignored) / 2 * (maximum - first) / (maximum - minimum) * chance
 end
 
 -------------------------------------------------------------------------------
@@ -187,20 +180,10 @@ end
 ---@return number
 function Product:getBaseAmount(recipe)
   local amount = self:getElementAmount()
-  local bonus_amount = self:getBonusAmount() ---if there are no catalyst amount = bonus_amount
-  if recipe == nil then
-    return amount
-  end
-  local ignored = 0
-  if self.lua_prototype.ignored_by_productivity then
-    ignored = self.lua_prototype.ignored_by_productivity or 0
-  end
-  local amount_by_productivity = bonus_amount - ignored
-  -- value can not be negative
-  if amount_by_productivity > 0 then
-    return amount  + (bonus_amount - ignored) * self:getProductivityBonus(recipe)
-  end
-  return amount
+  if recipe == nil then return amount end
+  local eligible_amount = self:getBonusAmount()
+  if eligible_amount <= 0 then return amount end
+  return amount + eligible_amount * self:getProductivityBonus(recipe)
 end
 
 -------------------------------------------------------------------------------

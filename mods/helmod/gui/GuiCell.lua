@@ -1501,6 +1501,28 @@ GuiCellHiddenElement = newclass(GuiCell, function(base, ...)
     GuiCell.init(base, ...)
 end)
 
+local function hidden_element_tooltip(elements)
+    local more_limit = 25
+    local sprite_name = GuiElement.getSprite(defines.sprite_tooltip.expand_right)
+    local tooltip = { "", { "", string.format("[img=%s]", sprite_name), " ", defines.mod.tags.color.yellow, defines.mod.tags.font.default_bold,
+				{"tooltip.show-hidden-products"}, defines.mod.tags.font.close, defines.mod.tags.color.close }}
+    local sub_tooltip = { "" }
+    table.insert(tooltip, sub_tooltip)
+    for index, element in ipairs(elements) do
+        if index > more_limit then
+            table.insert(sub_tooltip, { "", "\n", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, {"tooltip.show-hidden-products-more", #elements - more_limit}, defines.mod.tags.font.close, defines.mod.tags.color.close})
+            break
+        end
+        local element_label = Player.getLocalisedName({ type = element.type, name = element.name })
+        GuiTooltip.appendLineQuantity(sub_tooltip, element.type, element.name, element.count or 0, element_label, element.quality or "normal")
+        if index % 18 == 0 then
+            sub_tooltip = {""}
+            table.insert(tooltip, sub_tooltip)
+        end
+    end
+    return tooltip
+end
+
 -------------------------------------------------------------------------------
 ---Create cell
 ---@param parent LuaGuiElement --container for element
@@ -1515,26 +1537,7 @@ function GuiCellHiddenElement:create(parent)
     row1.style.bottom_padding = 4
     row1.style.minimal_width = width
 
-    local more_limit = 25
-    local index = 0
-    local sprite_name = GuiElement.getSprite(defines.sprite_tooltip.expand_right)
-    local tooltip = { "", { "", string.format("[img=%s]", sprite_name), " ", defines.mod.tags.color.yellow, defines.mod.tags.font.default_bold,
-				{"tooltip.show-hidden-products"}, defines.mod.tags.font.close, defines.mod.tags.color.close }}
-    local sub_tooltip = { "" }
-    table.insert(tooltip, sub_tooltip)
-    for _, element in pairs(elements) do
-        index = index + 1
-        local element_label = Player.getLocalisedName({ type = type, name = element.name })
-        GuiTooltip.appendLineQuantity(sub_tooltip, element.type, element.name, element.count or 0, element_label, element.quality or "normal")
-        if index % 18 == 0 then
-            sub_tooltip = {""}
-            table.insert(tooltip, sub_tooltip)
-        end
-        if index > more_limit then
-            table.insert(sub_tooltip, { "", "\n", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, {"tooltip.show-hidden-products-more", #elements - more_limit}, defines.mod.tags.font.close, defines.mod.tags.color.close})
-            break
-        end
-    end
+    local tooltip = hidden_element_tooltip(elements)
 
     local caption = { "", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, string.format("+%s", #elements), defines.mod.tags.font.close, defines.mod.tags.color.close }
     local button = GuiElement.add(row1, GuiButton(unpack(self.name)):caption(caption):style(defines.styles.button.menu_flat):tooltip(tooltip))
@@ -1570,26 +1573,7 @@ function GuiCellHiddenElementM:create(parent)
     row1.style.bottom_padding = 3
     row1.style.minimal_width = width
 
-    local more_limit = 25
-    local index = 0
-    local sprite_name = GuiElement.getSprite(defines.sprite_tooltip.expand_right)
-    local tooltip = { "", { "", string.format("[img=%s]", sprite_name), " ", defines.mod.tags.color.yellow, defines.mod.tags.font.default_bold,
-				{"tooltip.show-hidden-products"}, defines.mod.tags.font.close, defines.mod.tags.color.close }}
-    local sub_tooltip = { "" }
-    table.insert(tooltip, sub_tooltip)
-    for _, element in pairs(elements) do
-        index = index + 1
-        local element_label = Player.getLocalisedName({ type = type, name = element.name })
-        GuiTooltip.appendLineQuantity(sub_tooltip, element.type, element.name, element.count or 0, element_label, element.quality or "normal")
-        if index % 18 == 0 then
-            sub_tooltip = {""}
-            table.insert(tooltip, sub_tooltip)
-        end
-        if index > more_limit then
-            table.insert(sub_tooltip, { "", "\n", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, {"tooltip.show-hidden-products-more", #elements - more_limit}, defines.mod.tags.font.close, defines.mod.tags.color.close})
-            break
-        end
-    end
+    local tooltip = hidden_element_tooltip(elements)
 
     local caption = { "", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, string.format("+%s", #elements), defines.mod.tags.font.close, defines.mod.tags.color.close }
     local button = GuiElement.add(row1, GuiButton(unpack(self.name)):caption(caption):style(defines.styles.button.menu_m_flat):tooltip(tooltip))
@@ -1626,26 +1610,7 @@ function GuiCellHiddenElementSm:create(parent)
     row1.style.bottom_padding = 3
     row1.style.minimal_width = width
 
-    local more_limit = 25
-    local index = 0
-    local sprite_name = GuiElement.getSprite(defines.sprite_tooltip.expand_right)
-    local tooltip = { "", { "", string.format("[img=%s]", sprite_name), " ", defines.mod.tags.color.yellow, defines.mod.tags.font.default_bold,
-				{"tooltip.show-hidden-products"}, defines.mod.tags.font.close, defines.mod.tags.color.close }}
-    local sub_tooltip = { "" }
-    table.insert(tooltip, sub_tooltip)
-    for _, element in pairs(elements) do
-        index = index + 1
-        local element_label = Player.getLocalisedName({ type = type, name = element.name })
-        GuiTooltip.appendLineQuantity(sub_tooltip, element.type, element.name, element.count or 0, element_label, element.quality or "normal")
-        if index % 18 == 0 then
-            sub_tooltip = {""}
-            table.insert(tooltip, sub_tooltip)
-        end
-        if index > more_limit then
-            table.insert(sub_tooltip, { "", "\n", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, {"tooltip.show-hidden-products-more", #elements - more_limit}, defines.mod.tags.font.close, defines.mod.tags.color.close})
-            break
-        end
-    end
+    local tooltip = hidden_element_tooltip(elements)
 
     local caption = { "", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, string.format("+%s", #elements), defines.mod.tags.font.close, defines.mod.tags.color.close }
     local button = GuiElement.add(row1, GuiButton(unpack(self.name)):caption(caption):style(defines.styles.button.menu_sm_flat):tooltip(tooltip))

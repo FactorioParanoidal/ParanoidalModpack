@@ -196,7 +196,7 @@ function AbstractSelector:onBeforeOpen(event)
   
   if event.item4 ~= nil and event.item4 ~= "" then
     if User.isFilterTranslate()  then
-      User.setParameter("filter_prototype", User.getTranslate(event.item4))
+      User.setParameter("filter_prototype", User.getTranslate(event.item4, self.classname))
     else
       User.setParameter("filter_prototype", event.item4)
     end
@@ -388,7 +388,7 @@ end
 ---@param event LuaEvent
 function AbstractSelector:prepare(event)
   ---recuperation recipes
-  if Cache.isEmpty(self.classname, "list_ingredients") then
+  if Cache.isEmpty(self.classname, "list_ingredients") or not Cache.hasData(self.classname, "list_translate") then
     local list_products = {}
     local list_ingredients = {}
     local list_translate = {}
@@ -398,9 +398,7 @@ function AbstractSelector:prepare(event)
     Cache.setData(self.classname, "list_products", list_products)
     Cache.setData(self.classname, "list_ingredients", list_ingredients)
 
-    if User.getModGlobalSetting("filter_translated_string_active") then
-      Cache.setData(self.classname, "list_translate", list_translate)
-    end
+    Cache.setData(self.classname, "list_translate", list_translate)
   end
 end
 
@@ -408,40 +406,62 @@ end
 ---Translate
 ---@param event LuaEvent
 function AbstractSelector:translate(event)
-  ---List du cache non vide
-  if not(Cache.isEmpty(self.classname, "list_translate")) then
-    ---bluid table translate
-    if event.continue ~= true and User.getModGlobalSetting("filter_translated_string_active") and not(User.isTranslate()) then
-      local list_translate = Cache.getData(self.classname, "list_translate")
-      local table_translate = {}
-      local step_translate = User.getModGlobalSetting("user_cache_step") or 100
+  local state = User.getTranslationState()
+  if event.translation_epoch ~= state.translation_epoch then
+    event.translation_epoch = state.translation_epoch
+    -- A list/translation batch built for an older locale is not a valid continuation.
+    event.continue = false
+    event.table_translate, event.table_element = nil, nil
+  end
+
+  local list_translate = Cache.getData(self.classname, "list_translate")
+  if User.isFilterTranslate() and list_translate then
+    local pending = state.translation_pending[self.classname] or {}
+    if event.continue ~= true then
+      local batches = {}
+      local step = User.getModGlobalSetting("user_cache_step") or 100
       local index = 0
-      event.continue = true
-      local query_translate
-      for item_name,localised_name in pairs(list_translate) do
-        if index % step_translate == 0 then
-          query_translate = {index=index,list_translate={}}
-          table.insert(table_translate, query_translate)
+      local batch
+      local prefix = self.classname .. "/"
+      for name, localised_name in pairs(list_translate) do
+        if state.translated[prefix .. name] == nil and not pending[name] then
+          if index % step == 0 then
+            batch = {index=index, names={}}
+            table.insert(batches, batch)
+          end
+          batch.names[name] = localised_name
+          index = index + 1
         end
-        table.insert(query_translate.list_translate, localised_name)
-        index = index + 1
       end
-      event.table_translate = table_translate
+      if #batches > 0 then
+        event.continue = true
+        event.table_translate = batches
+        return User.createNextEvent(event, self.classname, "translate")
+      end
+    elseif event.method == "translate" then
+      local batch = event.table_translate and table.remove(event.table_translate)
+      if batch then
+        self:updateWaitMessage(string.format("Wait translate: %s", batch.index))
+        for name, localised_name in pairs(batch.names) do
+          User.queryTranslate(localised_name, name, self.classname)
+        end
+      end
+      if event.table_translate and #event.table_translate > 0 then
+        return User.createNextEvent(event, self.classname, "translate")
+      end
+      event.continue = false
+    end
+
+    -- A typed filter needs the dictionary before filtering groups. Clicked filters
+    -- below wait for only their own name, and unfiltered lists don't need to wait.
+    local filter = self:getFilter()
+    if event.continue ~= true and not event.item4 and filter and filter ~= ""
+        and next(state.translation_pending[self.classname] or {}) then
+      event.continue = true
       return User.createNextEvent(event, self.classname, "translate")
     end
-    ---execute loop
-    if event.continue and event.method == "translate" then
-      local query_translate = table.remove(event.table_translate)
-      self:updateWaitMessage(string.format("Wait translate: %s", query_translate.index or 0))
-      for _,localised_name in pairs(query_translate.list_translate) do
-        User.queryTranslate(localised_name)
-      end
-      if #event.table_translate > 0 then
-        return User.createNextEvent(event, self.classname, "translate")
-      else
-        event.continue = false
-      end
-    end
+  elseif event.method == "translate" or event.method == "translate-filter" then
+    event.continue = false
   end
   return User.createNextEvent(nil, self.classname, "translate")
 end
@@ -454,23 +474,15 @@ function AbstractSelector:translateFilter(event)
   if event.item4 == nil or event.item4 == "" or not User.isFilterTranslate() then
     return false
   end
-  local translated = User.get("translated")
   local list_translate = Cache.getData(self.classname, "list_translate") or {}
   local localised_name = list_translate[event.item4]
-  -- A partially populated translation cache can skip the bulk request loop.
-  if translated[event.item4] == nil and localised_name ~= nil then
-    if event.filter_translation_id == nil then
-      event.filter_translation_id = User.queryTranslate(localised_name, event.item4)
-    end
-    local pending = User.get("translated_ids")
-    if event.filter_translation_id == nil or pending[event.filter_translation_id] ~= nil then
-      self:updateWaitMessage("Wait translate: 1")
-      event.continue = true
-      return User.createNextEvent(event, self.classname, "translate-filter").wait
-    end
+  if localised_name ~= nil and User.queryTranslate(localised_name, event.item4, self.classname) then
+    self:updateWaitMessage("Wait translate: 1")
+    event.continue = true
+    return User.createNextEvent(event, self.classname, "translate-filter").wait
   end
   if event.method == "translate-filter" then event.continue = false end
-  local filter = User.getTranslate(event.item4)
+  local filter = User.getTranslate(event.item4, self.classname)
   if self:getFilter() ~= filter then
     User.setParameter("filter_prototype", filter)
     self:updateFilter(event)
@@ -573,17 +585,18 @@ function AbstractSelector:getFilterMatcher()
   local filter_lower = utf8_lower(filter_prototype)
   local translated = nil
   if User.isFilterTranslate() then
-    translated = User.get("translated")
+    translated = User.getTranslationState().translated
   end
+  local prefix = self.classname .. "/"
   local find = string.find
   if User.isFilterContain() then
     return function(search)
-      if translated ~= nil and translated[search] ~= nil then search = translated[search] end
+      search = translated and translated[prefix .. search] or search
       return find(utf8_lower(search), filter_lower, 1, true) ~= nil
     end
   end
   return function(search)
-    if translated ~= nil and translated[search] ~= nil then search = translated[search] end
+    search = translated and translated[prefix .. search] or search
     return utf8_lower(search) == filter_lower
   end
 end
