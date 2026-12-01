@@ -2,6 +2,9 @@
 Version: 2.8.3
 Date: 2026-06-28
   Bugfixes:
+    - Sorting keeps weighted, disabled and shared configurations intact and only consumes signals accepted in the destination.
+    - The editor keeps shared filters intact, updates Cybersyn settings by signal identity and refuses edits targeting replaced sections.
+    - Fixed stale signal icons, weighted request totals, group selection and deletion, repeated mask confirmations and role cleanup on death and settings paste.
     - Remote opening follows actual red and green wire connections in 2.1; commands requiring a selected entity or player window give a console response instead of looking up a nil player.
   Changes:
     - Update to support Factorio 2.1.

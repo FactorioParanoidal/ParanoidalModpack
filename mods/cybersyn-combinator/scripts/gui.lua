@@ -135,6 +135,9 @@ local cc_gui = {
 --- @class LogisticGroupEditState
 --- @field dialog LuaGuiElement?
 --- @field section LuaLogisticSection
+--- @field force LuaForce
+--- @field original_group string
+--- @field original_multiplier number
 --- @field search_textfield LuaGuiElement.add_param.textfield
 --- @field search_button LuaGuiElement.add_param.button
 --- @field group_name_textfield LuaGuiElement.add_param.textfield
@@ -159,6 +162,10 @@ local cc_gui = {
 --- @field entity LuaEntity
 --- @field combinator CybersynCombinator
 --- @field section_container LuaGuiElement
+--- @field item_sections table<integer, LuaLogisticSection>?
+--- @field role_sections table<integer, {handle: LuaLogisticSection, group: string}>?
+--- @field selected_signal SignalFilter?
+--- @field selected_group string?
 --- @field selected_section_index integer?
 --- @field selected_slot uint?
 --- @field selected_slot_button LuaGuiElement?
@@ -197,14 +204,8 @@ end
 --- @param player_index integer
 --- @return { name: string, count: number? }[]
 local function get_logistic_groups(player_index)
-  local no_group = "[No group assigned]"
-  local player_data = cc_util.get_player_data(player_index)
-  if player_data and player_data.translations then
-    no_group = player_data.translations["gui-train.empty-train-group"] or no_group
-  end
-  local result = {
-    { name = no_group }
-  }
+  -- The empty group ID is not a translated name.
+  local result = {{name = ""}}
 
   local player = game.get_player(player_index)
 
@@ -271,6 +272,16 @@ local function destroy(player, window_id)
   return true
 end
 
+local function dismiss_dialog(player, state, window_id)
+  destroy(player, window_id)
+  destroy(player, DIMMER_ID)
+  state.dialog_close_clicked = false
+  if state.main_window and state.main_window.valid then
+    state.main_window.visible = true
+    player.opened = state.main_window
+  end
+end
+
 --- @param element LuaGuiElement
 --- @param player PlayerIdentification?
 --- @param fallback number?
@@ -314,27 +325,29 @@ local function update_totals(state)
   local item_request_stacks = 0
   local fluid_request_total = 0
 
-  for section_index, section in state.combinator:iter_item_sections() do
-    local slot_count = section.filters_count
-
-    for slot = 1, slot_count do
-      local signal = state.combinator:get_item_slot(section_index, slot --[[@as uint]])
-      if signal and signal.signal then
-        if signal.signal.type == "item" and signal.count < 0 then
-          local stack_size = prototypes.item[signal.signal.name].stack_size
-          local stacks = math.floor(signal.count / stack_size)
-          item_request_total = item_request_total + signal.count
-          item_request_stacks = item_request_stacks + stacks
-        elseif signal.signal.type == "fluid" and signal.count < 0 then
-          fluid_request_total = fluid_request_total + signal.count
+  if state.combinator:is_enabled() then
+    local control = state.combinator:get_control_behavior()
+    for _, section in pairs(control.sections) do
+      if section.valid and section.active then
+        for _, filter in pairs(section.filters) do
+          local signal = filter.value
+          local requested = -(filter.min or 0) * section.multiplier
+          if signal and requested > 0 then
+            local signal_type = signal.type or "item"
+            if signal_type == "item" then
+              local item = prototypes.item[signal.name]
+              if item then
+                item_request_total = item_request_total + requested
+                item_request_stacks = item_request_stacks + ceil(requested / item.stack_size)
+              end
+            elseif signal_type == "fluid" then
+              fluid_request_total = fluid_request_total + requested
+            end
+          end
         end
       end
     end
   end
-
-  item_request_total = math.abs(item_request_total)
-  item_request_stacks = math.abs(item_request_stacks)
-  fluid_request_total = math.abs(fluid_request_total)
   state.item_total_label.caption = format_signal_count(item_request_total)
   state.item_total_label.tooltip = util.format_number(item_request_total, false)
   state.item_stacks_label.caption = format_signal_count(item_request_stacks)
@@ -343,9 +356,52 @@ local function update_totals(state)
   state.fluid_total_label.tooltip = util.format_number(fluid_request_total, false)
 end
 
+local function bind_role(state, id)
+  local section = state.combinator:get_or_create_section(id)
+  state.role_sections = state.role_sections or {}
+  state.role_sections[id] = section and {handle = section, group = section.group}
+  return section
+end
+
+local function get_bound_role(state, id)
+  local binding = state.role_sections and state.role_sections[id]
+  local section = binding and binding.handle
+  if state.combinator:owns_section(section) and section.is_manual and section.group == binding.group and
+    state.combinator:get_or_create_section(id) == section then return section end
+end
+
+local function get_bound_item_section(state, index)
+  local section = state.item_sections and state.item_sections[index]
+  if state.combinator:owns_section(section) and section.index == index then return section end
+end
+
+local function clear_signal_selection(state)
+  local button = state.selected_slot_button
+  if button and button.valid then button.style = SLOT_BUTTON_STYLE end
+  state.signal_value_stacks.enabled = false
+  state.signal_value_items.enabled = false
+  state.signal_value_confirm.enabled = false
+  state.selected_section_index = nil
+  state.selected_slot = nil
+  state.selected_slot_button = nil
+  state.selected_signal = nil
+  state.selected_group = nil
+  state.stack_size = nil
+end
+
+local function selected_signal(state)
+  if not state.selected_section_index then return end
+  local button = state.selected_slot_button
+  local section = get_bound_item_section(state, state.selected_section_index)
+  if not (section and section.is_manual and section.group == state.selected_group and
+    button and button.valid and state.selected_slot and state.selected_signal) then return end
+  local current = state.combinator:get_item_slot(state.selected_section_index, state.selected_slot)
+  if cc_util.same_filter_signal(current.signal, state.selected_signal) then return current end
+end
+
 --- @param state UiState
 local function update_cs_signals(state)
-  local section = state.combinator:get_or_create_section(CybersynCombinator.CYBERSYN_SECTION_ID)
+  local section = bind_role(state, CybersynCombinator.CYBERSYN_SECTION_ID)
   if section then
     state.cs_signals_group_checkbox.state = section.active
     local caption = create_logistic_section_caption(section)
@@ -375,13 +431,16 @@ end
 local function change_signal_count(state, player_index)
   local section_index = state.selected_section_index
   local slot = state.selected_slot
+  local section = get_bound_item_section(state, section_index)
   local signal = state.combinator:get_item_slot(section_index, slot)
-  if not signal or not signal.signal then
-    cc_gui:close(player_index)
+  if not (section and signal.signal) then
+    clear_signal_selection(state)
     return
   end
+  state.selected_signal = signal.signal
+  state.selected_group = section.group
 
-  local signal_type = signal.signal.type
+  local signal_type = signal.signal.type or "item"
   local signal_name = signal.signal.name
 
   local value = signal.count
@@ -430,6 +489,10 @@ end
 local function set_cs_signal_value(element, player, update_element)
   local state = get_player_state(player)
   if not state then return end
+  if not get_bound_role(state, CybersynCombinator.CYBERSYN_SECTION_ID) then
+    update_cs_signals(state)
+    return
+  end
   local signal_name = element.tags.signal_name --[[@as string]]
   local current = state.combinator:get_cs_value(signal_name)
   local value = resolve_textfield_number(element, player, current)
@@ -447,15 +510,19 @@ local function set_cs_signal_value(element, player, update_element)
     max = config.cs_signals[signal_name].max
   end
   value = util.clamp(value, min, max)
-  state.combinator:set_cs_value(signal_name, value)
+  local success, err = state.combinator:set_cs_value(signal_name, value)
+  if not success and update_element then
+    local lua_player = game.get_player(player)
+    if lua_player then lua_player.print(err or {"cybersyn-combinator-window.invalid-signal"}) end
+  end
+  local stored = state.combinator:get_cs_value(signal_name)
   local default = config.cs_signals[signal_name].default
   if settings.global[signal_name] and settings.global[signal_name].value then
     default = settings.global[signal_name].value --[[@as number]]
   end
-  local is_default = value == default
   local reset = state[signal_name .. "_reset"]
-  if reset then reset.enabled = not is_default end
-  if update_element then element.text = tostring(value) end
+  if reset then reset.enabled = stored ~= default end
+  if update_element then element.text = tostring(stored) end
 end
 
 --- @param player PlayerIdentification?
@@ -464,7 +531,7 @@ local function refresh_network_list(player, state)
   if not state then return end
   local list = state.network_mask.list
   list.clear()
-  local section = state.combinator:get_or_create_section(CybersynCombinator.NETWORK_SECTION_ID)
+  local section = bind_role(state, CybersynCombinator.NETWORK_SECTION_ID)
   if section then
     local group_checkbox = state.network_mask.section_group_checkbox
     group_checkbox.state = section.active
@@ -473,10 +540,10 @@ local function refresh_network_list(player, state)
     group_checkbox.tooltip = caption
   end
   local signals = state.combinator:get_network_signals()
-  for slot, signal in ipairs(signals) do
+  for _, signal in ipairs(signals) do
     local mask = signal.count
     local formatted_mask = masking.format(mask, player, true)
-    local rich_type = signal.signal.type == "virtual" and "virtual-signal" or signal.signal.type
+    local rich_type = signal.signal.type == "virtual" and "virtual-signal" or signal.signal.type or "item"
     ---@diagnostic disable-next-line: undefined-field
     local quality = signal.signal.quality or "normal"
     local rich = "[" .. rich_type .. "=" .. signal.signal.name .. ",quality=" .. quality .. "] " .. formatted_mask
@@ -493,10 +560,8 @@ local function refresh_network_list(player, state)
         [defines.events.on_gui_click] = handlers.network_list_item_click
       },
       tags = {
-        slot = slot,
-        mask = mask,
-        signal_type = signal.signal.type,
-        signal_name = signal.signal.name
+        slot = signal.slot,
+        signal = signal.signal
       }
     })
   end
@@ -511,22 +576,19 @@ end
 
 --- @param player PlayerIdentification?
 --- @param state UiState?
-local function add_network_mask(player, state)
-  if not state then return end
-  local signal = state.network_mask.signal
-  if not signal or signal.count == 0 then return end
-  local rich_type = signal.signal.type == "virtual" and "virtual-signal" or signal.signal.type
-  local mask = signal.count
-  local formatted_mask = masking.format(mask, player)
-  local rich = "[" .. rich_type .. "=" .. signal.signal.name .. "] " .. formatted_mask
-  log:debug("Результат форматированного текста: ", rich)
-
-  state.combinator:add_or_update_network_signal(signal)
+local function add_network_mask(player, state, draft)
+  if not state then return false end
+  local signal = draft or state.network_mask.signal
+  if not (signal and signal.signal and signal.count ~= 0) then return false end
+  if not get_bound_role(state, CybersynCombinator.NETWORK_SECTION_ID) then return false end
+  local accepted = state.combinator:add_or_update_network_signal(signal)
+  if not accepted then return false end
   refresh_network_list(player, state)
-
+  update_totals(state)
   state.network_mask.signal_button.elem_value = nil
   state.network_mask.signal = nil
   state.network_mask.add_button.enabled = false
+  return true
 end
 
 --- @param event EventData.on_gui_click
@@ -575,9 +637,14 @@ function handlers.signal_changed(event)
   local state = get_player_state(event.player_index)
   if not state then return end
   local section_index = element.tags.section_index --[[@as integer]]
-  local section = state.combinator:get_item_section(section_index)
-  if not section then return end
+  local section = get_bound_item_section(state, section_index)
+  if not section then update_signal_sections(state, true); return end
+  if not section.is_manual then return end
   local slot = element.tags.slot --[[@as uint]]
+  if state.combinator:get_item_slot(section_index, slot).signal then
+    update_signal_sections(state, false)
+    return
+  end
   local signal = { signal = element.elem_value, count = 0 }
   if not signal.signal then return end
   if not cc_util.is_valid_output_signal(signal) then
@@ -601,13 +668,18 @@ function handlers.signal_changed(event)
     return
   end
   log:debug("Элемент в секции изменён", section_index, ", slot ", slot, ": ", serpent.line(element.elem_value))
-  if state.selected_slot_button and state.selected_slot_button.valid then
-    state.selected_slot_button.style = SLOT_BUTTON_STYLE
+  local accepted = state.combinator:set_item_slot(section_index, slot, signal)
+  if not accepted then
+    update_signal_sections(state, false)
+    return
   end
+  clear_signal_selection(state)
   state.selected_section_index = section_index
   state.selected_slot = slot
   state.selected_slot_button = element
-  state.combinator:set_item_slot(section_index, slot, signal)
+  local tags = element.tags
+  tags.cc_signal = state.combinator:get_item_slot(section_index, slot).signal
+  element.tags = tags
   element.locked = true
   element.style = SLOT_BUTTON_PRESSED_STYLE
   element.label.caption = "0"
@@ -622,58 +694,29 @@ function handlers.signal_click(event)
   local combinator = state.combinator
   local section_index = element.tags.section_index --[[@as integer]]
   local slot = element.tags.slot --[[@as uint]]
-  local section = combinator:get_item_section(section_index)
-  if not section then return end
+  local section = get_bound_item_section(state, section_index)
+  if not section then update_signal_sections(state, true); return end
+  local current = combinator:get_item_slot(section_index, slot)
+  if not cc_util.same_filter_signal(current.signal, element.tags.cc_signal) then
+    update_signal_sections(state, false)
+    return
+  end
+  if not (section.is_manual and current.signal) then return end
   local total_count = section.filters_count
   local active = section.active
   log:debug("Щелчок по сигналу в слоте ", slot, " в секции ", section_index, ": ", element.elem_value)
 
   if event.button == defines.mouse_button_type.right then
     state.combinator:remove_item_slot(section_index, slot)
-    element.locked = false
-    element.elem_value = nil
-    element.label.caption = ""
-    element.style = SLOT_BUTTON_STYLE
-    if state.selected_section_index == section_index and state.selected_slot == slot then
-      state.signal_value_stacks.enabled = false
-      state.signal_value_items.enabled = false
-      state.signal_value_confirm.enabled = false
-    end
-    if state.selected_slot_button == element then
-      state.selected_slot_button = nil
-      state.selected_section_index = nil
-      state.selected_slot = nil
-    end
-    if slot == total_count then
-      for _, section_element in pairs(state.section_container.children) do
-        if section_element.tags.section_index == section_index then
-          update_signal_table(state, section_element.signal_table, true)
-          break
-        end
-      end
-    else
-      update_totals(state)
-    end
-    if section.group ~= "" then
-      update_signal_sections(state, false, nil, nil, section.group)
-    end
+    if state.selected_slot_button == element then clear_signal_selection(state) end
+    update_signal_sections(state, false, slot == total_count and section_index or nil, nil, section.group)
   elseif event.button == defines.mouse_button_type.left then
-    state.selected_section_index = nil
-    state.selected_slot = nil
-    if state.selected_slot_button and state.selected_slot_button.valid then
-      state.selected_slot_button.style = SLOT_BUTTON_STYLE
-    end
-    state.selected_slot_button = nil
-    state.signal_value_stacks.enabled = false
-    state.signal_value_items.enabled = false
-    state.signal_value_confirm.enabled = false
-    if element.elem_value then
-      state.selected_section_index = section_index
-      state.selected_slot = slot
-      state.selected_slot_button = element
-      element.style = active and SLOT_BUTTON_PRESSED_STYLE or SLOT_BUTTON_DISABLED_PRESSED_STYLE
-      change_signal_count(state, event.player_index)
-    end
+    clear_signal_selection(state)
+    state.selected_section_index = section_index
+    state.selected_slot = slot
+    state.selected_slot_button = element
+    element.style = active and SLOT_BUTTON_PRESSED_STYLE or SLOT_BUTTON_DISABLED_PRESSED_STYLE
+    change_signal_count(state, event.player_index)
   end
 end
 
@@ -682,33 +725,19 @@ function handlers.signal_value_changed(event)
   local element = event.element
   local state = get_player_state(event.player_index)
   if not state then return end
+  if not selected_signal(state) then clear_signal_selection(state); return end
   local value = resolve_textfield_number(element, event.player_index)
   if not value then
     state.signal_value_confirm.enabled = false
     return
   end
-  log:debug("Значение ", element.name, " изменено на: ", value)
+  local stack_size = state.stack_size or 1
   state.signal_value_confirm.enabled = true
   if element.name == "signal_value_items" then
-    local stack_size = state.stack_size
-    if state.stack_size == nil then
-      -- Try to recover stack size
-      if state.selected_section_index == nil or state.selected_slot == nil then
-        log:error("Неожиданные nil в handlers.signal_value_changed при обработке изменения в ", element.name, " — сообщите об этом разработчику")
-        return
-      end
-      log:warn("Размер стопки для текущего выбора неожиданно равен nil")
-      local combi_sig = state.combinator:get_item_slot(state.selected_section_index, state.selected_slot)
-      if combi_sig.signal.type == "item" then
-        stack_size = prototypes.item[combi_sig.signal.name].stack_size
-      else
-        stack_size = 1
-      end
-    end
     local stack = value / stack_size
     state.signal_value_stacks.text = tostring(stack >= 0 and ceil(stack) or floor(stack))
   elseif element.name == "signal_value_stacks" then
-    state.signal_value_items.text = tostring(value * state.stack_size)
+    state.signal_value_items.text = tostring(value * stack_size)
   end
 end
 
@@ -728,6 +757,7 @@ local function set_new_signal_value(player_index, state, value, clear_selected)
 
   if not success and player and player.valid then
     player.play_sound { path = constants.CANNOT_BUILD_SOUND }
+    error_msg = error_msg or {"cybersyn-combinator-window.invalid-signal"}
     player.create_local_flying_text({ text = error_msg, create_at_cursor = true })
     player.print(error_msg)
   end
@@ -748,12 +778,7 @@ local function set_new_signal_value(player_index, state, value, clear_selected)
   local section = state.combinator:get_item_section(section_index) --state.combinator:get_section_by_index(section_index)
   local slot = state.selected_slot
   local total_slots = section and section.filters_count or nil
-  if clear_selected then
-    state.selected_section_index = nil
-    state.selected_slot = nil
-    state.selected_slot_button = nil
-  end
-  state.stack_size = nil
+  if clear_selected then clear_signal_selection(state) end
   if not success then return end
   if slot == total_slots then
     for _, section_element in pairs(state.section_container.children) do
@@ -770,37 +795,17 @@ local function set_new_signal_value(player_index, state, value, clear_selected)
   end
 end
 
---- @param event EventData.on_gui_confirmed
-function handlers.signal_value_confirmed(event)
-  local state = get_player_state(event.player_index)
-  if not state or not state.selected_section_index or not state.selected_slot then return end
-  local slot_button = state.selected_slot_button
-  if slot_button then slot_button.style = "flib_slot_button_default" end
-  local current = state.combinator:get_item_slot(state.selected_section_index, state.selected_slot)
-  local value = resolve_textfield_number(state.signal_value_items, event.player_index, current.count or 0)
-  if not value then
-    if current and current.count then
-      state.signal_value_items.text = tostring(current.count)
-      if state.stack_size then
-        local stacks = current.count / state.stack_size
-        state.signal_value_stacks.text = tostring(stacks >= 0 and ceil(stacks) or floor(stacks))
-      end
-    end
-    state.signal_value_confirm.enabled = false
-    return
-  end
-  set_new_signal_value(event.player_index, state, value, true)
-end
-
 --- @param player_index integer
 --- @param state UiState?
 --- @param clear_selected boolean
 local function confirm_signal_value(player_index, state, clear_selected)
   if not state or not state.selected_section_index or not state.selected_slot then return end
-  local slot_button = state.selected_slot_button
-  if slot_button and slot_button.valid then slot_button.style = "flib_slot_button_default" end
-  local current = state.combinator:get_item_slot(state.selected_section_index, state.selected_slot)
-  if not current.signal or not current.signal.name then return end
+  local current = selected_signal(state)
+  if not current then
+    clear_signal_selection(state)
+    update_signal_sections(state, false)
+    return
+  end
   local value = resolve_textfield_number(state.signal_value_items, player_index, current.count or 0)
   if not value then
     state.signal_value_confirm.enabled = false
@@ -809,20 +814,14 @@ local function confirm_signal_value(player_index, state, clear_selected)
   set_new_signal_value(player_index, state, value, clear_selected)
 end
 
+--- @param event EventData.on_gui_confirmed
+function handlers.signal_value_confirmed(event)
+  confirm_signal_value(event.player_index, get_player_state(event.player_index), true)
+end
+
 --- @param event EventData.on_gui_click
 function handlers.signal_value_confirm(event)
-  local state = get_player_state(event.player_index)
-  confirm_signal_value(event.player_index, state, true)
-  -- if not state or not state.selected_slot then return end
-  -- local slot_button = state.selected_slot_button
-  -- if slot_button then slot_button.style = "flib_slot_button_default" end
-  -- local current = state.combinator:get_item_slot(state.selected_slot)
-  -- local value = resolve_textfield_number(state.signal_value_items, event.player_index, current.count or 0)
-  -- if not value then
-  --   state.signal_value_confirm.enabled = false
-  --   return
-  -- end
-  -- set_new_signal_value(event.player_index, state, value)
+  confirm_signal_value(event.player_index, get_player_state(event.player_index), true)
 end
 
 --- @param event EventData.on_gui_click
@@ -920,43 +919,52 @@ function handlers.logistic_group_search_text_changed(event)
   end
 end
 
+local function live_group_edit(player, state)
+  local edit = state and state.logistic_group_edit
+  if not edit then return end
+  local section = edit.section
+  if edit.force and edit.force.valid and player.force == edit.force and
+    state.combinator:owns_section(section) and section.is_manual and section.owner.force == player.force and
+    section.group == edit.original_group and section.multiplier == edit.original_multiplier then return edit end
+
+  state.logistic_group_edit = nil
+  dismiss_dialog(player, state, LOGI_GROUP_EDIT_ID)
+  update_cs_signals(state)
+  refresh_network_list(player, state)
+  update_signal_sections(state, true)
+end
+
 --- @param player_index integer
 --- @param close boolean
 local function confirm_logistic_group(player_index, close)
   local player = game.get_player(player_index)
-  if not player then return end
+  if not (player and player.valid) then return end
   local state = get_player_state(player_index)
-  if not state then return end
+  local edit = live_group_edit(player, state)
+  if not edit then return end
 
-  local group = state.logistic_group_edit.group_name_textfield.text
-  local multiplier_text = state.logistic_group_edit.group_multiplier_textfield.text
-  local multiplier = tonumber(multiplier_text) or 1
-
-  local special_no_group = "[No group assigned]"
-  local player_data = cc_util.get_player_data(player_index)
-  if player_data and player_data.translations and player_data.translations["gui-train.empty-train-group"] then
-    log:debug("Обновление строки «нет группы» из кэшированного перевода")
-    special_no_group = player_data.translations["gui-train.empty-train-group"]
+  local section = edit.section
+  local group = edit.group_name_textfield.text
+  local multiplier = tonumber(edit.group_multiplier_textfield.text) or 1
+  if section.group ~= group then section.group = group end
+  if not state.combinator:owns_section(section) or section.group ~= group then
+    state.logistic_group_edit = nil
+    dismiss_dialog(player, state, LOGI_GROUP_EDIT_ID)
+    update_signal_sections(state, true)
+    return
   end
-
-  if group == special_no_group then
-    group = ""
-  end
-
-  log:debug("Подтверждение логистической группы '", group, "' с множителем ", multiplier)
-
-  state.logistic_group_edit.section.group = group or ""
-  state.logistic_group_edit.section.multiplier = multiplier
-
+  section.multiplier = multiplier
+  edit.original_group = section.group
+  edit.original_multiplier = section.multiplier
   update_cs_signals(state)
   refresh_network_list(player, state)
-  update_signal_sections(state, false, state.logistic_group_edit.section.index)
-
-  state.logistic_group_edit.confirmed = true
-
-  if not close then return end
-
-  player.opened = state.main_window
+  update_signal_sections(state, false, section.index)
+  update_totals(state)
+  edit.confirmed = true
+  if close then
+    state.logistic_group_edit = nil
+    dismiss_dialog(player, state, LOGI_GROUP_EDIT_ID)
+  end
 end
 
 --- @param event EventData.on_gui_confirmed
@@ -984,20 +992,30 @@ end
 function handlers.logistic_group_item_delete_click(event)
   local element = event.element
   local group = element.tags.group --[[@as string?]]
-  if not group then return end
-  local state = get_player_state(event.player_index)
-  if not state then return end
-  if not state.logistic_group_edit then return end
-  log:debug("Нажата кнопка удаления элемента логистической группы: ", group)
-  state.logistic_group_edit.section.group = ""
-  element.parent.destroy()
+  if not group or group == "" then return end
   local player = game.get_player(event.player_index)
-  if not player or not player.valid then return end
-  local force = player.force
-  if not force.valid then return end
-  log:debug("Удаление логистической группы: ", group)
-  force.delete_logistic_group(group)
-  update_signal_sections(state, false, nil, group)
+  if not (player and player.valid) then return end
+  local state = get_player_state(event.player_index)
+  local edit = live_group_edit(player, state)
+  if not edit then return end
+  local force = edit.force
+  if force.get_logistic_group(group) then
+    if edit.section.group == group then edit.section.group = "" end
+    force.delete_logistic_group(group)
+  end
+  element.parent.destroy()
+  if not state.combinator:owns_section(edit.section) then
+    state.logistic_group_edit = nil
+    dismiss_dialog(player, state, LOGI_GROUP_EDIT_ID)
+  else
+    edit.original_group = edit.section.group
+    edit.original_multiplier = edit.section.multiplier
+    if edit.group_name_textfield.text == group then edit.group_name_textfield.text = edit.original_group end
+  end
+  update_cs_signals(state)
+  refresh_network_list(player, state)
+  update_signal_sections(state, false)
+  update_totals(state)
 end
 
 --- @param name string?
@@ -1076,16 +1094,20 @@ local function create_logistic_group_edit(player_index, state, section_id, secti
 
   local player = game.players[player_index]
   local screen = player.gui.screen
-  create_dimmer(player_index)
-
   local section
-
   if section_id then
-    section = state.combinator:get_or_create_section(section_id)
+    section = get_bound_role(state, section_id)
   elseif section_index then
-    -- section = state.combinator.entity.get_control_behavior().get_section(section_index)
-    section = state.combinator:get_item_section(section_index)
+    section = get_bound_item_section(state, section_index)
   end
+  if not (section and section.is_manual and section.owner.force == player.force) then
+    update_cs_signals(state)
+    refresh_network_list(player, state)
+    update_signal_sections(state, true)
+    return
+  end
+  clear_signal_selection(state)
+  create_dimmer(player_index)
 
   local named, dialog
 
@@ -1185,7 +1207,7 @@ local function create_logistic_group_edit(player_index, state, section_id, secti
                 width = 40,
                 natural_width = 40
               },
-              text = section and section.multiplier or 1,
+              text = tostring(section.multiplier),
               numeric = true,
               allow_decimal = true,
               allow_negative = false,
@@ -1283,7 +1305,10 @@ local function create_logistic_group_edit(player_index, state, section_id, secti
 
   state.logistic_group_edit = {
     dialog = dialog,
-    section = section --[[@as LuaLogisticSection]],
+    section = section,
+    force = player.force,
+    original_group = section.group,
+    original_multiplier = section.multiplier,
     search_textfield = named.search_textfield,
     search_button = named.search_button,
     group_name_textfield = named.group_name_textfield,
@@ -1316,7 +1341,9 @@ function handlers.signal_section_group_checked_state_changed(event)
   local state = get_player_state(event.player_index)
   if not state then return end
   local enabled = event.element.state
-  local section = state.combinator:get_item_section(section_index)
+  local section = get_bound_item_section(state, section_index)
+  if not section then update_signal_sections(state, true); return end
+  if not section.is_manual then return end
   section.active = enabled
   local container = state.section_container
   for _, section_entry in pairs(container.children) do
@@ -1335,7 +1362,8 @@ function handlers.signal_section_remove_clicked(event)
   local state = get_player_state(event.player_index)
   if not state then return end
   ---@cast section_index integer
-  state.combinator:remove_item_section(section_index)
+  local section = get_bound_item_section(state, section_index)
+  if section and section.is_manual then state.combinator:remove_item_section(section_index) end
   update_signal_sections(state, true)
 end
 
@@ -1452,8 +1480,25 @@ local function add_signal_section(state, section)
   local container = state.section_container
   local section_element = create_signal_section(section)
   local named, element = flib_gui.add(container, section_element)
+  state.item_sections = state.item_sections or {}
+  state.item_sections[section.index] = section
   update_signal_table(state, named.signal_table, true)
   return named, element
+end
+
+local function paint_signal_button(button, signal)
+  local value = signal.signal
+  local tags = button.tags
+  tags.cc_signal = value
+  button.tags = tags
+  if not value then button.locked = false end
+  button.elem_value = value
+  local comparator = value and value.quality and value.comparator
+  button.comparator.visible = not not (comparator and comparator ~= "=")
+  button.comparator.caption = comparator or ""
+  button.any_quality.visible = value ~= nil and value.quality == nil
+  button.label.caption = value and format_signal_count(signal.count) or ""
+  button.locked = value ~= nil
 end
 
 ---@param state UiState
@@ -1464,11 +1509,8 @@ update_signal_table = function(state, signal_table, reset)
   if not signal_table or not signal_table.valid then return end
 
   local combinator = state.combinator
-  local section = combinator:get_item_section(signal_table.tags.section_index)
-
-  if not section then
-    error("Не удалось получить секцию сигналов")
-  end
+  local section = get_bound_item_section(state, signal_table.tags.section_index)
+  if not section then return end
 
   local section_index = section.index
   local active = section.active and combinator:is_enabled()
@@ -1478,17 +1520,7 @@ update_signal_table = function(state, signal_table, reset)
   local overlay_height = 40 * slot_rows
 
   if reset then
-    if state.selected_section_index == section_index then
-      if state.selected_slot_button and state.selected_slot_button.valid then
-        state.selected_slot_button.style = SLOT_BUTTON_STYLE
-      end
-      state.signal_value_stacks.enabled = false
-      state.signal_value_items.enabled = false
-      state.signal_value_confirm.enabled = false
-      state.selected_section_index = nil
-      state.selected_slot = nil
-      state.selected_slot_button = nil
-    end
+    if state.selected_section_index == section_index then clear_signal_selection(state) end
 
     ---@diagnostic disable-next-line: undefined-field
     signal_table.clear()
@@ -1559,43 +1591,17 @@ update_signal_table = function(state, signal_table, reset)
           }
         }
       })
-      if signal and signal.signal then
-        button.elem_value = signal.signal
-        log:debug(serpent.line(signal.signal))
-        if signal.signal.comparator and signal.signal.quality then
-          button.comparator.visible = signal.signal.comparator ~= "="
-          button.comparator.caption = signal.signal.comparator
-        else
-          button.comparator.visible = false
-          button.comparator.caption = ""
-        end
-        button.any_quality.visible = signal.signal.quality == nil
-        button.label.caption = format_signal_count(signal.count)
-        button.locked = true
-      end
+      paint_signal_button(button, signal)
     end
   else
     for _, button in pairs(signal_table.children) do
-      button.style = button_style
       local slot = button.tags.slot --[[@as uint]]
-      if not slot then goto continue end
-      local signal = state.combinator:get_item_slot(section_index, slot)
-      if signal and signal.signal then
-        button.elem_value = signal.signal
-        if signal.signal.comparator and signal.signal.quality then
-          button.comparator.visible = signal.signal.comparator ~= "="
-          button.comparator.caption = signal.signal.comparator
-        else
-          button.comparator.visible = false
-          button.comparator.caption = ""
-        end
-        button.any_quality.visible = signal.signal.quality == nil
-        button.label.caption = format_signal_count(signal.count)
-        button.locked = true
-      else
-        button.locked = false
+      if slot then
+        local signal = state.combinator:get_item_slot(section_index, slot)
+        if state.selected_slot_button == button and not selected_signal(state) then clear_signal_selection(state) end
+        button.style = state.selected_slot_button == button and SLOT_BUTTON_PRESSED_STYLE or button_style
+        paint_signal_button(button, signal)
       end
-      ::continue::
     end
   end
 
@@ -1618,25 +1624,19 @@ update_signal_sections = function(state, reset, reset_section_index, deleted_gro
   local container = state.section_container
 
   if reset then
-    if state.selected_slot_button and state.selected_slot_button.valid then
-      state.selected_slot_button.style = SLOT_BUTTON_STYLE
-    end
-    state.signal_value_stacks.enabled = false
-    state.signal_value_items.enabled = false
-    state.signal_value_confirm.enabled = false
-    state.selected_section_index = nil
-    state.selected_slot = nil
-    state.selected_slot_button = nil
+    clear_signal_selection(state)
+    state.item_sections = {}
     container.clear()
-    for section_index, section in state.combinator:iter_item_sections() do
+    for _, section in state.combinator:iter_item_sections() do
       add_signal_section(state, section)
     end
+    if not next(state.item_sections) then update_totals(state) end
   else
     for _, section_entry in pairs(container.children) do
       local section_index = section_entry.tags.section_index
       if not section_index then goto continue end
-      local section = state.combinator:get_item_section(section_index)
-      if not section then goto continue end
+      local section = get_bound_item_section(state, section_index)
+      if not section then update_signal_sections(state, true); return end
       if updated_group and updated_group ~= "" and section.group ~= updated_group then
         goto continue
       end
@@ -1657,9 +1657,10 @@ function handlers.cs_group_checked_state_changed(event)
   local enabled = event.element.state
   local state = get_player_state(event.player_index)
   if not state then return end
-  local section = state.combinator:get_or_create_section(CybersynCombinator.CYBERSYN_SECTION_ID)
-  section.active = enabled
+  local section = get_bound_role(state, CybersynCombinator.CYBERSYN_SECTION_ID)
+  if section then section.active = enabled end
   update_cs_signals(state)
+  update_totals(state)
 end
 
 --- @param event EventData.on_gui_text_changed
@@ -1688,9 +1689,10 @@ function handlers.cs_signal_reset(event)
   if not cs_signal then return end
   local field = state[name]
   if not field then return end
-  state.combinator:reset_cs_value(name)
-  field.text = tostring(cs_signal.default)
-  element.enabled = false
+  if get_bound_role(state, CybersynCombinator.CYBERSYN_SECTION_ID) then
+    state.combinator:reset_cs_value(name)
+  end
+  update_cs_signals(state)
 end
 
 ---@param event EventData.on_gui_checked_state_changed
@@ -1698,8 +1700,10 @@ function handlers.network_group_checked_state_changed(event)
   local state = get_player_state(event.player_index)
   if not state then return end
   local enabled = event.element.state
-  local section = state.combinator:get_or_create_section(CybersynCombinator.NETWORK_SECTION_ID)
-  section.active = enabled
+  local section = get_bound_role(state, CybersynCombinator.NETWORK_SECTION_ID)
+  if section then section.active = enabled end
+  refresh_network_list(event.player_index, state)
+  update_totals(state)
 end
 
 --- @param event EventData.on_gui_elem_changed
@@ -1807,18 +1811,18 @@ function handlers.network_mask_add_click(event)
   add_network_mask(event.player_index, state)
 end
 
---- @param player_index integer
----@param close boolean
-local function confirm_encoder(player_index, close)
+---@param player_index integer
+local function confirm_encoder(player_index)
   local state = get_player_state(player_index)
-  if not state then return end
-  state.network_mask.signal.signal = state.encoder.signal_button.elem_value --[[@as SignalID]]
-  state.network_mask.signal.count = masking.uint_to_int(state.encoder.mask)
-  add_network_mask(player_index, state)
-  if not close then return end
+  local encoder = state and state.encoder
   local player = game.get_player(player_index)
-  if player and state.main_window then
-    player.opened = state.main_window
+  if not (encoder and player and encoder.dialog and encoder.dialog.valid) then return end
+  local signal = encoder.signal_button.elem_value --[[@as SignalID]]
+  if not (signal and signal.type == "virtual" and cc_util.is_valid_output_signal(signal) and encoder.mask and encoder.mask ~= 0) then return end
+  local draft = {signal = signal, count = masking.uint_to_int(encoder.mask)}
+  if add_network_mask(player_index, state, draft) then
+    state.encoder = nil
+    dismiss_dialog(player, state, ENCODER_ID)
   end
 end
 
@@ -1844,7 +1848,7 @@ end
 --- @param event EventData.on_gui_click
 function handlers.encoder_confirm(event)
   log:debug("Нажата кнопка подтверждения кодировщика")
-  confirm_encoder(event.player_index, true)
+  confirm_encoder(event.player_index)
 end
 
 --- @param event EventData.on_gui_click
@@ -1857,7 +1861,7 @@ end
 --- @param state UiState
 --- @param update_textfield boolean
 local function refresh_encoder(player_index, state, update_textfield)
-  state.encoder.confirm_button.enabled = state.encoder.signal_button.elem_value ~= nil
+  state.encoder.confirm_button.enabled = state.encoder.signal_button.elem_value ~= nil and (state.encoder.mask or 0) ~= 0
   if not state.encoder.bit_buttons then return end
   local mask = state.encoder.mask
   if not mask then return end
@@ -1882,7 +1886,7 @@ end
 --- @param event EventData.on_gui_elem_changed
 function handlers.encoder_signal_changed(event)
   local state = get_player_state(event.player_index)
-  if not state then return end
+  if not (state and state.encoder) then return end
   local signal = handlers.mask_signal_changed(event, function()
     state.encoder.signal_button.elem_value = nil
   end)
@@ -1895,14 +1899,14 @@ end
 --- @param event EventData.on_gui_click
 function handlers.encoder_signal_click(event)
   local state = get_player_state(event.player_index)
-  if not state then return end
+  if not (state and state.encoder) then return end
   refresh_encoder(event.player_index, state, true)
 end
 
 --- @param event EventData.on_gui_text_changed
 function handlers.encoder_mask_changed(event)
   local state = get_player_state(event.player_index)
-  if not state then return end
+  if not (state and state.encoder) then return end
   local text = event.element.text
   local mask = masking.parse(text, event.player_index)
   state.encoder.mask = mask
@@ -1918,7 +1922,7 @@ end
 --- @param event EventData.on_gui_click
 function handlers.encoder_bit_button_click(event)
   local state = get_player_state(event.player_index)
-  if not state then return end
+  if not (state and state.encoder) then return end
   local index = event.element.tags.index
   local bit_index = event.element.tags.bit_index --[[@as integer]]
   state.encoder.mask = bit32.bxor(state.encoder.mask, bit32.lshift(1, bit_index))
@@ -1929,7 +1933,7 @@ end
 --- @param event EventData.on_gui_click
 function handlers.encoder_all(event)
   local state = get_player_state(event.player_index)
-  if not state then return end
+  if not (state and state.encoder) then return end
   state.encoder.mask = 0xFFFFFFFF
   refresh_encoder(event.player_index, state, true)
 end
@@ -1937,7 +1941,7 @@ end
 --- @param event EventData.on_gui_click
 function handlers.encoder_none(event)
   local state = get_player_state(event.player_index)
-  if not state then return end
+  if not (state and state.encoder) then return end
   state.encoder.mask = 0
   refresh_encoder(event.player_index, state, true)
 end
@@ -2386,21 +2390,24 @@ function handlers.network_list_item_click(event)
   local element = event.element
   if not element then return end
   local slot = element.tags.slot --[[@as uint?]]
-  if not slot then return end
-  log:debug("Нажата кнопка списка сети для слота ", slot, " с кнопкой ", event.button)
+  local section = get_bound_role(state, CybersynCombinator.NETWORK_SECTION_ID)
+  local signal = section and slot and state.combinator:get_network_slot(slot)
+  if not (signal and signal.signal and cc_util.same_filter_signal(signal.signal, element.tags.signal)) then
+    refresh_network_list(event.player_index, state)
+    return
+  end
   if event.button == defines.mouse_button_type.right then
     state.combinator:remove_network_slot(slot)
     refresh_network_list(event.player_index, state)
-    log:debug("Удалён сигнал сети из слота ", slot)
+    update_totals(state)
     return
   end
   if event.button ~= defines.mouse_button_type.left then return end
-  local signal = state.combinator:get_network_slot(slot)
-  if not signal then return end
   state.network_mask.signal = signal
   state.network_mask.mask = signal.count
   state.network_mask.slot = slot
   if event.control then
+    clear_signal_selection(state)
     log:debug("Открытие кодировщика сети")
     create_encoder(event.player_index, state)
   else
@@ -3262,13 +3269,13 @@ function cc_gui:close(player_index, silent)
   local player = game.get_player(player_index)
   if not player then return end
   log:debug("Закрытие интерфейса, индекс игрока ", player_index)
-  local destroyed = destroy(player, WINDOW_ID)
   local player_data = cc_util.get_player_data(player_index)
-  if player_data and player_data.state and player_data.state.combinator then
-    player_data.state.combinator:validate()
-    player_data.state = nil
+  if player_data then player_data.state = nil end
+  for dialog_id in pairs(DIALOG_IDS) do
+    if player.gui.screen[dialog_id] then destroy(player, dialog_id) end
   end
-  if not destroyed then return end
+  if player.gui.screen[DIMMER_ID] then destroy(player, DIMMER_ID) end
+  if not destroy(player, WINDOW_ID) then return end
   if not silent then
     player.play_sound { path = constants.ENTITY_CLOSE_SOUND }
   end
@@ -3296,7 +3303,7 @@ end
 --- @param event EventData.on_gui_closed
 function cc_gui:on_gui_closed(event)
   local element = event.element
-  if not element then return end
+  if not (element and element.valid) then return end
   local player_index = event.player_index
   local player = game.get_player(player_index)
   if not player then return end
@@ -3334,9 +3341,7 @@ function cc_gui:on_gui_closed(event)
     if state.encoder or state.description_edit or state.logistic_group_edit then return end
     if state.selected_section_index or state.selected_slot or state.selected_slot_button then
       player.opened = state.main_window
-      state.selected_section_index = nil
-      state.selected_slot = nil
-      state.selected_slot_button = nil
+      clear_signal_selection(state)
       return
     end
   end
@@ -3362,8 +3367,8 @@ function cc_gui:on_input_confirm(event)
   if not player then return end
   local screen = player.gui.screen
   local encoder = screen[ENCODER_ID]
-  if encoder and state.encoder then
-    confirm_encoder(event.player_index, false)
+  if encoder then
+    confirm_encoder(event.player_index)
     return
   end
   local desc_edit = screen[DESC_EDIT_ID]

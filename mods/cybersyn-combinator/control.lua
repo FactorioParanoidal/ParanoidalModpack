@@ -1,7 +1,6 @@
 local constants = require "scripts.constants"
 local config = require "scripts.config"
 local log = require("scripts.logger").control
-local cc_util = require "scripts.cc_util"
 local cc_gui = require "scripts.gui"
 local cc_remote = require "scripts.remote"
 local CybersynCombinator = require "scripts.combinator"
@@ -53,7 +52,6 @@ script.on_configuration_changed(function(data)
   -- end
   if not cc_changes then return end
   for player_index, player in pairs(game.players) do
-    player.request_translation({ "gui-train.empty-train-group" })
     if player.gui.screen[cc_gui.WINDOW_ID] then
       cc_gui:close(player_index, true)
     end
@@ -77,37 +75,19 @@ local entity_event_filters = {
   { filter = "ghost_name", name = constants.ENTITY_NAME, mode = "and" }
 }
 
-script.on_event(defines.events.on_player_mined_entity, function(event)
-  local player = game.get_player(event.player_index)
+local function retire_combinator(event)
   local entity = event.entity
-  if not player or not entity then return end
-  local pname = player.name
-  log:debug(entity.name, "[", entity.unit_number, "] уничтожен игроком ", pname)
-  cc_gui:on_entity_destroyed(entity.unit_number)
-  if storage.combinator_sections[entity.unit_number] then
-    storage.combinator_sections[entity.unit_number] = nil
-  end
-end, entity_event_filters)
+  if not entity or not entity.valid then return end
+  local unit_number = entity.unit_number
+  if not unit_number then return end
+  if storage.combinator_sections then storage.combinator_sections[unit_number] = nil end
+  cc_gui:on_entity_destroyed(unit_number)
+end
 
-script.on_event(defines.events.on_robot_mined_entity, function(event)
-  local entity = event.entity
-  if not entity then return end
-  log:debug(entity.name, "[", entity.unit_number, "] уничтожен роботом")
-  cc_gui:on_entity_destroyed(entity.unit_number)
-  if storage.combinator_sections[entity.unit_number] then
-    storage.combinator_sections[entity.unit_number] = nil
-  end
-end, entity_event_filters)
-
-script.on_event(defines.events.script_raised_destroy, function(event)
-  local entity = event.entity
-  if not entity then return end
-  log:debug(entity.name, "[", entity.unit_number, "] уничтожен скриптом")
-  cc_gui:on_entity_destroyed(entity.unit_number)
-  if storage.combinator_sections[entity.unit_number] then
-    storage.combinator_sections[entity.unit_number] = nil
-  end
-end, entity_event_filters)
+script.on_event(defines.events.on_player_mined_entity, retire_combinator, entity_event_filters)
+script.on_event(defines.events.on_robot_mined_entity, retire_combinator, entity_event_filters)
+script.on_event(defines.events.script_raised_destroy, retire_combinator, entity_event_filters)
+script.on_event(defines.events.on_entity_died, retire_combinator, entity_event_filters)
 
 script.on_event(defines.events.on_built_entity, function(event)
   local player = game.get_player(event.player_index)
@@ -179,13 +159,9 @@ local function on_cc_pasted(source, dest)
   local source_name = source.name == "entity-ghost" and source.ghost_name or source.name
   local dest_name = dest.name == "entity-ghost" and dest.ghost_name or dest.name
   local needs_sort = source_name ~= dest_name
-  local dest_combinator = CybersynCombinator:new(dest, needs_sort)
-  if needs_sort then return end
-  local src_combinator = CybersynCombinator:new(source, false)
-  dest_combinator:set_section_index(CybersynCombinator.CYBERSYN_SECTION_ID,
-    src_combinator:get_or_create_section(CybersynCombinator.CYBERSYN_SECTION_ID).index)
-  dest_combinator:set_section_index(CybersynCombinator.NETWORK_SECTION_ID,
-    src_combinator:get_or_create_section(CybersynCombinator.NETWORK_SECTION_ID).index)
+  -- A paste can change the section's content without retiring its Lua handle.
+  -- Drop the old destination roles before opening/using the pasted settings.
+  CybersynCombinator:new(dest, needs_sort, source_name == dest_name and source or nil)
 end
 
 ---@param player_index integer
@@ -228,37 +204,19 @@ script.on_event(defines.events.on_entity_settings_pasted, function(event)
   local src_name = src.name == "entity-ghost" and src.ghost_name or src.name
   log:debug("Копирование из ", src_name, " (", src_type, ") [", src.unit_number, "] to ", dest.unit_number)
   if src_type == "constant-combinator" then
+    local unit = dest.unit_number
+    if unit and storage.combinator_sections then storage.combinator_sections[unit] = nil end
     on_cc_pasted(src, dest)
   elseif src_type == "assembling-machine" then
     on_am_pasted(event.player_index, src, dest)
+  else
+    return
   end
+  cc_gui:on_entity_destroyed(dest.unit_number) -- Discard drafts made against the pre-paste layout.
 end)
 
-script.on_event(defines.events.on_string_translated, function(event)
-  log:debug("on_string_translated: ", serpent.line(event))
-  if not event.translated then return end
-  if not type(event.localised_string) == "table" then return end
-  local key = event.localised_string[1]
-  if key ~= "gui-train.empty-train-group" then return end
-  local player_data = cc_util.get_player_data(event.player_index)
-  if not player_data then return end
-  if not player_data.translations then player_data.translations = {} end
-  player_data.translations[key] = event.result
-  log:debug("on_string_translated: ", key, " = ", event.result)
-end)
-
-script.on_event(defines.events.on_player_joined_game, function(event)
-  local player = game.get_player(event.player_index)
-  if not player then return end
-  log:debug("Player ", event.player_index, " вошёл в игру; запрашивается перевод")
-  player.request_translation({ "gui-train.empty-train-group" })
-end)
-
-script.on_event(defines.events.on_player_locale_changed, function(event)
-  local player = game.get_player(event.player_index)
-  if not player then return end
-  log:debug("Изменён язык игрока ", event.player_index, ", запрашивается перевод")
-  player.request_translation({ "gui-train.empty-train-group" })
+script.on_event(defines.events.on_player_removed, function(event)
+  if storage.player_data then storage.player_data[event.player_index] = nil end
 end)
 
 local function sort_combinator(command)
