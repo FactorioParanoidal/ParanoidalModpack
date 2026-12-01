@@ -191,6 +191,44 @@ local function restore_control(entity, data)
 	for key, value in pairs(data) do behaviour[key] = value end
 end
 
+local function fluid_matches(actual, expected)
+	return actual and actual.name == expected.name and actual.amount == expected.amount
+		and actual.temperature == expected.temperature
+end
+
+local function carried_fluids(entity)
+	local result = {}
+	if entity.type == "fluid-turret" then
+		-- Index 1 is the pipe input, the internal ammunition is a separate storage.
+		for i = 1, entity.fluids_count do
+			local fluid = entity.get_fluid(i)
+			if fluid and fluid.amount > 0 then result[i] = fluid end
+		end
+	end
+	return result
+end
+
+local function transfer_fluids(entity, new_entity, fluids)
+	for i, fluid in pairs(fluids) do
+		if new_entity.type ~= "fluid-turret" or i > new_entity.fluids_count
+			or new_entity.get_fluid_capacity(i) < fluid.amount or new_entity.get_fluid(i)
+			or not fluid_matches(entity.get_fluid(i), fluid) then return false end
+	end
+	for i, fluid in pairs(fluids) do
+		local taken = entity.clear_fluid(i)
+		if not fluid_matches(taken, fluid) then return false end
+		local accepted = new_entity.set_fluid(i, taken)
+		if accepted ~= fluid.amount or not fluid_matches(new_entity.get_fluid(i), fluid) then return false end
+	end
+	return true
+end
+
+local function restore_fluids(entity, fluids)
+	for i, fluid in pairs(fluids) do
+		if not fluid_matches(entity.get_fluid(i), fluid) then entity.set_fluid(i, fluid) end
+	end
+end
+
 -- Replaces a turret by another prototype at the same place. Ammo stacks (with partial magazines and
 -- quality), health, wires, circuit settings and priority targets are kept. keep_counters = false
 -- resets kills and damage (demotion). new_direction (optional) turns the new turret (zzzparanoidal turret rotation).
@@ -212,12 +250,18 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 	-- Script creation (without fast_replace) can overlap the original. Do not publish
 	-- the new entity or touch the original until creation succeeds: nil is a safe no-op.
 	if not entity.can_be_destroyed() then return nil end
+	local fluids = carried_fluids(entity)
 	local new_entity = surface.create_entity({
 		name = new_name, position = position, force = force, direction = direction,
 		orientation = orientation, quality = quality, raise_built = false,
 		create_build_effect_smoke = false,
 	})
 	if not (new_entity and new_entity.valid) then return nil end
+	if not transfer_fluids(entity, new_entity, fluids) then
+		new_entity.destroy()
+		restore_fluids(entity, fluids)
+		return nil
+	end
 
 	local ammo, buffer = entity.get_inventory(defines.inventory.turret_ammo), nil
 	if ammo and not ammo.is_empty() then
@@ -229,6 +273,7 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 
 	if not entity.destroy({raise_destroy = true}) then
 		new_entity.destroy()
+		restore_fluids(entity, fluids)
 		if buffer then
 			for i = 1, #buffer do
 				if buffer[i].valid_for_read then ammo[i].transfer_stack(buffer[i]) end
