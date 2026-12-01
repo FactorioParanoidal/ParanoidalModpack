@@ -10,6 +10,7 @@ Date: 2026-06-25
     - ru: the mod name is the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
     - Fixed missing localisation for the `flib_dictionary` module.
+    - Stale `on-tick-n` identifiers no longer cancel another task in a reused slot.
 ---------------------------------------------------------------------------------------------------
 Version: 0.17.1
 Date: 2026-06-23

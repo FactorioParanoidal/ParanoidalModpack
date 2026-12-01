@@ -14,6 +14,8 @@ function on_tick_n.init()
   end
   --- @type table<number, flib.OnTickNTasks>
   storage.__flib.on_tick_n = {}
+  storage.__flib.on_tick_n_tokens = {}
+  -- Do not reset the serial: callers may still hold handles from before init().
 end
 
 --- Retrieve the tasks for the given tick, if any.
@@ -29,6 +31,8 @@ function on_tick_n.retrieve(tick)
   local actions = storage.__flib.on_tick_n[tick]
   if actions then
     storage.__flib.on_tick_n[tick] = nil
+    local tokens = storage.__flib.on_tick_n_tokens
+    if tokens then tokens[tick] = nil end
     return actions
   end
 end
@@ -38,27 +42,40 @@ end
 --- @param task any The data representing this task. This can be anything except for a `function`.
 --- @return flib.OnTickNTaskID ident An identifier for the task. Save this if you might remove the task before execution.
 function on_tick_n.add(tick, task)
-  local list = storage.__flib.on_tick_n
-  local tick_list = list[tick]
-  if tick_list then
-    local index = #tick_list + 1
-    tick_list[index] = task
-    return { index = index, tick = tick }
-  else
-    list[tick] = { task }
-    return { index = 1, tick = tick }
-  end
+  local flib = storage.__flib
+  local list = flib.on_tick_n
+  local tick_list = list[tick] or {}
+  list[tick] = tick_list
+
+  local token = (flib.on_tick_n_serial or 0) + 1
+  flib.on_tick_n_serial = token
+  local tokens = flib.on_tick_n_tokens or {}
+  flib.on_tick_n_tokens = tokens
+  local tick_tokens = tokens[tick] or {}
+  tokens[tick] = tick_tokens
+
+  local index = #tick_list + 1
+  tick_list[index] = task
+  tick_tokens[index] = token
+  return { index = index, tick = tick, token = token }
 end
 
 --- Remove a scheduled task.
 --- @param ident flib.OnTickNTaskID The identifier object for the task, as returned from `on-tick-n.add`.
 function on_tick_n.remove(ident)
-  local tick_list = storage.__flib.on_tick_n[ident.tick]
-  if not tick_list or not tick_list[ident.index] then
+  local flib = storage.__flib
+  local tick_list = flib.on_tick_n[ident.tick]
+  if not tick_list or tick_list[ident.index] == nil then
     return false
   end
 
+  local tick_tokens = flib.on_tick_n_tokens and flib.on_tick_n_tokens[ident.tick]
+  local token = tick_tokens and tick_tokens[ident.index]
+  -- Legacy tasks and handles both lack tokens. A new task never matches a legacy handle.
+  if token ~= ident.token then return false end
+
   tick_list[ident.index] = nil
+  if tick_tokens then tick_tokens[ident.index] = nil end
 
   return true
 end
@@ -67,6 +84,7 @@ end
 --- @class flib.OnTickNTaskID
 --- @field tick number The tick this task is scheduled for.
 --- @field index number The tasks' index in the tick's `Tasks` table.
+--- @field token number? A serial that distinguishes different tasks assigned to the same slot.
 
 --- A table of tasks.
 ---
