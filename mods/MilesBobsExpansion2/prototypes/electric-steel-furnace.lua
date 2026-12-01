@@ -1,4 +1,8 @@
 require "util"
+-- Keep this independent furnace available without the optional electronics family.
+-- Automation 2 is the standalone prerequisite of Bob's first electronics assembler.
+local electronics_prerequisite = settings.startup["bobmods-assembly-electronicmachines"].value
+  and "bob-electronics-machine-1" or "automation-2"
 data:extend(
 {
   {
@@ -62,7 +66,7 @@ data:extend(
     },
     prerequisites =
     {
-      "bob-electronics-machine-1",
+      electronics_prerequisite,
       "advanced-material-processing",
     },
     unit =
