@@ -6,6 +6,8 @@ Date: 2026-10-12
     - Refill the legacy update queue from bounded priority and viewport cursors; avoid full viewport arrays and unnecessary important-cell invalidation.
     - Poll one camera context at a time; retain original graphics, opacity, rotation, saved settings, TTL and solar mechanics.
   Bugfixes:
+    - Apply successive solar occlusion settings changes even within the same tick.
+    - Count the first solar chunk toward the configured batch limit.
     - Include distant visible clouds and the rotated sprite footprint; do not discover clouds in chart view.
     - Honor the exact configured sprite update limit instead of processing one extra queue item.
   Changes:

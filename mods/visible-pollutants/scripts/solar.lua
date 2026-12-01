@@ -36,7 +36,7 @@ function Solar.init_storage()
   storage.solar_pollution_update_queue = {}
   storage.solar_pollution_update_queue_index = 1
   storage.solar_pollution_update_queue_surface_index = 1
-  storage.solar_full_synchronize_tick = nil
+  storage.solar_full_synchronize_tick = nil -- drop the old tick-based guard's saved marker
   storage.solar_queue_dirty = true
   storage.solar_queue_finished = false
   storage.solar_cycle_totals = {}
@@ -355,7 +355,7 @@ function Solar.incrementally_update_chunks_in_queue()
     return true
   end
   local next_index = math.min(storage.solar_pollution_update_queue_index, queue_length)
-  local end_index = math.min(next_index + Solar.MaxUpdatesPerTick, queue_length)
+  local end_index = math.min(next_index + Solar.MaxUpdatesPerTick - 1, queue_length)
   local updated_surfaces = {}
   for i = next_index, end_index do
     update_queued_chunk(storage.solar_pollution_update_queue[i], updated_surfaces)
@@ -383,9 +383,9 @@ function Solar.full_recompute()
 end
 
 function Solar.full_synchronize()
-  if storage.solar_full_synchronize_tick == game.tick then return end
+  -- Settings may change more than once at a given map tick. Each invalidation
+  -- must rebuild from the currently active settings, not the first event's values.
   Solar.init_storage()
-  storage.solar_full_synchronize_tick = game.tick
   for _, surface in pairs(game.surfaces) do
     local surface_data = get_or_create_surface_data(surface)
     if Solar.OcclusionEnabled then
