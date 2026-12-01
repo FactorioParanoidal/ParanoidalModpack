@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
 Date: 2026-09-10
+  Bugfixes:
+    - Kept live generator age and energy through configuration changes without duplicating glow or heating parts.
+    - Preserved quality in spent-generator ghosts and kept refused replacements pending.
+    - Advanced the service cursor past individually paused generators.
   Locale:
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
   Optimizations:

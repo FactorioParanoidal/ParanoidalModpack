@@ -62,6 +62,7 @@ local function try_init()
   storage.rtgs = storage.rtgs or {}
   storage.tick_id = storage.tick_id or 1
   storage.total_rtgs = storage.total_rtgs or 0
+  storage.retired_rtgs = storage.retired_rtgs or {}
 end
 
 local function update_settings()
@@ -106,28 +107,39 @@ local function make_rtg_prototype(data)
   return rtg
 end
 
--- rebuilds the list from what is really on the surfaces. the old code appended
--- to the existing list on every configuration change, so every RITEG was in it
--- twice after an update and got a second glow
+-- Reconcile membership and accessories, but never restart a live unit's decay clock.
 local function rebuild_rtg_table()
-  for _, rtg in pairs(storage.rtgs) do
-    drop_rtg_extras(rtg)
+  local previous, by_unit, kept, rebuilt = storage.rtgs, {}, {}, {}
+  for _, rtg in ipairs(previous) do
+    local e = rtg.entity
+    if e and e.valid and e.unit_number then
+      local old = by_unit[e.unit_number]
+      if not old or old.first_tick > rtg.first_tick then by_unit[e.unit_number] = rtg end
+    end
   end
-  storage.rtgs = {}
-  storage.total_rtgs = 0
-  storage.tick_id = 1
-
-  local tick = game.tick
   for _, surface in pairs(game.surfaces) do
     for _, rtg_name in pairs(rtg_names_list) do
       if prototypes.entity[rtg_name] then
-        for _, entity in pairs(surface.find_entities_filtered { name = rtg_name }) do
-          table.insert(storage.rtgs, make_rtg_prototype { name = rtg_name, tick = tick, entity = entity })
-          storage.total_rtgs = storage.total_rtgs + 1
+        for _, entity in ipairs(surface.find_entities_filtered { name = rtg_name }) do
+          if not storage.retired_rtgs[entity.unit_number] then
+            local rtg = by_unit[entity.unit_number]
+            if rtg and rtg.entity == entity then
+              kept[rtg] = true
+              rtg.health_threshold = entity.max_health * storage.threshold / 100
+              if not (rtg.render_obj and rtg.render_obj.valid) then rtg.render_obj = add_glow(entity) end
+              if not (rtg.heater and rtg.heater.valid) then rtg.heater = add_heater(entity) end
+            else
+              rtg = make_rtg_prototype { name = rtg_name, tick = game.tick, entity = entity }
+            end
+            rebuilt[#rebuilt + 1] = rtg
+          end
         end
       end
     end
   end
+  for _, rtg in ipairs(previous) do if not kept[rtg] then drop_rtg_extras(rtg) end end
+  storage.rtgs, storage.total_rtgs = rebuilt, #rebuilt
+  storage.tick_id = math.min(storage.tick_id, math.max(1, #rebuilt))
 
   -- a heater of a RITEG that is gone would stay on the map forever
   for _, surface in pairs(game.surfaces) do
@@ -166,16 +178,17 @@ local function onMinedHandler(event)
   end
 end
 
-local function autodeconstruct_rtg(entity)
-  entity.order_deconstruction(entity.force)
-end
-
 local function replace_rtg(entity)
-  entity.surface.create_entity {
+  return entity.surface.create_entity {
     name = 'entity-ghost', position = entity.position,
-    force = entity.force, inner_name = entity.name
+    force = entity.force, inner_name = entity.name, quality = entity.quality
   }
 end
+
+script.on_event(defines.events.on_object_destroyed, function(event)
+  local retired = storage.retired_rtgs
+  if retired and retired[event.useful_id] == event.registration_number then retired[event.useful_id] = nil end
+end)
 
 script.on_init(function()
   try_init()
@@ -231,6 +244,7 @@ on_tick = function()
 
   local tick = game.tick
   if tick < (rtg.pause_to_tick or 0) then
+    storage.tick_id = tick_id + 1
     return
   end
 
@@ -258,11 +272,18 @@ on_tick = function()
   end
 
   local threshold_health = rtg.health_threshold or 60
-  if entity.health < threshold_health then
-    autodeconstruct_rtg(entity)
-    replace_rtg(entity)
-    remove_rtg(tick_id)
-    return
+  if entity.health < threshold_health and (entity.to_be_deconstructed() or entity.order_deconstruction(entity.force))
+      and entity.valid then
+    local replacement = replace_rtg(entity)
+    if replacement and replacement.valid then
+      local unit = entity.unit_number
+      if unit then
+        storage.retired_rtgs = storage.retired_rtgs or {}
+        storage.retired_rtgs[unit] = script.register_on_object_destroyed(entity)
+      end
+      remove_rtg(tick_id)
+      return
+    end
   end
 
   storage.tick_id = tick_id + 1
