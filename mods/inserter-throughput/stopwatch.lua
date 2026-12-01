@@ -111,7 +111,7 @@ local function tick(watch, tick)
     local held_stack = watch.inserter.held_stack
     watch.item_count = held_stack.valid_for_read and held_stack.count or 0
     watch.hand_position = watch.inserter.held_stack_position
-    return ended
+    return ended, changed
 end
 
 local function new(inserter)

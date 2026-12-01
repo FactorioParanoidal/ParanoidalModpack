@@ -51,10 +51,14 @@ local function number_to_string_with_precision(number, precision)
     return result
 end
 
-local function get_throughput_info(inserter, precision)
+local function get_inserter_prototype(inserter)
+    return inserter.type == 'entity-ghost' and inserter.ghost_prototype or inserter.prototype
+end
+
+local function get_throughput_info(inserter, precision, hand_size)
     local inserter_position = inserter.position
-    local prototype = (inserter.type == 'entity-ghost'
-        and inserter.ghost_prototype or inserter.prototype)
+    local prototype = get_inserter_prototype(inserter)
+    hand_size = hand_size or get_stack_size(inserter, prototype)
     
     local pickup_position = inserter.pickup_position
     local pickup_target = inserter.pickup_target
@@ -92,11 +96,11 @@ local function get_throughput_info(inserter, precision)
         prototype.get_inserter_extension_speed(quality),
         vector(inserter_position, pickup_position),
         vector(inserter_position, drop_position),
-        get_stack_size(inserter, prototype),
+        hand_size,
         pickup_belt_speed,
         drop_belt_speed
     )
-    return {'', number_to_string_with_precision(value, precision), {'per-second-suffix'}}
+    return {'', number_to_string_with_precision(value, precision), {'per-second-suffix'}}, hand_size
 end
 
 -- GUI
@@ -153,8 +157,10 @@ local function on_entity_selected(event)
             text_object.destroy()
         end
         local precision = player_settings['inserter-throughput-rounding-precision'].value
+        local text, hand_size = get_throughput_info(current_entity, precision)
+        data.hand_size = hand_size
         data.text_object = draw_text{
-            text = get_throughput_info(current_entity, precision),
+            text = text,
             surface = current_entity.surface,
             target = current_entity,
             target_offset = text_offset,
@@ -339,6 +345,30 @@ local function refresh_entity(entity)
     end
 end
 
+-- Research/effect changes belong to the hovered entity's force, not the viewer's.
+local function refresh_force(force)
+    for player_index, data in pairs(storage.player_data or {}) do
+        local text_object = data.text_object
+        if text_object and text_object.valid then
+            local player = game.get_player(player_index)
+            local entity = player and player.selected
+            if entity and entity.valid and entity.force == force
+                and (entity.type == 'inserter' or (entity.type == 'entity-ghost' and entity.ghost_type == 'inserter')) then
+                local hand_size = get_stack_size(entity, get_inserter_prototype(entity))
+                if hand_size ~= data.hand_size then
+                    local precision = player.mod_settings['inserter-throughput-rounding-precision'].value
+                    text_object.text = get_throughput_info(entity, precision, hand_size)
+                    data.hand_size = hand_size
+                end
+            end
+        end
+    end
+end
+
+local function on_research_changed(event)
+    refresh_force(event.research.force)
+end
+
 local function on_entity_rotated(event)
     refresh_entity(event.entity)
 end
@@ -423,6 +453,9 @@ script.on_event(defines.events.on_player_joined_game, on_player_joined_game)
 script.on_event(defines.events.on_player_removed, on_player_removed)
 script.on_event(defines.events.on_player_rotated_entity, on_entity_rotated)
 script.on_event(defines.events.on_entity_settings_pasted, on_settings_pasted)
+script.on_event({defines.events.on_research_finished, defines.events.on_research_reversed}, on_research_changed)
+script.on_event(defines.events.on_technology_effects_reset, function(event) refresh_force(event.force) end)
+script.on_event(defines.events.on_forces_merged, function(event) refresh_force(event.destination) end)
 -- custom event of bobinserters (present only with that mod)
 if defines.events.on_bobs_inserter_adjusted then
     script.on_event(defines.events.on_bobs_inserter_adjusted, on_entity_rotated)

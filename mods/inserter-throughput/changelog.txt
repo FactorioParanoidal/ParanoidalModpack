@@ -10,6 +10,8 @@ Date: 21. 10. 2024
   Optimizations:
     - Paranoidal: on_tick is registered only while an /it-stopwatch measurement runs; before, it ran every tick for nothing.
   Bugfixes:
+    - Extends the stopwatch deadline when the measured inserter is making progress.
+    - Updates the displayed rate in place when the hovered inserter's effective hand size changes after research or force effects.
     - Paranoidal: on_configuration_changed is no longer a leaked global function.
     - Paranoidal: the throughput text is recomputed when the hovered inserter is rotated, gets pasted settings or has its positions changed by bobinserters; before, it showed the value from the moment of hovering.
     - Paranoidal: a removed player's text record is dropped.
