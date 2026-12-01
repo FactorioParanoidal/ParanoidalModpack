@@ -13,13 +13,19 @@ local gui = require("scripts.gui")
 --- | "no-mineable-resources"
 --- | "no-power"
 --- | "no-recipe"
+--- | "quality-override"
+
+--- @class Contribution
+--- @field rates table<string, Rates>
+--- @field errors Set<CalculationError>
 
 --- @class CalculationSet
 --- @field completed Set<string>
 --- @field errors Set<CalculationError>
 --- @field player LuaPlayer
 --- @field rates table<string, Rates>
---- @field research_data ResearchData?
+--- @field contributors table<uint64, Contribution>? Absent only on legacy aggregate-only sets.
+--- @field research_data ResearchData? Only present during sampling of a new lab.
 --- @field pollutant string
 
 --- @alias MachineCounts table<string, uint>
@@ -34,28 +40,18 @@ local gui = require("scripts.gui")
 --- @field name string
 --- @field quality string?
 --- @field temperature double?
+--- @field minimum_temperature double?
+--- @field maximum_temperature double?
 --- @field output Rate
 --- @field input Rate
 
 --- @class ResearchData
 --- @field ingredients Ingredient[]
 --- @field multiplier double
---- @field speed_modifier double
 
 --- @param player LuaPlayer
 --- @return CalculationSet
 local function new_calculation_set(player)
-  local force = player.force
-  local current_research = force.current_research
-  --- @type ResearchData?
-  local research_data
-  if current_research then
-    research_data = {
-      ingredients = current_research.research_unit_ingredients,
-      multiplier = 1 / (current_research.research_unit_energy / 60),
-      speed_modifier = force.laboratory_speed_modifier,
-    }
-  end
   local pollutant = ""
   local pollutant_prototype = player.surface.pollutant_type
   if pollutant_prototype then
@@ -66,7 +62,7 @@ local function new_calculation_set(player)
     errors = {},
     player = player,
     rates = {},
-    research_data = research_data,
+    contributors = {},
     pollutant = pollutant,
   }
 end
@@ -156,13 +152,65 @@ local function process_entity(set, entity, invert)
   end
 end
 
+local function research_snapshot(force)
+  local research = force.current_research
+  if not research then return false end
+  return {
+    ingredients = research.research_unit_ingredients,
+    multiplier = 60 / research.research_unit_energy,
+  }
+end
+
+-- Fold the stored per-entity measurements, never resample live machines on removal.
+local function rebuild_set(set)
+  set.rates, set.errors = {}, {}
+  for _, snapshot in pairs(set.contributors) do
+    for id in pairs(snapshot.errors) do set.errors[id] = true end
+    for path, r in pairs(snapshot.rates) do
+      for _, side in ipairs({"input", "output"}) do
+        local rate = r[side]
+        if rate.machines > 0 then
+          -- A contributor is counted once per material and direction even if it had multiple result rows.
+          local machine_name = next(rate.machine_counts)
+          calc_util.add_rate(set, side, r.type, r.name, r.quality, rate.rate, false, machine_name,
+            r.temperature, r.minimum_temperature, r.maximum_temperature)
+        end
+      end
+    end
+  end
+end
+
 --- @param set CalculationSet
 --- @param entities LuaEntity[]
 --- @param invert boolean
 local function process_entities(set, entities, invert)
+  local changed = false
+  local research_by_force = {}
+  local contributors = set.contributors
   for _, entity in pairs(entities) do
-    process_entity(set, entity, invert)
+    -- All types admitted by the selection tool inherit EntityWithOwnerPrototype.
+    local unit = entity.valid and entity.unit_number
+    if unit and not entity_blacklist[entity.name] then
+      if invert then
+        if contributors[unit] then
+          contributors[unit] = nil
+          changed = true
+        end
+      elseif not contributors[unit] then
+        local research
+        if entity.type == "lab" then
+          local force = entity.force
+          if research_by_force[force.index] == nil then research_by_force[force.index] = research_snapshot(force) end
+          research = research_by_force[force.index] or nil
+        end
+        local sample = { rates = {}, errors = {}, player = set.player, pollutant = set.pollutant, research_data = research }
+        process_entity(sample, entity, false)
+        contributors[unit] = {rates = sample.rates, errors = sample.errors}
+        changed = true
+      end
+    end
   end
+  if changed then rebuild_set(set) end
 end
 
 --- @param e EventData.on_player_selected_area
@@ -198,12 +246,11 @@ local function on_player_alt_selected_area(e)
     return
   end
   local set = gui.get_current_set(player)
-  if not set then
-    set = new_calculation_set(player)
-  end
-  set.errors = {}
+  local new_selection = not set or not set.contributors
+  if set and not set.contributors then player.print({"gui.rcalc-legacy-selection"}) end
+  if new_selection then set = new_calculation_set(player) end
   process_entities(set, e.entities, false)
-  gui.build_and_show(player, set)
+  gui.build_and_show(player, set, new_selection)
 end
 
 --- @param e EventData.on_player_reverse_selected_area
@@ -219,10 +266,11 @@ local function on_player_alt_reverse_selected_area(e)
     return
   end
   local set = gui.get_current_set(player)
-  if not set then
-    set = new_calculation_set(player)
+  if not set then return end
+  if not set.contributors then
+    player.print({"gui.rcalc-legacy-selection"})
+    return
   end
-  set.errors = {}
   process_entities(set, e.entities, true)
   gui.build_and_show(player, set)
 end

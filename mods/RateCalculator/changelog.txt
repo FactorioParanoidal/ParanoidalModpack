@@ -5,6 +5,10 @@ Date: 2026-10-15
     - Updated minimum Factorio version to 2.1.22.
     - Paranoidal: pesticide.json, a debugger configuration left in the 1.1 sandbox copy, is not kept; it is not part of the upstream package.
   Bugfixes:
+    - Binds each calculation to its player and removes exact recorded machine contributions, including their diagnostics. Newly selected labs sample current research.
+    - Uses each eligible mining tile's richness and the drill's current filters, and estimates a fixed-output pump even before it fills.
+    - Applies productivity exclusions to individual outcomes and reports ordinary quality roll-up separately by output grade.
+    - Balances only temperature-compatible fluid rates, including correctly qualified boiler output.
     - Fixed a crash when selecting boilers on Factorio 2.1.22 or newer. (#239)
     - Paranoidal: lab rates divide by the science_capacity of a science pack that is a plain item (the vanilla packs are plain items in 2.1) and by the durability only for tool packs, as in the Paranoidal 3.3.8 port; upstream divides plain items by 1.
   Locale:

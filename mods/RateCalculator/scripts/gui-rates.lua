@@ -4,6 +4,7 @@ local flib_gui = require("__flib__.gui")
 local flib_math = require("__flib__.math")
 local flib_table = require("__flib__.table")
 
+local fluid_rates = require("scripts.fluid-rates")
 local gui_util = require("scripts.gui-util")
 
 --- @alias DisplayCategory
@@ -62,7 +63,7 @@ local function build_machine_icons(counts, include_numbers)
   for name, count in pairs(counts) do
     output = output .. "[entity=" .. name .. "] "
     if include_numbers then
-      output = output .. count .. "  "
+      output = output .. format_number(count, false, false) .. "  "
     end
   end
   return output
@@ -176,15 +177,19 @@ local function on_rates_flow_hovered(e)
   local prototype = prototypes[data.type][data.name]
 
   local name = prototype.localised_name
+  local temperature_caption
   if data.temperature then
-    name = {
-      "",
-      name,
-      " (",
-      format_number(data.temperature, false, false),
-      { "si-unit-degree-celsius" },
-      ")",
-    }
+    temperature_caption = format_number(data.temperature, false, false)
+  elseif data.minimum_temperature and data.maximum_temperature then
+    temperature_caption = format_number(data.minimum_temperature, false, false)
+      .. "–" .. format_number(data.maximum_temperature, false, false)
+  elseif data.minimum_temperature then
+    temperature_caption = "≥" .. format_number(data.minimum_temperature, false, false)
+  elseif data.maximum_temperature then
+    temperature_caption = "≤" .. format_number(data.maximum_temperature, false, false)
+  end
+  if temperature_caption then
+    name = { "", name, " (", temperature_caption, { "si-unit-degree-celsius" }, ")" }
   end
   if data.quality and data.quality ~= "normal" then
     name = {
@@ -434,7 +439,8 @@ function gui_rates.update_display_data(self, set)
   --- @type DisplayDataLookup
   local display_data_lookup = {}
 
-  for path, rates in pairs(set.rates) do
+  local visible_rates = set.contributors and fluid_rates.match(set.rates) or set.rates
+  for path, rates in pairs(visible_rates) do
     local is_watts = path == "item/rcalc-power-dummy/normal" or path == "item/rcalc-heat-dummy/normal"
     local output = scale_rate(rates.output, is_watts)
     local input = scale_rate(rates.input, is_watts)
@@ -487,6 +493,8 @@ function gui_rates.update_display_data(self, set)
       name = rates.name,
       quality = rates.quality,
       temperature = rates.temperature,
+      minimum_temperature = rates.minimum_temperature,
+      maximum_temperature = rates.maximum_temperature,
       output = output,
       input = input,
       path = path,

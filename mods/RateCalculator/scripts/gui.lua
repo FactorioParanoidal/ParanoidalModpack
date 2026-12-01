@@ -36,12 +36,16 @@ local function reset_location(self)
   end
 end
 
+local function has_owner(record, player)
+  return record and record.player and record.player.valid and record.player == player
+end
+
 --- @param self GuiData
 local function update_gui(self)
   local sets = self.sets
   local selected_set_index = self.selected_set_index
   local set = sets[selected_set_index]
-  if not set then
+  if not has_owner(set, self.player) then
     return
   end
 
@@ -299,6 +303,7 @@ local function destroy_gui(player)
     return
   end
   storage.gui[player.index] = nil
+  if not has_owner(self, player) then return end
   local window = self.elems.rcalc_window
   if not window.valid then
     return
@@ -488,9 +493,10 @@ local gui = {}
 --- @param player LuaPlayer
 --- @return CalculationSet?
 function gui.get_current_set(player)
-  local self = storage.gui[player.index]
-  if self then
-    return self.sets[self.selected_set_index]
+  local self = storage.gui and storage.gui[player.index]
+  if has_owner(self, player) then
+    local set = self.sets[self.selected_set_index]
+    if has_owner(set, player) then return set end
   end
 end
 
@@ -498,8 +504,9 @@ end
 --- @param set CalculationSet?
 --- @param new_selection boolean?
 function gui.build_and_show(player, set, new_selection)
+  if set and not has_owner(set, player) then return end
   local self = storage.gui[player.index]
-  if not self or not self.elems.rcalc_window.valid then
+  if not has_owner(self, player) or not self.elems.rcalc_window.valid then
     self = build_gui(player)
   end
   local sets = self.sets
@@ -510,7 +517,7 @@ function gui.build_and_show(player, set, new_selection)
     end
     self.selected_set_index = #sets
   end
-  if not sets[self.selected_set_index] then
+  if not has_owner(sets[self.selected_set_index], player) then
     return
   end
   if new_selection then
@@ -547,6 +554,9 @@ function gui.on_configuration_changed()
 end
 
 gui.events = {
+  [defines.events.on_player_removed] = function(e)
+    if storage.gui then storage.gui[e.player_index] = nil end
+  end,
   [defines.events.on_runtime_mod_setting_changed] = on_runtime_mod_setting_changed,
   ["rcalc-linked-focus-search"] = on_linked_focus_search,
 }
