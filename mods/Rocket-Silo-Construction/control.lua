@@ -31,9 +31,8 @@ storage.skip_construction_stage = storage.skip_construction_stage or {}
 if settings.startup["rsc-st-enable-se-cargo-silo"] then storage.st_enable_se_cargo =settings.startup["rsc-st-enable-se-cargo-silo"].value end
 if settings.startup["rsc-st-enable-se-probe-silo"] then storage.st_enable_se_probe =settings.startup["rsc-st-enable-se-probe-silo"].value end
 
-for f=1, #game.forces do
-	local force = game.forces[f]
-	if force and force.technologies then 
+for _, force in pairs(game.forces) do
+	if force.technologies then
 		if force.technologies['rocket-silo'] and force.technologies['rocket-silo'].researched then 
 			force.recipes['rsc-excavation-site'].enabled = true
 			end
