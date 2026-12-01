@@ -196,18 +196,17 @@ function spawners.on_tick()
     return
   end
   local list = storage.spawners
-  local key = storage.spawner_cursor
   local steps = floor(budget)
   storage.spawner_budget = budget - steps
   for _ = 1, min(steps, count) do
-    key = next(list, key)
-    if key == nil then
-      key = next(list)
-      if key == nil then break end
-    end
+    local key = storage.spawner_cursor
+    if not storage.spawner_cursor_pending then key = next(list, key) end
+    if not key then key = next(list) end
+    storage.spawner_cursor = key
+    storage.spawner_cursor_pending = nil
+    if not key then break end
     process(list[key])
   end
-  storage.spawner_cursor = key
 end
 
 ------------------------------------------------------------------------------------------

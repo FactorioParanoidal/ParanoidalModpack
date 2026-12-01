@@ -12,6 +12,7 @@
 -- storage.structures     unit_number -> {kind = "assemblers"|"stations"|"counters"|"loot", force = index}
 -- storage.spawners       unit_number -> spawner record (round robin, see script/spawners.lua)
 -- storage.spawner_count, storage.spawner_cursor, storage.spawner_budget
+-- storage.spawner_cursor_pending: cursor is the next key to visit, not the last key visited
 -- storage.selection      player index -> {squad = id, objects = {LuaRenderObject}}
 -- storage.windows        player index -> true while the army window is open
 -- storage.kills          unit_number -> enemies killed by the droid (script/ranks.lua)
@@ -129,9 +130,10 @@ function state.untrack_structure(unit_number)
   storage.structures[unit_number] = nil
   local spawner = storage.spawners[unit_number]
   if spawner then
-    -- keep the round robin cursor on a live key
+    -- Keep the actual successor; it has not been serviced yet.
     if storage.spawner_cursor == unit_number then
       storage.spawner_cursor = next(storage.spawners, unit_number)
+      storage.spawner_cursor_pending = true
     end
     storage.spawners[unit_number] = nil
     storage.spawner_count = storage.spawner_count - 1
