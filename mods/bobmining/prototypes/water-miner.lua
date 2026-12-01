@@ -184,6 +184,19 @@ if settings.startup["bobmods-mining-waterminers"].value == true and data.raw["re
     },
   }
 
+  -- The pack splits this leaf after reskins and IC's generated variants.
+  -- In standalone Bob, use the same shipped split sheets at the source.
+  if not mods["zzzparanoidal"] then
+    local layers = water_miner_graphics_set.animation.north.layers
+    local base = layers[1]
+    local animation = table.deepcopy(base)
+    local path = "__bobmining__/graphics/entity/water-miner/water-miner-horsehead-gfx-"
+    animation.filename = path .. "animation.png"
+    base.filename = path .. "static.png"
+    base.frame_count, base.repeat_count, base.line_length = 1, animation.frame_count, 1
+    layers[1] = { layers = { base, animation } }
+  end
+
   local water_miner_base_picture = {
     sheets = {
       {
@@ -439,6 +452,14 @@ if settings.startup["bobmods-mining-waterminers"].value == true and data.raw["re
     },
   })
 
+  -- Own the graphics state before conversion, freezing or a later per-tier reskin mutates it.
+  local move_base_picture = require("prototypes.base-picture-21")
+  for tier = 1, 4 do
+    local drill = data.raw["mining-drill"]["bob-water-miner-" .. tier]
+    drill.graphics_set = table.deepcopy(water_miner_graphics_set)
+    move_base_picture(drill)
+  end
+
   if feature_flags["freezing"] then
     data.raw["mining-drill"]["bob-water-miner-1"].heating_energy = "50kW"
     data.raw["mining-drill"]["bob-water-miner-2"].heating_energy = "50kW"
@@ -561,9 +582,4 @@ if settings.startup["bobmods-mining-waterminers"].value == true and data.raw["re
     },
   })
 
-  -- Factorio 2.1: base_picture moved to graphics_set.working_visualisations
-  local move_base_picture = require("prototypes.base-picture-21")
-  for _, name in pairs({ "bob-water-miner-1", "bob-water-miner-2", "bob-water-miner-3", "bob-water-miner-4" }) do
-    move_base_picture(data.raw["mining-drill"][name])
-  end
 end

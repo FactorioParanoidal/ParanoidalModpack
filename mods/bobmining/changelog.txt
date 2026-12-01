@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Bugfixes:
+    - Paranoidal: standalone water miners use the shipped split horsehead sheets, and each tier has its own graphics set and a single base visualisation.
   Changes:
     - Paranoidal: added accepted static-base, animation-overlay and intact reference PNGs for the original water-miner horsehead. Exact-path integration preserves its geometry and does not replace the different 2.1 vanilla pumpjack used by active reskins. Original sheet retained; lossless recompression adopted only per PNG saving more than 5% with identical RGBA.
     - Disallowed certain entities in space #551
