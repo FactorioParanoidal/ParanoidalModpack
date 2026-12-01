@@ -784,13 +784,35 @@ function yi.lib.migration.bulk_replace(replacement_table)
 	yi.lib.migration.remove_unknown_ghosts()
 end
 
--- Global item migration function for Factorio 2.0
--- Handles ground, inventories, belts, filters, and active recipes.
+-- Replace whole simple stacks in place. A refused, oversized or special-instance
+-- stack remains in its original slot, on the belt or on the ground for recovery.
+-- Filters are handled separately; this helper does not migrate recipe state.
 function yi.lib.migration.global_replace_item(old_name, new_name)
 	local new_prototype = prototypes.item[new_name]
 	if not new_prototype then
 		log("Migration Error: Target item " .. new_name .. " does not exist.")
 		return
+	end
+	if old_name == new_name then return end
+
+	local complete = true
+	local function replace_stack(stack)
+		if not (stack and stack.valid and stack.valid_for_read and stack.name == old_name) then return end
+		if stack.type ~= "item" or new_prototype.type ~= "item" or stack.count > new_prototype.stack_size then
+			complete = false
+			return
+		end
+		local grade = stack.quality.name
+		local amount = stack.count
+		local spoil = stack.spoil_percent
+		if spoil > 0 and new_prototype.get_spoil_ticks(grade) == 0 then
+			complete = false
+			return
+		end
+		local replacement = {name = new_name, count = amount, quality = grade, health = stack.health, spoil_percent = spoil}
+		if not (stack.can_set_stack(replacement) and stack.set_stack(replacement)) then
+			complete = false
+		end
 	end
 
 	for _, surface in pairs(game.surfaces) do
@@ -817,16 +839,7 @@ function yi.lib.migration.global_replace_item(old_name, new_name)
 		for _, entity in ipairs(entities) do
 			-- A. Items on Ground
 			if entity.type == "item-entity" then
-				if entity.stack and entity.stack.valid_for_read and entity.stack.name == old_name then
-					local pos = entity.position
-					local count = entity.stack.count
-					entity.destroy()
-					surface.create_entity({
-						name = "item-on-ground",
-						stack = { name = new_name, count = count },
-						position = pos,
-					})
-				end
+				replace_stack(entity.stack)
 
 			-- B. Check Transport Belts / Splitters / Loaders
 			elseif
@@ -839,27 +852,14 @@ function yi.lib.migration.global_replace_item(old_name, new_name)
 				local line_count = entity.get_max_transport_line_index()
 				for i = 1, line_count do
 					local line = entity.get_transport_line(i)
-					local count = line.get_item_count(old_name)
-					if count > 0 then
-						line.remove_item({ name = old_name, count = count })
-						line.insert_at_back({ name = new_name, count = count })
+					for _, row in ipairs(line.get_detailed_contents()) do
+						replace_stack(row.stack)
 					end
 				end
 
 				if entity.type == "splitter" then
-					-- 1. Clear stuck items in the internal buffer
-					for i = 1, 2 do
-						local inv = entity.get_inventory(i)
-						if inv and inv.valid then
-							local count = inv.get_item_count(old_name)
-							if count > 0 then
-								inv.remove({ name = old_name, count = count })
-								inv.insert({ name = new_name, count = count })
-							end
-						end
-					end
-
-					-- 2. Update the Filter
+					-- Internal inventories are handled below along with other entity inventories.
+					-- Update the filter.
 					-- In 2.0, the engine treats the filter as a "SignalID"
 					if entity.splitter_filter and entity.splitter_filter.name == old_name then
 						local side = entity.splitter_output_priority
@@ -872,6 +872,7 @@ function yi.lib.migration.global_replace_item(old_name, new_name)
 
 			-- C. Inserter Filters
 			elseif entity.type == "inserter" then
+				replace_stack(entity.held_stack)
 				for slot = 1, entity.filter_slot_count do
 					if entity.get_filter(slot) == old_name then
 						entity.set_filter(slot, new_name)
@@ -906,10 +907,8 @@ function yi.lib.migration.global_replace_item(old_name, new_name)
 			for i = 1, entity.get_max_inventory_index() do
 				local inv = entity.get_inventory(i)
 				if inv and inv.valid then
-					local count = inv.get_item_count(old_name)
-					if count > 0 then
-						local removed = inv.remove({ name = old_name, count = count })
-						inv.insert({ name = new_name, count = removed })
+					for slot = 1, #inv do
+						replace_stack(inv[slot])
 					end
 				end
 			end
@@ -918,9 +917,7 @@ function yi.lib.migration.global_replace_item(old_name, new_name)
 
 	-- F. Player Hand and Logistics
 	for _, player in pairs(game.players) do
-		if player.cursor_stack and player.cursor_stack.valid_for_read and player.cursor_stack.name == old_name then
-			player.cursor_stack.set_stack({ name = new_name, count = player.cursor_stack.count })
-		end
+		replace_stack(player.cursor_stack)
 		if player.character then
 			local lp = player.character.get_logistic_point(0)
 			if lp then
@@ -938,6 +935,11 @@ function yi.lib.migration.global_replace_item(old_name, new_name)
 			end
 		end
 	end
+
+	if not complete then
+		log("Yuoki migration: some " .. old_name .. " remain in their original stacks")
+	end
+	return complete
 end
 
 -- Global fluid migration function
