@@ -200,23 +200,17 @@ function ToggleGUI.Update(player)
     ToggleGUI.FindByName(player, ToggleGUI.selectedSandboxDropdown).selected_index = Sandbox.GetSandboxChoiceFor(player, player.surface) or storage.players[player.index].selectedSandbox
 
     if Sandbox.IsPlayerInsideSandbox(player) then
-        local playerData = storage.players[player.index]
-
         player.set_shortcut_toggled(ToggleGUI.toggleShortcut, true)
         player.gui.left[ToggleGUI.name].visible = true
 
         local resetButton = ToggleGUI.FindByName(player, ToggleGUI.resetButton)
-        if game.is_multiplayer
-                and not player.admin
-                and playerData.selectedSandbox ~= Sandbox.player
-                and settings.global[Settings.onlyAdminsForceReset].value
-        then
-            resetButton.enabled = false
-            resetButton.tooltip = { "gui-description." .. ToggleGUI.resetButton .. "-only-admins" }
-        else
-            resetButton.enabled = true
-            resetButton.tooltip = { "gui-description." .. ToggleGUI.resetButton }
-        end
+        local canReset, reason = Lab.CanReset(player, player.surface)
+        resetButton.enabled = canReset
+        resetButton.tooltip = { "gui-description." .. ToggleGUI.resetButton .. (reason and "-" .. reason or "") }
+        local propsButton = ToggleGUI.FindByName(player, ToggleGUI.surfacePropsButton)
+        local canEdit = Lab.GetActorRole(player, player.surface) ~= nil
+        propsButton.enabled = canEdit
+        propsButton.tooltip = { "gui-description." .. ToggleGUI.surfacePropsButton .. (canEdit and "" or "-lab-only") }
 
         ToggleGUI.FindByName(player, ToggleGUI.entranceButton).visible = Sandbox.CanEnter(player)
         ToggleGUI.FindByName(player, ToggleGUI.entranceButton).enabled = Sandbox.CanEnter(player)
@@ -224,6 +218,7 @@ function ToggleGUI.Update(player)
         player.set_shortcut_toggled(ToggleGUI.toggleShortcut, false)
         player.gui.left[ToggleGUI.name].visible = false
         ToggleGUI.FindByName(player, ToggleGUI.resetButton).enabled = false
+        ToggleGUI.FindByName(player, ToggleGUI.surfacePropsButton).enabled = false
         ToggleGUI.FindByName(player, ToggleGUI.entranceButton).enabled = false
     end
 end

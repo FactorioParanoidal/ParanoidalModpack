@@ -68,52 +68,71 @@ end
 -- TODO: Insert Requests when pasting new Entity that generates new Requests
 -- But... what is the Event?
 
--- Immediately Insert an Entity's Requests
+local function matches_stack(stack, id)
+    return stack.valid_for_read and stack.name == id.name and stack.quality.name == (id.quality or "normal")
+end
+
+local function apply_slot(target, id, position, removing)
+    local inventory = target.get_inventory(position.inventory)
+    if not inventory or not inventory.valid or inventory.index ~= position.inventory or position.stack >= #inventory then
+        return 0
+    end
+    local stack = inventory[position.stack + 1]
+    local count = position.count or 1
+    if stack.valid_for_read then
+        if not matches_stack(stack, id) then return 0 end
+        local before = stack.count
+        if removing then
+            stack.count = math.max(0, before - count)
+            return before - (stack.valid_for_read and stack.count or 0)
+        end
+        local requested = math.min(count, stack.prototype.stack_size - before)
+        if requested <= 0 then return 0 end
+        stack.count = before + requested
+        return stack.count - before
+    end
+    if removing then return 0 end
+    local item = prototypes.item[id.name]
+    if not item then return 0 end
+    if stack.set_stack { name = id.name, quality = id.quality, count = math.min(count, item.stack_size) }
+            and matches_stack(stack, id) then
+        return stack.count
+    end
+    return 0
+end
+
+local function apply_plan(target, plans, removing)
+    local remainder, changed = {}, false
+    for _, plan in ipairs(plans) do
+        local pending = {}
+        for _, position in ipairs(plan.items.in_inventory or {}) do
+            local accepted = apply_slot(target, plan.id, position, removing)
+            local left = (position.count or 1) - accepted
+            changed = changed or accepted > 0
+            if left > 0 then
+                pending[#pending + 1] = { inventory = position.inventory, stack = position.stack, count = left }
+            end
+        end
+        if #pending > 0 or (plan.items.grid_count or 0) > 0 then
+            remainder[#remainder + 1] = { id = plan.id, items = { in_inventory = pending, grid_count = plan.items.grid_count } }
+        end
+    end
+    return remainder, changed
+end
+
+-- Acknowledge only what happened; refused slots and grid requests remain on the proxy.
 ---@param entity LuaEntity
 function God.InsertRequests(entity)
-    if entity.valid
-        and entity.type == "item-request-proxy"
-        and entity.proxy_target then
-        -- Remove any Requested Items
-        for _, plan in pairs(entity.removal_plan) do
-            if plan.items.in_inventory then
-                for _, position in pairs(plan.items.in_inventory) do
-                    local inventory = entity.proxy_target.get_inventory(position.inventory)
-                    local decrement = position.count or 1
-                    if inventory and inventory.valid and inventory.index == position.inventory then
-                        local stack = inventory[position.stack + 1]
-                        if stack.count > 0 then
-                            stack.count = math.max(0, stack.count - decrement)
-                        end
-                    end
-                end
-            end
-        end
-        -- Insert any Requested Items
-        for _, plan in pairs(entity.insert_plan) do
-            if plan.items.in_inventory then
-                for _, position in pairs(plan.items.in_inventory) do
-                    local inventory = entity.proxy_target.get_inventory(position.inventory)
-                    local increment = position.count or 1
-                    if inventory and inventory.valid
-                    and inventory.index == position.inventory
-                    and #inventory > position.stack
-                    then
-                        local stack = inventory[position.stack + 1]
-                        if stack.count > 0 then
-                            stack.count = stack.count + increment
-                        else
-                            stack.set_stack {
-                                name = plan.id.name,
-                                quality = plan.id.quality,
-                                count = increment,
-                            }
-                        end
-                    end
-                end
-            end
-        end
+    if not entity.valid or entity.type ~= "item-request-proxy" then return end
+    local target = entity.proxy_target
+    if not target or not target.valid then return end
+    local removals, removed = apply_plan(target, entity.removal_plan, true)
+    local inserts, inserted = apply_plan(target, entity.insert_plan, false)
+    if #removals == 0 and #inserts == 0 then
         entity.destroy()
+    else
+        if removed then entity.removal_plan = removals end
+        if entity.valid and inserted then entity.insert_plan = inserts end
     end
 end
 
@@ -173,11 +192,13 @@ function God.Upgrade(entity)
 
         local result = entity.surface.create_entity(options)
 
-        if result == nil and entity.valid then
-            log("Upgrade Failed, Cancelling: " .. entity.name)
-            entity.cancel_upgrade(entity.force)
-        else
-            log("Upgrade Failed, Old Entity Gone too!")
+        if result == nil then
+            if entity.valid then
+                log("Upgrade Failed, Cancelling: " .. entity.name)
+                entity.cancel_upgrade(entity.force)
+            else
+                log("Upgrade Failed, Old Entity Gone too!")
+            end
         end
     end
 end
@@ -405,6 +426,7 @@ end
 -- For each known Sandbox Surface, handle any async God functionality
 ---@param event EventData.on_tick
 function God.HandleAllSandboxRequests(event)
+    if not settings.global[Settings.godBuilding].value then return end
     local createRequestsPerTick = math.max(1, settings.global[Settings.godAsyncCreateRequestsPerTick].value)
     local upgradeRequestsPerTick = math.max(1, settings.global[Settings.godAsyncUpgradeRequestsPerTick].value)
     local deleteRequestsPerTick = math.max(1, settings.global[Settings.godAsyncDeleteRequestsPerTick].value)

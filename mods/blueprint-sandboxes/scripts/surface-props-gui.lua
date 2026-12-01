@@ -290,10 +290,12 @@ function SurfacePropsGUI.Init(player)
     end
 
     local surface = player.surface
+    if not Lab.GetActorRole(player, surface) then return end
 
     local frame = player.gui.screen.add {
         type = "frame",
         name = SurfacePropsGUI.name,
+        tags = { surface_index = surface.index },
         caption = { "gui." .. SurfacePropsGUI.name },
         visible = true,
         direction = "vertical",
@@ -411,25 +413,25 @@ function SurfacePropsGUI.Apply(player)
     end
 
     local sandboxSurface = player.surface
-    if not Lab.IsLab(sandboxSurface) then
-        log("Cannot apply Surface Properties outside of a Sandbox")
+    local frame = player.gui.screen[SurfacePropsGUI.name]
+    if frame.tags.surface_index ~= sandboxSurface.index or not Lab.GetActorRole(player, sandboxSurface) then
+        log("Cannot apply Surface Properties outside the registered Lab that opened the dialog")
         return
     end
-
-    local forcedDaytime = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.forcedDaytimeCheckbox).state
-    sandboxSurface.freeze_daytime = forcedDaytime
-
-    local daytime = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.daytimeSlider).slider_value
-    sandboxSurface.daytime = daytime
-
-    local ignoreSurfaceConditions = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.propertyIgnored).state
-    sandboxSurface.ignore_surface_conditions = ignoreSurfaceConditions
 
     local propertiesTable = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.propertyTable)
-    if not propertiesTable then
-        log("Cannot apply Surface Properties without an open GUI")
-        return
-    end
+    local forcedDay = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.forcedDaytimeCheckbox)
+    local daytime = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.daytimeSlider)
+    local ignoreConditions = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.propertyIgnored)
+    local globalElectric = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.globalElectricNetworkCheckbox)
+    local equipment = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.equipmentBlueprintInput)
+    if not (propertiesTable and forcedDay and daytime and ignoreConditions and globalElectric and equipment) then return end
+    local equipmentString = equipment.tags[SurfacePropsGUI.equipmentBlueprintTag]
+    if type(equipmentString) ~= "string" then return end
+
+    sandboxSurface.freeze_daytime = forcedDay.state
+    sandboxSurface.daytime = daytime.slider_value
+    sandboxSurface.ignore_surface_conditions = ignoreConditions.state
     for _, child in pairs(propertiesTable.children) do
         local propId = child.tags[SurfacePropsGUI.propertyTag] --[[@as string]]
         if propId then
@@ -440,15 +442,13 @@ function SurfacePropsGUI.Apply(player)
         end
     end
 
-    local globalElectricNetwork = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.globalElectricNetworkCheckbox).state
-    if globalElectricNetwork then
+    if globalElectric.state then
         sandboxSurface.create_global_electric_network()
     else
         sandboxSurface.destroy_global_electric_network()
     end
 
-    local equipmentBlueprintString = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.equipmentBlueprintInput).tags[SurfacePropsGUI.equipmentBlueprintTag]
-    Lab.SetEquipmentBlueprint(sandboxSurface, equipmentBlueprintString)
+    Lab.SetEquipmentBlueprint(sandboxSurface, equipmentString)
 end
 
 ---@param event EventData.on_gui_selection_state_changed

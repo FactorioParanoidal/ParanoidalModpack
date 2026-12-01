@@ -17,6 +17,10 @@ Date: 2025-11-25
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Restricted lab reset and surface settings to the registered lab and checked force-reset permission on use.
+    - Fixed force record recovery, sandbox bonuses after technology resets, and disposal of deleted labs' inventories.
+    - Matched item requests to slot, item and quality, retained unfulfilled requests, and paused queued work when automated building is off.
+    - Stopped reporting successful upgrades as failures.
     - Relayed chat messages no longer start with an orphaned colon when the sender has no name.
     - Only restore a blueprint into a safely cleared cursor and retain the saved blueprint if restoration fails.
     - Restore the player's hidden surface list preference after leaving a sandbox.

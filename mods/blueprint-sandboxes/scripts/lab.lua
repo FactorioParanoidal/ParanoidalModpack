@@ -78,31 +78,68 @@ function Lab.GetOrCreateSurface(labName, forceName, sandboxForceName)
     return surface
 end
 
--- Delete a Lab Surface, if present
+-- The pre-deletion event owns disposal: delete_surface may refuse or defer the request.
 function Lab.DeleteLab(surfaceName)
-    if game.surfaces[surfaceName] and storage.labSurfaces[surfaceName] then
-        log("Deleting Lab: " .. surfaceName)
-        local equipmentBlueprints = storage.labSurfaces.equipmentBlueprints
-        if equipmentBlueprints and equipmentBlueprints.valid() then
-            equipmentBlueprints.destroy()
-        end
-        storage.labSurfaces[surfaceName] = nil
-        game.delete_surface(surfaceName)
-        return true
-    else
-        log("Not a Lab, won't Delete: " .. surfaceName)
-        return false
+    local surface = game.surfaces[surfaceName]
+    if not surface or not storage.labSurfaces[surfaceName] then return false end
+    log("Deleting Lab: " .. surfaceName)
+    return game.delete_surface(surface)
+end
+
+function Lab.ReleaseLab(surfaceName)
+    local data = storage.labSurfaces[surfaceName]
+    if not data then return end
+    storage.labSurfaces[surfaceName] = nil
+    local inventory = data.equipmentBlueprints
+    if inventory and inventory.valid then inventory.destroy() end
+end
+
+function Lab.GetEquipmentInventory(surface)
+    if not surface or not surface.valid or not Lab.IsLab(surface) or game.surfaces[surface.name] ~= surface then return end
+    local data = storage.labSurfaces[surface.name]
+    local inventory = data and data.equipmentBlueprints
+    if inventory and inventory.valid and #inventory > 0 then
+        local blueprint = inventory[1]
+        if blueprint.valid_for_read and blueprint.is_blueprint then return inventory, data end
     end
+end
+
+-- Unlike prefix-based recognition for travel, these mutations require the exact registered lab.
+function Lab.GetActorRole(player, surface)
+    if not player or not player.valid then return end
+    local equipment, data = Lab.GetEquipmentInventory(surface)
+    if not equipment then return end
+    local forceLab = storage.sandboxForces[data.sandboxForceName]
+    if forceLab and forceLab.labName == surface.name and forceLab.forceName == data.forceName then
+        local mainForce = game.forces[data.forceName]
+        if mainForce and mainForce.valid
+                and (player.force == mainForce or player.force == game.forces[data.sandboxForceName]) then
+            return Sandbox.force
+        end
+        return
+    end
+    local actor = storage.players[player.index]
+    if actor and actor.labName == surface.name then return Sandbox.player end
+end
+
+function Lab.CanReset(player, surface)
+    local role = Lab.GetActorRole(player, surface)
+    if not role then return false, "lab-only" end
+    if role == Sandbox.force and settings.global[Settings.onlyAdminsForceReset].value
+            and game.is_multiplayer() and not player.admin then
+        return false, "only-admins"
+    end
+    return true
 end
 
 -- Set the Lab's equipment Blueprint for a Surface
 ---@param surface LuaSurface
 ---@return string
 function Lab.GetEquipmentBlueprint(surface)
-    local surfaceData = storage.labSurfaces[surface.name]
-    if Lab.IsLab(surface) and surfaceData then
+    local inventory = Lab.GetEquipmentInventory(surface)
+    if inventory then
         ---@type LuaItemStack
-        local blueprint = surfaceData.equipmentBlueprints[1]
+        local blueprint = inventory[1]
         return blueprint.export_stack()
     else
         return Lab.equipmentString
@@ -112,29 +149,22 @@ end
 -- Set the Lab's equipment Blueprint for a Surface
 ---@param surface LuaSurface
 function Lab.SetEquipmentBlueprint(surface, equipmentString)
-    if Lab.IsLab(surface) then
-        log("Setting Lab equipment: " .. surface.name)
-        Equipment.Set(
-                storage.labSurfaces[surface.name].equipmentBlueprints,
-                equipmentString
-        )
-        return true
-    else
-        log("Not a Lab, won't Set equipment: " .. surface.name)
-        return false
-    end
+    local inventory = Lab.GetEquipmentInventory(surface)
+    if not inventory then return false end
+    log("Setting Lab equipment: " .. surface.name)
+    Equipment.Set(inventory, equipmentString)
+    return true
 end
 
 -- Reset the Lab a Player is currently in
 ---@param player LuaPlayer
 function Lab.Reset(player)
-    if not Lab.IsLab(player.surface) then
-        log("Not a Lab, won't Reset: " .. player.surface.name)
-        return false
-    end
-    log("Resetting Lab: " .. player.surface.name)
+    local surface = player.surface
+    if not Lab.CanReset(player, surface) then return false end
+    log("Resetting Lab: " .. surface.name)
     Teleport.ToCenterOfSurface(player)
-    player.surface.clear(false)
+    if player.surface ~= surface or not Lab.CanReset(player, surface) then return false end
+    surface.clear(false)
     return true
 end
 
@@ -181,24 +211,15 @@ end
 -- Add some helpful initial Entities to a Lab
 ---@param surface LuaSurface
 function Lab.Equip(surface)
-    local surfaceData = storage.labSurfaces[surface.name]
-    if not surfaceData then
-        log("Not a Lab, won't Equip: " .. surface.name)
-        return false
-    end
-
-    local forceName = nil
+    local inventory, surfaceData = Lab.GetEquipmentInventory(surface)
+    if not inventory then return false end
+    local force = game.forces[surfaceData.forceName]
+    if not force or not force.valid then return false end
     if Isolation.IsFull() then
-        forceName = Force.GetOrCreateSandboxForce(game.forces[surfaceData.forceName]).name
-    else
-        forceName = surfaceData.forceName
+        if not storage.forces[force.name] then return false end
+        force = Force.GetOrCreateSandboxForce(force)
     end
-
-    Equipment.Place(
-            surfaceData.equipmentBlueprints[1],
-            surface,
-            forceName
-    )
+    Equipment.Place(inventory[1], surface, force.name)
 
     return true
 end

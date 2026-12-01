@@ -82,15 +82,22 @@ function Force.Merge(oldForceName, newForce)
     end
 
     -- Delete the old Force-related Surfaces/Forces
-    Lab.DeleteLab(oldSandboxForceData.labName)
+    if oldSandboxForceData then Lab.DeleteLab(oldSandboxForceData.labName) end
     if oldSandboxForce then
-        log("Force.Merge must merge Sandbox Forces: " .. oldSandboxForce.name .. " -> " .. newForceData.sandboxForceName)
-        game.merge_forces(oldSandboxForce, newForceData.sandboxForceName)
+        local destination = Force.GetOrCreateSandboxForce(newForce)
+        log("Force.Merge must merge Sandbox Forces: " .. oldSandboxForce.name .. " -> " .. destination.name)
+        game.merge_forces(oldSandboxForce, destination)
     end
 
     -- Delete the old Force's data
     storage.forces[oldForceName] = nil
     storage.sandboxForces[sandboxForceName] = nil
+end
+
+local function ApplySandboxModifiers(force, sandboxForce)
+    sandboxForce.manual_mining_speed_modifier = settings.global[Settings.extraMiningSpeed].value --[[@as number]]
+    sandboxForce.character_inventory_slots_bonus = force.character_inventory_slots_bonus
+        + settings.global[Settings.bonusInventorySlots].value
 end
 
 -- Configure Sandbox Force
@@ -111,15 +118,39 @@ local function ConfigureSandboxForce(force, sandboxForce)
         end
     end
 
-    -- Counteract Space Exploration's slow Mining Speed for Gods
-    sandboxForce.manual_mining_speed_modifier = settings.global[Settings.extraMiningSpeed].value --[[@as number]]
-
-    -- You should have a little more space too
-    sandboxForce.character_inventory_slots_bonus =
-        force.character_inventory_slots_bonus
-        + settings.global[Settings.bonusInventorySlots].value
-
+    ApplySandboxModifiers(force, sandboxForce)
     return sandboxForce
+end
+
+function Force.RestoreSandboxForce(sandboxForce)
+    if storage.sandboxForces[sandboxForce.name] then return end
+    for mainName, data in pairs(storage.forces) do
+        if data.sandboxForceName == sandboxForce.name then
+            local main = game.forces[mainName]
+            if not main or not main.valid or main == sandboxForce then return end
+            storage.sandboxForces[sandboxForce.name] = {
+                forceName = mainName,
+                hiddenItemsUnlocked = false,
+                labName = Lab.NameFromForce(main),
+            }
+            ConfigureSandboxForce(main, sandboxForce)
+            return
+        end
+    end
+end
+
+function Force.OnTechnologyEffectsReset(event)
+    local force = event.force
+    if not force or not force.valid then return end
+    local forward = storage.forces[force.name]
+    local sandbox = forward and game.forces[forward.sandboxForceName] or force
+    if not sandbox or not sandbox.valid then return end
+    local reverse = storage.sandboxForces[sandbox.name]
+    local main = reverse and game.forces[reverse.forceName]
+    local mainData = main and main.valid and storage.forces[main.name]
+    if mainData and main ~= sandbox and mainData.sandboxForceName == sandbox.name then
+        ApplySandboxModifiers(main, sandbox)
+    end
 end
 
 -- Create Sandbox Force, if necessary

@@ -125,6 +125,7 @@ script.on_event(defines.events.on_research_finished, Research.OnResearched)
 script.on_event(defines.events.on_research_reversed, Research.OnResearched)
 script.on_event(defines.events.on_research_moved, Research.OnResearchReordered)
 script.on_event(defines.events.on_research_started, Research.OnResearchStarted)
+script.on_event(defines.events.on_technology_effects_reset, Force.OnTechnologyEffectsReset)
 
 script.on_event(defines.events.on_player_controller_changed, function(event)
     local player = game.players[event.player_index]
@@ -145,8 +146,10 @@ script.on_event(defines.events.on_surface_created, function(event)
         return
     end
     RemoteView.DetermineVisibilityForEveryone(surface)
-    Lab.AfterCreate(surface)
-    Lab.Equip(surface)
+    if Lab.GetEquipmentInventory(surface) then
+        Lab.AfterCreate(surface)
+        Lab.Equip(surface)
+    end
 end)
 
 script.on_event(defines.events.on_surface_cleared, function(event)
@@ -159,7 +162,7 @@ end)
 
 script.on_event(defines.events.on_pre_surface_deleted, function(event)
     local surface = game.surfaces[event.surface_index]
-    storage.labSurfaces[surface.name] = nil
+    Lab.ReleaseLab(surface.name)
     for _, playerData in pairs(storage.players) do
         if playerData.preSandboxSurfaceName == surface.name then
             playerData.preSandboxSurfaceName = nil

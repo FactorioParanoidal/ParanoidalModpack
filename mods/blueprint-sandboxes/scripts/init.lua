@@ -42,13 +42,16 @@ function Init.FirstTimeInit()
         Init.Player(player)
     end
 
+    -- Restore reverse mappings before looking up the owners of existing labs.
+    for _, force in pairs(game.forces) do
+        if Sandbox.IsSandboxForce(force) then Force.RestoreSandboxForce(force) end
+    end
+
     -- Check existing surfaces for any Labs and initialize their data again
     for _, surface in pairs(game.surfaces) do
         if Lab.IsLab(surface) then
             local surfaceData = storage.labSurfaces[surface.name]
             if not surfaceData then
-                surface.localised_name = Lab.LocalisedNameFromLabName(surface.name)
-
                 local forceName = nil
                 local sandboxForceName = nil
 
@@ -63,16 +66,17 @@ function Init.FirstTimeInit()
 
                 -- If not a player lab, check if it's a force lab
                 if not forceName then
-                    for _, sandboxForceData in pairs(storage.sandboxForces) do
+                    for name, sandboxForceData in pairs(storage.sandboxForces) do
                         if sandboxForceData.labName == surface.name then
                             forceName = sandboxForceData.forceName
-                            sandboxForceName = Sandbox.NameFromForce(game.forces[forceName])
+                            sandboxForceName = name
                             break
                         end
                     end
                 end
 
-                if forceName and sandboxForceName then
+                if forceName and game.forces[forceName] and sandboxForceName then
+                    surface.localised_name = Lab.LocalisedNameFromLabName(surface.name)
                     log("Reinitializing existing Lab data for surface: " .. surface.name)
                     storage.labSurfaces[surface.name] = {
                         forceName = forceName,
@@ -84,33 +88,6 @@ function Init.FirstTimeInit()
         end
     end
 
-    -- Check existing surfaces for any Sandbox Forces and initialize their data again
-    for _, force in pairs(game.forces) do
-        if Sandbox.IsSandboxForce(force) then
-            local sandboxForceData = storage.sandboxForces[force.name]
-            if not sandboxForceData then
-                local mainForceName = nil
-                for _, mainForceData in pairs(storage.forces) do
-                    if mainForceData.sandboxForceName == force.name then
-                        mainForceName = mainForceData.forceName
-                        break
-                    end
-                end
-
-                if mainForceName then
-                    log("Reinitializing existing Sandbox Force data for force: " .. force.name)
-                    local mainForce = game.forces[mainForceName]
-                    local forceLabName = Lab.NameFromForce(mainForce)
-                    storage.sandboxForces[force.name] = {
-                        forceName = mainForceName,
-                        hiddenItemsUnlocked = false,
-                        labName = forceLabName,
-                    }
-                    Force.ConfigureSandboxForce(mainForce, force)
-                end
-            end
-        end
-    end
 end
 
 return Init
