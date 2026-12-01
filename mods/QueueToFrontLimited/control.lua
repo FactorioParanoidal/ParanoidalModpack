@@ -1,93 +1,85 @@
+local function start(player, job)
+    local count = player.begin_crafting{count = job.count, recipe = job.recipe, silent = true}
+    if count < job.count then
+        player.print({"qtf-message.queue-restart-short", job.recipe, count, job.count})
+    end
+    return count
+end
+
+local function reorder(player, queue)
+    local first, last = queue[1], queue[#queue]
+    if #queue > settings.global["qtfl_queue_limit"].value then
+        -- Preserve the configured queue-entry limit: reject only the newly queued job.
+        player.print({"qtf-message.queue-too-large"}, {r = 0.8, g = 0.1, b = 0.1})
+        player.cancel_crafting{index = last.index, count = last.count}
+        return
+    end
+    local head_recipe, head_prerequisite = first.recipe, first.prerequisite
+    local progress = head_recipe == last.recipe and player.crafting_queue_progress or 0
+    local removed, interrupted = {}, false
+    while queue and #queue > 0 do
+        local length = #queue
+        local tail = queue[length]
+        local index, recipe, count, prerequisite = tail.index, tail.recipe, tail.count, tail.prerequisite
+        -- Both fields are uint32 in the current API. No artificial bound after a debit.
+        player.cancel_crafting{index = index, count = count}
+        queue = player.crafting_queue
+        local cancelled = count
+        if queue and #queue >= length then
+            local remaining = queue[length]
+            cancelled = remaining.index == index and remaining.recipe == recipe and remaining.prerequisite == prerequisite
+                and math.max(0, count - remaining.count) or 0
+            interrupted = true
+        end
+        -- A consumer's prerequisites are admitted by the engine again, not requested twice.
+        if cancelled > 0 and not prerequisite then
+            removed[#removed + 1] = {recipe = recipe, count = cancelled}
+        end
+        if interrupted then break end
+    end
+
+    local from = 1
+    if not interrupted and removed[1] then
+        from = 2
+        local actual = start(player, removed[1])
+        local live = player.crafting_queue and player.crafting_queue[1]
+        if actual > 0 and progress > 0 and live and live.recipe == head_recipe and live.prerequisite == head_prerequisite then
+            player.crafting_queue_progress = progress
+        end
+    end
+    -- An interrupted cancellation leaves the live head alone; re-admit the removed suffix
+    -- in its original order, including any verified partial cancellation.
+    for i = #removed, from, -1 do start(player, removed[i]) end
+end
+
 local function on_pre_player_crafted_item(e)
-    -- prevent stack overflow
-    if storage.busy_queueing then return nil end
+    if storage.busy_queueing or not (storage.queue_to_front and storage.queue_to_front[e.player_index]) then return end
+    local player = game.get_player(e.player_index)
+    if not (player and player.valid and player.character) then return end
+    local queue = player.crafting_queue
+    if not queue or #queue < 2 or queue[#queue].prerequisite then return end
 
-    local player      = game.players[e.player_index]
-    local save_queue  = {}
-    local front_craft = nil
-
-    if #player.crafting_queue == 1 then return nil end
-
-    if not storage.queue_to_front then
-        storage.queue_to_front = {}
+    local old_size = player.character_inventory_slots_bonus
+    local quality_transaction
+    storage.busy_queueing = true
+    local ok, err = pcall(function()
+        player.character_inventory_slots_bonus = 10 * old_size + 5000
+        local interface = remote.interfaces["ic-more-qualities"]
+        if interface and interface.begin_queue_reorder and interface.end_queue_reorder then
+            quality_transaction = remote.call("ic-more-qualities", "begin_queue_reorder", player.index)
+            if not quality_transaction then return end
+        end
+        reorder(player, queue)
+    end)
+    local ended, end_err = true, nil
+    if quality_transaction then
+        ended, end_err = pcall(remote.call, "ic-more-qualities", "end_queue_reorder", player.index)
     end
-    if storage.queue_to_front[e.player_index] then
-        -- temporarily increase inventory size to prevent dumping
-        local old_size = player.character_inventory_slots_bonus
-        player.character_inventory_slots_bonus = 10 * old_size + 5000 -- pretty arbitrary expansion but will work 99% of the time
-
-        local crafting_queue_progress = 0
-        local first_item_in_queue = player.crafting_queue[1]
-        local last_item_in_queue = player.crafting_queue[#player.crafting_queue]
-        if first_item_in_queue.recipe == last_item_in_queue.recipe then
-            crafting_queue_progress = player.crafting_queue_progress
-        end
-
-        -- Account only for cancelled ingredients that remain outside the restored queue.
-        local quality_interface = remote.interfaces["ic-more-qualities"]
-        local quality_transaction = quality_interface and quality_interface.begin_queue_reorder
-            and quality_interface.end_queue_reorder
-            and remote.call("ic-more-qualities", "begin_queue_reorder", player.index)
-        local function finish_reorder()
-            if quality_transaction then
-                remote.call("ic-more-qualities", "end_queue_reorder", player.index)
-            end
-            player.character_inventory_slots_bonus = old_size
-        end
-
-        -- remove everything from queue
-        local first = true
-        while player.crafting_queue do
-            local queue_length = #player.crafting_queue
-            local ind = player.crafting_queue[queue_length].index
-            local rec = player.crafting_queue[queue_length].recipe
-            local cou = player.crafting_queue[queue_length].count
-
-            if queue_length > settings.global["qtfl_queue_limit"].value then
-                player.print({ 'qtf-message.queue-too-large' }, { r = 0.8, g = 0.1, b = 0.1 })
-                player.cancel_crafting({ index = ind, count = cou })
-                finish_reorder()
-                return
-            end
-
-            -- errout if queue is too large (we have to do this because the API restricts index to 65535)
-            if ind > 65535 or cou > 65535 then
-                player.print({ 'qtf-message.queue-too-large' }, { r = 1.0, g = 0.1, b = 0.1 })
-                finish_reorder()
-                return
-            end
-
-            if first then
-                first = false
-                front_craft = { recipe = rec, count = cou }
-            else
-                table.insert(save_queue, { recipe = rec, count = cou })
-            end
-            player.cancel_crafting({ index = ind, count = cou })
-        end
-
-        storage.busy_queueing = true
-
-        -- add new item
-        player.begin_crafting { count = front_craft.count, recipe = front_craft.recipe, silent = true }
-        if crafting_queue_progress > 0 then
-            if crafting_queue_progress > 1 then crafting_queue_progress = 0.999999999999999999999 end
-            player.crafting_queue_progress = crafting_queue_progress
-        end
-
-        -- add rest of queue
-        for i = #save_queue, 1, -1 do
-            v = save_queue[i]
-            player.begin_crafting { count = v.count, recipe = v.recipe }
-        end
-
-        -- Finalize before shrinking the inventory, while returned leftovers are still visible.
-        finish_reorder()
-
-        storage.busy_queueing = false
-    end
-
-    -- if queue to front not enabled, do nothing
+    local restored, restore_err = pcall(function() player.character_inventory_slots_bonus = old_size end)
+    storage.busy_queueing = false
+    if not ok then error(err, 0) end
+    if not ended then error(end_err, 0) end
+    if not restored then error(restore_err, 0) end
 end
 
 local function queue_to_front(e)
@@ -129,6 +121,9 @@ local function on_init()
 end
 
 script.on_init(on_init)
+script.on_event({defines.events.on_player_removed, defines.events.on_player_created}, function(event)
+    if storage.queue_to_front then storage.queue_to_front[event.player_index] = nil end
+end)
 script.on_event('queue-to-front', queue_to_front)
 script.on_event(defines.events.on_pre_player_crafted_item, on_pre_player_crafted_item)
 
