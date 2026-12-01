@@ -2,6 +2,7 @@
 Version: 0.7.1
 Date: 18. 10. 2024
   Bugfixes:
+    - Paranoidal: restore bullet tracers for 2.1 ammo categories and the current Bob's Warfare magazine IDs, including alternate ammo forms.
     - Bullet trail entities are now hidden from Factoriopedia (could cause crash when reading Factoriopedia).
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
