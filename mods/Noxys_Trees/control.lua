@@ -610,7 +610,7 @@ end
 
 local function cache_surfaces()
   if game then
-    storage.surfaces = {}
+    local surfaces = {}
     for s in string.gmatch(config.surfaces, '([^,;]+)') do
       local su = game.get_surface(s)
       if not su then
@@ -619,12 +619,23 @@ local function cache_surfaces()
         end
       end
       if su and su.valid then
-        table.insert(storage.surfaces, su.index)
+        surfaces[#surfaces + 1] = su.index
       end
     end
-    if (#storage.surfaces < 1) then
-      storage.surfaces = { 1 }
+    if #surfaces == 0 then surfaces[1] = 1 end
+
+    local previous = storage.surfaces or {}
+    if #previous ~= #surfaces then
+      storage.last_surface = nil
+    else
+      for i, index in ipairs(surfaces) do
+        if previous[i] ~= index then
+          storage.last_surface = nil
+          break
+        end
+      end
     end
+    storage.surfaces = surfaces
   end
 end
 
@@ -906,8 +917,11 @@ local function prepare_tree_prototypes()
 end
 
 local function process_operation()
-  -- Preserve the original empty operation at the end of each surface cycle.
-  local last_surface, surface_index = next(storage.surfaces, storage.last_surface)
+  -- Dense list; an obsolete cursor must never be passed to next().
+  local last = storage.last_surface
+  if last and not storage.surfaces[last] then last = nil end
+  local last_surface = (last or 0) + 1
+  local surface_index = storage.surfaces[last_surface]
   if surface_index then
     local surface = game.get_surface(surface_index)
     if surface and surface.valid then
@@ -921,7 +935,8 @@ local function process_operation()
       until chunksdone >= chunkstodo
     end
   end
-  storage.last_surface = last_surface
+  -- Preserve the original empty operation at the end of each surface cycle.
+  storage.last_surface = surface_index and last_surface or nil
 end
 
 local function service(event)
