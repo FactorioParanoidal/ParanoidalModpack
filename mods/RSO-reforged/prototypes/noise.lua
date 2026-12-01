@@ -961,7 +961,7 @@ return function(ignored_resources, ignored_planets)
 	local planet_names = {}
 	for name in pairs(config) do planet_names[#planet_names + 1] = name end
 	table.sort(planet_names)
-	local managed = {}
+	local managed, described_cores = {}, {}
 	for _, planet_name in ipairs(planet_names) do
 		local planet = data.raw.planet[planet_name]
 		if planet and not ignored_planets[planet_name] then
@@ -995,7 +995,16 @@ return function(ignored_resources, ignored_planets)
 					end
 					overrides.rso_free = info.prefix .. "free"
 				end
-				for resource in pairs(names) do managed[resource] = true end
+				for resource in pairs(names) do
+					managed[resource] = true
+					local control = data.raw["autoplace-control"][resource]
+					if resource:sub(1, 9) == "infinite-" and control and not described_cores[resource] then
+						local note = {"autoplace-control-description.rso-infinite-core"}
+						local original = control.localised_description or {"autoplace-control-description." .. resource}
+						control.localised_description = {"?", {"", original, "\n\n", note}, note}
+						described_cores[resource] = true
+					end
+				end
 				for _, e in ipairs(enemies) do managed[e.name] = true end
 			end
 		end

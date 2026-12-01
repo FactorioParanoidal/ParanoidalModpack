@@ -447,8 +447,6 @@ end)
 
 script.on_load(registerChunkHandler)
 
-script.on_configuration_changed(updateConfig)
-
 script.on_event(defines.events.on_player_created, function(event)
 	local player = game.get_player(event.player_index)
 	if not storage.surfaces[player.surface.index] then
@@ -489,6 +487,44 @@ local function clear_forecasts(surface_index)
 	storage.forecasts[surface_index] = nil
 end
 
+local function retire_forces(retired)
+	for index in pairs(storage.forceStats or {}) do
+		if retired(index) then storage.forceStats[index] = nil end
+	end
+	for _, chunks in pairs(storage.sites or {}) do
+		for _, sites in pairs(chunks) do
+			for _, site in ipairs(sites) do
+				for index in pairs(site.found or {}) do
+					if retired(index) then site.found[index] = nil end
+				end
+			end
+		end
+	end
+	for surface_index, marks in pairs(storage.forecasts or {}) do
+		for key, forces in pairs(marks) do
+			for index, label in pairs(forces) do
+				if retired(index) or not label.valid then
+					if label.valid then label.destroy() end
+					forces[index] = nil
+				end
+			end
+			if next(forces) == nil then marks[key] = nil end
+		end
+		if next(marks) == nil then storage.forecasts[surface_index] = nil end
+	end
+	survey.forget_forces(retired)
+end
+
+local function forget_force(index)
+	retire_forces(function(owner) return owner == index end)
+end
+
+script.on_configuration_changed(function()
+	updateConfig()
+	-- Drop identifiable legacy orphans; don't reset an existing live force's history.
+	retire_forces(function(index) return not game.forces[index] end)
+end)
+
 local function amount_text(amount)
 	if amount >= 1e6 then
 		return string.format("~%.1fM", amount / 1e6)
@@ -525,7 +561,7 @@ local function forecast(surface_index, force_index, position, surveyed)
 	local surface = game.get_surface(surface_index)
 	local force = game.forces[force_index]
 	local info = surface and planet_info(surface)
-	if not (info and force and type(position) == "table" and position.x and position.y) then
+	if not (info and force and force.valid and type(position) == "table" and position.x and position.y) then
 		return nil
 	end
 	local marks = forecast_marks(surface_index)
@@ -536,8 +572,14 @@ local function forecast(surface_index, force_index, position, surveyed)
 		local chunk = {floor(site.x / CHUNK_SIZE), floor(site.y / CHUNK_SIZE)}
 		local key = tile_key(chunk[1] * CHUNK_SIZE, chunk[2] * CHUNK_SIZE)
 		local d = (site.x - position.x)^2 + (site.y - position.y)^2
-		if (not bestD or d < bestD) and not (marks[key] and marks[key][force_index])
-			and not force.is_chunk_charted(surface, chunk) then
+		local forces = marks[key]
+		local label = forces and forces[force_index]
+		if label and not label.valid then
+			forces[force_index] = nil
+			if next(forces) == nil then marks[key] = nil end
+			label = nil
+		end
+		if (not bestD or d < bestD) and not label and not force.is_chunk_charted(surface, chunk) then
 			best, bestD, bestKey = site, d, key
 		end
 	end
@@ -578,6 +620,8 @@ script.on_event(defines.events.on_chunk_charted, function(event)
 	end
 	local surface = game.get_surface(event.surface_index)
 	if surface then survey.chart(event, surface, planet_info(surface)) end
+	-- A survey callback can retire the force or surface synchronously.
+	if not (force.valid and surface and surface.valid) then return end
 	local sites = storage.sites and storage.sites[event.surface_index]
 	local list = sites and sites[tile_key(event.position.x, event.position.y)]
 	if list then
@@ -708,7 +752,15 @@ script.on_event(defines.events.on_surface_cleared, function(event)
 	if storage.blocks then storage.blocks[event.surface_index] = nil end
 end)
 
-script.on_event(defines.events.on_forces_merged, survey.merge)
+script.on_event(defines.events.on_forces_merged, function(event)
+	-- Keep the destination's own credits/claims; source-only history isn't inherited.
+	-- If another callback already created a force at this index, its creation cleaned the old rows.
+	if not game.forces[event.source_index] then forget_force(event.source_index) end
+end)
+
+script.on_event(defines.events.on_force_created, function(event)
+	forget_force(event.force.index)
+end)
 
 --[[ COMMANDS ]]--
 

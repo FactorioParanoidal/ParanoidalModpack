@@ -30,9 +30,15 @@ function M.clear(surface)
   if storage.survey_pending then storage.survey_pending[surface] = nil end
   if storage.survey_anchors then storage.survey_anchors[surface] = nil end
 end
-function M.merge(e)
+function M.forget_forces(retired)
   for _, name in ipairs({"survey_pending", "survey_anchors"}) do
-    for _, forces in pairs(storage[name] or {}) do forces[e.source_index] = nil end
+    local surfaces = storage[name] or {}
+    for surface, forces in pairs(surfaces) do
+      for index in pairs(forces) do
+        if retired(index) then forces[index] = nil end
+      end
+      if next(forces) == nil then surfaces[surface] = nil end
+    end
   end
 end
 local function finish(pending, anchors, key, site, surface, force)
