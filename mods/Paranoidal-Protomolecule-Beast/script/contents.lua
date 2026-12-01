@@ -29,7 +29,10 @@ function contents.pack(entity)
     pack = pack or {}
     pack.equipment = {}
     for _, equipment in pairs(grid.equipment) do
-      pack.equipment[#pack.equipment + 1] = {name = equipment.name, quality = equipment.quality.name, position = equipment.position, energy = equipment.energy}
+      pack.equipment[#pack.equipment + 1] = {
+        name = equipment.name, quality = equipment.quality.name, position = equipment.position, energy = equipment.energy,
+        shield = equipment.max_shield > 0 and equipment.shield or nil,
+      }
     end
   end
   local fluids = entity.fluids_count or 0
@@ -109,6 +112,9 @@ function contents.restore(entity, pack)
     local put = grid and grid.valid and grid.put{name = equipment.name, position = equipment.position, quality = equipment.quality}
     if put then
       if equipment.energy and equipment.energy > 0 then put.energy = equipment.energy end
+      if equipment.shield ~= nil and put.max_shield > 0 then
+        put.shield = math.min(equipment.shield, put.max_shield)
+      end
     else
       left[#left + 1] = equipment
     end

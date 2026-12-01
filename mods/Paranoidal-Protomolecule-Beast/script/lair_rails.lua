@@ -1127,17 +1127,18 @@ table.insert(outbreak.on_end, function(state)
         quality = prototypes.quality[pack.quality or ""] and pack.quality or nil, snap_to_train_stop = false, raise_built = true,
         create_build_effect_smoke = false
       }
-      if carriage then along, previous = at, length end
+      if carriage and carriage.valid then along, previous = at, length end
     end
-    if carriage then
+    if carriage and carriage.valid then
       contents.restore(carriage, pack.contents)
       if pack.color then carriage.color = pack.color end
+      if pack.health then carriage.health = carriage.max_health * pack.health end
       if carriage.train then carriage.train.manual_mode = true end
     else
       local prototype = prototypes.entity[pack.name]
       local items = prototype and prototype.items_to_place_this
       local item = items and items[1]
-      if item then surface.spill_item_stack{position = fallback, stack = {name = item.name, count = item.count or 1, quality = pack.quality}, enable_looted = true, drop_full_stack = true} end
+      if item then surface.spill_item_stack{position = fallback, stack = {name = item.name, count = item.count or 1, quality = pack.quality, health = pack.health}, enable_looted = true, drop_full_stack = true} end
       contents.spill(surface, fallback, pack.contents)
     end
   end
