@@ -431,6 +431,8 @@ function bobmods.enemies.determine_faction_flag(x_coord, y_coord, call_tick)
 end
 
 function bobmods.enemies.plant_faction_flag(x_coord, y_coord, call_tick, final_factions)
+  -- Inherit the list by value before varying the new flag's factions.
+  final_factions = { table.unpack(final_factions) }
   local evo_level = game.forces.enemy.get_evolution_factor("nauvis")
   if evo_level >= 0.9 then
     --Randomly add second faction in late mid game if not already selected (35.3% chance), or randomly replace with low chance
@@ -649,13 +651,14 @@ script.on_event(defines.events.on_chunk_generated, function(event)
 end)
 
 script.on_event(defines.events.on_build_base_arrived, function(event)
+  local builder = event.group
+  if not (builder and builder.valid) then builder = event.unit end
+  if bobmods.enemies.stop_all or not (builder and builder.valid) or builder.surface.name ~= "nauvis" then return end
+
   local evo_level = game.forces.enemy.get_evolution_factor("nauvis")
-  if
-    bobmods.enemies.stop_all ~= true
-    and evo_level >= storage.bobmods.enemies.factions_appear
-    and event.group.surface.name == "nauvis"
-  then
-    bobmods.enemies.determine_faction_flag(event.group.position.x, event.group.position.y, event.tick)
+  if evo_level >= storage.bobmods.enemies.factions_appear then
+    local position = builder.position
+    bobmods.enemies.determine_faction_flag(position.x, position.y, event.tick)
   end
 end)
 
@@ -886,13 +889,19 @@ function bobmods.enemies.replace_worm(original_worm, flag)
   end
 end
 
-script.on_event(defines.events.on_entity_died, function(event)
-  if bobmods.enemies.stop_all ~= true and event.entity.surface.name == "nauvis" then
-    --Subtract spawner from records table when one is killed
-    local spawner_faction = bobmods.enemies.identify_faction(event.entity.name)
-    storage.bobmods.enemies.nauvis_faction_table[spawner_faction] =
-      math.max(0, storage.bobmods.enemies.nauvis_faction_table[spawner_faction] - 1)
+local function retire_spawner(event)
+  local entity = event.entity
+  if bobmods.enemies.stop_all or not (entity and entity.valid) or entity.force.name ~= "enemy"
+      or entity.surface.name ~= "nauvis" then return end
+  local faction = bobmods.enemies.identify_faction(entity.name)
+  local counts = storage.bobmods.enemies.nauvis_faction_table
+  counts[faction] = math.max(0, counts[faction] - 1)
+  return true
+end
 
+script.on_event(defines.events.script_raised_destroy, retire_spawner, { { filter = "type", type = "unit-spawner" } })
+script.on_event(defines.events.on_entity_died, function(event)
+  if retire_spawner(event) then
     --Check nearby flags to see if they are dead
     local all_flags = storage.bobmods.enemies.faction_flags
     for i = #all_flags, 1, -1 do
@@ -956,7 +965,7 @@ script.on_event(defines.events.on_sector_scanned, function(event)
 
   table.insert(
     storage.bobmods.ground_radar_table_checks,
-    { name = event.radar.surface.name, x1 = target_x, x2 = target_x_end, y1 = target_y }
+    { surface = event.radar.surface, force = event.radar.force, x1 = target_x, x2 = target_x_end, y1 = target_y }
   )
   if #storage.bobmods.ground_radar_table_checks == 1 then update_ground_radar_listener() end
 
@@ -970,28 +979,26 @@ end, { { filter = "name", name = "bob-artifact-radar" } })
 
 on_ground_radar_tick = function(event)
   --Speed up checking ground radar requests if there is a significant backlog
-  local to_check = math.ceil(#storage.bobmods.ground_radar_table_checks / 10)
-  local check_list = storage.ground_radar_check_list
+  local queue = storage.bobmods.ground_radar_table_checks
+  local to_check = math.ceil(#queue / 10)
 
-  for i = 1, to_check do
-    if #storage.bobmods.ground_radar_table_checks > 0 then
-      local ground_radar_check_stats = storage.bobmods.ground_radar_table_checks[1]
-      for _, found_item in
-        pairs(game.surfaces[ground_radar_check_stats.name].find_entities_filtered({
-          area = {
-            { ground_radar_check_stats.x1, ground_radar_check_stats.y1 },
-            { ground_radar_check_stats.x2, ground_radar_check_stats.y1 + 33 },
-          },
-          type = "item-entity",
-        }))
-      do
-        found_item.order_deconstruction("player")
+  for _ = 1, to_check do
+    local scan = table.remove(queue, 1)
+    local surface, force = scan.surface, scan.force
+    -- A legacy name-only row cannot establish who owned this work.
+    if surface and surface.valid and force and force.valid then
+      local items = surface.find_entities_filtered({
+        area = { { scan.x1, scan.y1 }, { scan.x2, scan.y1 + 33 } },
+        type = "item-entity",
+        limit = bobmods.enemies.radar_scan_limit,
+      })
+      for _, item in ipairs(items) do
+        if not force.valid then break end
+        if item.valid then item.order_deconstruction(force) end
       end
-
-      table.remove(storage.bobmods.ground_radar_table_checks, 1)
     end
   end
-  if #storage.bobmods.ground_radar_table_checks == 0 then update_ground_radar_listener() end
+  if #queue == 0 then update_ground_radar_listener() end
 end
 
 commands.add_command("bob-enemies-unlocks-check", nil, function(command)
