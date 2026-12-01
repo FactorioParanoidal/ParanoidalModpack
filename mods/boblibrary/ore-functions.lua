@@ -270,7 +270,8 @@ function bobmods.lib.resource.create_item(inputs)
     data.raw.item[inputs.name].icon = inputs.icon
     data.raw.item[inputs.name].icon_size = inputs.icon_size or 32
   elseif inputs.icons then
-    data.raw.item[inputs.name].icon = inputs.icons
+    data.raw.item[inputs.name].icons = table.deepcopy(inputs.icons)
+    data.raw.item[inputs.name].icon_size = inputs.icon_size
   else
     data.raw.item[inputs.name].icons = bobmods.lib.resource.create_icon(inputs)
   end
@@ -367,6 +368,9 @@ function bobmods.lib.resource.create(inputs)
   if inputs.icon then
     data.raw.resource[inputs.name].icon = inputs.icon
     data.raw.resource[inputs.name].icon_size = inputs.icon_size or 32
+  elseif inputs.icons then
+    data.raw.resource[inputs.name].icons = table.deepcopy(inputs.icons)
+    data.raw.resource[inputs.name].icon_size = inputs.icon_size
   else
     data.raw.resource[inputs.name].icons = bobmods.lib.resource.create_icon(inputs)
   end
@@ -558,6 +562,8 @@ function bobmods.lib.resource.generate_data_stage(inputs)
       local item = {
         name = inputs.name,
         icon = inputs.icon,
+        icons = inputs.icons,
+        icon_size = inputs.icon_size,
         subgroup = inputs.item.subgroup,
         stack_size = inputs.item.stack_size,
         tint = inputs.tint,
@@ -664,22 +670,22 @@ function bobmods.lib.resource.generate_updates_stage(inputs)
       data.raw.resource[inputs.name].autoplace = inputs.autoplace
     end
 
-    if data.raw["autoplace-control"][inputs.name] then
+    if data.raw["autoplace-control"][control] then
       if inputs.planets and type(inputs.planets) == "table" then
         for i, world in pairs(inputs.planets) do
           if type(world) == "string" and data.raw.planet[world] then
-            data.raw.planet[world].map_gen_settings.autoplace_controls[inputs.name] = {}
+            data.raw.planet[world].map_gen_settings.autoplace_controls[control] = {}
             data.raw.planet[world].map_gen_settings.autoplace_settings.entity.settings[inputs.name] = {}
             --log(inputs.name .. " added to planet " .. world)
           end
         end
       else
         log(inputs.name .. " default add to base planet")
-        data.raw.planet.nauvis.map_gen_settings.autoplace_controls[inputs.name] = {}
+        data.raw.planet.nauvis.map_gen_settings.autoplace_controls[control] = {}
         data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings[inputs.name] = {}
       end
     else
-      log(inputs.name .. " autoplace control not found")
+      log(control .. " autoplace control not found")
     end
   end
 end

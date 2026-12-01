@@ -97,7 +97,7 @@ local function create_fluid_canister_item(fluid)
     type = "item",
     name = fluid.name .. "-barrel",
     localised_name = { "item-name.filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    icons = generate_gas_bottle_item_icons(fluid),
+    icons = generate_fluid_canister_item_icons(fluid),
     subgroup = "bob-canister",
     order = "b[" .. fluid.name .. "-barrel" .. "]",
     stack_size = 10,
@@ -140,7 +140,7 @@ local function create_fill_fluid_canister_recipe(fluid)
     type = "recipe",
     name = "fill-" .. fluid.name .. "-barrel",
     localised_name = { "recipe-name.fill-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    categories = {"bob-air-pump"},
+    categories = {"barrelling"},
     subgroup = "bob-canister",
     energy_required = 0.2,
     order = "b[fill-" .. fluid.name .. "-barrel" .. "]",
@@ -149,7 +149,7 @@ local function create_fill_fluid_canister_recipe(fluid)
     icons = generate_fill_fluid_canister_icons(fluid),
     ingredients = {
       { type = "fluid", name = fluid.name, amount = 50, ignored_by_stats = 50 },
-      { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 },
+      { type = "item", name = "bob-empty-canister", amount = 1, ignored_by_stats = 1 },
     },
     results = {
       { type = "item", name = fluid.name .. "-barrel", amount = 1 },
@@ -197,7 +197,7 @@ local function create_empty_fluid_canister_recipe(fluid)
     type = "recipe",
     name = "empty-" .. fluid.name .. "-barrel",
     localised_name = { "recipe-name.empty-filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } },
-    categories = {"bob-air-pump"},
+    categories = {"barrelling"},
     subgroup = "bob-empty-canister",
     energy_required = 0.2,
     order = "c[empty-" .. fluid.name .. "-barrel" .. "]",
@@ -209,7 +209,7 @@ local function create_empty_fluid_canister_recipe(fluid)
     },
     results = {
       { type = "fluid", name = fluid.name, amount = 50, ignored_by_stats = 50 },
-      { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 },
+      { type = "item", name = "bob-empty-canister", amount = 1, ignored_by_stats = 1 },
     },
     allow_decomposition = false,
   }
@@ -289,7 +289,7 @@ function bobmods.lib.create_fluid_canister(fluid)
     if barrel_item then
       barrel_item.icons = generate_fluid_canister_item_icons(fluid)
       barrel_item.localised_name =
-        { "item-name.filled-gas-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
+        { "item-name.filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
       barrel_item.subgroup = "bob-canister"
     else
       barrel_item = create_fluid_canister_item(fluid)
@@ -301,6 +301,7 @@ function bobmods.lib.create_fluid_canister(fluid)
     if fill_recipe then
       fill_recipe.localised_name =
         { "recipe-name.fill-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
+      bobmods.lib.recipe.set_main_category(fill_recipe, "barrelling")
       fill_recipe.subgroup = "bob-canister"
       fill_recipe.icons = generate_fill_fluid_canister_icons(fluid)
 
@@ -317,6 +318,7 @@ function bobmods.lib.create_fluid_canister(fluid)
     if empty_recipe then
       empty_recipe.localised_name =
         { "recipe-name.empty-filled-canister", fluid.localised_name or { "fluid-name." .. fluid.name } }
+      bobmods.lib.recipe.set_main_category(empty_recipe, "barrelling")
       empty_recipe.subgroup = "bob-empty-canister"
       empty_recipe.icons = generate_empty_fluid_canister_icons(fluid)
 
