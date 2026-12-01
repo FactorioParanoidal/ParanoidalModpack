@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-31
+  Bugfixes:
+    - Fix the formatting of the historical 2.4.4 entry in the in-game changelog.
   Locale:
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
@@ -55,7 +57,7 @@ Date: 2025-11-15
       rendering system used in the mod. But seen with the overlay and pollution off it's easier to see.
     - Added player option to scale up the overlay view range.
       - This was added specifically to increase the utility via map view. Untested with large numbers
-        and so it might cause lag. I haven't yet seen any lag at 8x however.
+      and so it might cause lag. I haven't yet seen any lag at 8x however.
 ---------------------------------------------------------------------------------------------------
 Version: 2.4.3
 Date: 2025-09-28
