@@ -163,8 +163,35 @@ function control.delayed_creation(e)
     update_on_tick_listener()
 end
 
+-- A later selection supersedes queued intent for those entities only, not for the
+-- unaffected part of an older selection (including jobs saved across a reload).
+local function discard_older_targets(entities)
+    local numbers, unnumbered = {}, {}
+    for _, entity in pairs(entities) do
+        if entity.valid then
+            local number = entity.unit_number
+            if number then numbers[number] = true else unnumbered[#unnumbered + 1] = entity end
+        end
+    end
+    for _, work in ipairs(storage.delayed_work) do
+        for key, entity in pairs(work.entities) do
+            if entity.valid then
+                local number = entity.unit_number
+                local superseded = number and numbers[number]
+                if not number then
+                    for _, target in ipairs(unnumbered) do
+                        if target == entity then superseded = true; break end
+                    end
+                end
+                if superseded then work.entities[key] = nil end
+            end
+        end
+    end
+end
+
 --- Adds the given data to the delayed work queue
 local function add_work_data(player_index, preset, entities)
+    discard_older_targets(entities)
     --- @type DelayedWorkData
     local work_data = {
         preset = preset,
@@ -199,6 +226,7 @@ end
 ---@param e EventData.on_player_alt_selected_area
 local function on_player_alt_selected_area(e)
     if e.item ~= "module-inserter-ex" then return end
+    discard_older_targets(e.entities)
     local empty_config = types.make_module_config()
     for _, entity in pairs(e.entities) do
         util.create_request_proxy(entity, empty_config, false)
@@ -209,6 +237,7 @@ end
 local function on_player_reverse_selected_area(e)
     local player_index = e.player_index
     if e.item ~= "module-inserter-ex" or not player_index then return end
+    discard_older_targets(e.entities)
     local empty_config = types.make_module_config()
     for _, entity in pairs(e.entities) do
         util.create_request_proxy(entity, empty_config, true)
