@@ -284,9 +284,9 @@ end
 local function deconstruct_beacons(drill)
   local beacons = drill.get_beacons()
   if beacons == nil then return end   -- Drills that don't accept beacons return nil intead of empty list
-  local beacon_busy = false
-  for _,beacon in pairs(drill.get_beacons()) do
-    if not beacon.to_be_deconstructed() and not storage.blacklist[beacon.name] then
+  for _,beacon in pairs(beacons) do
+    if beacon.valid and not beacon.to_be_deconstructed() and not storage.blacklist[beacon.name] then
+      local beacon_busy = false
       -- Receiving entities still show up if they are marked for deconstruction, so we have to check them all
       for _,receiver in pairs(beacon.get_beacon_effect_receivers()) do
         if receiver ~= drill then
@@ -314,7 +314,7 @@ end
 
 -- Returns true if the belt is safe to deconstruct and the only targeter (if any) is the to-be-deconstructed drill
 local function check_is_belt_deconstructable(target, drill, deconstruct_wired)
-  if target ~= nil and target.minable and target.prototype.selectable_in_game and 
+  if target and target.valid and target.minable and target.prototype.selectable_in_game and
      (not storage.blacklist[target.name]) and beltutil.belt_type_check[target.type] and 
      (deconstruct_wired or not target.get_control_behavior()) then
     -- This belt is safe to deconstruct if necessary
@@ -567,6 +567,12 @@ end
 
 
 local function order_deconstruction(drill)
+  -- The initial depletion check and the removal can be minutes apart. A new
+  -- resource/filter can change the active target in the meantime.
+  local target = drill.mining_target
+  if drill.status ~= defines.entity_status.no_minable_resources or (target and target.valid and target.amount > 0) then
+    return
+  end
   if drill.to_be_deconstructed(drill.force) then
     debug_message_with_position(drill, "уже помечено для сноса, пропуск")
     return
@@ -674,15 +680,63 @@ local function order_deconstruction(drill)
   else
     -- If deconstruction fails, delete our preemptive pipe ghosts
     for _,g in pairs(pipe_ghosts) do
-      g.destroy()
+      if g.valid then g.destroy() end
     end
     msg_all({"autodeconstruct-err-specific", util.positiontostr(drill.position) .. " " .. drill.name .. " — не удалось пометить для сноса" })
   end
 end
 
 
+local function belt_eligible(belt, deconstruct_wired)
+  -- No drill exemption here: the original drill must still be marked (or gone).
+  return belt and belt.valid and not belt.to_be_deconstructed(belt.force)
+    and check_is_belt_deconstructable(belt, nil, deconstruct_wired)
+end
+
+local function mark_belt(belt)
+  if not belt.order_deconstruction(belt.force) then return false end
+  if belt.valid then deconstruct_tiles(belt) end
+  return true
+end
+
+-- At timeout, stock on the belt can be ignored, but a newly active or protected
+-- input (including one outside the plan) and its downstream path must survive.
+local function finish_belt_plan(belts, deconstruct_wired)
+  local eligible, dependents, blocked = {}, {}, {}
+  for _,belt in pairs(belts) do
+    if belt_eligible(belt, deconstruct_wired) then eligible[belt.unit_number] = belt end
+  end
+  for id,belt in pairs(eligible) do
+    for _,input in pairs(beltutil.get_belt_inputs(belt)) do
+      if input.valid and not input.to_be_deconstructed(input.force) then
+        local upstream = input.unit_number
+        if eligible[upstream] then
+          dependents[upstream] = dependents[upstream] or {}
+          table.insert(dependents[upstream], id)
+        elseif eligible[id] then
+          table.insert(blocked, id)
+          eligible[id] = nil
+        end
+      end
+    end
+  end
+  local i = 1
+  while blocked[i] do
+    for _,id in pairs(dependents[blocked[i]] or {}) do
+      if eligible[id] then
+        eligible[id] = nil
+        table.insert(blocked, id)
+      end
+    end
+    i = i + 1
+  end
+  for _,belt in pairs(belts) do
+    if belt.valid and eligible[belt.unit_number] and belt_eligible(belt, deconstruct_wired) then mark_belt(belt) end
+  end
+end
+
 -- Queue contents:
--- Drill: {tick=decon_tick, timeout=timeout_tick, drill=drill, target=target, target_lp=lp, target_line=target_line, pipes={}}
+-- Drill: {tick=decon_tick, timeout=timeout_tick, drill=drill, target=target, target_lp=lp, target_line=target_line}
 function autodeconstruct.process_queue()
   if storage.drill_queue and next(storage.drill_queue) then
     for i, entry in pairs(storage.drill_queue) do
@@ -707,7 +761,7 @@ function autodeconstruct.process_queue()
         local deconstruct_drill = false
         
         if not entry.drill.valid then
-          -- no valid drill, or drill still has resources. purge from queue
+          -- The owner no longer exists.
           table.remove(storage.drill_queue, i)
           break
         
@@ -722,7 +776,7 @@ function autodeconstruct.process_queue()
               local inv = entry.target.get_inventory(defines.inventory.chest)
               if not inv or inv.is_empty() then
                 deconstruct_drill = true  -- chest is empty
-              elseif entry.lp and table_size(entry.lp.targeted_items_pickup)==0 then
+              elseif entry.target_lp and entry.target_lp.valid and table_size(entry.target_lp.targeted_items_pickup)==0 then
                 deconstruct_drill = true  -- no robots coming to pick up
               end
             else
@@ -750,41 +804,30 @@ function autodeconstruct.process_queue()
       
       elseif entry.belt_list then
         if not settings.global['autodeconstruct-remove-belts'].value then
-          -- If belts are disabled, clear the queue of belts to remove.
-          entry.belt_list = nil
-        else
-          -- Check the belt network for any that can be deconstructed
+          table.remove(storage.drill_queue, i)
+          break
+        elseif game.tick >= entry.tick then
+          local deconstruct_wired = settings.global['autodeconstruct-remove-wired-belts'].value
           if game.tick >= entry.timeout then
-            -- When timeout hits, deconstruct everything at once
-            for _,belt in pairs(entry.belt_list) do
-              if belt and belt.valid then
-                belt.order_deconstruction(belt.force)
-                deconstruct_tiles(belt)
-              end
-            end
-            -- Clear the queue entry
+            finish_belt_plan(entry.belt_list, deconstruct_wired)
             table.remove(storage.drill_queue, i)
             break
-          else
-            for k,belt in pairs(entry.belt_list) do
-              if not belt or not belt.valid then
-                table.remove(storage.drill_queue[i].belt_list, k)
-                break
-              elseif #beltutil.get_belt_inputs(belt) == 0 and beltutil.is_belt_empty(belt) then
-                -- Deconstruct this belt that has no inputs and no relevant contents
-                belt.order_deconstruction(belt.force)
-                deconstruct_tiles(belt)
-                table.remove(storage.drill_queue[i].belt_list, k)
-                -- Wait at least 5 seconds after the last empty belt was deconstructed before timing out
-                storage.drill_queue[i].timeout = math.max(storage.drill_queue[i].timeout, game.tick + BELT_INACTIVITY_TIME)
-                break
+          end
+          for k,belt in pairs(entry.belt_list) do
+            if not belt or not belt.valid or belt.to_be_deconstructed(belt.force) then
+              table.remove(entry.belt_list, k)
+              break
+            elseif #beltutil.get_belt_inputs(belt) == 0 and beltutil.is_belt_empty(belt) then
+              if belt_eligible(belt, deconstruct_wired) and mark_belt(belt) then
+                entry.timeout = math.max(entry.timeout, game.tick + BELT_INACTIVITY_TIME)
               end
-            end
-            -- If we deconstructed or cleared every belt as it emptied, clear queue entry
-            if table_size(storage.drill_queue[i].belt_list) == 0 then
-              table.remove(storage.drill_queue, i)
+              table.remove(entry.belt_list, k)
               break
             end
+          end
+          if #entry.belt_list == 0 then
+            table.remove(storage.drill_queue, i)
+            break
           end
         end
       

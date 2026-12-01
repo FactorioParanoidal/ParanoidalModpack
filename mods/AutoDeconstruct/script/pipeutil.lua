@@ -5,84 +5,59 @@ local vectorSub = math2d.position.subtract
 
 pipeutil = {}
 
--- Build pipes from the given relative target to the center of the miner
-local function build_pipe(drillData, pipeType, pipeTarget)
-  --log("pipeTarget: "..util.positiontostr(pipeTarget).."; drillData.position: "..util.positiontostr(drillData.position))
-  --log("pipeType: "..serpent.line(pipeType))
-  local pipes = {}
-  
-  -- build in X first, then in Y
-  local x = pipeTarget.x or pipeTarget[1]
-  local y = pipeTarget.y or pipeTarget[2]
-
-  -- Build connection point first
-  --log("> Building connector pipe at "..util.positiontostr({x=x,y=y}))
-  pipes[#pipes+1] = drillData.surface.create_entity{
-          name="entity-ghost",
-          position = vectorAdd(drillData.position, {x=x,y=y}),
-          force=drillData.force,
-          inner_name=pipeType.name,
-          quality=pipeType.quality,
-          raise_built=true
-        }
-
-  -- Build X pipes left/right toward center (stop short if center is off-grid)
+local function build_arm(place, offset, origin)
+  local x, y = offset.x or offset[1], offset.y or offset[2]
+  local endpoint = place(origin.x + x, origin.y + y)
+  -- Walk in X first, then Y; stop short if the drill center is off-grid.
   while math.abs(x) >= 0.75 do
-    if x > 0 then
-      x = x - 1
-    elseif x < 0 then
-      x = x + 1
-    end
-    --log("building X pipe at relative position "..util.positiontostr({x=x,y=y}))
-    pipes[#pipes+1] = drillData.surface.create_entity{
-          name="entity-ghost",
-          position = vectorAdd(drillData.position, {x,y}),
-          force=drillData.force,
-          inner_name=pipeType.name,
-          quality=pipeType.quality,
-          raise_built=true
-        }
+    x = x + (x > 0 and -1 or 1)
+    place(origin.x + x, origin.y + y)
   end
-  -- Build Y pipes up/down from where X left off (stop short if center is off-grid)
   while math.abs(y) >= 0.75 do
-    if y > 0 then
-      y = y - 1
-    elseif y < 0 then
-      y = y + 1
-    end
-    --log("building Y pipe at relative position "..util.positiontostr({x=x,y=y}))
-    pipes[#pipes+1] = drillData.surface.create_entity{
-          name="entity-ghost",
-          position = vectorAdd(drillData.position, {x,y}),
-          force=drillData.force,
-          inner_name=pipeType.name,
-          quality=pipeType.quality,
-          raise_built=true
-        }
+    y = y + (y > 0 and -1 or 1)
+    place(origin.x + x, origin.y + y)
   end
-  return pipes
+  return endpoint
 end
 
--- Check the center four tiles of even-sided miners to see if caddy-corner pipes need to be joined
-local function join_pipes(drillData, pipeType)
-  local pipeGhosts = drillData.surface.find_entities_filtered{position = drillData.position, radius = 1.1, ghost_type = "pipe"}
-  --log("> Found "..tostring(#pipeGhosts).." near center of even-sided drill at "..util.positiontostr(drillData.position))
-  
-  if #pipeGhosts == 2 then
-    if pipeGhosts[1].position.x ~= pipeGhosts[2].position.x and pipeGhosts[1].position.y ~= pipeGhosts[2].position.y then
-      -- Build a third pipe to connect these two on a diagonal
-      --log("Building Diagonal Connecting pipe at relative position " .. util.positiontostr({x=pipeGhosts[1].position.x - drillData.position.x,y=pipeGhosts[2].position.y - drillData.position.y}) )
-      return drillData.surface.create_entity{
-            name="entity-ghost",
-            position = {x = pipeGhosts[1].position.x, y = pipeGhosts[2].position.y},
-            force=drillData.force,
-            inner_name=pipeType.name,
-            quality=pipeType.quality,
-            raise_built=true
-          }
+local steps = {{1,0}, {-1,0}, {0,1}, {0,-1}}
+
+local function position_key(x, y)
+  return x .. ':' .. y
+end
+
+-- Count endpoints that reach another endpoint in the accepted plan, not just
+-- the proposed arms. Refusal of a central tile can break all the links.
+local function count_connected_endpoints(pipes, endpoints)
+  local accepted, seen = {}, {}
+  for _,ghost in ipairs(pipes) do
+    if ghost.valid then
+      local pos = ghost.position
+      accepted[position_key(pos.x, pos.y)] = ghost
     end
   end
-
+  local connected = 0
+  for _,first in ipairs(pipes) do
+    if first.valid and not seen[first] then
+      local component, i, count = {first}, 1, 0
+      seen[first] = true
+      while component[i] do
+        local ghost = component[i]
+        if endpoints[ghost] then count = count + endpoints[ghost] end
+        local pos = ghost.position
+        for _,step in ipairs(steps) do
+          local neighbor = accepted[position_key(pos.x + step[1], pos.y + step[2])]
+          if neighbor and not seen[neighbor] then
+            seen[neighbor] = true
+            component[#component+1] = neighbor
+          end
+        end
+        i = i + 1
+      end
+      if count >= 2 then connected = connected + count end
+    end
+  end
+  return connected
 end
 
 -- Round selection box to nearest integer coordinates
@@ -96,46 +71,57 @@ end
 
 
 function pipeutil.build_pipes(drill, pipeType, pipesToBuild)
+  if #pipesToBuild < 2 then
+    debug_message_with_position(drill, "Для замены труб нужно не менее двух соединений")
+    return {}
+  end
 
-  local pipes = {}
-
-  local drillData = {
-    position  = drill.position,
-    direction = drill.direction,
-    force     = drill.force,
-    owner     = drill.last_user,
-    surface   = drill.surface
-  }
-
-  --log("Building pipes for drill: "..drill.name.." at "..util.positiontostr(drill.position))
-    
-  -- Box with coordinates of entity grid boundary
+  local pipes, proposed, endpoints = {}, {}, {}
+  local origin, surface, force = drill.position, drill.surface, drill.force
   local box = snap_box_to_grid(drill.selection_box)
-
-  -- Box with coordinates of pipes placed inside the entity boundary
-  local pipe_box = {left_top =     vectorAdd(vectorSub(box.left_top, drillData.position), {0.5,0.5}),
-                    right_bottom = vectorSub(vectorSub(box.right_bottom, drillData.position), {0.5,0.5}) }
-  
-  -- Only build pipes if we found more than 1 connecting point
-  if #pipesToBuild > 1 then
-    for k, pipe_target in pairs(pipesToBuild) do
-      local newpipes = build_pipe(drillData, pipeType, pipe_target.offset)
-      for _,p in pairs(newpipes) do
-        table.insert(pipes, p)
+  local function place(x, y)
+    local key = position_key(x, y)
+    if proposed[key] == nil then
+      local ghost = surface.create_entity{
+        name="entity-ghost", position={x=x,y=y}, force=force,
+        inner_name=pipeType.name, quality=pipeType.quality, raise_built=true,
+      }
+      if ghost and ghost.valid then
+        proposed[key] = ghost
+        pipes[#pipes+1] = ghost
+      else
+        proposed[key] = false
       end
     end
-      
-    -- Check if we need to fill in a corner of an even-sided miner
-    -- Pipe construction box is odd-sided if the miner is even-sided
-    if ((pipe_box.left_top.x - pipe_box.right_bottom.x) % 2 == 1) and
-       ((pipe_box.left_top.y - pipe_box.right_bottom.y) % 2 == 1) then
-      pipes[#pipes+1] = join_pipes(drillData, pipeType)
-    end
-    debug_message_with_position(drill, "Трубы подключены к соседним бурам: "..tostring(#pipesToBuild))
-  else
-    debug_message_with_position(drill, "Нет жидкостных соединений, направленных к соседним бурам")
+    return proposed[key]
   end
-  
+
+  for _,target in ipairs(pipesToBuild) do
+    local endpoint = build_arm(place, target.offset, origin)
+    if endpoint then endpoints[endpoint] = (endpoints[endpoint] or 0) + 1 end
+  end
+
+  -- Preserve the diagonal join for the two central ghosts of even-sized drills.
+  if (box.right_bottom.x - box.left_top.x) % 2 == 0 and
+     (box.right_bottom.y - box.left_top.y) % 2 == 0 then
+    local center = {}
+    for _,ghost in ipairs(pipes) do
+      if ghost.valid then
+        local p = ghost.position
+        if (p.x-origin.x)^2 + (p.y-origin.y)^2 <= 1.1^2 then center[#center+1] = p end
+      end
+    end
+    if #center == 2 and center[1].x ~= center[2].x and center[1].y ~= center[2].y then
+      place(center[1].x, center[2].y)
+    end
+  end
+
+  local connected = count_connected_endpoints(pipes, endpoints)
+  local refused = 0
+  for _,ghost in pairs(proposed) do
+    if not ghost or not ghost.valid then refused = refused + 1 end
+  end
+  debug_message_with_position(drill, ("План труб: соединено точек %d из %d, отклонено позиций: %d"):format(connected, #pipesToBuild, refused))
   return pipes
 end
 
@@ -343,7 +329,7 @@ function pipeutil.choose_pipe(drill, pipes_to_build)
         if valid_pipes[item.name] and item.count > available_pipe.count and item.count >= pipes_needed then
           available_pipe = table.deepcopy(item)
         end
-        if item.name == default_pipe.name and item.count >= pipes_needed then
+        if item.name == default_pipe.name and item.quality == default_pipe.quality and item.count >= pipes_needed then
           default_pipe.count = item.count
         end
       end

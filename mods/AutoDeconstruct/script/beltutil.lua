@@ -219,6 +219,11 @@ end
 
 
 
+local function is_perpendicular(a, b)
+  -- Factorio 2.x uses 16 directions: quarter turn 4, half turn 8.
+  return (a - b) % 8 == 4
+end
+
 function beltutil.is_belt_empty(belt)
   if not belt or not belt.valid then return true end  -- if belt can't be checked, then remove it from the queue
   -- Detect when splitter outputs are not connected
@@ -253,11 +258,10 @@ function beltutil.is_belt_empty(belt)
     
     if left_output then
       local left_dir = left_output.direction
-      if left_output.type == "underground-belt" and left_dir ~= dir then
-        -- Underground belt placed 90 degrees at this splitter output so one lane will be blocked
+      if left_output.type == "underground-belt" and is_perpendicular(left_dir, dir) then
+        -- Left lane is blocked for input turned -90° or output turned +90°.
         local left_input = left_output.belt_to_ground_type == "input"
-        -- Left lane is blocked when it's an input rotated -2 or an output rotated +2
-        if (left_input and ((left_dir+2)%8 == dir)) or (not left_input and (left_dir == (dir+2)%8)) then
+        if (left_input and (left_dir+4)%16 == dir) or (not left_input and left_dir == (dir+4)%16) then
           if #belt.get_transport_line(defines.transport_line.right_split_line) > 0 then return false end
         else
           if #belt.get_transport_line(defines.transport_line.left_split_line) > 0 then return false end
@@ -269,11 +273,9 @@ function beltutil.is_belt_empty(belt)
     end
     if right_output then
       local right_dir = right_output.direction
-      if right_output.type == "underground-belt" and right_dir ~= dir then
-        -- Underground belt placed 90 degrees at this splitter output so one lane will be blocked
+      if right_output.type == "underground-belt" and is_perpendicular(right_dir, dir) then
         local right_input = right_output.belt_to_ground_type == "input"
-        -- left lane is blocked when it's an input rotated -2 or an output rotated +2
-        if (right_input and ((right_dir+2)%8 == dir)) or (not right_input and (right_dir == (dir+2)%8)) then
+        if (right_input and (right_dir+4)%16 == dir) or (not right_input and right_dir == (dir+4)%16) then
           if #belt.get_transport_line(defines.transport_line.secondary_right_split_line) > 0 then return false end
         else
           if #belt.get_transport_line(defines.transport_line.secondary_left_split_line) > 0 then return false end
@@ -299,11 +301,9 @@ function beltutil.is_belt_empty(belt)
     
     if output then
       local out_dir = output.direction
-      if output.type == "underground-belt" and out_dir ~= dir then
-        -- Underground belt placed 90 degrees at this splitter output so one lane will be blocked
+      if output.type == "underground-belt" and is_perpendicular(out_dir, dir) then
         local out_input = output.belt_to_ground_type == "input"
-        -- Left lane is blocked when it's an input rotated -2 or an output rotated +2
-        if (out_input and ((out_dir+2)%8 == dir)) or (not out_input and (out_dir == (dir+2)%8)) then
+        if (out_input and (out_dir+4)%16 == dir) or (not out_input and out_dir == (dir+4)%16) then
           if #belt.get_transport_line(defines.transport_line.left_line) > 0 then return false end
         else
           if #belt.get_transport_line(defines.transport_line.right_line) > 0 then return false end

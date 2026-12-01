@@ -12,6 +12,9 @@ Date: 2026-07-29
   Changes:
     - Moved the autodeconstruct surface blacklist to a mod-data entry so other mods can add to it. (thanks to PizzaPlanner)
   Bugfixes:
+    - Recheck drill depletion and belt eligibility before deferred removal; use the saved logistics point while waiting for pickups.
+    - Consider each beacon independently and use Factorio 2 direction encoding for belt side loading.
+    - Match replacement pipe stock by quality and report only links in the accepted ghost plan, including failed placements.
     - Coalesce drill checks scheduled for the same drill in the same tick without suppressing checks requested on later ticks. Dropping an invalid drill no longer dereferences it in debug mode.
     - Fixed that loaders were not treated as item sources, so belts and chests attached to them could be improperly deconstructed.
   Compatibility:
