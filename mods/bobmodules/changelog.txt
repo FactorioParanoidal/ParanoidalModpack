@@ -60,9 +60,9 @@ Date: 30. 03. 2025
       - Removed pure speed, pure productivity, and green modules
       - Changed god modules to have a single tier (down from 5 tiers)
       - Added god module variants:
-        - God module
-        - God module (productivity)
-        - God module (quality)
+      - God module
+      - God module (productivity)
+      - God module (quality)
       - Moved the circuit / logic / processor boards up a tech tier
       - Rebalanced mod setting defaults
       - Updated beacon 2 & 3 effects
