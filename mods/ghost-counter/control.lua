@@ -54,6 +54,12 @@ function on_configuration_changed()
         playerdata.job.ghosts = playerdata.job.ghosts or {}
         playerdata.job.requests = playerdata.job.requests or {}
         playerdata.job.requests_sorted = playerdata.job.requests_sorted or {}
+        playerdata.logistic_requests = playerdata.logistic_requests or {}
+        if playerdata.luaplayer.connected and next(playerdata.logistic_requests) then
+            register_inventory_monitoring(true)
+            register_logistics_monitoring(true)
+            register_update(playerdata.index, game.tick)
+        end
     end
 end
 script.on_configuration_changed(on_configuration_changed)
@@ -63,9 +69,10 @@ script.on_configuration_changed(on_configuration_changed)
 function on_player_joined_game(event)
     local playerdata = get_make_playerdata(event.player_index)
 
-    if playerdata.is_active then register_inventory_monitoring(true) end
-    if playerdata.is_active or table_size(playerdata.logistic_requests) > 0 then
+    if playerdata.is_active or next(playerdata.logistic_requests) then
+        register_inventory_monitoring(true)
         register_logistics_monitoring(true)
+        register_update(playerdata.index, event.tick)
     end
 end
 script.on_event(defines.events.on_player_joined_game, on_player_joined_game)

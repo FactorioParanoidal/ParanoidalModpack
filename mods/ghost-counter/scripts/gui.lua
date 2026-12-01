@@ -1,3 +1,4 @@
+local Requests = require("scripts.requests")
 Gui = {}
 
 ---Toggles mod GUI on or off
@@ -17,10 +18,12 @@ function Gui.toggle(player_index, state)
     else
         playerdata.is_active = false
 
-        playerdata.job.area = {}
-        playerdata.job.ghosts = {}
-        playerdata.job.requests = {}
-        playerdata.job.requests_sorted = {}
+        if not next(playerdata.logistic_requests) then
+            playerdata.job.area = {}
+            playerdata.job.ghosts = {}
+            playerdata.job.requests = {}
+            playerdata.job.requests_sorted = {}
+        end -- Keep the selected orders while their temporary requests are still monitored.
 
         -- Destroy mod GUI and remove references to it
         if playerdata.gui.root and playerdata.gui.root.valid then
@@ -193,18 +196,16 @@ end
 function make_request_button_properties(request, one_time_request)
     local requested = request.requested or 0
 
-    local enabled = (requested < request.count) or one_time_request and true or false
-    local style =
-        (requested < request.count) and NAME.style.ghost_request_button or
-            NAME.style.ghost_request_active_button
+    local enabled = one_time_request ~= nil or requested < request.count
+    local style = (one_time_request or not enabled) and NAME.style.ghost_request_active_button or NAME.style.ghost_request_button
 
     local str = "[item=" .. request.name .. "] "
 
     local tooltip
-    if enabled then
-        tooltip = (requested < request.count) and
-            {"ghost-counter-gui.set-temporary-request-tooltip", request.count, str} or
-            {"ghost-counter-gui.unset-temporary-request-tooltip"}
+    if one_time_request then
+        tooltip = {"ghost-counter-gui.unset-temporary-request-tooltip"}
+    elseif enabled then
+        tooltip = {"ghost-counter-gui.set-temporary-request-tooltip", request.count, str}
     else
         tooltip = {"ghost-counter-gui.existing-logistic-request-tooltip"}
     end
@@ -218,6 +219,11 @@ function Gui.update_list(player_index)
     local playerdata = get_make_playerdata(player_index)
     if not playerdata.is_active or not playerdata.gui.requests then return end
 
+    for _, request in ipairs(playerdata.job.requests_sorted) do
+        if not playerdata.gui.requests[request.name .. "+" .. request.quality] then
+            Gui.make_row(player_index, request, script.feature_flags.quality)
+        end
+    end
     local indices = script.feature_flags.quality and
         {count=1, sprite=2, quality=3, label=4, inventory=5, request=6} or
         {count=1, sprite=2, label=3, inventory=4, request=5}
@@ -400,15 +406,12 @@ function Gui.on_gui_click(event)
                 end
             end
         else
-            if not playerdata.logistic_requests[request_name] then
-                make_one_time_logistic_request(player_index, request_name)
-                Gui.update_list(player_index)
-            else
+            if Requests.claimed(playerdata, request_name) then
                 clear_one_time_request(player_index, request_name)
-                Gui.update_list(player_index)
-                -- restore_prior_logistic_request(player_index, request_name)
-                -- Gui.update_list(player_index)
+            else
+                make_one_time_logistic_request(player_index, request_name)
             end
+            Gui.update_list(player_index)
         end
     elseif element_name == NAME.gui.hide_empty_button then
         local playerdata = get_make_playerdata(player_index)
@@ -432,7 +435,7 @@ function Gui.on_gui_click(event)
     elseif element_name == NAME.gui.request_all_button then
         local playerdata = get_make_playerdata(player_index)
         for name_and_quality, request in pairs(playerdata.job.requests) do
-            if request.count > 0 and not playerdata.logistic_requests[name_and_quality] then
+            if request.count > 0 and not Requests.claimed(playerdata, name_and_quality) then
                 make_one_time_logistic_request(player_index, name_and_quality)
             end
         end

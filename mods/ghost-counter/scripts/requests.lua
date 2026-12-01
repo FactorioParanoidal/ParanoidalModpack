@@ -1,0 +1,188 @@
+-- Only a verified slot in a private, unit-weight section belongs to Ghost Counter.
+local M = {}
+local writes = {}
+
+local function point_of(data)
+    local character = data.luaplayer.character
+    if character and character.valid then return character.get_requester_point() end
+end
+
+local function count(filters, name, quality)
+    local effective = 0
+    for _, filter in pairs(filters or {}) do
+        if (not filter.type or filter.type == 'item') and filter.name == name and filter.quality == quality and
+            filter.comparator == '=' and filter.count > effective then
+            effective = filter.count
+        end
+    end
+    return effective
+end
+
+local function belongs(point, section)
+    if not (section and section.valid and section.is_manual) then return false end
+    for _, live in ipairs(point.sections) do if section == live then return true end end
+    return false
+end
+
+local function private(point, section)
+    return belongs(point, section) and section.group == '' and section.active and section.multiplier == 1
+end
+
+local function exact(slot, claim)
+    local value = slot and slot.value
+    return value and (not value.type or value.type == 'item') and value.name == claim.name and
+        value.quality == claim.quality and (value.comparator or '=') == '=' and
+        slot.min == claim.new_min and not slot.max
+end
+
+local function legacy_section(data, point)
+    for _, section in ipairs(point.sections) do
+        if section.is_manual and section.group == get_logistic_section_name(data.index) then return section end
+    end
+end
+
+local function owned(data, key, point)
+    local claim = data.logistic_requests[key]
+    if not claim then return end
+    if not point then return claim end -- suspended: no character to check
+    local section = claim.section or legacy_section(data, point)
+    local ok = claim.section and private(point, section) or (not claim.section and section and section.multiplier == 1)
+    if ok and claim.new_min > 0 and exact(section.filters[claim.slot_index], claim) then return claim, section end
+    -- Disappeared, renamed, rescaled or user-edited rows are no longer ours.
+    data.logistic_requests[key] = nil
+end
+
+local function writing(data, section, index, function_to_call, ...)
+    writes[data.index] = {section=section, index=index}
+    local ok, result = pcall(function_to_call, index, ...)
+    writes[data.index] = nil
+    if not ok then error(result) end
+    return result
+end
+
+function M.slot_changed(data, event)
+    local section, index = event.section, event.slot_index
+    local write = writes[data.index]
+    if write and write.section == section and write.index == index then return false end
+    if event.player_index and section.valid then
+        for key, claim in pairs(data.logistic_requests) do
+            if claim.slot_index == index and (claim.section == section or
+                (not claim.section and section.group == get_logistic_section_name(data.index))) then
+                data.logistic_requests[key] = nil
+            end
+        end
+    end
+    return true
+end
+
+function M.read(data)
+    local point = point_of(data)
+    local effective = {}
+    for _, filter in pairs(point and point.filters or {}) do
+        if (not filter.type or filter.type == 'item') and filter.name and filter.quality and
+            filter.comparator == '=' and filter.count > 0 then
+            local key = filter.name .. '+' .. filter.quality
+            effective[key] = math.max(effective[key] or 0, filter.count)
+        end
+    end
+    for key, request in pairs(data.job.requests) do request.requested = effective[key] or 0 end
+end
+
+function M.claimed(data, key)
+    return owned(data, key, point_of(data)) ~= nil
+end
+
+local function section_for(data, point, force_new)
+    local section = data.temporary_section
+    if not force_new and private(point, section) then return section end
+    section = point.add_section()
+    if private(point, section) then
+        data.temporary_section = section
+        return section
+    end
+end
+
+local function empty_slot(section)
+    local filters = section.filters
+    for i = 1, section.filters_count + 1 do
+        if not (filters[i] and filters[i].value) then return i end
+    end
+end
+
+local function install(data, point, key, name, quality, wanted)
+    local existing = count(point.filters, name, quality)
+    if point.enabled == false or wanted <= existing or wanted > 2147483647 then return end
+    local section = section_for(data, point)
+    if not section then return end
+    local claim = {section=section, name=name, quality=quality, wanted=wanted}
+    local function set(raw)
+        claim.new_min = raw
+        return writing(data, section, claim.slot_index, section.set_slot,
+            {value={type='item', name=name, quality=quality, comparator='='}, min=raw})
+    end
+    claim.slot_index = empty_slot(section)
+    local raw = wanted - existing
+    local conflict = set(raw)
+    if conflict then
+        -- A manual row of the same signal can occupy this section. Never replace it.
+        section = section_for(data, point, true)
+        if not section then return end
+        claim.section, claim.slot_index = section, empty_slot(section)
+        if set(raw) then return end
+    end
+    if not exact(section.get_slot(claim.slot_index), claim) then return end -- e.g. before research
+    if count(point.filters, name, quality) ~= wanted and raw ~= wanted then
+        -- The engine may combine filters other than by addition. Accept only the observed
+        -- effective minimum; the full target is the bounded alternative to a delta.
+        set(wanted)
+    end
+    if exact(section.get_slot(claim.slot_index), claim) and count(point.filters, name, quality) == wanted then
+        data.logistic_requests[key] = claim
+        return true
+    end
+    -- Clear only the provisional row we just wrote, never a conflicting/manual row.
+    local slot = section.get_slot(claim.slot_index)
+    if not exact(slot, claim) then claim.new_min = raw end
+    if exact(slot, claim) then writing(data, section, claim.slot_index, section.clear_slot) end
+end
+
+function M.clear(data, key)
+    local claim, section = owned(data, key, point_of(data))
+    if not claim then return true end
+    if not section then claim.cancel = true; return false end
+    local index = claim.slot_index
+    writing(data, section, index, section.clear_slot)
+    if exact(section.filters[index], claim) then return false end
+    data.logistic_requests[key] = nil
+    return true
+end
+
+function M.make(data, key)
+    local point = point_of(data)
+    local request = data.job.requests[key]
+    if not point or not request or request.inventory >= request.count or owned(data, key, point) then return end
+    return install(data, point, key, request.name, request.quality, request.count)
+end
+
+function M.update(data)
+    local point = point_of(data)
+    if not point then return end
+    local inventory = data.luaplayer.character.get_main_inventory()
+    local keys = {}
+    for key in pairs(data.logistic_requests) do keys[#keys + 1] = key end
+    for _, key in ipairs(keys) do
+        local claim = owned(data, key, point)
+        if claim then
+            local request = data.job.requests[key]
+            local wanted = request and request.count or claim.wanted or ((claim.existing or 0) + claim.new_min)
+            if claim.cancel or wanted <= 0 or (inventory and inventory.get_item_count{name=claim.name, quality=claim.quality} >= wanted) then
+                M.clear(data, key)
+            elseif point.enabled ~= false and (claim.wanted ~= wanted or count(point.filters, claim.name, claim.quality) ~= wanted) then
+                -- Remove only our verified contribution, then read the live permanent demand.
+                if M.clear(data, key) then install(data, point, key, claim.name, claim.quality, wanted) end
+            end
+        end
+    end
+end
+
+return M

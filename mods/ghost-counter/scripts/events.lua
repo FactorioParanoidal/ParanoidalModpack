@@ -1,3 +1,5 @@
+local Requests = require("scripts.requests")
+
 ---Handles the lua shortcut button or hotkey being triggered.
 ---@param event EventData.on_lua_shortcut|EventData.CustomInputEvent Event table
 function on_lua_shortcut(event)
@@ -40,9 +42,8 @@ function on_player_selected_area(event, ignore_tiles)
         playerdata.job.requests = requests
         playerdata.job.requests_sorted = sort_requests(requests)
 
-        update_one_time_logistic_requests(player_index)
         update_inventory_info(player_index)
-        update_logistics_info(player_index)
+        update_one_time_logistic_requests(player_index)
 
         Gui.toggle(player_index, true)
 
@@ -83,9 +84,8 @@ function on_player_selected_blueprint(event)
         requests_sorted=sort_requests(requests)
     }
 
-    update_one_time_logistic_requests(player_index)
     update_inventory_info(player_index)
-    update_logistics_info(player_index)
+    update_one_time_logistic_requests(player_index)
 
     Gui.toggle(player_index, true)
 end
@@ -110,34 +110,16 @@ function on_entity_logistic_slot_changed(event)
     local player = event.entity.player or event.entity.associated_player
     if not player then return end
 
-    local player_index = player.index
-    local playerdata = get_make_playerdata(player_index)
-
-    local character = playerdata.luaplayer.character
-    if not character then return end
-
-    -- Dissociates logistic section slot from mod request if manually modified 
-    if event.section.group == get_logistic_section_name(player_index) then
-        for name_and_quality, request in pairs(playerdata.logistic_requests) do
-            if request.slot_index == event.slot_index then
-                if request.is_new then
-                    request.is_new = false
-                    return
-                else
-                    playerdata.logistic_requests[name_and_quality] = nil
-                end
-            end
-        end
-    end
-
-    register_update(player_index, event.tick)
+    local playerdata = storage.playerdata[player.index]
+    if not playerdata or not (playerdata.is_active or next(playerdata.logistic_requests)) then return end
+    if Requests.slot_changed(playerdata, event) then register_update(player.index, event.tick) end
 end
 
 ---Triggers an update if the player respawns.
 ---@param event EventData.on_player_respawned Event data
 function on_player_respawned(event)
     local playerdata = get_make_playerdata(event.player_index)
-    if not playerdata.is_active then return end
+    if not playerdata.is_active and not next(playerdata.logistic_requests) then return end
     register_update(playerdata.index, event.tick)
 end
 script.on_event(defines.events.on_player_respawned, on_player_respawned)
@@ -151,6 +133,44 @@ function on_player_died(event)
 end
 script.on_event(defines.events.on_player_died, on_player_died)
 
+local function subtract_items(job, items)
+    for _, item in pairs(items) do
+        local request = job.requests[item.name .. "+" .. item.quality]
+        if request then request.count = math.max(0, request.count - item.count) end
+    end
+end
+
+local function on_upgrade_order_changed(event)
+    local entity = event.entity
+    if not entity.valid or not entity.unit_number or entity.type == "entity-ghost" or
+        entity.type == "tile-ghost" or entity.type == "item-request-proxy" then return end
+    local unit = entity.unit_number
+    for player_index, playerdata in pairs(storage.playerdata) do
+        local job = playerdata.job
+        if (playerdata.is_active or next(playerdata.logistic_requests)) and job.ghosts[unit] then
+            subtract_items(job, job.ghosts[unit])
+            local items = {}
+            if event.name == defines.events.on_marked_for_upgrade then
+                local prototype, quality = event.target, event.quality
+                if prototype and quality then
+                    local item = prototype.items_to_place_this and prototype.items_to_place_this[1]
+                    if item then
+                        local key = item.name .. "+" .. quality.name
+                        local request = job.requests[key] or make_empty_request(item.name, quality.name)
+                        request.count = request.count + item.count
+                        job.requests[key] = request
+                        items[1] = {name=item.name, quality=quality.name, count=item.count}
+                    end
+                end
+            end
+            job.ghosts[unit] = items -- remember the selected entity if it is marked again
+            job.requests_sorted = sort_requests(job.requests)
+            register_update(player_index, event.tick)
+        end
+    end
+end
+script.on_event({defines.events.on_cancelled_upgrade, defines.events.on_marked_for_upgrade}, on_upgrade_order_changed)
+
 ---Handles `on_object_destroyed` by looking up `event.useful_id` in ghost tables and updates
 ---requests tables where appropriate
 ---@param event EventData.on_object_destroyed Event table
@@ -160,12 +180,10 @@ function on_ghost_destroyed(event)
 
     -- Iterate over each player, and update their requests if they were tracking the entity
     for player_index, playerdata in pairs(storage.playerdata) do
-        if playerdata.is_active and playerdata.job.ghosts[event.useful_id] then
-            local items = playerdata.job.ghosts[event.useful_id]
-            for _, item in pairs(items) do
-                local request = playerdata.job.requests[item.name .. "+" .. item.quality]
-                request.count = request.count - item.count
-            end
+        if (playerdata.is_active or next(playerdata.logistic_requests)) and playerdata.job.ghosts[event.useful_id] then
+            local job = playerdata.job
+            subtract_items(job, job.ghosts[event.useful_id])
+            job.ghosts[event.useful_id] = nil
             register_update(player_index, event.tick)
         end
     end
@@ -175,30 +193,29 @@ end
 ---unregisters itself if there were no data updates for any player since the previous function call
 ---@param event table Event table
 function on_nth_tick(event)
-    -- If no data updates happened over the last 5 ticks, unregister nth_tick handler and exit
-    if event.tick - storage.last_event > storage.settings.min_update_interval then
-        register_nth_tick_handler(false)
-        return
-    end
-
-    -- Iterate over each player and process their data if they had updates
+    -- Sections can disappear without a slot notification, so poll only active claims at low frequency.
+    local poll = event.tick >= (storage.next_request_poll or 0)
+    if poll then storage.next_request_poll = event.tick + 60 end
+    local pending = false
     for player_index, playerdata in pairs(storage.playerdata) do
-        -- If a player had registered data updates, reprocess their data
-        if playerdata.has_updates then
-            update_inventory_info(player_index)
-            update_logistics_info(player_index)
-            update_one_time_logistic_requests(player_index)
-
-            if playerdata.is_active then
-                Gui.update_list(player_index)
+        if playerdata.luaplayer.connected then
+            if playerdata.has_updates or (poll and next(playerdata.logistic_requests)) then
+                playerdata.has_updates = false
+                update_inventory_info(player_index)
+                update_one_time_logistic_requests(player_index)
+                if playerdata.is_active then
+                    Gui.update_list(player_index)
+                elseif not next(playerdata.logistic_requests) then
+                    playerdata.job = {area={}, ghosts={}, requests={}, requests_sorted={}}
+                end
             end
-
-            -- Reset `has_updates` boolean for that player
-            playerdata.has_updates = false
+            if next(playerdata.logistic_requests) or playerdata.has_updates then pending = true end
         end
     end
 
-    -- Check if event handlers can be unbound
+    if not pending and event.tick - storage.last_event > storage.settings.min_update_interval then
+        register_nth_tick_handler(false)
+    end
     if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
     if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
 end

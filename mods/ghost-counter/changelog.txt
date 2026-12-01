@@ -4,6 +4,9 @@ Version: 2.0.2
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-24
   Bugfixes:
+    - Count marked upgrade targets and qualities, including changed and cancelled orders, and export 2.1 combinator sections.
+    - Sum expected yields by item across queued crafts and skip zero-yield recipes.
+    - Keep one-time requests separate from manual slots, verify admission, and resume monitoring across reconnect and section changes.
     - Ghost counts default to normal when quality is absent; auto-trash range rules are not counted, replaced or cleared as one-time requests.
     - Fixed crash encountered when quality is not specified in blueprints [Thanks jim-hart]
     - Fixed shift-selecting an area not including tile ghosts in count
