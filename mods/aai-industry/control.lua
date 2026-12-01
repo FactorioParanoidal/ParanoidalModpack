@@ -11,9 +11,12 @@ function enable_techs()
       if force.technologies[tech_name] then
         force.technologies[tech_name].enabled = true
       end
-      if tech_name == "fuel-processing" then
-        force.technologies[tech_name].enabled = settings.startup["aai-fuel-processor"].value
-      end
+    end
+    local fuel_processing = force.technologies["fuel-processing"]
+    if fuel_processing then
+      local prototype = fuel_processing.prototype
+      fuel_processing.enabled = settings.startup["aai-fuel-processor"].value
+        and prototype.enabled and not prototype.hidden
     end
   end
 end
@@ -116,7 +119,7 @@ script.on_event(defines.events.on_force_created, on_force_created)
 local function on_player_created(event)
     local player = event and game.players[event.player_index]
     if player and player.color.a == 0.5 then
-      player.color = {r=math.random()*255, g=math.random()*255, b=math.random()*255, a = 0.6}
+      player.color = {r=math.random(), g=math.random(), b=math.random(), a=0.6}
     end
 end
 
@@ -127,17 +130,30 @@ function on_tick(event)
   if event.tick == 1 then
     local crashed_ship = game.surfaces.nauvis.find_entities_filtered{name = "crash-site-spaceship"}[1]
     if crashed_ship then
-      local inv_size = crashed_ship.prototype.get_inventory_size(defines.inventory.chest)
       local inventory = crashed_ship.get_inventory(defines.inventory.chest)
-      if inventory then
-        local empty_stacks = inventory.count_empty_stacks()
-        local starting_science = settings.global["quick-start-science"].value
-        if starting_science > 0 then
-          local science_stack_size = prototypes.item["automation-science-pack"].stack_size
-          if (starting_science / science_stack_size) > (empty_stacks) then
-            crashed_ship.set_inventory_size_override(defines.inventory.chest, (inv_size + (math.ceil(starting_science / science_stack_size) - empty_stacks)))
+      local starting_science = settings.global["quick-start-science"].value
+      if inventory and starting_science > 0 then
+        local science = "automation-science-pack"
+        local missing_space = starting_science - inventory.get_insertable_count(science)
+        if missing_space > 0 then
+          local stack_size = prototypes.item[science].stack_size
+          local size = math.min(65535, #inventory + math.ceil(missing_space / stack_size))
+          if size > #inventory then
+            crashed_ship.set_inventory_size_override(defines.inventory.chest, size)
+            inventory = crashed_ship.get_inventory(defines.inventory.chest)
           end
-          inventory.insert{name = "automation-science-pack", count = starting_science}
+        end
+        local inserted = inventory and inventory.insert{name = science, count = starting_science} or 0
+        local remainder = starting_science - inserted
+        if remainder > 0 then
+          -- Preserve oversized grants without shrinking the ship or generating one entity per stack.
+          crashed_ship.surface.spill_item_stack{
+            position = crashed_ship.position,
+            stack = {name = science, count = remainder},
+            allow_belts = false,
+            use_start_position_on_failure = true,
+            drop_full_stack = true,
+          }
         end
       end
       --Clear the trees intersecting with the crashed ship

@@ -34,7 +34,8 @@ end
 
 function util.transfer_burner (entity_a, entity_b)
     if entity_a.burner and entity_a.burner.currently_burning and entity_b.burner then
-        entity_b.burner.currently_burning = entity_a.burner.currently_burning.name
+        local fuel = entity_a.burner.currently_burning
+        entity_b.burner.currently_burning = {name = fuel.name.name, quality = fuel.quality.name}
         entity_b.burner.remaining_burning_fuel = entity_a.burner.remaining_burning_fuel
     end
 end
@@ -42,12 +43,18 @@ end
 function util.transfer_inventory (entity_a, entity_b, inventory_type)
     local inv_a = entity_a.get_inventory(inventory_type)
     local inv_b = entity_b.get_inventory(inventory_type)
-    if inv_a and inv_b then
-    local contents = inv_a.get_contents()
-        for item_type, item_count in pairs(contents) do
-            inv_b.insert({name=item_type, count=item_count})
+    local inserted = 0
+    if inv_a and inv_b and inv_a ~= inv_b then
+        -- Copy entire stack identities, not the aggregated name/quality/count summary.
+        -- The source remains intact even when the destination accepts only part.
+        for i = 1, #inv_a do
+            local stack = inv_a[i]
+            if stack.valid_for_read then
+                inserted = inserted + inv_b.insert(stack)
+            end
         end
     end
+    return inserted
 end
 
 function util.transfer_inventory_filters (entity_a, entity_b, inventory_type)
@@ -71,6 +78,7 @@ function util.transfer_equipment_grid (entity_a, entity_b)
     for _, item in pairs(equipment) do
         local new_item = grid_b.put({
                 name=item.name,
+                quality=item.quality.name,
                 position=item.position})
         if new_item then
             if item.shield and item.shield > 0 then
@@ -258,9 +266,9 @@ end
 function util.signal_container_add_inventory(container, entity, inventory)
     local inv = entity.get_inventory(inventory)
     if inv then
-        local contents = inv.get_contents()
-        for item_type, item_count in pairs(contents) do
-            util.signal_container_add(container, {type="item", name=item_type}, item_count)
+        -- This legacy signal container aggregates by signal name, irrespective of quality.
+        for _, row in ipairs(inv.get_contents()) do
+            util.signal_container_add(container, {type="item", name=row.name}, row.count)
         end
     end
 end

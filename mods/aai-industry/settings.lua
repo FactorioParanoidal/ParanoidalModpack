@@ -9,6 +9,7 @@ data:extend{
     {
         type = "int-setting",
         name = "quick-start-science",
+        localised_description = {"", {"mod-setting-description.quick-start-science"}, " ", {"mod-setting-description.aai-quick-start-overflow"}},
         setting_type = "runtime-global",
         default_value = 0,
         minimum_value = 0,

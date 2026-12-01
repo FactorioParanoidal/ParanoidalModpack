@@ -34,18 +34,15 @@ end
 if data.raw["fuel-category"]["processed-chemical"] then
   -- add fuel category to burner types
   for _, type in pairs({"assembling-machine", "beacon", "boiler", "burner-generator", "car", "spider-vehicle", "furnace", "inserter", "lab", "locomotive", "mining-drill", "reactor", "generator-equipment"}) do
-    for _, proto in pairs(data.raw[type]) do
+    for _, proto in pairs(data.raw[type] or {}) do
       if proto.name ~= "fuel-processor" then
         for _, burner_slot in pairs({"burner", "energy_source"}) do
-          if proto[burner_slot] then
-            local burner = proto[burner_slot]
-            if not burner.fuel_categories then
-              burner.fuel_categories = {"chemical"}
-            end
-            if burner.fuel_categories then
-              if data_util.table_contains( burner.fuel_categories, "chemical") then
-                table.insert( burner.fuel_categories, "processed-chemical")
-              end
+          local burner = proto[burner_slot]
+          if burner and burner.type == "burner" then
+            burner.fuel_categories = burner.fuel_categories or {"chemical"}
+            if data_util.table_contains(burner.fuel_categories, "chemical")
+              and not data_util.table_contains(burner.fuel_categories, "processed-chemical") then
+              table.insert(burner.fuel_categories, "processed-chemical")
             end
           end
         end
@@ -54,7 +51,7 @@ if data.raw["fuel-category"]["processed-chemical"] then
   end
 else -- scrub all techs from having it as a prereq
   for _, tech in pairs (data.raw.technology) do
-    data_util.tech_remove_prerequisites (tech.name, "fuel-processing")
+    data_util.tech_remove_prerequisites (tech.name, {"fuel-processing"})
   end
 end
 

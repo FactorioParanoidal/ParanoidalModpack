@@ -1,6 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.16
 Date: 27. 02. 2026
+  Bugfixes:
+    - Paranoidal: bounds the crashed ship's quick-start inventory resize and drops uninserted science by the ship without reducing the configured grant.
+    - Paranoidal: preserves fuel-processing prerequisites when applicable and reconciles the saved research flag; processed fuel categories are added only to chemical burners.
+    - Paranoidal: preserves both car headlamps, normalizes the random player tint and keeps wide drill graphics helpers local.
+    - Paranoidal: restores compatible Dectorio wall upgrade links and updates legacy inventory copy/count helpers for typed inventories and quality.
   Graphics:
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 39 duplicate radius/shadow images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.

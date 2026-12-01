@@ -200,7 +200,7 @@ end
 
 function data_util.tech_remove_prerequisites (prototype_name, prerequisites)
   local prototype = data.raw.technology[prototype_name]
-  if not prototype then return end
+  if not (prototype and prototype.prerequisites) then return end
   for _, new_prerequisite in pairs(prerequisites) do
     for i = #prototype.prerequisites, 1, -1 do
       if prototype.prerequisites[i] == new_prerequisite then
