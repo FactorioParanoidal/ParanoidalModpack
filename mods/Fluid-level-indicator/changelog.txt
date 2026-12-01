@@ -5,6 +5,7 @@ Date: 09 May 2025
     - Paranoidal packaging: moved the release shell script out of the distributed mod into the local development workspace.
     - Paranoidal: added red display readouts to the fluid level indicator technology and both standard icons.
   Locale:
+    - Describe the three retained level modes in the manual and all bundled languages; remove text advertising the old flow meter.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Minor Changes:
     - Added Krastorio 2 compatibility back for steel pipes.
