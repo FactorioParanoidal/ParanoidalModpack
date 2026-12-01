@@ -93,7 +93,7 @@ data:extend({
     results = {
       { type = "fluid", name = "angels-gas-argon", amount = 50 },
     },
-    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("gels-gas-compressed-air"),
+    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("angels-gas-compressed-air"),
     icon = "__extendedangels__/graphics/icons/gas-argon.png",
     icon_size = 32,
     order = "a",
