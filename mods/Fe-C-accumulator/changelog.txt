@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.1
+  Bugfixes:
+    - Paranoidal: use Factorio 2.1's accumulator circuit connector while preserving the charge signal.
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Compatibility:
