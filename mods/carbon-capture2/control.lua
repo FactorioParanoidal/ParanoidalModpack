@@ -33,12 +33,22 @@ local SLICES = 6 -- full cycle: STEP * SLICES = 60 ticks, as before
 local STATUS = { diode = defines.entity_status_diode.yellow, label = { "cw-air-filter.status-clean-air" } }
 local ENTITY_TARGET = defines.target_type.entity
 local RUINS = "AbandonedRuins"
+local HAS_BEAST = script.active_mods["Paranoidal-Protomolecule-Beast"] ~= nil
 
 local floor, ceil, next = math.floor, math.ceil, next
 
 local S -- storage.cc
 
+local function lair_holds(entity)
+	if not HAS_BEAST or entity.force.name ~= "the-beast" then return false end
+	-- The lair marks its own cargo separately from ordinary infected machines.
+	local status = entity.custom_status
+	local label = status and status.label
+	return type(label) == "table" and label[1] == "the-beast.assimilated"
+end
+
 local function apply(entity, on)
+	if lair_holds(entity) then return end
 	entity.disabled_by_script = not on
 	entity.custom_status = (not on) and STATUS or nil
 end
@@ -82,9 +92,24 @@ local function update_tick()
 	script.on_nth_tick(STEP, (S and S.list[1]) and step or nil)
 end
 
-local function add(entity, moved)
+local function chunk_key(position)
+	return floor(position.x / 32) * 0x40000 + floor(position.y / 32)
+end
+
+local function was_on(previous, surface, index, key)
+	local chunks = previous and previous.surfaces[index]
+	local chunk = chunks and chunks[key]
+	if not (chunk and chunk.on and chunk.surface == surface) then return false end
+	for _, entity in pairs(chunk.ents) do
+		if entity.valid and entity.surface == surface and chunk_key(entity.position) == key
+			and entity.force_index ~= S.neutral and not lair_holds(entity) then return true end
+	end
+	return false
+end
+
+local function add(entity, moved, previous)
 	local unit = entity.unit_number
-	if S.units[unit] then return end
+	if S.units[unit] or lair_holds(entity) then return end
 	if not moved then script.register_on_object_destroyed(entity) end
 	local position = entity.position
 	local cx, cy = floor(position.x / 32), floor(position.y / 32)
@@ -103,7 +128,8 @@ local function add(entity, moved)
 		chunk = {
 			surface = surface, index = index, key = key, pos = pos, ents = {}, slot = #list + 1,
 		}
-		chunk.on = sample(chunk) > ON_ABOVE
+		local threshold = was_on(previous, surface, index, key) and OFF_AT or ON_ABOVE
+		chunk.on = sample(chunk) > threshold
 		list[chunk.slot] = chunk
 		chunks[key] = chunk
 		if chunk.slot == 1 then update_tick() end
@@ -140,6 +166,7 @@ end
 local function rebuild()
 	storage.CW_AirFilterTable = nil -- registry of 9.1.4 and earlier
 	local neutral = game.forces.neutral.index
+	local previous = storage.cc
 	S = { list = {}, surfaces = {}, units = {}, cursor = 1, neutral = neutral }
 	storage.cc = S
 	for _, surface in pairs(game.surfaces) do
@@ -147,7 +174,7 @@ local function rebuild()
 			if entity.force_index == neutral then
 				apply(entity, true) -- the old runtime also switched ruins machines off
 			else
-				add(entity)
+				add(entity, false, previous)
 			end
 		end
 	end
@@ -181,7 +208,7 @@ remote.add_interface("carbon-capture2", {
 	get_machine_status = function(unit)
 		local chunk = S and S.units[unit]
 		local entity = chunk and chunk.ents[unit]
-		if not (entity and entity.valid) then
+		if not (entity and entity.valid) or lair_holds(entity) then
 			return { schema_version = 1, availability = "untracked", unit_number = unit }
 		end
 		local cx, cy = floor(entity.position.x / 32), floor(entity.position.y / 32)
