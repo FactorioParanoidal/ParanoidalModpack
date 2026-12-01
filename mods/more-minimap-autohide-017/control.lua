@@ -76,3 +76,6 @@ end
 script.on_init(init)
 script.on_configuration_changed(init)
 script.on_event(defines.events.on_player_created, init)
+script.on_event(defines.events.on_player_removed, function(event)
+	if storage.mapview then storage.mapview[event.player_index] = nil end
+end)
