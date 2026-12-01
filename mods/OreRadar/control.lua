@@ -267,15 +267,17 @@ local function survey_available()
   return interface ~= nil and interface.forecast ~= nil
 end
 
-local function close_window(player)
+local function close_window(player_index, player)
+  if storage.open then storage.open[player_index] = nil end
+  player = player or game.get_player(player_index)
+  if not (player and player.valid) then return end
   local frame = player.gui.relative[FRAME]
-  if frame then frame.destroy() end
-  if storage.open then storage.open[player.index] = nil end
+  if frame and frame.valid then frame.destroy() end
 end
 
 local function update_window(player, entity)
   local frame = player.gui.relative[FRAME]
-  if not frame then return end
+  if not (frame and frame.valid) then return end
   local mode = mode_of(entity)
   frame.inner.resources.state = mode == false
   frame.inner.signals.state = mode == true
@@ -283,7 +285,7 @@ local function update_window(player, entity)
 end
 
 local function open_window(player, entity)
-  close_window(player)
+  close_window(player.index, player)
   local available = ruins_available()
   local frame = player.gui.relative.add{type = "frame", name = FRAME, direction = "vertical",
     caption = {"ore-radar.mode-caption"}, anchor = {gui = defines.relative_gui_type.radar_gui,
@@ -312,7 +314,12 @@ local function set_mode(entity, mode)
     storage.modes[entity.unit_number] = nil
   end
   for player_index, opened in pairs(storage.open or {}) do
-    if opened.valid and opened == entity then update_window(game.get_player(player_index), entity) end
+    local player = game.get_player(player_index)
+    if not (opened.valid and player and player.valid and player.connected) then
+      close_window(player_index, player)
+    elseif opened == entity then
+      update_window(player, entity)
+    end
   end
 end
 
@@ -320,8 +327,9 @@ script.on_event(defines.events.on_gui_opened, function(event)
   local entity = event.entity
   if not (entity and entity.valid and entity.name == NAME) then return end
   local player = game.get_player(event.player_index)
+  if not (player and player.valid and player.connected) then return end
   if not (entity.force == player.force or player.force.get_friend(entity.force)) then
-    close_window(player)
+    close_window(event.player_index, player)
     return
   end
   open_window(player, entity)
@@ -329,16 +337,21 @@ end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
   local entity = event.entity
-  if entity and entity.valid and entity.name == NAME then close_window(game.get_player(event.player_index)) end
+  if entity and entity.valid and entity.name == NAME then close_window(event.player_index) end
+end)
+
+script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, function(event)
+  close_window(event.player_index)
 end)
 
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+  if not event.element.valid then return end
   local mode = event.element.tags.ore_radar_mode
   if mode == nil then return end
   local player = game.get_player(event.player_index)
-  local entity = storage.open and storage.open[player.index]
-  if not (entity and entity.valid) then
-    close_window(player)
+  local entity = storage.open and storage.open[event.player_index]
+  if not (entity and entity.valid and player and player.valid and player.connected) then
+    close_window(event.player_index, player)
     return
   end
   set_mode(entity, mode)
@@ -369,6 +382,7 @@ end
 script.on_event(defines.events.on_built_entity, on_built, {{filter = "name", name = NAME}})
 script.on_event(defines.events.on_robot_built_entity, on_built, {{filter = "name", name = NAME}})
 script.on_event(defines.events.script_raised_built, on_built, {{filter = "name", name = NAME}})
+script.on_event(defines.events.script_raised_revive, on_built, {{filter = "name", name = NAME}})
 
 script.on_event(defines.events.on_player_setup_blueprint, function(event)
   if not storage.modes or next(storage.modes) == nil then return end
