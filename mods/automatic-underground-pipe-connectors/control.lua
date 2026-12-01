@@ -6,7 +6,6 @@ local undo = require("lib.undo")
 ---@class (exact) Storage
 ---@field pipe_lookup PipeLookup
 ---@field tile_lookup TileLookup
----@field index_rebuilt_tick integer
 ---@type Storage
 storage=storage
 
@@ -180,8 +179,9 @@ local function on_built_entity(event)
         tile_proto_to_check_for_melt = tile_proto_to_check_for_melt or existing_tile.prototype
         existing_tile_state = tiles.save_tile_state( existing_tile )
         local underground_tile = underground_surface.get_tile( underground_position.x, underground_position.y )
-        local melt_cover_tile_proto = tiles.find_melt_cover_tile(
-            underground_surface, entity.force, tile_proto_to_check_for_melt, underground_tile, inventory )
+        local melt_cover_tile_proto, stock_quality = tiles.find_melt_cover_tile(
+            underground_surface, entity.force, tile_proto_to_check_for_melt, underground_tile,
+            inventory and function(item_name) return pick_item_quality(inventory, item_name, "normal") end )
         if not melt_cover_tile_proto then
             -- bail out because we don't know what to cover the meltable tile with
             return
@@ -189,12 +189,9 @@ local function on_built_entity(event)
         -- a real cover tile only makes sense under a real pipe, and only if we have the item to pay for it
         local cover_ghost = placing_ghost
         if not cover_ghost and not free_build then
-            local cover_item_name = tiles.tile_item_name( melt_cover_tile_proto.name )
-            local cover_item_quality = cover_item_name and inventory
-                and pick_item_quality( inventory, cover_item_name, "normal" )
-            if cover_item_quality then
-                melt_tile_item_name = cover_item_name
-                melt_tile_item_quality = cover_item_quality
+            if stock_quality then
+                melt_tile_item_name = tiles.tile_item_name( melt_cover_tile_proto.name )
+                melt_tile_item_quality = stock_quality
             else
                 -- without the item the cover has to be a ghost, and a pipe can't sit on an uncovered meltable tile
                 cover_ghost = true
@@ -340,31 +337,25 @@ local function on_built_entity(event)
         -- the trial run above proved the pipe fits once this tile is down.
         -- passing the player puts the tile in their undo queue, alongside the underground they just placed
         undo_state_before_melt_tile = undo.save_undo_state( player )
+        if melt_tile_item_name and inventory.remove({name=melt_tile_item_name, quality=melt_tile_item_quality, count=1}) ~= 1 then
+            rollback()
+            return
+        end
         underground_surface.set_tiles( {melt_tile}, true, false, true, true, player )
         placed_melt_tile = true
-        if melt_tile_item_name and inventory then
-            -- we only chose a real tile over a ghost because this item was in inventory
-            inventory.remove({name=melt_tile_item_name, quality=melt_tile_item_quality, count=1})
-        end
     end
 
-    if not placing_ghost and not free_build then
-        -- we ensured above that placing_ghost is true xor we have the necessary item to remove from inventory
-        if inventory then
-            inventory.remove({name=pipe_item_name, quality=pipe_quality, count=1})
-        else
-            log("Automatic Underground Pipe Connectors: при платной установке трубы не найден инвентарь игрока")
-            player.print("Не удалось списать трубу из инвентаря. Проверьте запас труб после установки.")
-        end
+    local paid_pipe = not placing_ghost and not free_build
+    if paid_pipe and inventory.remove({name=pipe_item_name, quality=pipe_quality, count=1}) ~= 1 then
+        rollback()
+        return
     end
 
     -- place the pipe or ghost entity
     if not underground_surface.create_entity(pipe_entity_definition --[[@as LuaSurface.create_entity_param]]) then
         -- the world changed under us between the checks above and now
         rollback()
-        if not placing_ghost and not free_build and inventory then
-            inventory.insert({name=pipe_item_name, quality=pipe_quality, count=1})
-        end
+        if paid_pipe then inventory.insert({name=pipe_item_name, quality=pipe_quality, count=1}) end
     end
 end
 
@@ -383,7 +374,7 @@ local function is_valid_lookup(underground_entity, lookup_entry)
         return false
     end
     -- The item needs to be able to place the pipe
-    for _, stack in pairs(pipe_prototype.items_to_place_this) do
+    for _, stack in pairs(pipe_prototype.items_to_place_this or {}) do
         if stack.name == lookup_entry.item then return true end
     end
     return false
@@ -393,10 +384,7 @@ end
 local function rebuild_index()
     -- TODO recursively search through ingredient recipes to find pipe->X->Y->Z->underground like SchallPipeScaling
     -- TODO handle undergrounds with multiple recipes or multiple ingredients per recipe
-    if storage.index_rebuilt_tick == game.tick then
-        return
-    end
-    storage.index_rebuilt_tick = game.tick
+    -- Configuration changes are separate even if the save has not advanced a tick.
     storage.pipe_lookup = storage.pipe_lookup or {}
     -- tile prototypes and the items that place them can change with the mod list
     storage.tile_lookup = {}
@@ -430,8 +418,8 @@ local function rebuild_index()
                 break
             end
         end
-        if underground_entity_name then
-            -- Find the entity and item for the first recipe ingredient that is a pipe
+        if underground_entity_name and not storage.pipe_lookup[underground_entity_name] then
+            -- Infer only a missing entry; a valid saved remote choice wins.
             for _, ingredient in pairs(underground_recipe_prototype.ingredients) do
                 local result = ingredient.type == "item" and prototypes.item[ingredient.name].place_result
                 if result and result.type == "pipe" then

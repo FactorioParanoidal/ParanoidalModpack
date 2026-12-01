@@ -147,9 +147,9 @@ end
 ---@param force LuaForce
 ---@param target_tile_prototype LuaTilePrototype The meltable tile in the way
 ---@param underground_tile LuaTile The ground the underground pipe that triggered us is standing on
----@param inventory LuaInventory?
----@return LuaTilePrototype?
-local function find_melt_cover_tile(surface, force, target_tile_prototype, underground_tile, inventory)
+---@param stock_quality (fun(item_name: string): string?)?
+---@return LuaTilePrototype?, string? quality
+local function find_melt_cover_tile(surface, force, target_tile_prototype, underground_tile, stock_quality)
     ---@param candidate LuaTilePrototype?
     ---@return boolean
     local function usable(candidate)
@@ -159,34 +159,31 @@ local function find_melt_cover_tile(surface, force, target_tile_prototype, under
             and tile_can_cover(candidate, target_tile_prototype)
     end
 
-    -- an override another mod set for this force wins
-    local override_tile_prototype = surface.get_default_cover_tile(force, target_tile_prototype)
-    if usable(override_tile_prototype) then return override_tile_prototype end
+    local function grade(candidate)
+        return stock_quality and stock_quality(tile_item_name(candidate.name)) or nil
+    end
 
-    -- otherwise match the foundation the player already laid for the underground pipe itself,
-    -- which is the only tile we know they chose deliberately for this spot
-    if usable(underground_tile.prototype) then return underground_tile.prototype end
+    -- Keep the stronger choices ahead of availability: explicit force override,
+    -- a matching foundation, then the prototype's own default.
+    local override = surface.get_default_cover_tile(force, target_tile_prototype)
+    if usable(override) then return override, grade(override) end
+    local foundation = underground_tile.prototype
+    if usable(foundation) then return foundation, grade(foundation) end
+    local default = target_tile_prototype.default_cover_tile
+    if usable(default) then return default, grade(default) end
 
-    -- then whatever the tile prototype nominates, in case a mod filled it in
-    if usable(target_tile_prototype.default_cover_tile) then return target_tile_prototype.default_cover_tile end
-
-    -- last resort, for a ghost we aren't charging anyone for: anything that would be legal here,
-    -- preferring something the player is carrying, lowest name first so every player agrees
-    local carried_tile_prototype --[[@type LuaTilePrototype?]]
-    local any_tile_prototype --[[@type LuaTilePrototype?]]
-    for candidate_name, candidate in pairs(prototypes.tile) do
+    local carried, carried_grade, any
+    for name, candidate in pairs(prototypes.tile) do
         if usable(candidate) then
-            local candidate_item_name = tile_item_name(candidate_name)
-            if candidate_item_name and inventory and inventory.get_item_count(candidate_item_name) > 0 then
-                if not carried_tile_prototype or candidate_name < carried_tile_prototype.name then
-                    carried_tile_prototype = candidate
-                end
-            elseif not any_tile_prototype or candidate_name < any_tile_prototype.name then
-                any_tile_prototype = candidate
+            local quality = grade(candidate)
+            if quality then
+                if not carried or name < carried.name then carried, carried_grade = candidate, quality end
+            elseif not any or name < any.name then
+                any = candidate
             end
         end
     end
-    return carried_tile_prototype or any_tile_prototype
+    return carried or any, carried_grade
 end
 
 --- The ground at a position, captured well enough to put it back exactly as it was
