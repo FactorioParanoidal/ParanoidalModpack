@@ -24,6 +24,10 @@ Date: ???
     - Enabled logistics tab for Crawler construction vehicle (1111)
     - Added circuit connectors to all machines (1114)
   Bugfixes:
+    - Preserve trigger-only research during tier and datacore assignment and apply the optional storage pack changes under the correct mod ID.
+    - Report invalid difficulty settings and use the original startup stack setting without the pack policy mod.
+    - Use the supplied split main lab animation outside the pack's late graphics conversion.
+    - Correct indentation of historical changelog continuations.
     - Paranoidal: angelsindustriesgraphics is now a plain required dependency instead of "~" (load order is unchanged): Factorio 2.0 never reuses the data stage cache (cache-prototype-data) while any enabled mod has a "~" dependency.
     - Fixed potential softlock with Tech Overhaul and Bob's Technology mod (986)
   Compatibility:
@@ -98,7 +102,7 @@ Date: 06.06.2022
     - Regular mode:
       - Fixed centrifuges did not have their customizable lights enabled as intended (772)
       - Fixed centrifuges did not have a fluid inbox to craft the advanced deuterium reprocessing
-        recipe (759)
+      recipe (759)
     - Component mode:
       - Fixed bobs personal roboport mk2 depended on battery 5 (761)
     - Science mode:
@@ -132,7 +136,7 @@ Date: 10.08.2021
     - Regular mode:
       - Thorium fuel cells value dropped considerably, some recipes faster to compensate
       - Added burner reactor that uses up fuel cells at a faster rate but less heat output
-        - BIG THANKS to Kirazy and kingarthur91 for putting this together
+      - BIG THANKS to Kirazy and kingarthur91 for putting this together
       - Adjusted nuclear reactor glow tints and color
     - Component mode:
       - Ensured that bobmodules uses each tier of electronic now
@@ -174,7 +178,7 @@ Date: 26.05.2021
       - Fixed that some science technologies would unlock block components
       - Fixed boblogistics (inserter overhaul off) recipes to use angels components, not bobs (526)
       - Fixed boblogistics (w/out bobplates) calling the wrong tin plate (453)
-        - Thanks to @lavafl0w on git for the partial fix which i built off
+      - Thanks to @lavafl0w on git for the partial fix which i built off
       - Fixed battery 6 use and tech when not active under some conditions (453)
       - Fixed lab not being craftable without science mode.
       - Fixed that boblogistics' tier 1 robots did not use their appropriate intermediates (532)
@@ -189,7 +193,7 @@ Date: 26.05.2021
       - Fixed science tiers on power pole and substation researches
       - Fixed the selection and collision box of the main lab did not align (539)
       - Fixed that speed, productivity, effectivity, and agriculture module 3 couldnt be researched due
-        to no lab taking all required science packs. removed Yellow science analyzer from required packs.
+      to no lab taking all required science packs. removed Yellow science analyzer from required packs.
       - Fixed locale on the space science research
 ---------------------------------------------------------------------------------------------------
 Version: 0.4.11
@@ -238,7 +242,7 @@ Date: 29.10.2020
     - Component mode:
       - Possible fix for multiplayer mod mismatch detected, even when they are identical (402)
       - Fixed that there would be two grey board recipes from paper when playing with bob
-        electronics mod (403)
+      electronics mod (403)
       - Fixed some inconsistencies with tier 2 components and their prerequisites
       - Fixed that some components could not be made in assembling machine 1
       - Fixed that the unused advanced blocks were still visible in the item select menu
@@ -314,7 +318,7 @@ Date: 01.06.2020
       - Fixed nuclear overhaul recipes and items were visible (267)
     - Overhaul mode:
       - Fixed error in migration not migrating all cases, rerunning same migration script
-        to get the other cases (271)
+      to get the other cases (271)
       - Fixed Uranium-235 Fuel cell required 10 iron plates/lead plates instead of 15 iron plates (267)
     - Science mode:
       - Fixed that you could not get liquid resin before green science (268)
@@ -326,17 +330,17 @@ Date: 29.05.2020
     - Properly use name, amount in result and ingredient prototypes
     - Added large logistic zone entities (241)
       - Added large logistic zone expander
-        - Consumes no power
-        - Expands logistic zone by 30x30
+      - Consumes no power
+      - Expands logistic zone by 30x30
       - Added large Construction zone expander
-        - Expands construction zone by 125x125
-        - Connects up to 60 tiles distance (30 tile radius)
-        - Has 1 recharge port with a recharge rate of 200kW
+      - Expands construction zone by 125x125
+      - Connects up to 60 tiles distance (30 tile radius)
+      - Has 1 recharge port with a recharge rate of 200kW
       - Added large Remote Relay station
-        - Equivalent logistic zone of 30x30 and connecion up to 60 tiles distance
-        - Has 4 recharge port with a recharge rate of 200kW each
-        - Has 1 inventory space to store robots
-        - Has 1 inventory space to store repair packs
+      - Equivalent logistic zone of 30x30 and connecion up to 60 tiles distance
+      - Has 4 recharge port with a recharge rate of 200kW each
+      - Has 1 inventory space to store robots
+      - Has 1 inventory space to store repair packs
       - Slightly altered the existing crawler logistics recipes
       - Increased recharge rate on the charging basestation
     - Fixed charging issues on the relay stations
@@ -376,8 +380,8 @@ Date: 12.04.2020
   Changes:
     - General:
       - Reduced the collision box so you can walk past them (#163)
-        - Reduced collision box of the Construction and Zone expanders to the size of a medium power pole
-        - Reduced collsion box of the Recharge Stations to the size of a big power pole
+      - Reduced collision box of the Construction and Zone expanders to the size of a medium power pole
+      - Reduced collsion box of the Recharge Stations to the size of a big power pole
       - Increased connection distance for Construction Zone Expanders and Remote Charging Station MK2 to fit with big power poles
       - Increased construction area on Construction Zone Expanders to fit with big power poles
       - Removed the logistics zone on the Construction Zone Expanders as these are obsolete in 0.18

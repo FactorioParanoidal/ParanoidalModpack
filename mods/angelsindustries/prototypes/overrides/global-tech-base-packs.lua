@@ -248,7 +248,7 @@ if angelsmods.industries.tech then
   -- BIO PROCESSING
   AI.pack_replace("angels-bio-yield-module-3", "blue", "yellow")
   -- ADDONS
-  if mods["angelsadons-storage"] then
+  if mods["angelsaddons-storage"] then
     if angelsmods.addons.storage.warehouses then
       AI.pack_replace("angels-logistic-warehouses", "blue", "yellow")
     end

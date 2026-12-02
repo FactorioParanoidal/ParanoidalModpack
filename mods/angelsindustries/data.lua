@@ -30,7 +30,9 @@ end
 angelsmods.industries.return_ingredients = angelsmods.industries.components
     and settings.startup["angels-return-ingredients"].value
   or false
-angelsmods.industries.block_stack_size = require("__paranoidal-stack-sizes__/config").initial_size("components", settings.startup)
+angelsmods.industries.block_stack_size = mods["paranoidal-stack-sizes"]
+    and require("__paranoidal-stack-sizes__/config").initial_size("components", settings.startup)
+  or settings.startup["angels-components-stack-size"].value
 
 angelsmods.industries.component_result_multiplier = 1
 angelsmods.industries.component_crafting_time_multiplier = 1
@@ -42,11 +44,7 @@ elseif component_result_multiplier == "easy" then
   angelsmods.industries.component_result_multiplier = 2
   angelsmods.industries.component_crafting_time_multiplier = 1
 elseif component_result_multiplier ~= "hard" then
-  console.log(
-    "Error: Angels startup setting 'angels-components-component-difficulty' has an invalid value '"
-      .. block_result_multiplier
-      .. "' configured! Falling back to default..."
-  )
+  log("Invalid angels-components-component-difficulty: " .. tostring(component_result_multiplier) .. "; using hard.")
 end
 
 angelsmods.industries.block_result_multiplier = 1
@@ -59,11 +57,7 @@ elseif block_result_multiplier == "easy" then
   angelsmods.industries.block_result_multiplier = 2
   angelsmods.industries.block_crafting_time_multiplier = 1
 elseif block_result_multiplier ~= "hard" then
-  console.log(
-    "Error: Angels startup setting 'angels-components-block-difficulty' has an invalid value '"
-      .. block_result_multiplier
-      .. " configured! Falling back to default..."
-  )
+  log("Invalid angels-components-block-difficulty: " .. tostring(block_result_multiplier) .. "; using hard.")
 end
 
 -- set triggers for other angel mods

@@ -58,8 +58,10 @@ function angelsmods.functions.AI.core_tier_up(techname, core_n)
 end
 
 function angelsmods.functions.AI.set_core(techname, core_n)
+  local tech = data.raw.technology[techname]
+  if not (tech and tech.unit) then return end -- trigger-only research has no science pack list
   local has_core = false
-  for _, pack in pairs((data.raw.technology[techname] or { unit = { ingredients = {} } }).unit.ingredients) do
+  for _, pack in pairs(tech.unit.ingredients) do
     local packname = pack[1]
     if string.find(packname, "datacore") ~= nil then
       if packname == core_n then
@@ -207,7 +209,7 @@ function angelsmods.functions.AI.tech_unlock_reset()
   for techname, technology in pairs(data.raw.technology) do
     if angelsmods.functions.check_exception(techname, angelsmods.industries.tech_exceptions) then
       --SET AMOUNT AND TIME REQUIRED FOR TECH TO FINISH
-      if technology.unit.ingredients and not technology.max_level then
+      if technology.unit and technology.unit.ingredients and not technology.max_level then
         for i, ingredient in pairs(technology.unit.ingredients) do
           if ingredient[1] == "angels-science-pack-grey" and techname ~= "tech-specialised-labs" then
             OV.add_prereq(techname, "tech-specialised-labs")

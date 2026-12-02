@@ -104,6 +104,17 @@ if angelsmods.industries.tech then
     },
   }
 
+  -- Paranoidal applies this exact split after IC has copied the lab descriptors.
+  if not mods["zzzparanoidal"] then
+    local animation = lab_entity.on_animation
+    local path = animation.filename:sub(1, -5)
+    local base = table.deepcopy(animation)
+    base.filename = path .. "-gfx-static.png"
+    base.frame_count, base.line_length, base.repeat_count = 1, 1, animation.frame_count
+    animation.filename = path .. "-gfx-animation.png"
+    lab_entity.on_animation = { layers = { base, animation } }
+  end
+
   local function create_rich_text_icons(inputs)
     local rich_text_icons = { "" }
     for _, input in pairs(inputs) do
