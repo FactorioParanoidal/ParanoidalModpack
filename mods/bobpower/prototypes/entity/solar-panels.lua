@@ -302,7 +302,7 @@ if settings.startup["bobmods-power-solar"].value == true then
       minable = { mining_time = 0.5, result = "bob-solar-panel-2" },
       max_health = 300,
       corpse = "big-remnants",
-      collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
+      collision_box = util.copy(solar_panel.collision_box),
       selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
       energy_source = {
         type = "electric",
@@ -531,7 +531,7 @@ if settings.startup["bobmods-power-solar"].value == true then
       minable = { mining_time = 0.5, result = "bob-solar-panel-3" },
       max_health = 400,
       corpse = "big-remnants",
-      collision_box = { { -1.4, -1.4 }, { 1.4, 1.4 } },
+      collision_box = util.copy(solar_panel.collision_box),
       selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
       energy_source = {
         type = "electric",
