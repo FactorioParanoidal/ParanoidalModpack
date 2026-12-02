@@ -54,10 +54,10 @@ end
 -- INTERMEDIATE
 SelectItemByEntity("resource", RS.ores, "ore", false)
 for _, recipe in pairs(data.raw.recipe) do
-  if bobmods.lib.recipe.get_category(recipe) == "smelting" then -- Factorio 2.1: categories[1]
+  local category = bobmods.lib.recipe.get_category(recipe) -- Factorio 2.1: categories[1]
+  if category == "smelting" then
     SelectItemsByRecipeResult(recipe, RS.plates, "smelting")
-  end
-  if bobmods.lib.recipe.get_category(recipe) == "rocket-building" then
+  elseif category == "rocket-building" then
     SelectItemsByRecipeInput(recipe, RS["rocket-parts"], "rocket-part")
   end
 end
@@ -68,7 +68,8 @@ for _, tech in pairs(data.raw.technology) do
 end
 -- Factorio 2.1: ItemPrototype::fuel_category -> fuel_categories (list)
 local function has_fuel_category(item, category)
-  for _, c in pairs(item.fuel_categories or {}) do
+  if not item.fuel_categories then return false end
+  for _, c in pairs(item.fuel_categories) do
     if c == category then return true end
   end
   return false
@@ -194,8 +195,10 @@ set_by_ammo_category("artillery-shell", RS["ammo-artillery"])
             if type(item) == "table" then
                 local p = item.rocket_launch_product
                 if p then products[p.name or p[1]] = p.amount or p[2] or 1 end
-                for _, p2 in pairs(item.rocket_launch_products or {}) do
-                    products[p2.name or p2[1]] = p2.amount or p2[2] or 1
+                if item.rocket_launch_products then
+                    for _, p2 in pairs(item.rocket_launch_products) do
+                        products[p2.name or p2[1]] = p2.amount or p2[2] or 1
+                    end
                 end
             end
         end
