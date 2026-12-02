@@ -16,6 +16,7 @@ Date: 8 June 2026
     - Blocking entity search respects charted chunks, like background search.
     - Fixed crash when searching on Gleba in 'Module' search mode
   Optimizations:
+    - Stop the surface-presence check at the first nonempty category, and stop counting tooltip recipes when the eleventh already suppresses the list.
     - Non-blocking searches show a loading indicator without pre-counting the map, budget uncharted chunks too, and find the first matching result group with a spatial index.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

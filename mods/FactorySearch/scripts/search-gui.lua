@@ -39,15 +39,13 @@ function SearchGui.build_surface_category_results(surface_index, entity_groups)
     end
     local extra_info = {""}
     if group.recipe_list then
-      extra_info = {""}
-      local multiple_recipes = false
       local number_of_recipes = 0
-      for _ in pairs(group.recipe_list) do number_of_recipes = number_of_recipes + 1 end
-
-      if number_of_recipes > 1 then
-        multiple_recipes = true
+      for _ in pairs(group.recipe_list) do
+        number_of_recipes = number_of_recipes + 1
+        if number_of_recipes > 10 then break end
       end
       if number_of_recipes <= 10 then
+        local multiple_recipes = number_of_recipes > 1
         -- Localised strings must not have more than 20 parameters
         for name, recipe_info in pairs(group.recipe_list) do
           local string = "\n"
@@ -236,8 +234,7 @@ function SearchGui.build_results(data, statistics, player_data, force, surfaces,
     if not surface then goto continue end
     local surface_contains_results = false
     for _, category_data in pairs(surface_data) do
-      -- TODO surface_statistics check here?
-      surface_contains_results = surface_contains_results or table_size(category_data) > 0
+      if next(category_data) then surface_contains_results = true; break end
     end
     result_found = result_found or surface_contains_results
     if not surface_contains_results then
