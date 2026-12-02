@@ -41,6 +41,7 @@ Date: 2026-11-16
     - Specialization labels scale with their in-world panels instead of staying small on high-density displays.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
+    - Cache specialization eligibility and IndustrialCraft mode-twin models per prototype; keep live recipe reads and existing grouping.
     - Update external door cells per binding. Routine travel only services active visits, pending notifications and cleanup work, not the history of retired hosts.
     - Skip unrelated port walls on local rechecks, share the neighbor search during bulk connection checks, and coalesce consecutive redundant area checks.
     - New fluid ports use one native pump and a passive terminal at the other end, with the pump still configured for 100 units per tick. The terminal uses one tile of that side's pipeline extent. Existing two-pump connections stay as they are.

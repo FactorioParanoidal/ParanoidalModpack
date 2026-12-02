@@ -84,12 +84,26 @@ local function sync(factory)
 end
 factorissimo.sync_factory_specialization = sync
 
--- The IC machine modes replace the entity prototype without changing its underlying model/tier.
+-- Eligibility and IC twin identity are prototype properties, not per-machine state.
+local models = {}
+local has_ic = script.active_mods["ic-more-qualities"] ~= nil
 local function model_of(entity)
     local name = entity.name
-    local base = name:match("^(.+)%-ic%-mode%-careful$") or name:match("^(.+)%-ic%-mode%-precise$")
-    if base and script.active_mods["ic-more-qualities"] and prototypes.entity[base] then return base end
-    return name
+    local model = models[name]
+    if model ~= nil then return model end
+    if name:find("^rsc%-silo%-stage") then
+        models[name] = false
+        return false
+    end
+    local receiver = entity.prototype.effect_receiver
+    if not (receiver and receiver.uses_local_effects) then
+        models[name] = false
+        return false
+    end
+    local base = has_ic and (name:match("^(.+)%-ic%-mode%-careful$") or name:match("^(.+)%-ic%-mode%-precise$"))
+    model = base and prototypes.entity[base] and base or name
+    models[name] = model
+    return model
 end
 
 local function add_group(groups, key, model, recipe)
@@ -133,11 +147,9 @@ local function snapshot(factory)
     for _, machine in ipairs(factory.inside_surface.find_entities_filtered {area = area, type = TYPES, force = factory.force}) do
         local p = machine.position
         -- The engine's area query uses bounding boxes; the machine's centre determines its floor.
-        if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2]
-            and not machine.name:find("^rsc%-silo%-stage") then
-            local receiver = machine.prototype.effect_receiver
-            if receiver and receiver.uses_local_effects then
-                local model = model_of(machine)
+        if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then
+            local model = model_of(machine)
+            if model then
                 local recipe = machine.get_recipe()
                 local name = recipe and recipe.name
                 if not name and machine.type == "furnace" then
