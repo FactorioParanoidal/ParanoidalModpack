@@ -55,17 +55,24 @@ local templates = {
     ["angels-chemical-void"] = "angels-chemical-void-angels-gas-compressed-air",
     ["angels-water-void"] = "angels-water-void-clowns-water-radioactive-waste",
 }
+local function index_void(recipe, present)
+    local fluids = present[bobmods.lib.recipe.get_category(recipe)]
+    if fluids and recipe.ingredients then
+        for _, ingredient in pairs(recipe.ingredients) do
+            if ingredient.type == "fluid" and ingredient.name then fluids[ingredient.name] = true end
+        end
+    end
+end
+local function collect_voids()
+    local present = {}
+    for category in pairs(port.voids) do present[category] = {} end
+    for _, recipe in pairs(data.raw.recipe) do index_void(recipe, present) end
+    return present
+end
+local present = collect_voids()
 for category, names in pairs(port.voids) do
     for _, name in ipairs(names) do
-        local exists = false
-        for _, recipe in pairs(data.raw.recipe) do
-            if bobmods.lib.recipe.get_category(recipe) == category then -- Factorio 2.1: categories[1]
-                for _, ingredient in pairs(recipe.ingredients or {}) do
-                    if ingredient.type == "fluid" and ingredient.name == name then exists = true end
-                end
-            end
-        end
-        if not exists then
+        if not present[category][name] then
             local recipe = table.deepcopy(assert(data.raw.recipe[templates[category]]))
             local fluid = assert(data.raw.fluid[name])
             recipe.name = category .. "-" .. name
@@ -75,7 +82,10 @@ for category, names in pairs(port.voids) do
             recipe.icon, recipe.icon_size = fluid.icon, fluid.icon_size
             recipe.crafting_machine_tint = {primary = fluid.base_color, secondary = fluid.flow_color}
             recipe.order = fluid.order
+            local replaced = data.raw.recipe[recipe.name] ~= nil
             data:extend({recipe})
+            -- An overwritten recipe may have been the last witness for another fluid.
+            if replaced then present = collect_voids() else index_void(recipe, present) end
         end
     end
 end

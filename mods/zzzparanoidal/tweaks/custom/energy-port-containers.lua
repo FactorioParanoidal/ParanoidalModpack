@@ -37,12 +37,16 @@ function M.apply_explicit(raw, barrel_names, fields, util)
     end
 end
 
-local function list(recipe, key)
-    local out = {}
-    for _, entry in pairs(recipe[key] or {}) do
-        out[#out + 1] = {type = entry.type or "item", name = entry.name or entry[1], amount = entry.amount or entry[2] or 1}
+-- Accept exactly one or two entries, as requested. Count actual entries, not # on a sparse table.
+local function entries(list, wanted)
+    if not list then return end
+    local first, second
+    for _, entry in pairs(list) do
+        if not first then first = entry
+        elseif wanted == 2 and not second then second = entry
+        else return end
     end
-    return out
+    if wanted == 1 or second then return first, second end
 end
 
 -- Variant A: a fill has one fluid + one item -> one item, with an emptying recipe witness.
@@ -50,23 +54,24 @@ end
 function M.apply_recipes(raw, util)
     local emptied = {}
     for _, recipe in pairs(raw.recipe) do
-        local ingredients = list(recipe, "ingredients")
-        if #ingredients == 1 and ingredients[1].type == "item" then
-            for _, result in ipairs(list(recipe, "results")) do
-                if result.type == "fluid" then emptied[ingredients[1].name .. "|" .. result.name] = true end
+        local input = entries(recipe.ingredients, 1)
+        if input and (input.type or "item") == "item" and recipe.results then
+            for _, result in pairs(recipe.results) do
+                if result.type == "fluid" then emptied[rn(input) .. "|" .. rn(result)] = true end
             end
         end
     end
     for _, recipe in pairs(raw.recipe) do
-        local ingredients, results = list(recipe, "ingredients"), list(recipe, "results")
-        if #ingredients == 2 and #results == 1 and results[1].type == "item" then
-            local fluid_in = ingredients[1].type == "fluid" and ingredients[1] or ingredients[2].type == "fluid" and ingredients[2]
-            local other = fluid_in == ingredients[1] and ingredients[2] or ingredients[1]
-            local fluid = fluid_in and raw.fluid[fluid_in.name]
-            local barrel = raw.item[results[1].name]
-            if fluid and fluid.fuel_value and other.type == "item" and barrel
+        local first, second = entries(recipe.ingredients, 2)
+        local result = second and entries(recipe.results, 1)
+        if result and (result.type or "item") == "item" then
+            local fluid_in = first.type == "fluid" and first or second.type == "fluid" and second
+            local other = fluid_in == first and second or first
+            local fluid = fluid_in and raw.fluid[rn(fluid_in)]
+            local barrel = raw.item[rn(result)]
+            if fluid and fluid.fuel_value and (other.type or "item") == "item" and barrel
                 and emptied[barrel.name .. "|" .. fluid.name] then
-                local per_item = fluid_in.amount / results[1].amount
+                local per_item = ra(fluid_in) / ra(result)
                 barrel.fuel_categories = barrel.fuel_categories or {"chemical"}
                 barrel.fuel_value = tostring(util.parse_energy(fluid.fuel_value) * per_item) .. "J"
                 barrel.fuel_emissions_multiplier = fluid.emissions_multiplier or 1
