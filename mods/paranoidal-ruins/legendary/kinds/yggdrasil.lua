@@ -111,12 +111,12 @@ function KIND.tick(site, ctx, K)
     d.scan = d.scan % n + 1
     local h = d.hedge[i]
     local pos = { x = site.x + h[2], y = site.y + h[3] }
-    if surface.count_entities_filtered({ position = pos, radius = 0.15, type = "tree" }) > 0 then
+    if surface.count_entities_filtered({ position = pos, radius = 0.15, type = "tree", limit = 1 }) > 0 then
       d.missing[i] = nil
     elseif not d.missing[i] then
       d.missing[i] = ctx.tick
     elseif ctx.tick - d.missing[i] >= K.ticks(30)
-      and surface.count_entities_filtered({ position = pos, radius = 0.7, type = { "character", "car", "unit" } }) == 0 then
+      and surface.count_entities_filtered({ position = pos, radius = 0.7, type = { "character", "car", "unit" }, limit = 1 }) == 0 then
       surface.create_entity({ name = h[1], position = pos })
       d.missing[i] = nil
     end
@@ -136,7 +136,7 @@ function KIND.tick(site, ctx, K)
   end
   -- fire near the World Tree
   if ctx.tick % 120 < 6 then
-    local fires = surface.count_entities_filtered({ position = { x = site.x, y = site.y }, radius = 30, name = K.names(FLAMES) })
+    local fires = surface.count_entities_filtered({ position = { x = site.x, y = site.y }, radius = 30, name = K.names(FLAMES), limit = 1 })
     if fires > 0 then
       d.burn = d.burn + 1
       d.extra_stacks = (d.extra_stacks or 0) - 1

@@ -285,7 +285,7 @@ local function occupied(site, K, tiles)
   local surface = K.surface(site)
   for _, t in ipairs(tiles) do
     local area = { { site.x + t[1], site.y + t[2] }, { site.x + t[1] + 1, site.y + t[2] + 1 } }
-    if surface.count_entities_filtered({ area = area, type = { "character", "unit", "car", "spider-vehicle" } }) > 0 then return true end
+    if surface.count_entities_filtered({ area = area, type = { "character", "unit", "car", "spider-vehicle" }, limit = 1 }) > 0 then return true end
   end
   return false
 end
