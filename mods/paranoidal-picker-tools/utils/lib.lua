@@ -147,13 +147,9 @@ function lib.satisfy_requests(player, proxy)
 
     if proxy.name == 'item-request-proxy' then
         entity = proxy.proxy_target
-    elseif box_size(proxy.selection_box) > 0 then
-        proxy =
-            proxy.surface.find_entities_filtered {
-            name = 'item-request-proxy',
-            area = proxy.selection_box
-        }[1]
-        entity = proxy and proxy.proxy_target
+    else
+        entity = proxy
+        proxy = entity.item_request_proxy
     end
 
 	-- do not continue processing if these values are invalid
@@ -166,7 +162,28 @@ function lib.satisfy_requests(player, proxy)
 	if not (pinv and minv) then return end
 
 	local new_requests = {}
-	local total_requests = 0
+	local changed = false
+	-- InventoryPosition.stack is zero-based; count is the quantity still to insert.
+	-- Transfer a real player stack: the engine enforces the slot's rules and moves
+	-- the item (including its state) without a separate insert/remove transaction.
+	local function deliver(entry, id)
+		local outstanding = entry.count or 1
+		if entry.inventory ~= minv.index or entry.stack >= #minv then return outstanding end
+		local slot = minv[entry.stack + 1]
+		local quality = id.quality or 'normal'
+		if slot.valid_for_read and (slot.name ~= id.name or slot.quality.name ~= quality) then return outstanding end
+		for i = 1, #pinv do
+			local source = pinv[i]
+			if source.valid_for_read and source.name == id.name and source.quality.name == quality then
+				local before = source.count
+				slot.transfer_stack(source, math.min(before, outstanding))
+				local moved = before - (source.valid_for_read and source.count or 0)
+				outstanding = outstanding - moved
+				if outstanding == 0 then break end
+			end
+		end
+		return outstanding
+	end
 	-- flying texts stack upwards: the first at the entity, each next 0.35 higher
 	local text_x, text_y = entity.position.x, entity.position.y + 0.35
 	local function pos()
@@ -174,66 +191,38 @@ function lib.satisfy_requests(player, proxy)
 		return {x = text_x, y = text_y}
 	end
 
-	-- First attempt to fulfill the module requests from the player's inventory
-	for _, plan in pairs(proxy.insert_plan or {}) do
-		if pinv and minv.index == plan.items.in_inventory[1].inventory then
-			local available = pinv.get_item_count{name = plan.id.name, quality = plan.id.quality}
-			local needed = #plan.items.in_inventory
-			local insert = math.min(available, needed)
-
-			if insert > 0 then
-				minv.insert{name = plan.id.name, quality = plan.id.quality, count = insert}
-				pinv.remove{name = plan.id.name, quality = plan.id.quality, count = insert}
-
-				player.create_local_flying_text{
-					text = {'', '-', insert, ' ', prototypes.item[plan.id.name].localised_name},
-					position = pos(),
-					color = {r = 1, g = 1, b = 1, a = 1}
-				}
+	for _, plan in ipairs(proxy.insert_plan or {}) do
+		local id = plan.id
+		local positions = plan.items.in_inventory or {}
+		local inserted, remaining = 0, {}
+		for _, entry in ipairs(positions) do
+			local wanted = entry.count or 1
+			local left = deliver(entry, id)
+			inserted = inserted + wanted - left
+			if left == wanted then
+				remaining[#remaining + 1] = entry
+			elseif left > 0 then
+				remaining[#remaining + 1] = {inventory = entry.inventory, stack = entry.stack, count = left}
 			end
 		end
-	end
-	-- Recalculate what's still missing, and rebuild insert plans
-	for _, plan in pairs(proxy.insert_plan or {}) do
-		if minv.index == plan.items.in_inventory[1].inventory then
-			local current = minv.get_item_count{name = plan.id.name, quality = plan.id.quality}
-			local needed = #plan.items.in_inventory
-
-			if current < needed then
-				local missing = needed - current
-				new_requests[#new_requests + 1] = {
-					id = {
-						name = plan.id.name,
-						quality = plan.id.quality,
-						count = 1
-					},
-					items = {in_inventory = {}}
-				}
-
-				for i = 1, missing do
-					new_requests[#new_requests].items.in_inventory[#new_requests[#new_requests].items.in_inventory + 1] = {
-						inventory = minv.index,
-						stack = minv.get_item_count() + total_requests
-					}
-					total_requests = total_requests + 1
-				end
-			end
-		else
-			new_requests[#new_requests + 1] = plan
-		end
-	end
-	-- If any modules were inserted, remove the old proxy and create a new one (if needed)
-	if minv.get_item_count() ~= 0 then
-		proxy.destroy()
-		-- Recreate a proxy if there are still missing modules
-		if #new_requests > 0 then
-			entity.surface.create_entity{
-				name = "item-request-proxy",
-				position = entity.position,
-				force = entity.force,
-				target = entity,
-				modules = new_requests
+		if inserted > 0 then
+			changed = true
+			player.create_local_flying_text{
+				text = {'', '-', inserted, ' ', prototypes.item[id.name].localised_name},
+				position = pos(),
+				color = {r = 1, g = 1, b = 1, a = 1}
 			}
+		end
+		local grid_count = plan.items.grid_count
+		if #remaining > 0 or (grid_count or 0) > 0 then
+			new_requests[#new_requests + 1] = {id = id, items = {in_inventory = remaining, grid_count = grid_count}}
+		end
+	end
+	if changed then
+		if #new_requests == 0 and #(proxy.removal_plan or {}) == 0 then
+			proxy.destroy()
+		else
+			proxy.insert_plan = new_requests
 		end
 	end
 end
