@@ -36,6 +36,7 @@ Date: 2026.11.16
     - Local ground and air raids select from nearby districts, not a single surface-wide weak-target shortlist. The report distinguishes selection, issued orders and attributed outcomes.
     - Rail ambushes require repeat observed transits by hostile trains; a single sample or dwelling in one chunk is not enough. Player presence is unchanged.
   Optimizations:
+    - Share the path-rating calculation across chunk scans; cap the local neutral-obstacle query without changing the saved filter or overriding an inherited limit.
     - Count Factorissimo factories without building a list of entities during chunk scans; optionally return the shared evolution reading with remote truce snapshots.
     - Keep the empty squad table after compaction; reuse the member snapshot when dispatching flights and filter launch candidates in place. Detection of ordinary squads stops at the first observing force without reading alert settings.
     - Use a passability lookup for movement, skip redundant work in local target shortlists and growth scans, and stop at the first turret when only the presence of cover is needed.

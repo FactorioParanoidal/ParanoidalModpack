@@ -345,6 +345,22 @@ end
 
 local needReplacement = chunkUtils.needReplacement
 
+local neutral_source, bounded_neutral
+local function neutral_path_rating(surface, universe)
+    local query = universe.filteredEntitiesChunkNeutral
+    -- Upgrade replaces the whole filter; its area coordinates change in place. Keep that live
+    -- area and any legacy fields, but never write our saturation limit into saved state.
+    if query.limit == nil then
+        if neutral_source ~= query then
+            bounded_neutral = {limit = 200}
+            for k, v in pairs(query) do bounded_neutral[k] = v end
+            neutral_source = query
+        end
+        query = bounded_neutral
+    end
+    return mMax(0, mMin(1 - surface.count_entities_filtered(query) * 0.005, 1) * 0.20)
+end
+
 function chunkUtils.initialScan(chunk, map, tick)
     local surface = map.surface
     local universe = map.universe
@@ -353,9 +369,7 @@ function chunkUtils.initialScan(chunk, map, tick)
     local enemyBuildings = surface.find_entities_filtered(universe.filteredEntitiesEnemyStructureQuery)
 
     if (waterTiles >= CHUNK_PASS_THRESHOLD) or (#enemyBuildings > 0) then
-        local neutralObjects = mMax(0,
-                                    mMin(1 - (surface.count_entities_filtered(universe.filteredEntitiesChunkNeutral) * 0.005),
-                                         1) * 0.20)
+        local neutralObjects = neutral_path_rating(surface, universe)
         local pass = scanPaths(chunk, map, blockingTiles)
 
 		local pheromones = scorePlayerBuildings(map, chunk)
@@ -432,9 +446,7 @@ function chunkUtils.chunkPassScan(chunk, map)
     local waterTiles = (1 - blockingTiles * 0.0009765625) * 0.80
 
     if (waterTiles >= CHUNK_PASS_THRESHOLD) then
-        local neutralObjects = mMax(0,
-                                    mMin(1 - (surface.count_entities_filtered(universe.filteredEntitiesChunkNeutral) * 0.005),
-                                         1) * 0.20)
+        local neutralObjects = neutral_path_rating(surface, universe)
         local pass = scanPaths(chunk, map, blockingTiles)
 
         local playerObjects = getPlayerBaseGenerator(map, chunk, BASE_PHEROMONE)
@@ -465,10 +477,7 @@ function chunkUtils.mapScanResourceChunk(chunk, map)
     local resources = surface.count_entities_filtered(universe.countResourcesQuery) * RESOURCE_NORMALIZER
     setResourceGenerator(map, chunk, resources)
     local waterTiles = (1 - (surface.count_tiles_filtered(universe.filteredTilesQuery) * 0.0009765625)) * 0.80
-    local neutralObjects = mMax(0,
-                                mMin(1 - (surface.count_entities_filtered(universe.filteredEntitiesChunkNeutral) * 0.005),
-                                     1) * 0.20)
-    setPathRating(map, chunk, waterTiles + neutralObjects)
+    setPathRating(map, chunk, waterTiles + neutral_path_rating(surface, universe))
 end
 
 function chunkUtils.mapScanEnemyChunk(chunk, map)
