@@ -2,6 +2,7 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - Removed the duplicate minor-resistance entry on the fire biter spawner, preserving its effective resistance list.
     - Ending the truce on Nauvis no longer posts a chat message. The truce and notifications on other surfaces are unchanged.
     - Native No Enemies suppresses truce information and enemy warnings the same way as a zero enemy base size.
     - Surface indexing and legacy upgrade reports are logged and shown in chat only with paranoidal-debug-chat enabled. AI debug prose and learning reports use Russian display names; saved tactic/state IDs, remote learning data and AI behaviour are unchanged.

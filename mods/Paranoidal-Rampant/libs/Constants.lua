@@ -987,10 +987,9 @@ if settings.startup["rampantFixed--fireEnemy"].value then
                 name = "biter-spawner",
 				immunity = {"fire"},
                 majorResistances = {"acid"},
-                minorResistances = {"physical"},
+                minorResistances = {},
                 minorWeaknesses = {"laser"},
                 acceptRate = {1, 10, 0.3, 0.5},
-                minorResistances = {},
                 attributes = {"fireDeathCloud"},
                 drops = {"redArtifact"},
                 buildSets = {
