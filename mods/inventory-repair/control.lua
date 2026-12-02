@@ -111,10 +111,9 @@ end
 -- @return the damaged ItemStack or nil if none are found
 local function find_damaged_item(inventory)
 	for i=1,#inventory do
-		if inventory[i].valid_for_read then
-			if inventory[i].health < 1.0 and inventory[i].prototype.place_result then
-				return inventory[i]
-			end
+		local stack = inventory[i]
+		if stack.valid_for_read and stack.health < 1.0 and stack.prototype.place_result then
+			return stack
 		end
 	end
 	return nil
