@@ -14,7 +14,7 @@ local function check_raw_for(i_type, i_name)
   if i_type == "item" then
     local dr = data.raw
     for _, it in pairs(item_subtypes) do
-      local result = dr[it][i_name]
+      local result = dr[it] and dr[it][i_name]
       if result and not result.hidden then
         return result
       end
@@ -65,7 +65,38 @@ local function get_fallback(i_type, i_name)
   return i_name, 1
 end
 
-local function check_ingredients(ingredients)
+local function equal(a, b)
+  if a == b then return true end
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  for k, v in pairs(a) do if not equal(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+local function same_metadata(a, b, skip_productivity)
+  local function ignored(k)
+    return k == "name" or k == "type" or k == "amount" or k == "amount_min" or k == "amount_max"
+      or k == 1 or k == 2 or (skip_productivity and k == "ignored_by_productivity")
+  end
+  for k, v in pairs(a) do if not ignored(k) and not equal(v, b[k]) then return false end end
+  for k in pairs(b) do if not ignored(k) and a[k] == nil then return false end end
+  return true
+end
+
+local function has_roll(row)
+  return row.independent_probability ~= nil or row.shared_probability ~= nil or row.probability ~= nil
+    or row.extra_count_fraction ~= nil
+end
+
+RB.same_alias = function(a, b, is_ingredient)
+  if not same_metadata(a, b) then return false end
+  if is_ingredient then return true end
+  return (a.amount or a[2]) ~= nil and (a.amount or a[2]) == (b.amount or b[2])
+    and not has_roll(a) and not has_roll(b) and not a.ignored_by_stats and not a.ignored_by_productivity
+end
+
+local function check_ingredients(ingredients, recipe_name)
+  if not ingredients then return end
   local ingredient_map = {
     item = {},
     fluid = {},
@@ -75,28 +106,33 @@ local function check_ingredients(ingredients)
   while i <= l do
     local item = ingredients[i]
     if item.type and item.name then
-      local i_name = item.name
-      local i_amount = item.amount
-      local n, m = get_fallback(item.type, i_name)
-      i_name, i_amount = n, math.ceil(i_amount * m)
-      local j = ingredient_map[item.type][i_name]
-      if j then -- ingredient is already present, add to existing ingredient
-        ingredients[j].amount = ingredients[j].amount + i_amount
+      local name, multiplier = get_fallback(item.type, item.name)
+      local amount = item.amount * multiplier
+      if item.type == "item" then amount = math.ceil(amount) end
+      local j = ingredient_map[item.type][name]
+      if amount == 0 then -- delete ingredient on fallback sentinel
         table.remove(ingredients, i)
         l = l - 1
-      elseif i_amount == 0 then -- delete ingredient on fallback sentinel
-        table.remove(ingredients, i)
-        l = l - 1
-      else -- adjust ingredient for fallback
-        ingredients[i] = {
-          type = item.type,
-          name = i_name,
-          amount = i_amount,
-          maximum_temperature = item.maximum_temperature,
-          minimum_temperature = item.minimum_temperature,
-        }
-        ingredient_map[item.type][i_name] = i
-        i = i + 1
+      else
+        if name ~= item.name or amount ~= item.amount then
+          item = table.deepcopy(item)
+          item.name, item.amount = name, amount
+          ingredients[i] = item
+        end
+        if j then
+          local previous = ingredients[j]
+          -- The engine does not accept duplicate ingredients. Do not silently flatten different constraints.
+          assert(same_metadata(previous, item), "Incompatible Angels ingredient fallback in " .. recipe_name .. ": " .. name)
+          previous = table.deepcopy(previous)
+          previous.amount = previous.amount + amount
+          if item.ignored_by_stats then previous.ignored_by_stats = previous.ignored_by_stats + item.ignored_by_stats end
+          ingredients[j] = previous
+          table.remove(ingredients, i)
+          l = l - 1
+        else
+          ingredient_map[item.type][name] = i
+          i = i + 1
+        end
       end
     else
       break
@@ -106,7 +142,7 @@ end
 
 RB.build = function(recipe_list) -- use like data:extend
   for _, recipe in pairs(recipe_list) do
-    check_ingredients(recipe.ingredients)
+    check_ingredients(recipe.ingredients, recipe.name)
   end
   data:extend(recipe_list)
 end
@@ -173,7 +209,14 @@ local function p_merge_item_lists(base, patch)
 
     local function clear()
       init()
-      base = {}
+    end
+
+    local function remove_name(n, t)
+      for k = 1, j - 1 do
+        local row = add_list[k]
+        if row and row.name == n and row.type == t then add_list[k] = nil end
+      end
+      add_map[t][n] = nil
     end
 
     local function add(n, t, a)
@@ -258,24 +301,17 @@ local function p_merge_item_lists(base, patch)
           j = j + 1
         end
       elseif a == 0 then
-        local k = add_map[t][n]
-        if k then
-          add_list[k] = nil
-          add_map[t][n] = nil
-        end
+        remove_name(n, t)
       end
     end
 
     local function set2(n, t, mn, mx)
       if mn == 0 and mx == 0 then
-        local k = add_map[t][n]
-        if k then
-          add_list[k] = nil
-          add_map[t][n] = nil
-        end
+        remove_name(n, t)
       elseif mn >= 0 and mx >= 0 then
         local k = add_map[t][n]
         if k then
+          add_list[k].amount = nil
           add_list[k].amount_min = mn
           add_list[k].amount_max = math.max(mx, mn)
         else
@@ -333,44 +369,49 @@ local function p_merge_item_lists(base, patch)
       end
     end
 
-    local function repl(n, t, a)
-      if n ~= a then
-        local k = add_map[t][a]
-        if k then
-          local l = add_map[t][n]
-          if l then
-            if k < l then
-              add_map[t][n] = k
-              add_list[k].name = n
-              if add_list[l].amount then
-                add(n, t, add_list[l].amount)
-              else
-                add2(n, t, add_list[l].amount_min, add_list[l].amount_max)
-              end
-              for j, v in pairs(add_list[l]) do
-                if not p_blocked[j] then
-                  add_list[k].j = prioritize(add_list[k].j, v)
-                end
-              end
-              add_list[l] = nil
-            else
-              if add_list[l].amount then
-                add(n, t, add_list[k].amount)
-              else
-                add2(n, t, add_list[k].amount_min, add_list[k].amount_max)
-              end
-              for j, v in pairs(add_list[k]) do
-                if not p_blocked[j] then
-                  add_list[l].j = v
-                end
-              end
-              add_list[k] = nil
+    local function combine(first, second)
+      if has_roll(first) or has_roll(second) or first.ignored_by_stats or second.ignored_by_stats then return false end
+      if not same_metadata(first, second, true) then return false end
+      if first.amount and second.amount then
+        local excluded = first.ignored_by_productivity or second.ignored_by_productivity
+        if excluded then
+          first.ignored_by_productivity = math.min(first.ignored_by_productivity or 0, first.amount)
+            + math.min(second.ignored_by_productivity or 0, second.amount)
+        end
+        first.amount = first.amount + second.amount
+        return true
+      end
+      -- One fixed amount can shift a range without changing the distribution.
+      -- Two independent ranges cannot be represented by one uniform range.
+      if (first.amount or second.amount) and not (first.ignored_by_productivity or second.ignored_by_productivity) then
+        local range = first.amount and second or first
+        local offset = first.amount or second.amount
+        first.amount_min = range.amount_min + offset
+        first.amount_max = range.amount_max + offset
+        first.amount = nil
+        return true
+      end
+      return false
+    end
+
+    local function repl(n, t, source)
+      if n == source or not add_map[t][source] then return end
+      local target = add_map[t][n]
+      add_map[t][source] = nil
+      for k = 1, j - 1 do
+        local row = add_list[k]
+        if row and row.type == t and row.name == source then
+          row.name = n
+          if target then
+            local first, second = math.min(k, target), math.max(k, target)
+            if combine(add_list[first], add_list[second]) then
+              add_list[second] = nil
+              target = first
             end
           else
-            add_map[t][n] = k
-            add_list[k].name = n
+            target = k
           end
-          add_map[t][a] = nil
+          add_map[t][n] = math.min(add_map[t][n] or k, k)
         end
       end
     end
@@ -379,7 +420,7 @@ local function p_merge_item_lists(base, patch)
       local l = add_map[t][n]
       if l then
         for k, v in pairs(d) do
-          if not p_blocked[k] then
+          if k ~= 1 and k ~= 2 and not p_blocked[k] then
             add_list[l][k] = v
           end
         end
@@ -387,16 +428,15 @@ local function p_merge_item_lists(base, patch)
     end
 
     init()
-    for _, item in pairs(base) do
-      local n, t, a = item.name or item[1], item.type or "item", item.amount or item[2]
-      if a == nil then
-        add2(n, t, item.amount_min or -1, item.amount_max or -1)
-      else
-        add(n, t, a)
-      end
-      adjust_secondary_atts(n, t, item)
+    for _, item in ipairs(base or {}) do
+      local row = table.deepcopy(item)
+      row.name, row.type, row.amount = item.name or item[1], item.type or "item", item.amount or item[2]
+      row[1], row[2] = nil, nil
+      add_list[j] = row
+      add_map[row.type][row.name] = add_map[row.type][row.name] or j
+      j = j + 1
     end
-    for _, item in pairs(patch) do
+    for _, item in ipairs(patch) do
       local n, t, a, o = item.name or item[1], item.type or "item", item.amount or item[2]
       if n == "!!" then
         clear()
@@ -451,7 +491,7 @@ local function p_result_merge(target, base, patch)
   if ps then
     local rs = p_merge_item_lists(bs, ps)
     if not next(rs) then
-      rs[1] = { "angels-void", 1 }
+      rs[1] = { type = "item", name = "angels-void", amount = 1 }
     end
     target.results = rs
   elseif bs then

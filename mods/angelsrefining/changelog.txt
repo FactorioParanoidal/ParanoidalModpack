@@ -6,6 +6,15 @@ Version: 2.0.4
     - Russian hardcoded player-facing text: 3 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 04.06.2026
   Bugfixes:
+    - Resolve recipe ingredient fallbacks on 2.1 even when no mod defines tool items.
+    - Sea-pump workers inherit quality and cannot rotate. Carry addressed module requests and circuit wires through replacement; keep the previous shell or ghost on refusal. Totals without slot addresses are retained without issuing a guessed request.
+    - Historical furnace replacements keep orientation and quality and pass the live entity to subsequent migration steps.
+    - Preserve quality in recipe and fuel changes. Rename ordinary stacks in place on belts and inserters; for a refused inventory slot debit only what the inventory actually accepted.
+    - Combine compatible manual logistics requests only on confirmed writes. Legacy empty item mappings clear item signals and filters, not physical stacks or fluid signals.
+    - Preserve result ranges, distinct probability rolls and typed ingredient metadata during recipe overrides.
+    - Apply recipe category changes through the list overload and keep Factorissimo's recursion flags during force reconciliation.
+    - Use the built-in pavement setting and the split graphics sheets without the Paranoidal providers.
+    - Correct indentation of historical changelog continuations.
     - Existing item-replacement migrations preserve filter quality and comparison when renaming items in entity and inventory filters.
     - Legacy sea-pump death ghosts use the Factorio 2.1 insert plan instead of obsolete ghost TTL and writable item requests; quality and tags are kept, and a failed replacement leaves the original ghost intact.
     - Paranoidal: thermal water is produced at 90 C instead of 0 C, with a maximum of 100 C. Heat capacity, resource yield and recipes are unchanged.
@@ -208,7 +217,7 @@ Date: 26.05.2021
     - Allowed the hydro-plant to be unlocked slightly earlier (550)
     - Changed and expanded locale strings and text descriptions (489)
     - Altered the auto-barreling setting to contain options to set the recipe hidden_from_player_crafting (566)
-       - having them hidden can reduce the size of the scroll bar on the crafting menu (in particular, with petrochem)
+      - having them hidden can reduce the size of the scroll bar on the crafting menu (in particular, with petrochem)
     - Added distinction between crafting machine tiers for ore sorting (115)
     - Ceramic filter recipes can only be crafted in filtration unit 2 (115)
   Bugfixes:
@@ -264,10 +273,10 @@ Date: 20.08.2020
     - Saphirite and stiratite manual crushing can only be done by hand
     - Biter balance (354):
       - Biter received an additional map gen setting to choose the size of biters between none and
-        the 'normal' amount. The 'normal' amount is still defined (and controllable) with the
-        settings that are available in the base game.
+      the 'normal' amount. The 'normal' amount is still defined (and controllable) with the
+      settings that are available in the base game.
       - Removed the old setting solution as this is now replaced with a more tweakable and usable
-        solution
+      solution
   Bugfixes:
     - Added missing prerequisite on electro whinning cell
     - Fixed that new games in base game v1.0.0 did not receive an ore crusher at the start
@@ -291,8 +300,8 @@ Date: 10.07.2020
     - Added a ground water bore
     - Biter balance: (291)
       - Biters are by default disabled when playing without angels exploration. There is a setting
-        in case you want to re-enable biters anyway. For optimizations, pollution cloud and biter
-        evolution is turned off in this case.
+      in case you want to re-enable biters anyway. For optimizations, pollution cloud and biter
+      evolution is turned off in this case.
       - Increased starting area size
   Bugfixes:
     - Fixed marathon mode text (289)

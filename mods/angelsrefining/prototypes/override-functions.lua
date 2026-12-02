@@ -417,7 +417,7 @@ end
 ov_functions.add_additional_category = function(recipe, category)
   if type(recipe) == "table" then
     for _, rec in pairs(recipe) do
-      add_additional_category(rec, category)
+      ov_functions.add_additional_category(rec, category)
     end
   else
     guarantee_subtable(modify_table, recipe)
@@ -430,7 +430,7 @@ end
 ov_functions.remove_additional_category = function(recipe, category)
   if type(recipe) == "table" then
     for _, rec in pairs(recipe) do
-      remove_additional_category(rec, category)
+      ov_functions.remove_additional_category(rec, category)
     end
   else
     guarantee_subtable(modify_table, recipe)
@@ -707,34 +707,32 @@ local function adjust_recipe(recipe) -- check a recipe for basic adjustments bas
   end
   local function adjust_subtable(parent, subtable, substitution_type)
     local st = parent[subtable]
-    if st then
-      local replace = {}
-      for _, item in pairs(st) do
-        local new = substitution_table[substitution_type][item.name]
-        if new then
-          item.name = new
-        end
-        if replace[item.name] then
-          if item.independent_probability then -- Factorio 2.1: probability -> independent_probability
-            if replace[item.name].independent_probability and replace[item.name].independent_probability ~= item.independent_probability then
-              --update probability if it exists in both cases
-              replace[item.name].independent_probability = item.independent_probability
-            else
-              --skip, don't touch recipes that add a probability to a static
-              replace[item.name .. "-p"] = item
-            end
-          elseif item.amount ~= replace[item.name].amount then --check both have amount and update old to new
-            replace[item.name].amount = item.amount
-          end
-        else
-          replace[item.name] = item
-        end
+    if not st or not next(substitution_table[substitution_type]) then return end
+    local rows, seen = {}, { item = {}, fluid = {} }
+    for _, item in ipairs(st) do
+      local name = item.name or item[1]
+      local new = substitution_table[substitution_type][name]
+      local names = seen[item.type or "item"]
+      local key = new or name
+      local previous = names[key]
+      if new then
+        -- Rows can be shared by multiple prototypes, so don't rename the original table.
+        item = table.deepcopy(item)
+        if item.name then item.name = new else item[1] = new end
       end
-      parent[subtable] = {}
-      for i, v in pairs(replace) do
-        table.insert(parent[subtable], v)
+      -- Coalesce matching deterministic aliases only. Same-name rolls are separate
+      -- events, even when their probabilities happen to be equal.
+      if previous and previous.original ~= name and RB.same_alias(previous.row, item, subtable == "ingredients") then
+        if subtable == "ingredients" then
+          rows[previous.index] = item -- retain the existing precedence for compatible input aliases
+          previous.row = item
+        end
+      else
+        rows[#rows + 1] = item
+        names[key] = { original = name, row = item, index = #rows }
       end
     end
+    parent[subtable] = rows
   end
   local function adjust_difficulty(recipe)
     adjust_subtable(recipe, "ingredients", "recipe_items")

@@ -12,14 +12,19 @@ local function refresh_death_filter()
   script.set_event_filter(defines.events.on_entity_died, {
     { filter = "name", name = sea_pump:get_pump_name() },
   })
-  -- only the sea pump placeable reaches the build handlers (RSO raises an event for every ore tile)
+  -- The shell raises a build for its worker. Do not send unrelated ore builds to this handler.
   local placeable = data.prototype_data.sea_pump_placeable
   if placeable and prototypes.entity[placeable] then
-    local filter = { { filter = "name", name = placeable } }
+    local worker = sea_pump:get_pump_name()
+    local filter = { { filter = "name", name = placeable }, { filter = "ghost_name", name = placeable, mode = "or" },
+      { filter = "ghost_name", name = worker, mode = "or" } }
     for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity,
-      defines.events.script_raised_built, defines.events.script_raised_revive }) do
+      defines.events.script_raised_revive }) do
       script.set_event_filter(event, filter)
     end
+    script.set_event_filter(defines.events.script_raised_built, {
+      filter[1], filter[2], filter[3], { filter = "name", name = worker, mode = "or" },
+    })
   end
 end
 
@@ -47,7 +52,7 @@ script.on_event(defines.events.script_raised_built, function(event)
   sea_pump:on_build_entity(event.entity, {})
 end)
 script.on_event(defines.events.script_raised_revive, function(event)
-  sea_pump:on_build_entity(event.entity, {})
+  sea_pump:on_build_entity(event.entity, event.tags or {})
 end)
 script.on_event(defines.events.on_post_entity_died, function(event)
   sea_pump:on_build_entity(event.ghost, {})
@@ -70,6 +75,8 @@ end)
 script.on_event(defines.events.script_raised_destroy, function(event)
   sea_pump:on_remove_entity(event.entity)
 end)
+
+script.on_event(defines.events.on_object_destroyed, function(event) sea_pump:on_object_destroyed(event) end)
 
 -- blueprint events
 script.on_event(defines.events.on_player_setup_blueprint, function(event)
