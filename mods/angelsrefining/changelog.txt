@@ -7,6 +7,7 @@ Version: 2.0.4
 Date: 04.06.2026
   Bugfixes:
     - Resolve recipe ingredient fallbacks on 2.1 even when no mod defines tool items.
+    - Keep a placed sea-pump shell and its complete addressed order if a blueprint module or its quality is no longer available, instead of making a worker with only part of the order.
     - Sea-pump workers inherit quality and cannot rotate. Carry addressed module requests and circuit wires through replacement; keep the previous shell or ghost on refusal. Totals without slot addresses are retained without issuing a guessed request.
     - Historical furnace replacements keep orientation and quality and pass the live entity to subsequent migration steps.
     - Preserve quality in recipe and fuel changes. Rename ordinary stacks in place on belts and inserters; for a refused inventory slot debit only what the inventory actually accepted.

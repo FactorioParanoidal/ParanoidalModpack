@@ -174,7 +174,18 @@ function sea_pump:on_build_entity(created_entity, entity_tags)
     local stored_request = entity_tags[self:get_ghost_tag_name()] or (previous and previous.request)
     local modules = pump_module_plan(stored_request)
     local legacy = stored_request and next(stored_request) and not stored_request[1]
-    if stored_request and next(stored_request) then remember_request(created_entity, stored_request) end
+    if stored_request and next(stored_request) then
+      if not previous or previous.request ~= stored_request then remember_request(created_entity, stored_request) end
+      -- An addressed payload has to be delivered in full, even if a module
+      -- from the blueprint is no longer installed. Do not mistake the filtered
+      -- subset (or an empty subset) for the complete request.
+      if not legacy then
+        if not same_plan(stored_request, modules) then return end
+        for _, module in ipairs(modules) do
+          if not prototypes.quality[module.id.quality or "normal"] then return end
+        end
+      end
+    end
 
     local new_resource
     if not surface.find_entity(self:get_resource_name(), position) then
