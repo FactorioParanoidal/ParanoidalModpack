@@ -420,8 +420,8 @@ ov_functions.add_additional_category = function(recipe, category)
       ov_functions.add_additional_category(rec, category)
     end
   else
-    guarantee_subtable(modify_table, recipe)
-    local modify = modify_table[recipe]
+    guarantee_subtable(modify_table.recipes, recipe)
+    local modify = modify_table.recipes[recipe]
     guarantee_subtable(modify, "additional_categories")
     modify.additional_categories[category] = true
   end
@@ -433,8 +433,8 @@ ov_functions.remove_additional_category = function(recipe, category)
       ov_functions.remove_additional_category(rec, category)
     end
   else
-    guarantee_subtable(modify_table, recipe)
-    local modify = modify_table[recipe]
+    guarantee_subtable(modify_table.recipes, recipe)
+    local modify = modify_table.recipes[recipe]
     guarantee_subtable(modify, "additional_categories")
     modify.additional_categories[category] = false
   end
@@ -695,119 +695,107 @@ end
 -------------------------------------------------------------------------------
 -- OVERRIDE EXECUTION FUNCTIONS -----------------------------------------------
 -------------------------------------------------------------------------------
-local function adjust_recipe(recipe) -- check a recipe for basic adjustments based on tables and make any necessary changes
-  local function adjust_member(parent, member, substitution_type)
-    local old = parent[member]
-    if old then
-      local new = substitution_table[substitution_type][old]
-      if new then
-        parent[member] = new
-      end
-    end
-  end
-  local function adjust_subtable(parent, subtable, substitution_type)
-    local st = parent[subtable]
-    if not st or not next(substitution_table[substitution_type]) then return end
-    local rows, seen = {}, { item = {}, fluid = {} }
-    for _, item in ipairs(st) do
-      local name = item.name or item[1]
-      local new = substitution_table[substitution_type][name]
-      local names = seen[item.type or "item"]
-      local key = new or name
-      local previous = names[key]
-      if new then
-        -- Rows can be shared by multiple prototypes, so don't rename the original table.
-        item = table.deepcopy(item)
-        if item.name then item.name = new else item[1] = new end
-      end
-      -- Coalesce matching deterministic aliases only. Same-name rolls are separate
-      -- events, even when their probabilities happen to be equal.
-      if previous and previous.original ~= name and RB.same_alias(previous.row, item, subtable == "ingredients") then
-        if subtable == "ingredients" then
-          rows[previous.index] = item -- retain the existing precedence for compatible input aliases
-          previous.row = item
-        end
-      else
-        rows[#rows + 1] = item
-        names[key] = { original = name, row = item, index = #rows }
-      end
-    end
-    parent[subtable] = rows
-  end
-  local function adjust_difficulty(recipe)
-    adjust_subtable(recipe, "ingredients", "recipe_items")
-    adjust_subtable(recipe, "results", "recipe_items")
-    adjust_member(recipe, "main_product", "recipe_items")
-  end
-  local function safe_insert(array, new_item)
-    local addit = true
-    for i, item in pairs(array) do
-      if item == new_item then
-        addit = false
-        break
-      end
-    end
-    if addit then
-      table.insert(array, new_item)
-    end
-  end
-  local function adjust_additional_categories()
-    local modifications = modify_table[recipe.name]
-    if modifications then
-      for category_name, flag in pairs(modifications.additional_categories) do
-        if flag then
-          local category = data.raw["recipe-category"][category_name]
-          if category then
-            -- Factorio 2.1: the additional categories are the entries after categories[1] (main)
-            recipe.categories = recipe.categories or { "crafting" }
-            safe_insert(recipe.categories, category_name)
-          end
-        elseif recipe.categories then
-          for i, category in ipairs(recipe.categories) do
-            if i > 1 and category == category_name then
-              table.remove(recipe.categories, i)
-              break
-            end
-          end
-        end
-      end
-    end
-  end
-
-  adjust_difficulty(recipe)
-  adjust_member(recipe, "icon", "recipe_icons")
-  adjust_additional_categories()
+local function adjust_member(parent, member, substitutions)
+  local old = parent[member]
+  local new = old and substitutions[old]
+  if new then parent[member] = new end
 end
 
-local function adjust_technology(tech, tech_name) -- check a tech for basic adjustments based on tables and make any necessary changes
-  local function override_subtable(subtable, o_subtable) -- handle special case changes (sort of a partial deep copy/overwrite)
-    if type(o_subtable) == "string" then
-      o_subtable = { o_subtable }
+local function adjust_subtable(parent, subtable, substitutions)
+  local st = parent[subtable]
+  if not st then return end
+  local rows, seen = {}, { item = {}, fluid = {} }
+  for _, item in ipairs(st) do
+    local name = item.name or item[1]
+    local new = substitutions[name]
+    local names = seen[item.type or "item"]
+    local key = new or name
+    local previous = names[key]
+    if new then
+      -- Rows can be shared by multiple prototypes, so don't rename the original table.
+      item = table.deepcopy(item)
+      if item.name then item.name = new else item[1] = new end
     end
-    for ok, ov in pairs(o_subtable) do
-      if type(ov) == "table" then
-        if not subtable[ok] then
-          subtable[ok] = {}
-        end
-        override_subtable(subtable[ok], ov)
-      else
-        if ov == "set_to_nil" then
-          subtable[ok] = nil
-        elseif ov ~= "do_not_modify" then
-          subtable[ok] = ov
+    -- Coalesce matching deterministic aliases only. Same-name rolls are separate
+    -- events, even when their probabilities happen to be equal.
+    if previous and previous.original ~= name and RB.same_alias(previous.row, item, subtable == "ingredients") then
+      if subtable == "ingredients" then
+        rows[previous.index] = item -- retain the existing precedence for compatible input aliases
+        previous.row = item
+      end
+    else
+      rows[#rows + 1] = item
+      names[key] = { original = name, row = item, index = #rows }
+    end
+  end
+  parent[subtable] = rows
+end
+
+local function safe_insert(array, new_item)
+  for _, item in pairs(array) do
+    if item == new_item then return end
+  end
+  table.insert(array, new_item)
+end
+
+local function adjust_recipe(recipe, items, icons)
+  if items then
+    adjust_subtable(recipe, "ingredients", items)
+    adjust_subtable(recipe, "results", items)
+    adjust_member(recipe, "main_product", items)
+  end
+  if icons then adjust_member(recipe, "icon", icons) end
+  local modifications = modify_table.recipes[recipe.name]
+  if not modifications then return end
+  for category_name, flag in pairs(modifications.additional_categories) do
+    if flag then
+      local category = data.raw["recipe-category"][category_name]
+      if category then
+        -- Factorio 2.1: the additional categories are the entries after categories[1] (main).
+        recipe.categories = recipe.categories or { "crafting" }
+        safe_insert(recipe.categories, category_name)
+      end
+    elseif recipe.categories then
+      for i, category in ipairs(recipe.categories) do
+        if i > 1 and category == category_name then
+          table.remove(recipe.categories, i)
+          break
         end
       end
     end
   end
+end
+
+local function override_subtable(subtable, o_subtable) -- partial deep copy/overwrite
+  if type(o_subtable) == "string" then
+    o_subtable = { o_subtable }
+  end
+  for ok, ov in pairs(o_subtable) do
+    if type(ov) == "table" then
+      if not subtable[ok] then
+        subtable[ok] = {}
+      end
+      override_subtable(subtable[ok], ov)
+    elseif ov == "set_to_nil" then
+      subtable[ok] = nil
+    elseif ov ~= "do_not_modify" then
+      subtable[ok] = ov
+    end
+  end
+end
+
+local function adjust_technology(tech, tech_name, disabled_recipes, replace_techs, replace_packs)
+  local tech_mods = modify_table.technologies[tech_name]
   if disable_table.technologies[tech_name] or substitution_table.technologies[tech_name] then
     data.raw.technology[tech_name].enabled = false
     data.raw.technology[tech_name].hidden = true
   end
   -- adjust effects
-  local dup_table = {}
-  local modifications = modify_table.technologies[tech_name] and modify_table.technologies[tech_name].unlocks or nil
-  local to_remove = {}
-  if tech.effects then
+  local dup_table
+  local modifications = tech_mods and tech_mods.unlocks
+  if tech.effects and (disabled_recipes or modifications) then
+    dup_table = {}
+    local to_remove = {}
     for ek, effect in pairs(tech.effects) do
       if effect.type == "unlock-recipe" then
         if disable_table.recipes[effect.recipe] or (modifications and modifications[effect.recipe] == false) then
@@ -828,16 +816,17 @@ local function adjust_technology(tech, tech_name) -- check a tech for basic adju
       tech.effects = {}
     end
     for name, add in pairs(modifications) do
-      if add and not dup_table[name] then
+      if add and not (dup_table and dup_table[name]) then
         table.insert(tech.effects, { type = "unlock-recipe", recipe = name })
       end
     end
   end
   -- adjust prerequisites
-  dup_table = {}
-  modifications = modify_table.technologies[tech_name] and modify_table.technologies[tech_name].prereqs or nil
-  if tech.prerequisites then
-    to_remove = {}
+  dup_table = nil
+  modifications = tech_mods and tech_mods.prereqs
+  if tech.prerequisites and (replace_techs or modifications) then
+    dup_table = {}
+    local to_remove = {}
     for pk, prereq in pairs(tech.prerequisites) do
       local new = substitution_table.technologies[prereq]
       if new then
@@ -870,7 +859,7 @@ local function adjust_technology(tech, tech_name) -- check a tech for basic adju
       tech.prerequisites = {}
     end
     for name, add in pairs(modifications) do
-      if add and not dup_table[name] then
+      if add and not (dup_table and dup_table[name]) then
         table.insert(tech.prerequisites, name)
       end
     end
@@ -884,8 +873,8 @@ local function adjust_technology(tech, tech_name) -- check a tech for basic adju
     end
   end
   --adjust difficulty (time and amount of ingredients)
-  if modify_table.technologies[tech_name] then
-    modifications = modify_table.technologies[tech_name].difficulty
+  if tech_mods then
+    modifications = tech_mods.difficulty
     if modifications then
       if modifications.type then -- not a unit based technology
         tech.unit = nil
@@ -899,11 +888,12 @@ local function adjust_technology(tech, tech_name) -- check a tech for basic adju
   end
   --adjust ingredient list only if unit based tech
   if tech.unit then
-    dup_table = {}
-    modifications = modify_table.technologies[tech_name] and modify_table.technologies[tech_name].packs or nil
-    to_remove = {}
-    tech.unit = tech.unit or {}
+    -- Keep normalizing unit technologies even when no override is queued.
     tech.unit.ingredients = tech.unit.ingredients or {}
+    modifications = tech_mods and tech_mods.packs
+    if not (replace_packs or modifications) then return end
+    dup_table = {}
+    local to_remove = {}
     for pk, pack in pairs(tech.unit.ingredients) do
       if substitution_table.science_packs[pack[1]] and substitution_table.science_packs[pack[1]].remove then
         for _, rem in pairs(substitution_table.science_packs[pack[1]].remove) do
@@ -1006,21 +996,29 @@ local function replace_entity_items(entity_type)
 end
 
 ov_functions.execute = function()
-  for _, recipe in pairs(data.raw.recipe) do -- run through all recipes to perform substitutions/overrides
-    adjust_recipe(recipe)
+  local items = next(substitution_table.recipe_items) and substitution_table.recipe_items
+  local icons = next(substitution_table.recipe_icons) and substitution_table.recipe_icons
+  if items or icons or next(modify_table.recipes) then
+    for _, recipe in pairs(data.raw.recipe) do
+      adjust_recipe(recipe, items, icons)
+    end
   end
   for name, patch in pairs(patch_table) do
     patch.name = name
   end
   RB.patch(patch_table)
 
-  for tech_name, tech in pairs(data.raw.technology) do -- run through all technologies to perform substitutions/overrides
-    adjust_technology(tech, tech_name)
-    replace_technology_items(tech)
+  local replace_items = next(substitution_table.recipe_items)
+  local disabled_recipes = next(disable_table.recipes)
+  local replace_techs = next(substitution_table.technologies)
+  local replace_packs = next(substitution_table.science_packs)
+  for tech_name, tech in pairs(data.raw.technology) do
+    adjust_technology(tech, tech_name, disabled_recipes, replace_techs, replace_packs)
+    if replace_items then replace_technology_items(tech) end
   end
 
-  for _, entity_type in pairs(entity_types) do
-    replace_entity_items(entity_type)
+  if replace_items then
+    for _, entity_type in pairs(entity_types) do replace_entity_items(entity_type) end
   end
 
   initialize_tables() -- reset the data tables after execution to allow for multiple points of execution (eg, one set of adjustments in data-updates and another in data-final-fixes)
