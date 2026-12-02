@@ -108,8 +108,8 @@ local function forward(direction)
 end
 
 -- A point in the turret zone: within range and within the turn_range sector around the direction.
-local function in_zone(turret, tier, position)
-  local tp = turret.position
+local function in_zone(turret, tier, position, tp)
+  tp = tp or turret.position
   local dx, dy = position.x - tp.x, position.y - tp.y
   local distance = math.sqrt(dx * dx + dy * dy)
   if distance > tier.range then return false end
@@ -465,7 +465,7 @@ local function service(id, rec, tier, s, c)
   for _, entity in pairs(turret.surface.find_entities_filtered({ type = TARGET_TYPES, position = tp,
     radius = tier.prepare_range })) do
     if is_target(entity, force, c) then
-      if in_zone(turret, tier, entity.position) then
+      if in_zone(turret, tier, entity.position, tp) then
         targets[#targets + 1] = entity
       else
         near = true
