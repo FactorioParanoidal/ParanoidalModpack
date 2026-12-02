@@ -319,6 +319,8 @@ end
 
 function M.tick(tick)
   local state=R.state()
+  -- No field job can exist before the first successful enrolment.
+  if state.next_id==0 then return end
   local base=(tick%C.buckets)*4+1
   local first=math.floor(tick/C.buckets)%4
   local searches=0
