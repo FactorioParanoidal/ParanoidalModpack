@@ -17,6 +17,9 @@ Date: 2026-07-29
     - Match replacement pipe stock by quality and report only links in the accepted ghost plan, including failed placements.
     - Coalesce drill checks scheduled for the same drill in the same tick without suppressing checks requested on later ticks. Dropping an invalid drill no longer dereferences it in debug mode.
     - Fixed that loaders were not treated as item sources, so belts and chests attached to them could be improperly deconstructed.
+  Optimizations:
+    - Test the belt traversal stacks without counting their entries, and build detailed belt messages only in debug mode. Traversal and deconstruction order are unchanged.
+    - Stop at the first extracting inserter when only its presence is needed; retain the full count in debug mode and reuse the search area for direct and ghost targets.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Factorio 2.1 runtime API: drills read their fluid boxes through fluids_count and get_fluid_box_pipe_connections (LuaEntity::fluidbox was removed), the other end of an underground belt through underground_belt_neighbour (LuaEntity::neighbours was removed).

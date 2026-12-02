@@ -175,13 +175,15 @@ end
 
 local function find_targeting(entity, types)
   local targeting = {}
-  local found_entities = entity.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(entity.position, storage.target_radius), type=types}
+  local surface = entity.surface
+  local area = math2d.bounding_box.create_from_centre(entity.position, storage.target_radius)
+  local found_entities = surface.find_entities_filtered{area=area, type=types}
   for _, e in pairs(found_entities) do
     if find_target(e) == entity then
       table.insert(targeting, e)
     end
   end
-  local found_ghosts = entity.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(entity.position, storage.target_radius), ghost_type=types}
+  local found_ghosts = surface.find_entities_filtered{area=area, ghost_type=types}
   for _, e in pairs(found_ghosts) do
     if find_target(e) == entity then
       table.insert(targeting, e)
@@ -207,18 +209,17 @@ local function find_targeting(entity, types)
   return targeting
 end
 
-local function find_extracting(entity)
-  local extracting = {}
-
+local function has_extractor(entity)
+  local debug_enabled = storage.debug
+  local count = 0
   for _, e in pairs(entity.surface.find_entities_filtered{area=math2d.bounding_box.create_from_centre(entity.position, storage.target_radius), type="inserter"}) do
     if e.pickup_target == entity then
-      table.insert(extracting, e)
+      if not debug_enabled then return true end
+      count = count + 1
     end
   end
-
-  if storage.debug then msg_all({"autodeconstruct-debug", "Объектов, забирающих предметы: " .. #extracting}) end
-
-  return extracting
+  if debug_enabled then msg_all({"autodeconstruct-debug", "Объектов, забирающих предметы: " .. count}) end
+  return count > 0
 end
 
 local function queue_deconstruction(drill)
@@ -241,7 +242,7 @@ local function queue_deconstruction(drill)
       target = nil  -- not logistic container and not container means don't keep target, it's something we can't deconstruct
     end
   end
-  if target and not lp and #find_extracting(target) == 0 then
+  if target and not lp and not has_extractor(target) then
     target = nil  -- No inserters removing from this chest and no logistics, so no point in waiting to deconstruct
   end
   table.insert(storage.drill_queue, {tick=decon_tick, timeout=timeout_tick, drill=drill, target=target, target_lp=lp, target_line=target_line})
@@ -321,18 +322,24 @@ local function check_is_belt_deconstructable(target, drill, deconstruct_wired)
     local targeting = find_targeting(target, {'mining-drill', 'inserter', 'assembling-machine', 'furnace'})
     
     if #targeting == 0 then
-      debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number).."; направленных к ней объектов: "..tostring(#targeting)..". Действующих связей нет.")
+      if storage.debug then
+        debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number).."; направленных к ней объектов: "..tostring(#targeting)..". Действующих связей нет.")
+      end
       return true
     else
     
       for _,targeter in pairs(targeting) do
         if targeter ~= drill and not targeter.to_be_deconstructed() then
-          debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number).."; направленных к ней объектов: "..tostring(#targeting)..". Есть новая связь: конвейер используется.")
+          if storage.debug then
+            debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number).."; направленных к ней объектов: "..tostring(#targeting)..". Есть новая связь: конвейер используется.")
+          end
           return false  -- targeted by a different drill or inserter that is not marked for deconstruction, so it is in use
         end
       end
       
-      debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number)..": к ней направлен только прежний бур.")
+      if storage.debug then
+        debug_message_with_position(target, "Проверена цель "..tostring(target.unit_number)..": к ней направлен только прежний бур.")
+      end
       return true
     end
   else
@@ -371,14 +378,8 @@ local function deconstruct_belts(drill)
   
   -- 3. Go to each downstream belt and see if everything upstream of it can be removed
   local downstream_belts_to_check = {starting_belt}
-  local loopcounter = 0
-  while table_size(downstream_belts_to_check) > 0 do
-    loopcounter = loopcounter + 1
-    if #downstream_belts_to_check > 1 then
-      --log_belts(downstream_belts_to_check, "Loop "..tostring(loopcounter).." START downstream_belts_to_check")
-    end
+  while downstream_belts_to_check[1] do
     local next_start_belt = table.remove(downstream_belts_to_check)
-    --log(string.format("Loop %d Checking next_start_belt = %s", loopcounter, belt_string(next_start_belt)))
     if check_is_belt_deconstructable(next_start_belt, drill, deconstruct_wired) then
       local upstream_belts_to_check = beltutil.get_belt_inputs(next_start_belt, to_deconstruct_map)  -- List of belts upstream of the first safe belt
       local upstream_belts_to_deconstruct = {}
@@ -430,11 +431,8 @@ local function deconstruct_belts(drill)
       
       -- 3b. Follow the tree upstream, make a list of all the belts we travel and stop if we find another dropping entity
       local belt_in_use = false
-      local upstreamloops = 0
-      while table_size(upstream_belts_to_check) > 0 do
-        upstreamloops = upstreamloops + 1
+      while upstream_belts_to_check[1] do
         local next_belt = table.remove(upstream_belts_to_check)
-        --log(string.format("Loop %d checking upstream belt %s",loopcounter,belt_string(next_belt)))
         if not check_is_belt_deconstructable(next_belt, drill, deconstruct_wired) then
           -- Found a belt that has another target.  We can't remove any belts up this tree, including this next_start_belt.
           -- Also don't check any belts that are downstream of our current next_start_belt because something upstream is in use
@@ -459,9 +457,6 @@ local function deconstruct_belts(drill)
       --   including the one we started at if it's sideload-safe, since if we got here we did not find any other users attached
       --   ALSO need to account for any new downstream belts from splitters found upstream
       if not belt_in_use then
-        if #upstream_belts_to_deconstruct > 1 then
-          --log_belts(upstream_belts_to_deconstruct, string.format("Loop %d upstream_belts_to_deconstruct",loopcounter))
-        end
         for _,belt in pairs(upstream_belts_to_deconstruct) do
           if not to_deconstruct_map[belt.unit_number] then
             table.insert(to_deconstruct_list, belt)
@@ -476,7 +471,6 @@ local function deconstruct_belts(drill)
           local outputs = beltutil.get_belt_outputs(belt, to_deconstruct_map)
           for _,downstreambelt in pairs(outputs) do
             if downstreambelt ~= next_start_belt then
-              --log(string.format("Loop %d Adding downstream belt found while adding upstream belts %s",loopcounter,belt_string(downstreambelt)))
               table.insert(downstream_belts_to_check,downstreambelt)
             end
           end
@@ -508,11 +502,7 @@ local function deconstruct_belts(drill)
         --  end
         --end
         
-        upstream_belts_checked = {}
-        upstream_belts_to_deconstruct = {}
-      
       end
-      --log_belts(to_deconstruct_list, string.format("Loop %d END to_deconstruct_list",loopcounter))
     end
   end
   
@@ -631,7 +621,7 @@ local function order_deconstruction(drill)
     return
   end
 
-  if settings.global['autodeconstruct-preserve-inserter-chains'].value and drill.burner and #find_extracting(drill)>0 then
+  if settings.global['autodeconstruct-preserve-inserter-chains'].value and drill.burner and has_extractor(drill) then
     debug_message_with_position(drill, "входит в цепочку манипуляторов, пропуск")
     return
   end
