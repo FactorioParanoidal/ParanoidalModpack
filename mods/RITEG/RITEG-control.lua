@@ -84,8 +84,8 @@ local function update_recipes()
   end
 end
 
-local function power_of_RITEG(rtg)
-  return rtg.first_power / (2 ^ ((game.tick - rtg.first_tick) / (rtg.half_life * 60))) / 60
+local function power_of_RITEG(rtg, tick)
+  return rtg.first_power / (2 ^ ((tick - rtg.first_tick) / (rtg.half_life * 60))) / 60
 end
 
 local function make_rtg_prototype(data)
@@ -101,7 +101,7 @@ local function make_rtg_prototype(data)
     pause_to_tick = data.tick + 120
   }
   rtg.half_life = rtg.first_energy * ln_2 / rtg.first_power
-  rtg.power = power_of_RITEG(rtg)
+  rtg.power = power_of_RITEG(rtg, data.tick)
   rtg.render_obj = add_glow(entity)
   rtg.heater = add_heater(entity)
   return rtg
@@ -141,16 +141,17 @@ local function rebuild_rtg_table()
   storage.rtgs, storage.total_rtgs = rebuilt, #rebuilt
   storage.tick_id = math.min(storage.tick_id, math.max(1, #rebuilt))
 
-  -- a heater of a RITEG that is gone would stay on the map forever
+  -- A heat-interface has a unit_number. Match the retained heaters by ID rather than
+  -- testing each heater against every generator; the generator's service order stays intact.
+  if not prototypes.entity[heater_name] then return end
+  local heaters = {}
+  for _, rtg in ipairs(rebuilt) do
+    local heater = rtg.heater
+    if heater and heater.valid then heaters[heater.unit_number] = true end
+  end
   for _, surface in pairs(game.surfaces) do
-    if prototypes.entity[heater_name] then
-      for _, heater in pairs(surface.find_entities_filtered { name = heater_name }) do
-        local kept = false
-        for _, rtg in pairs(storage.rtgs) do
-          if rtg.heater == heater then kept = true break end
-        end
-        if not kept then heater.destroy() end
-      end
+    for _, heater in pairs(surface.find_entities_filtered { name = heater_name }) do
+      if not heaters[heater.unit_number] then heater.destroy() end
     end
   end
 end
@@ -248,7 +249,7 @@ on_tick = function()
     return
   end
 
-  local power = power_of_RITEG(rtg)
+  local power = power_of_RITEG(rtg, tick)
   local entity = rtg.entity
   entity.power_production = power
   rtg.power = power
