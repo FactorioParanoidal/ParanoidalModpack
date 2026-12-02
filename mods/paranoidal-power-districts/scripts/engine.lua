@@ -769,17 +769,10 @@ function M.process(g, t)
     else
       m.cond_off = false
     end
-    if m.off then off = "off_manual" end
-  end
-  if not off then
-    for _, m in ipairs(members) do
-      if m.shed then off = "off_auto" break end
-    end
-  end
-  if not off then
-    for _, m in ipairs(members) do
-      if m.cond_off then off = "off_circuit" break end
-    end
+    -- District-wide precedence is manual > automatic > circuit, regardless of member order.
+    if m.off then off = "off_manual"
+    elseif m.shed and off ~= "off_manual" then off = "off_auto"
+    elseif m.cond_off and not off then off = "off_circuit" end
   end
 
   -- measure what the district drew from the outputs
