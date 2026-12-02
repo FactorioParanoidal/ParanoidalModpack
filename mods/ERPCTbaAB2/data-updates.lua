@@ -2,6 +2,8 @@ local recipe = data.raw.recipe
 local technology = data.raw.technology
 
 local stack_inserter = data.raw.item["bulk-inserter"] and "bulk-inserter" or "stack-inserter"
+local use_petrochem = mods["angelspetrochem"] and settings.startup["ERPCTbaAB2-use-petrochem-buildings"].value
+local refinery = use_petrochem and data.raw.item["angels-oil-refinery-4"] and "angels-oil-refinery-4" or "oil-refinery"
 local refurbish_probability = settings.startup["ERPCTbaAB2-refurbish-not-guaranteed"].value
   and settings.startup["ERPCTbaAB2-refurbish-chance"].value or 1
 
@@ -59,7 +61,7 @@ recipe["orbital-fabricator-component"].ingredients = {
   { type = "item", name = "advanced-assembler", amount = 100 },
   { type = "item", name = "autonomous-space-mining-drone", amount = 10 },
   { type = "item", name = "bob-electric-furnace-3", amount = 500 },
-  { type = "item", name = "angels-oil-refinery-4", amount = 50 },
+  { type = "item", name = refinery, amount = 50 },
   { type = "item", name = "satellite-bus", amount = 200 },
   { type = "item", name = "satellite-communications", amount = 500 },
   { type = "item", name = "satellite-flight-computer", amount = 250 },
@@ -209,7 +211,7 @@ recipe["stone-delivery"].order = "b5"
 recipe["titanium-plate-delivery"].order = "b6"
 recipe["uranium-delivery"].order = "b7"
 
-if mods["angelspetrochem"] and settings.startup["ERPCTbaAB2-use-petrochem-buildings"].value then
+if use_petrochem and data.raw.item["angels-chemical-plant-4"] then
   table.insert(recipe["orbital-fabricator-component"].ingredients, { type = "item", name = "angels-chemical-plant-4", amount = 100 })
 else
   table.insert(recipe["orbital-fabricator-component"].ingredients, { type = "item", name = "chemical-plant", amount = 10 })
