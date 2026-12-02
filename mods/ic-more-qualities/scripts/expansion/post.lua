@@ -18,7 +18,7 @@ local achievement_facts = require("scripts.expansion.achievement-facts")
 M.get_order_completed_event = achievement_facts.get_event
 local S = names.signals
 M.routes = {"good"}
-M.TARGET_TTL = 300  -- a found output target is trusted this long (a building moved by a script)
+M.TARGET_TTL = 300  -- unchanged output footprint/target can reuse this lookup
 M.TARGET_RETRY = 30 -- no target in front of the output: search again after this many ticks
 M.EMPTY_LOOK = 10   -- an active post without work looks for new items this often
 M.BLOCKED_LOOK = 4  -- accepted items inside but the output took nothing: look again after this many ticks
@@ -139,6 +139,7 @@ local unprocessable_types = {
     ["copy-paste-tool"] = true, ["spidertron-remote"] = true,
 }
 function M.is_processable(item)
+    if item == M.MATERIAL then return false end -- Fee stock is not an order product.
     local result = processable[item]
     if result == nil then
         local prototype = prototypes.item[item]
@@ -340,7 +341,8 @@ function M.track(entity, settings, facing)
         id = entity.unit_number, entity = entity, facing = facing or 0, order = M.new_order(),
         state = "idle", accepted = 0, batches = 0, sent = {good = 0}, processed = new_counters(),
         circuit = false, next_tick = 0, arrows = {},
-        surface_index = entity.surface.index, position = {x = entity.position.x, y = entity.position.y},
+        surface_index = entity.surface.index, force_index = entity.force.index,
+        position = {x = entity.position.x, y = entity.position.y},
     }
     record.order.rank = 0
     s.records[record.id] = record
@@ -360,6 +362,16 @@ function M.forget(id)
     s.records[id] = nil
 end
 
+function M.reanchor(record)
+    local host = record.entity
+    record.surface_index, record.force_index = host.surface.index, host.force.index
+    record.position = {x = host.position.x, y = host.position.y}
+    record.targets = nil
+    if record.circuit then emitter.reanchor(record) end
+    M.draw_arrows(record)
+    M.wake(record)
+end
+
 function M.rescan()
     local s = M.state()
     for id, record in pairs(s.records) do
@@ -371,11 +383,7 @@ function M.rescan()
             if record then
                 M.migrate(record)
                 M.apply_filters(record)
-                M.draw_arrows(record)
-                M.wake(record)
-                if record.circuit and not (record.emitter and record.emitter.valid) then
-                    record.emitter = emitter.create(entity)
-                end
+                M.reanchor(record)
             end
         end
     end
@@ -493,14 +501,21 @@ local function find_target(record, direction, tick)
         cache = {}
         record.targets = cache
     end
-    local entry = cache[direction]
-    if entry and tick and entry.until_tick > tick then
-        local target = entry.target
-        if not target then return nil end
-        if target.valid then return target, vector end
-    end
     local entity = record.entity
     local x, y = entity.position.x + vector[1] * 2, entity.position.y + vector[2] * 2
+    local entry = cache[direction]
+    if entry and tick and entry.until_tick > tick and entry.x == x and entry.y == y
+        and entry.surface == entity.surface and entry.force == entity.force then
+        local target = entry.target
+        if not target then return nil end
+        -- A wagon can leave between two looks without becoming invalid. If its geometry
+        -- changed, repeat the original area/force query before any output is committed.
+        if target.valid and target.force == entity.force and target.surface == entity.surface
+            and target.position.x == entry.target_x and target.position.y == entry.target_y
+            and target.orientation == entry.orientation and target.direction == entry.direction then
+            return target, vector
+        end
+    end
     local found = entity.surface.find_entities_filtered({
         area = {{x - 0.1, y - 0.1}, {x + 0.1, y + 0.1}}, type = M.target_types, force = entity.force,
     })
@@ -511,7 +526,9 @@ local function find_target(record, direction, tick)
             break
         end
     end
-    cache[direction] = {target = result or false,
+    cache[direction] = {target = result or false, surface = entity.surface, force = entity.force, x = x, y = y,
+        target_x = result and result.position.x, target_y = result and result.position.y,
+        orientation = result and result.orientation, direction = result and result.direction,
         until_tick = (tick or 0) + (result and M.TARGET_TTL or M.TARGET_RETRY)}
     if result then return result, vector end
 end
@@ -685,6 +702,11 @@ function M.step(record, tick, random)
     record.last_tick = tick
     M.ensure_arrow(record)
     if record.order.condition ~= nil or not record.processed then M.migrate(record) end
+    record.force_index = entity.force.index
+    if record.order.item == M.MATERIAL and record.state ~= "idle" then
+        -- Existing fee-only orders cannot advance; the contents and any remaining charge stay inside.
+        M.cancel(record)
+    end
     if record.circuit then
         local start = emitter.read(entity, S.cmd_start) > 0
         if start and not record.start_high then M.start(record) end

@@ -218,4 +218,6 @@ end
 -- After silhouettes, previews and mode twins: replace the final graphics, not their earlier sources.
 if mods["zzzparanoidal"] then
     require("__zzzparanoidal__/tweaks/custom/graphics-static-animation").apply(data.raw, log)
+elseif switches.defects() then
+    require("prototypes.workshop-sheet")(data.raw)
 end

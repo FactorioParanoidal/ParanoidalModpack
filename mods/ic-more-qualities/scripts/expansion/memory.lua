@@ -144,7 +144,10 @@ function M.remember(kind, record)
     local settings = export_record(kind, record)
     if not (settings and record.surface_index and record.position) then return end
     storage.ic_replaced = storage.ic_replaced or {}
-    storage.ic_replaced[key_of(record.surface_index, record.position)] = {tick = game.tick, settings = settings}
+    local force_index = record.entity.valid and record.entity.force.index or record.force_index
+    storage.ic_replaced[key_of(record.surface_index, record.position)] = {
+        tick = game.tick, force_index = force_index, settings = settings,
+    }
     -- The destroyed event may arrive after the replacement was built: look for it now.
     local surface = game.get_surface(record.surface_index)
     if not surface then return end
@@ -164,9 +167,19 @@ function M.consume(entity, hooks)
     local key = key_of(entity.surface.index, entity.position)
     local entry = replaced[key]
     if not entry then return entity end
+    if game.tick - entry.tick > REPLACE_TICKS then
+        replaced[key] = nil
+        return entity
+    end
+    if entry.force_index and entity.force.index ~= entry.force_index then return entity end
+    local settings = entry.settings
+    if not ((settings.workshop and entity.name == names.workshop)
+        or (settings.post and entity.name == names.post)
+        or (settings.mode and modes.eligible(entity))) then
+        return entity
+    end
     replaced[key] = nil
-    if game.tick - entry.tick > REPLACE_TICKS then return entity end
-    return M.import(entity, entry.settings, hooks)
+    return M.import(entity, settings, hooks)
 end
 
 function M.cleanup()

@@ -18,6 +18,12 @@ Date: 2026. 10. 14
     - Preserve fluid amount and temperature when changing production modes in Factorio 2.1, including connected fluid networks; restore each shared segment once without duplicating fluid left in pipes.
     - Reject production-mode changes on script-protected unminable machines before fast replacement and show an explanatory message, keeping their protection and mode record intact.
     - QueueToFrontLimited integration: exclude reconsumed cancellation returns from deferred defect rolls, without damaging spare items; actual leftovers and ordinary cancellations retain their rolls. Added same-tick begin/end_queue_reorder remote functions.
+    - Loads the workshop's split animation and intact reference frame without the optional pack.
+    - Checks active quality clamps after speed changes and evaluates new machine crafts against their live force.
+    - Restores the 20-tick defective-building smoke cadence even in small registries.
+    - Settles scripted workshop work at the preceding power sample, and holds paid output attempts while paused.
+    - Reanchors workshop and post helpers on accepted moves; only a compatible replacement can claim temporary settings.
+    - Rechecks moving output targets and excludes the processing fee itself from selectable orders.
   Features:
     - Publishes get_order_completed_event only after the final accepted copies of a specific-quality control-post order reach its output. State advances before callbacks; cancelled, empty and blocked orders do not qualify. Costs, timing and quality are unchanged.
     - Look of defective buildings: a defective building is always darker than a standard one, brightness 75% / 65% / 55% / 45% / 35% at -1 ... -5, with a warm rust cast growing with the grade (luminance kept), and dark smoke while working: buildings with their own smoke (furnaces, burner drills, boilers, steam engines) add it at their chimney, other machines, labs and generators puff from the top with a chance of grade/5; the smoke is blended from the base smoke into the train smoke (50 / 70 / 85 / 94%), -5 is an exact copy of train-smoke; 1-3 smokes per look, one look per building every 20 ticks. Standard and positive quality are unchanged.
@@ -206,13 +212,13 @@ Date: 2026. 10. 10
 Version: 1.0.5
 Date: 2024. 12. 20
   Changes:
-	- Added RU translation
+    - Added RU translation
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.4
 Date: 2024. 12. 05
   Changes:
     - Added optional mod for Tweaks (contains additional module quality options)
-	- New configuration where it is possible to unlock the first qualities earlier than in the oil phase
+    - New configuration where it is possible to unlock the first qualities earlier than in the oil phase
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 2024. 11. 30

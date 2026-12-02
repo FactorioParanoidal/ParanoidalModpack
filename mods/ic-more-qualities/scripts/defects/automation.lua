@@ -243,6 +243,14 @@ function M.on_tick(tick, context)
     local s = storage.ic_defects
     if not s then return end
     if s.version ~= M.VERSION then s = state() end
+    if s.force_recheck and tick >= s.force_recheck then
+        s.force_recheck = nil
+        for _, record in pairs(s.records) do
+            if record.entity.valid and record.entity.force.index ~= record.force_index then
+                wheel.advance(s.buckets, record, tick)
+            end
+        end
+    end
     local bucket = wheel.take(s.buckets, tick)
     if not bucket then return end
     local ctx = context()
@@ -254,6 +262,8 @@ function M.on_tick(tick, context)
             if not entity.valid then
                 records[record.id] = nil
             else
+                -- The same unit can be reassigned without a build or merge event.
+                record.force_index = entity.force.index
                 local level = level_of(s, record.force_index)
                 local delay, warning
                 if record.kind == "drill" then
@@ -322,6 +332,12 @@ function M.register(enabled, context, events)
     events.on(defines.events.on_research_reversed, research_changed)
     events.on(defines.events.on_force_reset, function(event) invalidate_level(event.force) end)
     events.on(defines.events.on_technology_effects_reset, function(event) invalidate_level(event.force) end)
+    events.on(defines.events.on_runtime_mod_setting_changed, function(event)
+        if enabled() and event.setting == "bpsb-isolation-level" then
+            -- Recheck after all setting handlers, irrespective of optional mod load order.
+            state().force_recheck = event.tick + 1
+        end
+    end)
     events.on(defines.events.on_tick, function(event)
         if not enabled() then return end
         local tick = event.tick

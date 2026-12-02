@@ -117,7 +117,7 @@ function M.draw(entity)
     s.smoke_index[unit] = #list
 end
 
-function M.on_tick()
+function M.on_tick(tick)
     local s = storage.ic_look
     if not s then return end
     -- An older save (soot stains): everything is drawn again once, without them.
@@ -127,10 +127,17 @@ function M.on_tick()
     end
     local list = s.smoke
     local total = #list
-    if total == 0 then return end
+    if total == 0 then
+        s.smoke_credit = nil
+        return
+    end
+    -- Keep the fractional quota, not one rounded-up look on every tick.
+    local credit = (s.smoke_credit or 0) + total
+    local budget = math.floor(credit / SMOKE_PERIOD)
+    s.smoke_credit = credit % SMOKE_PERIOD
     local working = defines.entity_status.working
     local cursor = s.cursor
-    for _ = 1, math.ceil(total / SMOKE_PERIOD) do
+    for _ = 1, budget do
         if cursor > #list then cursor = 1 end
         local record = list[cursor]
         if not record then break end
@@ -140,7 +147,9 @@ function M.on_tick()
             forget_smoke(s, record.u)
             s.objects[record.u] = nil
         else
-            if entity.status == working and (record.own or math.random() * 5 < record.g) then
+            local due = not record.smoke_tick or tick - record.smoke_tick >= SMOKE_PERIOD
+            if due then record.smoke_tick = tick end
+            if due and entity.status == working and (record.own or math.random() * 5 < record.g) then
                 local position = entity.position
                 local surface = entity.surface
                 local name = rules.smoke_prefix .. record.g

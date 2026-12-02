@@ -164,9 +164,13 @@ function M.step(record, level, ctx)
     craft.progress = progress
     local left = (1 - progress) * full
     -- Completed but held (output blocked): poll well inside the next craft's duration.
-    if left < 1 then return math.max(1, math.floor(full / 2)) end
-    local after = math.ceil(left) + 1
-    if machine.recycler then return math.min(after, recycler_idle(entity, machine, false)) end
+    local after = left < 1 and math.max(1, math.floor(full / 2)) or math.ceil(left) + 1
+    if recipe.normal_result and quality_name_ ~= "normal" then
+        -- Beacon supply can change without waking the machine. Only poll the active clamp path
+        -- at the shortest supported craft interval, not every dormant machine.
+        after = math.min(after, M.MIN_TICKS)
+    end
+    if left >= 1 and machine.recycler then return math.min(after, recycler_idle(entity, machine)) end
     return after
 end
 

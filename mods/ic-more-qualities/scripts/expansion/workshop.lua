@@ -227,7 +227,8 @@ function M.track(entity, settings)
     record = {
         id = entity.unit_number, entity = entity, next_tick = 0, status = nil,
         settings = {reset_positive = false, circuit = false, mode = "normal"},
-        surface_index = entity.surface.index, position = {x = entity.position.x, y = entity.position.y},
+        surface_index = entity.surface.index, force_index = entity.force.index,
+        position = {x = entity.position.x, y = entity.position.y},
     }
     s.records[record.id] = record
     wheel.add(s.buckets, record, game.tick + 1)
@@ -270,6 +271,35 @@ function M.forget(id)
     s.records[id] = nil
 end
 
+-- A speed sample applies from the look that measured it until the next boundary.
+local function settle_script(attempt, tick)
+    local dt = math.max(0, tick - (attempt.last_tick or tick))
+    if attempt.running and attempt.speed and attempt.progress < 1 then
+        attempt.progress = math.min(1, attempt.progress + dt * attempt.speed)
+    end
+    attempt.last_tick = tick
+end
+
+function M.reanchor(record)
+    local host, part = record.entity, record.interface
+    if not (part and part.valid and part.surface == host.surface and part.force == host.force
+        and part.position.x == host.position.x and part.position.y == host.position.y) then
+        if record.sc then
+            settle_script(record.sc, game.tick)
+            record.sc.running, record.sc.speed = false, nil
+        end
+        local demand = host.prototype.get_max_energy_usage(host.quality)
+        power.destroy(part)
+        record.interface = power.create(host, names.workshop_power)
+        power.set(record.interface, demand)
+        host.disabled_by_script = true
+    end
+    if record.settings.circuit then emitter.reanchor(record) end
+    record.surface_index, record.force_index = host.surface.index, host.force.index
+    record.position = {x = host.position.x, y = host.position.y}
+    M.wake(record)
+end
+
 function M.rescan(entities)
     local s = M.state()
     for id, record in pairs(s.records) do
@@ -281,14 +311,8 @@ function M.rescan(entities)
             if record then
                 -- Prototypes may have changed with the configuration.
                 record.max_power, record.inventories, record.idle_look, record.look = nil, nil, nil, nil
-                M.wake(record)
                 ensure_drive(entity)
-                if not (record.interface and record.interface.valid) then
-                    record.interface = power.create(entity, names.workshop_power)
-                end
-                if record.settings.circuit and not (record.emitter and record.emitter.valid) then
-                    record.emitter = emitter.create(entity)
-                end
+                M.reanchor(record)
             end
         end
     end
@@ -669,8 +693,7 @@ local function script_step(record, entity, ctx, stack, paused, stop)
         if attempt.kind == "pass" then attempt.progress = 1 end
         record.sc = attempt
     end
-    local dt = math.max(0, tick - attempt.last_tick)
-    attempt.last_tick = tick
+    settle_script(attempt, tick)
     local supply, rate = 1, 0
     if attempt.progress < 1 then
         supply = power.satisfaction(record.interface)
@@ -682,12 +705,10 @@ local function script_step(record, entity, ctx, stack, paused, stop)
                 rules.RESET_MAX_SECONDS * 60)
             rate = 1 / math.max(ticks, 1)
         end
-        -- Progress of the interval since the last look, if the attempt was running then.
-        if attempt.running then attempt.progress = math.min(1, attempt.progress + dt * rate * math.min(1, supply)) end
     end
     local paid = attempt.paid >= 1 or attempt.kind ~= "refine" or (not paused and pay(record, attempt, ctx, force_index))
 
-    if attempt.progress >= 1 - 1e-9 and paid then
+    if not paused and attempt.progress >= 1 - 1e-9 and paid then
         local quality = attempt.kind == "refine" and model.quality_name(attempt.grade)
             or attempt.kind == "reset" and "normal" or attempt.from
         if deliver(record, stack, quality) then
@@ -781,6 +802,8 @@ function M.step(record, ctx)
     observe_completion(record)
     if not entity.valid then return end
     local tick = ctx.tick
+    if not (record.interface and record.interface.valid) then M.reanchor(record) end
+    record.force_index = entity.force.index
     if (record.drive_tick or 0) <= tick then
         ensure_drive(entity)
         record.drive_tick = tick + 600

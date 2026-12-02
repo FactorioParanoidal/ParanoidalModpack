@@ -27,6 +27,15 @@ function M.destroy(emitter)
     if emitter and emitter.valid then emitter.destroy() end
 end
 
+-- Only keep a helper at the live footprint, wired to this host by create().
+function M.reanchor(record)
+    local host, part = record.entity, record.emitter
+    if part and part.valid and part.surface == host.surface and part.force == host.force
+        and part.position.x == host.position.x and part.position.y == host.position.y then return end
+    M.destroy(part)
+    record.emitter, record.emitted = M.create(host), nil
+end
+
 -- values: array of {signal name, value}. Rewrites the section only when something changed.
 function M.set(record, values)
     local emitter = record.emitter

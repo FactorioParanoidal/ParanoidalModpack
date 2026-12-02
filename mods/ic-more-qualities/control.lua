@@ -246,10 +246,22 @@ events.on(defines.events.on_entity_cloned, function(event)
     local destination = event.destination
     if destination and destination.valid and destination.name == names.mode_beacon then destination.destroy() end
 end, {{filter = "name", name = names.mode_beacon}})
--- Moved by a script (dollies): the mode beacon follows.
+-- Only successful opt-in moves get this event (including same-unit Picker moves).
 events.on(defines.events.script_raised_teleported, function(event)
-    if enabled() then modes.wake(event.entity) end
-end, {{filter = "type", type = "assembling-machine"}, {filter = "type", type = "furnace"}})
+    if not enabled() then return end
+    local entity = event.entity
+    if not entity.valid then return end
+    if entity.name == names.workshop then
+        local record = workshop.get(entity)
+        if record then workshop.reanchor(record) end
+    elseif entity.name == names.post then
+        local record = post.get(entity)
+        if record then post.reanchor(record) end
+    else
+        modes.wake(entity)
+    end
+end, {{filter = "type", type = "assembling-machine"}, {filter = "type", type = "furnace"},
+    {filter = "name", name = names.post}})
 
 -- Look of defective buildings (scripts/defects/look.lua): after the expansion handlers, so that a machine
 -- replaced by its mode twin is drawn by the swap hook.
@@ -387,7 +399,7 @@ events.on(defines.events.on_tick, function(event)
     workshop.on_tick(workshop_context)
     post.on_tick(tick)
     modes.on_tick(tick)
-    look.on_tick()
+    look.on_tick(tick)
     if cancel.has_pending() then
         cancel.process(tick, game.get_player, math.random, eligibility.finished(), eligibility.no_defect())
     end
