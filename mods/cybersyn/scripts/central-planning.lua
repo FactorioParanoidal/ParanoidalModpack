@@ -1343,16 +1343,13 @@ local function tick_poll_station(map_data, mod_settings)
 
 		local start_ticks = station.request_start_ticks
 		if start_ticks and next(start_ticks) then
-			local requested_items = inv_requested or {}
-			if requested then
-				for item_hash in pairs(requested) do requested_items[item_hash] = true end
-			end
+			-- Both maps are created only on the first request. Read them without copying or changing either stop's thresholds.
 			for item_hash in pairs(start_ticks) do
-				if not requested_items[item_hash] then
+				if not ((requested and requested[item_hash]) or (inv_requested and inv_requested[item_hash])) then
 					clear_request_tracking(station, item_hash)
 				end
 			end
-			if not next(requested_items) then
+			if not requested and not inv_requested then
 				clear_all_request_tracking(station)
 			end
 		end
