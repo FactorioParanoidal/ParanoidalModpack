@@ -158,11 +158,10 @@ local function open(player, turbine)
     refresh(player.index)
 end
 
-local function update()
-    local wind = storage.wind
-    step(wind)
+local function update_turbines(wind)
+    local share = output(wind)
     local status = {
-        diode = output(wind) >= 0.5 and diode.green or wind.share > 0 and diode.yellow or diode.red,
+        diode = share >= 0.5 and diode.green or wind.share > 0 and diode.yellow or diode.red,
         label = { "twr.status", speed_text(wind), percent(wind) },
     }
     for _, record in pairs(storage.turbines) do
@@ -179,7 +178,7 @@ local function update()
                 turbine.electric_buffer_size = record.max * MAX_MULTIPLIER
                 record.quality_rule = QUALITY_RULE
             end
-            turbine.power_production = output(wind) * record.max
+            turbine.power_production = share * record.max
             turbine.custom_status = status
             local pole = record.pole
             if not (pole and pole.valid) then
@@ -189,6 +188,12 @@ local function update()
             end
         end
     end
+end
+
+local function update()
+    local wind = storage.wind
+    step(wind) -- keep the same clock and RNG draws, including maps with no turbines
+    if next(storage.turbines) then update_turbines(wind) end
     for player_index in pairs(storage.guis) do refresh(player_index) end
 end
 
