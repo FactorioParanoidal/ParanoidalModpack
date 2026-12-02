@@ -18,6 +18,7 @@ Date: 2026-07-29
     - Coalesce drill checks scheduled for the same drill in the same tick without suppressing checks requested on later ticks. Dropping an invalid drill no longer dereferences it in debug mode.
     - Fixed that loaders were not treated as item sources, so belts and chests attached to them could be improperly deconstructed.
   Optimizations:
+    - Skip the debug-only pipe plan traversal and formatting when diagnostics are off. Connection categories, chosen quality, build events and the final diagnostic after placement are preserved.
     - Test the belt traversal stacks without counting their entries, and build detailed belt messages only in debug mode. Traversal and deconstruction order are unchanged.
     - Stop at the first extracting inserter when only its presence is needed; retain the full count in debug mode and reuse the search area for direct and ghost targets.
   Compatibility:

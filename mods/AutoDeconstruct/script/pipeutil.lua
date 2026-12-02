@@ -116,12 +116,15 @@ function pipeutil.build_pipes(drill, pipeType, pipesToBuild)
     end
   end
 
-  local connected = count_connected_endpoints(pipes, endpoints)
-  local refused = 0
-  for _,ghost in pairs(proposed) do
-    if not ghost or not ghost.valid then refused = refused + 1 end
+  -- Raised build events can invalidate a ghost or toggle diagnostics during placement.
+  if storage.debug then
+    local connected = count_connected_endpoints(pipes, endpoints)
+    local refused = 0
+    for _,ghost in pairs(proposed) do
+      if not ghost or not ghost.valid then refused = refused + 1 end
+    end
+    debug_message_with_position(drill, ("План труб: соединено точек %d из %d, отклонено позиций: %d"):format(connected, #pipesToBuild, refused))
   end
-  debug_message_with_position(drill, ("План труб: соединено точек %d из %d, отклонено позиций: %d"):format(connected, #pipesToBuild, refused))
   return pipes
 end
 
@@ -165,12 +168,6 @@ end
 
 
 function pipeutil.find_pipes_to_build(drill)
-  -- Box with coordinates of entity grid boundary
-  local box = snap_box_to_grid(drill.selection_box)
-  -- Box with coordinates of pipes placed inside the entity boundary
-  local pipe_box = {left_top =     vectorAdd(vectorSub(box.left_top, drill.position), {0.5,0.5}),
-                    right_bottom = vectorSub(vectorSub(box.right_bottom, drill.position), {0.5,0.5}) }
-
   -- With the new API, only one check is needed to get the coordinates of each fluidbox that is connected to any fluidbox (including ghosts and undergrounds!)
   local pipes_to_build = {}
   -- Factorio 2.1: LuaEntity::fluidbox removed; PipeConnection::target is the connected LuaEntity.
@@ -229,7 +226,7 @@ function pipeutil.choose_pipe(drill, pipes_to_build)
 
   --log(serpent.line(pipes_to_build))
 
-  if (not drill) or (not drill.valid) or (not pipes_to_build) or (table_size(pipes_to_build)==0) then
+  if (not drill) or (not drill.valid) or (not pipes_to_build) or (not next(pipes_to_build)) then
     return nil
   end
 
@@ -267,10 +264,9 @@ function pipeutil.choose_pipe(drill, pipes_to_build)
   --log(serpent.line(valid_pipes))
 
   -- Make sure the resulting list of pipes includes something real
-  if table_size(valid_pipes) == 0 then
+  if not next(valid_pipes) then
     debug_message_with_position(drill, "Не найден подходящий тип трубы для постройки")
-    
-    return nil 
+    return nil
   end
   
   -- STEP 2: Check surface build conditions
@@ -288,10 +284,9 @@ function pipeutil.choose_pipe(drill, pipes_to_build)
   end
 
   -- Make sure the resulting list of pipes includes something real
-  if table_size(valid_pipes) == 0 then
+  if not next(valid_pipes) then
     debug_message_with_position(drill, "Не найден подходящий тип трубы для постройки")
-    
-    return nil 
+    return nil
   end
   
   -- STEP 3: Pick the first applicable default pipe
@@ -337,13 +332,13 @@ function pipeutil.choose_pipe(drill, pipes_to_build)
   end
   
   if default_pipe.name and default_pipe.count > 0 then
-    debug_message_with_position(drill, "Выбрана доступная труба по умолчанию "..serpent.line(default_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей")
+    if storage.debug then debug_message_with_position(drill, "Выбрана доступная труба по умолчанию "..serpent.line(default_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей") end
     return default_pipe
   elseif available_pipe.name then
-    debug_message_with_position(drill, "Выбрана доступная труба "..serpent.line(available_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей")
+    if storage.debug then debug_message_with_position(drill, "Выбрана доступная труба "..serpent.line(available_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей") end
     return available_pipe
   elseif default_pipe.name then
-    debug_message_with_position(drill, "Выбран призрак трубы по умолчанию "..serpent.line(default_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей")
+    if storage.debug then debug_message_with_position(drill, "Выбран призрак трубы по умолчанию "..serpent.line(default_pipe).." из списка "..serpent.line(valid_pipes).." для соединения соседей") end
     return default_pipe
   else
     debug_message_with_position(drill, "Не найден подходящий тип трубы для замены истощённого жидкостного бура.")
