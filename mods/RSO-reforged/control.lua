@@ -651,7 +651,7 @@ script.on_event(defines.events.on_entity_died, function(event)
 					local site = list[i]
 					if site.kind == "guard" and (site.x - p.x)^2 + (site.y - p.y)^2 <= GUARD_RADIUS^2
 						and entity.surface.count_entities_filtered{position = {site.x, site.y}, radius = GUARD_RADIUS,
-							type = "unit-spawner", force = entity.force} <= 1 then
+							type = "unit-spawner", force = entity.force, limit = 2} <= 1 then
 						table.remove(list, i)
 						local force = event.force
 						if force and force.valid and #force.players > 0 then
@@ -693,7 +693,8 @@ local function spawn_vein(surface, name, pos, size, richness, min_amount, rng)
 		local position = spot[1]
 		surface.create_entity{name = name, position = position, force = neutral,
 			amount = floor(min_amount + density * spot[2]), raise_built = true}
-		box = {min(box[1], position[1]), min(box[2], position[2]), max(box[3], position[1]), max(box[4], position[2])}
+		box[1], box[2] = min(box[1], position[1]), min(box[2], position[2])
+		box[3], box[4] = max(box[3], position[1]), max(box[4], position[2])
 	end
 	surface.destroy_decoratives{area = {{box[1] - 2, box[2] - 2}, {box[3] + 3, box[4] + 3}}}
 	return box
