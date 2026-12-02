@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-11-03
   Optimizations:
+    - Stop the outpost drill count at the required size, and test a moving train's station with only as many fixed and walking inserters as are needed to hold it.
     - Limit wall, ore and guard counts where only a threshold decides the action. Fighting raids still weigh every turret; lair selection, target order and RNG are unchanged.
   Bugfixes:
     - Return stored carriages with their recorded health, including when returned as items.

@@ -46,10 +46,11 @@ infection.on_infected["fluid-wagon"] = watch
 infection.on_infected["artillery-wagon"] = watch
 
 -- Whichever side they're on, and whether they've come alive yet, as the ones near it soon will have.
-local function inserters_nearby(carriage)
+local function enough_inserters(carriage)
   local surface, position = carriage.surface, carriage.position
-  return surface.count_entities_filtered{position = position, radius = station_radius, type = "inserter"}
-    + surface.count_entities_filtered{position = position, radius = station_radius, name = walking_inserters}
+  local fixed = surface.count_entities_filtered{position = position, radius = station_radius, type = "inserter", limit = inserters_to_hold}
+  local needed = inserters_to_hold - fixed
+  return needed <= 0 or surface.count_entities_filtered{position = position, radius = station_radius, name = walking_inserters, limit = needed} >= needed
 end
 
 local function has_locomotive(the_train)
@@ -115,7 +116,7 @@ local function update_leaving(entry, the_train)
 end
 
 local function hold_if_at_a_station(state, entry, the_train)
-  if entry.done_holding or inserters_nearby(entry.entity) < inserters_to_hold then return end
+  if entry.done_holding or not enough_inserters(entry.entity) then return end
   state.holds[the_train.id] = {timeout = game.tick + hold_timeout}
   the_train.manual_mode = true
   the_train.speed = 0

@@ -63,6 +63,8 @@ end
 -- The best outpost on one surface: see find_outpost.
 local function best_on(surface, force, away, best)
   local min_drills, radius = config.get("min-outpost-drills"), config.get("outpost-radius")
+  -- Admin overrides can be arbitrary numbers; only pass a valid limit to the engine.
+  local count_limit = min_drills >= 1 and min_drills <= 100 and math.ceil(min_drills) or nil
   local min_distance = config.get("min-outpost-distance") ^ 2
   local spawn = force.get_spawn_position(surface)
   for _, drill in pairs(surface.find_entities_filtered{type = "mining-drill", force = force}) do
@@ -73,7 +75,7 @@ local function best_on(surface, force, away, best)
     if side < 0 then side = -1 end
     local better = not best.drill or side < best.side or (side == best.side and distance > best.distance)
     if distance >= min_distance and better and infection.can_infect(drill, true) then
-      local nearby = surface.count_entities_filtered{position = drill.position, radius = radius, type = "mining-drill", force = force}
+      local nearby = surface.count_entities_filtered{position = drill.position, radius = radius, type = "mining-drill", force = force, limit = count_limit}
       if nearby >= min_drills then
         best.drill, best.side, best.distance = drill, side, distance
       end
