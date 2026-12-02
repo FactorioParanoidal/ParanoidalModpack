@@ -743,7 +743,7 @@ local function pick_site(surface, landing, away)
   for _, at in pairs(tries) do
     local spot = surface.find_non_colliding_position(core_name, at, 24, 1)
     if spot and surface.count_entities_filtered{position = spot, radius = 48, force = target_force, limit = 1} == 0 then
-      local ore = surface.count_entities_filtered{position = spot, radius = 40, type = "resource"}
+      local ore = surface.count_entities_filtered{position = spot, radius = 40, type = "resource", limit = site_ore}
       if not best or ore > best_ore then best, best_ore = spot, ore end
       if ore >= site_ore then break end
     end
@@ -919,11 +919,12 @@ end
 
 -- How much it wants this, or nil if it can't take it. turret_forces: whose turrets guard it.
 local function score(state, surface, entity, turret_forces)
-  if not (takeable(entity) and infection.can_infect(entity, true)) then return nil end
-  local turrets = #turret_forces > 0 and surface.count_entities_filtered{position = entity.position, radius = turret_sight, type = turret_types, force = turret_forces} or 0
+  local info = shared.source_info(entity.name)
+  if not (info or entity.type == "spider-vehicle") or not infection.can_infect(entity, true) then return nil end
+  local turrets = #turret_forces > 0 and surface.count_entities_filtered{position = entity.position, radius = turret_sight,
+    type = turret_types, force = turret_forces, limit = not state.effects.fight and 1 or nil} or 0
   if turrets > 0 and not state.effects.fight then return nil end
   local value = 1 - turrets * 2
-  local info = shared.source_info(entity.name)
   if not state.catalogue[info and info.as or entity.name] then value = value + 10 end
   if shared.is_energy_type[entity.type] then value = value + (entity.type == "reactor" and reactor_score or energy_score) end
   if shared.is_assault_type[entity.type] then value = value + assault_score end

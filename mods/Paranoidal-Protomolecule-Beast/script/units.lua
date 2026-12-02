@@ -610,7 +610,7 @@ local function try_walls(record)
   if given_up(record) then return false end
   -- Only over to enough of them together, as there's no use going to ones too far apart to take.
   for _, wall in pairs(surface.find_entities_filtered{position = position, radius = wall_sight_radius, type = "wall", limit = wall_sight_limit}) do
-    if surface.count_entities_filtered{position = wall.position, radius = wall_grab_radius - 1, type = "wall"} >= needed then
+    if surface.count_entities_filtered{position = wall.position, radius = wall_grab_radius - 1, type = "wall", limit = needed} >= needed then
       if in_vain(record, wall.position) then return false end
       entity.commandable.set_command{type = defines.command.go_to_location, destination = wall.position, radius = 3}
       return true
