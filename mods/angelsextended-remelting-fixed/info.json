@@ -10,7 +10,9 @@
   "dependencies": [
     "angelssmelting >= 0.4.0",
     "reskins-angels",
-    "? bobplates >= 0.15.0",
+    "bobplates >= 2.1.0",
+    "bobelectronics >= 2.1.0",
+    "boblogistics >= 2.1.0",
     "? paranoidal-clowns",
     "? ShinyAngelGFX >= 0.15.10",
     "! Better_Strand_Casting"

@@ -37,7 +37,7 @@ if settings.startup["remelting-smooth-integration"].value then
 	--SILVER
 	OV.add_unlock("angels-silver-smelting-2", "molten-silver-remelting")
 	--SOLDER
-	OV.add_unlock("angels-liquid-molten-solder-2", "molten-solder-remelting")
+	OV.add_unlock("angels-solder-smelting-2", "molten-solder-remelting")
 	--STEEL
 	OV.add_unlock("angels-steel-smelting-2", "molten-steel-remelting")
 	--TIN
@@ -46,12 +46,6 @@ if settings.startup["remelting-smooth-integration"].value then
 	OV.add_unlock("angels-titanium-smelting-2", "molten-titanium-remelting")
 	--ZINC
 	OV.add_unlock("angels-zinc-smelting-2", "molten-zinc-remelting")
-else
-	require("prototypes.technology.remelting-technology-optional")
-
-	aragasmods.functions.OV.disable_technology("remelting-tier-4")
-	aragasmods.functions.OV.disable_technology("remelting-tier-5")
-	aragasmods.functions.OV.disable_technology("remelting-tier-6")
 end
 --DYNAMIC OVERRIDES
 --require("prototypes.recipes.remelting-entity-angels")

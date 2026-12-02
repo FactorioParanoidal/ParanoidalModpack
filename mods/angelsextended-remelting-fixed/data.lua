@@ -56,3 +56,15 @@ end
 if mods["ShinyAngelGFX"] and iconset then -- Check if iconset exist as it could be edited in the future
     require("prototypes.remelting-override-shinygfx")
 end
+
+-- The legacy coordinates mark the adjacent pipe tile. In 2.1 the position is
+-- on the machine and the direction points to that neighbouring tile.
+for _, name in ipairs({ "alloy-mixer", "alloy-mixer-2", "alloy-mixer-3", "alloy-mixer-4" }) do
+    for _, box in ipairs(data.raw["assembling-machine"][name].fluid_boxes) do
+        local input = box.production_type == "input"
+        for _, connection in ipairs(box.pipe_connections) do
+            connection.position[2] = connection.position[2] + (input and -1 or 1)
+            connection.direction = input and defines.direction.south or defines.direction.north
+        end
+    end
+end
