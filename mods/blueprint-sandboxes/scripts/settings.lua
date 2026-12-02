@@ -15,8 +15,29 @@ Settings.godAsyncDeleteRequestsPerTick = BPSB.pfx .. "god-async-delete-per-tick"
 Settings.labsAbsorbPollution = BPSB.pfx .. "labs-absorb-pollution"
 Settings.qualityEntityPlanners = BPSB.pfx .. "quality-entity-planners"
 
+local function requests_and_chart(event)
+    God.HandleAllSandboxRequests(event)
+    RemoteView.ChartAndGenerateOccupiedSandboxes()
+end
+
+-- A loaded save may have no lastSettingForAsyncGodTick, or it can predate the current binding.
+local registered_interval
 function Settings.SetupConditionalHandlers()
-    script.on_nth_tick(settings.global[Settings.godAsyncTick].value, God.HandleAllSandboxRequests)
+    local interval = settings.global[Settings.godAsyncTick].value
+    local chart = RemoteView.chartAllSandboxesTick
+    if registered_interval and registered_interval ~= interval and registered_interval ~= chart then
+        script.on_nth_tick(registered_interval, nil)
+    end
+    if interval == chart then
+        -- The engine has one handler per interval, so sharing an interval must not replace either job.
+        script.on_nth_tick(chart, requests_and_chart)
+    else
+        if not registered_interval or registered_interval == chart then
+            script.on_nth_tick(chart, RemoteView.ChartAndGenerateOccupiedSandboxes)
+        end
+        script.on_nth_tick(interval, God.HandleAllSandboxRequests)
+    end
+    registered_interval = interval
 end
 
 ---@param event EventData.on_runtime_mod_setting_changed
@@ -45,8 +66,7 @@ function Settings.OnRuntimeSettingChanged(event)
         Force.SyncAllForces()
     elseif event.setting == Settings.godAsyncTick then
         local newValue = settings.global[Settings.godAsyncTick].value
-        script.on_nth_tick(storage.lastSettingForAsyncGodTick, nil)
-        script.on_nth_tick(newValue, God.HandleAllSandboxRequests)
+        Settings.SetupConditionalHandlers()
         storage.lastSettingForAsyncGodTick = newValue
     end
 end
