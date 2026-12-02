@@ -3,6 +3,7 @@ Version: 8.1.32
   Bugfixes:
     - Preserve native stack defaults without the optional pack policy; scale barrel statistics with the batch and keep unrelated sand products separate.
     - Match burner-lab mining returns to the component recipe, scale MK3 train batteries with their capacity setting, and apply the six ore mining times to their mining properties.
+    - With Angels Industries technology overhaul, the Beta 8 science foundation and bulk price adjustments no longer restore vanilla packs or move the satellite unlock.
     - Infinite coal keeps its own mining time instead of receiving an unused top-level field.
     - Respect the unit-artifact switch and restore the faction loot rows. Explain which mod controls infinite-ore fluids, belt speeds and module settings.
     - Keep valid internal turret fuel, refresh connected gas-tank prompts after flushing, and keep the deployment deadline when turning a turret.

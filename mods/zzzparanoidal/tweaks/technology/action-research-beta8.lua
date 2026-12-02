@@ -1,6 +1,7 @@
 -- Технологии 2.0, открывавшиеся за действие (research_trigger), возвращены на обычную цену в банках из Beta 8.
 -- Меняются только цена, количество и время; предварительные технологии и эффекты не трогаются.
 -- Не созданные модом технологии пропускаются: бобовские топоры есть только при bobmods-mining-miningaxes.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local R, G, B = { "automation-science-pack", 1 }, { "logistic-science-pack", 1 }, { "chemical-science-pack", 1 }
 local P, U = { "production-science-pack", 1 }, { "utility-science-pack", 1 }
 

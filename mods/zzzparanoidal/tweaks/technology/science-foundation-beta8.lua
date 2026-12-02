@@ -1,6 +1,8 @@
 -- Базовые связи науки по финальному normal-дампу Beta 8.
 -- После OV.execute. Эффекты 2.0 сохраняем, кроме переноса открытия спутника.
 -- Цемент III–IV переносится вместе с фиолетовой наукой, иначе возникает цикл.
+-- In Industries tech mode keep its science tree and the silo unlock for the launch trigger.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local prerequisites = {
 	["stone-wall"] = {},
 	["military-science-pack"] = { "military-2", "stone-wall", "gun-turret" },

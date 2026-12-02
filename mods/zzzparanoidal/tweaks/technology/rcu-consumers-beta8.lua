@@ -28,6 +28,9 @@ local patch = {
 		prerequisites = { "military-4", "rocketry", "radar", "bob-rtg", "bob-tankotron", "rocket-control-unit" },
 	},
 }
+-- The normal silo table assumes satellite was moved to a paid space-science tech.
+-- Industries retains the silo unlock and the satellite launch trigger; keep that pair intact.
+if mods["angelsindustries"] and angelsmods.industries.tech then patch["rocket-silo"] = nil end
 for name, fields in pairs(patch) do
 	local prototype = data.raw.technology[name]
 	if prototype then for field, value in pairs(fields) do prototype[field] = value end end

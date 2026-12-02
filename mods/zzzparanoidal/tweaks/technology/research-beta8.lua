@@ -5,6 +5,25 @@
 
 local technologies = data.raw.technology
 
+-- The slot bonus and level range are independent of the science system.
+local function apply_toolbelt_effects()
+    for _, name in ipairs({"toolbelt", "toolbelt-2", "toolbelt-3", "toolbelt-4", "toolbelt-5"}) do
+        local technology = technologies[name]
+        for _, effect in ipairs(technology and technology.effects or {}) do
+            if effect.type == "character-inventory-slots-bonus" then effect.modifier = 10 end
+        end
+    end
+    if technologies["toolbelt-5"] then
+        technologies["toolbelt-5"].max_level = 13
+        technologies["toolbelt-6"] = nil -- overlaps the levels of toolbelt-5
+    end
+end
+
+if mods["angelsindustries"] and angelsmods.industries.tech then
+    apply_toolbelt_effects()
+    return
+end
+
 -- [id 2.0] = {count | formula, time, ingredients}; комментарий — решение и исследование Beta 8.
 local units = {
     ["advanced-depleted-uranium-smelting-1"] = {count = 100, time = 30, ingredients = {{"automation-science-pack", 1}, {"logistic-science-pack", 1}, {"chemical-science-pack", 1}, {"utility-science-pack", 1}, {"production-science-pack", 1}}}, -- Р-3: advanced-depleted-uranium-smelting-1
@@ -215,15 +234,4 @@ if automation_6 and automation_6.prerequisites then
     end
 end
 
--- Р-1 п.3: пояс для инструментов полностью как Beta 8.
-local toolbelt_bonus = 10
-for _, name in ipairs({"toolbelt", "toolbelt-2", "toolbelt-3", "toolbelt-4", "toolbelt-5"}) do
-    local technology = technologies[name]
-    for _, effect in ipairs(technology and technology.effects or {}) do
-        if effect.type == "character-inventory-slots-bonus" then effect.modifier = toolbelt_bonus end
-    end
-end
-if technologies["toolbelt-5"] then technologies["toolbelt-5"].max_level = 13 end
--- toolbelt-6 из 2.0 пересекается с уровнями 5–13: движок не принимает даже скрытый прототип, поэтому удаляем.
--- На него не ссылаются предки и control/миграции модов; aai-industry меняет его max_level раньше, на стадии данных.
-if technologies["toolbelt-5"] then technologies["toolbelt-6"] = nil end
+apply_toolbelt_effects()

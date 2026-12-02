@@ -1,6 +1,7 @@
 -- Beta 8 normal: связи продвинутой электроники и следующей науки.
 -- Соответствие по открываемым цепочкам, не по одному ID/JSON-миграции.
 -- Ранние electronics/bob-electronics, рецепты и эффекты 2.0 здесь не меняются.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local prerequisites = {
 	["advanced-circuit"] = {
 		"plastics", "bob-silicon-processing", "angels-chlorine-processing-1",

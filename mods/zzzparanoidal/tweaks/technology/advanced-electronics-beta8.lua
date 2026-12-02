@@ -1,5 +1,6 @@
 -- Beta 8 normal: четыре открытия electronics III соответствуют нынешним контроллерам Bob.
 -- Только цена и предки; рецепты/свойства модулей и внешних потребителей не меняем.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local technology = data.raw.technology["bob-advanced-processing-unit"]
 if technology and technology.max_level ~= "infinite" and data.raw.technology["bob-ceramics"] then
 	technology.prerequisites = { "processing-unit", "production-science-pack", "bob-ceramics", "automation-4" }

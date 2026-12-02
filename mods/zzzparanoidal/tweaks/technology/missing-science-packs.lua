@@ -1,5 +1,6 @@
 -- Недостающие основные пакеты: технология стоит после технологии, требующей/открывающей пакет, но сама его не требует.
 -- Пакет добавляется в том же количестве, что красный (или первый пакет цены). Применяется после research-beta8.
+if mods["angelsindustries"] and angelsmods.industries.tech then return end
 local add = {
     logistic = {"angels-bio-desert-farming-1", "angels-bio-swamp-farming-1", "angels-bio-temperate-farming-1", "phosphorus-processing-1"},
     chemical = {"bob-pumpjacks-2", "bob-solar-panel-equipment-2", "bob-vehicle-solar-panel-equipment-2", "worker-robots-speed-1",
