@@ -48,21 +48,17 @@ if viewsettings.enable_alerts_hotkey then
 end
 
 function set_map_view(player, state)
-	if player.game_view_settings.show_minimap ~= state then
-		toggle_view(player.index, "show_minimap")
+	local view = player.game_view_settings
+	if view.show_minimap ~= state then
+		view.show_minimap = state
 	end
 end
 
 function updated_selected(event)
+	if not storage.mapview[event.player_index] then return end
 	local player = game.players[event.player_index]
 	local selected = player.selected
-	if storage.mapview[event.player_index] then
-		if selected and viewsettings.hide_minimap_on[selected.type] then
-			set_map_view(player, false)
-		else
-			set_map_view(player, true)
-		end
-	end
+	set_map_view(player, not (selected and viewsettings.hide_minimap_on[selected.type]))
 end
 
 local autohide_minimap = false

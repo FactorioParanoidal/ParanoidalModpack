@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
 Date: 2024.10.24
+  Optimizations:
+    - Skip selection reads when autohide is inactive for the player, and apply a needed minimap change without reading the same view setting twice.
   Bugfixes:
     - Forget a removed player's minimap preference without changing preferences on disconnect.
   Graphics:
