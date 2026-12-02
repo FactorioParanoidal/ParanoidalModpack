@@ -33,7 +33,7 @@ function on_player_selected_area(event, ignore_tiles)
     local ghosts, requests = get_selection_counts(event.entities, ignore_tiles)
 
     -- Open window only if there are non-zero ghost entities
-    if table_size(requests) > 0 then
+    if next(requests) ~= nil then
         local player_index = event.player_index
         local playerdata = get_make_playerdata(player_index)
 
