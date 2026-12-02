@@ -512,28 +512,29 @@ end
 
 function get_random_lesser_boss(evolution,surface,no_spitter)
 if not evolution then evolution = get_evo_here(surface) end
+		local active_mods = script.active_mods
 		local list = {'maf-boss-biter-','maf-boss-acid-spitter-'}
-		if script.active_mods['ArmouredBiters'] then table.insert(list,'maf-boss-armoured-biter-') end
+		if active_mods['ArmouredBiters'] then table.insert(list,'maf-boss-armoured-biter-') end
 		
-		if script.active_mods['Cold_biters'] then 
-			if (not surface) or #surface.find_entities_filtered{name='cb-cold-spawner',limit=1}>0 then 
+		if active_mods['Cold_biters'] then
+			if (not surface) or surface.count_entities_filtered{name='cb-cold-spawner',limit=1}>0 then
 			table.insert(list,'maf-boss-frost-biter-')
 			if not no_spitter then table.insert(list,'maf-boss-frost-spitter-') end
 			end	end
-		if script.active_mods['Explosive_biters'] then 
-			if (not surface) or #surface.find_entities_filtered{name='explosive-biter-spawner',limit=1}>0 then 
+		if active_mods['Explosive_biters'] then
+			if (not surface) or surface.count_entities_filtered{name='explosive-biter-spawner',limit=1}>0 then
 			table.insert(list,'maf-boss-explosive-biter-')
 			if not no_spitter then table.insert(list,'maf-boss-explosive-spitter-') end
 			end	end
 		
-		if script.active_mods['Toxic_biters'] then 
-			if (not surface) or #surface.find_entities_filtered{name='toxic-biter-spawner',limit=1}>0 then 
+		if active_mods['Toxic_biters'] then
+			if (not surface) or surface.count_entities_filtered{name='toxic-biter-spawner',limit=1}>0 then
 			table.insert(list,'maf-boss-toxic-biter-')
 			if not no_spitter then table.insert(list,'maf-boss-toxic-spitter-')	end
 			end	end
 		
-		if script.active_mods['Arachnids_enemy'] then 
-			if (not surface) or #surface.find_entities_filtered{name='arachnid-spawner-unitspawner',limit=1}>0 then 
+		if active_mods['Arachnids_enemy'] then
+			if (not surface) or surface.count_entities_filtered{name='arachnid-spawner-unitspawner',limit=1}>0 then
 			table.insert(list,'maf-boss-arachnid-biter-')
 			end	end
 
@@ -541,7 +542,7 @@ if not evolution then evolution = get_evo_here(surface) end
 			table.insert(list,"cyborg_strafer-boss-")
 			end	
 
-		if (not no_spitter) and script.active_mods['Electric_flying_enemies'] then 
+		if (not no_spitter) and active_mods['Electric_flying_enemies'] then
 			table.insert(list,"walking-electric-unit-boss-")
 			end
 
