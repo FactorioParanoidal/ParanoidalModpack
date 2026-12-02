@@ -4,13 +4,17 @@ local status_key = "junktrain-status.wagon-only"
 
 local function has_wagon_target(pump)
   local input_connected, output_connected = false, false
-  for _, connection in pairs(pump.get_fluid_box_pipe_connections(1) or {}) do
-    if connection.target and connection.target.valid then
+  local connections = pump.get_fluid_box_pipe_connections(1)
+  if not connections then return false end
+  for _, connection in pairs(connections) do
+    local target = connection.target
+    if target and target.valid then
       if connection.flow_direction == "input" then
         input_connected = true
       else
         output_connected = true
       end
+      if input_connected and output_connected then return false end
     end
   end
   -- A train next to two ground connections must never enable pipeline transfer.
@@ -19,7 +23,8 @@ local function has_wagon_target(pump)
   local targets = output_connected and pump.pump_input_rail_targets or pump.pump_output_rail_targets
   for _, rail in pairs(targets) do
     for _, wagon in pairs(pump.surface.find_entities_filtered({area = rail.bounding_box, type = "fluid-wagon"})) do
-      if wagon.train and wagon.train.speed == 0 then return true end
+      local train = wagon.train
+      if train and train.speed == 0 then return true end
     end
   end
   return false
@@ -37,13 +42,22 @@ local function update(pump)
   end
 end
 
+function station_pumps.sync_tick()
+  local pumps = storage.station_pumps
+  -- A save without the registry still gets its first-tick discovery.
+  script.on_event(defines.events.on_tick, (not pumps or next(pumps)) and station_pumps.on_tick or nil)
+end
+
 function station_pumps.on_built(event)
   local entity = event.entity or event.destination
   if not (entity and entity.valid) then return end
   if entity.name == pump_name then
-    storage.station_pumps = storage.station_pumps or {}
-    storage.station_pumps[entity.unit_number] = entity
+    local pumps = storage.station_pumps
+    if not pumps then station_pumps.rebuild(); return end
+    local was_empty = not next(pumps)
+    pumps[entity.unit_number] = entity
     update(entity)
+    if was_empty then station_pumps.sync_tick() end
   elseif entity.fluids_count > 0 then
     -- A newly attached ground port must disable the pump before this tick's transfer.
     local box = entity.bounding_box
@@ -64,13 +78,16 @@ function station_pumps.rebuild()
       update(pump)
     end
   end
+  station_pumps.sync_tick()
 end
 
 function station_pumps.on_tick()
-  if not storage.station_pumps then station_pumps.rebuild() end
-  for id, pump in pairs(storage.station_pumps) do
-    if pump.valid then update(pump) else storage.station_pumps[id] = nil end
+  local pumps = storage.station_pumps
+  if not pumps then return station_pumps.rebuild() end
+  for id, pump in pairs(pumps) do
+    if pump.valid then update(pump) else pumps[id] = nil end
   end
+  if not next(pumps) then station_pumps.sync_tick() end
 end
 
 return station_pumps
