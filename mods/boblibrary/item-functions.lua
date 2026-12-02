@@ -5,13 +5,12 @@ end
 function bobmods.lib.item.get_type(name) --returns actual item type
   local item_type = nil
   if type(name) == "string" then
+    -- Fluids take precedence over every item subtype, even on a name collision.
+    if data.raw.fluid and data.raw.fluid[name] then return "fluid" end
     for type_name, _ in pairs(defines.prototypes["item"]) do
       if data.raw[type_name] and data.raw[type_name][name] then
         item_type = type_name
       end
-    end
-    if data.raw.fluid and data.raw.fluid[name] then
-      item_type = "fluid"
     end
   else
     log("Item name is not a string")
