@@ -964,7 +964,6 @@ local trees = {
       {r = 200, g = 150, b = 255},
       {r = 160, g = 150, b = 160},
     },
-    tile_restriction = not_sand,
     tags = {"purple", "white"},
     tile_restriction = grass_dirt,
   },

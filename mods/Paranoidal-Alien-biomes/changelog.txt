@@ -8,6 +8,7 @@ Version: 9.8.6
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 08. 11. 2026
   Changes:
+    - Removed the shadowed tile restriction on the dryland dreamtrap; its grass and dirt tiles are unchanged.
     - Paranoidal packaging: moved the complete maintenance toolkit, reports, plans and upstream manifests to the local development workspace. Generated Lua and all game assets are unchanged.
   Changes:
     - Renamed the mod to Paranoidal-Alien-biomes (Paranoidal Alien Biomes), version 9.8.6.
