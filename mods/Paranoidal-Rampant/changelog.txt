@@ -2,6 +2,7 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - Removing a squad from a chunk no longer counts all other squads just to decide whether to forget the chunk's empty set.
     - Removed the duplicate minor-resistance entry on the fire biter spawner, preserving its effective resistance list.
     - Ending the truce on Nauvis no longer posts a chat message. The truce and notifications on other surfaces are unchanged.
     - Native No Enemies suppresses truce information and enemy warnings the same way as a zero enemy base size.

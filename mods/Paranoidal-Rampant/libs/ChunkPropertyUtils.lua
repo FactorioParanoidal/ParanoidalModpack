@@ -342,7 +342,7 @@ function chunkPropertyUtils.removeSquadFromChunk(map, squad)
     local squads = chunkToSquad[chunk]
     if squads then
         squads[squad.groupNumber] = nil
-        if (table_size(squads) == 0) then
+        if next(squads) == nil then
             chunkToSquad[chunk] = nil
         end
     end
