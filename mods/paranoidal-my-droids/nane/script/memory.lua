@@ -566,11 +566,26 @@ memory.on_ruin_spawned = function(event)
   end
 end
 
+local function retire_axiom6(a6, surface_name)
+  if (a6.cards_due or 0) > 0 then
+    a6.retired_site = {surface_index = a6.surface, surface_name = surface_name or a6.surface_name, position = a6.position,
+                       force_index = a6.origin_force_index}
+  end
+  a6.surface, a6.surface_name, a6.world, a6.position, a6.husk, a6.hold = nil, nil, nil, nil, nil, nil
+  -- Keep any unpaid remainder in the record; another world's hull is not its owner.
+  a6.state = (a6.cards_due or 0) > 0 and "retired" or "none"
+end
+
 -- The husk and her two cards are separate receipts. Never retry what the hold has already accepted.
 local function settle_axiom6(a6)
   local ship = a6.hold
   local world = live_world(a6)
-  if not world then return end
+  if not world then
+    -- A saved invalid reference still proves this delivery was tied to a lost
+    -- site. A legacy record with no world at all does not prove that.
+    if a6.world then retire_axiom6(a6) end
+    return
+  end
   if ship and ship.valid and ship.surface == world then
     local inventory = ship.get_inventory(defines.inventory.chest)
     if inventory then a6.cards_due = a6.cards_due - inventory.insert{name = shared.card, count = a6.cards_due} end
@@ -608,6 +623,7 @@ memory.poll_axiom6 = function()
         if not husk then return end
         a6.state, a6.cards_due, a6.hold = "stocking", 2, ship
         a6.surface, a6.world = ship.surface.index, ship.surface
+        a6.surface_name = ship.surface.name
         a6.origin_force_index = player.force.index
         a6.position = {x = ship.position.x, y = ship.position.y}
         a6.husk = husk
@@ -716,10 +732,12 @@ function memory.on_surface_retiring(index)
   if not s then return end
   local world = game.get_surface(index)
   if not world then return end
-  local function erase(rows)
+  local function erase(rows, camps)
     for i = #(rows or {}), 1, -1 do
-      if rows[i].world == world then
-        local line = rows[i].direction
+      local row = rows[i]
+      local owner = camps and camp_world(row, row.direction) or row.world
+      if owner == world then
+        local line = row.direction
         if line and line.valid then line.destroy() end
         table.remove(rows, i)
       end
@@ -731,19 +749,14 @@ function memory.on_surface_retiring(index)
       if f.camp.revealed and not f.camp.capsule and not f.epilogue then f.solved.q5 = nil end
       f.camp, f.direction = nil, nil
     end
-    erase(f.extra_camps)
+    erase(f.extra_camps, true)
     erase(f.pending_tags)
   end
   erase(s.ruins.list)
   local a6 = s.axiom6
   if a6.world == world or (not a6.world and a6.husk and a6.husk.valid and a6.husk.surface == world) then
-    if (a6.cards_due or 0) > 0 then
-      a6.retired_site = {surface_index = index, surface_name = world.name, position = a6.position,
-                         force_index = a6.origin_force_index}
-    end
-    a6.surface, a6.world, a6.position, a6.husk, a6.hold = nil, nil, nil, nil, nil
-    -- Keep any unpaid remainder in the record; another world's hull is not its owner.
-    a6.state = (a6.cards_due or 0) > 0 and "retired" or "none"
+    a6.surface = index
+    retire_axiom6(a6, world.name)
   end
 end
 
