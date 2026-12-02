@@ -106,7 +106,7 @@ function SummaryPanel:updateSummary(parent, summary)
     end
 
     ---beacons
-    if table_size(summary.beacons) > 0 then
+    if next(summary.beacons) ~= nil then
       GuiElement.add(parent, GuiLabel("beacons_label"):caption({"helmod_common.beacons"}):style("helmod_label_title_frame"))
       local result_table = GuiElement.add(parent, GuiTable("table-beacon"):column(4))
       result_table.style.horizontally_stretchable = false

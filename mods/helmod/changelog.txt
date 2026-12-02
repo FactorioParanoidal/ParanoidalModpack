@@ -37,6 +37,7 @@ Date: 2026-06-19
     - Fixed module limitation in Recipe Edition
     - Fixed case-insensitive selector filter for non-ASCII letters (Cyrillic, Latin-1/Extended-A, Greek)
   Optimizations:
+    - When showing beacon summaries or copying building counts to a combinator, check for the first entry instead of counting the whole group before reading it.
     - Selector list build resolves selector rules once per step instead of once per recipe
     - Cached script.active_mods and the quality feature flag, both rebuilt a table on every read
     - Selector name filter is applied before splitting the list into steps, filtered lists build in one step

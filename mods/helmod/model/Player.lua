@@ -440,8 +440,8 @@ function Player.setSmartToolBuildingConstantCombinator(block)
     table.insert(groups, {name="modules",type="item"})
     local index = 1
     for _, group in ipairs(groups) do
-        local elements = summary[group.name];
-        if table_size(elements) > 0 then
+        local elements = summary[group.name]
+        if next(elements) ~= nil then
             local section = {
                 index = index,
                 filters = {}
