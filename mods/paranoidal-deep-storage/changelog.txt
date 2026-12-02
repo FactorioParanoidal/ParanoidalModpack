@@ -30,6 +30,8 @@ Date: 2026-11-01
     - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
     - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
   Bugfixes:
+    - Keep worn or instance-bearing items out of numeric storage and archive transfers; leave physical stacks intact for recovery.
+    - Mark newly packed fluids with their migration revision so recorded renames do not affect stock packed later under a reused name.
     - Inspecting a packed unit during its build event no longer consumes its contents as an empty body. A fluid deconstruction mark no longer drains neighbouring tanks before actual mining.
     - Preserve physical stack data on manual withdrawal from legacy output-only units. Offer recovery for incompatible items in the plain unit, and require an empty native buffer to unpack an output-only material.
     - Tie archive confirmations to the displayed material, quality and operation generation across mod reloads. A competing threshold edit no longer silently overwrites the other player's change.

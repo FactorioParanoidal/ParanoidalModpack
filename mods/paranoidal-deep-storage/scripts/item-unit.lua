@@ -102,9 +102,10 @@ local function only_matches(contents, item, quality)
 end
 
 -- First item in the chest that the unit refuses to store, if any.
-function M.unsafe_item(unit_data, contents)
-	for _, content in pairs(contents or unit_data.inventory.get_contents()) do
-		if not shared.is_storable(content.name) then return content.name end
+function M.unsafe_item(unit_data)
+	for i = 1, #unit_data.inventory do
+		local stack = unit_data.inventory[i]
+		if stack.valid_for_read and not shared.storable_stack(stack) then return stack.name end
 	end
 	return nil
 end
@@ -217,12 +218,9 @@ function M.detect_item(unit_data)
 		M.lock(unit_data, name, quality, true)
 		return true
 	end
+	if M.unsafe_item(unit_data) then return false end
 	local contents = unit_data.inventory.get_contents()
-	local candidate
-	for _, content in pairs(contents) do
-		if not shared.is_storable(content.name) then return false end
-		candidate = candidate or content
-	end
+	local candidate = contents[1]
 	if not candidate then return false end
 	M.lock(unit_data, candidate.name, candidate.quality, #contents == 1)
 	return true
@@ -335,7 +333,7 @@ function M.update(unit_data, unit_number, force)
 
 	if inventory_count > comfortable then
 		if not unit_data.output_only then
-			local removed = inventory.remove {name = item, count = inventory_count - comfortable, quality = quality}
+			local removed = shared.move_storable(inventory, item, quality, inventory_count - comfortable)
 			unit_data.count = unit_data.count + removed
 			inventory_count = inventory_count - removed
 			moved = removed > 0
@@ -388,7 +386,7 @@ function M.fix_buffer_size(unit_data)
 	if to_counter then
 		local excess = M.inventory_count(unit_data) - unit_data.comfortable
 		if excess > 0 then
-			unit_data.count = unit_data.count + inventory.remove {name = item, count = excess, quality = quality}
+			unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, excess)
 		end
 	end
 	inventory.sort_and_merge()
@@ -399,7 +397,7 @@ function M.fix_buffer_size(unit_data)
 	for i = 1, #overflow do
 		local stack = overflow[i]
 		if stack.valid_for_read then
-			if to_counter and stack.name == item and stack.quality.name == quality then
+			if to_counter and stack.name == item and stack.quality.name == quality and shared.storable_stack(stack) then
 				unit_data.count = unit_data.count + stack.count
 				stack.clear()
 			else
@@ -560,7 +558,7 @@ function M.pre_mined(unit_data)
 	local quality = unit_data.quality
 	local in_inventory = M.inventory_count(unit_data)
 	if in_inventory > 0 then
-		unit_data.count = unit_data.count + inventory.remove {name = item, count = in_inventory, quality = quality}
+		unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, in_inventory)
 	end
 end
 

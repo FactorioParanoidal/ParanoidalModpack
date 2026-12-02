@@ -101,6 +101,12 @@ function M.available(unit, operation, sample)
 		local first = contents[1]
 		physical = first and first.count or 0
 		if contents[2] or first and (first.name ~= unit.item or first.quality ~= unit.quality) then physical = false end
+		if physical and physical > 0 and not unit.output_only then
+			for i = 1, #inv do
+				local stack = inv[i]
+				if stack.valid_for_read and not shared.storable_stack(stack) then physical = false; break end
+			end
+		end
 		if sample then sample.archive_physical = physical end
 	end
 	if physical == false then return nil, "unexpected-stock" end
@@ -192,7 +198,7 @@ local function close_buffer(unit, physical)
 	local closed = entity.get_inventory(chest)
 	local moved, foreign = 0, false
 	if overflow then
-		moved = overflow.remove{name=unit.item,quality=unit.quality,count=physical}
+		moved = shared.move_storable(overflow, unit.item, unit.quality, physical)
 		foreign = not overflow.is_empty()
 		shared.preserve_overflow(entity,overflow)
 	end

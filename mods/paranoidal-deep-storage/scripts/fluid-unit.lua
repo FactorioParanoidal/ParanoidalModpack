@@ -104,13 +104,13 @@ function M.render_animation(unit_data)
 	}.id
 end
 
-function M.lock(unit_data, fluid, temperature)
+function M.lock(unit_data, fluid, temperature, filter_set)
 	if unit_data.item ~= fluid then telemetry.clear(unit_data) end
 	unit_data.item = fluid
 	unit_data.temperature = temperature or prototypes.fluid[fluid].default_temperature
 	unit_data.previous_total = nil
 	-- Factorio 2.1: the filter is set on the entity and is a fluid name (no force flag)
-	unit_data.entity.set_fluid_filter(1, fluid)
+	if not filter_set then unit_data.entity.set_fluid_filter(1, fluid) end
 	M.render_animation(unit_data)
 end
 
@@ -260,7 +260,7 @@ end
 -- Contents of a packed unit. Renamed fluids follow recorded migrations.
 function M.restore_from_tags(unit_data, tags)
 	local count = tonumber(tags.count) or 0
-	local fluid = shared.resolve("fluid", tags.name, fluid_exists)
+	local fluid = shared.resolve_fluid(tags.name, fluid_exists, tags.pds_fluid_revision)
 	if not fluid then
 		game.print {"mod-gui.migrated-fluid", shared.compactify(count), tags.name}
 		return
@@ -302,7 +302,7 @@ function M.register(entity, tags)
 end
 
 -- Revalidates a stored unit after a configuration change (mod update, prototype migrations).
-function M.migrate(unit_number, unit_data)
+function M.migrate(unit_number, unit_data, revision_before_change)
 	unit_data.count = unit_data.count or 0
 	-- Caches: the quality chain, the setting or the power source may have changed.
 	unit_data.power, unit_data.power_factor = nil, nil
@@ -318,9 +318,16 @@ function M.migrate(unit_number, unit_data)
 	unit_data.text, unit_data.shown, unit_data.animation = nil, nil, nil
 
 	if unit_data.item then
-		local fluid = shared.resolve("fluid", unit_data.item, fluid_exists)
+		local old = unit_data.item
+		local fluid = shared.resolve_fluid(old, fluid_exists, revision_before_change)
+		local filter_set
+		if fluid and fluid ~= old and fluid_exists(old) then
+			local native = entity.get_fluid(1)
+			filter_set = (not native or native.name == fluid) and entity.set_fluid_filter(1, fluid)
+			if not filter_set then fluid = old end
+		end
 		if fluid then
-			M.lock(unit_data, fluid, unit_data.temperature)
+			M.lock(unit_data, fluid, unit_data.temperature, filter_set)
 		else
 			game.print {"mod-gui.migrated-fluid", shared.compactify(unit_data.count), unit_data.item}
 			M.reset(unit_data)
@@ -367,7 +374,7 @@ function M.pack(unit_data, entity, buffer)
 		count = 1,
 		quality = entity.quality.name,
 		health = entity.health / entity.max_health,
-		tags = {name = item, count = count, temperature = temperature},
+		tags = {name = item, count = count, temperature = temperature, pds_fluid_revision = shared.fluid_revision()},
 		custom_description = {
 			"item-description.fluid-memory-unit-with-tags",
 			shared.compactify(count),

@@ -130,7 +130,8 @@ local function read_refusal(view, unit, s)
 		local size = #inventory
 		if index <= size then
 			local stack = inventory[index]
-			if stack.valid_for_read and stack.name == view.status_detail and inventory.count_empty_stacks(true, true) == size - 1 then
+			if stack.valid_for_read and stack.name == view.status_detail and not shared.storable_stack(stack)
+				and inventory.count_empty_stacks(true, true) == size - 1 then
 				s.empty, s.refused = false, view.status_detail
 				return
 			end
@@ -140,7 +141,7 @@ local function read_refusal(view, unit, s)
 	if view.status_key == "refused" or not item_empty(unit, s) then
 		local contents = inventory.get_contents()
 		s.empty = not contents[1]
-		s.refused = item_unit.unsafe_item(unit, contents) or false
+		s.refused = item_unit.unsafe_item(unit) or false
 		if s.refused and not contents[2] and contents[1].count == 1 then
 			local _, slot = inventory.find_item_stack{ name=s.refused, quality=contents[1].quality }
 			view.refused_index = slot
@@ -325,7 +326,8 @@ local function update_item_gui(player, gui, force, pass)
 		if force or not view.recover_tick or game.tick - view.recover_tick >= 15 or view.recover_item ~= item then
 			local conflict = false
 			if not unit_data.archive_job then
-				if locked then conflict = unit_data.inventory.get_item_count() > s.physical
+				if locked then
+					conflict = unit_data.inventory.get_item_count() > s.physical or item_unit.unsafe_item(unit_data) ~= nil
 				else
 					if s.refused == nil then read_refusal(view, unit_data, s) end
 					conflict = not not s.refused
@@ -437,16 +439,15 @@ local function bulk_io(player, element, event)
 
 	if element.name == "mu_bulk_insert" then
 		if unit_data.output_only then return end
-		unit_data.count = unit_data.count + inventory.remove {name = item, count = count, quality = quality}
+		unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, count)
 	elseif not unit_data.output_only then
-		-- Ordinary numeric stock uses the same normalization as the deep counter
-		-- (including used ammo/tools). Take from the counter first, as before.
-		if unit_data.count < count then count = math.min(count, item_unit.total(unit_data)) end
-		if count == 0 then return end
-		local moved = inventory.insert{name=item, quality=quality, count=count}
-		local bank = math.min(moved, unit_data.count)
-		unit_data.count = unit_data.count - bank
-		if moved > bank then unit_data.inventory.remove{name=item, quality=quality, count=moved-bank} end
+		-- Numeric stock first. Wear in the physical buffer is kept for native recovery.
+		local bank = math.min(count, unit_data.count)
+		local taken = bank > 0 and inventory.insert{name=item, quality=quality, count=bank} or 0
+		unit_data.count = unit_data.count - taken
+		if taken == bank and count > taken then
+			shared.move_storable(unit_data.inventory, item, quality, count - taken, inventory)
+		end
 	else
 		-- Only the legacy deep balance is numeric. Move real output-only stacks
 		-- natively: recreating them by name would discard their contents.
@@ -470,8 +471,8 @@ local function recover_buffer(player, element)
 	if not (unit and bag and unit.entity.force == player.force) or unit.archive_job then return end
 	for i = 1, #unit.inventory do
 		local stack = unit.inventory[i]
-		if stack.valid_for_read and (unit.item and (stack.name ~= unit.item or stack.quality.name ~= unit.quality) or
-			not unit.item and not shared.is_storable(stack.name)) then
+		if stack.valid_for_read and (not shared.storable_stack(stack) or
+			unit.item and (stack.name ~= unit.item or stack.quality.name ~= unit.quality)) then
 			bag.transfer_from_stack(stack)
 		end
 	end
@@ -483,7 +484,7 @@ local function prime_unit(player, element)
 	local stack = player.cursor_stack
 	if not (stack and stack.valid_for_read) then return end
 
-	if not shared.is_storable(stack.name) then
+	if not shared.storable_stack(stack) then
 		flying_text(player, shared.refusal_text(stack.name))
 		return
 	end

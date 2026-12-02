@@ -79,6 +79,7 @@ script.on_configuration_changed(function(changes)
 	registry.invalidate(storage.fluid_units)
 	shared.reset_power_multiplier()
 	shared.reset_indicators()
+	local fluid_revision = shared.fluid_revision()
 	shared.record_migrations(changes)
 
 	-- Render objects are rebuilt from scratch.
@@ -87,7 +88,7 @@ script.on_configuration_changed(function(changes)
 		item_unit.migrate(unit_number, unit_data)
 	end
 	for unit_number, unit_data in pairs(storage.fluid_units) do
-		fluid_unit.migrate(unit_number, unit_data)
+		fluid_unit.migrate(unit_number, unit_data, fluid_revision)
 	end
 	takeover.run()
 	sync_scheduler()
@@ -117,7 +118,7 @@ local function clear_ghost_tags(ghost)
 	local tags = ghost.tags
 	if not (tags and (tags.name ~= nil or tags.count ~= nil)) then return end
 	tags.name, tags.count = nil, nil
-	if ghost.ghost_name == fluid_unit.name then tags.temperature = nil else tags.quality = nil end
+	if ghost.ghost_name == fluid_unit.name then tags.temperature, tags.pds_fluid_revision = nil, nil else tags.quality = nil end
 	ghost.tags = next(tags) and tags or nil
 end
 

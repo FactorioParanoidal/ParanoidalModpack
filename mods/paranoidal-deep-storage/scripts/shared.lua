@@ -494,6 +494,38 @@ function M.is_storable(name)
 	return M.storable_reason(name) == "ok"
 end
 
+-- A storable prototype can still have a non-fungible instance. Inspect the stack
+-- before any transfer into the numeric counter (not just the prototype name).
+function M.storable_stack(stack)
+	if not M.is_storable(stack.name) or stack.item or stack.health < 1 then return false end
+	local prototype = stack.prototype
+	if stack.is_ammo and stack.ammo < prototype.magazine_size then return false end
+	if stack.is_tool or prototype.type == "repair-tool" then
+		local durability = prototype.get_durability(stack.quality)
+		if durability and stack.durability < durability then return false end
+	end
+	return true
+end
+
+-- Take only real, fully representable stacks. An optional receiver credits
+-- only its accepted amount before reducing the exact same physical source slot.
+function M.move_storable(inventory, name, quality, count, receiver)
+	local moved = 0
+	for i = 1, #inventory do
+		local stack = inventory[i]
+		if stack.valid_for_read and stack.name == name and stack.quality.name == quality and M.storable_stack(stack) then
+			local amount = math.min(count - moved, stack.count)
+			if receiver then amount = receiver.insert{name=name, quality=quality, count=amount} end
+			if amount > 0 then
+				if stack.count == amount then stack.clear() else stack.count = stack.count - amount end
+				moved = moved + amount
+				if moved == count then break end
+			end
+		end
+	end
+	return moved
+end
+
 -- Status text for an item the unit refuses.
 function M.refusal_text(name)
 	local reason = M.storable_reason(name)
@@ -568,8 +600,15 @@ function M.record_migrations(changes)
 		local renames = migrations[kind]
 		if renames then
 			storage.renames[kind] = storage.renames[kind] or {}
+			local epoch = kind == "fluid" and {} or nil
 			for old, new in pairs(renames) do
-				storage.renames[kind][old] = (new ~= "" and new) or false
+				local successor = (new ~= "" and new) or false
+				storage.renames[kind][old] = successor
+				if epoch then epoch[old] = successor end
+			end
+			if epoch and next(epoch) then
+				storage.fluid_rename_history = storage.fluid_rename_history or {}
+				table.insert(storage.fluid_rename_history, epoch)
 			end
 		end
 	end
@@ -587,6 +626,26 @@ function M.resolve(kind, name, exists)
 		seen[name] = true
 		name = next_name
 	end
+end
+
+function M.fluid_revision()
+	return #(storage.fluid_rename_history or {})
+end
+
+function M.resolve_fluid(name, exists, revision)
+	local history = storage.fluid_rename_history or {}
+	if type(revision) == "number" and revision >= 0 and revision <= #history and revision % 1 == 0 then
+		local current = name
+		for i = revision + 1, #history do
+			local next_name = history[i][current]
+			if next_name == false then break end
+			current = next_name or current
+		end
+		if current and exists(current) then return current end
+	end
+	-- Legacy payloads do not identify their era. Keep a still-registered name
+	-- rather than converting stock that could have been packed after the rename.
+	return M.resolve("fluid", name, exists)
 end
 
 return M
