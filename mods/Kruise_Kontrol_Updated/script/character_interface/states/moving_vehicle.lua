@@ -111,20 +111,28 @@ function Moving_vehicle:finish(reached)
     self.character:finish_movement(reached)
 end
 
-function Moving_vehicle:move_to_next_node()
-    local node = self.path[1]
-    --self.character:print("Reached a waypoint.")
-    table.remove(self.path, 1)
+-- A driving update can pass several nodes. Retire each line/arrow immediately;
+-- compact the dense path once before returning control to another state or tick.
+function Moving_vehicle:retire_node(index)
+    local node = self.path[index]
     if node.rendering and node.rendering.valid then node.rendering.destroy() end
     node.rendering = nil
     self.total_distance = self.total_distance - (node.distance_to_next or 0)
-    self:render_path_to_node()
+    self:render_path_to_node(index + 1)
 end
 
-function Moving_vehicle:render_path_to_node()
+local function drop_prefix(path, count)
+    if count == 0 then return end
+    if count == 1 then table.remove(path, 1); return end
+    local n = #path
+    for i = count + 1, n do path[i - count] = path[i] end
+    for i = n, n - count + 1, -1 do path[i] = nil end
+end
+
+function Moving_vehicle:render_path_to_node(index)
     if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
     self.next_node_render = nil
-    local node = self.path[1]
+    local node = self.path[index or 1]
     if not node then return end
     self.next_node_render = rendering.draw_line
         {
@@ -161,9 +169,11 @@ function Moving_vehicle:follow_path()
     local node
     local target_orientation
     local orientation_diff
+    local head = 1
     while true do
-        node = self.path[1]
+        node = self.path[head]
         if not node then
+            drop_prefix(self.path, head - 1)
             self:finish()
             return
         end
@@ -199,11 +209,13 @@ function Moving_vehicle:follow_path()
       ]]
 
         if distance_to_node < turn_distance then
-            self:move_to_next_node()
+            self:retire_node(head)
+            head = head + 1
         else
             break
         end
     end
+    drop_prefix(self.path, head - 1)
 
     local total_orientation_diff = math.abs(orientation_diff)
 
@@ -360,15 +372,20 @@ function Moving_vehicle:on_path_recieved(event)
         total = total + node.distance_to_next
     end
 
-    for k = (#path), 1, -1 do
-        local node = path[k]
-        local next = path[k - 1]
-        if not (node and next) then break end
-
-        if node.orientation_to_next == next.orientation_to_next then
-            next.distance_to_next = next.distance_to_next + node.distance_to_next
-            remove(path, k)
+    local length, first_removed = #path, nil
+    for k = length, 2, -1 do
+        local node, previous = path[k], path[k - 1]
+        if node.orientation_to_next == previous.orientation_to_next then
+            previous.distance_to_next = previous.distance_to_next + node.distance_to_next
+            path[k], first_removed = false, k
         end
+    end
+    if first_removed then
+        local write = first_removed
+        for i = first_removed + 1, length do
+            if path[i] then path[write], write = path[i], write + 1 end
+        end
+        for i = length, write, -1 do path[i] = nil end
     end
 
     self.total_distance = total

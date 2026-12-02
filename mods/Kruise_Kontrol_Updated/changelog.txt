@@ -9,6 +9,7 @@ Date: 2026-07-23
     - Added the ability to change cancel command keybind.
     - Added a setting to apply a short brake input when canceling autopathing while in a vehicle 
   Optimizations:
+    - Compact driving waypoints once per multi-node advance and once per collinear merge pass. Keep the saved path dense and preserve the order of segment and arrow updates.
     - Batch jobs (tree/rock/resource mining, building, repair, fuel) search nearby first (8, 16, 32 tiles) and widen up to the full radius only when nothing new is found.
     - Entities without a unit number are no longer registered with register_on_object_destroyed; the tried-entities cache uses name and position instead.
     - Batch job target selection rebuilds a compact list instead of clearing holes in a large table.
