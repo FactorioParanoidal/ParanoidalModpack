@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.3
   Changes:
+    - Restored the four mixer icons and five animation sheets used by the optional ShinyAngelGFX skin. That skin now uses the 2.1 graphics set and keeps the existing mixer ports.
     - Declare the Bob mods that supply mixer ingredients without changing the costs.
     - Load remelting tiers before integrations in non-smooth mode, apply unlocks without Paranoidal, and use the technology ID for solder.
     - Define the mixer pipe positions and directions for 2.1 before optional pass-through processing.
