@@ -1070,9 +1070,26 @@ local turn_back = function(data)
   go_home(data)
 end
 
+local function reanchor_dock(data)
+  local position = data.dock.position
+  if position.x == data.position.x and position.y == data.position.y then return end
+  data.position, data.port = position, get_port(data.dock)
+  local bot = data.bot
+  if bot and bot.valid and (data.state == states.returning or
+      data.state == states.charging and distance(data.port, bot.position) >= docked_distance) then
+    go_home(data)
+  end
+end
+
+function droid.on_dock_moved(dock)
+  local data = state.s and state.s.docks[dock.unit_number]
+  if data and data.dock == dock then reanchor_dock(data) end
+end
+
 local update_dock = function(data, tick)
   local dock = data.dock
   if not dock.valid then return end
+  reanchor_dock(data)
 
   local force = dock.force
   local force_index = force.index

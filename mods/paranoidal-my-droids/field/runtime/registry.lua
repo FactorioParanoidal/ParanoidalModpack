@@ -146,10 +146,37 @@ function M.retire(r,reason,deleted,dying)
   M.release_record(r)
 end
 
+-- A same-unit move keeps the body and escrow; only the stationary consumer is rebuilt.
+function M.reanchor(r,tick)
+  if r.phase=="recovery" or not U.scope(r,r.dock) then return false end
+  local dock, old = r.dock, r.input
+  if not r.input_pending then
+    if not U.scope(r,old) or U.dist(dock.position,old.position)<=C.epsilon^2 then return false end
+    r.input_pending = true
+    M.state().reg[r.input_reg]=nil
+    r.input=nil
+    old.destroy() -- Cannot charge at the abandoned footprint while placement is retried.
+    if r.phase=="returning" then Drive.clear(r.body) end
+  end
+  local input=dock.surface.create_entity{name=r.role=="power" and C.charge_power or C.charge,
+    position=dock.position,force=dock.force,quality=dock.quality,raise_built=false,
+    create_build_effect_smoke=false,snap_to_grid=false}
+  if not U.scope(r,input) or U.dist(dock.position,input.position)>C.epsilon^2 then
+    if U.valid(input) then input.destroy() end
+    return false
+  end
+  input.energy=0
+  r.input,r.input_reg=input,M.register(input,r,"input")
+  r.input_pending=nil
+  r.charge_since,r.rev=tick,r.rev+1
+  return true
+end
+
 function M.validate(r)
   if r.phase=="recovery" then return false end
   if not U.scope(r,r.dock) then M.retire(r,"dock-lost");return false end
   if not U.scope(r,r.body) then M.retire(r,"body-lost");return false end
+  if r.input_pending then return false end -- Same chassis/escrow; no work before re-attachment.
   if not U.scope(r,r.input) then M.retire(r,"input-lost");return false end
   if not U.valid(r.stock) then M.retire(r,"no-stock");return false end
   for i=1,2 do

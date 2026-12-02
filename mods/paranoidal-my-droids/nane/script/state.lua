@@ -10,7 +10,7 @@ state.new_storage = function()
     forces = {},    -- [force_index] = memory and case of a team (script/memory.lua)
     husks = {},     -- [unit_number] = {entity, kind = "found"|"knocked"|"new", owner, boot_tick, repairer}
     gui = {},       -- [player_index] = {page, fragment}
-    axiom6 = {state = "searching"},   -- her place at the Axiom-6: searching | placed | none
+    axiom6 = {state = "searching"},   -- searching | stocking | placed | released | retired | none
     ruins = {list = {}, seeded = 0},  -- ruins spawned by paranoidal-ruins: for rewards, and cards seeded in them
     rain = {}       -- [surface_index] = {raining = bool, checked = tick}
   }

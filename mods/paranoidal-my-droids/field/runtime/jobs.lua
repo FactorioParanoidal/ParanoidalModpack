@@ -261,13 +261,37 @@ local function do_work(r,tick)
   end
 end
 
+local function refresh_return(r,tick)
+  if U.box_dist(r.body.position,r.dock)<=0.58^2 then settle(r,tick);return end
+  local deadline=r.travel and r.travel.deadline or tick
+  if not D.start(r,{entity=r.dock},tick,deadline) then stranded(r,tick,"no-return") end
+end
+
+local function reconcile_dock(r,tick)
+  if not R.reanchor(r,tick) or not R.validate(r) then return end
+  if r.phase=="returning" then
+    refresh_return(r,tick)
+  elseif r.phase=="home" and U.box_dist(r.body.position,r.dock)>1.2^2 then
+    home(r,tick,r.outcome or "idle",r.amount)
+  end
+end
+
+function M.on_dock_moved(dock,tick)
+  if not R.state() then return end
+  local r=R.find(dock)
+  if r and r.dock==dock then reconcile_dock(r,tick) end
+end
+
 local function step(r,tick,seek)
+  reconcile_dock(r,tick)
   if not R.validate(r) then return end
   local elapsed = math.max(0,math.min(C.buckets,tick-r.last_tick))
   r.last_tick=tick
   if r.phase=="home" then
     if U.box_dist(r.body.position,r.dock)>1.2^2 then stranded(r,tick,"not-docked");return end
-    at_home(r,tick,elapsed,seek)
+    local charge_elapsed=r.charge_since and math.min(elapsed,math.max(0,tick-r.charge_since)) or elapsed
+    r.charge_since=nil
+    at_home(r,tick,charge_elapsed,seek)
     return
   end
   if r.phase=="stranded" then return end
@@ -276,7 +300,9 @@ local function step(r,tick,seek)
   if r.energy<=C.epsilon then stranded(r,tick,"empty-traction");return end
   if r.phase=="returning" then
     local outcome=D.step(r,tick)
-    if outcome=="arrived" then settle(r,tick) elseif outcome~="travel" then stranded(r,tick,"no-return") end
+    if outcome=="arrived" then
+      if not settle(r,tick) and r.phase=="returning" then refresh_return(r,tick) end
+    elseif outcome~="travel" then stranded(r,tick,"no-return") end
     return
   end
   local j=r.job

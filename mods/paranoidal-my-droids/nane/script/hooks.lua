@@ -64,6 +64,7 @@ end
 function M.second(event)
   Nanny.poll_husks(event)
   Memory.poll(event)
+  Memory.poll_camps()
   Memory.poll_tags()
   Memory.poll_players()
   View.on_second()
@@ -97,7 +98,8 @@ remote.add_interface("nan-e", {
   end,
   axiom6 = function()
     local a6 = State.s.axiom6
-    return {state = a6.state, position = a6.position, husk = a6.husk and a6.husk.valid and a6.husk or nil}
+    return {state = a6.state, position = a6.position, cards_due = a6.cards_due,
+      husk = a6.husk and a6.husk.valid and a6.husk or nil}
   end,
   ruins = function() return {count = #State.s.ruins.list, seeded = State.s.ruins.seeded} end,
   open = function(player_index, page)

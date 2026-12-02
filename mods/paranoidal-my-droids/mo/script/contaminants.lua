@@ -246,7 +246,8 @@ local parts_of = function(entity)
   for _, product in pairs(properties and properties.products or {}) do
     if product.type == "item" and prototypes.item[product.name] then
       local amount = product.amount or ((product.amount_min or 0) + (product.amount_max or 0)) / 2
-      local weight = amount * (product.probability or 1)
+      local range = product.shared_probability
+      local weight = amount * (product.independent_probability or 1) * (range and (range.max - range.min) or 1)
       if weight > 0 then
         parts[#parts + 1] = {name = product.name, weight = weight}
         parts.total = parts.total + weight

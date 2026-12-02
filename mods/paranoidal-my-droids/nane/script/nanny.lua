@@ -113,10 +113,9 @@ nanny.activate = function(player, husk, kind)
   speech.sound(data, shared.sounds.boot)
   local line = kind == "revived" and "boot-revived" or (data.met and "boot-new" or "boot-first")
   speech.say(data, {"nan-e." .. line}, {mood = kind == "revived" and "happy" or "sleepy", ticks = 480, silent = true})
-  if kind == "first" and state.s.axiom6.state == "placed" and not data.axiom6_told then
-    -- The one found at the Axiom-6: her cards are in the liner's hold.
-    data.axiom6_told = true
-    data.axiom6_tip = game.tick + 1200
+  local axiom = state.s.axiom6.state
+  if kind == "first" and not data.axiom6_told and (axiom == "placed" or axiom == "stocking") then
+    data.axiom6_pending = true
   end
   if not data.met then
     data.met = true
@@ -318,12 +317,20 @@ nanny.update = function(event)
           if data.unit and data.unit.valid then
             abilities.update(data, player, char, tick)
           end
+          local axiom = state.s.axiom6.state
+          if data.axiom6_pending and axiom ~= "stocking" then
+            data.axiom6_pending = nil
+            if axiom == "placed" then data.axiom6_tip = tick + 1200 end
+          end
           if data.first_tip and tick >= data.first_tip then
             data.first_tip = nil
             speech.say(data, {"nan-e.first-tip"}, {mood = "happy"})
           elseif data.axiom6_tip and tick >= data.axiom6_tip then
             data.axiom6_tip = nil
-            speech.say(data, {"nan-e.card-axiom6"}, {mood = "worried"})
+            if axiom == "placed" then
+              data.axiom6_told = true
+              speech.say(data, {"nan-e.card-axiom6"}, {mood = "worried"})
+            end
           end
         end
       end

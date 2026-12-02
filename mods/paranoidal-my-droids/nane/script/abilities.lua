@@ -49,6 +49,28 @@ abilities.clear = function(data)
   data.rod = nil
 end
 
+-- Revocation is force-owned, not conditional on an active player update.
+function abilities.reconcile_force(force)
+  local lamp = abilities.researched(force, T.lamp)
+  local umbrella = remote.interfaces["paranoidal-rain"] and abilities.researched(force, T.umbrella)
+  if lamp and umbrella then return end
+  for index, data in pairs(state.s and state.s.players or {}) do
+    local player = game.get_player(index)
+    local unit = data.unit
+    if (player and player.valid and player.force == force) or (unit and unit.valid and unit.force == force) then
+      if not lamp then
+        destroy(data.lamp)
+        data.lamp, data.flicker_until = nil, nil
+      end
+      if not umbrella then
+        destroy(data.umbrella)
+        destroy(data.rod)
+        data.umbrella, data.rod = nil, nil
+      end
+    end
+  end
+end
+
 -- Is it raining on that surface (paranoidal-rain)? Asked once per 5 s per surface.
 local raining = function(surface_index)
   if not remote.interfaces["paranoidal-rain"] then return false end
