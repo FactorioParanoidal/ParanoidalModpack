@@ -97,18 +97,21 @@ local function room(record, fd)
   -- for out-of-range legacy values rather than passing an invalid uint32 limit.
   local limit = threshold + 1
   if not (limit >= 1 and limit <= 4294967295) then limit = nil end
-  local function around(p)
-    return entity.surface.count_entities_filtered({
+  local surface, force, position = entity.surface, entity.force, entity.position
+  local function around(p, cap)
+    return surface.count_entities_filtered({
       area = {{p.x - h, p.y - h}, {p.x + h, p.y + h}},
       name = unit_names,
-      force = entity.force,
-      limit = limit,
+      force = force,
+      limit = cap,
     })
   end
-  local nearby = around(entity.position)
+  local nearby = around(position, limit)
+  -- No rally count can reopen a full assembler area. The caller only uses positive room.
+  if nearby > threshold then return 0 end
   local rally = record.rally
-  if rally and math.max(math.abs(rally.x - entity.position.x), math.abs(rally.y - entity.position.y)) >= 2 * h then
-    nearby = nearby + around(rally)
+  if rally and math.max(math.abs(rally.x - position.x), math.abs(rally.y - position.y)) >= 2 * h then
+    nearby = nearby + around(rally, limit and limit - nearby)
   end
   return threshold - nearby + 1
 end
