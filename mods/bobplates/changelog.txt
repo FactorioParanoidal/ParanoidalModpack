@@ -12,6 +12,7 @@ Date: 04. 06. 2026
     - Paranoidal: replaced 18 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed five duplicate images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Bugfixes:
+    - Load without a tool prototype table when Bob's optional alien science packs are absent.
     - Fixed lithium migration issue #596
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

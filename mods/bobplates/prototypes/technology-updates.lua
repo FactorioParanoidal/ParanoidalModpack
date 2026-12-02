@@ -150,7 +150,7 @@ if data.raw.technology["bob-alien-research"] then
 end
 
 if
-  data.raw.tool["bob-science-pack-gold"]
+  data.raw.tool and data.raw.tool["bob-science-pack-gold"]
   and data.raw.tool["bob-alien-science-pack-blue"]
   and data.raw.tool["bob-alien-science-pack-orange"]
   and data.raw.tool["bob-alien-science-pack-purple"]
