@@ -4,6 +4,7 @@ Date: ???
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
+    - Kept one fluid-block conversion per current pipe ID, preserving the effective multipliers for pipe, titanium pipe and copper-tungsten pipe.
     - Paranoidal: configurable component stack defaults are obtained from paranoidal-stack-sizes; the existing startup setting and its saved value remain supported.
     - Removed references to normal / expensive recipes (945)
     - Added item description to Gravitational analyzer (984)

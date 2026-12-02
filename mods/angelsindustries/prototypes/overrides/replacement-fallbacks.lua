@@ -46,16 +46,13 @@ angelsmods.industries.block_replace = {
   ["bob-advanced-processing-unit"] = { new = "block-electronics-5", amt_multi = 1 },
   --pipes (fluid box replacements)
   ["bob-copper-pipe"] = { new = "block-fluidbox-1", amt_multi = 0.5 },
-  ["pipe"] = { new = "block-fluidbox-1", amt_multi = 1 },
   ["pipe"] = { new = "block-fluidbox-1", amt_multi = 1.5 },
   ["bob-steel-pipe"] = { new = "block-fluidbox-1", amt_multi = 2 },
   ["bob-bronze-pipe"] = { new = "block-fluidbox-1", amt_multi = 2.5 },
   ["bob-plastic-pipe"] = { new = "block-fluidbox-1", amt_multi = 3 },
   ["bob-brass-pipe"] = { new = "block-fluidbox-1", amt_multi = 3.5 },
-  ["bob-titanium-pipe"] = { new = "block-fluidbox-2", amt_multi = 1 },
   ["bob-titanium-pipe"] = { new = "block-fluidbox-2", amt_multi = 1.5 },
   ["bob-tungsten-pipe"] = { new = "block-fluidbox-2", amt_multi = 2 },
-  ["bob-copper-tungsten-pipe"] = { new = "block-fluidbox-2", amt_multi = 2.5 },
   ["bob-copper-tungsten-pipe"] = { new = "block-fluidbox-2", amt_multi = 3 },
   --wire/cable
   ["copper-cable"] = { new = "cable-harness-1", amt_multi = 1 },
