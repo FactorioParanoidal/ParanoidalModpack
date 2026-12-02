@@ -2,6 +2,9 @@
 Version: 9.0.0
 Date: 2026-10-27
   Bugfixes:
+    - Declare Bob's Metals, Chemicals and Intermediates as the steel bearing provider for the wagon recipe.
+    - Service each wagon once per 60 ticks even in small fleets, without rounding excess work into each tick.
+    - Refill full helper inputs holding incompatible fuel, and return any short transfer to the wagon tank.
     - A failed turret creation no longer destroys the wagon or its fluid: the existing service retries safely, including after reloads; deferred clones retain helper fluid and health.
   Locale:
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.

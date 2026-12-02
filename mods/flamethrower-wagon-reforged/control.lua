@@ -21,7 +21,7 @@ local MIN_TRANSFER = 1    -- smaller top-ups are skipped
 local ev = defines.events
 local ts = defines.train_state
 local ENTITY = defines.target_type.entity
-local sin, cos, min, ceil = math.sin, math.cos, math.min, math.ceil
+local sin, cos, min, max, floor = math.sin, math.cos, math.min, math.max, math.floor
 local TAU = 2 * math.pi
 
 -- States a train can only leave through on_train_changed_state.
@@ -69,12 +69,11 @@ local function place(wagon, speed)
 end
 
 -- Prototype data, identical on every peer; read lazily because on_load must not depend on it.
-local fuels, capacity
+local fuels
 
 local function load_prototypes()
     local md = prototypes.mod_data[MOD_DATA]
     fuels = md and md.data.fuels or {}
-    capacity = prototypes.entity[TURRET].fluidbox_prototypes[1].get_volume() -- Factorio 2.1: volume became get_volume()
 end
 
 local function init_storage()
@@ -143,6 +142,7 @@ local function forget(rec)
     last.li = i
     list[n] = nil
     rec.li = nil
+    if n == 1 then storage.cursor, storage.service_credit = 1, nil end
 end
 
 local function destroy(entity)
@@ -268,11 +268,26 @@ end
 
 --- Need of one turret for the wagon fluid. A turret with another fuel fires it first and is
 --- switched when nearly empty; a fluid that is no fuel (any more) is replaced at once.
-local function need_of(f, name)
+local function need_of(f, name, capacity)
     if not f then return capacity, nil end
     if f.name == name then return capacity - f.amount, f end
     if f.amount < MIN_TRANSFER or not fuels[f.name] then return capacity, nil end
     return 0, nil
+end
+
+local function fill(turret, previous, keep, src, amount)
+    if amount <= 0 then return 0 end
+    local retained = keep and keep.amount or 0
+    local written = turret.set_fluid(1, mix(keep, src.name, amount, src.temperature))
+    local accepted = max(0, min(amount, written - retained))
+    if accepted == 0 then
+        -- A refused replacement must not turn old fuel into a partial write.
+        if previous then turret.set_fluid(1, previous) else turret.clear_fluid(1) end
+    elseif keep and accepted < amount and keep.temperature ~= src.temperature then
+        -- A short write keeps only the heat from the amount actually received.
+        turret.set_fluid(1, mix(keep, src.name, accepted, src.temperature))
+    end
+    return accepted
 end
 
 --- Services one record; returns false when the record was removed.
@@ -289,10 +304,11 @@ local function service(rec)
     end
     if not rec.mi and wagon.speed ~= 0 then activate(rec) end -- moved without a state change
 
-    if not capacity then load_prototypes() end
-    -- Factorio 2.1: LuaEntity::fluidbox was removed; storage 1 of a turret is its fluid box (2 is the internal buffer)
+    if not fuels then load_prototypes() end
+    -- Storage 1 is the input, 2 the internal ammunition buffer owned by the turret.
     local fa, fb = a.get_fluid(1), b.get_fluid(1)
-    if fa and fb and capacity - fa.amount < MIN_TRANSFER and capacity - fb.amount < MIN_TRANSFER then
+    local ca, cb = a.get_fluid_capacity(1), b.get_fluid_capacity(1)
+    if fa and fuels[fa.name] and fb and fuels[fb.name] and ca - fa.amount < MIN_TRANSFER and cb - fb.amount < MIN_TRANSFER then
         return true
     end
 
@@ -301,8 +317,8 @@ local function service(rec)
     local name = src.name
     if not fuels[name] then return true end
 
-    local need_a, keep_a = need_of(fa, name)
-    local need_b, keep_b = need_of(fb, name)
+    local need_a, keep_a = need_of(fa, name, ca)
+    local need_b, keep_b = need_of(fb, name, cb)
     if need_a < MIN_TRANSFER then need_a = 0 end
     if need_b < MIN_TRANSFER then need_b = 0 end
     local want = need_a + need_b
@@ -311,10 +327,15 @@ local function service(rec)
     local got = wagon.extract_fluid({ name = name, amount = min(want, src.amount) }) -- Factorio 2.1: remove_fluid{} renamed
     if got <= 0 then return true end
     local give_a = got * need_a / want
-    local give_b = got - give_a
-    local temperature = src.temperature
-    if give_a > 0 then a.set_fluid(1, mix(keep_a, name, give_a, temperature)) end
-    if give_b > 0 then b.set_fluid(1, mix(keep_b, name, give_b, temperature)) end
+    local accepted = fill(a, fa, keep_a, src, give_a) + fill(b, fb, keep_b, src, got - give_a)
+    local remainder = got - accepted
+    if remainder > 0 then
+        -- The same wagon tank has the space vacated by this extraction.
+        local returned = wagon.insert_fluid({name = name, amount = remainder, temperature = src.temperature})
+        if returned < remainder then
+            wagon.set_fluid(1, {name = name, amount = src.amount - accepted, temperature = src.temperature})
+        end
+    end
     return true
 end
 
@@ -351,11 +372,15 @@ on_tick = function()
     local n = #list
     if n == 0 then return end
     local cursor = storage.cursor
-    for _ = 1, ceil(n / SERVICE_PERIOD) do
+    -- Carry fractional work forward rather than rounding up every tick.
+    local credit = (storage.service_credit or SERVICE_PERIOD - 1) + n
+    local count = floor(credit / SERVICE_PERIOD)
+    storage.service_credit = credit % SERVICE_PERIOD
+    for _ = 1, count do
         if cursor > n then cursor = 1 end
         if service(list[cursor]) then cursor = cursor + 1 end
         n = #list
-        if n == 0 then break end
+        if n == 0 then return end -- forget() resets the cursor and credit
     end
     storage.cursor = cursor
 end
