@@ -26,16 +26,12 @@ if settings.startup["alien-biomes-disable-vegetation"].value == "Enabled" then
       prototype.autoplace = nil
     end
   end
-  for _, prototype in pairs(data.raw['tile']) do
-    if string.find(prototype.name, "grass") then
-      prototype.autoplace = nil
-    end
-  end
   local block_decorative_words = {"grass", "asterisk", "fluff", "garballo", "bush", "croton", "pita", "cane"}
   for _, prototype in pairs(data.raw['optimized-decorative']) do
     for _, word in pairs(block_decorative_words) do
       if string.find(prototype.name, word) then
         prototype.autoplace = nil
+        break
       end
     end
   end
@@ -82,51 +78,38 @@ if bio_tile and type(bio_description) == "table" and bio_description[1] == "item
   bio_description[2] = tostring(bio_tile.absorptions_per_second.pollution)
 end
 
-local function swap_tile_restriction(prototypes, old_name, new_name)
+local function swap_tile_restriction(prototypes, aliases)
   for _, prototype in pairs(prototypes) do
     if prototype.autoplace and prototype.autoplace.tile_restriction then
-      for _, restriction in pairs(prototype.autoplace.tile_restriction) do
-        if restriction == old_name then
-            prototype.autoplace.tile_restriction[_] = new_name
-        end
+      local restrictions = prototype.autoplace.tile_restriction
+      for key, name in pairs(restrictions) do
+        local replaced = aliases[name]
+        if replaced ~= nil then restrictions[key] = replaced or nil end
       end
     end
   end
 end
 
 
-local function swap_tile_restrictions(old_name, new_name)
-
-  -- decoratives on tiles
-  swap_tile_restriction(data.raw["optimized-decorative"], old_name, new_name)
-
-  -- simple-entities on tiles
-  swap_tile_restriction(data.raw["simple-entity"], old_name, new_name)
-
-  -- trees on tiles
-  swap_tile_restriction(data.raw["tree"], old_name, new_name)
-
-  if data.raw["plant"] then
-    -- seeds on tiles
-    swap_tile_restriction(data.raw["plant"], old_name, new_name)
-  end
-
+local function swap_tile_restrictions(aliases)
+  swap_tile_restriction(data.raw["optimized-decorative"], aliases)
+  swap_tile_restriction(data.raw["simple-entity"], aliases)
+  swap_tile_restriction(data.raw.tree, aliases)
+  if data.raw.plant then swap_tile_restriction(data.raw.plant, aliases) end
 end
 
-local function remove_from_transitions(remove_tile)
+local function remove_from_transitions(aliases)
   for _, tile in pairs(data.raw.tile) do
     if tile.transitions then
       for _, transition in pairs(tile.transitions) do
         if transition.to_tiles then
-          for _, to_tile in pairs(transition.to_tiles) do
-            if to_tile == remove_tile then
-              transition.to_tiles[_] = nil
-            end
+          for key, to_tile in pairs(transition.to_tiles) do
+            if aliases[to_tile] ~= nil then transition.to_tiles[key] = nil end
           end
         end
       end
     end
-    if tile.next_direction == remove_tile then
+    if aliases[tile.next_direction] ~= nil then
       tile.next_direction = nil
     end
   end
@@ -134,8 +117,9 @@ end
 
 local function remove_tile(tile_name)
   data.raw.tile[tile_name] = nil
-  remove_from_transitions(tile_name)
-  swap_tile_restrictions(tile_name, nil)
+  local removed = {[tile_name] = false}
+  remove_from_transitions(removed)
+  swap_tile_restrictions(removed)
 
   for _, character in pairs(data.raw.character) do
     if character.footprint_particles then
@@ -185,27 +169,33 @@ local function remove_tile(tile_name)
 
 end
 
-local function replace_tile_with_tile(old_name, new_name)
-
-  if data.raw.tile[new_name] then
-    -- items that place tiles
-    for _, prototype in pairs(data.raw["item"]) do
-      if prototype.place_as_tile and prototype.place_as_tile.result == old_name then
-          prototype.place_as_tile.result = new_name
-      end
-    end
-
-    remove_from_transitions(old_name)
-
-    swap_tile_restrictions(old_name, new_name)
+local function replace_tiles(aliases)
+  -- Keep this order even when prototypes reference the same table in different roles.
+  for _, item in pairs(data.raw.item) do
+    local place = item.place_as_tile
+    local replacement = place and aliases[place.result]
+    if replacement then place.result = replacement end
   end
-
+  remove_from_transitions(aliases)
+  swap_tile_restrictions(aliases)
 end
 
--- make things use the alien biomes tile if possible.
-for old_name, new_name in pairs(alien_biomes.tile_alias) do
-  replace_tile_with_tile(old_name, new_name)
+local function apply_tile_aliases(aliases)
+  local enabled = {}
+  for old_name, new_name in pairs(aliases) do
+    -- Test ALL sources, even those whose destinations are missing. Chained aliases
+    -- must see each preceding write, including changes to a shared restriction list.
+    if aliases[new_name] ~= nil then
+      for old, new in pairs(aliases) do
+        if data.raw.tile[new] then replace_tiles({[old] = new}) end
+      end
+      return
+    end
+    if data.raw.tile[new_name] then enabled[old_name] = new_name end
+  end
+  if next(enabled) then replace_tiles(enabled) end
 end
+apply_tile_aliases(alien_biomes.tile_alias)
 
 
 local function set_decals_to_layer(decal_layer)

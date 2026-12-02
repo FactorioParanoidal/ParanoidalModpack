@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.8.6
+  Optimizations:
+    - Apply the independent terrain aliases in one pass per prototype group, retaining placement, transition removal and restriction order. Chained aliases still resolve in their original order. Skip the duplicate grass pass when vegetation is disabled.
   Locale:
     - The Bio Tile description reports its pollution absorption after the terrain cap.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
