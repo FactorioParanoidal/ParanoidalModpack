@@ -328,14 +328,14 @@ function build_settings_page(player)
 end
 
 local function update_checkbox_states(settings_flow, settings_selection_indexes)
-    local nb_children = #settings_flow.children
-    for i = 1, nb_children, 2 do -- 2, because we skip line separators
-        settings_flow.children[i].milestones_settings_checkbox.state = settings_selection_indexes[i] or false
+    local children = settings_flow.children
+    for i = 1, #children, 2 do -- 2, because we skip line separators
+        children[i].milestones_settings_checkbox.state = settings_selection_indexes[i] or false
     end
 end
 
 local function update_buttons_enabled_state(settings_outer_flow, settings_selection_indexes)
-    local is_anything_selected = table_size(settings_selection_indexes) > 0
+    local is_anything_selected = next(settings_selection_indexes) ~= nil
     local add_enabled = is_anything_selected or #settings_outer_flow.milestones_settings_scroll.milestones_settings_inner_flow.children == 0
     for _, button in pairs(settings_outer_flow.milestones_button_flow.children) do
         button.enabled = add_enabled
@@ -349,7 +349,7 @@ function select_setting(event)
     local index = checkbox_element.parent.get_index_in_parent()
 
     if checkbox_element.state then -- The element state was already flipped at this point
-        if event.shift and table_size(storage_player.settings_selection_indexes) > 0 then
+        if event.shift and next(storage_player.settings_selection_indexes) ~= nil then
             -- Shift-selection, update the range, update selections
             local first_selected
             local last_selected
