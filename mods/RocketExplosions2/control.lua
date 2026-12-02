@@ -528,8 +528,7 @@ local function run(job, tick)
 	elseif job.action == "unprotect" then
 		local entity = job.entity
 		if entity and entity.valid then
-			local fires = entity.surface.count_entities_filtered({type = "fire", position = entity.position, radius = FIRE_RADIUS})
-			if fires > 0 and tick < (job.until_tick or 0) then
+			if tick < (job.until_tick or 0) and entity.surface.count_entities_filtered({type = "fire", position = entity.position, radius = FIRE_RADIUS, limit = 1}) > 0 then
 				job.tick = tick + FIRE_CHECK_TICKS
 				schedule(job)
 			else
