@@ -434,21 +434,25 @@ local CONSTRUCTION_TARGET_TYPES = {"entity-ghost", "tile-ghost", "item-request-p
 local REPAIR_PACK = "repair-pack"
 local REPAIR_PACK_STOCK = 5
 
-local function add_items(requests_by_itemname, items, default_quality)
-    for _, item_to_place in pairs(items) do
-        local item_name = item_to_place.name
-        -- Packed factories are not requested: their ghosts already request the plain factory item.
-        if not (item_name:find("%-instantiated$") and has_layout(item_name)) then
-            local requests_by_quality = requests_by_itemname[item_name]
-            if not requests_by_quality then
-                requests_by_quality = {}
-                requests_by_itemname[item_name] = requests_by_quality
-            end
-            local quality = item_to_place.quality or default_quality
-            if type(quality) ~= "string" then quality = quality.name end
-            requests_by_quality[quality] = (requests_by_quality[quality] or 0) + (item_to_place.count or 1)
-        end
+local function add_item(requests_by_itemname, item, default_quality)
+    if not item then return end
+    local item_name = item.name
+    -- Packed factories are not requested: their ghosts already request the plain factory item.
+    if item_name:find("%-instantiated$") and has_layout(item_name) then return end
+    local requests_by_quality = requests_by_itemname[item_name]
+    if not requests_by_quality then
+        requests_by_quality = {}
+        requests_by_itemname[item_name] = requests_by_quality
     end
+    local quality = item.quality or default_quality
+    if type(quality) ~= "string" then quality = quality.name end
+    requests_by_quality[quality] = (requests_by_quality[quality] or 0) + (item.count or 1)
+end
+
+local function add_placement_item(requests, prototype, quality)
+    -- Construction robots choose the first placement item; the list is not a bill of materials.
+    local choices = prototype.items_to_place_this
+    if choices then add_item(requests, choices[1], quality) end
 end
 
 --- item name -> quality name -> count the construction chest of the factory needs.
@@ -461,10 +465,11 @@ local function get_construction_requests(factory)
     for _, target in pairs(surface.find_entities_filtered {area = area, type = CONSTRUCTION_TARGET_TYPES, force = force}) do
         if target.is_registered_for_construction() then
             if target.type == "item-request-proxy" then
-                add_items(requests_by_itemname, target.item_requests, "normal") -- items delivered to a proxy (modules etc.)
+                for _, item in pairs(target.item_requests) do
+                    add_item(requests_by_itemname, item, "normal") -- all items delivered to a proxy (modules etc.)
+                end
             else
-                local quality = target.type == "entity-ghost" and target.quality
-                add_items(requests_by_itemname, target.ghost_prototype.items_to_place_this or {}, quality and quality.name or "normal")
+                add_placement_item(requests_by_itemname, target.ghost_prototype, target.quality.name)
             end
         end
     end
@@ -518,7 +523,7 @@ local function publish_requests(factory, upgrades)
             and remote_api.find_surrounding_factory(entity.surface, entity.position) == factory then
             local target, quality = entity.get_upgrade_target()
             if target and target.name == entry.name and quality.name == entry.quality then
-                add_items(requests, target.items_to_place_this or {}, entry.quality)
+                add_placement_item(requests, target, entry.quality)
             end
         end
     end
@@ -548,6 +553,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
         local upgrade = factory and factory.roboport_upgrade
         if upgrade and upgrade.request_job == job then
             if can_request(factory) then
+                local earlier = #job.waiting
                 while remaining > 0 and job.cursor <= #job.entities do
                     local entity = job.entities[job.cursor]
                     job.cursor = job.cursor + 1
@@ -560,6 +566,21 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                     end
                 end
                 if job.cursor > #job.entities then
+                    -- An assignment can change between slices without changing the mark.
+                    -- Refresh every earlier positive when the set fits an atomic slice. A
+                    -- larger set keeps the complete snapshot instead of cancelling valid orders.
+                    if earlier > 0 and (earlier <= remaining or #job.waiting <= UPGRADE_CHECKS_PER_TICK) then
+                        if earlier > remaining then
+                            queue.head = queue.head - 1
+                            queue.entries[queue.head] = job -- first next tick, with the full shared budget
+                            break
+                        end
+                        for i = earlier, 1, -1 do
+                            local e = job.waiting[i].entity
+                            remaining = remaining - 1
+                            if not (e.valid and e.is_registered_for_upgrade()) then table.remove(job.waiting, i) end
+                        end
+                    end
                     upgrade.request_job = nil
                     publish_requests(factory, job.waiting)
                 else
@@ -675,7 +696,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
                     break
                 end
             end
-            if not next_available_inventory_slot then return end
+            if not next_available_inventory_slot then goto next_request end
 
             count = math.min(count, prototypes.item[item_name].stack_size * STACK_SIZE_MULTIPLIER)
             local insert_plan = {{
@@ -699,6 +720,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
                     force = requester.force_index
                 }
             end
+            ::next_request::
         end
     end
 end

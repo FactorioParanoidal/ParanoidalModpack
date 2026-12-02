@@ -12,6 +12,10 @@ Date: 2026-11-16
     - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
+    - Used machine quality in dispatch power estimates and stopped counting undocumented old connections as past launches.
+    - Requested only the placement item chosen by construction robots and updated existing requests even when new slots were unavailable.
+    - Recheck waiting upgrades at publication when they fit the 32-check budget. Larger sets still publish complete snapshots.
+    - Space Exploration: accounted for transferred and spilled portions separately when replacing an entity with its grounded form.
     - Factory recovery now explains that a connected administrator and their inventory are required when called from the server console.
     - Load saves with outdated Picker Dollies event IDs by subscribing to the current move event instead of the ID stored in the save.
     - Apply factory preview mode and display-density changes immediately, and refresh the active preview on multiplayer rejoin.

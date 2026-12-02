@@ -79,9 +79,11 @@ local function solar_share(surface)
     return power * math.max(0, 1 - surface.darkness / 0.85)
 end
 
-local kinds = {} -- entity name -> what the scan reads from it, or false; derived from prototypes only
-local function kind_of(name)
-    local info = kinds[name]
+local kinds = {} -- entity name and quality name -> cached prototype estimates
+local function kind_of(name, quality)
+    local by_quality = kinds[name]
+    if not by_quality then by_quality = {}; kinds[name] = by_quality end
+    local info = by_quality[quality.name]
     if info ~= nil then return info end
     info = false
     local prototype = prototypes.entity[name]
@@ -93,20 +95,20 @@ local function kind_of(name)
         if t == "generator" then
             info = {kind = "generator"}
         elseif t == "burner-generator" then
-            info = {kind = "burner", output = prototype.get_max_power_output() or 0}
+            info = {kind = "burner", output = prototype.get_max_power_output(quality) or 0}
         elseif t == "solar-panel" then
-            info = {kind = "solar", output = prototype.get_max_energy_production() or 0}
+            info = {kind = "solar", output = prototype.get_max_energy_production(quality) or 0}
         elseif t == "electric-energy-interface" then
             info = {kind = "interface"}
         elseif source then
             -- roboports: idle usage only, the charging of robots is not estimated
-            local usage = t == "roboport" and (prototype.energy_usage or 0) or prototype.get_max_energy_usage()
+            local usage = t == "roboport" and (prototype.energy_usage or 0) or prototype.get_max_energy_usage(quality)
             info = {kind = "consumer", usage = usage, drain = source.drain or 0, bonus = BONUS_TYPES[t], machine = MACHINE_TYPES[t]}
         elseif MACHINE_TYPES[t] then
             info = {kind = "machine", machine = true}
         end
     end
-    kinds[name] = info
+    by_quality[quality.name] = info
     return info
 end
 
@@ -147,7 +149,7 @@ local function scan_factory(factory, tick)
     local solar -- nil: not read yet; false: the floor gives no solar power; else the share of full output
     local by_entity = storage.factories_by_entity
     for _, entity in pairs(surface.find_entities_filtered {area = interior_area(factory), type = SCAN_TYPES}) do
-        local info = kind_of(entity.name)
+        local info = kind_of(entity.name, entity.quality)
         if info then
             local kind = info.kind
             if kind == "consumer" or kind == "machine" then
@@ -436,14 +438,12 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
     storage.factory_records = storage.factory_records or {}
     storage.factory_milestones = storage.factory_milestones or {}
     if not storage.launch_records then
-        -- Factories that already work when this feature appears count as launched without experience.
+        -- A port alone proves no powered interval. Keep recorded launches, but let
+        -- factories with unknown history qualify through the normal live sampler.
         storage.launch_records = {}
         for _, factory in pairs(storage.factories) do
-            if factory.built and factory.layout and next(factory.connections or {}) then factory.launched = true end
-        end
-        for _, factory in pairs(storage.factories) do
             local force = factory.force
-            if factory.launched and factory.built and factory.layout and force and force.valid then
+            if factory.launched and factory.built and factory.layout and force and force.valid and not in_sandbox(factory) then
                 local records = storage.launch_records[force.index] or {}
                 storage.launch_records[force.index] = records
                 local tier = factory.layout.tier or 0

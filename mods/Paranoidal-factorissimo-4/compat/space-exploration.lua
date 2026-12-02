@@ -1,43 +1,34 @@
 local EntitySwap = {}
 local name_suffix_grounded = "-grounded"
 
----@param inv_a LuaInventory inventory to transfer FROM
----@param inv_b LuaInventory inventory to transfer TO
-local function move_inventory_items(inv_a, inv_b)
-    -- move all items from inv_a to inv_b
-    -- preserves item data but inv_b MUST be able to accept the items or they are dropped on the ground.
-    -- inventory A is cleared.
-    if inv_a and inv_b then
-        local inv_b_len = #inv_b
-        for i = 1, #inv_a do
-            if inv_a[i].valid_for_read then
-                if inv_b_len >= i then
-                    if not inv_b[i].transfer_stack(inv_a[i]) then
-                        inv_b.insert(inv_a[i])
-                    end
-                else
-                    inv_b.insert(inv_a[i])
+-- Copy through one scratch slot so a failed spill can cancel the replacement
+-- without losing the items already accepted by the provisional clone.
+local function copy_inventory_items(entity, source, destination, scratch)
+    for i = 1, #source do
+        local original = source[i]
+        if original.valid_for_read then
+            if not scratch.set_stack(original) then return false end
+            if destination then
+                if i <= #destination then destination[i].transfer_stack(scratch) end
+                if scratch.valid_for_read then destination.transfer_from_stack(scratch) end
+            end
+            if scratch.valid_for_read then
+                local remaining = scratch.count
+                local ground = entity.surface.spill_item_stack {
+                    position = entity.position, stack = scratch, enable_looted = true,
+                    force = entity.force, allow_belts = false,
+                    drop_full_stack = true, use_start_position_on_failure = true,
+                }
+                local spilled = 0
+                for _, item in ipairs(ground) do
+                    if item.valid and item.stack.valid_for_read then spilled = spilled + item.stack.count end
                 end
+                if spilled > 0 then original.count = original.count - spilled end
+                if spilled ~= remaining then return false end
             end
         end
-        if not inv_a.is_empty() then
-            local entity = inv_b.entity_owner
-            if entity then
-                for i = 1, #inv_a do
-                    if inv_a[i].valid_for_read then
-                        entity.surface.spill_item_stack {
-                            position = entity.position,
-                            stack = inv_a[i],
-                            enable_looted = true,
-                            force = entity.force,
-                            allow_belts = false
-                        }
-                    end
-                end
-            end
-        end
-        inv_a.clear()
     end
+    return true
 end
 
 ---@param entity LuaEntity
@@ -58,13 +49,8 @@ function EntitySwap.swap_structure(entity, prototype_name)
         recipe = recipe and recipe.name,
         quality = entity.quality,
     }
-    ---@cast clone -?
-    local crafting_progress
-    if recipe then
-        --pause crafting so it doesn't attempt to finish a craft during inventory swap
-        crafting_progress = entity.crafting_progress
-        entity.crafting_progress = 0
-    end
+    if not (clone and clone.valid) then return end
+    local crafting_progress = recipe and entity.crafting_progress
     clone.operable = entity.operable
     clone.disabled_by_script = not entity.active -- Factorio 2.1: LuaEntity::active is read-only (2.0 wrote disabled_by_script)
     clone.destructible = entity.destructible
@@ -82,13 +68,23 @@ function EntitySwap.swap_structure(entity, prototype_name)
     } do
         inventories[inv_type] = inv_type -- no duplicate indexes
     end
+    local scratch = game.create_inventory(1)
+    local checked = {}
     for _, inv_type in pairs(inventories) do
         local inv_a = entity.get_inventory(inv_type)
-        local inv_b = clone.get_inventory(inv_type)
-        if inv_a and inv_b then
-            move_inventory_items(inv_a, inv_b)
+        if inv_a and not checked[inv_a.index or inv_type] then
+            checked[inv_a.index or inv_type] = inv_a
+            if not copy_inventory_items(entity, inv_a, clone.get_inventory(inv_type), scratch[1]) then
+                scratch.destroy()
+                clone.destroy()
+                log("Factorissimo: could not safely move grounded inventory; kept the original entity")
+                return
+            end
         end
     end
+    scratch.destroy()
+    if crafting_progress then entity.crafting_progress = 0 end
+    for _, inv in pairs(checked) do inv.clear() end
     -- Factorio 2.1: LuaEntity::fluidbox was removed, fluids are read and written on the entity
     for i = 1, math.min(entity.fluids_count, clone.fluids_count) do
         local fluid = entity.get_fluid(i)
