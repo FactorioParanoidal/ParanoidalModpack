@@ -15,7 +15,8 @@ local raw = data.raw
 local recipes = raw.recipe
 
 -- Factorio 2.1: категории рецепта — список; первая — прежняя основная категория (category в 2.0).
-local function categories_of(recipe) return recipe.categories or {"crafting"} end
+local DEFAULT_CATEGORIES = {"crafting"}
+local function categories_of(recipe) return recipe.categories or DEFAULT_CATEGORIES end
 local function main_category(recipe) return categories_of(recipe)[1] end
 local function is_recycling(recipe)
 	for _, category in pairs(categories_of(recipe)) do
@@ -128,7 +129,7 @@ end
 -- Предметы из доступного рецепта с продуктивностью: только самопереработка (решение пользователя
 -- 2026-10-18). Иначе «сборка с продуктивностью -> разбор» — петля, в которой модули качества
 -- поднимают предмет почти даром.
-local productive = {}
+local productive, reverse_of_dropped = {}, 0
 for name, recipe in pairs(recipes) do
 	if recipe.allow_productivity and not recipe.hidden and (recipe.enabled ~= false or unlocked[name])
 		and not is_recycling(recipe) then
@@ -138,13 +139,7 @@ for name, recipe in pairs(recipes) do
 			end
 		end
 	end
-end
-
--- Factorio 2.1 (G23 «А»): RecipePrototype::recycle_to_ingredients_of (новое в 2.1; ваниль ставит его опасному
--- и укреплённому опасному бетону) разбирает предмет на ингредиенты другого рецепта (__recycler__/recycling.lua). В 2.0
--- поля не было: предмет разбирался на ингредиенты своего рецепта. Поле убирается у всех рецептов до пересборки.
-local reverse_of_dropped = 0
-for _, recipe in pairs(recipes) do
+	-- G23 «А»: keep 2.0 decomposition; clear 2.1 reverse-recipe hints before the rebuild.
 	if recipe.recycle_to_ingredients_of ~= nil then
 		recipe.recycle_to_ingredients_of = nil
 		reverse_of_dropped = reverse_of_dropped + 1
@@ -203,21 +198,18 @@ local candidates, processed, obtainable = {}, {}, {}
 for name in pairs(natural) do obtainable[name] = true end
 for _, name in ipairs(sorted_keys(recipes)) do
 	local recipe = recipes[name]
-	local category = main_category(recipe)
 	if not recipe.hidden then
-		for _, product in pairs(type(recipe.results) == "table" and recipe.results or {}) do
-			if type(product) == "table" and (product.type or "item") == "item" then obtainable[product.name or product[1]] = true end
-		end
-	end
-	if not recipe.hidden and category ~= "parameters" then
+		local category = main_category(recipe)
 		local allowed = assembly[category] or decomposed_processing[name]
-		if not allowed then
-			for _, product in pairs(type(recipe.results) == "table" and recipe.results or {}) do
-				if type(product) == "table" and (product.type or "item") == "item" then
-					processed[product.name or product[1]] = true
-				end
+		local mark_processed = not allowed and category ~= "parameters"
+		for _, product in pairs(type(recipe.results) == "table" and recipe.results or {}) do
+			if type(product) == "table" and (product.type or "item") == "item" then
+				local item_name = product.name or product[1]
+				obtainable[item_name] = true
+				if mark_processed then processed[item_name] = true end
 			end
-		else
+		end
+		if category ~= "parameters" and allowed then
 			local item_name = single_item(recipe)
 			local main = recipe.main_product
 			local ok, count = false, 0
@@ -227,8 +219,12 @@ for _, name in ipairs(sorted_keys(recipes)) do
 				and (recipe.auto_recycle ~= false or auto_recycle_override[name]) and recipe.subgroup ~= "empty-barrel"
 				and not quality_excluded[name]
 				and not (string.find(name, "science", 1, true) and string.find(name, "pack", 1, true)) then
-				candidates[item_name] = candidates[item_name] or {}
-				table.insert(candidates[item_name], {recipe = recipe, rank = name == item_name and 0 or 1, count = count})
+				local best = candidates[item_name]
+				local rank = name == item_name and 0 or 1
+				if not best or rank < best.rank or (rank == best.rank and
+					(count > best.count or (count == best.count and recipe.name < best.recipe.name))) then
+					candidates[item_name] = {recipe = recipe, rank = rank, count = count}
+				end
 			end
 		end
 	end
@@ -237,16 +233,8 @@ end
 -- Источник разбора: основной рецепт (имя = предмет); без него — только если предмет не делается
 -- переработкой, и тогда рецепт с наибольшим числом предметных ингредиентов (не распаковка рулона).
 local function source_of(item_name)
-	local list = candidates[item_name]
-	if not list then return nil end
-	table.sort(list, function(a, b)
-		if a.rank ~= b.rank then return a.rank < b.rank end
-		if a.count ~= b.count then return a.count > b.count end
-		return a.recipe.name < b.recipe.name
-	end)
-	if list[1].rank == 0 then return list[1].recipe end
-	if processed[item_name] then return nil end
-	return list[1].recipe
+	local best = candidates[item_name]
+	return best and (best.rank == 0 or not processed[item_name]) and best.recipe or nil
 end
 
 local function any_recipe() return true end
@@ -332,15 +320,19 @@ end
 -- поэтому рецепты включены, а скрытые открытия рецептов переработки (и висящие — на удалённые
 -- рецепты переработки) убраны из всех исследований.
 local unlocks_dropped = 0
-for _, recipe in pairs(recipes) do
-	if is_recycling(recipe) then recipe.enabled = true end
+local recycling_names = {}
+for name, recipe in pairs(recipes) do
+	if is_recycling(recipe) then
+		recipe.enabled = true
+		recycling_names[name] = true
+	end
 end
 for _, technology in pairs(raw.technology or {}) do
 	if technology.effects then
 		local kept = {}
 		for _, effect in ipairs(technology.effects) do
 			local target = effect.type == "unlock-recipe" and effect.recipe
-			local drop = target and ((recipes[target] and is_recycling(recipes[target]))
+			local drop = target and (recycling_names[target]
 				or (not recipes[target] and string.sub(target, -10) == "-recycling"))
 			if drop then unlocks_dropped = unlocks_dropped + 1 else kept[#kept + 1] = effect end
 		end

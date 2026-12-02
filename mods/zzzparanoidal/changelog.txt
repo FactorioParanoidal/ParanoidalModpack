@@ -13,6 +13,8 @@ Version: 8.1.32
     - Recyclers accept all three large True Nukes warheads: their recipes need up to 15 distinct output slots.
     - Request Freeplay victory separately for each force, even after Continue. Convert the pack’s known obsolete vehicle sound overrides without changing the native materials of unrelated entities.
     - Destroyed plain and logistic memory units no longer spill their item buffers when item-drop is enabled.
+  Optimizations:
+    - Reuse recipe classifications during recycling rebuild and keep only the best decomposition candidate per item; preserve source precedence and recycling outputs.
   Graphics:
     - Concrete keeps its unmarked item icon in inventories and on the ground; the tier mark remains on the crafting recipe.
     - Kept recipe-only artwork off manganese oxide, fertilizer, uranium fuel cells, Krutag DNA and sand molds.
