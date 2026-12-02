@@ -17,6 +17,7 @@ Date: 2026. 10. 15
     - Geiger counter: clicks once a second while the character takes radiation, at three rates by the dose (synthesized sounds); per-player setting, on by default.
     - Remote interface "radioactive_damage", set_source(entity, dps, radius, hear_radius, key): other mods register radiating entities; characters within the radius take uranium damage per second, the Geiger counter clicks up to hear_radius. A source goes away with its entity or with dps 0; an optional key gives one entity several sources.
   Bugfixes:
+    - Register the Hazmat suit unlock before recycling recipes are generated. A full suit recycles into 25 plastic bars and 25 lead plates; crafting it still requires Plastics.
     - A connected player without a character (god mode, editor, waiting for respawn) no longer stops the check for all other players.
     - The uranium ore proximity check is done only when a "uranium-ore" resource exists (it never matched in Paranoidal, where uranium comes from Angels ores).
     - Used-up uranium fuel cell renamed to depleted uranium fuel cell (Factorio 2.0), lead plate to bob-lead-plate (Bob's 2.0).

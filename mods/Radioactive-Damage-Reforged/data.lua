@@ -39,6 +39,10 @@ data:extend({
 	},
 })
 
+-- The recycling generator checks for an unlock before our final menu placement runs.
+local unlock = require("plastics-unlock")
+unlock(data.raw.technology.plastics, SUIT)
+
 -- Geiger counter clicks (control.lua): synthesized, 1 s clips, low / mid / high dose rate.
 local function geiger(level)
 	local variations = {}
