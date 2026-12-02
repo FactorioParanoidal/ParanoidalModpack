@@ -1006,7 +1006,7 @@ local function fillEntityTemplate(entity)
 						if (spawnLevel<1) and (entity.effectiveLevel > 1) then
 							spawnLevel = 1
 						end
-						if (spawnLevel>=1) or (spawnLevel<=10) then
+						if (spawnLevel>=1) and (spawnLevel<=10) then
 							entity.deathGenerator = function (attack)
 								return {
 									{

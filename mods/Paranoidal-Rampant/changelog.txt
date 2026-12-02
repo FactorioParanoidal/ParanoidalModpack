@@ -46,6 +46,9 @@ Date: 2026.11.16
     - Train ambush sampling maintains a train index from events after seeding it once per surface; updates visit at most 80 entries per surface and sample at most 40 moving trains.
     - Super-hives bound heal queries. Dense colonies rotate through small cells instead of repeating a full enumeration every pulse.
   Bugfixes:
+    - Limit corpse duration in seconds to the range representable by the corpse prototype's tick field.
+    - Validate the spawn-on-destroy tier against both ends of the supported range.
+    - Correct indentation of historical multiline changelog entries.
     - Console calls to the two player menus and the optional player-surface demolisher command now explain the required player context.
     - Colony Mind checks at most 40 ground corridor edges across both fronts at gathering, including blocked steps. If it cannot finish the comparison, the squad keeps its ordinary task.
     - Starting a ground assault no longer dispatches it twice on the gathering event. An area strike keeps its command, and recalling a colony approach during dispatch keeps the next ordinary command due on the following tick.
@@ -317,9 +320,9 @@ Version: 2.02.02
 Date: 2025.09.05
   Balancing:
     - Added cooldown for siege squads. This will allow you to destroy bases in the AI "siege" mode without causing 
-       them to grow uncontrollably
+      them to grow uncontrollably
     - Rampant settlers are no longer provoked into attacking the player. This will avoid the situation where a provoked settler
-       builds a nest far from its original location
+      builds a nest far from its original location
     - Rampant settlers building inerval now depends from evolution (20-60sec now, 20 sec before)
     - Nocturnal Mode: The siege will not start at night if there are already enough nests near the player base
   Bugfixes:
@@ -345,8 +348,8 @@ Date: 2025.08.10
     - Nest mutations will remain the same when save/loading game
   Bugfixes:
     - Fixed standart and Rampant AI expansion for modded biters.
-       The incorrect operation of the "create base" command for a squad. Instead, a custom algorithm now used
-       Due to the fact that in many cases nests were not created previously, the difficulty may now increase
+      The incorrect operation of the "create base" command for a squad. Instead, a custom algorithm now used
+      Due to the fact that in many cases nests were not created previously, the difficulty may now increase
   Other:
     - Low level nests have become more visible on the minimap
 ---------------------------------------------------------------------------------------------------
@@ -354,11 +357,11 @@ Version: 2.01.01
 Date: 2025.07.20
   Features:
     - Feature "Artillery bombardment force growth of biter base": due to a bug, it worked on any worm/nest destruction.
-       But I liked the result and it will remain as is.
+      But I liked the result and it will remain as is.
     - New setting "AI: additional time between attacks of Demolishers"
   Balancing:
     - Pollution no longer affects the nest status. Only the distance from the player's base.
-       Now the biters will continue to populate the unguarded area, even if the pollution cloud has spread far beyond the base.
+      Now the biters will continue to populate the unguarded area, even if the pollution cloud has spread far beyond the base.
     - Growth after destroing nests at 90%+ evolution is accelerated by 1/3. At 95% - twice as fast. At 99% - three times as fast.
   Bugfixes:
     - Partially fixed broken standart AI expansion (in new Factorio versions) for modded nests
@@ -367,7 +370,7 @@ Version: 2.01.00
 Date: 2025.06.22
   Features:
     - Starting from 90% evolution and above, the AI begins to enlarge small "settlements",
-       which gradually leads to the enlargement of squads
+      which gradually leads to the enlargement of squads
     - Any growth states now applies to Gleba spawners and modded nests/worms as well
     - Artillery bombardment force growth of biter base for 15 minutes
   Balancing:
@@ -375,7 +378,7 @@ Date: 2025.06.22
     - Now Artillery kill partially cancel effect of Biter supressor lvl 2 (AI squad size) for 5 minutes
     - Gleba spiders now count as 4 units (loweres from 7) for squad size
     - Regenerative faction: fixed nests and worms having erroneously low resistance to explosive damage
-       Also, regeneration has been increased.
+      Also, regeneration has been increased.
   Bugfixes:
     - Fixed another error if compressed biter killed and can't decompress
     - Fixed possible appearance of Rampant's Biters on Gleba and other planets where there were originally nests of other enemies
@@ -390,12 +393,12 @@ Date: 2025.06.14
   Compatibility:
     - Krastorio 2. Spawner spitter corpse now can't be looted
     - Krastorio 2. If the "Realistic weapons" option is enabled, turrets will no longer stop shooting at a one-shot-protoceted biter 
-       if the predicted damage is enough to kill it (Overkill should now exceed half of max health)
+      if the predicted damage is enough to kill it (Overkill should now exceed half of max health)
   Bugfixes:
     - Fixed another error if compressed biter killed and can't decompress
   Other:
     - Railroad safety settings merged into one "Safety: Make railroad safe from biters" setting. 
-       Also, it now protects the "elevated" rails
+      Also, it now protects the "elevated" rails
 ---------------------------------------------------------------------------------------------------
 Version: 2.00.12
 Date: 2025.05.20
@@ -423,14 +426,14 @@ Date: 2025.03.23
   Compatibility:
     - "Quality for Biters": Underground attacks take into account the quality of the biters
     - Disabled Rampant Enemies on the planet, if there are no standart biters
-       (example: only explosive biters on Vulcanus)
+      (example: only explosive biters on Vulcanus)
   Bugfixes:
     - Fixed projectiles/beams for high quality biters/worms
     - Fixed error while powerup buff used (thanks Vankuih)
   Other:
     - Ground patch of acid has become more visible
     - Combat powerup: In the latest versions of Factorio, the ammo from the main inventory is spent first. "Infinity" does not apply to them. 
-       Updated description to indicate this fact
+      Updated description to indicate this fact
 ---------------------------------------------------------------------------------------------------
 Version: 2.00.9
 Date: 2025.03.09
@@ -450,7 +453,7 @@ Version: 2.00.8
 Date: 2025.02.24
   Compatibility:
     - Removed setting "Optimization: rebalance Rampant Arsenal DOT". Removed optional dependency "Rampant Arsenal"
-       Added optional dependency "Rampant Arsenal (fork)"
+      Added optional dependency "Rampant Arsenal (fork)"
   Bugfixes:
     - Added new types of diagonal and curved rails to "safe" entites. Elevated rails are not protected - this is how it is intended
     - All enemy crystal pylons is military target now
@@ -491,10 +494,10 @@ Date: 2025.02.09
     - Ported to factorio 2.0 (except for the AI external control interface). Status: late beta version
     - Some settings have been removed and added
     - Space Age: Controlling "spider-units" on Gleba, attacks by demolishers on the Volcano, 
-       the ability to customize the AI for these and other planets
-       New mechanic/building: Biter supression/supressor. Has 3 tiers. Significantly weakens AI attacks on the planet, 
-       at the cost of power, if no players on the planet. Freezes evolution at tier 3
-       Capturing Rampant hives to produce eggs. These eggs can be converted to standart biters eggs
+      the ability to customize the AI for these and other planets
+      New mechanic/building: Biter supression/supressor. Has 3 tiers. Significantly weakens AI attacks on the planet,
+      at the cost of power, if no players on the planet. Freezes evolution at tier 3
+      Capturing Rampant hives to produce eggs. These eggs can be converted to standart biters eggs
   Balancing:
     - AI no longer gains action points over time in peace mode
     - Only rampant and non-modded biters can "learn" underground attacks

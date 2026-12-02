@@ -87,7 +87,7 @@ data:extend({
             name = "rampantFixed--unitAndSpawnerFadeTime",
             setting_type = "startup",
             minimum_value = 1,
-            maximum_value = 30000000 * 60,
+            maximum_value = math.floor((2 ^ 32 - 1) / 60), -- CorpsePrototype.time_before_removed is uint32 ticks.
             default_value = 5 * 60,
             order = "b[modifier]-f[wave]",
             per_user = false
