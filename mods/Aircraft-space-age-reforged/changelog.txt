@@ -15,6 +15,9 @@ Date: 2026-11-11
     - Fuel multiplier remains 10 by default, with a positive range of 0.1 to 100 and compensated wheel output.
     - Napalm fire spread count is bounded at 100 instead of 500. Initial fire count and damage are unchanged.
   Bugfixes:
+    - Align existing-force combat aircraft research flags with the active non-combat setting, without altering completed research or cargo aircraft.
+    - Hide the carbon-fiber takeoff-speed options without Space Age and explain when they take effect with Space Age. Existing setting IDs and values are retained.
+    - Correct the syntax of five historical version headings without changing their dates or entries.
     - Hard mode replaces complete resistance profiles without duplicate damage types, on every aircraft variant.
     - Inserter immunity and equipment categories apply consistently to all variants and to non-combat configurations.
     - Carbon-fiber airborne aircraft retain half the standard health and weight, rather than one quarter, and retain their fuel economy and matching shadow-speed setting.
@@ -275,27 +278,27 @@ Date: 7-31-2019
   Locale:
     - New Brazilian Portugese translation, thanks to NickFury23.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.9.
+Version: 1.6.9
 Date: 7-13-2019
   Locale:
     - Updated German translation, thanks to ST-DDT.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.8.
+Version: 1.6.8
 Date: 7-7-2019
   Locale:
     - Updated Japanese translation, thanks to shelaf.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.7.
+Version: 1.6.7
 Date: 25-6-2019
   Changes:
     - Added new setting "Disable Acid Splash" to make spitter/worm acid puddles do no damage.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.6.
+Version: 1.6.6
 Date: 26-5-2019
   Bugfixes:
     - Fixed optional mod dependencies not properly assigned.
 ---------------------------------------------------------------------------------------------------
-Version: 1.6.5.
+Version: 1.6.5
 Date: 21-3-2019
   Locale:
     - Updated Russian translation, thanks to IgorLutiy
