@@ -460,6 +460,14 @@ end
 pack_setting("bool-setting", "angels-enablefluidreq", "infinite-ore-fluid")
 pack_setting("bool-setting", "bobmods-logistics-beltoverhaulspeed", "belt-speed")
 pack_setting("double-setting", "bobmods-logistics-beltspeedperlevel", "belt-speed")
+-- Keep the switches and saved values. The current pack recipes still require these families.
+for _, id in ipairs({
+    "bobmods-assembly-furnaces", "bobmods-enemies-enableartifacts", "bobmods-power-poles", "bobmods-power-steam",
+    "bobmods-logistics-beltoverhaul", "bobmods-logistics-trains", "bobmods-mining-miningdrills",
+}) do
+    pack_setting("bool-setting", id, "bob-family-required")
+end
+pack_setting("bool-setting", "bobmods-logistics-disableroboports", "bob-full-roboports-required")
 for _, stage in ipairs({"start", "perlevel"}) do
     for _, effect in ipairs({"speed", "productivity"}) do
         pack_setting("double-setting", "bobmods-modules-" .. stage .. "-bonus-" .. effect, "module-" .. effect)

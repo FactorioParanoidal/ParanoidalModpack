@@ -364,10 +364,33 @@ local patch = {
 		prerequisites = { "bob-vehicle-motor-equipment", "bob-advanced-processing-unit", "bob-nitinol-processing" },
 	},
 }
+local industries_tech = mods["angelsindustries"] and angelsmods.industries.tech
+local replaced_packs = {
+	["automation-science-pack"] = true, ["logistic-science-pack"] = true, ["chemical-science-pack"] = true,
+	["military-science-pack"] = true, ["production-science-pack"] = true, ["utility-science-pack"] = true,
+	["space-science-pack"] = true,
+}
+local function rewrites_industries_science(fields)
+	for _, ingredient in ipairs(fields.unit and fields.unit.ingredients or {}) do
+		if replaced_packs[ingredient[1]] then return true end
+	end
+	for _, name in ipairs(fields.prerequisites or {}) do
+		local tech = data.raw.technology[name]
+		if replaced_packs[name] and tech and tech.enabled == false then return true end
+	end
+	return false
+end
+
 for name, fields in pairs(patch) do
 	local prototype = data.raw.technology[name]
 	if prototype then
-		for field, value in pairs(fields) do prototype[field] = value end
+		-- A specialized Industries lab needs both its core/pack cost and the
+		-- matching research gates. Preserve the existing pair instead of guessing
+		-- a lab from a normal-profile list of packs. Independent effects stay late.
+		local keep_science = industries_tech and rewrites_industries_science(fields)
+		for field, value in pairs(fields) do
+			if not keep_science or (field ~= "unit" and field ~= "prerequisites") then prototype[field] = value end
+		end
 	end
 end
 

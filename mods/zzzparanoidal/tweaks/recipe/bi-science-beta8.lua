@@ -3,6 +3,7 @@
 if not mods["Bio_Industries_2"] then return end
 local technology = data.raw.technology["production-science-pack"]
 if not technology or not data.raw.item["production-science-pack"] then return end -- Factorio 2.1: vanilla packs are items
+local replaced = mods["angelsindustries"] and angelsmods.industries.tech and technology.enabled == false
 
 if not data.raw.recipe["bi-production-science-pack"] then
 	data:extend({
@@ -22,6 +23,18 @@ if not data.raw.recipe["bi-production-science-pack"] then
 			allow_productivity = true,
 		},
 	})
+end
+
+if replaced then
+	-- The module integration still requires the recipe prototype. Keep it as a
+	-- disabled, hidden normal-profile recipe, not an Industries science unlock.
+	local recipe = data.raw.recipe["bi-production-science-pack"]
+	recipe.enabled, recipe.hidden = false, true
+	for i = #(technology.effects or {}), 1, -1 do
+		local effect = technology.effects[i]
+		if effect.type == "unlock-recipe" and effect.recipe == recipe.name then table.remove(technology.effects, i) end
+	end
+	return
 end
 
 technology.effects = technology.effects or {}
