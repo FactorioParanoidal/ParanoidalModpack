@@ -74,6 +74,14 @@ for _, tile in pairs(data.raw.tile) do
   end
 end
 
+-- Bio Tile's EN and RU descriptions share the same per-second argument.
+local bio_tile = data.raw.tile["angels-bio-tile"]
+local bio_item = data.raw.item["angels-bio-tile"]
+local bio_description = bio_item and bio_item.localised_description
+if bio_tile and type(bio_description) == "table" and bio_description[1] == "item-description.angels-bio-tile" then
+  bio_description[2] = tostring(bio_tile.absorptions_per_second.pollution)
+end
+
 local function swap_tile_restriction(prototypes, old_name, new_name)
   for _, prototype in pairs(prototypes) do
     if prototype.autoplace and prototype.autoplace.tile_restriction then
