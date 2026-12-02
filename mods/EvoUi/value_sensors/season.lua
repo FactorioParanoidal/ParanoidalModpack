@@ -5,6 +5,7 @@ require "template"
 -- Wind-Turbines-Reforged and ElectricResistance2 when they are active.
 if not script.active_mods["NightBrightness"] then return end
 
+local calendar = require("value_sensors.calendar")
 local sensor = ValueSensor.new("season")
 sensor.mod_name = "NightBrightness"
 
@@ -44,10 +45,10 @@ local function clock(daytime)
     return string.format("%d:%02d", math.floor(minutes / 60), minutes % 60)
 end
 
-function sensor:get_line(player)
+function sensor:get_line(player, samples)
     self.color = WHITE
-    local state = call("NightBrightness", "get_state")
-    if type(state) ~= "table" then return {"sensor.season.unavailable"} end
+    local state = calendar(samples)
+    if not state then return {"sensor.season.unavailable"} end
     local options = self.settings or sensor.defaults
     local function on(option)
         local value = options[option]

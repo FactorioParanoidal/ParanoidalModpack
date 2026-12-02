@@ -11,6 +11,7 @@ Date: 2026-10-12
     - Paranoidal: notify GUI Unifier when the sensor display is created so it can restore its place next to the toolbar immediately.
     - Paranoidal: show Rampant's truce while its start timer is active even after evolution reaches the configured threshold.
   Optimizations:
+    - Paranoidal: share a successful NightBrightness read within one GUI refresh across time and season labels. A failed read still allows the next row to retry; per-player names and both fallback displays are unchanged.
     - Paranoidal: read evolution and truce once per visible surface in each GUI refresh; player precision remains individual.
     - Paranoidal: schedule positive exact integer update intervals with on_nth_tick; restore subscriptions on load and retain the legacy modulo path for fractional or out-of-range values without rewriting settings.
     - Paranoidal: periodically update GUI recipients only while connected, using player.index; keep saved offline settings and the player-locations sensor's show_offline data source.
