@@ -1,18 +1,28 @@
-local flib_table = require("__flib__.table")
-
 local util = require("scripts.util")
 
 --- @type table<string, LuaItemPrototype[]>
 local subgroups = {}
 for subgroup_name in pairs(prototypes.item_subgroup) do
   local subgroup = {}
-  local prototypes = prototypes.get_item_filtered({ { filter = "subgroup", subgroup = subgroup_name } })
-  for _, item in pairs(prototypes) do
+  local items = prototypes.get_item_filtered({ { filter = "subgroup", subgroup = subgroup_name } })
+  for _, item in pairs(items) do
     if not item.has_flag("spawnable") and not item.hidden then
       subgroup[#subgroup + 1] = item
     end
   end
   subgroups[subgroup_name] = subgroup
+end
+
+-- Index the original ordered list on first use; never run a later filter to reconstruct its order.
+local indices = {}
+local function item_index(subgroup_name, subgroup, item_name)
+  local by_name = indices[subgroup_name]
+  if not by_name then
+    by_name = {}
+    for i, prototype in ipairs(subgroup) do by_name[prototype.name] = i end
+    indices[subgroup_name] = by_name
+  end
+  return by_name[item_name]
 end
 
 --- @param e EventData.CustomInputEvent
@@ -31,7 +41,7 @@ local function scroll_item(e, delta)
     return
   end
   local subgroup = subgroups[subgroup_name]
-  local index = flib_table.find(subgroup, item.name)
+  local index = item_index(subgroup_name, subgroup, item.name.name)
   if not index then
     return
   end
