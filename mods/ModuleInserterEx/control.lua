@@ -166,6 +166,7 @@ end
 -- A later selection supersedes queued intent for those entities only, not for the
 -- unaffected part of an older selection (including jobs saved across a reload).
 local function discard_older_targets(entities)
+    if not storage.delayed_work[1] then return end
     local numbers, unnumbered = {}, {}
     for _, entity in pairs(entities) do
         if entity.valid then
