@@ -311,14 +311,14 @@ end
 ---@return boolean
 function _util.is_any_effect_viable(proto)
     local allowed_categories = proto.allowed_module_categories
-    if allowed_categories ~= nil and table_size(allowed_categories) == 0 then
+    if allowed_categories ~= nil and next(allowed_categories) == nil then
         return false
     end
 
     local allowed_effects = proto.allowed_effects
     if allowed_effects == nil then return false end
 
-    for _, effect in pairs(allowed_effects or {}) do
+    for _, effect in pairs(allowed_effects) do
         if effect == true then return true end
     end
 
