@@ -8,6 +8,7 @@ Version: 2.1.0
     - Russian hardcoded player-facing text: 17 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 01. 06. 2026
   Optimizations:
+    - Paranoidal: compact the radar queue once per batch; avoid repeated position reads and stop counting at two spawners for the fallen-faction check.
     - Paranoidal: subscribe to ticks only while ground radar requests are queued, restoring the subscription on load; preserve FIFO, scan strips and the per-tick backlog budget.
   Bugfixes:
     - Paranoidal: queued ground radar scans retain the original surface and force and respect the configured item limit.

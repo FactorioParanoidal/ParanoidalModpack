@@ -904,23 +904,16 @@ script.on_event(defines.events.on_entity_died, function(event)
   if retire_spawner(event) then
     --Check nearby flags to see if they are dead
     local all_flags = storage.bobmods.enemies.faction_flags
+    local position, surface = event.entity.position, event.entity.surface
     for i = #all_flags, 1, -1 do
-      local flag_distance =
-        math.sqrt(((all_flags[i].x - event.entity.position.x) ^ 2) + ((all_flags[i].y - event.entity.position.y) ^ 2))
-      if flag_distance <= 128 then
+      local flag = all_flags[i]
+      local dx, dy = flag.x - position.x, flag.y - position.y
+      if dx * dx + dy * dy <= 128 * 128 then
         if
-          game.surfaces.nauvis.count_entities_filtered({
-            area = {
-              {
-                all_flags[i].x - 48,
-                all_flags[i].y - 48,
-              },
-              {
-                all_flags[i].x + 48,
-                all_flags[i].y + 48,
-              },
-            },
+          surface.count_entities_filtered({
+            area = {{flag.x - 48, flag.y - 48}, {flag.x + 48, flag.y + 48}},
             type = "unit-spawner",
+            limit = 2,
           }) <= 1
           --Compare to 1 because the entity that is currently dying will still be counted as alive. Otherwise, it is reasonable to remove a flag if it is this close to death.
         then
@@ -982,8 +975,8 @@ on_ground_radar_tick = function(event)
   local queue = storage.bobmods.ground_radar_table_checks
   local to_check = math.ceil(#queue / 10)
 
-  for _ = 1, to_check do
-    local scan = table.remove(queue, 1)
+  for i = 1, to_check do
+    local scan = queue[i]
     local surface, force = scan.surface, scan.force
     -- A legacy name-only row cannot establish who owned this work.
     if surface and surface.valid and force and force.valid then
@@ -998,7 +991,11 @@ on_ground_radar_tick = function(event)
       end
     end
   end
-  if #queue == 0 then update_ground_radar_listener() end
+  -- Keep the saved dense FIFO; shift its remaining requests once, not once per scan.
+  local count = #queue
+  for i = to_check + 1, count do queue[i - to_check] = queue[i] end
+  for i = count - to_check + 1, count do queue[i] = nil end
+  if count == to_check then update_ground_radar_listener() end
 end
 
 commands.add_command("bob-enemies-unlocks-check", nil, function(command)
