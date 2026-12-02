@@ -53,7 +53,9 @@ end
 
 
 return function(mod_args)
-  PClib_log(string.format("mod_args: %s", serpent.block(mod_args, {nocode = true})))
+  if PClib_must_log then
+    PClib_log(string.format("mod_args: %s", serpent.block(mod_args, {nocode = true})))
+  end
   local include_other = {}
 
   do
@@ -91,7 +93,7 @@ return function(mod_args)
           include_other = {v}
 
         elseif t == "table" then
-          PClib_log(string.format("Must include files %s!", serpent.line(v)))
+          if PClib_must_log then PClib_log(string.format("Must include files %s!", serpent.line(v))) end
           include_other = v
 
         else
@@ -234,16 +236,18 @@ return function(mod_args)
     else
       PClib_log("Using data from table!")
     end
-    PClib_log(string.format("imported: %s",
-                            serpent.block(imported,{nocode = true})))
+    if PClib_must_log then
+      PClib_log(string.format("imported: %s", serpent.block(imported, {nocode = true})))
+    end
 
     -- Copy data from lib to common!
     for key, value in pairs(imported) do
       --~ add_to_tab[key] = value
       add_to_tab[key] = util.table.deepcopy(value)
-      PClib_log(string.format("Added \"%s\": %s",
-                        key, type(value) == "function" and
-                          "function" or serpent.block(value, {nocode = true})))
+      if PClib_must_log then
+        PClib_log(string.format("Added \"%s\": %s", key,
+            type(value) == "function" and "function" or serpent.block(value, {nocode = true})))
+      end
     end
   end
 
