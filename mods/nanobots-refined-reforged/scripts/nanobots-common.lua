@@ -315,12 +315,10 @@ function is_valid_nanobot_target(entity, action, player)
     end
     
     if action == "repair" then
-        if entity.surface.count_entities_filtered { name = 'nano-cloud-small-repair', position = entity.position } ~= 0 then
-            --entity is already being repaired
-            return false
-        else
-            return true
-        end
+        -- A single cloud is enough to tell that the entity is already being repaired.
+        return entity.surface.count_entities_filtered {
+            name = 'nano-cloud-small-repair', position = entity.position, limit = 1,
+        } == 0
     end
     
     if action == "build" then
@@ -365,11 +363,9 @@ function is_valid_nanobot_target(entity, action, player)
             cloud_name = 'nano-cloud-small-lithotrophs'
         end
         
-        if entity.surface.count_entities_filtered { name = cloud_name, position = entity.position } ~= 0 then
-            return false
-        else
-            return true
-        end
+        return entity.surface.count_entities_filtered {
+            name = cloud_name, position = entity.position, limit = 1,
+        } == 0
     end
     
     --all other types cannot be invalid
@@ -537,14 +533,9 @@ end
 --- @param entity LuaEntity the entity object to scan under
 --- @return boolean true if there are items, false otherwise
 are_items_under_ghost = function(entity)
-    local item_stacks = {}
     local surface, position, bounding_box = entity.surface, entity.position, entity.ghost_prototype.selection_box
     local area = offset_area(bounding_box, position)
-    local ground_items = surface.count_entities_filtered({ name = 'item-on-ground', area = area })
-    if ground_items ~= 0 then
-        return true
-    end
-    return false
+    return surface.count_entities_filtered({ name = 'item-on-ground', area = area, limit = 1 }) ~= 0
 end
 
 --- Scan the ground under a ghost entities collision box for items without pending actions and remove them,
@@ -571,8 +562,7 @@ are_non_pending_items_under_ghost = function(entity)
     --...Like, two or three per player, probably. So. Yeah, actually, count is... probably faster?
     --Hard to be sure.
     --Well, option 2 is apparently not accurate. So.
-    
-    local item_stacks = {}
+
     local surface, position, bounding_box = entity.surface, entity.position, entity.ghost_prototype.selection_box
     local area = offset_area(bounding_box, position)
     local ground_items = surface.find_entities_filtered({ name = 'item-on-ground', area = area })

@@ -4,6 +4,8 @@ Version: 9.0.7
     - Internal event, pending-action, queue and inventory errors are logged and shown in chat only with paranoidal-debug-chat enabled. Action results and existing DEBUG traces are unchanged.
     - Russian hardcoded player-facing text: 104 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-21
+  Optimizations:
+    - Stop after one ground stack for the simple ghost obstruction check. Searches for a non-pending stack still consider later stacks.
   Changes:
     - Action failures have private EN/RU action labels and a target GPS; repeats of the same action kind are summarized every 30 seconds per player, including when failures stop before the summary. Debug details, action results, ammunition and queues are unchanged; pending notices survive reload and use the existing event registry in manual and automatic modes.
     - Reused the five chip item-icon PNGs for their equipment sprites and the range technology base PNG for speed technologies; removed six identical copies, preserving sprite sizes and separate range/speed overlay icons.
@@ -29,6 +31,7 @@ Date: 2026-10-21
     - PNG files recompressed (pingo -s4 -quality=45; the equipment chips and the projectile -quality=75; the roboport light glow, the combinator LED and the tinted cloud animation lossless): 1.88 MB -> 1.14 MB, names and sizes unchanged, worst 33.2 dB. Removed the unused file 'nano-projectile - Copy.png' (Paranoidal local change)
     - Roboport interface uses its HR sprites directly (2.0 ignores hr_version) (Paranoidal local fix)
   Optimizations:
+    - Stop the repair and leveler cloud-presence checks at the first matching cloud.
     - Events reach the handlers directly instead of through the stdlib2 dispatcher (a metatable and an event field scan per handler, every tick for the two tick handlers). A handler error is still caught, logged and printed as before (Paranoidal local optimization)
     - Auto mode asks the engine for the targets instead of fetching every entity in reach (trees, ore, belts) each second: marked for deconstruction, the force's upgrades, ghosts and item requests, then its damaged entities. Every target is still classified as before; only the queueing order follows these groups (Paranoidal local fix)
     - The queue limit of 100 tasks works again: Queue.count read undefined globals and always reported 0, so the queue grew without bound and every refill re-checked all queued targets. Refills skip already queued targets first and don't scan at all while the queue is full (Paranoidal local fix)
