@@ -125,7 +125,9 @@ local function rarest_ore(surface, center)
     for _, name in ipairs(cfg.rich_vein.ores) do
         local prototype = prototypes.entity[name]
         if prototype and prototype.type == "resource" then
-            local count = surface.count_entities_filtered({name = name, position = center, radius = 160, limit = 2000})
+            -- A tie keeps the earlier ore; zero cannot be beaten.
+            local count = surface.count_entities_filtered({name = name, position = center, radius = 160, limit = best_count or 2000})
+            if count == 0 then return name end
             if not best_count or count < best_count then best, best_count = name, count end
         end
     end

@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
 Date: 2026-11-08
+  Optimizations:
+    - For the rich vein, compare ore counts only up to the best count so far and stop at the first absent ore. Equal counts still favour the earlier ore; placement and random draws are unchanged.
   Locale:
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
