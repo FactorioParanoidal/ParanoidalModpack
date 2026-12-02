@@ -599,10 +599,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Post-processing
 ---------------------------------------------------------------------------------------------------
--- Picks the items of one operation: the highest quality below the order with TAKE copies; when the
--- inventory is full and no quality has TAKE copies, the TAKE lowest copies (the result starts from the
--- lowest of them), so that a post filled with single copies of many qualities does not stall.
--- Returns {quality name = count} and the starting quality prototype, or nil.
+-- Pick the highest single grade with enough copies. Different grades never form a batch.
 local function pick_operation(record, inventory)
     local order = record.order
     local list = {}
@@ -619,60 +616,138 @@ local function pick_operation(record, inventory)
     table.sort(list, function(a, b) return a.rank > b.rank end)
     local take_count = rules.PROCESS_TAKE
     for _, entry in ipairs(list) do
-        if entry.count >= take_count then return {[entry.quality.name] = take_count}, entry.quality end
+        if entry.count >= take_count then return entry.quality end
     end
     return nil
 end
 
--- One operation. Returns true when items were turned. Nothing is ever dropped: when the result has no
--- slot, nothing is taken and the post waits (record.no_room = quality of the result).
+-- A refused roll belongs to this post, item and starting grade. Another order may run but cannot
+-- spend or discard that roll. Replay numbers, not stored prototype objects, after configuration changes.
+local function rolled_outcome(record, item, start, random)
+    local grades = record.blocked_rolls and record.blocked_rolls[item]
+    local draws = grades and grades[start.name] or {}
+    local i = 0
+    local result = rules.process_outcome(start, function()
+        i = i + 1
+        if draws[i] == nil then draws[i] = random() end
+        return draws[i]
+    end)
+    return result, draws
+end
+
+local function remember_roll(record, item, grade, draws)
+    if draws then
+        local rolls = record.blocked_rolls or {}
+        record.blocked_rolls = rolls
+        rolls[item] = rolls[item] or {}
+        rolls[item][grade] = draws
+    elseif record.blocked_rolls then
+        local grades = record.blocked_rolls[item]
+        if grades then
+            grades[grade] = nil
+            if not next(grades) then record.blocked_rolls[item] = nil end
+            if not next(record.blocked_rolls) then record.blocked_rolls = nil end
+        end
+    end
+end
+
+-- The one-item trial inventory lets the engine match even comparator/legacy filters. A slot setter
+-- alone is not proof of admission by the chest's filter and bar. No live slot is cleared to test space.
+local function try_slots(inventory, trial, parts, start, made)
+    local last = inventory.supports_bar() and inventory.get_bar() - 1 or #inventory
+    local filtered = inventory.supports_filters()
+    local function accepts(i)
+        local filter = filtered and inventory.get_filter(i)
+        return not filter or trial.get_item_count_filtered(filter) == 1
+    end
+    local inputs, partial = {}, nil
+    for _, part in ipairs(parts) do
+        local i, stack = part.index, part.stack
+        inputs[i] = true
+        if i <= last and accepts(i) and stack.can_set_stack(made) then
+            if stack.count == part.count then
+                if stack.set_stack(made) then return i end
+            elseif made.quality == start and not stack.item_number then
+                partial = part -- only the last source can be partially consumed
+            end
+        end
+    end
+    if partial then
+        -- Ask the native inventory to build the post-debit stack, including its remaining wear.
+        if trial[1].set_stack(partial.stack) and trial[1].valid_for_read and trial[1].count == partial.stack.count
+            and trial.remove({name = made.name, quality = start, count = partial.count}) == partial.count
+            and trial.insert(made) == 1 and partial.stack.swap_stack(trial[1]) then return partial.index end
+        if not trial[1].set_stack(made) then return nil end -- discard only a failed private copy
+    end
+    if made.quality == start and inventory.can_insert(made) then
+        for i = 1, last do
+            if not inputs[i] and accepts(i) then
+                inventory[i].transfer_stack(trial[1], 1)
+                if not trial[1].valid_for_read then return 0 end
+            end
+        end
+    end
+end
+
+-- Commit the output before charging any other slot. Return its source index if this write also
+-- consumed that source's contribution, 0 for a separate output slot, or nil for refusal.
+local function store_result(inventory, parts, start, made)
+    if made.quality ~= start then
+        if inventory.insert(made) == 1 then return 0 end
+        if parts[1].count < parts[1].stack.count then return nil end -- no source will be emptied
+    end
+    local trial = game.create_inventory(1)
+    local used
+    if trial[1].set_stack(made) then used = try_slots(inventory, trial, parts, start, made) end
+    trial.destroy()
+    return used
+end
+
 local function process_once(record, inventory, random)
-    local parts, start = pick_operation(record, inventory)
-    if not parts then
+    local start = pick_operation(record, inventory)
+    if not start then
         record.no_room, record.no_material = nil, nil
         return false
     end
-    -- Payment: an operation needs one paid operation or an artifact to pay the next ones.
-    local material = M.material()
-    local stock
-    if material and (record.charge or 0) < 1 then
-        stock = M.material_stock(record, inventory)
-        if stock < 1 then
-            record.no_material = true
-            return false
+    local item, material = record.order.item, M.material()
+    local need_fee = material and (record.charge or 0) < 1
+    local parts, left, fee = {}, rules.PROCESS_TAKE, nil
+    for i = 1, #inventory do
+        local stack = inventory[i]
+        if stack.valid_for_read then
+            if left > 0 and stack.name == item and stack.quality.name == start.name then
+                local count = math.min(left, stack.count)
+                parts[#parts + 1] = {index = i, stack = stack, count = count}
+                left = left - count
+            elseif need_fee and not fee and stack.name == material then
+                fee = stack
+            end
         end
+        if left == 0 and (not need_fee or fee) then break end
     end
-    record.no_material = nil
-    local item = record.order.item
-    local result = rules.process_outcome(start, random or math.random)
-    local made = {name = item, quality = result.name, count = 1}
-    if not inventory.can_insert(made) then
+    record.no_material = need_fee and not fee or nil
+    if left ~= 0 or record.no_material then record.no_room = nil; return false end
+    local result, draws = rolled_outcome(record, item, start, random or math.random)
+    local used_slot = store_result(inventory, parts, start.name, {name = item, quality = result.name, count = 1})
+    if not used_slot then
+        remember_roll(record, item, start.name, draws)
         record.no_room = result.name
         return false
     end
-    record.no_room = nil
-    for quality, count in pairs(parts) do
-        inventory.remove({name = item, quality = quality, count = count})
-    end
-    if inventory.insert(made) == 0 then
-        -- Not expected after can_insert; give the copies back rather than drop anything.
-        for quality, count in pairs(parts) do inventory.insert({name = item, quality = quality, count = count}) end
-        record.no_room = result.name
-        return false
+    -- These are the same live chest slots in this synchronous callback; no lookup by name or refund.
+    for _, part in ipairs(parts) do
+        if part.index ~= used_slot then take(part.stack, part.count) end
     end
     if material then
-        if (record.charge or 0) < 1 then
-            for _, entry in pairs(inventory.get_contents()) do
-                if entry.name == material then
-                    inventory.remove({name = material, quality = entry.quality, count = 1})
-                    break
-                end
-            end
-            record.charge = (record.charge or 0) + M.operations_per_material()
+        if fee then
+            take(fee, 1)
+            record.charge = M.operations_per_material()
             record.processed.material = (record.processed.material or 0) + 1
         end
         record.charge = record.charge - 1
     end
+    remember_roll(record, item, start.name, nil)
+    record.no_room = nil
     local counters = record.processed
     counters.operations = counters.operations + 1
     counters.used = counters.used + rules.PROCESS_TAKE
