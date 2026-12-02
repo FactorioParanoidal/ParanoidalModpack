@@ -126,7 +126,7 @@ local function run_chunk_jobs()
     storage.chunkJobs[id] = nil
     local force, surface = job.data.force, game.surfaces[job.data.surface_index]
     if surface and type(force) ~= "string" and force.valid and (job.building_count or 0) >= 1000
-      and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}} < 20 then
+      and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}, limit = 20} < 20 then
       achievement_system.nukedEverything(force)
     end
   end
