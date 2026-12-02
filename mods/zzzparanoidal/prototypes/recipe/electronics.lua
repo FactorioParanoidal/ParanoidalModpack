@@ -1,3 +1,11 @@
+-- Bob omits these categories along with its dedicated electronic assemblers. The pack also uses
+-- them for capacitors and I/O in ordinary assemblers, independently of that optional family.
+if not settings.startup["bobmods-assembly-electronicmachines"].value then
+	for _, name in ipairs({"electronics", "electronics-with-fluid"}) do
+		if not data.raw["recipe-category"][name] then data:extend({{type = "recipe-category", name = name}}) end
+	end
+end
+
 -- from KaoExtended
 data:extend({
 	{

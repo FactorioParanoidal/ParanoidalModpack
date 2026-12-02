@@ -137,7 +137,7 @@ local function extendAngles()
 
 	data.raw["resource"]["infinite-coal"].minable.required_fluid = nil
 	data.raw["resource"]["infinite-coal"].minable.fluid_amount = nil
-	data.raw["resource"]["infinite-coal"].mining_time = 15 --4?
+	-- Keep the mining time supplied by the infinite-coal prototype.
 end
 
 extendVanilla()

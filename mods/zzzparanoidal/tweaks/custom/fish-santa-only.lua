@@ -16,8 +16,10 @@ if data.raw.fish[santa] then
     if settings then settings[name] = nil end
   end
 
-  local autoplace = data.raw.fish[santa].autoplace or {}
+  local fish = data.raw.fish[santa]
+  fish.minable.count = 1
+  local autoplace = fish.autoplace or {}
   autoplace.probability_expression = "0.002"
-  data.raw.fish[santa].autoplace = autoplace
+  fish.autoplace = autoplace
   if settings then settings[santa] = settings[santa] or {} end
 end

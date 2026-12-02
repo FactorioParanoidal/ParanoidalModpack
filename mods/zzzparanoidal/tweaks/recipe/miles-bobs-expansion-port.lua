@@ -41,6 +41,8 @@ if mods["MilesBobsExpansion2"] then
 	})
 	data.raw.recipe["assembling-machine-9"].energy_required = 60
 
+	-- Miles registers IV and V only when Bob registers the first three tiers.
+	if not settings.startup["bobmods-assembly-electronicmachines"].value then return end
 	set("electronics-machine-4", {
 		{ type = "item", name = "bob-electronics-machine-3", amount = 4 },
 		{ type = "item", name = "bob-nitinol-gear-wheel", amount = 100 },

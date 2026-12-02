@@ -65,9 +65,11 @@ data.raw["assembling-machine"]["bob-assembling-machine-4"].ingredient_count = 12
 data.raw["assembling-machine"]["bob-assembling-machine-5"].ingredient_count = 15
 data.raw["assembling-machine"]["bob-assembling-machine-6"].ingredient_count = 20
 
-data.raw["assembling-machine"]["bob-electronics-machine-1"].ingredient_count = 6 -- issue #190: было 5, advanced-circuit и модули требуют 6
-data.raw["assembling-machine"]["bob-electronics-machine-2"].ingredient_count = 10
-data.raw["assembling-machine"]["bob-electronics-machine-3"].ingredient_count = 16
+if settings.startup["bobmods-assembly-electronicmachines"].value then
+    data.raw["assembling-machine"]["bob-electronics-machine-1"].ingredient_count = 6 -- issue #190: было 5, advanced-circuit и модули требуют 6
+    data.raw["assembling-machine"]["bob-electronics-machine-2"].ingredient_count = 10
+    data.raw["assembling-machine"]["bob-electronics-machine-3"].ingredient_count = 16
+end
 
 -- ENERGY USAGE
 

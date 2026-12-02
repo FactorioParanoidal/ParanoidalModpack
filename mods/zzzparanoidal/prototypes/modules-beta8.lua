@@ -25,7 +25,28 @@ for _, prototype in ipairs(prototypes) do
 end
 data:extend(prototypes)
 
-for _, entry in ipairs(integration.machine_categories) do
+-- Only omit families their producers explicitly did not register. A missing required entry still fails.
+local excluded = {}
+if not settings.startup["bobmods-assembly-electronicmachines"].value then
+    for _, name in ipairs({"bob-electronics-machine-1", "bob-electronics-machine-2", "bob-electronics-machine-3",
+        "electronics-machine-4", "electronics-machine-5"}) do excluded[name] = true end
+end
+-- SpaceX ship research and components exist only with SpaceX.
+if not mods["SpaceModFeorasFork"] then
+    for _, name in ipairs({
+        "ftl-propulsion", "space-assembly", "spaceship-command", "assembly-robot", "astrometrics", "command",
+        "ftl-drive", "life-support", "protection-field-goopless", "space-thruster",
+    }) do excluded[name] = true end
+end
+local function present(entries)
+    local result = {}
+    for _, entry in ipairs(entries) do
+        if not excluded[entry.name] then result[#result + 1] = entry end
+    end
+    return result
+end
+
+for _, entry in ipairs(present(integration.machine_categories)) do
     local machine = assert(data.raw["assembling-machine"][entry.name])
     for _, category in ipairs(entry.categories) do
         local found = false
@@ -41,22 +62,6 @@ for _, entry in ipairs(integration.beacons) do
     beacon.icon = nil
     beacon.icons = nil
     for field, value in pairs(entry.fields) do beacon[field] = table.deepcopy(value) end
-end
-
--- SpaceX ship research and components exist only with SpaceX (the build is without it since 2026-11-10).
-local spacex_only = {}
-if not mods["SpaceModFeorasFork"] then
-    for _, name in ipairs({
-        "ftl-propulsion", "space-assembly", "spaceship-command", "assembly-robot", "astrometrics", "command",
-        "ftl-drive", "life-support", "protection-field-goopless", "space-thruster",
-    }) do spacex_only[name] = true end
-end
-local function present(entries)
-    local result = {}
-    for _, entry in ipairs(entries) do
-        if not spacex_only[entry.name] then result[#result + 1] = entry end
-    end
-    return result
 end
 
 local module_technologies = {}
