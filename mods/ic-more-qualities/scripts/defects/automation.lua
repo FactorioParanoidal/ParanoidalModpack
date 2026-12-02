@@ -127,7 +127,7 @@ end
 -- A machine may have a new recipe (window, paste): look at it soon; an untracked one is tracked if it
 -- can need handling now.
 function M.wake(entity, delay)
-    if entity and entity.valid and M.kinds[entity.type] then M.track(entity, nil, delay) end
+    M.track(entity, nil, delay) -- trackable checks validity and supported type before scheduling
 end
 
 local function surface_search(visit)
