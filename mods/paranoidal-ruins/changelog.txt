@@ -7,6 +7,7 @@ Date: 2026-11-01
   Major Features:
     - One mod instead of AbandonedRuins_updated_fork 1.5.7 (Abandoned Ruins - Updated, Paranoidal fork of the core by roland77, Keysivi, Gangsir, Bilka), AbandonedRuins-base 0.1.8 (its vanilla "base" ruin set) and AbandonedRuins-paranoidal 9.1.0 (the Paranoidal ruin set, discovery journal and legendary ruins). Ruins, item, entity, force, setting, command and locale key names are unchanged; the remote interfaces "AbandonedRuins" and "AbandonedRuins-paranoidal" keep their names for the other mods.
   Optimizations:
+    - The relic minelayer stops its population check at 24; inventory priority, quality, paid placement and random draws are unchanged.
     - The labyrinth's moving walls and the World Tree's regrowth and fire checks stop at the first matching entity; occupied tiles and fire penalties keep their original rules.
     - The ruin set is built once per load from local tables; before, the "base" set was copied into the core, copied back out and the whole Paranoidal set copied into the core again on every save load (up to four copies of the "base" set in memory).
     - One chunk-generation handler instead of two; the dice are rolled first and Delete-Chunk-Tool-reforged is asked "was this chunk deleted?" at most once per chunk and only when a ruin or a legendary site would be placed (before: twice for every generated chunk).

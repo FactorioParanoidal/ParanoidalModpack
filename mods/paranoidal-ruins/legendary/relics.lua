@@ -98,7 +98,7 @@ local MINES = { "land-mine", "bob-poison-mine", "bob-slowdown-mine", "bob-distra
 local function minelayer(r)
   local e = r.entity
   local surface = e.surface
-  local count = surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force })
+  local count = surface.count_entities_filtered({ position = e.position, radius = 14, type = "land-mine", force = e.force, limit = 24 })
   if count >= 24 then return end
   local inv = e.get_inventory(defines.inventory.chest)
   local names = {}
