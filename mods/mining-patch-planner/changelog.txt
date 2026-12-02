@@ -4,6 +4,8 @@ Version: 1.7.19
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 35 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-02
+  Optimizations:
+    - Seed the pole connectivity work set directly in row order and test it for presence without counting a whole component.
   Bugfixes:
     - Retired queued work for removed players and kept collected resources on their original surface.
     - Fixed both convolution resume boundaries and the blueprint collection quota.

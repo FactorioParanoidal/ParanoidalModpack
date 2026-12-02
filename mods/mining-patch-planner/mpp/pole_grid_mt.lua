@@ -78,7 +78,6 @@ end
 function pole_grid_mt:find_connectivity(P)
 	-- this went off the rails
 
-	local all_poles = {}
 	---@type table<GridPole, true>
 	local not_visited = {}
 
@@ -89,7 +88,7 @@ function pole_grid_mt:find_connectivity(P)
 			local pole = row[x1]
 			if pole == nil then goto continue end
 
-			table.insert(all_poles, pole)
+			not_visited[pole] = true
 
 			local right = self:get_pole(x1+1, y1)
 			local bottom = self:get_pole(x1, y1+1)
@@ -112,7 +111,6 @@ function pole_grid_mt:find_connectivity(P)
 	local set_id, current_set = 1, {}
 	---@type PoleConnectivity
 	local sets = {[0]=unconnected, [1]=current_set}
-	for _, v in pairs(all_poles) do not_visited[v] = true end
 
 	---@param pole GridPole
 	---@return number?
@@ -128,7 +126,7 @@ function pole_grid_mt:find_connectivity(P)
 	local function iterate_connections(start_pole)
 
 		local continuation = is_continuation(start_pole)
-		if not continuation and table_size(current_set) > 0 then
+		if not continuation and next(current_set) ~= nil then
 			if sets[set_id] == nil then
 				sets[set_id] = current_set
 			end
