@@ -392,6 +392,15 @@ data:extend {
     projectile_deconstructors,
     cloud_small_deconstructors,
     projectile_upgraders,
+    -- An upgrade effect must identify its own paid launch, not merely a tile and a character.
+    {
+        type = 'simple-entity-with-owner', name = 'nano-upgrade-source', hidden = true,
+        icon = constructors.icon, icon_size = constructors.icon_size, max_health = 1, selectable_in_game = false,
+        flags = {'placeable-off-grid', 'not-on-map', 'not-blueprintable', 'not-deconstructable',
+                 'not-repairable', 'not-in-kill-statistics'},
+        collision_box = {{0, 0}, {0, 0}}, collision_mask = {layers = {}},
+        picture = {filename = '__core__/graphics/empty.png', width = 1, height = 1}
+    },
     projectile_fillers,
     projectile_emptyers,
     projectile_repair,

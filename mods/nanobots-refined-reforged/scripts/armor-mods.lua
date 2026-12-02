@@ -125,15 +125,23 @@ local function get_health_capsules(player)
     return 10, {'nanobots.free-food'}
 end
 
-local function get_best_follower_capsule(player)
-    local robot_list = {}
-    for _, data in ipairs(combat_robots) do
-        local count = prototypes.item[data.capsule] and player.get_item_count(data.capsule) or 0
-        if count > 0 then
-            robot_list[#robot_list + 1] = {capsule = data.capsule, unit = data.unit, count = count, qty = data.qty, rank = data.rank}
-        end
+local function launch_capsule(player, capsule, prototype)
+    local character = player.character
+    local spawned = {}
+    for i = 1, capsule.qty do
+        local robot = character.surface.create_entity{name = capsule.unit, position = character.position, force = player.force}
+        if not (robot and robot.valid) then break end
+        spawned[i] = robot
     end
-    return robot_list[1] and robot_list
+    if #spawned ~= capsule.qty or player.remove_item{name = capsule.capsule, count = 1} ~= 1 then
+        -- No paid partial batches. These provisional robots have not been exposed by a raised build event.
+        for _, robot in ipairs(spawned) do robot.destroy() end
+        return false
+    end
+    if prototype.follows_player then
+        for _, robot in ipairs(spawned) do robot.combat_robot_owner = character end
+    end
+    return true
 end
 
 local function get_chip_radius(player, chip_name)
@@ -192,29 +200,23 @@ local function process_ready_chips(player, equipment)
         end
     end
     if enemy and equipment['equipment-bot-chip-launcher'] then
-        local launchers = equipment['equipment-bot-chip-launcher']
-        local num_launchers = #launchers
-        local capsule_data = get_best_follower_capsule(player)
-        if capsule_data then
-            local max_bots = player.force.maximum_following_robot_count + player.character_maximum_following_robot_count_bonus
-            local existing = #player.following_robots
-            local next_capsule = 1
-            local capsule = capsule_data[next_capsule]
-            while capsule and existing < (max_bots - capsule.qty) and capsule.count > 0 and num_launchers > 0 do
-                local launcher = launchers[num_launchers]
-                while capsule and existing < (max_bots - capsule.qty) and launcher and launcher.energy >= 500 do
-                    if player.remove_item({name = capsule.capsule, count = 1}) == 1 then
-                        player.character.surface.create_entity {name = capsule.unit, position = player.character.position, force = player.force, target = player.character}
+        local max_bots = player.force.maximum_following_robot_count + player.character_maximum_following_robot_count_bonus
+        local existing = #player.following_robots
+        for _, launcher in ipairs(equipment['equipment-bot-chip-launcher']) do
+            for _, capsule in ipairs(combat_robots) do
+                if launcher.energy < 500 then break end
+                local item = prototypes.item[capsule.capsule]
+                local robot = prototypes.entity[capsule.unit]
+                if item and item.type == 'capsule' and robot and robot.type == 'combat-robot' then
+                    local followers = robot.follows_player and capsule.qty or 0
+                    local count = player.get_item_count(capsule.capsule)
+                    while launcher.energy >= 500 and (followers == 0 or existing + followers <= max_bots) and count > 0 do
+                        if not launch_capsule(player, capsule, robot) then break end
                         launcher.energy = launcher.energy - 500
-                        capsule.count = capsule.count - 1
-                        existing = existing + capsule.qty
-                        if capsule.count == 0 then
-                            next_capsule = next_capsule + 1
-                            capsule = capsule_data[next_capsule]
-                        end
+                        existing = existing + followers
+                        count = count - 1
                     end
                 end
-                num_launchers = num_launchers - 1
             end
         end
     end

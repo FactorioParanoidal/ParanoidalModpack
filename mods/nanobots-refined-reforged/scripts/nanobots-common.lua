@@ -15,13 +15,20 @@ local function offset_area(box, position)
     }
 end
 
--- Key of a pending action; the same "x,y" form stdlib2 Position.to_key wrote into storage.
-local function position_key(position)
-    return position.x .. ',' .. position.y
+local function position_key(position, surface_index)
+    return (surface_index and (surface_index .. ':') or '') .. position.x .. ',' .. position.y
 end
 
-local moveable_types = { train = true, car = true, spidertron = true } ---@type { [string]: true }
-local blockable_types = {['straight-rail'] = true, ['curved-rail'] = true} ---@type { [string]: true }
+local moveable_types = {
+    car = true, ['spider-vehicle'] = true, locomotive = true,
+    ['cargo-wagon'] = true, ['fluid-wagon'] = true, ['artillery-wagon'] = true,
+}
+local blockable_types = {
+    ['straight-rail'] = true, ['half-diagonal-rail'] = true, ['curved-rail-a'] = true, ['curved-rail-b'] = true,
+    ['elevated-straight-rail'] = true, ['elevated-half-diagonal-rail'] = true,
+    ['elevated-curved-rail-a'] = true, ['elevated-curved-rail-b'] = true,
+    ['legacy-straight-rail'] = true, ['legacy-curved-rail'] = true,
+}
 
 local config = require('config')
 --[[
@@ -89,6 +96,8 @@ local insert_or_spill_items
 local insert_pending_action
 local remove_pending_action
 local is_pending
+local refund_pending
+local watch_upgrade
 
 local clone_item_stack
 local clone_item_stacks
@@ -107,11 +116,22 @@ local function script_event_triggered(event)
     local source = event.source_entity
     local target = event.target_position
     
-    if not source then 
-        paranoidal_debug.print("Отладка Nanobots: у события нет исходной сущности")
+    if not (source and source.valid) then return end -- the flight's destruction handler refunds an orphan
+    if source.name == 'nano-upgrade-source' then
+        local data = storage.nano_upgrade_sources and storage.nano_upgrade_sources[source.unit_number]
+        if not (data and data.marker == source and data.surface_index == event.surface_index) then return end
+        local actor, owner = data.actor, data.player
+        if not (actor and actor.valid and owner and owner.valid and owner.character == actor and actor.player == owner) then return end
+        if actor.surface ~= source.surface then return end -- the flight retires and refunds rather than mining another world
+        if event.effect_id == 'nano-upgrade' and target then
+            complete_upgrade_action(owner, target, event.surface_index, actor, source)
+        elseif event.effect_id == 'nano-returners' and target then
+            create_nano_returners(actor, target)
+        end
         return
     end
-    
+
+    if source.type ~= 'character' then return end -- LuaEntity.player is a Character-only attribute
     local player = source.player
     if not player then
         paranoidal_debug.print("Отладка Nanobots: у исходной сущности события нет связанного игрока")
@@ -124,16 +144,21 @@ local function script_event_triggered(event)
         leveler_ammo_fired(player, target)
     elseif event.effect_id == "nano-returners" then
         create_nano_returners(source, target)
-    elseif event.effect_id == "nano-build" then
-        complete_build_action(player, target)
-    elseif event.effect_id == "nano-deconstruct" then
-        complete_deconstruct_action(player, target)
-    elseif event.effect_id == "nano-upgrade" then
-        complete_upgrade_action(player, target)
+    elseif target then
+        local surface_index = event.surface_index
+        if event.effect_id == "nano-build" then
+            complete_build_action(player, target, surface_index, source)
+        elseif event.effect_id == "nano-deconstruct" then
+            complete_deconstruct_action(player, target, surface_index, source)
+        elseif event.effect_id == "nano-upgrade" then
+            -- Character-sourced upgrades predate flight tokens. Retire a legacy debit,
+            -- never consume the current cell's upgrade on behalf of this impact.
+            is_pending(target, surface_index)
         elseif event.effect_id == "nano-pave" then
-        complete_pave_action(player, target)
-    elseif event.effect_id == "nano-auto" then
-        complete_automatic_action(player, target)
+            complete_pave_action(player, target, surface_index, source)
+        elseif event.effect_id == "nano-auto" then
+            complete_automatic_action(player, target, surface_index, source)
+        end
     end
 end
 events.on(defines.events.on_script_trigger_effect, script_event_triggered)
@@ -253,7 +278,7 @@ function is_valid_nanobot_target(entity, action, player)
         return false
     end
     
-    if is_pending(entity.position) then
+    if is_pending(entity.position, entity.surface.index) then
         return false
     end
     
@@ -386,7 +411,7 @@ function has_supplies_for_nanobot_action(entity, action, player)
     
     if action == "upgrade" then
         local prototype, quality = entity.get_upgrade_target()
-        return does_player_have_any(get_quality_placing_items(prototype, quality), player)
+        return prototype and quality and does_player_have_any(get_quality_placing_items(prototype, quality), player) or false
         --TODO: check if player can hold mining results
     end
     
@@ -485,7 +510,7 @@ nano_repairable_entity = function(entity)
         --TODO: spade, does this REALLY block repairs??
         return false
     end
-    if moveable_types[entity.type] and entity.speed > 0 then
+    if moveable_types[entity.type] and entity.speed and entity.speed ~= 0 then
         return false
     end
     return table_size(entity.prototype.collision_mask) > 0
@@ -531,7 +556,7 @@ get_all_items_under_ghost = function(entity)
     local surface, position, bounding_box = entity.surface, entity.position, entity.ghost_prototype.selection_box
     local area = offset_area(bounding_box, position)
     for _, item_on_ground in pairs(surface.find_entities_filtered { name = 'item-on-ground', area = area }) do
-        if not is_pending(item_on_ground.position) then
+        if not is_pending(item_on_ground.position, item_on_ground.surface.index) then
             table.insert(item_stacks, clone_item_stack(item_on_ground.stack))
         end
     end
@@ -553,7 +578,7 @@ are_non_pending_items_under_ghost = function(entity)
     local ground_items = surface.find_entities_filtered({ name = 'item-on-ground', area = area })
     
     for _, item in pairs(ground_items) do
-        if not is_pending(item.position) then
+        if not is_pending(item.position, item.surface.index) then
             return true
         end
     end
@@ -602,7 +627,8 @@ end
 --- @param quality QualityID
 --- @return ItemStackDefinition[] the list of items that can create this entity
 get_quality_placing_items = function(prototype, quality)
-    local base_items = prototype.items_to_place_this
+    if not (prototype and quality) then return {} end
+    local base_items = prototype.items_to_place_this or {}
     local cloned = clone_item_stacks(base_items)
     return make_items_quality(cloned, quality)
 end
@@ -636,13 +662,12 @@ get_total_requests = function(plans, inserting, entity)
             
         else
             local count = 0
-            for _, stack in pairs(plan.items.in_inventory) do
-                count = count + stack.count
+            for _, stack in pairs(plan.items.in_inventory or {}) do
+                count = count + (stack.count or 1)
             end
-            stack.count = math.min(stack.count, max_stack)
-            table.insert(requests, { name = plan.id.name,
-                                     quality = plan.id.quality,
-                                     count = count })
+            if count > 0 then
+                table.insert(requests, { name = plan.id.name, quality = plan.id.quality, count = math.min(count, max_stack) })
+            end
         end
         
     end
@@ -715,7 +740,7 @@ function NanobotActions.build(ghost, player)
                    ghost = ghost,
                    item = placing_item }
     
-    local success = insert_pending_action(ghost.position, data)
+    local success = insert_pending_action(ghost, data, player)
     if success then
         create_projectile('nano-projectile-constructors', ghost.surface, player.character, ghost.position)
         if config.DEBUG then
@@ -730,6 +755,27 @@ function NanobotActions.build(ghost, player)
     end
 end
 
+local function launch_upgrade(target, player, data, prototype, quality)
+    if not (prototype and quality) or not insert_pending_action(target, data, player) then return false end
+    data.target_name, data.target_quality = prototype.name, quality.name
+    local paid = player.cheat_mode
+    local inventory = not paid and player.get_main_inventory()
+    if inventory then
+        for _, cost in ipairs(get_quality_placing_items(prototype, quality)) do
+            if does_inventory_have_items(cost, inventory) then
+                local count = inventory.remove(cost)
+                data.item = {name = cost.name, quality = cost.quality, count = count}
+                paid = count == cost.count and count > 0
+                break
+            end
+        end
+    end
+    if paid and watch_upgrade(data, target, data.actor) then return true end
+    remove_pending_action(data.position, data.surface_index, player, 'upgrade', data.actor)
+    refund_pending(data, data.surface_index, data.position)
+    return false
+end
+
 --- Performs the upgrade (entity) action
 --- @param entity LuaEntity the target
 --- @param player LuaPlayer the player to perform the action
@@ -739,40 +785,14 @@ function NanobotActions.upgrade(entity, player)
         game.print("Вызов NA:upgrade")
     end
     
+    local actor = player.character
+    if not (entity.valid and actor and actor.valid and entity.force_index == player.force_index
+            and entity.surface == actor.surface and entity.to_be_upgraded()) then return false end
     local proto, quality = entity.get_upgrade_target()
-    
-    local placing_item
-    if not player.cheat_mode then
-        placing_item = remove_any_from_player(get_quality_placing_items(proto, quality), player)
-        
-        if config.DEBUG then
-            game.print("Предметы удалены")
-        end
-    else
-        placing_item = { health = 1 }
-    end
-    
-    local data = { type = "upgrade",
-                   player = player,
-                   entity = entity,
-                   item = placing_item }
-    
-    local success = insert_pending_action(entity.position, data)
-    if success then
-        create_projectile('nano-projectile-upgraders', entity.surface, player.character, entity.position)
-        if config.DEBUG then
-            game.print("Снаряд выпущен")
-        end
-        return true
-    else
-        if not player.cheat_mode then
-            insert_or_spill_items(player.character, placing_item)
-        end
-        if config.DEBUG then
-            game.print("Предметы возвращены")
-        end
-        return false
-    end
+    if not (proto and quality) or (proto.name == entity.name and quality == entity.quality) then return false end
+
+    local data = {type = 'upgrade', entity = entity, force_index = player.force_index}
+    return launch_upgrade(entity, player, data, proto, quality)
 end
 
 --- Performs the build tile action
@@ -799,7 +819,7 @@ function NanobotActions.build_tile(ghost, player)
                    ghost = ghost,
                    item = placing_item }
     
-    local success = insert_pending_action(ghost.position, data)
+    local success = insert_pending_action(ghost, data, player)
     if success then
         create_projectile('nano-projectile-constructors', ghost.surface, player.character, ghost.position)
         if config.DEBUG then
@@ -823,34 +843,10 @@ function NanobotActions.upgrade_tile(ghost, player)
         game.print("Вызов NA:upgrade_tile")
     end
     
-    local proto = ghost.ghost_prototype
-    local placing_item
-    if not player.cheat_mode then
-        placing_item = remove_any_from_player(proto.items_to_place_this, player)
-        
-        if config.DEBUG then
-            game.print("Предметы удалены")
-        end
-    end
-    
-    local data = { type = "upgrade_tile",
-                   player = player,
-                   ghost = ghost,
-                   item = placing_item }
-    
-    local success = insert_pending_action(ghost.position, data)
-    if success then
-        create_projectile('nano-projectile-upgraders', ghost.surface, player.character, ghost.position)
-        if config.DEBUG then
-            game.print("Снаряд выпущен")
-        end
-        return true
-    else
-        if not player.cheat_mode then
-            insert_or_spill_items(player.character, placing_item)
-        end
-        return false
-    end
+    local actor = player.character
+    if not (actor and actor.valid and ghost.valid and ghost.surface == actor.surface and ghost.force_index == player.force_index) then return false end
+    local data = {type = 'upgrade_tile', ghost = ghost, force_index = player.force_index}
+    return launch_upgrade(ghost, player, data, ghost.ghost_prototype, ghost.quality)
 end
 
 --- Performs the empty (inventory before deconstruction) action
@@ -896,7 +892,7 @@ function NanobotActions.deconstruct(entity, player)
                    entity = entity,
                    player = player }
                    
-    insert_pending_action(entity.position, data)
+    if not insert_pending_action(entity, data, player) then return false end
     
     create_projectile('nano-projectile-deconstructors', entity.surface, player.character, entity.position)
     return true
@@ -949,7 +945,7 @@ function NanobotActions.clear_ground(ghost, player)
                    player = player }
     
     --the deconstruct algorithm should be able to handle it from here
-    insert_pending_action(target_item.position, data)
+    if not insert_pending_action(target_item, data, player) then return false end
     
     create_projectile('nano-projectile-deconstructors', surface, player.character, target_item.position)
     return true
@@ -966,7 +962,7 @@ function NanobotActions.repair(entity, player)
     
     local data = { type = "repair" }
     
-    insert_pending_action(entity.position, data)
+    if not insert_pending_action(entity, data, player) then return false end
 
     create_projectile('nano-projectile-repair', entity.surface, player.character, entity.position)
     --the projectile does the repairs
@@ -1054,7 +1050,7 @@ function NanobotActions.destroy_tree(tree, player)
     
     local data = { type = "destroy_tree" }
     
-    insert_pending_action(tree.position, data)
+    if not insert_pending_action(tree, data, player) then return false end
 
     create_projectile('nano-projectile-termites', tree.surface, player.character, tree.position)
     
@@ -1072,7 +1068,7 @@ function NanobotActions.destroy_rock(rock, player)
     
     local data = { type = "destroy_rock" }
     
-    insert_pending_action(rock.position, data)
+    if not insert_pending_action(rock, data, player) then return false end
 
     create_projectile('nano-projectile-lithotrophs', rock.surface, player.character, rock.position)
     
@@ -1101,7 +1097,7 @@ function NanobotActions.fill_water(tile, player)
                    tile = tile,
                    item = placing_item }
     
-    local success = insert_pending_action(tile.position, data)
+    local success = insert_pending_action(tile, data, player)
     if success then
         create_projectile('nano-projectile-pavers', tile.surface, player.character, tile.position)
         if config.DEBUG then
@@ -1130,12 +1126,12 @@ end
 
 --- @param player LuaPlayer the player that is building
 --- @param target MapPosition the position of the entity to build
-complete_build_action = function(player, target)
+complete_build_action = function(player, target, surface_index, actor)
     if config.DEBUG then
         game.print("Вызов complete_build_action")
     end
     
-    local data = remove_pending_action(target)
+    local data = remove_pending_action(target, surface_index, player, 'build', actor)
     if not data then
         paranoidal_debug.print("Ошибка Nanobots: ожидаемое действие постройки не найдено!")
         return false
@@ -1198,12 +1194,12 @@ end
 
 --- @param player LuaPlayer the player that is deconstructing
 --- @param target MapPosition the position of the entity to deconstruct
-complete_deconstruct_action = function(player, target)
+complete_deconstruct_action = function(player, target, surface_index, actor)
     if config.DEBUG then
         game.print("Вызов complete_deconstruct_action")
     end
     
-    local data = remove_pending_action(target)
+    local data = remove_pending_action(target, surface_index, player, 'deconstruct', actor)
     if not data then
         paranoidal_debug.print("Ошибка Nanobots: ожидаемое действие демонтажа не найдено!")
         return false
@@ -1246,12 +1242,12 @@ end
 
 --- @param player LuaPlayer the player that is building
 --- @param target MapPosition the position of the entity to build
-complete_upgrade_action = function(player, target)
+complete_upgrade_action = function(player, target, surface_index, actor, marker)
     if config.DEBUG then
         game.print("Вызов complete_upgrade_action")
     end
     
-    local data = remove_pending_action(target)
+    local data = remove_pending_action(target, surface_index, player, 'upgrade', actor, marker)
     if not data then
         paranoidal_debug.print("Ошибка Nanobots: ожидаемое действие улучшения не найдено!")
         return false
@@ -1273,21 +1269,19 @@ complete_upgrade_action = function(player, target)
     end
     
     local entity = data.entity
-    if not is_valid_nanobot_target(entity) then
-        if config.DEBUG then
-            game.print("Цель улучшения больше недействительна")
-        end
-        --refund reserved item
-        if not player.cheat_mode then
-            player.insert(data.item)
-        end
-    
+    if not (not data.cancelled and entity and entity.valid and entity.surface.index == surface_index and
+            entity.force_index == data.force_index and player.force_index == data.force_index and
+            position_key(entity.position) == position_key(target) and entity.to_be_upgraded()) then
+        refund_pending(data, surface_index, target)
         return false
     end
-    
-    
+
     local surface = entity.surface
     local prototype, quality = entity.get_upgrade_target()
+    if not (prototype and quality and prototype.name == data.target_name and quality.name == data.target_quality) then
+        refund_pending(data, surface_index, target)
+        return false
+    end
     local belt_type = entity.type == 'underground-belt' and entity.belt_to_ground_type or nil
     
     if config.DEBUG then
@@ -1316,21 +1310,17 @@ complete_upgrade_action = function(player, target)
         if config.DEBUG then
             game.print("Не удалось улучшить (create_entity)")
         end
-        --refund reserved item
-        if not player.cheat_mode then
-            insert_or_spill_items(player.character, placing_item)
-            player.insert(data.item)
-        end
-        
-        return
+        refund_pending(data, surface_index, target)
+        return false
     end
+    if not upgrade.valid then return end -- a script_raised_built listener may have replaced it
     
     --because we're building by script, it doesn't automatically show build effects
     surface.play_sound { path = "entity-build/" .. upgrade.prototype.name, position = upgrade.position }
     upgrade.create_build_effect_smoke()
     
     if upgrade.health > 0 then 
-        upgrade.health = (data.item.health or 1) * upgrade.max_health
+        upgrade.health = (data.item and data.item.health or 1) * upgrade.max_health
     end
     
     if config.DEBUG then
@@ -1352,18 +1342,14 @@ complete_upgrade_tile_action = function(player, target, data)
     end
     
     local ghost = data.ghost
-    if not is_valid_nanobot_target(ghost) then
-        if config.DEBUG then
-            game.print("Цель строительства больше недействительна")
-        end
-        --refund reserved item
-        if not player.cheat_mode then
-            player.insert(data.item)
-        end
-    
+    if not (ghost and ghost.valid and ghost.force_index == player.force_index and
+            ghost.ghost_prototype.name == data.target_name and ghost.quality.name == data.target_quality and
+            data.force_index == player.force_index and ghost.surface.index == data.surface_index and
+            position_key(ghost.position) == position_key(target)) then
+        refund_pending(data, data.surface_index, target)
         return false
     end
-    
+
     local surface = ghost.surface
     local existing_tile = surface.get_tile(target)
     local target_tile = {name = ghost.ghost_name, position = target}
@@ -1373,12 +1359,8 @@ complete_upgrade_tile_action = function(player, target, data)
         if config.DEBUG then
             game.print("Не удалось добыть старую плитку")
         end
-        --refund reserved item
-        if not player.cheat_mode then
-            player.insert(data.item)
-        end
-        
-        return
+        refund_pending(data, surface.index, target)
+        return false
     end
     
     if config.DEBUG then
@@ -1394,12 +1376,12 @@ end
 
 --- @param player LuaPlayer the player that is building
 --- @param target MapPosition the position of the tile to pave
-complete_pave_action = function(player, target)
+complete_pave_action = function(player, target, surface_index, actor)
     if config.DEBUG then
         game.print("Вызов complete_pave_action")
     end
     
-    local data = remove_pending_action(target)
+    local data = remove_pending_action(target, surface_index, player, 'pave', actor)
     if not data then
         paranoidal_debug.print("Ошибка Nanobots: не найдено отложенное действие укладки!")
         return false
@@ -1430,12 +1412,12 @@ end
 --- Useful for actions which are completed by the projectile itself, such as repair and destroy_tree.
 --- @param player LuaPlayer the player that is repairing
 --- @param target MapPosition the position of the entity to repair
-complete_automatic_action = function(player, target)
+complete_automatic_action = function(player, target, surface_index, actor)
     if config.DEBUG then
         game.print("Вызов complete_automatic_action")
     end
     
-    local data = remove_pending_action(target)
+    local data = remove_pending_action(target, surface_index, player, 'auto', actor)
     if not data then
         paranoidal_debug.print("Ошибка Nanobots: не найдено отложенное автоматическое действие!")
         return false
@@ -1898,7 +1880,7 @@ end
 --- @param entity LuaEntity
 --- @param item_stacks ItemStackDefinition|ItemStackDefinition[]
 --- @return boolean #there was some items inserted or spilled
-insert_or_spill_items = function(entity, item_stacks)
+insert_or_spill_items = function(entity, item_stacks, fallback_surface, fallback_position)
     local new_stacks = {}
     if item_stacks then
         if item_stacks[1] and item_stacks[1].name then
@@ -1907,11 +1889,25 @@ insert_or_spill_items = function(entity, item_stacks)
             new_stacks = { item_stacks }
         end
         for _, stack in pairs(new_stacks) do
-            local name, count, health = stack.name, stack.count, stack.health or 1
-            if prototypes.item[name] and not prototypes.item[name].hidden then
-                local inserted = entity.insert({ name = name, count = count, health = health })
-                if inserted ~= count then
-                    entity.surface.spill_item_stack(entity.position, { name = name, count = count - inserted, health = health }, true)
+            local quality = stack.quality
+            if quality and type(quality) ~= 'string' then quality = quality.name end
+            local remainder = {name = stack.name, count = stack.count, health = stack.health, quality = quality,
+                ammo = stack.ammo, durability = stack.durability, spoil_percent = stack.spoil_percent,
+                tags = stack.tags, custom_description = stack.custom_description}
+            if remainder.count > 0 and prototypes.item[remainder.name] then
+                if entity and entity.valid then remainder.count = remainder.count - entity.insert(remainder) end
+                if remainder.count > 0 then
+                    local surface, position = fallback_surface, fallback_position
+                    if not surface and entity and entity.valid then
+                        if entity.is_player() then
+                            surface, position = entity.physical_surface, entity.physical_position
+                        else
+                            surface, position = entity.surface, entity.position
+                        end
+                    end
+                    if surface and surface.valid and position then
+                        surface.spill_item_stack{position = position, stack = remainder, enable_looted = true, allow_belts = false}
+                    end
                 end
             end
         end
@@ -1919,52 +1915,209 @@ insert_or_spill_items = function(entity, item_stacks)
     end
 end
 
---- @param position MapPosition the location of the action. Only one action at each position can be pending (across all players).
---- @param data table The data needed to perform the action.
---- @return boolean whether the action was successfully inserted.
-insert_pending_action = function(position, data)
-    if not storage.pending_actions then
-        storage.pending_actions = {}
-    end
-    
-    local serialized = position_key(position)
-    if storage.pending_actions[serialized] then
-        return false
-    end
-    
-    storage.pending_actions[serialized] = data
+local function action_surface(data)
+    if data.surface_index then return data.surface_index end
+    local target = data.entity or data.ghost or data.tile
+    if target and target.valid then return target.surface.index end
+end
+
+local function find_pending_action(position, surface_index)
+    local pending = storage.pending_actions
+    if not pending then return end
+    local key = position_key(position, surface_index)
+    if pending[key] then return pending[key], key end
+    -- Old queues used position alone; a still-live target identifies its original surface.
+    key = position_key(position)
+    local legacy = pending[key]
+    if legacy and action_surface(legacy) == surface_index then return legacy, key end
+end
+
+insert_pending_action = function(target, data, player)
+    local pos, surface_index = target.position, target.surface.index
+    if is_pending(pos, surface_index) then return false end
+    storage.pending_actions = storage.pending_actions or {}
+    data.surface_index, data.position = surface_index, pos
+    data.player, data.player_index, data.actor = player, player.index, player.character
+    storage.pending_actions[position_key(pos, surface_index)] = data
     return true
 end
 
---- @param position MapPosition the location of the action. Only one action at each position can be pending.
---- @return table|nil The data needed to perform the action, or nil if it was not found.
-remove_pending_action = function(position)
-    if not storage.pending_actions then
-        return nil
+local action_kind = {
+    build_tile = 'build', upgrade_tile = 'upgrade', repair = 'auto', destroy_tree = 'auto', destroy_rock = 'auto',
+}
+local function close_flight(data, key)
+    storage.pending_actions[key] = nil
+    if data.flight_id then
+        storage.nano_upgrade_flights[data.flight_id] = nil
+        storage.nano_upgrade_sources[data.marker_id] = nil
+        if data.marker.valid then data.marker.destroy() end
     end
-    
-    local serialized = position_key(position)
-    
-    local data = storage.pending_actions[serialized]
-    if not data then
-        return nil
-    end
-    
-    storage.pending_actions[serialized] = nil
+end
+
+remove_pending_action = function(position, surface_index, player, kind, actor, marker)
+    local data, key = find_pending_action(position, surface_index)
+    if not data or data.player ~= player or (data.actor and data.actor ~= actor) or data.marker ~= marker or
+       (action_kind[data.type] or data.type) ~= kind then return end
+    close_flight(data, key)
     return data
 end
 
---- @param position MapPosition the location of the action. Only one action at each position can be pending.
---- @return boolean Whether an action is pending at this location.
-is_pending = function(position)
-    if not storage.pending_actions then
+is_pending = function(position, surface_index)
+    local data, key = find_pending_action(position, surface_index)
+    if data and not data.flight_id and (data.type == 'upgrade' or data.type == 'upgrade_tile') then
+        close_flight(data, key)
+        refund_pending(data, surface_index, position)
         return false
+    elseif data and data.flight_id then
+        local actor, owner = data.actor, data.player
+        if not (actor.valid and owner.valid and owner.character == actor and actor.player == owner) then
+            -- Body replacement need not raise a death event. Revoke this flight's token before a retry.
+            close_flight(data, key)
+            refund_pending(data, surface_index, data.position)
+            return false
+        end
     end
-    
-    local serialized = position_key(position)
-    return storage.pending_actions[serialized] and true or false
-    --a totally sane statement that isn't confusing at all
+    return data ~= nil
 end
+
+-- A source-less impact cannot identify its launch. The *projectile's* unique
+-- destruction notification settles only its own record if no valid impact did.
+watch_upgrade = function(data, target, actor)
+    local surface = target.surface
+    local marker = surface.create_entity{name = 'nano-upgrade-source', position = actor.position, force = actor.force}
+    if not (marker and marker.valid) then return false end
+    marker.destructible = false
+    local projectile = create_projectile('nano-projectile-upgraders', surface, marker, target.position)
+    if not (projectile and projectile.valid) then marker.destroy(); return false end
+    local id = script.register_on_object_destroyed(projectile)
+    data.flight_id, data.marker, data.marker_id = id, marker, marker.unit_number
+    storage.nano_upgrade_flights = storage.nano_upgrade_flights or {}
+    storage.nano_upgrade_sources = storage.nano_upgrade_sources or {}
+    storage.nano_upgrade_flights[id], storage.nano_upgrade_sources[data.marker_id] = data, data
+    return true
+end
+
+local function deliver_refund(debt, deleting)
+    local item, player = debt.item, debt.player
+    if not prototypes.item[item.name] or (item.quality and not prototypes.quality[item.quality]) then return false end
+    local surface, position = debt.surface, debt.position
+    if player and player.valid and player.physical_surface.index ~= deleting then
+        item.count = item.count - player.insert(item)
+        if item.count == 0 then return true end
+        surface, position = player.physical_surface, player.physical_position
+    end
+    if not (surface and surface.valid and surface.index ~= deleting and position) then
+        surface = game.surfaces[1]
+        if not (surface and surface.valid and surface.index ~= deleting) then
+            surface = nil
+            for _, candidate in pairs(game.surfaces) do
+                if candidate.valid and candidate.index ~= deleting and (not surface or candidate.index < surface.index) then surface = candidate end
+            end
+        end
+        if surface then
+            local force = debt.force
+            position = force and force.valid and force.get_spawn_position(surface) or {x = 0, y = 0}
+        end
+    end
+    if surface and surface.valid and surface.index ~= deleting and position then
+        -- Credit only items actually present in the returned ground stacks.
+        local drops = surface.spill_item_stack{position = position, stack = item, enable_looted = true,
+            allow_belts = false, drop_full_stack = true, use_start_position_on_failure = true}
+        local received = 0
+        for _, drop in ipairs(drops) do
+            local stack = drop.valid and drop.stack
+            if stack and stack.valid_for_read and stack.name == item.name and stack.quality.name == (item.quality or 'normal') then
+                received = received + stack.count
+            end
+        end
+        item.count = math.max(0, item.count - received)
+        if item.count == 0 then return true end
+    end
+    return false
+end
+
+refund_pending = function(data, surface_index, position, deleting)
+    local item = data.item
+    if not (item and item.name and item.count and item.count > 0) then return end
+    data.item = nil -- claim exactly once before inventory/world calls
+    if item.quality and type(item.quality) ~= 'string' then item.quality = item.quality.name end
+    local owner = data.player
+    local debt = {item = item, player = owner, force = owner and owner.valid and owner.force or nil,
+                  surface = surface_index and game.surfaces[surface_index], position = position}
+    -- Persist the receipt before the first engine call. Even a failed adapter call
+    -- cannot silently discard the part of the payment that is still outstanding.
+    storage.nano_refunds = storage.nano_refunds or {}
+    local debts = storage.nano_refunds
+    local i = #debts + 1
+    debts[i] = debt
+    if deliver_refund(debt, deleting) then
+        table.remove(debts, i)
+        if #debts == 0 then storage.nano_refunds = nil end
+    end
+end
+
+events.on({defines.events.on_player_joined_game, defines.events.on_player_respawned, defines.events.on_player_main_inventory_changed}, function(event)
+    local debts = storage.nano_refunds
+    if not debts then return end
+    local owner = game.get_player(event.player_index)
+    for i = #debts, 1, -1 do
+        local debt = debts[i]
+        if (debt.player == owner or not (debt.player and debt.player.valid)) and deliver_refund(debt) then table.remove(debts, i) end
+    end
+    if #debts == 0 then storage.nano_refunds = nil end
+end)
+
+events.on(defines.events.on_object_destroyed, function(event)
+    local flights = storage.nano_upgrade_flights
+    local data = flights and flights[event.registration_number]
+    if not data then return end
+    local key = position_key(data.position, data.surface_index)
+    if storage.pending_actions[key] ~= data then return end
+    close_flight(data, key)
+    refund_pending(data, data.surface_index, data.position)
+end)
+
+-- A vanished launch owner/world may never deliver an impact callback. Settle once on retirement.
+local function retire_actions(event)
+    for key, data in pairs(storage.pending_actions or {}) do
+        local owner = data.player
+        local owner_index = data.player_index or (owner and owner.valid and owner.index)
+        local surface_index = action_surface(data)
+        if (event.player_index and owner_index == event.player_index) or
+           (event.surface_index and surface_index == event.surface_index) then
+            local position = data.position
+            if not position then
+                local x, y = key:match('^([^,]+),([^,]+)$')
+                if x and y then position = {x = tonumber(x), y = tonumber(y)} end
+            end
+            close_flight(data, key)
+            refund_pending(data, surface_index, position, event.surface_index)
+        end
+    end
+end
+events.on({defines.events.on_player_died, defines.events.on_player_removed, defines.events.on_pre_surface_deleted, defines.events.on_pre_surface_cleared}, retire_actions)
+
+-- Pre-token upgrade launches have no trustworthy target snapshot. Return the recorded payment;
+-- their old character-sourced impacts cannot complete a new marker-sourced launch.
+events.on('on_configuration_changed', function()
+    for key, data in pairs(storage.pending_actions or {}) do
+        if not data.flight_id and (data.type == 'upgrade' or data.type == 'upgrade_tile') then
+            local target = data.entity or data.ghost
+            local position = data.position or (target and target.valid and target.position)
+            close_flight(data, key)
+            refund_pending(data, action_surface(data), position)
+        end
+    end
+end)
+
+-- Cancel + mark with an identical target is still a new order. Keep the queue row
+-- until the old projectile arrives so it cannot complete a later order.
+events.on({defines.events.on_cancelled_upgrade, defines.events.on_marked_for_upgrade}, function(event)
+    local entity = event.entity
+    if not entity.valid then return end
+    local data = find_pending_action(entity.position, entity.surface.index)
+    if data and data.type == 'upgrade' and data.entity == entity then data.cancelled = true end
+end)
 
 -- Copies a given item stack to an ItemStackDefinition for non-referential use.
 --- @param item_stack ItemStackIdentification the stack to copy from
@@ -2015,8 +2168,10 @@ end
 --- @param quality QualityID the quality 
 --- @return ItemStackIdentification[] the same stacks, with the given quality.
 make_items_quality = function(item_stacks, quality)
+    -- ItemStackDefinition.quality is a name, unlike the QualityID accepted by a count query.
+    local name = type(quality) == 'string' and quality or (quality and quality.name)
     for _, stack in pairs(item_stacks) do
-        stack.quality = quality
+        stack.quality = name
     end
     return item_stacks
 end

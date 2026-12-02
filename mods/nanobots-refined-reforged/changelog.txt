@@ -17,6 +17,9 @@ Date: 2026-10-21
   Changes:
     - Updated mod description.
   Bugfixes:
+    - Bind pending work to its surface and owner. Each paid entity or tile upgrade has a unique flight source. An interrupted launch refunds its original quantity and quality; a late impact cannot consume a retry.
+    - Recognise moving rolling stock, spiders and modern unminable rails; keep no-target request estimates bounded.
+    - Launch the actual combat robot and charge one capsule and energy only for the completed batch, including exact follower capacity.
     - Reset command status no longer leaves a blank actor name.
     - Auto mode no longer spams "attempt to index local 'character' (a nil value)" (nanobots-auto.lua:194) every tick after the player dies; players without a character are skipped until respawn.
     - Removed extraneous zipped version of Russian localization.
