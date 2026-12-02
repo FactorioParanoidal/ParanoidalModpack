@@ -14,7 +14,7 @@ Date: 2026-11-16
   Bugfixes:
     - Used machine quality in dispatch power estimates and stopped counting undocumented old connections as past launches.
     - Requested only the placement item chosen by construction robots and updated existing requests even when new slots were unavailable.
-    - Recheck waiting upgrades at publication when they fit the 32-check budget. Larger sets still publish complete snapshots.
+    - Recheck waiting upgrades at publication when they fit the 32-check budget. For larger sets, use spare checks for the oldest observations when no other factory is queued; keep unchecked demand in the snapshot.
     - Space Exploration: accounted for transferred and spilled portions separately when replacing an entity with its grounded form.
     - Factory recovery now explains that a connected administrator and their inventory are required when called from the server console.
     - Load saves with outdated Picker Dollies event IDs by subscribing to the current move event instead of the ID stored in the save.

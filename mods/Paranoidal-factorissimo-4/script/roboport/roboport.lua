@@ -519,7 +519,7 @@ local function publish_requests(factory, upgrades)
     -- Orders may have been cancelled, retargeted or moved while the queue was being sampled.
     for _, entry in ipairs(upgrades) do
         local entity = entry.entity
-        if entity.valid and entity.force == factory.force and entity.surface == factory.inside_surface
+        if entity and entity.valid and entity.force == factory.force and entity.surface == factory.inside_surface
             and remote_api.find_surrounding_factory(entity.surface, entity.position) == factory then
             local target, quality = entity.get_upgrade_target()
             if target and target.name == entry.name and quality.name == entry.quality then
@@ -567,18 +567,25 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                 end
                 if job.cursor > #job.entities then
                     -- An assignment can change between slices without changing the mark.
-                    -- Refresh every earlier positive when the set fits an atomic slice. A
-                    -- larger set keeps the complete snapshot instead of cancelling valid orders.
-                    if earlier > 0 and (earlier <= remaining or #job.waiting <= UPGRADE_CHECKS_PER_TICK) then
-                        if earlier > remaining then
-                            queue.head = queue.head - 1
-                            queue.entries[queue.head] = job -- first next tick, with the full shared budget
-                            break
-                        end
-                        for i = earlier, 1, -1 do
-                            local e = job.waiting[i].entity
-                            remaining = remaining - 1
-                            if not (e.valid and e.is_registered_for_upgrade()) then table.remove(job.waiting, i) end
+                    -- Refresh all earlier positives when possible. For a larger
+                    -- set spend only spare probes on the oldest positives first;
+                    -- do not take a partial recheck's budget from a queued job.
+                    local recheck = 0
+                    if earlier <= remaining then
+                        recheck = earlier
+                    elseif #job.waiting <= UPGRADE_CHECKS_PER_TICK then
+                        queue.head = queue.head - 1
+                        queue.entries[queue.head] = job -- first next tick, with the full shared budget
+                        break
+                    elseif queue.head > queue.tail then
+                        recheck = remaining
+                    end
+                    for i = 1, recheck do
+                        local entry = job.waiting[i]
+                        local e = entry.entity
+                        remaining = remaining - 1
+                        if not (e and e.valid and e.is_registered_for_upgrade()) then
+                            entry.entity = nil -- no array shifts, and no effect on unchecked demand
                         end
                     end
                     upgrade.request_job = nil
