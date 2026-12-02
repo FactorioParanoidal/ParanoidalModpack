@@ -42,6 +42,7 @@ end
 -- HeroTurretRedux меняет ранг, пересоздавая работающую турель: следующая постройка с этим именем
 -- в том же вызове не задерживается. Не хранится в storage: ставится и снимается в одном событии.
 local skip_name = nil
+local equivalent_turn
 
 local function state()
 	local s = storage.turret_deploy
@@ -104,7 +105,47 @@ local function on_script_built(e)
 	local entity = e.entity
 	if not (entity and entity.valid and TYPES[entity.type]) then return end
 	if not entity.force.players[1] then return end
+	local turn = equivalent_turn
+	if turn and not turn.source.valid and entity.name == turn.name and entity.force == turn.force
+		and entity.surface == turn.surface and entity.quality == turn.quality and entity.direction == turn.direction then
+		local p = entity.position
+		if p.x == turn.position.x and p.y == turn.position.y then
+			turn.builds[#turn.builds + 1] = entity
+			return
+		end
+	end
 	on_built(e)
+end
+
+-- Only the accepted, same-body operation takes the old deadline. A different
+-- script build observed during the remote call still gets its ordinary delay.
+function M.turn(source, direction, replace)
+	local unit = source.unit_number
+	local due, bucket
+	if unit and source.disabled_by_script then
+		for tick, entries in pairs(storage.turret_deploy or {}) do
+			if entries[unit] == source then due, bucket = tick, entries; break end
+		end
+	end
+	if not due then return replace(source, direction) end
+	local prior = equivalent_turn
+	local turn = {source = source, name = source.name, force = source.force, surface = source.surface,
+		position = source.position, quality = source.quality, direction = direction, builds = {}}
+	equivalent_turn = turn
+	local ok, turned = pcall(replace, source, direction)
+	equivalent_turn = prior
+	for _, entity in ipairs(turn.builds) do
+		if entity.valid then
+			if ok and entity == turned then
+				bucket[unit] = nil
+				if due > game.tick then hold(entity, due, ring_radius(entity)) else activate(entity) end
+			else
+				on_built({entity = entity})
+			end
+		end
+	end
+	if not ok then error(turned, 0) end
+	return turned
 end
 
 -- Копия разворачивающейся турели получает остаток её отсчёта; работающая копируется работающей.

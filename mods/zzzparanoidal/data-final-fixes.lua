@@ -251,7 +251,9 @@ require("tweaks.recipe.frame-metallurgy-beta8")
 require("tweaks.technology.frame-metallurgy-beta8")
 
 -- Capture category membership here, before later recipe/prototype replacements; do not change stacks.
-require("__paranoidal-stack-sizes__/selection").capture(data.raw)
+if mods["paranoidal-stack-sizes"] then
+    require("__paranoidal-stack-sizes__/selection").capture(data.raw)
+end
 require("tweaks.custom.barrel-port") -- Capacity, recipes and fuel only; stack sizes are finalized by the service mod.
 -- Модульный порт ниже уже содержит итоговые партии Beta 8.
 require("prototypes.modules-beta8")

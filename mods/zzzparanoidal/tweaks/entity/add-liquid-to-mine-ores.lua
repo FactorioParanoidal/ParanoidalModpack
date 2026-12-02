@@ -116,17 +116,17 @@ local function extendAngles()
 	end
 
 	data.raw.resource["infinite-angels-ore1"].minable.required_fluid = "sulfuric-acid"
-	data.raw.resource["infinite-angels-ore1"].mining_time = 7
+	data.raw.resource["infinite-angels-ore1"].minable.mining_time = 7
 	data.raw.resource["infinite-angels-ore2"].minable.required_fluid = "angels-liquid-hydrofluoric-acid"
-	data.raw.resource["infinite-angels-ore2"].mining_time = 14
+	data.raw.resource["infinite-angels-ore2"].minable.mining_time = 14
 	data.raw.resource["infinite-angels-ore3"].minable.required_fluid = "sulfuric-acid"
-	data.raw.resource["infinite-angels-ore3"].mining_time = 7
+	data.raw.resource["infinite-angels-ore3"].minable.mining_time = 7
 	data.raw.resource["infinite-angels-ore4"].minable.required_fluid = "angels-liquid-hydrochloric-acid"
-	data.raw.resource["infinite-angels-ore4"].mining_time = 12
+	data.raw.resource["infinite-angels-ore4"].minable.mining_time = 12
 	data.raw.resource["infinite-angels-ore5"].minable.required_fluid = "angels-liquid-nitric-acid"
-	data.raw.resource["infinite-angels-ore5"].mining_time = 10
+	data.raw.resource["infinite-angels-ore5"].minable.mining_time = 10
 	data.raw.resource["infinite-angels-ore6"].minable.required_fluid = "angels-liquid-nitric-acid"
-	data.raw.resource["infinite-angels-ore6"].mining_time = 10
+	data.raw.resource["infinite-angels-ore6"].minable.mining_time = 10
 
 	data.raw.resource["infinite-angels-ore1"].minable.fluid_amount = 100
 	data.raw.resource["infinite-angels-ore2"].minable.fluid_amount = 100

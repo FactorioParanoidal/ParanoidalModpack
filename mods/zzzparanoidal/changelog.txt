@@ -1,6 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Bugfixes:
+    - Preserve native stack defaults without the optional pack policy; scale barrel statistics with the batch and keep unrelated sand products separate.
+    - Match burner-lab mining returns to the component recipe, scale MK3 train batteries with their capacity setting, and apply the six ore mining times to their mining properties.
+    - Respect the unit-artifact switch and restore the faction loot rows. Explain which mod controls infinite-ore fluids, belt speeds and module settings.
+    - Keep valid internal turret fuel, refresh connected gas-tank prompts after flushing, and keep the deployment deadline when turning a turret.
+    - Reconcile cable helpers when Blueprint Sandboxes changes the owning force of rail supports.
     - The burner assembling machine can combine up to five item ingredients, enough for the first electric assembler.
     - Recyclers accept all three large True Nukes warheads: their recipes need up to 15 distinct output slots.
     - Request Freeplay victory separately for each force, even after Continue. Convert the pack’s known obsolete vehicle sound overrides without changing the native materials of unrelated entities.

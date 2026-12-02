@@ -35,7 +35,7 @@ end
 local native = native_parameters()
 if enabled then assert(native, "Для баланса топлива огнемёта требуется штатный поток огня; отключите стартовую настройку, чтобы восстановить исходную атаку") end
 local original = table.deepcopy(source.attack_parameters.fluids)
-local profiles, order, whitelist, turrets = {}, {}, {}, {}
+local profiles, order, whitelist, turrets, allowed_by_turret = {}, {}, {}, {}, {}
 if enabled then
   for _, entry in ipairs(config.fuels) do
     local fluid = data.raw.fluid[entry.name]
@@ -69,6 +69,12 @@ for name, turret in pairs(data.raw["fluid-turret"]) do
       turret.attack_parameters.fluids = table.deepcopy(whitelist)
       turret.localised_description = {"", turret.localised_description or "", "\n", {"paranoidal-flame.turret-description"}}
     end
+    local fluids = turret.attack_parameters.fluids
+    if fluids then
+      local allowed = {}
+      for _, entry in ipairs(fluids) do allowed[entry.type] = true end
+      allowed_by_turret[name] = allowed
+    end
   end
 end
 local wagon = data.raw["mod-data"]["flamethrower-wagon-reforged"]
@@ -78,4 +84,5 @@ if enabled and wagon then
 end
 data:extend{{type = "mod-data", name = "paranoidal-flamethrower-fuels",
   data = {version = 2, mode = "native", enabled = enabled, reference_joules = config.reference_joules,
-    profiles = profiles, order = order, turrets = turrets, native = native, original_fluids = original}}}
+    profiles = profiles, order = order, turrets = turrets, native = native, original_fluids = original,
+    allowed_by_turret = allowed_by_turret}}}

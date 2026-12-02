@@ -12,6 +12,7 @@
 -- поворачиваются на 1/8; правило остаётся для других таких турелей.
 -- Нагрузка: только нажатия R; кэш по имени прототипа (одинаков у всех участников мультиплеера).
 local M = {}
+local deploy = require("controls.turret-deploy")
 
 local TYPES = {["ammo-turret"] = true, ["electric-turret"] = true}
 
@@ -47,7 +48,9 @@ local function rotate(entity, reverse)
 	if entity.direction == target then return entity end
 	if not remote.interfaces["HeroTurretRedux"] then return nil end
 	local health, energy = entity.health, entity.type == "electric-turret" and entity.energy or nil
-	local turned = remote.call("HeroTurretRedux", "turn", entity, target)
+	local turned = deploy.turn(entity, target, function(source, direction)
+		return remote.call("HeroTurretRedux", "turn", source, direction)
+	end)
 	if not (turned and turned.valid) then return nil end
 	turned.health = health
 	if energy then turned.energy = energy end

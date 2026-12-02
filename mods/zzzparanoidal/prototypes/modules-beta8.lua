@@ -3,10 +3,20 @@
 local prototypes = require("prototypes.modules-beta8.data")
 local integration = require("prototypes.modules-beta8.integration")
 
-local stack_sizes = require("__paranoidal-stack-sizes__/config").module_items
+local stack_sizes = mods["paranoidal-stack-sizes"] and require("__paranoidal-stack-sizes__/config").module_items
+local function local_stack_size(prototype)
+    local kind, name = prototype.type, prototype.name
+    local previous = (data.raw[kind] or {})[name] or data.raw.item[name]
+    if previous then return previous.stack_size end
+    if kind == "module" then return data.raw.module["speed-module"].stack_size end
+    if kind == "tool" then return data.raw.tool["automation-science-pack"].stack_size end
+    return data.raw.item["electronic-circuit"].stack_size
+end
 for _, prototype in ipairs(prototypes) do
     if defines.prototypes.item[prototype.type] then
-        prototype.stack_size = assert(stack_sizes[prototype.name], "Отсутствует размер стопки модуля: " .. prototype.name)
+        prototype.stack_size = stack_sizes
+            and assert(stack_sizes[prototype.name], "Отсутствует размер стопки модуля: " .. prototype.name)
+            or local_stack_size(prototype)
     end
     -- Module research consumes actual tools. Bob 2.0 defines these as items.
     if prototype.type == "tool" then

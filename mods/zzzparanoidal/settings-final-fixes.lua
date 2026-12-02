@@ -449,3 +449,21 @@ if mods["HeroTurretRedux"] then
 end
 -- end startup
 require("tweaks.custom.locale-settings")
+
+-- These settings still belong to standalone Angels/Bob. Point the pack's
+-- settings UI at the final writers rather than changing users' saved choices.
+local function pack_setting(kind, id, key)
+    local setting = (data.raw[kind] or {})[id]
+    if setting then setting.localised_description = {"mod-setting-description.paranoidal-pack-" .. key} end
+    return setting
+end
+pack_setting("bool-setting", "angels-enablefluidreq", "infinite-ore-fluid")
+pack_setting("bool-setting", "bobmods-logistics-beltoverhaulspeed", "belt-speed")
+pack_setting("double-setting", "bobmods-logistics-beltspeedperlevel", "belt-speed")
+for _, stage in ipairs({"start", "perlevel"}) do
+    for _, effect in ipairs({"speed", "productivity"}) do
+        pack_setting("double-setting", "bobmods-modules-" .. stage .. "-bonus-" .. effect, "module-" .. effect)
+    end
+end
+local legacy_god = pack_setting("bool-setting", "bobmods-modules-enablegodmodules", "legacy-god")
+if legacy_god then legacy_god.localised_name = {"mod-setting-name.paranoidal-pack-legacy-god"} end

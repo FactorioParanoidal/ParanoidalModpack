@@ -42,6 +42,14 @@ local ingredients = {
 for name, list in pairs(ingredients) do
 	if data.raw.recipe[name] then data.raw.recipe[name].ingredients = list end
 end
+-- Rebuild just the refund derived from the replaced burner-lab cost.
+local industries = angelsmods and angelsmods.industries
+local lab = (data.raw.lab or {})["burner-lab"]
+local lab_recipe = data.raw.recipe["burner-lab"]
+if industries and industries.components and industries.return_ingredients and lab and lab.minable and lab_recipe then
+	lab.minable.results = table.deepcopy(lab_recipe.ingredients)
+	lab.minable.result = nil
+end
 local times = { ["motor"] = 1, ["electric-motor"] = 1.5, ["burner-lab"] = 5, ["burner-assembling-machine"] = 5 }
 for name, time in pairs(times) do
 	if data.raw.recipe[name] then data.raw.recipe[name].energy_required = time end

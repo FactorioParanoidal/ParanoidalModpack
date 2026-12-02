@@ -85,6 +85,28 @@ local function refresh_viewers(entity)
 	end
 end
 
+local function on_flushed(event)
+	local source = event.entity
+	if not source.valid then return end
+	if event.only_this_entity then
+		if tank(source) then refresh_viewers(source) end
+		return
+	end
+	-- The event reports the entity, not a storage index. Refresh the open
+	-- panels on its segments (including a flush started from a pipe).
+	local segments = {}
+	for index = 1, source.fluids_count do
+		if source.has_fluid_segment(index) then segments[source.get_fluid_segment_id(index)] = true end
+	end
+	for _, player in pairs(game.connected_players) do
+		local panel, entity = frame(player), player.opened
+		if panel and tank(entity) and entity.type ~= "entity-ghost" and entity.surface_index == source.surface_index
+			and (entity == source or entity.has_fluid_segment(1) and segments[entity.get_fluid_segment_id(1)]) then
+			refresh(panel, entity)
+		end
+	end
+end
+
 local function open_panel(player, entity)
 	local panel = frame(player)
 	if panel then panel.destroy() end
@@ -202,9 +224,7 @@ function M.install()
 		if panel then panel.destroy() end
 	end)
 	on(events.on_gui_elem_changed, M.on_pick)
-	on(events.on_player_flushed_fluid, function(e)
-		if tank(e.entity) then refresh_viewers(e.entity) end
-	end)
+	on(events.on_player_flushed_fluid, on_flushed)
 	on(events.on_player_setup_blueprint, M.on_blueprint)
 	on(events.on_blueprint_settings_pasted, function(e)
 		local entity = e.entity
