@@ -5,8 +5,9 @@ local green = "[color=0.63,0.89,0.53]"
 local red = "[color=1,0.57,0.51]"
 local max_groups = 6
 local rows = {"speed", "efficiency"}
-local panel_half_width, panel_half_height = 9, 1
-local first_row_offset, row_spacing = 3.4, 2.1
+local panel_size = prototypes.entity[prefix .. rows[1]].selection_box.right_bottom
+local first_row_offset, row_spacing = 4.4, 2.1
+local layout_revision = 1
 local background = {{0.075, 0.09, 0.105}, {0.064, 0.088, 0.07}, {0.095, 0.085, 0.055}}
 local font_color = {0.94, 0.94, 0.94}
 local muted = {0.60, 0.63, 0.64}
@@ -35,16 +36,17 @@ end
 function M.label_reservation(factory)
     local state = factory.specialization
     local third = state and state.rows and state.rows[3]
-    local count, width = third and 3 or #rows, third and 13 or panel_half_width
-    return {left = factory.inside_door_x - width - 0.5,
-        right = factory.inside_door_x + width + 0.5,
-        bottom = row_y(factory, count) + panel_half_height}
+    return {left = factory.inside_door_x - panel_size.x - 0.5,
+        right = factory.inside_door_x + panel_size.x + 0.5,
+        bottom = row_y(factory, third and 3 or #rows) + panel_size.y}
 end
 
 local function create(factory, i)
     local surface, force = factory.inside_surface, factory.force
     local station = i == 3
-    local width = station and 13 or panel_half_width
+    local width, height = panel_size.x, panel_size.y
+    -- An item icon renders smaller than a plain module sprite at the same scale.
+    local icon_scale = station and 1.6 or 0.83
     local marker = surface.create_entity {
         name = prefix .. (station and "power" or rows[i]), force = force, position = {factory.inside_door_x, row_y(factory, i)},
     }
@@ -55,19 +57,30 @@ local function create(factory, i)
     storage.factory_specialization_markers[unit] = factory.id
     rendering.draw_rectangle {
         surface = surface, forces = {force}, color = background[i], filled = true, draw_on_ground = true,
-        left_top = {entity = marker, offset = {-width, -panel_half_height}},
-        right_bottom = {entity = marker, offset = {width, panel_half_height}},
+        left_top = {entity = marker, offset = {-width, -height}},
+        right_bottom = {entity = marker, offset = {width, height}},
     }
     local icon = rendering.draw_sprite {
         sprite = station and "item/steam-engine" or prefix .. rows[i] .. "-0", tint = inactive_icon_color,
         surface = surface, forces = {force}, target = {entity = marker, offset = {1.15 - width, 0}},
-        x_scale = 0.83, y_scale = 0.83, render_layer = "entity-info-icon",
+        x_scale = icon_scale, y_scale = icon_scale, render_layer = "entity-info-icon",
     }
     local text = rendering.draw_text {
         text = "", color = muted, surface = surface, forces = {force}, target = {entity = marker, offset = {2.3 - width, 0}},
         scale = label_scale, scale_with_zoom = false, vertical_alignment = "middle", font = "default-bold",
     }
-    return {marker = marker, unit = unit, icon = icon, text = text}
+    return {marker = marker, unit = unit, icon = icon, text = text, layout_revision = layout_revision}
+end
+
+local function ensure_row(factory, saved_rows, index)
+    local row = saved_rows[index]
+    if row and row.layout_revision == layout_revision and row.marker.valid and row.marker.force == factory.force
+        and row.icon.valid and row.text.valid then return row end
+    -- Recreate saved markers and their attached renderings once on the normal refresh path.
+    if row then destroy(row) end
+    row = create(factory, index)
+    saved_rows[index] = row
+    return row
 end
 
 local function colored(value, passes)
@@ -154,12 +167,7 @@ end
 function M.update(factory, state, series, park, total, speed, efficiency, thresholds)
     state.rows = state.rows or {}
     for i = 1, #rows do
-        local row = state.rows[i]
-        if not (row and row.marker.valid and row.marker.force == factory.force and row.icon.valid and row.text.valid) then
-            if row then destroy(row) end
-            row = create(factory, i)
-            state.rows[i] = row
-        end
+        local row = ensure_row(factory, state.rows, i)
         if row then
             update_row(row, i, i == 1 and series or park, total, i == 1 and speed or efficiency, thresholds)
         end
@@ -168,17 +176,13 @@ end
 
 function M.update_station(factory, state, station)
     state.rows = state.rows or {}
-    local row = state.rows[3]
     local tier = station and math.max(station.fuel, station.ecology, station.power) or 0
     if tier == 0 then
+        local row = state.rows[3]
         if row then destroy(row); state.rows[3] = nil end
         return
     end
-    if not (row and row.marker.valid and row.marker.force == factory.force and row.icon.valid and row.text.valid) then
-        if row then destroy(row) end
-        row = create(factory, 3)
-        state.rows[3] = row
-    end
+    local row = ensure_row(factory, state.rows, 3)
     if not row then return end
     local signature = "filters-v1:" .. station.fuel .. ":" .. station.ecology .. ":" .. station.power
     if row.signature == signature then return end

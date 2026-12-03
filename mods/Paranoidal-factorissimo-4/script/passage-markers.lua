@@ -1,5 +1,5 @@
 local Panels = require("script.specialization-indicators")
-local Markers = {revision = 2}
+local Markers = {revision = 3}
 local min, max = math.min, math.max
 local color = {r = 96 / 255, g = 208 / 255, b = 80 / 255}
 local row_step = 1.4
@@ -62,7 +62,7 @@ local function draw_label(factory, group, wall, rows, reserve)
         local row = 1
         if south and (overlaps(left, right, reserve.left, reserve.right)
             or (group.first < factory.inside_door_x and group.last > factory.inside_door_x)) then
-            -- Reserve the gate and both bonus panels even before the research makes them visible.
+            -- Reserve the gate and the bonus panels even before the research makes them visible.
             row = max(1, 1 + math.ceil((reserve.bottom + 1 - (y0 + edge)) / row_step))
         end
         -- Groups are sorted left to right; only the previous right edge of each row matters.

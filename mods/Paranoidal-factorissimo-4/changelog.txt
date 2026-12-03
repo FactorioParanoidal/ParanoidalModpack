@@ -39,6 +39,7 @@ Date: 2026-11-16
     - Specialization tooltips no longer suggest changing the machine park; they still show each group's count and share, the current tier, and the next tier's requirements.
     - Inactive specialization indicators now use dedicated dimmed tier-0 icons; active tiers keep their existing icons.
     - Specialization labels scale with their in-world panels instead of staying small on high-density displays.
+    - Aligned the workshop and power station panels, moved them below the entrance, and enlarged the power station icon to match the module icons.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
     - Cache specialization eligibility and IndustrialCraft mode-twin models per prototype; keep live recipe reads and existing grouping.

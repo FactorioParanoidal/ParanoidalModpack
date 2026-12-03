@@ -5,6 +5,7 @@ local rows = {
     {name = "efficiency", module = "efficiency-module"},
 }
 
+local panel_selection_box = {{-13, -1}, {13, 1}}
 local icons = {{icon = "__Paranoidal-factorissimo-4__/graphics/technology/factory-architecture-1.png", icon_size = 256}}
 local effects = {}
 -- Stored bonus energy only: no autonomous production and no charging from the network.
@@ -24,7 +25,7 @@ data:extend {{
     icon = base .. "steam-engine.png", icon_size = 64,
     hidden = true, hidden_in_factoriopedia = true,
     flags = {"placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable", "hide-alt-info"},
-    collision_mask = {layers = {}}, selection_box = {{-13, -1}, {13, 1}}, selection_priority = 1,
+    collision_mask = {layers = {}}, selection_box = panel_selection_box, selection_priority = 1,
     is_military_target = false, picture = {filename = "__core__/graphics/empty.png", size = 1},
     localised_name = {"factory-specialization.station-name"},
 }}
@@ -43,7 +44,7 @@ for i, row in ipairs(rows) do
         hidden = true, hidden_in_factoriopedia = true,
         flags = {"placeable-off-grid", "not-on-map", "not-blueprintable", "not-deconstructable", "hide-alt-info"},
         collision_mask = {layers = {}},
-        selection_box = {{-9, -1}, {9, 1}},
+        selection_box = panel_selection_box,
         selection_priority = 1,
         is_military_target = false,
         picture = {filename = "__core__/graphics/empty.png", size = 1},

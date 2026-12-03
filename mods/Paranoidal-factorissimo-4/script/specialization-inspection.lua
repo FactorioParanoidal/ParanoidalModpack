@@ -236,10 +236,11 @@ function M.redraw(player)
         destroy(view.border)
         view.border, view.border_marker = nil, pin and pin.marker
         if pin then
+            local box = pin.marker.prototype.selection_box
             view.border = rendering.draw_rectangle {
                 surface = factory.inside_surface, players = viewers, color = PIN[view.pin], width = 3,
-                left_top = {entity = pin.marker, offset = {-9, -1}},
-                right_bottom = {entity = pin.marker, offset = {9, 1}},
+                left_top = {entity = pin.marker, offset = box.left_top},
+                right_bottom = {entity = pin.marker, offset = box.right_bottom},
             }
         end
     end
