@@ -18,7 +18,7 @@ local RESEND = 300 -- ticks: re-add an unchanged alert in case the game dropped 
 local BAR_CELLS = 20
 local PRIORITY = { smog = 1, last = 2, bare = 2, danger = 3 }
 local SOUND_PRIORITY = { smog = 1, last = 2, bare = 3, danger = 4 }
-local SOUNDS = { smog = "utility/console_message", last = "utility/alert_destroyed", bare = "utility/alert_destroyed",
+local SOUNDS = { last = "utility/alert_destroyed", bare = "utility/alert_destroyed",
 	danger = "utility/alert_destroyed" }
 local ICONS = { smog = "smog", last = "filters", bare = "filters", danger = "danger" }
 
