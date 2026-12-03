@@ -263,6 +263,10 @@ if mods["bobores"] then
     set_settings_default_value("double-setting", "bobmods-gems-topazratio", 0.15)
 end
 if mods["boblogistics"] then
+    -- Preserve the existing inserter recipe chain when Refining's Industries guard is off.
+    if not mods["angelsindustries"] then
+        angelsmods.settings.hide_setting("bool-setting", "bobmods-logistics-inserterrequireprevious")
+    end
     set_settings_default_value("int-setting", "bobmods-logistics-fluidwagonbase", 25)
     set_settings_default_value("bool-setting", "bobmods-logistics-beltoverhaulspeed", true)
     set_settings_default_value("int-setting", "bobmods-logistics-beltperlevel", 6)
@@ -303,6 +307,10 @@ if mods["bobmodules"] then
 end
 if mods["bobplates"] then
     set_settings_default_value("bool-setting", "bobmods-plates-bluedeuterium", true)
+    -- Keep the palette previously selected by Reskins Angels for the same pack setup.
+    if mods["reskins-angels"] and not mods["angelsindustries"] then
+        angelsmods.settings.hide_setting("bool-setting", "bobmods-plates-bluedeuterium", true)
+    end
     set_settings_default_value("bool-setting", "bobmods-plates-cheapersteel", false)
     set_settings_default_value("int-setting", "bobmods-plates-inventorysize", 60)
 end

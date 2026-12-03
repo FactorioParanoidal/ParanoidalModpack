@@ -69,13 +69,14 @@ hide("bool-setting", "aircraft-change-vanilla-tech-tree")
 hide("double-setting", "angels-bio-tile-pollution-absorbtion-multiplier")
 -- angelsextended-remelting-fixed
 hide("bool-setting", "remelting-smooth-integration")
--- angelsindustries
-hide("bool-setting", "angels-enable-components")
-hide("bool-setting", "angels-enable-tech")
-hide("bool-setting", "angels-return-ingredients")
-hide("int-setting", "angels-components-stack-size")
-hide("string-setting", "angels-components-component-difficulty")
-hide("string-setting", "angels-components-block-difficulty")
+if mods["angelsindustries"] then
+	hide("bool-setting", "angels-enable-components")
+	hide("bool-setting", "angels-enable-tech")
+	hide("bool-setting", "angels-return-ingredients")
+	hide("int-setting", "angels-components-stack-size")
+	hide("string-setting", "angels-components-component-difficulty")
+	hide("string-setting", "angels-components-block-difficulty")
+end
 -- angelsinfiniteores
 hide("int-setting", "angels-infinite-yield")
 hide("double-setting", "angels-lower-infinite-yield")

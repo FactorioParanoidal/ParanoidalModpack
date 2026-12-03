@@ -93,7 +93,9 @@ hide("color-setting", "reskins-lib-custom-colors-tier-5")
 hide("color-setting", "reskins-lib-custom-colors-tier-6")
 -- reskins-angels
 hide("bool-setting", "reskins-angels-do-angelsbioprocessing")
-hide("bool-setting", "reskins-angels-do-angelsindustries")
+if mods["reskins-angels"] and mods["angelsindustries"] then
+	hide("bool-setting", "reskins-angels-do-angelsindustries")
+end
 hide("bool-setting", "reskins-angels-do-angelspetrochem")
 hide("bool-setting", "reskins-angels-do-angelsrefining")
 hide("bool-setting", "reskins-angels-do-angelssmelting")

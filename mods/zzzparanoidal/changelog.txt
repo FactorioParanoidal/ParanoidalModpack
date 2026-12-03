@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
+  Compatibility:
+    - Standard Paranoidal no longer ships Angel's Industries or its graphics pack. Kept the used menu rows, platinum component icons, the existing inserter recipe chain and the blue-deuterium palette.
   Bugfixes:
     - Preserve native stack defaults without the optional pack policy; scale barrel statistics with the batch and keep unrelated sand products separate.
     - Match burner-lab mining returns to the component recipe, scale MK3 train batteries with their capacity setting, and apply the six ore mining times to their mining properties.

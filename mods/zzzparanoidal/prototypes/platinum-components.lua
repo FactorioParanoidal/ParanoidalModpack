@@ -1,7 +1,6 @@
 -- Отдельная платиновая цепочка Paranoidal, без включения Components/Tech Overhaul Angels.
--- Предметы: angelsindustriesgraphics; исследования: собственные иконки 256×256.
--- Исходные компоненты Angels не переопределяются.
-local graphics = "__angelsindustriesgraphics__/graphics/"
+-- Исходные компоненты Angels не переопределяются; атрибуция иконок — в graphics/icons/industries.
+local graphics = "__zzzparanoidal__/graphics/icons/industries/"
 local definitions = {
     {
         name = "paranoidal-platinum-shield", icon = "cable-shield-5.png", time = 3, category = "advanced-crafting",
@@ -28,11 +27,11 @@ data:extend({ { type = "item-subgroup", name = "paranoidal-platinum-components",
 for index, definition in ipairs(definitions) do
     data:extend({
         {
-            type = "item", name = definition.name, icon = graphics .. "icons/" .. definition.icon, icon_size = 32,
+            type = "item", name = definition.name, icon = graphics .. definition.icon, icon_size = 32,
             subgroup = "paranoidal-platinum-components", order = tostring(index), stack_size = 200,
         },
         {
-            type = "recipe", name = definition.name, icon = graphics .. "icons/" .. definition.icon, icon_size = 32,
+            type = "recipe", name = definition.name, icon = graphics .. definition.icon, icon_size = 32,
             localised_name = { "item-name." .. definition.name },
             subgroup = "paranoidal-platinum-components", order = tostring(index), enabled = false,
             categories = {definition.category}, energy_required = definition.time, allow_productivity = false,

@@ -3,8 +3,10 @@
 --
 -- See LICENSE.md in the project directory for license information.
 
--- Check to see if reskinning needs to be done.
-if not (reskins.angels and reskins.angels.triggers.industries.technologies) then
+-- Petrochem owns thorium power. Keep its existing icon in the pack without Industries.
+local triggers = reskins.angels and reskins.angels.triggers
+local pack_petrochem = mods["zzzparanoidal"] and not mods["angelsindustries"]
+if not (triggers and (triggers.industries.technologies or (pack_petrochem and triggers.petrochem.technologies))) then
 	return
 end
 

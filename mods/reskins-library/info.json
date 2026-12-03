@@ -11,7 +11,10 @@
         "(?) bobassembly",
         "(?) boblogistics",
         "(?) angelspetrochem",
+        "(?) angelsbioprocessing",
         "(?) angelsindustries",
+        "(?) Rocket-Silo-Construction",
+        "(?) Subterranean",
         "! bobmods_gfxtweak"
     ]
 }
