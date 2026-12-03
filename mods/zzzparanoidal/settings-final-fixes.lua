@@ -248,8 +248,6 @@ if mods["bobassembly"] then
     set_settings_default_value("bool-setting", "bobmods-assembly-chemicalplants", true)
     set_settings_default_value("bool-setting", "bobmods-assembly-distilleries", false)
     set_settings_default_value("bool-setting", "bobmods-assembly-electrolysers", true)
-    set_settings_default_value("bool-setting", "bobmods-assembly-electronicmachines", true)
-    set_settings_default_value("bool-setting", "bobmods-assembly-furnaces", true)
     set_settings_default_value("bool-setting", "bobmods-assembly-limits", false)
     set_settings_default_value("bool-setting", "bobmods-assembly-multipurposefurnaces", true)
 end
@@ -447,11 +445,29 @@ if mods["HeroTurretRedux"] then
 		"heroturrets-csv-turret-rotation-buff",
 	}) do hide_hero_setting("string-setting", name) end
 end
+-- These Bob families are part of the pack's progression, not optional startup modes.
+-- Keep the prototypes because Bob reads them. Hiding alone does not override a saved value.
+for name, value in pairs({
+    ["bobmods-assembly-electronicmachines"] = true,
+    ["bobmods-assembly-furnaces"] = true,
+    ["bobmods-enemies-enableartifacts"] = true,
+    ["bobmods-logistics-beltoverhaul"] = true,
+    ["bobmods-logistics-disableroboports"] = false, -- keep full roboports
+    ["bobmods-logistics-trains"] = true,
+    ["bobmods-mining-miningdrills"] = true,
+    ["bobmods-power-poles"] = true,
+    ["bobmods-power-steam"] = true,
+}) do
+    local setting = data.raw["bool-setting"][name]
+    assert(setting and setting.setting_type == "startup", "Missing required Bob startup setting: " .. name)
+    setting.default_value = value
+    setting.forced_value = value
+    setting.hidden = true
+end
 -- end startup
 require("tweaks.custom.locale-settings")
 
--- These settings still belong to standalone Angels/Bob. Point the pack's
--- settings UI at the final writers rather than changing users' saved choices.
+-- Describe the pack's final writers for the settings that remain in the menu.
 local function pack_setting(kind, id, key)
     local setting = (data.raw[kind] or {})[id]
     if setting then setting.localised_description = {"mod-setting-description.paranoidal-pack-" .. key} end
@@ -460,14 +476,6 @@ end
 pack_setting("bool-setting", "angels-enablefluidreq", "infinite-ore-fluid")
 pack_setting("bool-setting", "bobmods-logistics-beltoverhaulspeed", "belt-speed")
 pack_setting("double-setting", "bobmods-logistics-beltspeedperlevel", "belt-speed")
--- Keep the switches and saved values. The current pack recipes still require these families.
-for _, id in ipairs({
-    "bobmods-assembly-furnaces", "bobmods-enemies-enableartifacts", "bobmods-power-poles", "bobmods-power-steam",
-    "bobmods-logistics-beltoverhaul", "bobmods-logistics-trains", "bobmods-mining-miningdrills",
-}) do
-    pack_setting("bool-setting", id, "bob-family-required")
-end
-pack_setting("bool-setting", "bobmods-logistics-disableroboports", "bob-full-roboports-required")
 for _, stage in ipairs({"start", "perlevel"}) do
     for _, effect in ipairs({"speed", "productivity"}) do
         pack_setting("double-setting", "bobmods-modules-" .. stage .. "-bonus-" .. effect, "module-" .. effect)

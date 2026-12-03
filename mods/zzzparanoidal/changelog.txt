@@ -4,7 +4,7 @@ Version: 8.1.32
     - Preserve native stack defaults without the optional pack policy; scale barrel statistics with the batch and keep unrelated sand products separate.
     - Match burner-lab mining returns to the component recipe, scale MK3 train batteries with their capacity setting, and apply the six ore mining times to their mining properties.
     - Preserve the paired Industries research costs and lab prerequisites when the Beta 8 equipment pass would restore replaced packs; do not attach the Bio Industries purple-pack alternative to a disabled technology.
-    - Explain which Bob families the pack's recipes require and which position to use for the full-roboport switch, without forcing any setting values.
+    - Lock and hide nine Bob startup options at the existing pack defaults: dedicated electronics machines, electric furnaces, alien artifacts, full roboports, belt overhaul, trains, mining drills, power poles and steam engines. Keep their setting IDs and the standard progression.
     - With Angels Industries technology overhaul, the Beta 8 science foundation and bulk price adjustments no longer restore vanilla packs or move the satellite unlock.
     - Infinite coal keeps its own mining time instead of receiving an unused top-level field.
     - Respect the unit-artifact switch and restore the faction loot rows. Explain which mod controls infinite-ore fluids, belt speeds and module settings.
