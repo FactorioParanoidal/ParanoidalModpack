@@ -1050,7 +1050,8 @@ factorissimo.is_inside_sandbox = is_inside_sandbox
 
 -- A linked container only exposes a shared inventory. Its removal does not prove that
 -- the item is discarded, so never infer a packed-interior purge from a linked terminal.
-local LOCAL_STORAGE_TYPES = {"container", "logistic-container", "infinity-container", "item-entity"}
+local LOCAL_STORAGE_TYPES = {"container", "logistic-container", "infinity-container", "item-entity",
+    "car", "spider-vehicle", "cargo-wagon", "character-corpse"}
 
 local function is_packed_item_of(item, factory)
     if not (item and item.valid and factory.layout and item.name == factory.layout.name .. "-instantiated") then
@@ -1077,10 +1078,13 @@ local function packed_factory_ids(surface, area)
     for _, entity in pairs(surface.find_entities_filtered {area = area, type = LOCAL_STORAGE_TYPES}) do
         if entity.type == "item-entity" then
             note(entity.stack)
-        else
-            local inventory = entity.get_inventory(defines.inventory.chest)
-            if inventory and not inventory.is_empty() then
-                for i = 1, #inventory do note(inventory[i]) end
+        elseif not area or entity.can_be_destroyed() then
+            -- Local inventories of discarded vehicles/corpses, not players or robots in flight.
+            for index = 1, entity.get_max_inventory_index() do
+                local inventory = entity.get_inventory(index)
+                if inventory and not inventory.is_empty() then
+                    for i = 1, #inventory do note(inventory[i]) end
+                end
             end
         end
     end
