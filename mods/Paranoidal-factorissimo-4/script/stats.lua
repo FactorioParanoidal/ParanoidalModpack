@@ -115,6 +115,7 @@ end
 -- Add each descendant's own last measurement once. Never sum already aggregated totals:
 -- packed factories can form cycles, and a cached total would count the same machines repeatedly.
 local function nested_power(factory, child_ids)
+    if not child_ids[1] then return 0, 0 end
     local use, gen = 0, 0
     local seen = {[factory.id] = true}
     local pending = {{parent = factory, ids = child_ids}}
@@ -130,7 +131,8 @@ local function nested_power(factory, child_ids)
                 seen[id] = true
                 use = use + (child.own_power_use or 0)
                 gen = gen + (child.own_power_gen or 0)
-                pending[#pending + 1] = {parent = child, ids = child.child_factory_ids or {}}
+                local ids = child.child_factory_ids
+                if ids and ids[1] then pending[#pending + 1] = {parent = child, ids = ids} end
             end
         end
         i = i + 1

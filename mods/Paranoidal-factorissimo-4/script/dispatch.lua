@@ -204,12 +204,25 @@ local function power_of_row(factory)
     return {"", "−", format_power(use - gen)}, tooltip, IMPORT_COLOR
 end
 
+local function same_caption(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    if #a ~= #b then return false end
+    for i = 1, #a do if not same_caption(a[i], b[i]) then return false end end
+    return true
+end
+
 local function update_power_label(label, factory)
     if not (label and label.valid) then return end
+    local use, gen = factory.power_use, factory.power_gen or 0
+    local last = label.tags
+    if last.use == use and last.gen == gen then return end
     local caption, tooltip, color = power_of_row(factory)
-    label.caption = caption
-    label.tooltip = tooltip
-    label.style.font_color = color
+    if not same_caption(label.caption, caption) then label.caption = caption end
+    if not same_caption(label.tooltip, tooltip) then label.tooltip = tooltip end
+    if last.gen == nil or (last.use ~= nil and last.gen > last.use) ~= (use ~= nil and gen > use) then
+        label.style.font_color = color
+    end
+    label.tags = {use = use, gen = gen}
 end
 
 local function format_duration(ticks)
@@ -386,8 +399,8 @@ end
 local function update_status(flow, factory)
     if not (flow and flow.valid) then return end
     local sprite, caption = status_of(factory)
-    flow.status_icon.sprite = sprite
-    flow.status_text.caption = caption
+    if not same_caption(flow.status_text.caption, caption) then flow.status_text.caption = caption end
+    if flow.status_icon.sprite ~= sprite then flow.status_icon.sprite = sprite end
 end
 
 local function tool_button(parent, action, sprite, tooltip, id)
@@ -405,8 +418,12 @@ local function add_row(list_flow, factory, selected, entry, slot, revision)
         tostring(entry.filtered), tostring(entry.context), tostring(entry.packed)}, ":")
     if container.tags.signature == signature then
         local row = container.row
-        row[P .. "select"].toggled = selected
-        if row[P .. "expand"] then row[P .. "expand"].sprite = entry.expanded and "utility/collapse" or "utility/expand" end
+        local button, expand = row[P .. "select"], row[P .. "expand"]
+        if button.toggled ~= selected then button.toggled = selected end
+        if expand then
+            local sprite = entry.expanded and "utility/collapse" or "utility/expand"
+            if expand.sprite ~= sprite then expand.sprite = sprite end
+        end
         update_status(row.row_info.status, factory)
         update_power_label(row.power_label, factory)
         return
@@ -580,13 +597,6 @@ local function build_list(frame, player, state)
         state.scroll_selected = nil
     end
 
-end
-
-local function same_caption(a, b)
-    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-    if #a ~= #b then return false end
-    for i = 1, #a do if not same_caption(a[i], b[i]) then return false end end
-    return true
 end
 
 local function add_info(info, key, value, tooltip)
