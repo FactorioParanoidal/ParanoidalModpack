@@ -70,9 +70,21 @@ local function clear_request_tracking(station, item_hash)
 	end
 end
 
----@param station Station
-function clear_all_request_tracking(station)
-	station.request_start_ticks = nil
+-- Reconcile only after *all* inventories were polled. A missing signal on the primary is not a withdrawal
+-- when a secondary still requests that quality. A powered, disconnected station has an empty confirmed set.
+local function finish_request_poll(map_data, id, station, primary, inventories)
+	local waits = station.request_start_ticks
+	if waits then
+		for hash in pairs(waits) do
+			if not ((primary and primary[hash]) or (inventories and inventories[hash])) then
+				waits[hash] = nil
+				analytics.clear_active_failure(map_data, id, hash)
+			end
+		end
+		if not primary and not inventories then station.request_start_ticks = nil end
+	end
+	local d = map_data.diag
+	if d and d.unserved[id] then diag.reconcile_requests(d, id, primary, inventories) end
 end
 
 --- A request of `stop` went unserved. The station combinator's red S keeps its old meaning (some request of the
@@ -376,7 +388,7 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 			end
 			clear_request_tracking(r_station, item_hash)
 			analytics.clear_active_failure(map_data, r_station_id, item_hash)
-			if d then diag.served(d, r_station_id, item_hash, p_station_id, train_id, train.delivery_id) end
+			if d or map_data.acks then diag.served(d, r_station_id, item_hash, p_station_id, train_id, train.delivery_id) end
 		end
 
 		-- A secondary inventory on a signal-each station carries its own networks, which are the ones it was listed under.
@@ -795,6 +807,9 @@ local function tick_dispatch(map_data, mod_settings)
 		local best_p_prior = -INF
 		local best_surface_connections = {}
 		local best_dist = INF
+		-- The base schedule belongs to the train, not the provider. Keep successes for this selection only;
+		-- masks, distance, route, interrupts and capacity still belong to each candidate pair.
+		local valid_schedules = trains and #p_stops > 1 and {} or nil
 		--if no available trains in the network, skip search
 		---@type uint
 		local j = 1
@@ -923,9 +938,18 @@ local function tick_dispatch(map_data, mod_settings)
 
 					-- Obtain a reference to the rolling stock of the train.
 					local train_stock = get_any_train_entity(train.entity)
-					if not train_stock or train_stock.force ~= force or train.entity.manual_mode or not validate_train_base_schedule(map_data, train_id, train) then
+					if not train_stock or train_stock.force ~= force or train.entity.manual_mode then
 						if d then diag_rej[REJ_T_MANUAL] = diag_rej[REJ_T_MANUAL] + 1 end
 						goto train_continue
+					end
+					if not valid_schedules or valid_schedules[train_id] ~= train.entity then
+						if not validate_train_base_schedule(map_data, train_id, train) then
+							-- Removal raises synchronous public events: a listener could have changed another schedule.
+							if valid_schedules then valid_schedules = {} end
+							if d then diag_rej[REJ_T_MANUAL] = diag_rej[REJ_T_MANUAL] + 1 end
+							goto train_continue
+						end
+						if valid_schedules then valid_schedules[train_id] = train.entity end
 					end
 
 					local t_surface_id = train_stock.surface_index
@@ -1177,9 +1201,8 @@ end
 ---@param map_data MapData
 ---@param station Station
 ---@param stop StopInfo
----@param inv_requested {[string]: true}? station combinator's stop only: items an inventory requests, whose waits stay
 ---@return {[string]: int}? requested item hash -> threshold, also kept as stop.requested
-local function register_items(map_data, station, stop, inv_requested)
+local function register_items(map_data, station, stop)
 	local economy = map_data.economy
 	local all_r_stops, all_p_stops, all_names = economy.all_r_stops, economy.all_p_stops, economy.all_names
 	local is_r, is_p = station.is_r, station.is_p
@@ -1187,7 +1210,6 @@ local function register_items(map_data, station, stop, inv_requested)
 	local network_name, network_mask = stop.network_name, stop.network_mask
 	local base_item, base_fluid = stop.r_threshold, stop.r_fluid_threshold
 	local item_p_counts = stop.item_p_counts
-	local primary = stop.unit == nil
 	---@type {[string]: int}?
 	local requested = nil
 	for _, v in pairs(stop.tick_signals) do
@@ -1224,9 +1246,6 @@ local function register_items(map_data, station, stop, inv_requested)
 					stops[#stops + 1] = stop
 				end
 			else
-				if is_r and primary and not (inv_requested and inv_requested[item_hash]) then
-					clear_request_tracking(station, item_hash)
-				end
 				if is_p and effective_item_count > 0 and item_count > 0 then
 					local f, a
 					if network_name == NETWORK_EACH then
@@ -1354,8 +1373,7 @@ local function tick_poll_station(map_data, mod_settings)
 		end
 		read_settings(station, comb1_signals, is_each, true)
 
-		-- Hashes an inventory combinator requests this poll. The station combinator's pass below and the cleanup after it
-		-- must not clear their waits; nil at a station without inventory requests, so those poll exactly as before.
+		-- Hashes requested by any secondary this poll. Reconcile them with the primary without copying its thresholds.
 		---@type {[string]: true}?
 		local inv_requested = nil
 
@@ -1378,7 +1396,7 @@ local function tick_poll_station(map_data, mod_settings)
 				}
 				read_settings(stop, signals, is_each, false)
 				inv_stops[unit_number] = stop
-				local requested = register_items(map_data, station, stop, nil)
+				local requested = register_items(map_data, station, stop)
 				if requested then
 					is_requesting_nothing = false
 					if not inv_requesting then inv_requesting = {} end
@@ -1401,24 +1419,11 @@ local function tick_poll_station(map_data, mod_settings)
 			item_p_counts = {},
 		}
 		station.primary_stop = stop
-		local requested = register_items(map_data, station, stop, inv_requested)
+		local requested = register_items(map_data, station, stop)
 		if requested then is_requesting_nothing = false end
-
-		local start_ticks = station.request_start_ticks
-		if start_ticks and next(start_ticks) then
-			-- Both maps are created only on the first request. Read them without copying or changing either stop's thresholds.
-			for item_hash in pairs(start_ticks) do
-				if not ((requested and requested[item_hash]) or (inv_requested and inv_requested[item_hash])) then
-					clear_request_tracking(station, item_hash)
-				end
-			end
-			if not requested and not inv_requested then
-				clear_all_request_tracking(station)
-			end
-		end
+		finish_request_poll(map_data, station_id, station, requested, inv_requested)
 	elseif comb1_working then
-		-- A working station that now reads no signals has withdrawn its last request as surely as one reading zero.
-		clear_all_request_tracking(station)
+		finish_request_poll(map_data, station_id, station, nil, nil)
 	end
 	local inv_failed = station.inv_failed
 	if inv_failed then

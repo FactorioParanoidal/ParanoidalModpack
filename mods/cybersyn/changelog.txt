@@ -4,6 +4,8 @@ Date: 2026-10-29
   Features:
     - Paranoidal: added a network status combinator. It outputs the manager's supply, request or in-transit totals as circuit signals, optionally filtered by network signal and ID.
   Optimizations:
+    - Check a shared train's base schedule once per requester selection, unless removing a broken train raises callbacks. Network status reports sharing a force, network and mask read each polled signal once across supply and request modes.
+    - Manager Inventory windows rebuilding with identical filters in one refresh share totals and top lists, not sorting, buttons or refresh state. A newer pass completed on the same tick now invalidates an older aggregate.
     - Apply the dispatcher's stable station poll order once per cycle instead of copying every station id per dispatch. Skip unchanged station display writes and repeated depot-bypass availability notifications. Read requester wagon contents once, grouped by item and quality.
     - Station polling checks primary and secondary request membership directly when clearing wait timers, without copying the primary request keys. Dispatch, quality thresholds and diagnostics are unchanged.
   Changes:
@@ -13,6 +15,7 @@ Date: 2026-10-29
     - Paranoidal: updated from the local fork of 2.0.53 to upstream 2.2.2 (mod portal ZIP, SHA-256 d9479d1e2fc1fc38...). The fork's patches for the Factorio 2.1 API (pump rail targets, fluid wagon capacity, recipe categories) and its merged on_gui_closed handler are dropped: upstream 2.1.2-2.2.0 makes the same changes.
     - Train and station alerts and their sound are sent to the force once instead of to each of its players, so players who are offline no longer collect them
   Bugfixes:
+    - Retire active diagnostic and analytics failures after the last inventory withdraws the request, or its station is removed, without cancelling booked deliveries or erasing history. Serving the request ends its acknowledgement even while diagnostics are disabled.
     - Dispatch the exact selected quality first; do not bundle stock already booked or reserved in the opposite direction. Reject self-deliveries, foreign stops and trains, stale inventory records, empty manifests and surface links outside the selected train's mask. A powered station with only its secondary inventory wired can now advertise it.
     - A reversible train can match a station or refueler in the reverse orientation. Fluid orders and wagon outputs use the same per-wagon capacity at its quality and the reserve of the selected inventory at dispatch.
     - Reserve cargo slots per wagon, not against the sum of mixed wagon sizes. Fully reserved wagons no longer get a phantom stack; only item types actually included in the order reserve slots. Wagon signals use the same reserve as the order.

@@ -481,6 +481,16 @@ function analytics.clear_active_failure(map_data, r_station_id, item_hash)
 	data.active_failures[key] = nil
 end
 
+--- A removed requester cannot have active failures. No scan on the hot polling path or in saves without analytics.
+function analytics.station_removed(map_data, id)
+	local failures = map_data.analytics and map_data.analytics.active_failures
+	if failures then
+		for key, failure in pairs(failures) do
+			if failure.r_station_id == id then failures[key] = nil end
+		end
+	end
+end
+
 ---Get active failures for display, filtering out stale ones
 ---@param map_data MapData
 ---@param oldest_tick number Only used for stale check reference, not filtering (active failures always shown)
@@ -495,8 +505,10 @@ function analytics.get_active_failures(map_data, oldest_tick)
 	local stale_keys = {}
 
 	for key, failure in pairs(data.active_failures) do
-		-- Check if stale (not updated recently) - consider resolved
-		if (current_tick - failure.last_tick) > FAILURE_STALE_TICKS then
+		-- Older saves can still hold a row after the poll cleared its wait or the requester left the network.
+		local station = map_data.stations[failure.r_station_id]
+		local waits = station and station.request_start_ticks
+		if not (waits and waits[failure.item_hash]) or (current_tick - failure.last_tick) > FAILURE_STALE_TICKS then
 			stale_keys[#stale_keys + 1] = key
 		else
 			-- Active failure - always show regardless of time range filter

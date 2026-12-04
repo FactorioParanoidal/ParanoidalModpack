@@ -217,7 +217,8 @@ function on_station_broken(map_data, station_id, station)
 			end
 		end
 	end
-	clear_all_request_tracking(station)
+	station.request_start_ticks = nil
+	analytics.station_removed(map_data, station_id)
 	-- The inventory combinators outlive the record: put out their red I, since no poll will reach them again.
 	if station.inv_failed then
 		station.inv_failed = nil

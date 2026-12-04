@@ -967,14 +967,29 @@ function diag.fleet_size(network_name)
 	return stats.get().trains_by_network[network_name] or 0
 end
 
+--- A powered station's complete poll is authoritative even when another requester was served the same item.
+--- Expire active rows only, not log history or the acknowledgement of an unserved reason.
+function diag.reconcile_requests(d, id, primary, inventories)
+	local by = d.unserved[id]
+	for ix, e in pairs(by) do
+		local hash = d.item_hash[ix]
+		if not ((primary and primary[hash]) or (inventories and inventories[hash])) then remove_entry(d, id, by, ix, e) end
+	end
+end
+
 --- create_delivery served the key: the wait goes to the log and the entry goes away.
---- @param d DiagState
+--- @param d DiagState?
 --- @param r_id uint
 --- @param hash string
 --- @param p_id uint
 --- @param train_id uint
 --- @param delivery_id uint?
 function diag.served(d, r_id, hash, p_id, train_id, delivery_id)
+	if not d then
+		-- Acknowledgements outlive the optional diagnostics state; service still resolves them.
+		end_request_ack(r_id, hash, DIAG_ACK_END_RESOLVED)
+		return
+	end
 	local ix = d.item_ix[hash]
 	if ix then d.item_served[ix] = game.tick end
 	local by_item = d.unserved[r_id]

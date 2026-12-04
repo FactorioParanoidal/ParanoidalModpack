@@ -392,14 +392,14 @@ end
 --- @param v PlayerData
 --- @param owed boolean? a settle render: a paused window already showing this snapshot renders too, so a first build
 ---   the tab deferred over these renders (Stations, Trains) finishes instead of leaving its placeholder until unpause
-local function refresh_window(i, v, owed)
+local function refresh_window(i, v, owed, batch)
 	local player = game.get_player(i)
 	if not player then return end
 	local tick = collector.get().tick
 	if v.paused and (v.rendered_snapshot_tick or not tick) and not (owed and v.rendered_snapshot_tick == tick) then
 		manager.update_status(v)
 	else
-		manager.render(player, v)
+		manager.render(player, v, batch)
 	end
 end
 
@@ -412,6 +412,7 @@ local function update(manager_data)
 	local boosting = manager_data.collect_boost ~= nil and collector.wanted()
 	local held = boosting or manager_data.settle ~= nil or manager_data.settle_tick == game.tick
 	local ran = not held and collector.tick()
+	local batch
 	for i, v in pairs(manager_data.players) do
 		if not v.player_index then
 			v.player_index = i
@@ -420,7 +421,8 @@ local function update(manager_data)
 			local player = game.get_player(i)
 			if player then
 				if not held then
-					refresh_window(i, v)
+					if v.selected_tab == "inventory_tab" then batch = batch or {} end
+					refresh_window(i, v, false, batch)
 					ran = true
 				elseif boosting then
 					manager.update_status(v)
@@ -442,8 +444,12 @@ function manager_gui.tick(storage)
 end
 
 local function settle_renders(manager_data)
+	local batch
 	for i, v in pairs(manager_data.players) do
-		if v.is_manager_open then refresh_window(i, v, true) end
+		if v.is_manager_open then
+			if v.selected_tab == "inventory_tab" then batch = batch or {} end
+			refresh_window(i, v, true, batch)
+		end
 	end
 end
 

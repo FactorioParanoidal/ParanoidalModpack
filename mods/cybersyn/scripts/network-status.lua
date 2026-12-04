@@ -111,14 +111,14 @@ local function sum(counts, hash, count)
 	counts[hash] = (counts[hash] or 0) + count
 end
 
-local function add_stock_or_requests(station, stop, group)
+local function add_stock_or_requests(station, stop, supply, request)
 	for _, v in pairs(stop.tick_signals) do
 		local kind = collector.advertised_kind(station, v.signal, v.count, v.signal.type or "item")
-		if group.mode == SUPPLY and kind == "provided" then
-			sum(group.counts, hash_signal(v.signal), v.count)
-		elseif group.mode == REQUEST and kind == "requested" and stop.requested then
+		if supply and kind == "provided" then
+			sum(supply.counts, hash_signal(v.signal), v.count)
+		elseif request and kind == "requested" and stop.requested then
 			local hash = hash_signal(v.signal)
-			if stop.requested[hash] then sum(group.counts, hash, v.count) end
+			if stop.requested[hash] then sum(request.counts, hash, v.count) end
 		end
 	end
 end
@@ -127,22 +127,24 @@ local function collect_station(station, group)
 	local network = station.network_name
 	local primary = network and not station.is_warming_up and station.primary_stop
 	local matched = filters.network_passes(network, station.network_mask, group)
-	local delivery = group.mode == DELIVERY
-	if matched and primary and not delivery then add_stock_or_requests(station, primary, group) end
-	if primary and station.inv_stops and not (delivery and matched) then
+	local reports = group.reports
+	local supply, request, delivery = reports[SUPPLY], reports[REQUEST], reports[DELIVERY]
+	local needs_rows = supply or request
+	if matched and primary and needs_rows then add_stock_or_requests(station, primary, supply, request) end
+	if primary and station.inv_stops and (needs_rows or not matched) then
 		for unit, entity in pairs(station.secondary_inv_combs) do
 			local inv = entity.valid and station.inv_stops[unit]
 			if inv and filters.network_passes(network, inv.network_mask, group) then
 				matched = true
-				if delivery then break end
-				add_stock_or_requests(station, inv, group)
+				if not needs_rows then break end
+				add_stock_or_requests(station, inv, supply, request)
 			end
 		end
 	end
 	-- Like the manager's In transit column, count the receiver's commitments once if any row matches.
 	if delivery and matched then
 		for hash, count in pairs(station.deliveries) do
-			if count > 0 then sum(group.counts, hash, count) end
+			if count > 0 then sum(delivery.counts, hash, count) end
 		end
 	end
 end
@@ -153,19 +155,24 @@ local function start_pass(entries)
 		local config = entry.config
 		if config.enabled then
 			local by_config = get_or_create(groups, entry.force)
-			local key = config.mode .. ":" .. config.mask .. ":" .. (config.network or "")
+			local key = config.mask .. ":" .. (config.network or "")
 			local group = by_config[key]
 			if not group then
-				group = { mode = config.mode, mask = config.mask, network = config.network, counts = {}, clients = {} }
+				group = { mask = config.mask, network = config.network, reports = {} }
 				by_config[key] = group
 			end
-			group.clients[#group.clients + 1] = { entry = entry, config = config }
+			local report = group.reports[config.mode]
+			if not report then
+				report = { counts = {}, clients = {} }
+				group.reports[config.mode] = report
+			end
+			report.clients[#report.clients + 1] = { entry = entry, config = config }
 		end
 	end
 	if not next(groups) then return end
 	local ids = {}
 	for id in pairs(storage.stations) do ids[#ids + 1] = id end
-	return { groups = groups, ids = ids, i = 0 }
+	return { by_filter = groups, ids = ids, i = 0 }
 end
 
 local function make_signals(counts)
@@ -193,20 +200,24 @@ local function same_counts(a, b)
 	return true
 end
 
-local function finish_pass(s, pass)
-	for force, groups in pairs(pass.groups) do
-		for _, group in pairs(groups) do
-			local signals
-			for _, client in ipairs(group.clients) do
-				local entry = client.entry
-				if entry.entity.valid and entry.config == client.config and entry.force == force then
-					if not entry.counts or not same_counts(entry.counts, group.counts) then
-						signals = signals or make_signals(group.counts)
-						entry.entity.get_control_behavior().get_section(1).filters = signals
-						entry.counts, entry.signals = group.counts, signals
-					end
-				end
+local function publish(report, force)
+	local signals
+	for _, client in ipairs(report.clients) do
+		local entry = client.entry
+		if entry.entity.valid and entry.config == client.config and entry.force == force then
+			if not entry.counts or not same_counts(entry.counts, report.counts) then
+				signals = signals or make_signals(report.counts)
+				entry.entity.get_control_behavior().get_section(1).filters = signals
+				entry.counts, entry.signals = report.counts, signals
 			end
+		end
+	end
+end
+
+local function finish_pass(s, pass)
+	for force, groups in pairs(pass.by_filter) do
+		for _, group in pairs(groups) do
+			for _, report in pairs(group.reports) do publish(report, force) end
 		end
 	end
 	s.pass = nil
@@ -253,6 +264,8 @@ function M.tick()
 			s.next_pass = nil
 		end
 	end
+	-- A save can resume inside a pass produced by the older per-mode collector. Restart just that scratch pass.
+	if s.pass and not s.pass.by_filter then s.pass, s.next_pass = nil, nil end
 	if not s.pass and (not s.next_pass or game.tick >= s.next_pass) then
 		s.pass = start_pass(s.entries)
 		s.next_pass = game.tick + MIN_REFRESH_TICKS
@@ -266,7 +279,7 @@ function M.tick()
 			local st = storage.stations[ids[i]]
 			local stop = st and st.entity_stop
 			if stop and stop.valid then
-				local groups = pass.groups[stop.force.index]
+				local groups = pass.by_filter[stop.force.index]
 				if groups and st.entity_comb1 and st.entity_comb1.valid then
 					for _, group in pairs(groups) do collect_station(st, group) end
 				end

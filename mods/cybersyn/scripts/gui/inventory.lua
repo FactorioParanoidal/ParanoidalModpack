@@ -448,8 +448,10 @@ inventory_tab._aggregate = aggregate_with_top
 --- instead), so picking an item must not re-aggregate.
 --- @param f ManagerFilters
 local function filter_signature(f)
-	return (f.terms and table.concat(f.terms, " ") or "") .. "|" .. (f.network or "") .. "|" .. f.mask .. "|" .. (f.surface or "")
-		.. "|" .. (f.station or "")
+	-- Numeric fields first; the length separates a prototype name from free-form search (which can contain '|').
+	local network = f.network or ""
+	return f.mask .. "|" .. (f.surface or "") .. "|" .. (f.station or "") .. "|" .. #network .. ":" .. network
+		.. (f.terms and table.concat(f.terms, " ") or "")
 end
 
 --- The aggregate is recomputed only when a collector pass completes or the filters change, and lives in storage so
@@ -457,13 +459,14 @@ end
 --- @param player_data PlayerData
 --- @param snapshot Snapshot
 --- @param f ManagerFilters
+--- @param batch table? scratch shared only by the windows in one synchronous render loop
 --- @return table cache
 --- @return boolean? rebuilt
-local function get_cache(player_data, snapshot, f)
+local function get_cache(player_data, snapshot, f, batch)
 	local fkey = filter_signature(f)
 	local cache = player_data.cache.inventory
 	local same_filters = cache ~= nil and cache.fkey == fkey
-	if same_filters and cache.tick == snapshot.tick and cache.started == snapshot.started_tick then
+	if same_filters and cache.pass == snapshot.pass and cache.tick == snapshot.tick and cache.started == snapshot.started_tick then
 		return cache
 	end
 	local spread = (snapshot.station_count or 0) >= SPREAD_MIN_STATIONS
@@ -472,13 +475,29 @@ local function get_cache(player_data, snapshot, f)
 		cache.deferred = true
 		return cache
 	end
-	local inv, top, has_wait = aggregate_with_top(snapshot, f)
+	local shared
+	if batch then
+		-- A completed snapshot reuses mutable station rows. Its identity/tick alone doesn't prove the rows are
+		-- unchanged: the collector logs every refill/removal, even before publishing another pass.
+		local epoch, pos = collector.log_position()
+		if batch.snapshot ~= snapshot or batch.epoch ~= epoch or batch.pos ~= pos then
+			batch.snapshot, batch.epoch, batch.pos, batch.by_filter = snapshot, epoch, pos, {}
+		end
+		shared = batch.by_filter[fkey]
+	end
+	local inv, top, has_wait
+	if shared then
+		inv, top, has_wait = shared.inv, shared.top, shared.has_wait
+	else
+		inv, top, has_wait = aggregate_with_top(snapshot, f)
+	end
 	-- Kept outside the cache, which is dropped on close, so a grid's render signature can never repeat a stale one.
 	local version = (player_data.tabs.inventory_tab.version or 0) + 1
 	player_data.tabs.inventory_tab.version = version
 	cache = {
 		tick = snapshot.tick,
 		started = snapshot.started_tick,
+		pass = snapshot.pass,
 		fkey = fkey,
 		inv = inv,
 		top = top,
@@ -490,6 +509,7 @@ local function get_cache(player_data, snapshot, f)
 		-- A refresh nobody asked for, on a base big enough to be worth spreading over renders.
 		background = spread and same_filters,
 	}
+	if batch and not shared then batch.by_filter[fkey] = cache end
 	player_data.cache.inventory = cache
 	return cache, true
 end
@@ -866,7 +886,7 @@ end
 --- and the station chip restrict which inventory rows are aggregated.
 ---@param map_data MapData
 ---@param player_data PlayerData
-function inventory_tab.build(map_data, player_data)
+function inventory_tab.build(map_data, player_data, batch)
 	local refs = player_data.refs
 	local snapshot = collector.get()
 	local f = filters.get(player_data, TAB)
@@ -887,7 +907,7 @@ function inventory_tab.build(map_data, player_data)
 		used[grid] = supported and column or DEFAULT_SORT
 	end
 	sync_buttons(player_data, used)
-	local cache, rebuilt = get_cache(player_data, snapshot, f)
+	local cache, rebuilt = get_cache(player_data, snapshot, f, batch)
 	-- A background refresh aggregates on one render and applies on the next, so neither carries both costs.
 	if rebuilt and cache.background then return end
 	render_empty_label(refs, cache, f)

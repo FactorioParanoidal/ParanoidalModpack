@@ -631,7 +631,7 @@ end
 
 --- @param map_data MapData
 --- @param player_data PlayerData
-function manager.update(map_data, player_data)
+function manager.update(map_data, player_data, batch)
 	local previous_tab = player_data.previous_tab
 	local current_tab = player_data.selected_tab
 	if previous_tab ~= current_tab then
@@ -650,7 +650,7 @@ function manager.update(map_data, player_data)
 	if current_tab == "inventory_tab" then inventory_tab.set_drill_down(player_data, false) end
 
 	local m = tab_modules[current_tab]
-	if m then m.build(map_data, player_data) end
+	if m then m.build(map_data, player_data, batch) end
 end
 
 --- Train alerts as the Trains tab's badge.
@@ -669,7 +669,7 @@ end
 --- Renders the selected tab from the current snapshot and refreshes the status label.
 --- @param player LuaPlayer?
 --- @param player_data PlayerData
-function manager.render(player, player_data)
+function manager.render(player, player_data, batch)
 	if not player_data.is_manager_open then return end
 	-- A stop removed or a mod uninstalled since the last render: the tabs must not filter on a dead id.
 	filters.validate(player_data)
@@ -686,7 +686,7 @@ function manager.render(player, player_data)
 		end
 	end
 	log_tab.refresh_visibility(player_data)
-	manager.update(storage, player_data)
+	manager.update(storage, player_data, batch)
 	player_data.last_update_tick = game.tick
 	player_data.rendered_snapshot_tick = collector.get().tick
 	manager.update_status(player_data)
