@@ -3,6 +3,7 @@ local manager_gui = require("gui.main")
 local paranoidal_debug = require("paranoidal-debug-chat")
 local debug_revision = require("info")
 local analytics = require("scripts.analytics")
+local cleanup = require("scripts.train-cleanup")
 local check_debug_revision
 
 local version_pattern = "%d+"
@@ -513,8 +514,9 @@ local migrations_table = {
 ---@param t {[string]: any}?
 ---@param migrations {[string]: {[string]: string}}
 ---@param removed {[string]: true}? collects the removed names
+---@param sum boolean? amount tables are additive when several old hashes become one
 ---@return int gone entries dropped: their item or quality was removed, or their new key was already taken
-local function rename_keys(t, migrations, removed)
+local function rename_keys(t, migrations, removed, sum)
 	if not t then return 0 end
 	local moved, gone = {}, 0
 	for hash, v in pairs(t) do
@@ -527,15 +529,21 @@ local function rename_keys(t, migrations, removed)
 			if removed then removed[name] = true end
 		elseif new_name or new_quality then
 			local new_hash = hash_item(new_name or name, new_quality or quality)
-			if moved[new_hash] then gone = gone + 1 end
+			if moved[new_hash] ~= nil then
+				gone = gone + 1
+				if sum then v = v + moved[new_hash] end
+			end
 			moved[new_hash] = v
 			t[hash] = nil
 		end
 	end
 	-- Added after the walk: a key inserted during `pairs` makes the traversal undefined.
 	for hash, v in pairs(moved) do
-		if t[hash] ~= nil then gone = gone + 1 end
-		t[hash] = v
+		if t[hash] ~= nil then
+			gone = gone + 1
+			if sum then v = v + t[hash] end
+		end
+		if sum and v == 0 then t[hash] = nil else t[hash] = v end
 	end
 	return gone
 end
@@ -557,7 +565,7 @@ function sanitize_economy_names(config_change_data)
 	-- no need to migrate map_data.economy, on_config_changed() sets map_data.tick_state = STATE_INIT which will wipe it
 
 	for _, station in pairs(map_data.stations) do
-		rename_keys(station.deliveries, migrations, removed)
+		rename_keys(station.deliveries, migrations, removed, true)
 	end
 
 	if next(removed) then
@@ -567,7 +575,7 @@ function sanitize_economy_names(config_change_data)
 	local stats = map_data.stats
 	if stats then
 		for _, ring in pairs({ stats.minute, stats.hour }) do
-			for _, b in pairs(ring) do rename_keys(b.items, migrations) end
+			for _, b in pairs(ring) do rename_keys(b.items, migrations, nil, true) end
 		end
 		rename_keys(stats.trip_ema, migrations)
 	end
@@ -580,8 +588,10 @@ function sanitize_economy_names(config_change_data)
 	end
 
 	for train_id, train in pairs(map_data.trains) do
+		if train.wagon_restore then cleanup.migrate_filters(train.wagon_restore, migrations) end
 		if train.manifest then
-			for _, entry in pairs(train.manifest) do
+			local missing
+			for _, entry in ipairs(train.manifest) do
 				local type_migrations = migrations[entry.type]
 				if not type_migrations then
 					local msg = string.format(
@@ -593,14 +603,20 @@ function sanitize_economy_names(config_change_data)
 				local new_name = type_migrations and type_migrations[entry.name]
 				local new_quality = entry.quality and migrations.quality[entry.quality]
 				if new_name == "" or new_quality == "" then
-					local msg = string.format("%s: доставка отменена — груз %s (качество: %s) больше не существует", train_richtext(train.entity), entry.name, entry.quality or "normal")
-					log(msg)
-					game.print(msg)
-					remove_train(map_data, train_id, train)
+					missing = missing or entry
 				elseif new_name or new_quality then
 					entry.name = new_name or entry.name
 					entry.quality = new_quality or entry.quality
 				end
+			end
+			-- Station keys were migrated above. Rename ALL surviving entries before releasing their reservations,
+			-- and retire the train only once even when several different cargos disappeared in the same update.
+			if missing then
+				local label = train.entity and train.entity.valid and train_richtext(train.entity) or ("#" .. train_id)
+				local msg = string.format("%s: доставка отменена — груз %s (качество: %s) больше не существует", label, missing.name, missing.quality or "normal")
+				log(msg)
+				game.print(msg)
+				remove_train(map_data, train_id, train)
 			end
 		end
 	end

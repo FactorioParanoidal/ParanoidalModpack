@@ -43,7 +43,7 @@ end
 ---@param train LuaTrain
 ---@return LuaEntity?
 function get_any_train_entity(train)
-	return train.valid and (train.front_stock or train.back_stock or train.carriages[1]) or nil
+	return train and train.valid and (train.front_stock or train.back_stock or train.carriages[1]) or nil
 end
 
 ---@param e Station|Refueler|Train|StopInfo
@@ -559,7 +559,7 @@ function set_manifest_schedule(
 
 
 	-- creates a schedule that cannot be fulfilled, the train will be stuck but it will give the player information what went wrong
-	function train_stuck()
+	local function train_stuck()
 		add_records_after_interrupt(schedule, {
 			create_loading_order(p_stop, manifest, p_schedule_settings),
 			create_unloading_order(r_stop, r_schedule_settings),
@@ -1041,9 +1041,8 @@ function get_signals(station)
 	---@type {[uint]: Signal[]}?
 	local secondary_inv_signals = nil
 
-	if status1 == DEFINES_WORKING or status1 == DEFINES_LOW_POWER then
-		comb1_signals = comb1.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
-	end
+	if status1 ~= DEFINES_WORKING and status1 ~= DEFINES_LOW_POWER then return nil, nil, nil, false end
+	comb1_signals = comb1.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
 
 	local comb2 = station.entity_comb2
 	if comb2 then
@@ -1058,13 +1057,16 @@ function get_signals(station)
 		if sec_comb and sec_comb.valid then
 			local status = sec_comb.status
 			if status == DEFINES_WORKING or status == DEFINES_LOW_POWER then
-				secondary_inv_signals = secondary_inv_signals or {}
-				secondary_inv_signals[unit_number] = sec_comb.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
+				local signals = sec_comb.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
+				if signals then
+					secondary_inv_signals = secondary_inv_signals or {}
+					secondary_inv_signals[unit_number] = signals
+				end
 			end
 		end
 	end
 
-	return comb1_signals, comb2_signals, secondary_inv_signals, status1 == DEFINES_WORKING or status1 == DEFINES_LOW_POWER
+	return comb1_signals, comb2_signals, secondary_inv_signals, true
 end
 
 --- Update the station control combinator at the given station if it exists.
@@ -1259,7 +1261,7 @@ local function recheck_train_alert(map_data, train_id)
 				or record.last_manifest_tick + mod_settings.stuck_train_time * mod_settings.tps >= map_data.total_ticks
 		elseif id == 2 or id == 10 then
 			-- Moving does not prove that unexpected cargo has been removed.
-			resolved = next(train.get_contents()) == nil and next(train.get_fluid_contents()) == nil
+			resolved = train.get_item_count() == 0 and train.get_fluid_count() == 0
 		elseif id == 8 or id == 9 then
 			local schedule = train.get_schedule()
 			resolved = schedule and schedule.get_record_count() > 0

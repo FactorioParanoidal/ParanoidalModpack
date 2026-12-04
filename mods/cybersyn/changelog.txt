@@ -4,6 +4,7 @@ Date: 2026-10-29
   Features:
     - Paranoidal: added a network status combinator. It outputs the manager's supply, request or in-transit totals as circuit signals, optionally filtered by network signal and ID.
   Optimizations:
+    - Apply the dispatcher's stable station poll order once per cycle instead of copying every station id per dispatch. Skip unchanged station display writes and repeated depot-bypass availability notifications. Read requester wagon contents once, grouped by item and quality.
     - Station polling checks primary and secondary request membership directly when clearing wait timers, without copying the primary request keys. Dispatch, quality thresholds and diagnostics are unchanged.
   Changes:
     - Train warnings retire their exact map marker when resolved or replaced, and repeated send/refresh calls do not repeat sounds or force chat. Delivery timeouts and cargo warnings survive unrelated state changes; restored base schedules clear their warning, including legacy saved records. Schedule-error warnings refresh with their group name. Cargo text distinguishes the loading location from the train's current marker. Dispatch and diagnostic events are unchanged.
@@ -12,6 +13,11 @@ Date: 2026-10-29
     - Paranoidal: updated from the local fork of 2.0.53 to upstream 2.2.2 (mod portal ZIP, SHA-256 d9479d1e2fc1fc38...). The fork's patches for the Factorio 2.1 API (pump rail targets, fluid wagon capacity, recipe categories) and its merged on_gui_closed handler are dropped: upstream 2.1.2-2.2.0 makes the same changes.
     - Train and station alerts and their sound are sent to the force once instead of to each of its players, so players who are offline no longer collect them
   Bugfixes:
+    - Dispatch the exact selected quality first; do not bundle stock already booked or reserved in the opposite direction. Reject self-deliveries, foreign stops and trains, stale inventory records, empty manifests and surface links outside the selected train's mask. A powered station with only its secondary inventory wired can now advertise it.
+    - A reversible train can match a station or refueler in the reverse orientation. Fluid orders and wagon outputs use the same per-wagon capacity at its quality and the reserve of the selected inventory at dispatch.
+    - Reserve cargo slots per wagon, not against the sum of mixed wagon sizes. Fully reserved wagons no longer get a phantom stack; only item types actually included in the order reserve slots. Wagon signals use the same reserve as the order.
+    - Restore only the wagon filters and bars changed for loading, including on surviving wagons after a split. Release refueler slots on early depot return; a train rehomed after depot removal is not parked at its replacement until it arrives. Clear resolved analytics failures and failed-trip phases.
+    - On a prototype migration, coalescing item names keep their total reserved amount. A mixed delivery that lost multiple cargo types is cancelled once, after its remaining entries and saved wagon filters have been renamed.
     - Handle empty player names in dispatch pause banners, acknowledgement tooltips, and player-attributed log entries.
     - Clamped exhausted GUI widths to zero when resizing the manager or increasing UI scale; prevents negative-size errors in Overview and the other table layouts without changing normal-size widths or dispatcher logic.
     - Includes upstream 2.1.3: the Space Exploration elevator connect switch works again, and an elevator window left open in a save is closed once so its frame is rebuilt

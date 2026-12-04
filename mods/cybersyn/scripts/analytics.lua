@@ -312,8 +312,7 @@ end
 ---@param train_id uint
 ---@param item_hash string
 ---@param fulfillment_time uint?
----@param r_station_id uint? Requester station ID (to clear active failure)
-function analytics.record_delivery_start(map_data, train_id, item_hash, fulfillment_time, r_station_id)
+function analytics.record_delivery_start(map_data, train_id, item_hash, fulfillment_time)
 	if not analytics.is_enabled() then return end
 	if not map_data.analytics then return end
 
@@ -330,21 +329,18 @@ function analytics.record_delivery_start(map_data, train_id, item_hash, fulfillm
 		arrive_r_tick = nil,
 	}
 
-	-- Clear any active failure for this item+station since delivery is now in progress
-	if r_station_id then
-		analytics.clear_active_failure(map_data, r_station_id, item_hash)
-	end
 end
 
 ---Record delivery completion for time tracking
 ---@param map_data MapData
 ---@param train_id uint
 function analytics.record_delivery_complete(map_data, train_id)
-	if not analytics.is_enabled() then return end
 	local data = map_data.analytics
 	if not data then return end
 	local phases = data.delivery_phases and data.delivery_phases[train_id]
 	if not phases then return end
+	data.delivery_phases[train_id] = nil
+	if not analytics.is_enabled() then return end
 	local item_hash = phases.item_hash
 
 	if not data.completed_deliveries then data.completed_deliveries = {} end
@@ -374,7 +370,6 @@ function analytics.record_delivery_complete(map_data, train_id)
 		table.remove(completed_list, 1)
 	end
 
-	data.delivery_phases[train_id] = nil
 end
 
 ---Record train arriving at provider

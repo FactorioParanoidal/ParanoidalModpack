@@ -37,27 +37,43 @@ end
 function on_depot_broken(map_data, depot_id, depot)
 	for train_id, train in pairs(map_data.trains) do
 		if train.depot_id == depot_id then
-			if train.use_any_depot then
+			if train.use_any_depot and depot.entity_stop.valid and train.entity and train.entity.valid then
 				local e = get_any_train_entity(train.entity)
 				if e then
-					--local stops = e.force.get_train_stops({name = depot.entity_stop.backer_name, surface = e.surface})
 					local stops = game.train_manager.get_train_stops({
 						station_name = depot.entity_stop.backer_name,
-						force = e.force,
+						force = e.force, surface = depot.entity_stop.surface,
 					})
-					--game.print(serpent.block(stops))
 					for stop in rnext_consume, stops do
 						local new_depot_id = stop.unit_number
-						if new_depot_id ~= depot_id and map_data.depots[new_depot_id] then
+						if new_depot_id ~= depot_id and map_data.depots[new_depot_id] and stop.connected_rail then
+							local parked = train.status == STATUS_D
+							if parked then remove_available_train(map_data, train_id, train) end
 							train.depot_id = new_depot_id --[[@as uint]]
+							train.depot_surface_id = stop.surface_index
+							if parked then
+								-- Removing only the depot combinator leaves an ordinary stop with the SAME name under
+								-- the train. Keep the permanent/group order, but first point at the replacement rail.
+								train.status = STATUS_TO_D
+								local schedule = train.entity.get_schedule()
+								local index = add_records_after_interrupt(schedule, { create_direct_to_station_order(stop) })
+								if not train.in_interrupt then schedule.go_to_station(index) end
+								interface_raise_train_status_changed(train_id, STATUS_D, STATUS_TO_D)
+							end
 							goto continue
 						end
 					end
 				end
 			end
-			lock_train(train.entity)
-			send_alert_depot_of_train_broken(map_data, train.entity)
-			remove_train(map_data, train_id, train)
+			if train.se_is_being_teleported then
+				train.se_awaiting_removal = true
+			else
+				remove_train(map_data, train_id, train)
+				if train.entity and train.entity.valid then
+					lock_train(train.entity)
+					send_alert_depot_of_train_broken(map_data, train.entity)
+				end
+			end
 		end
 		::continue::
 	end
@@ -313,7 +329,7 @@ local function combinator_reach(comb)
 	local entities = comb.surface.find_entities_filtered({ area = search_area, name = { "train-stop", "straight-rail" } })
 	for _, cur_entity in pairs(entities) do
 		if cur_entity.valid then
-			if cur_entity.name == "train-stop" then
+			if cur_entity.name == "train-stop" and cur_entity.force == comb.force then
 				--NOTE: if there are multiple stops we take the later one
 				stop = cur_entity
 			elseif cur_entity.type == "straight-rail" then
@@ -555,30 +571,25 @@ function combinator_update(map_data, comb, reset_display)
 	local op = params.operation
 	--handle the combinator's display, if it is part of a station
 	if is_station_op(op) then
-		--the follow is only present to fix combinators that have been copy-pasted by blueprint with the wrong operation
-		local set_control_params = true
-
-		if reset_display then
+		local shown = MODE_PRIMARY_IO
+		if reset_display or op ~= MODE_PRIMARY_IO then
 			type, id, entity = comb_to_internal_entity(map_data, comb, unit_number)
 
 			if type == 1 then
 				local station = entity --[[@as Station]]
-				if station.display_state == 0 then
-					params.operation = MODE_PRIMARY_IO
-				elseif station.display_state % 2 == 1 then
-					params.operation = MODE_PRIMARY_IO_ACTIVE
-				else
-					params.operation = MODE_PRIMARY_IO_FAILED_REQUEST
+				if station.display_state % 2 == 1 then
+					shown = MODE_PRIMARY_IO_ACTIVE
+				elseif station.display_state ~= 0 then
+					shown = MODE_PRIMARY_IO_FAILED_REQUEST
 				end
-				set_control_params = false
-				control.parameters = params
 			end
 		end
-		--make sure only MODE_PRIMARY_IO gets stored on map_data.to_comb_params
-		params.operation = MODE_PRIMARY_IO
-		if set_control_params then
+		if shown ~= op then
+			params.operation = shown
 			control.parameters = params
 		end
+		-- Normalize only the Lua snapshot, not the live display.
+		params.operation = MODE_PRIMARY_IO
 	elseif is_secondary_inventory_op(op) then
 		-- The same for an inventory combinator's I. A red I is also checked outside the poll, so a settings change
 		-- from the combinator's window keeps it lit, and one pasted onto a combinator that has not failed goes out.
@@ -689,7 +700,7 @@ function on_stop_built_or_updated(map_data, stop, comb_forbidden)
 	local refueler_comb = nil
 	local entities = stop.surface.find_entities_filtered({ area = search_area, name = COMBINATOR_NAME })
 	for _, entity in pairs(entities) do
-		if entity.valid and entity ~= comb_forbidden then
+		if entity.valid and entity ~= comb_forbidden and entity.force == stop.force then
 			local id = entity.unit_number --[[@as uint]]
 			local adj_stop = map_data.to_stop[id]
 			if adj_stop == nil or adj_stop == stop then
@@ -1156,10 +1167,13 @@ local function main()
 	script.on_event(defines.events.on_player_controller_changed, manager.on_controller_changed)
 	script.on_event({
 		defines.events.on_surface_created,
-		defines.events.on_surface_deleted,
 		defines.events.on_surface_renamed,
 		defines.events.on_surface_imported,
 	}, manager.on_surfaces_changed)
+	script.on_event(defines.events.on_surface_deleted, function(e)
+		Surfaces.on_surface_deleted(e)
+		manager.on_surfaces_changed()
+	end)
 
 	register_tick()
 end

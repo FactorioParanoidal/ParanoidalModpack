@@ -115,6 +115,18 @@ function retrigger_train_calculation(print_message)
 			for _, id in ipairs(orphans) do stop.accepted_layouts[id] = nil end
 		end
 	end
+	-- set_train_layout reuses a known layout id. Repair pre-existing forward-only allow lists from the stored
+	-- stop pattern too, without a world scan or replacing the layout ids referenced by trains and charts.
+	for id, layout in pairs(map_data.layouts) do
+		if layout[0] then
+			for _, st in pairs(map_data.stations) do
+				if st.layout_pattern then st.accepted_layouts[id] = is_layout_accepted(st.layout_pattern, layout) or nil end
+			end
+			for _, st in pairs(map_data.refuelers) do
+				if st.layout_pattern then st.accepted_layouts[id] = is_refuel_layout_accepted(st.layout_pattern, layout) or nil end
+			end
+		end
+	end
 	if print_message then
 		game.print("Пересчитана вместимость поездов: ".. nbtrains .. " .")
 	end

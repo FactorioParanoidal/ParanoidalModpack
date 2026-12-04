@@ -8,6 +8,7 @@
 ---@field public to_stop {[uint]: LuaEntity}
 ---@field public stations {[uint]: Station}
 ---@field public active_station_ids uint[]
+---@field public poll_moves table? ordered tail moves awaiting the next poll; last[id] is the last position
 ---@field public warmup_station_cycles {[uint]: int}
 ---@field public queue_station_update {[uint]: true?}?
 ---@field public depots {[uint]: Depot}
@@ -84,6 +85,7 @@
 ---@field public allows_all_trains true?
 ---@field public deliveries_total int
 ---@field public last_delivery_tick int
+---@field public provided_since_poll {[string]: int}? newly dispatched stock not in the last poll's effective counts
 ---@field public created_tick uint? total_ticks when built (nil on stations from before 2.2.0)
 ---@field public request_start_ticks {[string]: uint}? item hash -> tick its request started, for the wait times
 ---@field public trains_limit int --transient
@@ -136,7 +138,12 @@
 ---@field public r_station_id uint?
 ---@field public manifest Manifest?
 ---@field public last_manifest_tick int
----@field public has_filtered_wagon true?
+---@field public has_filtered_wagon true? legacy save: wagon filters were set without keeping the original slots
+---@field public wagon_restore {entity: LuaEntity, filters: table, n: int, bar: uint?}[]? only wagons touched at the provider
+---@field public cargo_wagon_capacities table? per-wagon slots, [0] = largest, min = smallest
+---@field public provider_locked_slots uint? actual per-wagon item reserve, including per-type scaling, at dispatch
+---@field public fluid_wagon_capacities uint[]? individual quality-adjusted capacities, [0] = largest (eligibility without scanning wagons)
+---@field public provider_fluid_reserve uint? per-wagon reserve at dispatch; nil on older deliveries
 ---@field public is_available true?
 ---@field public depot_surface_id uint -- use_any_depot trains don't need to depend on an existing depot stop
 ---@field public depot_id uint

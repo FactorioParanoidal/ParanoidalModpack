@@ -4,6 +4,7 @@ local INF = math.huge
 local band = bit32.band
 local analytics = require("scripts.analytics")
 local stats = require("scripts.stats")
+local cleanup = require("scripts.train-cleanup")
 local diag = require("scripts.diag")
 
 local NO_FLUIDS = {}
@@ -126,19 +127,10 @@ function on_failed_delivery(map_data, train_id, train, cause)
 			end
 		end
 	end
-	if train.has_filtered_wagon then
-		train.has_filtered_wagon = nil
-		for carriage_i, carriage in ipairs(train.entity.cargo_wagons) do
-			local inv = carriage.get_inventory(defines.inventory.cargo_wagon)
-			if inv then
-				---@type uint
-				for i = 1, inv.get_bar() - 1 do
-					inv.set_filter(i, nil)
-				end
-				inv.set_bar()
-			end
-		end
-	end
+	cleanup.restore_wagons(train)
+	train.provider_fluid_reserve, train.provider_locked_slots = nil, nil
+	local phases = map_data.analytics and map_data.analytics.delivery_phases
+	if phases then phases[train_id] = nil end
 	if map_data.diag then
 		diag.delivery_failed(cause, train_id, train, p_station_id, r_station_id, is_p_in_progress, is_r_in_progress)
 	end
@@ -220,11 +212,12 @@ function remove_available_train(map_data, train_id, train)
 				end
 			end
 		end
-		local depot = map_data.depots[train.depot_id]
-		if depot.available_train_id == train_id then
-			depot.available_train_id = nil
-			return true
-		end
+	end
+	-- A train can be parked in a depot whose network signal was cleared: no network membership, still a parked id.
+	local depot = map_data.depots[train.depot_id]
+	if depot and depot.available_train_id == train_id then
+		depot.available_train_id = nil
+		return true
 	end
 	return false
 end
@@ -234,7 +227,7 @@ end
 ---@param depot Depot
 ---@param train_entity LuaTrain
 local function on_train_arrives_depot(map_data, depot_id, depot, train_entity)
-	local is_train_empty = next(train_entity.get_contents()) == nil and next(train_entity.get_fluid_contents()) == nil
+	local is_train_empty = train_entity.get_item_count() == 0 and train_entity.get_fluid_count() == 0
 	local train_id = train_entity.id
 	local train = map_data.trains[train_id]
 	if train then
@@ -246,6 +239,7 @@ local function on_train_arrives_depot(map_data, depot_id, depot, train_entity)
 			if train.manifest then
 				on_failed_delivery(map_data, train_id, train, DIAG_FAIL_EARLY_TO_DEPOT)
 			end
+			cleanup.release_refueler(map_data, train)
 			send_alert_unexpected_train(train.entity)
 		else
 			return
@@ -367,19 +361,8 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 
 			check_cargo(map_data, train_id, train, p_station, false)
 		end
-		if train.has_filtered_wagon then
-			train.has_filtered_wagon = nil
-			for carriage_i, carriage in ipairs(train.entity.cargo_wagons) do
-				local inv = carriage.get_inventory(defines.inventory.cargo_wagon)
-				if inv then
-					---@type uint
-					for i = 1, inv.get_bar() - 1 do
-						inv.set_filter(i, nil)
-					end
-					inv.set_bar()
-				end
-			end
-		end
+		cleanup.restore_wagons(train)
+		train.provider_fluid_reserve, train.provider_locked_slots = nil, nil
 		local r_station = map_data.stations[train.r_station_id]
 		if not r_station then
 			-- Requester station removed, delivery cannot continue
@@ -482,7 +465,7 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 							local netand = band(train_network_mask, refueler_network_mask)
 							-- Verify refueler compatibility with train.
 							if
-								netand ~= 0 and
+								netand ~= 0 and refueler.entity_stop.force == t_stock.force and
 								(refueler.allows_all_trains or refueler.accepted_layouts[train.layout_id]) and
 								refueler.trains_total < refueler.entity_stop.trains_limit
 							then
@@ -542,13 +525,7 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 		--the train has not qualified for depot bypass nor refueling
 		send_train_to_depot(map_data, train_id, train, STATUS_R)
 	elseif train.status == STATUS_F then
-		local refueler = map_data.refuelers[train.refueler_id]
-		train.refueler_id = nil
-		refueler.trains_total = refueler.trains_total - 1
-		unset_wagon_combs(map_data, refueler)
-		if refueler.entity_comb.valid then
-			set_combinator_output(map_data, refueler.entity_comb, nil)
-		end
+		cleanup.release_refueler(map_data, train)
 		if not train.disable_bypass then
 			train.status = STATUS_TO_D_BYPASS
 			add_available_train(map_data, train_id, train)

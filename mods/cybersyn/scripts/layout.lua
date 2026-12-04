@@ -1,6 +1,7 @@
 --By Mami
 local area = require("__flib__.bounding-box")
 local stats = require("scripts.stats")
+local cleanup = require("scripts.train-cleanup")
 local abs = math.abs
 local floor = math.floor
 local ceil = math.ceil
@@ -34,13 +35,9 @@ function is_refuel_layout_accepted(layout_pattern, layout)
 	end
 	if valid or not layout[0] then return valid end
 	for i, v in irpairs(layout) do
-		local p = layout_pattern[i] or PATTERN_NONE
-		if pattern_serves(p, v) then
-			valid = false
-			break
-		end
+		if pattern_serves(layout_pattern[i] or PATTERN_NONE, v) then return false end
 	end
-	return valid
+	return true
 end
 ---@param layout_pattern StopWagonSupport[]
 ---@param layout TrainWagonKind[]
@@ -55,13 +52,9 @@ function is_layout_accepted(layout_pattern, layout)
 	end
 	if valid or not layout[0] then return valid end
 	for i, v in irpairs(layout) do
-		local p = layout_pattern[i] or PATTERN_NONE
-		if v ~= WAGON_LOCO and not pattern_serves(p, v) then
-			valid = false
-			break
-		end
+		if v ~= WAGON_LOCO and not pattern_serves(layout_pattern[i] or PATTERN_NONE, v) then return false end
 	end
-	return valid
+	return true
 end
 
 ---@param map_data MapData
@@ -73,17 +66,11 @@ function remove_train(map_data, train_id, train)
 	end
 	remove_available_train(map_data, train_id, train)
 
-	-- Clean up refueler counter if train was heading to or at a refueler
-	if train.refueler_id then
-		local refueler = map_data.refuelers[train.refueler_id]
-		if refueler then
-			refueler.trains_total = refueler.trains_total - 1
-		end
-	end
+	cleanup.release_refueler(map_data, train)
 
 	local layout_id = train.layout_id
 	local count = storage.layout_train_count[layout_id]
-	if not count or count <= 1 then
+	if layout_id and (not count or count <= 1) then
 		storage.layout_train_count[layout_id] = nil
 		storage.layouts[layout_id] = nil
 		for _, stop in pairs(storage.stations) do
@@ -92,7 +79,7 @@ function remove_train(map_data, train_id, train)
 		for _, stop in pairs(storage.refuelers) do
 			stop.accepted_layouts[layout_id] = nil
 		end
-	else
+	elseif count then
 		storage.layout_train_count[layout_id] = count - 1
 	end
 
@@ -103,17 +90,55 @@ end
 
 
 ---@param entity LuaTrain
+---@param train Train? when registering, keep per-wagon capacities for providers that reserve space
 ---@return int item_slots
 ---@return int fluid
-function train_capacity(entity)
-	local items, fluid = 0, 0
+function train_capacity(entity, train)
+	local items, fluid, cargo, caps = 0, 0, nil, nil
 	for _, wagon in pairs(entity.cargo_wagons) do
-		items = items + #wagon.get_inventory(defines.inventory.cargo_wagon)
+		local size = #wagon.get_inventory(defines.inventory.cargo_wagon)
+		items = items + size
+		if train then
+			cargo = cargo or { [0] = 0, min = size }
+			cargo[#cargo + 1], cargo[0], cargo.min = size, max(cargo[0], size), min(cargo.min, size)
+		end
 	end
 	for _, wagon in pairs(entity.fluid_wagons) do
-		fluid = fluid + math.floor(wagon.prototype.get_fluid_capacity(wagon.quality))
+		local cap = floor(wagon.prototype.get_fluid_capacity(wagon.quality))
+		fluid = fluid + cap
+		if train then
+			caps = caps or { [0] = 0 }
+			caps[#caps + 1], caps[0] = cap, max(caps[0], cap)
+		end
 	end
+	if train then train.cargo_wagon_capacities, train.fluid_wagon_capacities = cargo, caps end
 	return items, fluid
+end
+
+local EMPTY_CARGO = { [0] = 0 }
+local function cargo_caps(train)
+	if not train.cargo_wagon_capacities and train.item_slot_capacity > 0 then
+		train_capacity(train.entity, train) -- an already-registered train from an older save
+	end
+	return train.cargo_wagon_capacities or EMPTY_CARGO
+end
+
+local function cargo_space(train, reserve)
+	if reserve == 0 or train.item_slot_capacity == 0 then return train.item_slot_capacity end
+	local caps = cargo_caps(train)
+	if reserve >= caps[0] then return 0 end
+	if caps.min and reserve <= caps.min then return train.item_slot_capacity - reserve * #caps end
+	local n = 0
+	for _, size in ipairs(caps) do n = n + max(size - reserve, 0) end
+	return n
+end
+
+local function manifest_reserve(station, manifest)
+	local slots = station.locked_slots or 0
+	if slots == 0 or not mod_settings.locked_slots_per_item then return slots end
+	local types = 0
+	for _, item in ipairs(manifest) do if item.type ~= "fluid" then types = types + 1 end end
+	return slots * types
 end
 
 ---@param map_data MapData
@@ -167,7 +192,7 @@ function set_train_layout(map_data, train)
 		map_data.layout_train_count[layout_id] = map_data.layout_train_count[layout_id] + 1
 	end
 	train.layout_id = layout_id
-	train.item_slot_capacity, train.fluid_capacity = train_capacity(train.entity)
+	train.item_slot_capacity, train.fluid_capacity = train_capacity(train.entity, train)
 end
 
 --- Re-reads a train's carriage layout, first dropping its count under the old layout (and the layout itself with its
@@ -219,17 +244,10 @@ function set_p_wagon_combs(map_data, station, train)
 
 	local is_reversed = get_train_direction(station.entity_stop, train.entity)
 
-	local locked_slots = station.locked_slots
-	local percent_slots_to_use_per_wagon = 1.0
-	if train.item_slot_capacity > 0 then
-		local total_item_slots
-		if locked_slots > 0 then
-			local total_cargo_wagons = #train.entity.cargo_wagons
-			total_item_slots = max(train.item_slot_capacity - total_cargo_wagons * locked_slots, 1)
-		else
-			total_item_slots = train.item_slot_capacity
-		end
-
+	local locked_slots = train.provider_locked_slots or manifest_reserve(station, manifest)
+	local percent_slots_to_use_per_wagon = 0
+	local total_item_slots = cargo_space(train, locked_slots)
+	if total_item_slots > 0 then
 		local to_be_used_item_slots = 0
 		for i, item in ipairs(train.manifest) do
 			if not item.type or item.type == "item" then
@@ -239,7 +257,7 @@ function set_p_wagon_combs(map_data, station, train)
 		percent_slots_to_use_per_wagon = min(to_be_used_item_slots / total_item_slots, 1.0)
 	end
 
-	local reserved_fluid_capacity = (station.reserved_fluid_capacity or 0)
+	local reserved_fluid_capacity = train.provider_fluid_reserve or station.reserved_fluid_capacity or 0
 
 	local item_i = 1
 	local item = manifest[item_i]
@@ -268,8 +286,9 @@ function set_p_wagon_combs(map_data, station, train)
 				---@type LogisticFilter[]
 				local signals = {}
 
+				local original
 				local inv_filter_i = 1
-				local item_slots_capacity = max(ceil((#inv - locked_slots) * percent_slots_to_use_per_wagon), 1)
+				local item_slots_capacity = ceil(max(#inv - locked_slots, 0) * percent_slots_to_use_per_wagon)
 				while item_slots_capacity > 0 and item_i <= #manifest do
 					local do_inc
 					if not item.type or item.type == "item" then
@@ -285,11 +304,14 @@ function set_p_wagon_combs(map_data, station, train)
 						item_count = item_count - count_to_fill
 						item_slots_capacity = item_slots_capacity - slots_to_fill
 						if comb then
+							original = original or cleanup.track_wagon(train, carriage)
+							local filter = { name = item.name, quality = item_qual, comparator = "=" }
 							for j = 1, slots_to_fill do
-								inv.set_filter(inv_filter_i, { name = item.name, quality = item_qual, comparator = "=" })
+								original.filters[inv_filter_i] = inv.get_filter(inv_filter_i)
+								inv.set_filter(inv_filter_i, filter)
 								inv_filter_i = inv_filter_i + 1
 							end
-							train.has_filtered_wagon = true
+							original.n = inv_filter_i - 1
 						end
 						do_inc = item_count == 0
 					else
@@ -309,14 +331,15 @@ function set_p_wagon_combs(map_data, station, train)
 
 				if comb then
 					if bit_extract(get_comb_params(comb).second_constant, SETTING_ENABLE_SLOT_BARRING) > 0 then
+						original = original or cleanup.track_wagon(train, carriage)
+						original.bar = inv.get_bar()
 						inv.set_bar(inv_filter_i --[[@as uint]])
-						train.has_filtered_wagon = true
 					end
 					set_combinator_output(map_data, comb, signals)
 				end
 			end
 		elseif carriage.type == "fluid-wagon" then
-			local fluid_capacity = max(carriage.prototype.fluid_capacity - reserved_fluid_capacity, 0)
+			local fluid_capacity = max(floor(carriage.prototype.get_fluid_capacity(carriage.quality)) - reserved_fluid_capacity, 0)
 			---@type LogisticFilter[]
 			local signals = {}
 
@@ -378,15 +401,11 @@ function set_r_wagon_combs(map_data, station, train)
 			local inv = carriage.get_inventory(defines.inventory.cargo_wagon)
 			if inv then
 				local signals = {}
-				for stack_i = 1, #inv do
-					local stack = inv[stack_i]
-					if stack.valid_for_read then
-						local i = #signals + 1
-						signals[i] = {
-							value = { type = "item", name = stack.name, quality = stack.quality or "normal", comparator = "=" },
-							min = stack.count,
-						}
-					end
+				for i, item in ipairs(inv.get_contents()) do
+					signals[i] = {
+						value = { type = "item", name = item.name, quality = item.quality, comparator = "=" },
+						min = item.count,
+					}
 				end
 				set_combinator_output(map_data, comb, signals)
 			end
@@ -503,6 +522,8 @@ local type_filter = { "inserter", "pump", "arithmetic-combinator", "loader-1x1",
 ---@param forbidden_entity LuaEntity?
 function reset_stop_layout(map_data, stop, is_station_or_refueler, forbidden_entity)
 	--NOTE: station must be in auto mode
+	-- Rebuild the mapping too: a moved or repurposed, still-valid combinator is not a wagon output any more.
+	stop.wagon_combs = nil
 	local stop_rail = stop.entity_stop.connected_rail
 	if stop_rail == nil then
 		--cannot accept deliveries
@@ -670,7 +691,7 @@ function reset_stop_layout(map_data, stop, is_station_or_refueler, forbidden_ent
 						end
 					elseif entity.name == COMBINATOR_NAME then
 						local param = map_data.to_comb_params[entity.unit_number]
-						if param.operation == MODE_WAGON then
+						if param and param.operation == MODE_WAGON then
 							local pos = entity.position
 							local is_there
 							if is_ver then
@@ -865,3 +886,5 @@ function update_stop_from_loader(map_data, loader, forbidden_entity)
 		update_stop_from_rail(map_data, rails[1], forbidden_entity)
 	end
 end
+
+return { cargo_caps = cargo_caps, cargo_space = cargo_space, manifest_reserve = manifest_reserve }
