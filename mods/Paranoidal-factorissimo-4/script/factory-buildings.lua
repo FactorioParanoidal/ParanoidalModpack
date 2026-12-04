@@ -805,13 +805,28 @@ local function cleanup_factory_interior(factory, context)
     forget_factory(factory, context)
 end
 
+local function packed_tags(factory)
+    return {id = factory.id, factorissimo_pack = factory.pack_generation}
+end
+
+local function current_pack(factory, tags)
+    return tags and tags.id == factory.id and tags.factorissimo_pack == factory.pack_generation
+end
+
+local function mark_packed(factory)
+    -- Retire earlier tags even if the engine copied the LuaItem while moving the mining buffer.
+    -- Legacy tokens and records both have no generation, so still match each other.
+    factory.pack_generation = (factory.pack_generation or 0) + 1
+    storage.saved_factories[factory.id] = factory
+end
+
 --- Drops the packed factory item on the ground. Returns the spill result of the item.
 local function spill_packed_factory(factory, surface, position, quality)
     local items = surface.spill_item_stack {
         position = position,
         stack = {
             name = factory.layout.name .. "-instantiated",
-            tags = {id = factory.id},
+            tags = packed_tags(factory),
             quality = quality,
             count = 1,
             custom_description = generate_factory_item_description(factory)
@@ -856,11 +871,11 @@ factorissimo.on_event({
         return
     end
 
-    storage.saved_factories[factory.id] = factory
+    mark_packed(factory)
     buffer.insert {
         name = factory.layout.name .. "-instantiated",
         count = 1,
-        tags = {id = factory.id},
+        tags = packed_tags(factory),
         custom_description = generate_factory_item_description(factory),
         quality = entity.quality,
         health = entity.health / entity.max_health
@@ -930,7 +945,7 @@ factorissimo.on_event(defines.events.on_entity_died, function(event)
     if not factory then return end
 
     factory.cut_ticket = nil
-    storage.saved_factories[factory.id] = factory
+    mark_packed(factory)
     cleanup_factory_exterior(factory)
 
     local spilled = spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name)
@@ -961,7 +976,7 @@ local function rescue_orphaned_factory(factory)
         return
     end
     factory.cut_ticket = nil
-    storage.saved_factories[factory.id] = factory
+    mark_packed(factory)
     cleanup_factory_exterior(factory)
     if not (surface and surface.valid) then return end -- recoverable with /give-lost-factory-buildings
     local quality = factory.building_quality
@@ -989,7 +1004,7 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
     for _, factory in pairs(storage.factories) do
         if factory.built and factory.layout and factory.id and not (factory.building and factory.building.valid) then
             factory.cut_ticket = nil
-            storage.saved_factories[factory.id] = factory
+            if storage.saved_factories[factory.id] ~= factory then mark_packed(factory) end
             cleanup_factory_exterior(factory)
         end
     end
@@ -1031,8 +1046,7 @@ local function is_packed_item_of(item, factory)
     if not (item and item.valid and factory.layout and item.name == factory.layout.name .. "-instantiated") then
         return false
     end
-    local tags = item.tags
-    return tags and tags.id == factory.id
+    return current_pack(factory, item.tags)
 end
 
 --- IDs of packed factories with local items in the disposal area (whole surface without area).
@@ -1044,7 +1058,7 @@ local function packed_factory_ids(surface, area)
         local tags = stack.tags
         local id = tags and tags.id
         local factory = id and saved[id]
-        if not (factory and factory.layout and stack.name == factory.layout.name .. "-instantiated") then return end
+        if not (factory and factory.layout and stack.name == factory.layout.name .. "-instantiated" and current_pack(factory, tags)) then return end
         -- An old duplicate in a lab is not proof that the real, still bound item was discarded.
         if not is_packed_item_of(factory.item, factory) or factory.item == stack.item then
             ids[id] = true
@@ -1247,11 +1261,15 @@ local function matches_factory(factory, entity)
         and factory.inside_surface and factory.inside_surface.valid
 end
 
-local function unpack_factory(factory, entity, id)
+local function unpack_factory(factory, entity, id, consumed_item)
     factory.quality = factory_quality()
     create_factory_exterior(factory, entity)
     storage.saved_factories[id] = nil
-    clear_redundant_packed_item(factory)
+    if consumed_item and consumed_item == factory.item then
+        factory.item = nil -- This item was paid to the engine, not an outstanding hull to refund.
+    else
+        clear_redundant_packed_item(factory)
+    end
 end
 
 local function factory_placement_message(entity, key)
@@ -1270,20 +1288,26 @@ local function handle_factory_placed(entity, tags, packed_stack, platform)
     local source = storage.factories[id]
     local action = tags.factorissimo_action
     if packed_stack then
-        if matches_factory(saved, entity) and not saved.built then
-            unpack_factory(saved, entity, id)
-            return
+        local old_item = packed_stack.item
+        if matches_factory(saved, entity) and not saved.built and current_pack(saved, tags) then
+            local bound = saved.item
+            local other_stack = bound ~= old_item and is_packed_item_of(bound, saved) and bound.item_stack
+            -- Reject a competing copy only when the bound item still has its own live stack.
+            -- A moved or temporarily unlocatable item can still use its current packing tags.
+            if not (other_stack and other_stack.valid_for_read and other_stack.item == bound) then
+                unpack_factory(saved, entity, id, old_item)
+                return
+            end
         end
         -- A stale duplicate of an already placed/deleted factory is only an empty hull.
         if saved or not ((source and source.built) or (storage.was_deleted and storage.was_deleted[id])) then
             factory_placement_message(entity, "invalid-factory-data")
-            local old_item = packed_stack.item
             local spilled = entity.surface.spill_item_stack {
                 position = entity.position, stack = packed_stack,
                 allow_belts = false, max_radius = 0, use_start_position_on_failure = true,
             }
             if spilled[1] then
-                if saved and (saved.item == old_item or not is_packed_item_of(saved.item, saved)) then
+                if saved and current_pack(saved, tags) and (saved.item == old_item or not is_packed_item_of(saved.item, saved)) then
                     saved.item = spilled[1].stack.item
                 end
                 entity.destroy()
@@ -1354,7 +1378,7 @@ local function try_randomly_tag_an_itemized_factory_from_space_platform_hub(enti
         if stack and stack.valid_for_read and stack.name == cursor_ghost_name and stack.quality.name == cursor_ghost.quality.name then
             if stack.type == "item-with-tags" and stack.tags and stack.tags.id then
                 local factory = storage.saved_factories[stack.tags.id]
-                if factory and factory.force == entity_ghost.force and factory.layout
+                if factory and current_pack(factory, stack.tags) and factory.force == entity_ghost.force and factory.layout
                     and factory.layout.name == entity_ghost.ghost_name and not factory.built
                     and factory.inside_surface and factory.inside_surface.valid and factory.inside_surface.name == "space-factory-floor" then
                     random_indicies[#random_indicies + 1] = i
@@ -1518,7 +1542,8 @@ commands.add_command("give-lost-factory-buildings", {"command-help-message.give-
     local held = {}
     local function note(stack)
         local tags = tags_of_stack(stack)
-        if tags then held[tags.id] = true end
+        local factory = tags and storage.saved_factories[tags.id]
+        if factory and current_pack(factory, tags) then held[tags.id] = true end
     end
     for i = 1, #inventory do note(inventory[i]) end
     note(player.cursor_stack)
@@ -1529,18 +1554,20 @@ commands.add_command("give-lost-factory-buildings", {"command-help-message.give-
             and not held[id] and not is_packed_item_of(factory.item, factory) and item_name and prototypes.item[item_name] then
             local quality = factory.building_quality
             if quality and not prototypes.quality[quality] then quality = nil end
+            local generation = (factory.pack_generation or 0) + 1
             local inserted = player.insert {
                 name = item_name,
                 count = 1,
-                tags = {id = id},
+                tags = {id = id, factorissimo_pack = generation},
                 quality = quality,
                 custom_description = generate_factory_item_description(factory),
             }
             if inserted > 0 then
-                -- Bind the replacement so restoring via a ghost also unbinds the item.
+                -- Retire the old tag only after the replacement has been delivered.
+                factory.pack_generation = generation
                 for i = 1, #inventory do
                     local tags = tags_of_stack(inventory[i])
-                    if tags and tags.id == id then
+                    if current_pack(factory, tags) then
                         factory.item = inventory[i].item
                         break
                     end
