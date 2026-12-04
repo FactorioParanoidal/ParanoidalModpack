@@ -691,6 +691,13 @@ local function layout_tile_names(factory)
 end
 
 local function is_completely_empty(factory)
+    -- An empty floor can still carry a named/configured room or a pending cut.
+    if factory.name or factory.cut_ticket or (factory.stored_pollution or 0) > 0 then return false end
+    for _, by_type in pairs(factory.connection_settings or {}) do
+        for _, settings in pairs(by_type) do
+            if next(settings) then return false end
+        end
+    end
     local roboport_upgrade = factory.roboport_upgrade
     if roboport_upgrade then
         for _, entity in pairs {roboport_upgrade.storage, roboport_upgrade.roboport} do
@@ -820,14 +827,15 @@ local function mark_packed(factory)
     storage.saved_factories[factory.id] = factory
 end
 
---- Drops the packed factory item on the ground. Returns the spill result of the item.
-local function spill_packed_factory(factory, surface, position, quality)
+--- Drops the packed factory item on the ground. On refusal the saved room remains recoverable.
+local function spill_packed_factory(factory, surface, position, quality, health)
     local items = surface.spill_item_stack {
         position = position,
         stack = {
             name = factory.layout.name .. "-instantiated",
             tags = packed_tags(factory),
             quality = quality,
+            health = health,
             count = 1,
             custom_description = generate_factory_item_description(factory)
         },
@@ -837,11 +845,13 @@ local function spill_packed_factory(factory, surface, position, quality)
         max_radius = 0,
         use_start_position_on_failure = true
     }
-    assert(table_size(items) == 1, "Не удалось создать предмет фабрики. Используется ли мод quantum-fabricator? См. https://github.com/notnotmelon/factorissimo-2-notnotmelon/issues/203")
-    local item = items[1].stack.item
-    assert(item and item.valid)
-    factory.item = item
-    return items[1]
+    local ground = items[1]
+    local item = ground and ground.valid and ground.stack.item
+    if item and item.valid then
+        factory.item = item
+        return ground
+    end
+    log("Factorissimo: packed item could not be dropped for factory #" .. factory.id .. "; room kept for recovery")
 end
 
 -- How players pick up factories
@@ -949,7 +959,7 @@ factorissimo.on_event(defines.events.on_entity_died, function(event)
     cleanup_factory_exterior(factory)
 
     local spilled = spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name)
-    entity.force.print {"factory-killed-by-biters", spilled.gps_tag}
+    if spilled then entity.force.print {"factory-killed-by-biters", spilled.gps_tag} end
 end, building_filters)
 
 -- The binding of the dead building is kept until here; it is dropped in on_object_destroyed afterwards.
@@ -982,7 +992,7 @@ local function rescue_orphaned_factory(factory)
     local quality = factory.building_quality
     if quality and not prototypes.quality[quality] then quality = nil end
     local spilled = spill_packed_factory(factory, surface, {factory.outside_x, factory.outside_y}, quality)
-    if factory.force and factory.force.valid then
+    if spilled and factory.force and factory.force.valid then
         factory.force.print {"factory-killed-by-biters", spilled.gps_tag}
     end
 end
@@ -1198,8 +1208,8 @@ factorissimo.on_event({defines.events.on_pre_surface_cleared, defines.events.on_
 end)
 
 -- A script destroyed the building. Deconstruction by script (god mode of Blueprint Sandboxes and similar)
--- removes it like a pickup and drops the packed item if the factory is not empty. Inside a sandbox the
--- factory is deleted completely, with the factories built inside it. Any other destruction by script is
+-- returns an item bound to that room, even if it is empty. Inside a sandbox the factory
+-- is deleted completely, with the factories built inside it. Any other destruction by script is
 -- undone by rebuilding the factory building.
 factorissimo.on_event(defines.events.script_raised_destroy, function(event)
     local entity = event.entity
@@ -1218,12 +1228,8 @@ factorissimo.on_event(defines.events.script_raised_destroy, function(event)
     end
 
     cleanup_factory_exterior(factory)
-    if is_completely_empty(factory) then
-        cleanup_factory_interior(factory)
-    else
-        storage.saved_factories[factory.id] = factory
-        spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name)
-    end
+    mark_packed(factory)
+    spill_packed_factory(factory, entity.surface, entity.position, entity.quality.name, entity.health / entity.max_health)
 end, building_filters)
 
 -- FACTORY PLACEMENT AND INITALIZATION --
