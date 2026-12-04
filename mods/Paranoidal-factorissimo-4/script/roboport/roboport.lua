@@ -335,11 +335,12 @@ factorissimo.build_roboport_upgrade = function(factory)
     if not force.valid then return end
     if not force.technologies["factory-interior-upgrade-roboport"].researched then return end
 
-    local requester = factory.roboport_upgrade and factory.roboport_upgrade.requester and factory.roboport_upgrade.requester.valid and factory.roboport_upgrade.requester
-    local roboport = factory.roboport_upgrade and factory.roboport_upgrade.roboport and factory.roboport_upgrade.roboport.valid and factory.roboport_upgrade.roboport
-    local storage = factory.roboport_upgrade and factory.roboport_upgrade.storage and factory.roboport_upgrade.storage.valid and factory.roboport_upgrade.storage
-    local ejector = factory.roboport_upgrade and factory.roboport_upgrade.ejector and factory.roboport_upgrade.ejector.valid and factory.roboport_upgrade.ejector
-    local hidden_roboport = factory.roboport_upgrade and factory.roboport_upgrade.hidden_roboport and factory.roboport_upgrade.hidden_roboport.valid and factory.roboport_upgrade.hidden_roboport
+    local previous = factory.roboport_upgrade
+    local requester = previous and previous.requester and previous.requester.valid and previous.requester
+    local roboport = previous and previous.roboport and previous.roboport.valid and previous.roboport
+    local storage = previous and previous.storage and previous.storage.valid and previous.storage
+    local ejector = previous and previous.ejector and previous.ejector.valid and previous.ejector
+    local hidden_roboport = previous and previous.hidden_roboport and previous.hidden_roboport.valid and previous.hidden_roboport
 
     if factory.building and factory.building.valid then
         requester = requester or factory.outside_surface.create_entity {
@@ -387,16 +388,17 @@ factorissimo.build_roboport_upgrade = function(factory)
         entity.rotatable = false
     end
 
-    factory.roboport_upgrade = {
-        roboport = roboport,
-        storage = storage,
-        requester = requester,
-        ejector = ejector,
-        hidden_roboport = hidden_roboport,
-        item_request_proxies = (factory.roboport_upgrade and factory.roboport_upgrade.item_request_proxies) or {},
-        ejection_proxy = factory.roboport_upgrade and factory.roboport_upgrade.ejection_proxy,
-        return_ejection = factory.roboport_upgrade and factory.roboport_upgrade.return_ejection,
-    }
+    if not previous or previous.requester ~= requester or previous.ejector ~= ejector or previous.storage ~= storage
+        or previous.roboport ~= roboport or previous.hidden_roboport ~= hidden_roboport then
+        factory.roboport_upgrade = {
+            roboport = roboport, storage = storage, requester = requester, ejector = ejector, hidden_roboport = hidden_roboport,
+            item_request_proxies = (previous and previous.item_request_proxies) or {},
+            ejection_proxy = previous and previous.ejection_proxy,
+            return_ejection = previous and previous.return_ejection,
+        }
+    elseif previous.request_job and previous.request_job.force_index ~= force.index then
+        previous.request_job = nil -- old or transferred work must not publish for a different owner
+    end
     ensure_target_number_of_robots(factory)
     factorissimo.index_roboport_factory(factory)
 end
@@ -533,7 +535,43 @@ local function cancel_requests(upgrade)
     if next(upgrade.item_request_proxies or {}) then destroy_all_item_request_proxies(upgrade) end
 end
 
-local function publish_requests(factory, upgrades, retain)
+-- Only at an oversized, uncontended publication. The total includes docked bots:
+-- subtracting just our known docked construction bots is an upper bound on deployed bots.
+-- Never materialize an unbounded network roster or subtract cargo from generic demand.
+local function carried_upgrades(factory)
+    local port = factory.roboport_upgrade.hidden_roboport
+    if not (port and port.valid) then return end
+    local network = port.logistic_network
+    local dock = port.get_inventory(defines.inventory.roboport_robot)
+    if not (network and dock) then return end
+    local undocked = network.all_construction_robots - dock.get_item_count(FACTORY_HIDDEN_CONSTRUCTION_ROBOT)
+    if undocked < 1 or undocked > 4 then return end
+    local paid
+    for _, robot in ipairs(network.construction_robots) do
+        local order = robot.robot_order_queue[1]
+        if order and order.type == defines.robot_order_type.upgrade then
+            local entity, item = order.target, order.item_to_place
+            local cargo = robot.get_inventory(defines.inventory.robot_cargo)
+            if entity and entity.valid and entity.unit_number and item and cargo
+                and cargo.get_item_count {name = item.name, quality = item.quality} >= item.count then
+                paid = paid or {}
+                paid[entity.unit_number] = item -- exact native upgrade order, item and grade already in transit
+            end
+        end
+    end
+    return paid
+end
+
+local function carries_placement(carried, target, quality)
+    local choices = target.items_to_place_this
+    local item = choices and choices[1]
+    if not item then return false end
+    quality = item.quality or quality
+    if type(quality) ~= "string" then quality = quality.name end
+    return item.name == carried.name and quality == carried.quality and (item.count or 1) <= carried.count
+end
+
+local function publish_requests(factory, upgrades, retain, carried)
     retain = retain or {}
     local requests = get_construction_requests(factory, retain)
     -- Orders may have been cancelled, retargeted or moved while the queue was being sampled.
@@ -542,7 +580,9 @@ local function publish_requests(factory, upgrades, retain)
         if entity and entity.valid and entity.force == factory.force and entity.surface == factory.inside_surface
             and remote_api.find_surrounding_factory(entity.surface, entity.position) == factory then
             local target, quality = entity.get_upgrade_target()
-            if target and target.name == entry.name and quality.name == entry.quality then
+            local paid = carried and carried[entity.unit_number]
+            if target and target.name == entry.name and quality.name == entry.quality
+                and not (paid and carries_placement(paid, target, entry.quality)) then
                 add_placement_item(requests, target, entry.quality)
             end
         end
@@ -556,6 +596,7 @@ end
 -- A complete snapshot is published at once: rotating partial requests would cancel slow deliveries.
 local UPGRADE_CHECKS_PER_TICK = 32
 local JOBS_PER_TICK = 8
+
 local function enqueue(queue, job)
     queue.tail = queue.tail + 1
     queue.entries[queue.tail] = job
@@ -572,7 +613,9 @@ factorissimo.register_delayed_function("factory_construction_requests", function
         local factory = storage.factories[job.id]
         local upgrade = factory and factory.roboport_upgrade
         if upgrade and upgrade.request_job == job then
-            if can_request(factory) then
+            if job.force_index and factory.force and factory.force.valid and job.force_index ~= factory.force.index then
+                upgrade.request_job = nil
+            elseif can_request(factory) then
                 local earlier = #job.waiting
                 job.retain = job.retain or {}
                 while remaining > 0 and job.cursor <= #job.entities do
@@ -594,7 +637,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                     -- Refresh all earlier positives when possible. For a larger
                     -- set spend only spare probes on the oldest positives first;
                     -- do not take a partial recheck's budget from a queued job.
-                    local recheck = 0
+                    local recheck, carried = 0, nil
                     if earlier <= remaining then
                         recheck = earlier
                     elseif #job.waiting <= UPGRADE_CHECKS_PER_TICK then
@@ -603,6 +646,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                         break
                     elseif queue.head > queue.tail then
                         recheck = remaining
+                        carried = carried_upgrades(factory)
                     end
                     for i = 1, recheck do
                         local entry = job.waiting[i]
@@ -613,7 +657,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                         end
                     end
                     upgrade.request_job = nil
-                    publish_requests(factory, job.waiting, job.retain)
+                    publish_requests(factory, job.waiting, job.retain, carried)
                 else
                     enqueue(queue, job)
                 end
@@ -640,7 +684,7 @@ local function update_construction_requests(factory)
         area = factorissimo.factory_interior_area(factory), to_be_upgraded = true, force = factory.force
     }
     if #entities == 0 then publish_requests(factory, {}); return end
-    local job = {id = factory.id, entities = entities, cursor = 1, waiting = {}}
+    local job = {id = factory.id, force_index = factory.force.index, entities = entities, cursor = 1, waiting = {}}
     upgrade.request_job = job
     local queue = storage.factory_construction_queue
     if not queue then
@@ -706,7 +750,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
                             local slot = inventory_locator.stack + 1
                             already_occupied_inventory_indexes[slot] = true
                             proxy_slots[item_name .. "/" .. quality] = slot
-                            proxy_counts[item_name .. "/" .. quality] = inventory_locator.count
+                            proxy_counts[item_name .. "/" .. quality] = inventory_locator.count or 1
                         end
                     end
                 end
@@ -730,6 +774,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
             if not next_available_inventory_slot then goto next_request end
 
             count = math.min(count, prototypes.item[item_name].stack_size * STACK_SIZE_MULTIPLIER)
+            if proxy and proxy.valid and proxy_counts[item_name .. "/" .. quality] == count then goto next_request end
             local insert_plan = {{
                 id = {
                     name = item_name,
@@ -741,7 +786,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
             }}
 
             if proxy and proxy.valid then
-                if proxy_counts[item_name .. "/" .. quality] ~= count then proxy.insert_plan = insert_plan end
+                proxy.insert_plan = insert_plan
             else
                 item_request_proxies[item_name][quality] = requester.surface.create_entity {
                     name = "item-request-proxy",
