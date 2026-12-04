@@ -698,6 +698,17 @@ local function is_completely_empty(factory)
             if next(settings) then return false end
         end
     end
+    local controller = factory.inside_overlay_controller
+    local behavior = controller and controller.valid and controller.get_control_behavior()
+    if behavior then
+        if not behavior.enabled or behavior.sections_count > 1 then return false end
+        for _, section in ipairs(behavior.sections) do
+            if not section.active or section.group ~= "" or section.multiplier ~= 1 then return false end
+            for _, filter in pairs(section.filters) do
+                if filter.value then return false end
+            end
+        end
+    end
     local roboport_upgrade = factory.roboport_upgrade
     if roboport_upgrade then
         for _, entity in pairs {roboport_upgrade.storage, roboport_upgrade.roboport} do
@@ -1060,6 +1071,23 @@ local function is_packed_item_of(item, factory)
     return current_pack(factory, item.tags)
 end
 
+-- A real packed stack can represent this room only if no other live stack holds its bound item.
+-- Mining/transport may leave a current token temporarily unbound; legacy nil/nil generations still match.
+local function saved_factory_of_stack(stack)
+    if not (stack and stack.valid_for_read and stack.is_item_with_tags) then return end
+    local tags = stack.tags
+    local factory = tags and tags.id and storage.saved_factories[tags.id]
+    if not (factory and not factory.built and factory.layout and stack.name == factory.layout.name .. "-instantiated"
+        and current_pack(factory, tags)) then return end
+    local bound = factory.item
+    if bound ~= stack.item and is_packed_item_of(bound, factory) then
+        local other = bound.item_stack
+        if other and other.valid_for_read and other.item == bound then return end
+    end
+    return factory
+end
+factorissimo.saved_factory_of_stack = saved_factory_of_stack
+
 --- IDs of packed factories with local items in the disposal area (whole surface without area).
 local function packed_factory_ids(surface, area)
     local ids = {}
@@ -1299,15 +1327,9 @@ local function handle_factory_placed(entity, tags, packed_stack, platform)
     local action = tags.factorissimo_action
     if packed_stack then
         local old_item = packed_stack.item
-        if matches_factory(saved, entity) and not saved.built and current_pack(saved, tags) then
-            local bound = saved.item
-            local other_stack = bound ~= old_item and is_packed_item_of(bound, saved) and bound.item_stack
-            -- Reject a competing copy only when the bound item still has its own live stack.
-            -- A moved or temporarily unlocatable item can still use its current packing tags.
-            if not (other_stack and other_stack.valid_for_read and other_stack.item == bound) then
-                unpack_factory(saved, entity, id, old_item)
-                return
-            end
+        if matches_factory(saved, entity) and saved_factory_of_stack(packed_stack) == saved then
+            unpack_factory(saved, entity, id, old_item)
+            return
         end
         -- A stale duplicate of an already placed/deleted factory is only an empty hull.
         if saved or not ((source and source.built) or (storage.was_deleted and storage.was_deleted[id])) then
@@ -1380,19 +1402,16 @@ local function try_randomly_tag_an_itemized_factory_from_space_platform_hub(enti
     if not cursor_ghost_name:ends_with("-instantiated") then return end
     local inventory = hub.get_inventory(defines.inventory.hub_main)
     if not inventory then return end
-    if inventory.is_empty() or inventory.get_item_count(cursor_ghost_name) == 0 then return end
+    if inventory.get_item_count {name = cursor_ghost_name, quality = cursor_ghost.quality.name} == 0 then return end
 
     local random_indicies = {}
     for i = 1, #inventory do
         local stack = inventory[i]
         if stack and stack.valid_for_read and stack.name == cursor_ghost_name and stack.quality.name == cursor_ghost.quality.name then
-            if stack.type == "item-with-tags" and stack.tags and stack.tags.id then
-                local factory = storage.saved_factories[stack.tags.id]
-                if factory and current_pack(factory, stack.tags) and factory.force == entity_ghost.force and factory.layout
-                    and factory.layout.name == entity_ghost.ghost_name and not factory.built
-                    and factory.inside_surface and factory.inside_surface.valid and factory.inside_surface.name == "space-factory-floor" then
-                    random_indicies[#random_indicies + 1] = i
-                end
+            local factory = saved_factory_of_stack(stack)
+            if factory and factory.force == entity_ghost.force and factory.layout.name == entity_ghost.ghost_name
+                and factory.inside_surface and factory.inside_surface.valid and factory.inside_surface.name == "space-factory-floor" then
+                random_indicies[#random_indicies + 1] = i
             end
         end
     end

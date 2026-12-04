@@ -12,6 +12,7 @@ Date: 2026-11-16
     - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
+    - Preserve configured displays, including disabled signals, on ordinary pickup. Packed previews and space-platform hub selection reject obsolete and competing stacks just like placement.
     - Retain named or configured rooms on pickup, return one packed hull at its original quality and health from script deconstruction outside labs, and reject obsolete packed tags or a copy competing with an existing bound item.
     - Recognize packed items in discarded local cargo and corpse inventories during sandbox teardown; linked chests and player inventories do not authorize disposal.
     - Restore factory ownership before using transferred save state, reject cross-force hull clones, and reevaluate recursion after forces merge.

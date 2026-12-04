@@ -223,13 +223,7 @@ local function unset_camera(player)
     hide_frame(screen.factory_minimap_frame)
 end
 
-local function saved_factory_of_stack(stack)
-    if stack and stack.valid_for_read and stack.type == "item-with-tags" and has_layout(stack.name) then
-        local tags = stack.tags
-        return tags and tags.id and storage.saved_factories[tags.id]
-    end
-    return nil
-end
+local saved_factory_of_stack = factorissimo.saved_factory_of_stack
 
 local function update_factory_preview(player)
     local mode = preview_mode(player)
