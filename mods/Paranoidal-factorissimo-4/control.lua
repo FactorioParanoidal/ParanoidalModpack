@@ -4,6 +4,7 @@ require "script.legacy-bridge" -- first initialization handler: takes over the s
 require "script.remote-api"
 require "script.external-rooms.init"
 require "script.layout"
+require "script.migration" -- repair transferred factory identities before activation reads them
 require "script.factory-buildings"
 require "script.connections.connections"
 require "script.roboport.roboport"
@@ -23,7 +24,6 @@ require "script.stats"
 require "script.specialization"
 require "script.hull"
 require "script.dispatch"
-require "script.migration"
 
 require "compat.factorio-maps"
 require "compat.cerys"

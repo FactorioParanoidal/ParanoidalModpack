@@ -1529,6 +1529,11 @@ factorissimo.on_event(defines.events.on_entity_cloned, function(event)
     elseif src_entity.valid and has_layout(src_entity.name) then
         local factory = get_factory_by_building(src_entity)
         if not factory then return end
+        -- Cloning is a move, not a transfer of an interior and its stock to a different force.
+        if dst_entity.force ~= factory.force then
+            dst_entity.destroy()
+            return
+        end
         cleanup_factory_exterior(factory)
         if src_entity.valid then src_entity.destroy() end
         create_factory_exterior(factory, dst_entity)
@@ -1592,8 +1597,14 @@ factorissimo.on_event(defines.events.on_forces_merging, function(event)
         if not (factory.force and factory.force.valid) then
             factory.force = game.forces["player"]
         end
-        if factory.force.name == event.source.name then
+        if factory.force == event.source then
             factory.force = event.destination
         end
     end
+end)
+
+-- The destination keeps its own research. Re-evaluate after the engine has reassigned the hulls
+-- and helpers, before the travel handler rebuilds the passage index.
+factorissimo.on_event(defines.events.on_forces_merged, function()
+    if storage.factories then activate_factories(true) end
 end)

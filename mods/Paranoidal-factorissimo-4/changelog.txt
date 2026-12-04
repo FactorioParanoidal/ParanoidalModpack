@@ -14,6 +14,7 @@ Date: 2026-11-16
   Bugfixes:
     - Retain named or configured rooms on pickup, return one packed hull at its original quality and health from script deconstruction outside labs, and reject obsolete packed tags or a copy competing with an existing bound item.
     - Recognize packed items in discarded local cargo and corpse inventories during sandbox teardown; linked chests and player inventories do not authorize disposal.
+    - Restore factory ownership before using transferred save state, reject cross-force hull clones, and reevaluate recursion after forces merge.
     - Exclude packed factories from recycling at item definition time rather than leaving dangling references to removed recipes.
     - Used machine quality in dispatch power estimates and stopped counting undocumented old connections as past launches.
     - Requested only the placement item chosen by construction robots and updated existing requests even when new slots were unavailable.

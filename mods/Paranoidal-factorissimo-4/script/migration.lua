@@ -1,10 +1,11 @@
 -- Fix common migration issues.
 
 factorissimo.on_event(factorissimo.events.on_init(), function()
-    for _, factory in pairs(storage.factories) do
-        -- Fix issues when forces are deleted.
+    for _, factory in pairs(storage.factories or {}) do
+        -- A standing hull is an authoritative owner; otherwise keep the old fallback.
         if not factory.force or not factory.force.valid then
-            factory.force = game.forces.player
+            local hull = factory.building
+            factory.force = (hull and hull.valid and hull.force) or game.forces.player
         end
 
         -- Fix issues when quality prototypes are removed. Factories are immune to quality (Paranoidal).
