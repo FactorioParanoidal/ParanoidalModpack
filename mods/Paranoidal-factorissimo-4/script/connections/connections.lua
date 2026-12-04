@@ -136,7 +136,7 @@ local function set_connection_indicator(factory, cid, ctype, setting, dir)
         direction = dir,
         quality = factory.quality
     }
-    new_indicator.destructible = false
+    if new_indicator then new_indicator.destructible = false end
     factory.connection_indicators[cid] = new_indicator
 end
 
@@ -340,7 +340,10 @@ local function recheck_port(factory, cid, cpos, outside_area, inside_area, silen
     if inside_area and not in_area(cpos.inside_x + factory.inside_x, cpos.inside_y + factory.inside_y, inside_area) then return end
     local conn = factory.connections[cid]
     if conn then
-        if ends_at_ports(conn, neighbor_boxes) and c_recheck[conn._type](conn) then return end
+        if ends_at_ports(conn, neighbor_boxes) then
+            local connected, keep = c_recheck[conn._type](conn)
+            if connected or keep then return end -- A refused link repair is not permission to clear its buffers.
+        end
         destroy_connection(conn)
         init_connection(factory, cid, cpos, silent, neighbor_boxes)
         return true
@@ -601,7 +604,7 @@ end
 function factorissimo.apply_fluid_blueprint(from_factory, conn, input_mode)
     local factory, other = conn._factory, conn._other_factory
     if conn._type ~= "fluid" or not conn._valid or not factory.built or factory.inactive
-        or not Fluid.recheck(conn) or not ends_at_ports(conn) then return false end
+        or not ends_at_ports(conn) then return false end
     if from_factory == other then input_mode = not input_mode end
     if Fluid.set_direction(conn, input_mode) then
         sync_pair_settings(conn)

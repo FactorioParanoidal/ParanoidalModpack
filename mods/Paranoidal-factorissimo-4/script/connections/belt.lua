@@ -61,6 +61,14 @@ local function get_conn_facing(outside_entity, inside_entity, direction_out, dir
     return (outside_dir == inside_dir) and outside_dir or nil
 end
 
+local function link_pair(from, to)
+    local a, b = from.linked_belt_neighbour, to.linked_belt_neighbour
+    if a == to and b == from then return true end
+    if (a and a ~= to) or (b and b ~= from) then return false end
+    to.connect_linked_belts(from)
+    return from.linked_belt_neighbour == to and to.linked_belt_neighbour == from
+end
+
 Belt.connect = function(factory, cid, cpos, outside_entity, inside_entity, settings, other)
     local conn_facing = get_conn_facing(outside_entity, inside_entity, cpos.direction_out, cpos.direction_in)
     if not (conn_facing == cpos.direction_in or conn_facing == cpos.direction_out) then return end
@@ -91,12 +99,11 @@ Belt.connect = function(factory, cid, cpos, outside_entity, inside_entity, setti
         position = outside_link_position,
         create_build_effect_smoke = false,
         raise_built = false,
+        force = outside_entity.force,
     }
-    local created_outside_link = outside_link ~= nil
-    outside_link = outside_link or outside_entity.surface.find_entity(outside_link_name, outside_link_position)
+    -- A helper found at the same position is not proof of ownership (or of an empty belt).
     if not outside_link then return end
     outside_link.destructible = false
-    outside_link.force = outside_entity.force_index
 
     local inside_link = inside_entity.surface.create_entity {
         name = inside_link_name,
@@ -106,7 +113,7 @@ Belt.connect = function(factory, cid, cpos, outside_entity, inside_entity, setti
         force = inside_entity.force
     }
     if not inside_link then
-        if created_outside_link then outside_link.destroy() end
+        outside_link.destroy()
         return
     end
     inside_link.destructible = false
@@ -145,7 +152,11 @@ Belt.connect = function(factory, cid, cpos, outside_entity, inside_entity, setti
 
     connection.from_link.linked_belt_type = "input"
     connection.to_link.linked_belt_type = "output"
-    connection.to_link.connect_linked_belts(connection.from_link)
+    if not link_pair(connection.from_link, connection.to_link) then
+        inside_link.destroy()
+        outside_link.destroy()
+        return
+    end
     connection.to_link.direction = get_entity_direction(connection.from)
     connection.from_link.direction = get_entity_direction(connection.from)
 
@@ -153,8 +164,10 @@ Belt.connect = function(factory, cid, cpos, outside_entity, inside_entity, setti
 end
 
 Belt.recheck = function(conn)
-    return conn.from.valid and conn.to.valid and conn.to_link.valid and conn.from_link.valid and
-        conn.facing == get_conn_facing(conn.from, conn.to, opposite[conn.facing], conn.facing)
+    if not (conn.from.valid and conn.to.valid and conn.to_link.valid and conn.from_link.valid and
+        conn.facing == get_conn_facing(conn.from, conn.to, opposite[conn.facing], conn.facing)) then return false end
+    -- Keep owned lines and their cargo on a refused repair, without detaching a different peer.
+    return link_pair(conn.from_link, conn.to_link), true
 end
 
 Belt.direction = function(conn)

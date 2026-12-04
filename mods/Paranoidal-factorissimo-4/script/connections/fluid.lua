@@ -30,47 +30,52 @@ end
 
 local function link(a, b)
     a.add_fluid_box_linked_connection(0, b, 0)
-    return is_linked(a, b)
+    return is_linked(a, b) and is_linked(b, a)
 end
 
-local function create_linked_connections(factory, cpos, settings, other)
-    local inside_surface = factory.inside_surface
-    local outside_surface = other and other.factory.inside_surface or factory.outside_surface
+local function repair_link(a, b)
+    if is_linked(a, b) and is_linked(b, a) then return true end
+    local ap, bp = a.get_fluid_box_linked_connection(0), b.get_fluid_box_linked_connection(0)
+    if ap or bp then return false end -- add_fluid_box_linked_connection would detach the existing peer
+    return link(a, b)
+end
 
-    local inside_position = {factory.inside_x + cpos.inside_x + cpos.indicator_dx, factory.inside_y + cpos.inside_y + cpos.indicator_dy}
-    local outside_position = other and {
+local function create_inside(factory, cpos, settings)
+    return create_connector(factory.inside_surface, {
+        name = pump_name(settings.input_mode, true),
+        position = {factory.inside_x + cpos.inside_x + cpos.indicator_dx, factory.inside_y + cpos.inside_y + cpos.indicator_dy},
+        direction = cpos.direction_in,
+        force = factory.force,
+        quality = factory.quality,
+    })
+end
+
+-- Keep the terminal on the same wall even when flow reverses. Only the owner's pump changes.
+local function create_outside(factory, cpos, settings, other, legacy)
+    local position = other and {
         other.factory.inside_x + other.cpos.inside_x + other.cpos.indicator_dx,
         other.factory.inside_y + other.cpos.inside_y + other.cpos.indicator_dy
     } or {factory.outside_x + cpos.outside_x - cpos.indicator_dx, factory.outside_y + cpos.outside_y - cpos.indicator_dy}
-
-    local inside_connector = create_connector(inside_surface, {
-        name = pump_name(settings.input_mode, true),
-        position = inside_position,
-        direction = cpos.direction_in,
-        quality = factory.quality,
-    })
-    if not inside_connector then return end
-
-    -- Keep the terminal on the same wall even when flow reverses. Only the owner's pump changes.
-    local outside_connector = create_connector(outside_surface, {
-        name = other and inside_terminal or outside_terminal,
-        position = outside_position,
+    return create_connector(other and other.factory.inside_surface or factory.outside_surface, {
+        name = legacy and pump_name(settings.input_mode, false, other) or (other and inside_terminal or outside_terminal),
+        position = position,
         direction = other and other.cpos.direction_in or cpos.direction_out,
+        force = factory.force,
         quality = factory.quality,
     })
-    if outside_connector and link(inside_connector, outside_connector) then
-        return inside_connector, outside_connector
-    end
-    if outside_connector then outside_connector.destroy() end
-    inside_connector.destroy()
 end
 
 Fluid.connect = function(factory, cid, cpos, outside_entity, inside_entity, settings, other)
     if inside_entity == outside_entity then return nil end
 
-    local inside_connector, outside_connector = create_linked_connections(factory, cpos, settings, other)
+    local inside_connector = create_inside(factory, cpos, settings)
     if not inside_connector then return end
-
+    local outside_connector = create_outside(factory, cpos, settings, other)
+    if not (outside_connector and repair_link(inside_connector, outside_connector)) then
+        if outside_connector then outside_connector.destroy() end
+        inside_connector.destroy()
+        return
+    end
     return {
         inside = inside_entity,
         outside = outside_entity,
@@ -81,8 +86,27 @@ Fluid.connect = function(factory, cid, cpos, outside_entity, inside_entity, sett
 end
 
 Fluid.recheck = function(conn)
+    if not (conn.inside.valid and conn.outside.valid) then return false end
     local inside, outside = conn.inside_connector, conn.outside_connector
-    return inside and inside.valid and outside and outside.valid and conn.inside.valid and conn.outside.valid
+    if outside and outside.valid then conn.legacy_two_pumps = not Fluid.terminal_names[outside.name] end
+    if inside and inside.valid and outside and outside.valid then return repair_link(inside, outside), true end
+
+    -- Recreate only the missing end; the other end may hold liquid or share a live pipe segment.
+    local f = conn._factory
+    local cpos = f.layout.connections[conn._id]
+    local other = conn._other_factory and {factory = conn._other_factory,
+        cpos = conn._other_factory.layout.connections[conn._other_id]}
+    local retained_inside = inside and inside.valid
+    local retained_outside = outside and outside.valid
+    if not retained_inside then inside = create_inside(f, cpos, conn._settings) end
+    if not retained_outside then outside = create_outside(f, cpos, conn._settings, other, conn.legacy_two_pumps) end
+    if inside and outside and repair_link(inside, outside) then
+        conn.inside_connector, conn.outside_connector = inside, outside
+        return true
+    end
+    if inside and not retained_inside then inside.destroy() end
+    if outside and not retained_outside then outside.destroy() end
+    return false, true
 end
 
 Fluid.indicator_settings = {"d0"}
