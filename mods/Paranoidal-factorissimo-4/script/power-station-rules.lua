@@ -101,6 +101,15 @@ function M.evaluate(snapshot, size)
             end
         end
     end
+    if #components == 1 then
+        components[1].edges = snapshot.edges
+    else
+        for _, c in ipairs(components) do c.edges = {} end
+        for _, edge in ipairs(snapshot.edges) do
+            local edges = owner[edge[1]].edges -- both ends belong to the same weak component
+            edges[#edges + 1] = edge
+        end
+    end
     for _, source in ipairs(snapshot.sources) do
         local c = owner[source.node]; c.sources[#c.sources + 1] = source
     end
@@ -131,7 +140,7 @@ function M.evaluate(snapshot, size)
                     loss = loss + sink.rate * (1 - math.max(0, fraction))
                 end
             end
-            local flow = max_flow(n, snapshot.edges, c.sources, compatible)
+            local flow = max_flow(n, c.edges, c.sources, compatible)
             if flow > EPS then
                 c.sinks, c.supply, c.demand, c.flow, c.loss = compatible, supply, demand, flow, loss
                 local counts, back_counts = {}, {}

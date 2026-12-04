@@ -84,20 +84,27 @@ local function snapshot(factory)
     local result = {nodes = 0, edges = {}, sources = {}, sinks = {}, tanks = {}, generators = {}, filters = {}, pollution = 0, cleaning = 0}
     local area = factorissimo.factory_interior_area(factory)
     local entities = factory.inside_surface.find_entities_filtered {area = area, force = factory.force}
-    local boxes, connections, classified = {}, {}, {}
-    for _, entity in ipairs(entities) do
-        local p = entity.position
-        if entity.unit_number and entity.type ~= "entity-ghost" and p.x >= area[1][1] and p.x < area[2][1]
+    -- Rule out a mixed workshop before reading any fluid connections, even if the blocker is last.
+    -- Keep the query's order: it determines node numbers and generator order for a valid station.
+    local classified = {}
+    for index, entity in ipairs(entities) do
+        local p, kind = entity.position, entity.type
+        if entity.unit_number and kind ~= "entity-ghost" and p.x >= area[1][1] and p.x < area[2][1]
             and p.y >= area[1][2] and p.y < area[2][2] then
-            local info = model(entity)
-            classified[entity.unit_number] = info
-            -- A room containing a placed child factory is not a pure station. This also prevents
-            -- applying this specialization to both child exhaust and its containing workshop.
-            if has_layout(entity.name) or blocked[entity.type]
-                or (entity.type == "electric-energy-interface" and entity.power_production > 0)
-                or ((entity.type == "boiler" or entity.type == "generator" or entity.type == "assembling-machine") and not info) then
+            local needs_model = kind == "boiler" or kind == "generator" or kind == "assembling-machine"
+            local info = needs_model and model(entity)
+            if has_layout(entity.name) or blocked[kind] or (kind == "electric-energy-interface" and entity.power_production > 0)
+                or (needs_model and not info) then
                 result.disqualified = true
+                return result -- refresh still releases the helper, filters and panel this tick.
             end
+            classified[index] = info -- false: ordinary equipment; nil: outside the room or a ghost.
+        end
+    end
+    local boxes, connections = {}, {}
+    for index, entity in ipairs(entities) do
+        local info = classified[index]
+        if info ~= nil then
             if info and info.kind == "filter" and info.cleaning > 0 then
                 local receiver = entity.prototype.effect_receiver
                 if receiver and receiver.uses_local_effects and filter_ready(entity) then
