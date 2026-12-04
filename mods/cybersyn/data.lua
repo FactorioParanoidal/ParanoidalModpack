@@ -11,6 +11,7 @@ require("prototypes.misc")
 
 require("prototypes.gui-style")
 require("prototypes.trains-style")
+require("prototypes.network-status")
 
 data:extend({
 	combinator_entity,

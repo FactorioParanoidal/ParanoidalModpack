@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.2
 Date: 2026-10-29
+  Features:
+    - Paranoidal: added a network status combinator. It outputs the manager's supply, request or in-transit totals as circuit signals, optionally filtered by network signal and ID.
   Optimizations:
     - Station polling checks primary and secondary request membership directly when clearing wait timers, without copying the primary request keys. Dispatch, quality thresholds and diagnostics are unchanged.
   Changes:

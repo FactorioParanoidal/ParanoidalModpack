@@ -7,6 +7,7 @@ local utilization_tab = require("scripts.gui.utilization")
 local diag = require("scripts.diag")
 local stats = require("scripts.stats")
 local lint = require("scripts.lint")
+local network_status = require("scripts.network-status")
 
 -- Ticks between chunks of the Refresh allow-lists job and confirm-button expiry checks, whatever the manager's
 -- update rate (updates at 0 too).
@@ -803,10 +804,14 @@ end
 
 
 local function on_built(event)
-	local entity = event.entity or event.created_entity
+	local entity = event.entity or event.created_entity or event.destination
 	if not entity or not entity.valid then return end
 
-	if entity.name == "train-stop" then
+	if entity.name == network_status.name then
+		network_status.on_built(entity, event.tags, event.source)
+	elseif event.name == defines.events.on_entity_cloned then
+		return -- The other build handlers take entity, not destination.
+	elseif entity.name == "train-stop" then
 		on_stop_built_or_updated(storage, entity)
 		lint.on_stop_built(entity)
 	elseif entity.name == COMBINATOR_NAME then
@@ -893,6 +898,8 @@ local function on_paste(event)
 
 	if entity.name == COMBINATOR_NAME then
 		combinator_update(storage, entity, true)
+	elseif entity.name == network_status.name then
+		network_status.on_paste(event)
 	end
 end
 
@@ -931,6 +938,7 @@ local function register_tick()
 	--   analytics        analytics.SAMPLE_TICKS  6
 	--   manager update   ceil(60 / manager_ups)  setting, absent at 0
 	--   repair job       REPAIR_JOB_NTH          10
+	--   circuit reports  network_status.update_interval  10
 	--   HUD line         HUD_TICKS               301
 	--   manager boost    1                       every tick, added last
 	-- The two settings can make the planner and the manager update land on the nth of each other, of analytics (at 10
@@ -962,6 +970,7 @@ local function register_tick()
 		end)
 	end
 	add(REPAIR_JOB_NTH, manager.repair_tick)
+	add(network_status.update_interval, network_status.tick)
 	-- The opt-in HUD line refreshes on its own cadence; a no-op loop over the players when nobody has it on.
 	add(manager.HUD_TICKS, manager.hud_tick)
 	-- The manager's opening boost and kept-snapshot release run every tick whatever the settings; the
@@ -994,6 +1003,7 @@ end
 ---@type LuaPlayerBuiltEntityEventFilter[]
 local filter_built = {
 	{ filter = "name", name = "train-stop" },
+	{ filter = "name", name = network_status.name },
 	{ filter = "name", name = COMBINATOR_NAME },
 	{ filter = "ghost_name", name = COMBINATOR_NAME },
 	{ filter = "type", type = "inserter" },
@@ -1046,6 +1056,7 @@ local function main()
 	script.on_event({ defines.events.on_pre_surface_deleted, defines.events.on_pre_surface_cleared }, on_surface_removed)
 
 	script.on_event(defines.events.on_entity_settings_pasted, on_paste)
+	script.on_event(defines.events.on_player_setup_blueprint, network_status.on_blueprint)
 
 	script.on_event(defines.events.on_train_created, on_train_built)
 	script.on_event(defines.events.on_train_changed_state, on_train_changed)
@@ -1060,6 +1071,7 @@ local function main()
 	script.on_event(defines.events.on_runtime_mod_setting_changed, on_settings_changed)
 
 	register_gui_actions()
+	network_status.register_gui()
 
 	-- State derived from the world or from settings, which a configuration change can invalidate without raising
 	-- the events that normally keep it current.
@@ -1088,6 +1100,7 @@ local function main()
 		on_config_changed(e)
 		manager.on_migration()
 		refresh_derived_state()
+		network_status.on_configuration_changed()
 	end)
 
 	script.on_load(function()

@@ -989,6 +989,15 @@ local function add_request(requested, hash, count, threshold, active, mask)
 	end
 end
 
+--- Shared by the Inventory tab and the circuit report. Sign and station role determine the advertised kind;
+--- for requests, both consumers additionally require registration in the last poll.
+function collector.advertised_kind(station, signal, count, item_type)
+	if not signal.name or signal.name == station.network_name then return end
+	if item_type ~= "item" and item_type ~= "fluid" then return end
+	if count < 0 and station.is_r then return "requested" end
+	if count > 0 and station.is_p then return "provided" end
+end
+
 --- Sorts one combinator's signals, as the planner's last poll kept them on its stop, into the record: negative on a
 --- requester is requested (active when the poll registered it), positive on a provider is provided, anything else the
 --- switches rule out is ignored. Writes the merged record and, unless they are the record's own tables, `src`'s lists.
@@ -997,7 +1006,6 @@ end
 --- @param src SnapshotSource the combinator `stop` belongs to
 local function classify(station, stop, st, control, b, src)
 	local network_name = station.network_name
-	local is_r, is_p = station.is_r, station.is_p
 	local registered, p_counts = stop.requested, stop.item_p_counts
 	local base_item, base_fluid = stop.r_threshold, stop.r_fluid_threshold
 	local r_keys, p_keys, p_over = b and b.r_keys, b and b.p_keys, b and b.p_over
@@ -1017,7 +1025,8 @@ local function classify(station, stop, st, control, b, src)
 				if control then control[name] = count end
 			elseif item_type == "item" or item_type == "fluid" then
 				local hash = hash_signal(signal)
-				if count < 0 and is_r then
+				local kind = collector.advertised_kind(station, signal, count, item_type)
+				if kind == "requested" then
 					local threshold = registered and registered[hash]
 					local active = threshold ~= nil
 					if not active then
@@ -1030,7 +1039,7 @@ local function classify(station, stop, st, control, b, src)
 							r_keys[nets[i] .. ":" .. hash] = true
 						end
 					end
-				elseif count > 0 and is_p then
+				elseif kind == "provided" then
 					provided[hash] = (provided[hash] or 0) + count
 					if own then sp[hash] = (sp[hash] or 0) + count end
 					if p_keys and p_counts[hash] then
