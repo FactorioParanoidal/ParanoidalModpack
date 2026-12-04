@@ -217,46 +217,57 @@ local function request_platform_animation_for(entity)
     end
 end
 
-local function eject_unneeded_items(factory, requests_by_itemname)
-    local roboport_upgrade = factory.roboport_upgrade
-    if not roboport_upgrade then return end
+local function needed_inside(keep, stack)
+    local grades = keep[stack.name]
+    return grades and grades[stack.quality.name]
+end
 
-    local storage = roboport_upgrade.storage
-    if not storage or not storage.valid then return end
-    local storage_inventory = storage.get_inventory(defines.inventory.chest)
-    if storage_inventory.is_empty() then return end
-
-    local ejector = roboport_upgrade.ejector
-    if not ejector or not ejector.valid then return end
-    local ejector_inventory = ejector.get_inventory(defines.inventory.chest)
-    if not ejector_inventory.is_empty() then return end
-
-    for i = 1, #storage_inventory do
-        local itemstack = storage_inventory[i]
-        if itemstack.valid_for_read then
-            local item_name, quality = itemstack.name, itemstack.quality.name
-            if requests_by_itemname[item_name] and requests_by_itemname[item_name][quality] then
-                -- pass
-            elseif prototypes.item[item_name].type == "repair-tool" then
-                -- pass
-            else
-                local ejected_count = ejector_inventory.transfer_from_stack(itemstack)
-                ejector.surface.create_entity {
-                    name = "item-request-proxy",
-                    position = ejector.position,
-                    target = ejector,
-                    force = ejector.force_index,
-                    modules = {},
-                    removal_plan = {{
-                        id = {
-                            name = item_name,
-                            quality = quality,
-                        },
-                        items = {
-                            in_inventory = {{inventory = defines.inventory.chest, stack = 0, count = ejected_count}}
-                        }
-                    }}
+local function eject_unneeded_items(factory, keep)
+    local upgrade = factory.roboport_upgrade
+    local chest, ejector = upgrade.storage, upgrade.ejector
+    if not (chest and chest.valid and ejector and ejector.valid) then return end
+    local stock = chest.get_inventory(defines.inventory.chest)
+    local output = ejector.get_inventory(defines.inventory.chest)
+    local slot = output[1]
+    local proxy = upgrade.ejection_proxy
+    if slot.valid_for_read then
+        if needed_inside(keep, slot) or upgrade.return_ejection or (proxy ~= nil and not proxy.valid) then
+            -- Demand can return while the item is waiting outside. Cancel our order only;
+            -- a robot that already took the item may deliver it to ordinary storage.
+            if proxy and proxy.valid then proxy.destroy() end
+            upgrade.ejection_proxy = nil
+            stock.transfer_from_stack(slot)
+            upgrade.return_ejection = slot.valid_for_read or nil
+        end
+        return
+    end
+    if proxy and proxy.valid then proxy.destroy() end
+    upgrade.ejection_proxy, upgrade.return_ejection = nil, nil
+    if stock.is_empty() then return end
+    local networks = ejector.surface.find_logistic_networks_by_construction_area(ejector.position, factory.force)
+    if #networks == 0 then return end
+    for i = 1, #stock do
+        local stack = stock[i]
+        if stack.valid_for_read and not needed_inside(keep, stack) and stack.prototype.type ~= "repair-tool" then
+            local can_return
+            for _, network in ipairs(networks) do
+                if network.all_construction_robots > 0 and network.select_drop_point {stack = stack, members = "storage"} then
+                    can_return = true
+                    break
+                end
+            end
+            if can_return and output.transfer_from_stack(stack) > 0 then
+                upgrade.ejection_proxy = ejector.surface.create_entity {
+                    name = "item-request-proxy", position = ejector.position, target = ejector,
+                    force = ejector.force_index, modules = {}, removal_plan = {{
+                        id = {name = slot.name, quality = slot.quality.name},
+                        items = {in_inventory = {{inventory = defines.inventory.chest, stack = 0, count = slot.count}}},
+                    }},
                 }
+                if not upgrade.ejection_proxy then
+                    stock.transfer_from_stack(slot)
+                    upgrade.return_ejection = slot.valid_for_read or nil
+                end
                 return
             end
         end
@@ -382,7 +393,9 @@ factorissimo.build_roboport_upgrade = function(factory)
         requester = requester,
         ejector = ejector,
         hidden_roboport = hidden_roboport,
-        item_request_proxies = (factory.roboport_upgrade and factory.roboport_upgrade.item_request_proxies) or {}
+        item_request_proxies = (factory.roboport_upgrade and factory.roboport_upgrade.item_request_proxies) or {},
+        ejection_proxy = factory.roboport_upgrade and factory.roboport_upgrade.ejection_proxy,
+        return_ejection = factory.roboport_upgrade and factory.roboport_upgrade.return_ejection,
     }
     ensure_target_number_of_robots(factory)
     factorissimo.index_roboport_factory(factory)
@@ -395,6 +408,10 @@ factorissimo.cleanup_factory_roboport_exterior_chest = function(factory)
     index_exterior_chests(factory.id)
     factory.roboport_upgrade.request_job = nil
     factory.roboport_upgrade.item_request_proxies = {}
+    local ejection = factory.roboport_upgrade.ejection_proxy
+    if ejection and ejection.valid then ejection.destroy() end
+    factory.roboport_upgrade.ejection_proxy = nil
+    factory.roboport_upgrade.return_ejection = nil
 
     local requester = factory.roboport_upgrade and factory.roboport_upgrade.requester and factory.roboport_upgrade.requester.valid and factory.roboport_upgrade.requester
     local ejector = factory.roboport_upgrade and factory.roboport_upgrade.ejector and factory.roboport_upgrade.ejector.valid and factory.roboport_upgrade.ejector
@@ -455,22 +472,24 @@ local function add_placement_item(requests, prototype, quality)
     if choices then add_item(requests, choices[1], quality) end
 end
 
---- item name -> quality name -> count the construction chest of the factory needs.
-local function get_construction_requests(factory)
+--- Return both shortages to serve and grades to retain. A robot dispatched to a job may not have
+--- collected the item yet: that job stops importing but must not cause the item to be ejected.
+local function get_construction_requests(factory, retain)
     local surface = factory.inside_surface
     local area = factorissimo.factory_interior_area(factory)
     local force = factory.force
     local requests_by_itemname = {}
 
     for _, target in pairs(surface.find_entities_filtered {area = area, type = CONSTRUCTION_TARGET_TYPES, force = force}) do
-        if target.is_registered_for_construction() then
-            if target.type == "item-request-proxy" then
-                for _, item in pairs(target.item_requests) do
-                    add_item(requests_by_itemname, item, "normal") -- all items delivered to a proxy (modules etc.)
-                end
-            else
-                add_placement_item(requests_by_itemname, target.ghost_prototype, target.quality.name)
+        local waiting = target.is_registered_for_construction()
+        if target.type == "item-request-proxy" then
+            for _, item in pairs(target.item_requests) do
+                if waiting then add_item(requests_by_itemname, item, "normal") end
+                if retain then add_item(retain, item, "normal") end
             end
+        else
+            if waiting then add_placement_item(requests_by_itemname, target.ghost_prototype, target.quality.name) end
+            if retain then add_placement_item(retain, target.ghost_prototype, target.quality.name) end
         end
     end
 
@@ -514,8 +533,9 @@ local function cancel_requests(upgrade)
     if next(upgrade.item_request_proxies or {}) then destroy_all_item_request_proxies(upgrade) end
 end
 
-local function publish_requests(factory, upgrades)
-    local requests = get_construction_requests(factory)
+local function publish_requests(factory, upgrades, retain)
+    retain = retain or {}
+    local requests = get_construction_requests(factory, retain)
     -- Orders may have been cancelled, retargeted or moved while the queue was being sampled.
     for _, entry in ipairs(upgrades) do
         local entity = entry.entity
@@ -527,7 +547,7 @@ local function publish_requests(factory, upgrades)
             end
         end
     end
-    eject_unneeded_items(factory, requests)
+    eject_unneeded_items(factory, retain)
     create_or_remove_item_request_proxies(factory, requests)
 end
 
@@ -554,14 +574,18 @@ factorissimo.register_delayed_function("factory_construction_requests", function
         if upgrade and upgrade.request_job == job then
             if can_request(factory) then
                 local earlier = #job.waiting
+                job.retain = job.retain or {}
                 while remaining > 0 and job.cursor <= #job.entities do
                     local entity = job.entities[job.cursor]
                     job.cursor = job.cursor + 1
                     remaining = remaining - 1
                     if entity.valid then
                         local target, quality = entity.get_upgrade_target()
-                        if target and entity.is_registered_for_upgrade() then
-                            job.waiting[#job.waiting + 1] = {entity = entity, name = target.name, quality = quality.name}
+                        if target then
+                            add_placement_item(job.retain, target, quality.name)
+                            if entity.is_registered_for_upgrade() then
+                                job.waiting[#job.waiting + 1] = {entity = entity, name = target.name, quality = quality.name}
+                            end
                         end
                     end
                 end
@@ -589,7 +613,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                         end
                     end
                     upgrade.request_job = nil
-                    publish_requests(factory, job.waiting)
+                    publish_requests(factory, job.waiting, job.retain)
                 else
                     enqueue(queue, job)
                 end

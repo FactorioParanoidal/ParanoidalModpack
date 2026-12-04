@@ -16,6 +16,7 @@ Date: 2026-11-16
     - Recognize packed items in discarded local cargo and corpse inventories during sandbox teardown; linked chests and player inventories do not authorize disposal.
     - Restore factory ownership before using transferred save state, reject cross-force hull clones, and reevaluate recursion after forces merge.
     - Repair missing native belt, fluid and circuit links without taking an unrelated peer or discarding live fluid buffers. Guard connection helper creation against refusal.
+    - Keep stock for already dispatched construction jobs and do not send surplus to an exterior chest with no available storage route.
     - Keep the dispatcher in remote view only, stop uptime counts when the sensor has no measurement, and invalidate a steam station at both ends of a reported move.
     - Look past an exhausted local pole search before declaring that no pole can connect the factory.
     - Exclude packed factories from recycling at item definition time rather than leaving dangling references to removed recipes.
