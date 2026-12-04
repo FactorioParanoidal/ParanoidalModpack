@@ -392,12 +392,11 @@ function factorissimo.sample_factory(factory, released, tick)
 
     local working = not factory.inactive and factory.active
     local ratio = factory.power_ratio
-    if ratio then
-        if working and ratio >= POWER_OK then
-            factory.uptime_since = factory.uptime_since or tick
-        else
-            factory.uptime_since = nil
-        end
+    if working and ratio and ratio >= POWER_OK then
+        factory.uptime_since = factory.uptime_since or tick
+    else
+        -- An absent sensor or the first reading after replacement proves no powered interval.
+        factory.uptime_since = nil
     end
     if working and released <= CLEAN_EPSILON then
         factory.clean_since = factory.clean_since or tick
