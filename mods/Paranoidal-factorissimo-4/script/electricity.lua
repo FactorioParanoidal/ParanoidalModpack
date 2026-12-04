@@ -179,13 +179,24 @@ local function quality_pole_bonus()
     return quality_pole_bonus_cache
 end
 
-local function find_connected_poles(surface, x, y, D, electric_network, excluded_pole)
-    local area = {{x - D, y - D}, {x + D, y + D}}
+local function find_connected_poles(factory, radius, electric_network, excluded_pole)
+    local x, y, surface = factory.outside_x, factory.outside_y, factory.outside_surface
+    local filter = {type = "electric-pole", area = {{x - radius, y - radius}, {x + radius, y + radius}}, limit = 100}
     local candidates = {}
-    for _, entity in pairs(surface.find_entities_filtered {type = "electric-pole", area = area, limit = 100}) do
-        if entity.electric_network_id == electric_network and entity ~= excluded_pole and not entity.prototype.hidden then
-            candidates[#candidates + 1] = entity
+    local function collect(poles)
+        for _, entity in pairs(poles) do
+            if entity.electric_network_id == electric_network and entity ~= excluded_pole and not entity.prototype.hidden then
+                candidates[#candidates + 1] = entity
+            end
         end
+    end
+    local poles = surface.find_entities_filtered(filter)
+    collect(poles)
+    if #candidates == 0 and #poles == filter.limit then
+        -- The engine limit is applied before the network test. Retry the same local box only
+        -- when the capped sample cannot attach the factory and may have hidden a qualifying pole.
+        filter.limit = nil
+        collect(surface.find_entities_filtered(filter))
     end
     return candidates
 end
@@ -202,6 +213,7 @@ local function update_power_connection(factory, pole) -- pole parameter is optio
     end
 
     local surface = factory.outside_surface
+    if not (surface and surface.valid) then return end
     local x = factory.outside_x
     local y = factory.outside_y
 
@@ -213,10 +225,10 @@ local function update_power_connection(factory, pole) -- pole parameter is optio
 
     -- find the nearest connected power pole
     local half_size = factory.layout.outside_size / 2
-    local candidates = find_connected_poles(surface, x, y, base_pole_reach() + half_size, electric_network, pole)
+    local candidates = find_connected_poles(factory, base_pole_reach() + half_size, electric_network, pole)
     if #candidates == 0 then
         -- Only a far-reaching (for example high quality) pole powers the factory.
-        candidates = find_connected_poles(surface, x, y, base_pole_reach() + quality_pole_bonus() + half_size, electric_network, pole)
+        candidates = find_connected_poles(factory, base_pole_reach() + quality_pole_bonus() + half_size, electric_network, pole)
     end
 
     if #candidates == 0 then return end

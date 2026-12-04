@@ -2,6 +2,8 @@ local Rooms = require("script.external-rooms.registry")
 local function moved(event)
     Rooms.host_changed(event.moved_entity)
     factorissimo.connection_entity_moved(event.moved_entity, event.start_pos)
+    local entity = event.moved_entity
+    if entity and entity.valid then factorissimo.station_entity_moved(entity, entity.surface, event.start_pos) end
 end
 
 local function register_move_event()

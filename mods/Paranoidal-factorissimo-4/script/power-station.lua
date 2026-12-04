@@ -237,19 +237,34 @@ local function filter_live(factory, entity)
     return p.x >= a[1][1] and p.x < a[2][1] and p.y >= a[1][2] and p.y < a[2][2] and filter_ready(entity)
 end
 
-local function mark_dirty(event)
-    local entity = event.entity or event.destination
-    if not (entity and entity.valid) or entity.name:find("^factory%-specialization%-") then return end
-    filters.invalidate(entity) -- Also releases an old owner after a move into another room.
-    local factory = remote_api.find_surrounding_factory(entity.surface, entity.position)
+local function invalidate_station(factory)
     if not (factory and factory.built) then return end
     filters.clear(factory)
     queue_refresh(factory)
 end
+
+local function mark_entity(entity, old_surface, old_position)
+    if not (entity and entity.valid) or entity.name:find("^factory%-specialization%-") then return end
+    filters.invalidate(entity)
+    local current = remote_api.find_surrounding_factory(entity.surface, entity.position)
+    if old_surface and old_surface.valid and old_position then
+        local previous = remote_api.find_surrounding_factory(old_surface, old_position)
+        if previous ~= current then invalidate_station(previous) end
+    end
+    invalidate_station(current)
+end
+factorissimo.station_entity_moved = mark_entity
+
+local function mark_dirty(event)
+    mark_entity(event.entity or event.destination)
+end
 factorissimo.on_event(factorissimo.events.on_built(), mark_dirty)
 factorissimo.on_event(factorissimo.events.on_destroyed(), mark_dirty)
 factorissimo.on_event({defines.events.on_player_rotated_entity, defines.events.on_entity_settings_pasted,
-    defines.events.script_raised_teleported, defines.events.on_entity_cloned}, mark_dirty)
+    defines.events.on_entity_cloned}, mark_dirty)
+factorissimo.on_event(defines.events.script_raised_teleported, function(event)
+    mark_entity(event.entity, game.get_surface(event.old_surface_index), event.old_position)
+end)
 
 factorissimo.on_event(factorissimo.events.on_init(), function()
     filters.reset()
