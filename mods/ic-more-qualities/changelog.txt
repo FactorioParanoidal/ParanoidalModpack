@@ -13,12 +13,13 @@ Date: 2026. 10. 14
     - Paranoidal packaging: moved standalone regression fixtures and their mocks out of the distributed mod into the local test collection.
     - Clarified precise production-mode tooltips: the mode prevents new defects but does not repair defective ingredients; the refinement workshop does that.
   Bugfixes:
+    - Ordinary crafting cancellations apply defects to the actual return before the engine merges or spills it. When a return splits into several grades, the extra stacks are delivered from a private receipt; no same-name stock is searched. Queue re-admission retains its separate surplus accounting.
     - Control posts keep a blocked quality roll for the next attempt. A full input can pay for its own same-grade result; refused writes no longer consume candidates or material.
     - Public get_refinement_completed_event reports a completed successful improvement from a defect quality, with item, source/target quality, amount, force and surface. Furnace and partly-used-item paths report only committed results, never pass/reset/failure or an unfinished roll; native mining/death flush a finished furnace attempt before removal. Existing repair costs, outcomes and timing are unchanged.
     - Workshop resource warnings refresh during sustained starvation through the existing scheduler, honor personal opt-out, and remove only the workshop-resource icon on recovery. Refinement, item quality, resource costs and timing are unchanged.
     - Preserve fluid amount and temperature when changing production modes in Factorio 2.1, including connected fluid networks; restore each shared segment once without duplicating fluid left in pipes.
     - Reject production-mode changes on script-protected unminable machines before fast replacement and show an explanatory message, keeping their protection and mode record intact.
-    - QueueToFrontLimited integration: exclude reconsumed cancellation returns from deferred defect rolls, without damaging spare items; actual leftovers and ordinary cancellations retain their rolls. Added same-tick begin/end_queue_reorder remote functions.
+    - QueueToFrontLimited integration: ordinary limit rejections roll on the actual return. A genuine reorder rolls at most its confirmed normal-surplus count from matching stock; fully re-admitted crafts cause no extra roll. Split results are backed by a private inventory before the source count changes.
     - Loads the workshop's split animation and intact reference frame without the optional pack.
     - Checks active quality clamps after speed changes and evaluates new machine crafts against their live force.
     - Restores the 20-tick defective-building smoke cadence even in small registries.

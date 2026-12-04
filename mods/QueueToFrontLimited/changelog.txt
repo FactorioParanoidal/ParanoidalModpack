@@ -8,7 +8,7 @@ Date: 2023.11.24
     - Clears the insertion preference on permanent removal or creation, not when a player reconnects.
     - Reorders current uint32 craft counts without dropping a cancelled suffix; restores admitted work and reports any refused remainder.
     - Avoid a dangling name separator in the crafting queue report for unnamed players.
-    - Paranoidal: bracket queue reordering with optional ic-more-qualities return accounting, including queue-limit exits, so restored crafts do not cause defects in spare items.
+    - Paranoidal: use optional ic-more-qualities return accounting only for actual queue reordering. Rejecting a job at the queue limit is an ordinary cancellation; the preceding jobs stay in place.
   Changes:
     - If queue to front enabled and only one item is in the queue then dont do anything
   Compatibility:

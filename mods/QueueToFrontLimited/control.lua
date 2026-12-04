@@ -8,12 +8,6 @@ end
 
 local function reorder(player, queue)
     local first, last = queue[1], queue[#queue]
-    if #queue > settings.global["qtfl_queue_limit"].value then
-        -- Preserve the configured queue-entry limit: reject only the newly queued job.
-        player.print({"qtf-message.queue-too-large"}, {r = 0.8, g = 0.1, b = 0.1})
-        player.cancel_crafting{index = last.index, count = last.count}
-        return
-    end
     local head_recipe, head_prerequisite = first.recipe, first.prerequisite
     local progress = head_recipe == last.recipe and player.crafting_queue_progress or 0
     local removed, interrupted = {}, false
@@ -64,6 +58,13 @@ local function on_pre_player_crafted_item(e)
     storage.busy_queueing = true
     local ok, err = pcall(function()
         player.character_inventory_slots_bonus = 10 * old_size + 5000
+        if #queue > settings.global["qtfl_queue_limit"].value then
+            -- No job is re-admitted on this path. Let IC handle the actual native refund.
+            local last = queue[#queue]
+            player.print({"qtf-message.queue-too-large"}, {r = 0.8, g = 0.1, b = 0.1})
+            player.cancel_crafting{index = last.index, count = last.count}
+            return
+        end
         local interface = remote.interfaces["ic-more-qualities"]
         if interface and interface.begin_queue_reorder and interface.end_queue_reorder then
             quality_transaction = remote.call("ic-more-qualities", "begin_queue_reorder", player.index)
