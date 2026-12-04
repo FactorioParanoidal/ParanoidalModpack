@@ -46,15 +46,29 @@ local function counts(p,role)
   return docks,returns
 end
 
+-- Captions and drop-down items are nested LocalisedString arrays, not comparable by table identity.
+local function equal(a,b)
+  if a==b then return true end
+  if type(a)~="table" or type(b)~="table" or #a~=#b then return false end
+  for i=1,#a do if not equal(a[i],b[i]) then return false end end
+  return true
+end
+local function caption(v,e,value)
+  local k=e.name
+  if not equal(v.captions[k],value) then v.captions[k]=value; e.caption=value end
+end
+local function prop(e,k,value) if e[k]~=value then e[k]=value end end
+
 local function populate(v,p,prefer)
+  v.captions=v.captions or {}
   local entries, captions = {}, {L("pick")}
   local docks,returns=counts(p,v.role)
   if returns==0 then v.tab="stations" end
   local nav=v.root.nav
-  nav.visible=returns>0
-  nav.stations.toggled=v.tab=="stations"
-  nav.returns.toggled=v.tab=="recovery"
-  v.root.filters.visible=docks>0 or returns>0
+  prop(nav,"visible",returns>0)
+  prop(nav.stations,"toggled",v.tab=="stations")
+  prop(nav.returns,"toggled",v.tab=="recovery")
+  prop(v.root.filters,"visible",docks>0 or returns>0)
   local only_here=v.root.filters.here.state
   local filter=v.root.filters.search.text:lower():gsub("^#", "")
   local function matches(name)
@@ -62,7 +76,7 @@ local function populate(v,p,prefer)
   end
   local function add(r,e)
     local role=r and r.role or C.station[e.name]
-    local surface=(r and game.get_surface(r.surface)) or (not r and e.surface) or nil
+    local surface=(r and not r.surface_deleted and game.get_surface(r.surface)) or (not r and e.surface) or nil
     local site=surface and surface.name or "—"
     if only_here and surface~=p.physical_surface then return end
     local id=r and "#"..r.id or "—"
@@ -101,11 +115,11 @@ local function populate(v,p,prefer)
   for i,entry in ipairs(entries) do if entry.key==prefer then index=i+1;break end end
   if index==1 and #entries>0 then index=2 end
   v.entries=entries
-  v.root.station.items=captions
-  v.root.station.selected_index=index
-  v.root.station.visible=#entries>0
-  v.root.guide.visible=#entries>0
-  v.root.guide.caption=note
+  if not equal(captions,v.station_items) then v.station_items=captions; v.root.station.items=captions end
+  prop(v.root.station,"selected_index",index)
+  prop(v.root.station,"visible",#entries>0)
+  prop(v.root.guide,"visible",#entries>0)
+  caption(v,v.root.guide,note)
 end
 
 local function selection(v,p)
@@ -152,23 +166,42 @@ local function endpoints(v,p,r)
   if #found==25 then label(v.root.body.config,"endpoint-note",L("ports-limited")) end
 end
 
-local function return_ports(v,p,r)
-  local list,captions={},{L("pick-port")}
-  if not r.surface_deleted and p.physical_surface.index~=r.surface then return list,captions end
-  local function add(e)
-    if U.near(p,e) and S.chest(e) then
-      for _,old in ipairs(list) do if old==e then return end end
-      list[#list+1]=e
-      captions[#captions+1]=L("return-port",e.localised_name,point_name(e))
+local function refresh_return_ports(v,p,r,endpoint)
+  local tick=game.tick
+  local pointed=p.selected
+  if tick<(v.return_refresh or 0) and v.return_selected==pointed then return end
+  v.return_refresh,v.return_selected=tick+60,pointed
+  local list,positions,seen={},{},{}
+  local surface=p.physical_surface
+  if p.character and p.character.valid and p.controller_type==defines.controllers.character
+      and (r.surface_deleted or surface.index==r.surface) then
+    local function add(e)
+      if U.valid(e) and not seen[e.unit_number] and U.near(p,e) and S.chest(e) then
+        local i=#list+1
+        list[i],positions[i],seen[e.unit_number]=e,point_name(e),true
+      end
+    end
+    add(pointed)
+    for _,nameset in ipairs({C.docks,port_names}) do
+      local found=surface.find_entities_filtered{name=nameset,force=p.force,position=p.physical_position,radius=30,limit=32}
+      table.sort(found,function(a,b) return a.unit_number<b.unit_number end)
+      for _,e in ipairs(found) do add(e) end
     end
   end
-  add(p.selected)
-  for _,nameset in ipairs({C.docks,port_names}) do
-    local found=p.physical_surface.find_entities_filtered{name=nameset,force=p.force,position=p.physical_position,radius=30,limit=32}
-    table.sort(found,function(a,b) return a.unit_number<b.unit_number end)
-    for _,e in ipairs(found) do add(e) end
+  local old=v.options
+  local previous=old[endpoint.selected_index-1]
+  local same=v.return_positions~=nil and #list==#old
+  local index=#list==1 and 2 or 1
+  for i,e in ipairs(list) do
+    if e==previous then index=i+1 end
+    if same and (e~=old[i] or positions[i]~=v.return_positions[i]) then same=false end
   end
-  return list,captions
+  if same then return end
+  local captions={L("pick-port")}
+  for i,e in ipairs(list) do captions[i+1]=L("return-port",e.localised_name,positions[i]) end
+  v.options,v.return_positions=list,positions
+  endpoint.items=captions
+  endpoint.selected_index=index
 end
 
 local function numbered_buttons(box,key,extra)
@@ -180,10 +213,10 @@ local function configure(v,p,r,dock)
   local config=v.root.body.config
   config.clear()
   v.options,v.qualities={},{ }
+  v.return_refresh,v.return_selected,v.return_positions=nil,nil,nil
   if not r then return end
   if r.phase=="recovery" then
-    v.options, v.return_labels=return_ports(v,p,r)
-    dropdown(config,"endpoint",v.return_labels,#v.options==1 and 2 or 1)
+    dropdown(config,"endpoint",{L("pick-port")})
     return
   end
   if not U.valid(dock) then return end
@@ -245,15 +278,15 @@ local function inventory_status(r)
   return #t>1 and t or L("empty")
 end
 
-local function set_action(e,enabled,r,dock)
-  e.enabled=not not enabled
-  e.tags={ns=root_name,action=e.name,id=r and r.id,rev=r and r.rev,unit=U.valid(dock) and dock.unit_number or nil}
+local function set_action(e,enabled,v,retag)
+  prop(e,"enabled",not not enabled)
+  if retag then e.tags={ns=root_name,action=e.name,id=v.tag_id,rev=v.tag_rev,unit=v.tag_unit} end
 end
 
-local function assign_actions(element,enabled,r,dock)
+local function assign_actions(element,enabled,v,retag)
   for _,e in ipairs(element.children) do
-    if e.type=="button" then set_action(e,enabled,r,dock)
-    elseif e.type=="flow" then assign_actions(e,enabled,r,dock) end
+    if e.type=="button" then set_action(e,enabled,v,retag)
+    elseif e.type=="flow" then assign_actions(e,enabled,v,retag) end
   end
 end
 
@@ -264,31 +297,34 @@ local function paint(v,p,rebuild)
   local role=r and r.role or U.valid(dock) and C.station[dock.name]
   local recover=r and r.phase=="recovery"
   local config_rev=r and r.config_rev
-  if rebuild or v.key~=key or v.config_rev~=config_rev then
+  local reset=rebuild or v.key~=key or v.config_rev~=config_rev or not v.captions
+  v.captions=v.captions or {}
+  if reset then
     v.key,v.config_rev=key,config_rev
     root.note.caption=""
     configure(v,p,r,dock)
     box.actions.proof.state=false
   end
-  box.directive.caption=L("directive-"..v.role)
-  box.hint.caption=not role and (v.tab=="recovery" and L("no-recovery") or
-    {"my-droids.field-build", "[item="..C.role[v.role].dock.."]", {"entity-name."..C.role[v.role].dock}}) or ""
-  box.hint.visible=not role
-  box.phase.visible=not not role
-  box.phase.caption=r and L("phase-"..r.phase) or role and L("phase-uncommissioned") or ""
+  caption(v,box.directive,L("directive-"..v.role))
+  caption(v,box.hint,not role and (v.tab=="recovery" and L("no-recovery") or
+    {"my-droids.field-build", "[item="..C.role[v.role].dock.."]", {"entity-name."..C.role[v.role].dock}}) or "")
+  prop(box.hint,"visible",not role)
+  prop(box.phase,"visible",not not role)
+  caption(v,box.phase,r and L("phase-"..r.phase) or role and L("phase-uncommissioned") or "")
   local ok=r and U.valid(r.stock)
-  box.energy.visible=r and not recover or false
-  box.energy.value=r and r.energy/C.traction or 0
-  box.meter.caption=r and not recover and L("meter",string.format("%.0f",r.energy/1000),qname(r.quality),
-    r.role=="power" and L("freight",string.format("%.0f",r.freight/1000)) or "") or ""
-  box.stock.caption=ok and L("stock",inventory_status(r)) or ""
+  prop(box.energy,"visible",r and not recover or false)
+  local energy=r and r.energy or 0
+  if v.energy~=energy then v.energy=energy; box.energy.value=energy/C.traction end
+  caption(v,box.meter,r and not recover and L("meter",string.format("%.0f",energy/1000),qname(r.quality),
+    r.role=="power" and L("freight",string.format("%.0f",r.freight/1000)) or "") or "")
+  caption(v,box.stock,ok and L("stock",inventory_status(r)) or "")
   local tech=role and p.force.technologies[C.role[role].tech]
   local researched=tech and tech.researched
   local why=r and r.reason or role and (researched and "need-chassis" or "research")
-  box.reason.caption=why and L("why-"..why) or ""
+  caption(v,box.reason,why and L("why-"..why) or "")
   local dock_near=U.near(p,dock)
   local body_near=r and U.near(p,r.body)
-  box.access.caption=role and not recover and not dock_near and L("near-dock") or ""
+  caption(v,box.access,role and not recover and not dock_near and L("near-dock") or "")
   local route={""}
   if r and not recover then
     for i=1,2 do
@@ -301,24 +337,32 @@ local function paint(v,p,rebuild)
     if r.last_sample then route[#route+1]=L("last-sample",coordinates(r.last_sample)) end
     if r.outcome and r.amount then route[#route+1]=L("result",L("why-"..r.outcome),string.format("%.0f",r.amount)) end
   end
-  box.route.caption=route
-  local at_home=ok and r.phase=="home" and r.stock.is_empty()
-  assign_actions(box.config,dock_near and at_home,r,dock)
+  caption(v,box.route,route)
+  local id,rev,unit=r and r.id,r and r.rev,U.valid(dock) and dock.unit_number or nil
+  local retag=reset or v.tag_id~=id or v.tag_rev~=rev or v.tag_unit~=unit
+  v.tag_id,v.tag_rev,v.tag_unit=id,rev,unit
+  local at_home=ok and not r.input_pending and r.phase=="home" and r.stock.is_empty()
+  local config=not not (dock_near and at_home)
+  if retag or v.config_enabled~=config then v.config_enabled=config; assign_actions(box.config,config,v,retag) end
   local a=box.actions
-  a.enroll.visible=role and not r or false
-  set_action(a.enroll,dock_near and researched,r,dock)
-  a.start.visible=r and not recover and not r.enabled or false
-  a.start.caption=L(r and r.role=="scout" and "sample" or "start")
-  set_action(a.start,dock_near and at_home,r,dock)
-  a.pause.visible=r and r.enabled and not recover or false
-  set_action(a.pause,dock_near,r,dock)
-  a.recall.visible=r and not recover and r.phase~="home" or false
-  set_action(a.recall,dock_near or r and r.phase=="stranded" and body_near,r,dock)
-  a.proof.visible=(r and not recover and (r.phase=="home" or r.phase=="stranded")) or false
-  a.retire.visible=a.proof.visible
-  set_action(a.retire,body_near and a.proof.visible,r,dock)
-  a.recover.visible=not not recover
-  set_action(a.recover,recover and #v.options>0,r,dock)
+  prop(a.enroll,"visible",role and not r or false)
+  set_action(a.enroll,dock_near and researched,v,retag)
+  prop(a.start,"visible",r and not recover and not r.enabled or false)
+  caption(v,a.start,L(r and r.role=="scout" and "sample" or "start"))
+  set_action(a.start,config and researched,v,retag)
+  prop(a.pause,"visible",r and r.enabled and not recover or false)
+  set_action(a.pause,dock_near,v,retag)
+  prop(a.recall,"visible",r and not recover and r.phase~="home" or false)
+  set_action(a.recall,dock_near or r and r.phase=="stranded" and body_near,v,retag)
+  local can_retire=r and not recover and (r.phase=="home" or r.phase=="stranded") or false
+  prop(a.proof,"visible",can_retire)
+  prop(a.retire,"visible",can_retire)
+  set_action(a.retire,body_near and can_retire,v,retag)
+  prop(a.recover,"visible",not not recover)
+  local endpoint=recover and box.config.endpoint
+  if endpoint then refresh_return_ports(v,p,r,endpoint) end
+  local dest=endpoint and v.options[endpoint.selected_index-1]
+  set_action(a.recover,endpoint and U.near(p,dest),v,retag)
 end
 
 function M.detach(index)
@@ -391,7 +435,9 @@ end
 
 function M.selection(event)
   local v,p=context(event)
-  if v and event.element==v.root.station then paint(v,p,true) end
+  if not v then return end
+  if event.element==v.root.station then paint(v,p,true)
+  elseif v.tab=="recovery" and event.element==v.root.body.config.endpoint then paint(v,p,false) end
 end
 
 function M.confirm(event)

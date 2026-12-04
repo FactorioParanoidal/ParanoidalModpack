@@ -9,6 +9,7 @@
 -- Entities need not be on the paving, only next to it: he scrubs from the floor.
 local shared = require("mo.shared")
 local paving = require("mo.script.paving")
+local state = require("mo.script.state")
 local reactions = require("mo.script.reactions")
 
 local contaminants = {}
@@ -147,21 +148,31 @@ contaminants.approach = function(surface, target, from)
   return best
 end
 
--- Whether the target is still dirty: the tile still has decoratives, the entity is still there (and a wreck chest is
--- still empty: he doesn't go through anyone's things).
-contaminants.still_there = function(surface, target)
+local function entity_at_target(surface, target, force)
+  local entity = target.entity
+  if not (entity and entity.valid and entity.surface == surface) then return end
+  local position = entity.position
+  if position.x ~= target.x or position.y ~= target.y then return end
+  if target.kind == "wreck" then
+    -- A BnL fire can hold the whole cargo outside an apparently empty wreck.
+    if not entity.minable_flag or force.is_enemy(entity.force) then return end
+    if entity.type == "container" then
+      if not entity.operable then return end
+      local inventory = entity.get_inventory(defines.inventory.chest)
+      if inventory and not inventory.is_empty() then return end
+    end
+  end
+  return entity
+end
+
+-- A queued entity still needs to be at the same site, and a wreck still eligible for this force.
+contaminants.still_there = function(surface, target, force)
   local kind = target.kind
   if kind == "decor" then
     return surface.find_decoratives_filtered{position = {target.x, target.y}, limit = 1}[1] ~= nil and
       paving.is_paved(surface.get_tile(target.x, target.y).name)
   end
-  local entity = target.entity
-  if not (entity and entity.valid) then return false end
-  if kind == "wreck" and entity.type == "container" then
-    local inventory = entity.get_inventory(defines.inventory.chest)
-    if inventory and not inventory.is_empty() then return false end
-  end
-  return true
+  return entity_at_target(surface, target, force) ~= nil
 end
 
 -- One scan cell: what in it is dirty and not yet known, skipped or claimed by another bot.
@@ -186,7 +197,7 @@ contaminants.scan_cell = function(data, surface, x1, y1, size, is_skipped, force
   end
   for _, entity in pairs(surface.find_entities_filtered{area = {{x1, y1}, {x1 + size, y1 + size}}, type = entity_types}) do
     local kind = kind_of_type[entity.type]
-    if kind == "wreck" and not (is_wreck_name(entity.name) and not force.is_enemy(entity.force)) then
+    if kind == "wreck" and not is_wreck_name(entity.name) then
       kind = nil
     end
     if kind and not (data.bin_full and (kind == "item" or kind == "wreck")) then
@@ -194,7 +205,7 @@ contaminants.scan_cell = function(data, surface, x1, y1, size, is_skipped, force
       if not keys[key] and not is_skipped(key) then
         local position = entity.position
         local target = {kind = kind, key = key, x = position.x, y = position.y, entity = entity}
-        if contaminants.still_there(surface, target) and next_to_paving(surface, target) then
+        if contaminants.still_there(surface, target, force) and next_to_paving(surface, target) then
           keys[key] = true
           queue[#queue + 1] = target
         end
@@ -271,11 +282,21 @@ local pick_part = function(entity)
   return parts[#parts].name
 end
 
--- One stroke of his brush on a target. Returns "more" (keep scrubbing), "done" or "full" (his bin can't take it).
+-- Allow the native attack's range and collision-box slack, but only at the actual target's edge.
+local function in_brush_reach(bot, x1, y1, x2, y2)
+  local pos = bot.position
+  local dx, dy = math.max(x1 - pos.x, pos.x - x2, 0), math.max(y1 - pos.y, pos.y - y2, 0)
+  return dx*dx + dy*dy <= (contaminants.stand_off + 0.5)^2
+end
+
+-- One stroke: an obsolete or unreachable target never gives parts, cleanup credit or item pickup.
 contaminants.stroke = function(data, target)
-  local surface = data.bot.surface
-  local kind = target.kind
+  local bot, dock = data.bot, data.dock
+  local surface, kind = bot.surface, target.kind
+  if not (dock and dock.valid and dock.surface == surface and dock.force == bot.force) then return "stale" end
   if kind == "decor" then
+    local x, y = target.x + 0.5, target.y + 0.5
+    if not in_brush_reach(bot, x, y, x, y) or not paving.is_paved(surface.get_tile(target.x, target.y).name) then return "stale" end
     local position = {target.x, target.y}
     local found = surface.find_decoratives_filtered{position = position, limit = 2}
     if found[1] then
@@ -288,8 +309,8 @@ contaminants.stroke = function(data, target)
     return "done", found[1] ~= nil
   end
 
-  local entity = target.entity
-  if not (entity and entity.valid) then return "done" end
+  local entity = entity_at_target(surface, target, dock.force)
+  if not entity or not in_brush_reach(bot, box_of(entity)) then return "stale" end
 
   if kind == "item" then
     local stack = entity.stack
@@ -325,23 +346,28 @@ contaminants.stroke = function(data, target)
   end
 
   if kind == "wreck" then
-    if not contaminants.still_there(surface, target) then return "done" end
-    target.needed = target.needed or strokes_for(target)
-    target.strokes = (target.strokes or 0) + 1
-    -- A part breaks off every other stroke: a few units of what the wreck is made of, never what mining it gives.
-    if target.strokes % 2 == 0 then
+    -- Progress follows this specific entity across docks. A new wreck at the same coordinates starts fresh.
+    local work = state.s.wreck_work
+    if not work then work = {}; state.s.wreck_work = work end
+    local id = target.wreck_id or script.register_on_object_destroyed(entity)
+    target.wreck_id = id
+    local record = work[id]
+    if not record then
+      record = {needed = target.needed or strokes_for(target), strokes = target.strokes or 0}
+      work[id] = record
+    end
+    local stroke = record.strokes + 1
+    if stroke % 2 == 0 then
       local part = pick_part(entity)
       if part then
         local inserted = data.backpack.insert{name = part, count = 1, quality = entity.quality.name}
-        if inserted == 0 then
-          target.strokes = target.strokes - 1
-          return "full"
-        end
+        if inserted == 0 then return "full" end
         reactions.say(data, shared.sounds.clank, entity.position)
         reactions.label(surface, entity, {"", "[item=", part, "] +1"}, reactions.colours.note, 60, {0, -0.6})
       end
     end
-    if target.strokes >= target.needed then
+    record.strokes = stroke
+    if stroke >= record.needed then
       local position = entity.position
       entity.destroy{raise_destroy = true}
       puff(surface, position)
@@ -350,9 +376,9 @@ contaminants.stroke = function(data, target)
     -- The wreck's health bar shows how far along he is.
     local max_health = entity.max_health
     if max_health and max_health > 0 then
-      entity.health = math.max(1, max_health * (1 - target.strokes / target.needed))
+      entity.health = math.min(entity.health, math.max(1, max_health * (1 - stroke / record.needed)))
     end
-    if target.strokes == 4 or target.strokes == 10 then
+    if stroke == 4 or stroke == 10 then
       reactions.say(data, shared.sounds.grumble)
     end
     return "more"

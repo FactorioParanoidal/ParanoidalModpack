@@ -6,9 +6,11 @@ local R = require("field.runtime.registry")
 local Field = require("field.runtime.ui")
 local Mo = require("mo.shared")
 local MoView = require("mo.script.gui")
+local Droid = require("mo.script.droid")
 local Nanny = require("nane.script.nanny")
 local NannyView = require("nane.script.gui")
 local Nan = require("nane.shared")
+local NanSandbox = require("nane.script.sandbox")
 
 local M = {}
 local captions = {mo = {"entity-name." .. Mo.bot}, nane = {"entity-name." .. Nan.unit}}
@@ -44,13 +46,66 @@ local function notify(player)
   if gu and gu.window_changed then remote.call("GUI_Unifyer", "window_changed", player.index, N.mod) end
 end
 
-function M.button(player)
-  local flow = mod_gui.get_button_flow(player)
-  local button = flow[N.button] or flow.add{type = "sprite-button", name = N.button,
-    sprite = sprite, style = mod_gui.button_style, tooltip = l("title")}
+local first_research = {Mo.technology, Nan.tech.base, C.role.repair.tech}
+
+local function force_button_state(force)
+  local researched = false
+  for _, name in ipairs(first_research) do
+    local tech = force.technologies[name]
+    if tech and tech.researched then researched = true; break end
+  end
+  if not researched then return false, false end
+
+  if NanSandbox.force(force) then return true, false end
+  if force.get_entity_count(Mo.bot) > 0 and Droid.has_pair(force, NanSandbox.surface) then return true, true end
+  for _, record in pairs(R.state().slots) do
+    if record.force == force.index and U.scope(record, record.body) and U.scope(record, record.dock)
+        and not NanSandbox.surface(record.dock.surface) then
+      return true, true
+    end
+  end
+  return true, false
+end
+
+local function personal_droid(player)
+  local data = Nanny.get(player.index)
+  if not (data and Nanny.known(player.index) and NanSandbox.allowed(player, data)) then return false end
+  -- A personally owned offline or booting body counts; an unclaimed discovered husk does not.
+  return (U.valid(data.unit) and data.unit.force == player.force)
+    or (U.valid(data.husk) and data.husk.force == player.force)
+end
+
+local function button(player, researched, shared_droid)
   local setting = player.mod_settings[N.button_setting]
-  button.visible = not setting or setting.value
-  notify(player)
+  local visible = not not ((not setting or setting.value) and researched and (shared_droid or personal_droid(player)))
+  local flow = mod_gui.get_button_flow(player)
+  local current = flow[N.button]
+  if not current then
+    current = flow.add{type = "sprite-button", name = N.button, sprite = sprite,
+      style = mod_gui.button_style, tooltip = l("title")}
+    current.visible = visible
+    notify(player)
+  elseif current.visible ~= visible then
+    current.visible = visible
+  end
+  return visible
+end
+
+function M.button(player)
+  return button(player, force_button_state(player.force))
+end
+
+function M.refresh_buttons(players)
+  local states = {}
+  for _, player in pairs(players) do
+    local force = player.force
+    local state = states[force.index]
+    if not state then
+      state = {force_button_state(force)}
+      states[force.index] = state
+    end
+    button(player, state[1], state[2])
+  end
 end
 
 local function limits(player)
@@ -186,7 +241,10 @@ function M.click(event)
   if not (el and el.valid) then return end
   local player = game.get_player(event.player_index)
   if not player then return end
-  if el.name == N.button and el.get_mod() == N.mod then M.toggle(player); return end
+  if el.name == N.button and el.get_mod() == N.mod then
+    if M.button(player) then M.toggle(player) end
+    return
+  end
   local v = storage.droid_menu[player.index]
   if not v then return end
   local close = close_button(player, v)

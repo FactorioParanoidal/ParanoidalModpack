@@ -55,7 +55,10 @@ end
 local function lab_put_back(r)
   local j=r.job
   if not j or r.role~="lab" or not R.claimed(r,j.target) or U.box_dist(r.body.position,j.target)>1.2^2 then return false end
-  return S.move_all(r.stock,S.chest(j.target))
+  local product=r.stock[3]
+  local count=j.committed and product.valid_for_read and product.name==C.fiber and product.count
+  S.move_all(r.stock,S.chest(j.target))
+  if count and not product.valid_for_read then return count end
 end
 
 local function depart(r,j,tick,spec)
@@ -70,8 +73,13 @@ local function depart(r,j,tick,spec)
 end
 
 local function abort(r,tick,why)
-  lab_put_back(r)
-  home(r,tick,why)
+  local delivered=lab_put_back(r)
+  if delivered then
+    Feedback.service(r,"batch-delivered",tick)
+    home(r,tick,"batch-delivered",delivered)
+  elseif r.job and r.job.committed and r.stock[3].valid_for_read then
+    home(r,tick,"product-aboard",r.stock[3].count)
+  else home(r,tick,why) end
 end
 
 local function repair(r,tick,seek,dock_inv)
@@ -149,6 +157,8 @@ local function at_home(r,tick,elapsed,seek)
     R.mark(r,"home",charged and "charging" or "unpowered")
     return
   end
+  local tech=r.dock.force.technologies[C.role[r.role].tech]
+  if not (tech and tech.researched) then M.pause(r); R.mark(r,"home","research"); return end
   local reason
   local inv=S.chest(r.dock)
   if r.role=="repair" then reason=repair(r,tick,seek,inv)
@@ -268,8 +278,13 @@ local function refresh_return(r,tick)
 end
 
 local function reconcile_dock(r,tick)
-  if not R.reanchor(r,tick) or not R.validate(r) then return end
-  if r.phase=="returning" then
+  local moved=R.reanchor(r,tick)
+  if not moved or not R.validate(r) then return end
+  if r.pending_abort then
+    local why=r.pending_abort
+    r.pending_abort=nil
+    abort(r,tick,why)
+  elseif r.phase=="returning" then
     refresh_return(r,tick)
   elseif r.phase=="home" and U.box_dist(r.body.position,r.dock)>1.2^2 then
     home(r,tick,r.outcome or "idle",r.amount)
@@ -319,8 +334,7 @@ end
 
 function M.tick(tick)
   local state=R.state()
-  -- No field job can exist before the first successful enrolment.
-  if state.next_id==0 then return end
+  if R.active(state)==0 then return end
   local base=(tick%C.buckets)*4+1
   local first=math.floor(tick/C.buckets)%4
   local searches=0
@@ -386,6 +400,17 @@ function M.recall(r,tick)
   return true
 end
 
+-- Stop permission now, even between physical inputs. Only the return needs to wait for reattachment.
+local function stop_for_event(r,tick,why,all_phases)
+  local ready=R.validate(r)
+  if not ready and (r.phase=="recovery" or not r.input_pending) then return end
+  M.pause(r)
+  if all_phases or (r.phase~="returning" and r.phase~="stranded") then
+    if ready then abort(r,tick,why)
+    elseif all_phases or not r.pending_abort then r.pending_abort=why end
+  end
+end
+
 function M.merge(source,destination,tick)
   local s=R.state()
   for i=1,C.slots do
@@ -393,7 +418,7 @@ function M.merge(source,destination,tick)
     if r and r.force==source then
       r.force=destination.index
       r.rev=r.rev+1
-      if R.validate(r) then M.pause(r); abort(r,tick,"force-merged") end
+      if r.phase~="recovery" then stop_for_event(r,tick,"force-merged",true) end
     end
   end
 end
@@ -401,12 +426,9 @@ end
 function M.force_reset(force,tick)
   for i=1,C.slots do
     local r=R.state().slots[i]
-    if r and r.force==force.index and r.phase~="recovery" and R.validate(r) then
+    if r and r.force==force.index and r.phase~="recovery" then
       local tech=force.technologies[C.role[r.role].tech]
-      if not tech or not tech.researched then
-        M.pause(r)
-        if r.phase~="returning" and r.phase~="stranded" then abort(r,tick,"research") end
-      end
+      if not tech or not tech.researched then stop_for_event(r,tick,"research",false) end
     end
   end
 end

@@ -8,8 +8,18 @@ local M = {}
 
 function M.state() return storage.field_service end
 function M.init()
-  storage.field_service = {schema=1, next_id=0, slots={}, by_id={}, docks={}, bodies={}, reg={}, assigned={}, claims={}, views={}}
+  storage.field_service = {schema=1, next_id=0, active=0, slots={}, by_id={}, docks={}, bodies={}, reg={}, assigned={}, claims={}, views={}}
   Field.tree_list(M.state())
+end
+
+-- A retained cargo record occupies a slot but has no schedulable body. Old stores count once.
+function M.active(s)
+  if s.active==nil then
+    local n=0
+    for _,r in pairs(s.slots) do if r.phase~="recovery" then n=n+1 end end
+    s.active=n
+  end
+  return s.active
 end
 
 function M.register(entity,r,kind,port)
@@ -106,6 +116,7 @@ function M.enroll(dock)
   if chassis.count==1 then chassis.clear() else chassis.count=chassis.count-1 end
   r.body, r.input, r.body_unit=body, input, body.unit_number
   r.dock_reg, r.body_reg, r.input_reg=M.register(dock,r,"dock"),M.register(body,r,"body"),M.register(input,r,"input")
+  s.active=M.active(s)+1
   s.next_id, s.slots[slot], s.by_id[r.id], s.docks[r.dock_unit], s.bodies[r.body_unit]=r.id,r,r,r.id,r.id
   dock.minable_flag=false
   return r
@@ -127,19 +138,23 @@ function M.retire(r,reason,deleted,dying)
     return
   end
   local s=M.state()
+  s.active=M.active(s)-1
   M.unclaim(r)
   M.unbind(r,1); M.unbind(r,2)
   s.docks[r.dock_unit], s.bodies[r.body_unit]=nil,nil
   s.reg[r.dock_reg], s.reg[r.body_reg], s.reg[r.input_reg]=nil,nil,nil
-  if U.scope(r,r.body) then
-    r.last_pos=U.xy(r.body.position)
+  -- These are the record's exact entities. A change of force or surface ends service,
+  -- not ownership of its helpers or our responsibility for the dock's mining lock.
+  if U.valid(r.body) then
+    if r.body.surface.index==r.surface then r.last_pos=U.xy(r.body.position) end
     if r.body~=dying then r.body.destroy() end
   end
-  if U.scope(r,r.input) and r.input~=dying then r.input.destroy() end
-  if U.scope(r,r.dock) and r.dock~=dying then r.dock.minable_flag=r.old_minable end
+  if U.valid(r.input) and r.input~=dying then r.input.destroy() end
+  if U.valid(r.dock) and r.dock~=dying then r.dock.minable_flag=r.old_minable end
   if U.valid(r.tag) then r.tag.destroy() end
   r.dock,r.body,r.input,r.tag,r.travel,r.job=nil,nil,nil,nil,nil,nil
   r.output_tag=nil -- An undelivered specimen isn't a field discovery.
+  r.input_pending,r.input_energy,r.pending_abort=nil,nil,nil
   r.surface_deleted=deleted or nil
   r.energy,r.freight,r.enabled=0,0,false
   M.mark(r,"recovery",reason)
@@ -152,7 +167,7 @@ function M.reanchor(r,tick)
   local dock, old = r.dock, r.input
   if not r.input_pending then
     if not U.scope(r,old) or U.dist(dock.position,old.position)<=C.epsilon^2 then return false end
-    r.input_pending = true
+    r.input_pending,r.input_energy=true,old.energy
     M.state().reg[r.input_reg]=nil
     r.input=nil
     old.destroy() -- Cannot charge at the abandoned footprint while placement is retried.
@@ -165,9 +180,10 @@ function M.reanchor(r,tick)
     if U.valid(input) then input.destroy() end
     return false
   end
-  input.energy=0
+  -- Restore only the old physical buffer, once, at the same prototype and dock quality.
+  input.energy=math.min(r.input_energy or 0,input.electric_buffer_size)
   r.input,r.input_reg=input,M.register(input,r,"input")
-  r.input_pending=nil
+  r.input_pending,r.input_energy=nil,nil
   r.charge_since,r.rev=tick,r.rev+1
   return true
 end

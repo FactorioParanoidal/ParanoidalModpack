@@ -5,6 +5,7 @@ Date: 2026-11-22
     - Paranoidal: style and highlight the owner-created Droid Menu button; the mod owns all clicks.
     - Paranoidal: park integrations absent from both builds and stop registering their dedicated GUI sprites and styles. Keep the source blocks and assets for restoration, with Space Age and Space Exploration compatibility intact.
   Bugfixes:
+    - Style the Droid Menu button without overriding its owner's research and droid visibility checks.
     - Paranoidal: update Factory Planner and ModuleInserterEx selection on window changes without waiting for a tick, including paused and pinned windows.
     - Reapply frame styles to live elements and place a recreated EvoUi root next to the toolbar without rebuilding it.
     - Log the first occurrence of a recent GUI error even with verbose logging disabled.

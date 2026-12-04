@@ -8,6 +8,8 @@ local chatter = require("nane.script.chatter")
 local errands = require("nane.script.errands")
 local abilities = require("nane.script.abilities")
 local memory = require("nane.script.memory")
+local motion = require("nane.script.motion")
+local sandbox = require("nane.script.sandbox")
 
 local nanny = {}
 
@@ -58,16 +60,18 @@ end
 function nanny.on_selected_entity_changed(event)
   if nanny.known(event.player_index) then return end
   local player = game.get_player(event.player_index)
-  if not (player and player.character and player.controller_type == defines.controllers.character) then return end
+  if not (player and sandbox.character(player) and player.controller_type == defines.controllers.character) then return end
   local husk = player.selected
   local record = husk_record(husk)
-  if record and record.kind == "found" and husk.surface == player.physical_surface and player.can_reach_entity(husk) then
+  if record and record.kind == "found" and husk.force == player.force and not sandbox.entity(husk)
+      and husk.surface == player.physical_surface and player.can_reach_entity(husk) then
     nanny.data_for(player).discovered = true
   end
 end
 
 -- quality: carried over from her (and back to her when she wakes up), as from the item she was placed from.
 nanny.spawn_husk = function(surface, position, force, kind, owner, health_ratio, quality)
+  if sandbox.surface(surface) or sandbox.force(force) then return nil end
   local spot = surface.find_non_colliding_position(shared.husk, position, 12, 0.5) or position
   local husk = surface.create_entity{name = shared.husk, position = spot, force = force, quality = quality,
     create_build_effect_smoke = false}
@@ -84,10 +88,22 @@ local forget_husk = function(husk)
   end
 end
 
+-- A public husk can only be claimed in person by its present team. A repairer index is not ownership.
+local function can_claim(player, husk)
+  local data = player and nanny.get(player.index)
+  local record = husk_record(husk)
+  return player and player.connected and record and (record.repairer == player.index or player.selected == husk)
+    and player.force == husk.force and player.controller_type == defines.controllers.character
+    and sandbox.character(player) and sandbox.allowed(player, data) and player.physical_surface == husk.surface
+    and player.can_reach_entity(husk) and not (data and (data.status == "active" or data.boot_quality or data.husk and data.husk.valid))
+end
+
 -- She wakes up next to the husk (which goes) for that player.
 nanny.activate = function(player, husk, kind)
+  if sandbox.entity(husk) or not sandbox.allowed(player, nanny.get(player.index))
+      or kind == "first" and not can_claim(player, husk) then return false end
   local data = nanny.data_for(player)
-  if data.unit and data.unit.valid then return false end
+  if data.unit and data.unit.valid or kind ~= "first" and data.husk ~= husk then return false end
   local surface, position = husk.surface, husk.position
   local health_ratio = husk.health / husk.max_health
   local spot = surface.find_non_colliding_position(shared.unit, position, 10, 0.5) or position
@@ -104,7 +120,7 @@ nanny.activate = function(player, husk, kind)
     forget_husk(data.husk)
     data.husk.destroy()
   end
-  data.husk = nil
+  data.husk, data.boot_quality = nil, nil
   data.unit = unit
   data.quality = unit.quality.name
   data.status = "active"
@@ -138,10 +154,13 @@ nanny.on_unit_died = function(event)
       data.unit = nil
       data.status = "offline"
       errands.cancel(data)
-      if player then
+      if sandbox.surface(unit.surface) then data.lab_body = true end
+      if player and not data.lab_body then
         data.husk = nanny.spawn_husk(unit.surface, unit.position, unit.force, "knocked", data.player_index, 0, unit.quality)
-        speech.say(data, {"nan-e.offline"}, {mood = "sleepy"})
-        player.play_sound{path = shared.sounds.shutdown, position = unit.position}
+        if data.husk and sandbox.allowed(player, data) then
+          speech.say(data, {"nan-e.offline"}, {mood = "sleepy"})
+          player.play_sound{path = shared.sounds.shutdown, position = unit.position}
+        end
         data.next_alert = 0
       end
       return
@@ -179,39 +198,41 @@ local distance = function(a, b)
 end
 nanny.distance = distance
 
-local go_to = function(destination, radius)
-  return
-  {
-    type = defines.command.go_to_location,
-    destination = destination,
-    radius = radius or 1,
-    distraction = defines.distraction.none,
-    pathfind_flags = {prefer_straight_paths = true}
-  }
-end
-nanny.go_to = go_to
-
-nanny.stop = function(data, ticks)
-  local unit = data.unit
-  if unit and unit.valid then
-    unit.commandable.set_command{type = defines.command.stop, ticks_to_wait = ticks or 60, distraction = defines.distraction.none}
-  end
+local function suspend(data)
+  if data.sandbox_wait then return end
+  data.sandbox_wait = true
+  errands.cancel(data) -- A card already found stays pending for the real engineer.
+  motion.stop(data)
+  abilities.clear(data)
 end
 
--- Next to him, a little behind on her side.
-local spot_near = function(data, char, gap)
-  local p, q = char.position, data.unit.position
-  local dx, dy = q.x - p.x, q.y - p.y
-  local d = math.sqrt(dx * dx + dy * dy)
-  if d < 0.01 then
-    dx, dy, d = 1, 1, math.sqrt(2)
+local function reconcile_force(player, data, changed)
+  if sandbox.lab_body(data) then data.lab_body = true end
+  if data.lab_body or sandbox.player(player) then suspend(data); return false end
+  local unit = data.unit and data.unit.valid and data.unit
+  local husk = data.husk and data.husk.valid and data.husk
+  if sandbox.entity(unit) or sandbox.entity(husk) then
+    -- Older saves can have a real-world body with a temporary force. Wait for the real character.
+    local char = sandbox.character(player)
+    if not (char and char.force == player.force) then suspend(data); return false end
   end
-  return {x = p.x + dx / d * gap, y = p.y + dy / d * gap}
+  if changed or data.sandbox_wait or (unit and unit.force ~= player.force) or (husk and husk.force ~= player.force) then
+    data.sandbox_wait = nil
+    errands.cancel(data)
+    if unit then
+      abilities.clear(data)
+      if unit.force ~= player.force then unit.force = player.force end
+      motion.stop(data)
+    end
+    if husk and husk.force ~= player.force then husk.force = player.force end
+  end
+  return true
 end
 
 nanny.teleport_near = function(data, char, gap)
   local unit = data.unit
-  local target = spot_near(data, char, gap or 3)
+  if sandbox.entity(unit) or sandbox.entity(char) then return false end
+  local target = motion.offset(unit.position, char.position, gap or 3)
   local spot = char.surface.find_non_colliding_position(shared.unit, target, 8, 0.5)
   if not spot then return false end
   if unit.surface ~= char.surface then
@@ -225,10 +246,10 @@ nanny.teleport_near = function(data, char, gap)
     abilities.clear(data)
     unit.destroy()
     data.unit = new
-  else
-    unit.teleport(spot)
+  elseif not unit.teleport(spot) then
+    return false
   end
-  nanny.stop(data, 30)
+  motion.stop(data, 30)
   return true
 end
 
@@ -256,7 +277,8 @@ local follow = function(data, player, char)
     data.away_since = nil
     chatter.occasion(data, player, "back-surface", {"nan-e.back-surface"}, "happy", 10 * minute)
   end
-  local d = distance(unit.position, char.position)
+  local position, anchor = unit.position, char.position
+  local d = distance(position, anchor)
   local vehicle = player.vehicle
   if d > catch_up_distance then
     if data.task then errands.cancel(data) end
@@ -270,14 +292,19 @@ local follow = function(data, player, char)
   if data.task then
     return false
   end
+  if data.pending_cards then
+    if d > 4 then motion.track(data, anchor, 2); data.moving = true
+    else errands.deliver_pending(data, player, char) end
+    return false
+  end
   local gap = player.mod_settings[shared.settings.distance].value
   if d > gap + 1.5 then
-    unit.commandable.set_command(go_to(spot_near(data, char, gap), 1))
+    motion.track(data, anchor, 1, gap, position)
     data.moving = true
     return d < gap + 6
   elseif data.moving then
     data.moving = nil
-    nanny.stop(data, 120)
+    motion.stop(data, 120)
   end
   return true
 end
@@ -289,7 +316,7 @@ nanny.update = function(event)
     local player = game.get_player(player_index)
     if not player then
       nanny.remove(player_index)
-    elseif data.status == "active" then
+    elseif reconcile_force(player, data) and data.status == "active" then
       local unit = data.unit
       if not (unit and unit.valid) then
         -- Gone without dying (another mod, a cleared surface): she crawls back as a husk to her engineer.
@@ -297,16 +324,15 @@ nanny.update = function(event)
         data.status = "offline"
         errands.cancel(data)
         abilities.clear(data)
-        local char = player.character
+        local char = sandbox.character(player)
         if char then
           data.husk = nanny.spawn_husk(char.surface, char.position, player.force, "knocked", player_index, 0, data.quality)
           speech.say(data, {"nan-e.crawled"}, {mood = "worried"})
         end
       elseif player.connected then
-        local char = player.character
-        if char and char.valid then
+        local char = sandbox.character(player)
+        if char then
           local free = follow(data, player, char)
-          if free and not data.moving then errands.deliver_pending(data, player, char) end
           if data.task then
             errands.update(data, player, char)
           elseif free then
@@ -345,6 +371,8 @@ nanny.poll_husks = function(event)
     local husk = record.entity
     if not (husk and husk.valid) then
       state.s.husks[id] = nil
+    elseif sandbox.entity(husk) then
+      -- A simulated or legacy lab husk does not boot into anybody's real personal slot.
     elseif record.kind == "new" then
       if tick >= record.boot_tick then
         local player = record.owner and game.get_player(record.owner)
@@ -355,25 +383,16 @@ nanny.poll_husks = function(event)
     elseif husk.health >= husk.max_health - 0.5 then
       local player = record.kind == "knocked" and record.owner and game.get_player(record.owner)
       if record.kind == "found" then
-        -- Whoever repaired her, or the next engineer of that force who has no nanny yet.
-        local candidates = {}
-        if record.repairer then
-          candidates[1] = game.get_player(record.repairer)
-        end
-        for _, other in pairs(husk.force.connected_players) do
-          candidates[#candidates + 1] = other
-        end
-        for _, candidate in pairs(candidates) do
-          local data = candidate and state.s.players[candidate.index]
-          if candidate and not (data and (data.status == "active" or (data.husk and data.husk.valid))) then
-            player = candidate
-            break
+        local repairer = record.repairer and game.get_player(record.repairer)
+        if can_claim(repairer, husk) then player = repairer else
+          for _, other in pairs(husk.force.connected_players) do
+            if can_claim(other, husk) then player = other; break end
           end
         end
-        if not player and record.repairer and not record.told then
-          record.told = true
-          local repairer = game.get_player(record.repairer)
-          if repairer then
+        if not player and repairer and repairer.force == husk.force and not record.told then
+          local owner = nanny.get(repairer.index)
+          if owner and (owner.status == "active" or owner.husk and owner.husk.valid) then
+            record.told = true
             repairer.print({"", "[item=" .. shared.item .. "] ", {"nan-e.found-busy"}}, {color = {1, 0.82, 0.9}})
           end
         end
@@ -385,11 +404,18 @@ nanny.poll_husks = function(event)
   end
   -- Her player's alert while she is switched off; a lost husk crawls back to him.
   for player_index, data in pairs(state.s.players) do
-    if data.status == "offline" and data.met then
+    if data.status == "boot" and not (data.husk and data.husk.valid) and not data.lab_body then
+      -- Only a paid placement carries a replacement entitlement. Never turn a lab/unknown grade into a real unit.
       local player = game.get_player(player_index)
-      if player and player.connected then
+      local char = player and player.connected and sandbox.character(player)
+      if data.boot_quality and char and sandbox.allowed(player, data) then
+        data.husk = nanny.spawn_husk(char.surface, char.position, player.force, "new", player_index, 1, data.boot_quality)
+      elseif not data.boot_quality then data.status, data.husk = "unplaced", nil end
+    elseif data.status == "offline" and data.met then
+      local player = game.get_player(player_index)
+      if player and player.connected and sandbox.allowed(player, data) then
         if not (data.husk and data.husk.valid) then
-          local char = player.character
+          local char = sandbox.character(player)
           if char then
             data.husk = nanny.spawn_husk(char.surface, char.position, player.force, "knocked", player_index, 0, data.quality)
             speech.say(data, {"nan-e.crawled"}, {mood = "worried"})
@@ -403,68 +429,99 @@ nanny.poll_husks = function(event)
   end
 end
 
+local function payment(event, husk)
+  local consumed = event.consumed_items
+  for i = 1, consumed and #consumed or 0 do
+    local stack = consumed[i]
+    if stack.valid_for_read and stack.name == shared.item and stack.count == 1 and stack.quality.name == husk.quality.name then return stack end
+  end
+end
+
+local function refuse(husk, stack, recipient)
+  if stack and not (recipient and recipient.insert(stack) == 1) then
+    local ground = husk.surface.spill_item_stack{position = husk.position, stack = stack, allow_belts = false, drop_full_stack = true}
+    if #ground == 0 then return end -- do not destroy the only physical item-equivalent if even the spill failed
+  end
+  husk.destroy()
+end
+
 -- A new one placed from the item: she boots up for whoever placed her, if he has no nanny yet.
 nanny.on_built = function(event)
   local husk = event.entity
   if not (husk and husk.valid and husk.name == shared.husk) then return end
+  if husk_record(husk) then return end -- a repeated build notification cannot take over an existing body
   local player = event.player_index and game.get_player(event.player_index)
+  local data = player and nanny.get(player.index)
+  local paid = player and payment(event, husk)
+  local replace_lab = data and data.lab_body and paid and not (data.husk and data.husk.valid or data.unit and data.unit.valid)
+    and sandbox.character(player) and player.physical_surface == husk.surface and player.force == husk.force
+  if sandbox.entity(husk) or (player and not replace_lab and not sandbox.allowed(player, data)) then
+    if player then player.print{"nan-e.sandbox-disabled"}; refuse(husk, paid) end
+    return
+  end
   if not player then
     -- Built by a robot or a script: switched off, waiting for a repair like the one at the Axiom-6.
     husk.destructible = false
     state.s.husks[husk.unit_number] = {entity = husk, kind = "found"}
     return
   end
-  local data = state.s.players[player.index]
-  if data and (data.status == "active" or (data.husk and data.husk.valid)) then
+  if data and not replace_lab and (data.status == "active" or data.boot_quality or data.husk and data.husk.valid) then
     player.print({"", "[item=" .. shared.item .. "] ", {"nan-e.already-have"}}, {color = {1, 0.82, 0.9}})
-    local quality = husk.quality and husk.quality.name or "normal"
-    if player.insert{name = shared.item, count = 1, quality = quality} == 0 then
-      husk.surface.spill_item_stack{position = husk.position, stack = {name = shared.item, count = 1, quality = quality}}
-    end
-    husk.destroy()
+    refuse(husk, paid, player)
     return
   end
   husk.health = husk.max_health
   husk.destructible = false
   state.s.husks[husk.unit_number] = {entity = husk, kind = "new", owner = player.index, boot_tick = game.tick + boot_ticks}
   data = nanny.data_for(player)
-  data.husk = husk
+  if replace_lab then
+    -- Keep any unverified legacy lab cargo separate; never pay it out of the new real body.
+    data.retired_lab_cards = (data.retired_lab_cards or 0) + (data.pending_cards or 0) + (data.task and data.task.carrying and 1 or 0)
+    data.lab_body, data.sandbox_wait, data.unit, data.pending_cards = nil, nil, nil, nil
+    data.task, data.motion, data.moving = nil, nil, nil
+  end
+  data.husk, data.boot_quality = husk, paid and paid.quality.name or nil
   data.status = "boot"
   data.discovered = true
 end
 
 nanny.on_player_repaired = function(event)
   local record = husk_record(event.entity)
-  if record then
+  if not record or sandbox.entity(event.entity) then return end
+  local player = game.get_player(event.player_index)
+  if player and player.force == event.entity.force and player.physical_surface == event.entity.surface
+      and sandbox.allowed(player, nanny.get(player.index)) then
     record.repairer = event.player_index
-    local player = record.kind == "found" and game.get_player(event.player_index)
-    if player then nanny.data_for(player).discovered = true end
+    if record.kind == "found" then nanny.data_for(player).discovered = true end
   end
 end
 
--- The companion belongs to the engineer, even after the engineer changes force.
+-- The companion belongs to the engineer, not the temporary lab force.
 function nanny.on_player_changed_force(event)
   local player = game.get_player(event.player_index)
   local data = nanny.get(event.player_index)
-  if not (player and data) then return end
-  errands.cancel(data)
-  if data.unit and data.unit.valid then
-    abilities.clear(data)
-    data.unit.force = player.force
-    nanny.stop(data)
+  if player and data then reconcile_force(player, data, true) end
+end
+
+function nanny.on_surface_retiring(surface)
+  if not sandbox.surface(surface) then return end
+  for _, data in pairs(state.s.players) do
+    local unit, husk = data.unit, data.husk
+    if (unit and unit.valid and unit.surface == surface) or (husk and husk.valid and husk.surface == surface) then
+      data.lab_body = true
+    end
   end
-  if data.husk and data.husk.valid then data.husk.force = player.force end
 end
 
 -- "Come here": she drops her errand.
 nanny.call = function(player)
   local data = state.s.players[player.index]
-  if not (data and data.unit and data.unit.valid) then return end
+  if not (data and data.unit and data.unit.valid and sandbox.allowed(player, data)) then return end
   errands.cancel(data)
   data.next_errand = game.tick + 5 * minute
-  local char = player.character
+  local char = sandbox.character(player)
   if char and data.unit.surface == char.surface then
-    data.unit.commandable.set_command(go_to(char.position, 2))
+    motion.go(data, char.position, 2)
     data.moving = true
   end
   speech.say(data, {"nan-e.call"}, {mood = "happy", ticks = 120})
@@ -472,7 +529,7 @@ end
 
 nanny.toggle_quiet = function(player)
   local data = state.s.players[player.index]
-  if not data then return end
+  if not data or not sandbox.allowed(player, data) then return end
   if data.quiet_until and game.tick < data.quiet_until then
     data.quiet_until = nil
     speech.say(data, {"nan-e.quiet-off"}, {mood = "happy", ticks = 180})

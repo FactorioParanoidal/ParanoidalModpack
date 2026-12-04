@@ -5,6 +5,8 @@ local shared = require("nane.shared")
 local speech = require("nane.script.speech")
 local chatter = require("nane.script.chatter")
 local memory = require("nane.script.memory")
+local motion = require("nane.script.motion")
+local sandbox = require("nane.script.sandbox")
 
 local errands = {}
 
@@ -42,33 +44,21 @@ local distance = function(a, b)
   return math.sqrt(dx * dx + dy * dy)
 end
 
-local go_to = function(destination, radius)
-  return
-  {
-    type = defines.command.go_to_location,
-    destination = destination,
-    radius = radius or 1,
-    distraction = defines.distraction.none,
-    pathfind_flags = {prefer_straight_paths = true}
-  }
-end
-
 -- The machines round the engineer and what is wrong with them; kept for the window's summary.
 errands.scan = function(data, player, char)
-  local counts, candidates = {}, {}
+  local counts, candidates, total = {}, {}, 0
   local found = char.surface.find_entities_filtered{position = char.position, radius = scan_radius,
     force = player.force, type = machine_types, limit = 400}
-  for _, entity in pairs(found) do
+  for _, entity in ipairs(found) do
     local entry = debt[entity.status]
     if entry and not entity.to_be_deconstructed() then
       counts[entry[1]] = (counts[entry[1]] or 0) + 1
-      for _ = 1, entry[2] do
-        candidates[#candidates + 1] = {entity = entity, key = entry[1]}
-      end
+      total = total + entry[2]
+      candidates[#candidates + 1] = {entity = entity, key = entry[1], upto = total}
     end
   end
   data.scan = {tick = game.tick, counts = counts, machines = #found}
-  return candidates
+  return candidates, total
 end
 
 local quiet_spot = function(player, char)
@@ -78,17 +68,23 @@ end
 
 function errands.cancel(data)
   if data.task and data.task.carrying then data.pending_cards = (data.pending_cards or 0) + 1 end
-  data.task, data.moving = nil, nil
+  data.task, data.moving, data.motion = nil, nil, nil
 end
 
 local begin = function(data, kind, target, position, radius)
   errands.cancel(data)
   data.task = {kind = kind, target = target, position = position, deadline = game.tick + errand_ticks, phase = "go"}
-  data.unit.commandable.set_command(go_to(position, radius))
+  motion.go(data, position, radius)
 end
 
-local start_inspect = function(data, player, candidates)
-  local choice = candidates[math.random(#candidates)]
+local start_inspect = function(data, player, candidates, total)
+  -- The same random ticket and entity order as the old expanded list, without repeated rows.
+  local ticket, lo, hi = math.random(total), 1, #candidates
+  while lo < hi do
+    local mid = math.floor((lo + hi) / 2)
+    if ticket <= candidates[mid].upto then hi = mid else lo = mid + 1 end
+  end
+  local choice = candidates[lo]
   local entity = choice.entity
   local box = entity.prototype.collision_box
   local size = math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y)
@@ -98,12 +94,17 @@ local start_inspect = function(data, player, candidates)
   return true
 end
 
+local function searchable(entity, player)
+  local name = entity.name
+  return name ~= shared.husk and name:find("paranoidal-shipwreck-mining-", 1, true) ~= 1 and (name:find("wreck", 1, true)
+    or entity.type == "container" and entity.force ~= player.force and not entity.force.get_friend(player.force))
+end
+
 local start_search = function(data, player, char)
   local candidates = {}
   for _, entity in pairs(char.surface.find_entities_filtered{position = char.position, radius = scan_radius,
     type = {"simple-entity", "simple-entity-with-owner", "container"}, limit = 200}) do
-    if entity.name ~= shared.husk and (string.find(entity.name, "wreck", 1, true)
-      or (entity.type == "container" and entity.force ~= player.force and not entity.force.get_friend(player.force))) then
+    if searchable(entity, player) then
       candidates[#candidates + 1] = entity
     end
   end
@@ -131,11 +132,11 @@ errands.maybe_start = function(data, player, char)
   data.next_errand = game.tick + math.random(gap[1] * 60, gap[2] * 60) * 60
   if not player.mod_settings[shared.settings.errands].value then return false end
   if not quiet_spot(player, char) then return false end
-  local candidates = errands.scan(data, player, char)
+  local candidates, total = errands.scan(data, player, char)
   local roll = math.random()
   if roll < 0.55 and chatter.allowed(data, player) then
-    if #candidates > 0 then
-      return start_inspect(data, player, candidates)
+    if total > 0 then
+      return start_inspect(data, player, candidates, total)
     end
     chatter.occasion(data, player, "debt-none", {"nan-e.debt-none"}, "surprised", 60 * minute)
     return false
@@ -147,11 +148,11 @@ end
 
 -- Started from the outside (the remote interface): "inspect", "search" or "wander".
 errands.force_start = function(data, player, kind)
-  local char = player.character
-  if not (char and char.valid and data.unit and data.unit.valid and data.unit.surface == char.surface) then return false end
+  local char = sandbox.character(player)
+  if not (char and sandbox.allowed(player, data) and data.unit and data.unit.valid and data.unit.surface == char.surface) then return false end
   if kind == "inspect" then
-    local candidates = errands.scan(data, player, char)
-    return #candidates > 0 and start_inspect(data, player, candidates)
+    local candidates, total = errands.scan(data, player, char)
+    return total > 0 and start_inspect(data, player, candidates, total)
   elseif kind == "search" then
     return start_search(data, player, char)
   end
@@ -159,7 +160,9 @@ errands.force_start = function(data, player, kind)
 end
 
 function errands.deliver_pending(data, player, char)
-  if not data.pending_cards then return end
+  local unit = data.unit
+  if not data.pending_cards or not (unit and unit.valid and unit.force == player.force and char == sandbox.character(player)
+      and unit.surface == char.surface and distance(unit.position, char.position) <= 4) then return end
   local card = {name = shared.card, count = 1}
   if player.insert(card) == 0 then
     local dropped = char.surface.spill_item_stack{position = char.position, stack = card, allow_belts = false}
@@ -177,8 +180,16 @@ errands.update = function(data, player, char)
   if distance(unit.position, char.position) > leash or game.tick > task.deadline
     or (task.phase ~= "back" and not quiet_spot(player, char)) then
     errands.cancel(data)
-    if task.carrying then errands.deliver_pending(data, player, char) end
     return
+  end
+  if task.kind == "search" and task.phase ~= "back" then
+    local target = task.target
+    if not (target and target.valid and target.surface == unit.surface and searchable(target, player)
+        and target.position.x == task.position.x and target.position.y == task.position.y)
+        or task.phase == "look" and distance(unit.position, target.position) > 3 then
+      errands.cancel(data)
+      return
+    end
   end
   if task.phase == "go" then
     if task.target and not task.target.valid then
@@ -189,7 +200,7 @@ errands.update = function(data, player, char)
     if distance(unit.position, task.position) <= reach then
       task.phase = "look"
       task.until_tick = game.tick + (task.kind == "search" and 180 or 120)
-      unit.commandable.set_command{type = defines.command.stop, ticks_to_wait = 200, distraction = defines.distraction.none}
+      motion.stop(data, 200)
       if task.kind == "search" then
         speech.sound(data, shared.sounds.vacuum, true)
       end
@@ -206,7 +217,7 @@ errands.update = function(data, player, char)
       if memory.search_card(player.force) then
         task.carrying = true
         task.phase = "back"
-        unit.commandable.set_command(go_to(char.position, 2))
+        motion.track(data, char.position, 2)
       else
         chatter.occasion(data, player, "search-nothing", {"nan-e.search-nothing-" .. math.random(3)}, "neutral", 10 * minute)
         errands.cancel(data)
@@ -222,7 +233,7 @@ errands.update = function(data, player, char)
       errands.cancel(data)
       errands.deliver_pending(data, player, char)
     else
-      unit.commandable.set_command(go_to(char.position, 2))
+      motion.track(data, char.position, 2)
     end
   end
 end

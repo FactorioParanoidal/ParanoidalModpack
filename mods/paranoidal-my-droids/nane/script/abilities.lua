@@ -5,6 +5,8 @@ local mo = require("mo.shared")
 local state = require("nane.script.state")
 local speech = require("nane.script.speech")
 local chatter = require("nane.script.chatter")
+local sandbox = require("nane.script.sandbox")
+local motion = require("nane.script.motion")
 
 local abilities = {}
 
@@ -51,6 +53,7 @@ end
 
 -- Revocation is force-owned, not conditional on an active player update.
 function abilities.reconcile_force(force)
+  if sandbox.force(force) then return end
   local lamp = abilities.researched(force, T.lamp)
   local umbrella = remote.interfaces["paranoidal-rain"] and abilities.researched(force, T.umbrella)
   if lamp and umbrella then return end
@@ -308,7 +311,7 @@ abilities.on_damaged = function(event)
   if not data or data.status ~= "active" then return end
   local unit = data.unit
   local player = game.get_player(data.player_index)
-  if not (player and unit and unit.valid) then return end
+  if not (player and unit and unit.valid and not sandbox.entity(victim) and sandbox.allowed(player, data)) then return end
   -- The engineer badly hurt: a word of comfort, now and then.
   if victim.type == "character" and victim.health < victim.max_health * 0.3 then
     chatter.occasion(data, player, "hurt", {"nan-e.hurt"}, "worried", 5 * minute)
@@ -321,7 +324,7 @@ abilities.on_damaged = function(event)
   data.defib_ready = game.tick + defib_cooldown
   speech.sound(data, shared.sounds.zap, true)
   if math.random() < 0.05 then
-    unit.commandable.set_command{type = defines.command.stop, ticks_to_wait = 120, distraction = defines.distraction.none}
+    motion.stop(data, 120)
     speech.say(data, {"nan-e.defib-misfire"}, {mood = "surprised", ticks = 240, silent = true})
     return
   end
@@ -348,9 +351,9 @@ end
 -- paranoidal-rain's on_lightning_strike: her umbrella took a bolt. It hurts her a little.
 abilities.on_strike = function(event)
   local attractor = event.attractor
-  if not (attractor and attractor.valid and attractor.name == shared.rod) then return end
+  if not (attractor and attractor.valid and attractor.name == shared.rod and not sandbox.entity(attractor)) then return end
   for _, data in pairs(state.s.players) do
-    if data.rod == attractor and data.unit and data.unit.valid then
+    if data.rod == attractor and data.unit and data.unit.valid and not sandbox.entity(data.unit) then
       speech.sound(data, shared.sounds.zap, true)
       speech.say(data, {"nan-e.strike"}, {mood = "surprised", ticks = 240})
       data.unit.damage(data.unit.max_health * 0.12, "neutral", "electric")

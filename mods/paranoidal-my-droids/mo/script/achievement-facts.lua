@@ -5,16 +5,24 @@ function M.get_event() return event end
 function M.begin(data)
   data.achievement_cycle = {cleaned = 0, force = data.dock.force.index, surface = data.dock.surface.index}
 end
-function M.cleaned(data)
+function M.check_owner(data)
   local cycle = data.achievement_cycle
+  if not cycle then return end
+  local dock, bot = data.dock, data.bot
+  if dock.valid and bot and bot.valid and dock.force.index == cycle.force and dock.surface.index == cycle.surface
+      and bot.force == dock.force and bot.surface == dock.surface then return cycle end
+  data.achievement_cycle = nil
+end
+function M.cleaned(data)
+  local cycle = M.check_owner(data)
   if cycle then cycle.cleaned = cycle.cleaned + 1 end
 end
 function M.returned(data, success)
-  local cycle = data.achievement_cycle
+  local cycle = M.check_owner(data)
   if success and cycle then cycle.returned = true else data.achievement_cycle = nil end
 end
 function M.service(data, capacity, charging, distance)
-  local cycle, dock, bot = data.achievement_cycle, data.dock, data.bot
+  local cycle, dock, bot = M.check_owner(data), data.dock, data.bot
   if not (cycle and cycle.returned and cycle.cleaned > 0 and data.state == charging
     and dock and dock.valid and bot and bot.valid and bot.surface == dock.surface
     and dock.force.index == cycle.force and dock.surface.index == cycle.surface

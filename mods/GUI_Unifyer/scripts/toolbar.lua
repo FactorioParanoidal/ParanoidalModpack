@@ -155,7 +155,8 @@ local function apply_button(button, kind, style, entry, visible)
     props.style(button, style)
     if not entry[5] then set_sprite(button, entry[2], kind) end
     if entry[4] then props.set(button, "tooltip", entry[4]) end
-    props.set(button, "visible", visible)
+    -- My Droids combines its toolbar preference with research and actual ownership.
+    if entry[1] ~= "paranoidal-my-droids" then props.set(button, "visible", visible) end
 end
 
 local function apply_icon(ctx, button, entry, style, visible)

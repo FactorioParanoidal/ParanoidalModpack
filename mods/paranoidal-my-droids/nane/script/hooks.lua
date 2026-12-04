@@ -6,6 +6,7 @@ local Abilities = require("nane.script.abilities")
 local Errands = require("nane.script.errands")
 local View = require("nane.script.gui")
 local State = require("nane.script.state")
+local Sandbox = require("nane.script.sandbox")
 local Menu = require("menu")
 
 local M = {}
@@ -38,23 +39,24 @@ end
 
 function M.player_died(event)
   local data = Nanny.get(event.player_index)
-  if data then data.died = true end
+  local player = data and game.get_player(event.player_index)
+  if player and Sandbox.allowed(player, data) then data.died = true end
 end
 
 function M.player_respawned(event)
   local data = Nanny.get(event.player_index)
   local player = game.get_player(event.player_index)
-  if data and data.died and player and data.status == "active" then
+  if data and data.died and player and data.status == "active" and Sandbox.allowed(player, data) then
     data.died = nil
     Chatter.occasion(data, player, "died", {"nan-e.died-" .. math.random(2)}, "stern", 10 * 3600)
   end
 end
 
 function M.research_finished(event)
-  if event.by_script or math.random() > 0.15 then return end
+  if event.by_script or Sandbox.force(event.research.force) or math.random() > 0.15 then return end
   for _, player in pairs(event.research.force.connected_players) do
     local data = Nanny.get(player.index)
-    if data and data.status == "active" then
+    if data and data.status == "active" and Sandbox.allowed(player, data) then
       Chatter.occasion(data, player, "research",
         {"nan-e.research-" .. math.random(2), "[technology=" .. event.research.name .. "]"}, "happy", 10 * 3600)
     end
@@ -76,7 +78,7 @@ remote.add_interface("nan-e", {
   status = function(player_index)
     local player = game.get_player(player_index)
     local data = Nanny.get(player_index)
-    if not player then return nil end
+    if not player or not Sandbox.allowed(player, data) then return nil end
     local f = Memory.force_data(player.force)
     return {
       status = data and data.status or "none",
@@ -122,7 +124,7 @@ remote.add_interface("nan-e", {
   talk = function(player_index)
     local player = game.get_player(player_index)
     local data = Nanny.get(player_index)
-    return player and data and data.status == "active" and Chatter.talk(data, player) or false
+    return player and data and data.status == "active" and Sandbox.allowed(player, data) and Chatter.talk(data, player) or false
   end
 })
 

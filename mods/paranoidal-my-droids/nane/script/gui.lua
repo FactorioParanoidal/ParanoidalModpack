@@ -6,6 +6,7 @@ local story = require("nane.script.story")
 local memory = require("nane.script.memory")
 local errands = require("nane.script.errands")
 local abilities = require("nane.script.abilities")
+local sandbox = require("nane.script.sandbox")
 
 local gui = {}
 
@@ -75,7 +76,7 @@ end
 local builders = {}
 
 local function physical(player)
-  return player.character and player.character.valid and player.controller_type == defines.controllers.character
+  return player.controller_type == defines.controllers.character and sandbox.character(player) ~= nil
 end
 
 local function can_direct(player, data)
@@ -148,7 +149,9 @@ builders.memory = function(parent, player)
   row.style.vertical_align = "center"
   row.style.horizontal_spacing = 12
   local cards = memory.count_any(player, shared.card)
-  row.add{type = "label", caption = {"nan-e-gui.cards", cards}}
+  local v = view(player)
+  v.card_count = cards
+  v.card_label = row.add{type = "label", caption = {"nan-e-gui.cards", cards}}
   row.add{type = "label", caption = {"nan-e-gui.fragments", f.count, story.total}}
   local job = f.decrypting
   if job then
@@ -159,7 +162,7 @@ builders.memory = function(parent, player)
   else
     local item, count = memory.price(force)
     local price = item and ("[item=" .. item .. "] × " .. count) or ""
-    local button = parent.add{type = "button", style = "confirm_button", caption = {"nan-e-gui.decrypt"},
+    local button = parent.add{type = "button", name = "nan-e-decrypt", style = "confirm_button", caption = {"nan-e-gui.decrypt"},
       tooltip = {"nan-e-gui.decrypt-tooltip", price, settings.global[shared.settings.decode].value}, tags = {nan_e = "decrypt"}}
     button.enabled = cards > 0 and not not physical(player)
     if not memory.next(force) and f.count >= story.total then
@@ -194,14 +197,28 @@ builders.memory = function(parent, player)
   end
 end
 
+local function paint_answer(row, locked_until, can_answer)
+  local left = math.max(0, math.ceil(((locked_until or 0) - game.tick) / 60))
+  if row.left ~= left then
+    row.left = left
+    row.button.tooltip = left > 0 and {"nan-e-gui.case-wait", left} or {"nan-e-gui.case-choose"}
+  end
+  local enabled = left == 0 and can_answer
+  if row.button.enabled ~= enabled then row.button.enabled = enabled end
+end
+
 builders.case = function(parent, player)
   local force = player.force
   local f = memory.force_data(force)
+  local v = view(player)
+  v.answers = {}
+  v.recovered_letter = memory.can_read_recovered(f)
+  local can_answer = physical(player)
   text(parent, {"nan-e-case.intro"})
   for _, q in ipairs(story.question_order) do
     local question = story.questions[q]
     heading(parent, {"nan-e-case." .. q}).name = "nan-e-question-" .. q
-    if f.solved[q] then
+    if f.solved[q] and not (q == "q5" and memory.unissued(f)) then
       text(parent, {"nan-e-gui.case-solved", {"nan-e-case." .. q .. "-o" .. question.answer}}, "bold_label", {0.55, 1, 0.55})
       text(parent, {"nan-e-case." .. q .. "-truth"})
     elseif not memory.question_open(force, q) then
@@ -214,16 +231,20 @@ builders.case = function(parent, player)
       local row = parent.add{type = "flow", direction = "vertical"}
       local dropdown = row.add{type = "drop-down", name = "nan-e-case-" .. q, items = items}
       dropdown.style.maximal_width = math.min(460, parent.style.maximal_width - 20)
-      local locked = f.locked[q] and game.tick < f.locked[q]
-      local button = row.add{type = "button", caption = {"nan-e-gui.case-present"}, tags = {nan_e = "answer", q = q},
-        tooltip = locked and {"nan-e-gui.case-wait", math.ceil((f.locked[q] - game.tick) / 60)} or {"nan-e-gui.case-choose"}}
-      button.enabled = not locked and not not physical(player)
+      local button = row.add{type = "button", caption = {"nan-e-gui.case-present"}, tags = {nan_e = "answer", q = q}}
+      local answer = {button = button}
+      v.answers[q] = answer
+      paint_answer(answer, f.locked[q], can_answer)
     end
   end
   if f.solved.q5 then
     heading(parent, {"nan-e-case.epilogue-title"})
     if f.epilogue then
       text(parent, {"nan-e-case.epilogue"})
+    elseif v.recovered_letter then
+      text(parent, {"nan-e-gui.epilogue-recovery-hint"})
+      parent.add{type = "button", name = "nan-e-read-letter", caption = {"nan-e-gui.epilogue-recover"},
+        tags = {nan_e = "read-letter"}, enabled = can_answer}
     else
       text(parent, {"nan-e-gui.epilogue-locked"}, nil, {0.7, 0.7, 0.7})
     end
@@ -237,49 +258,57 @@ local daytime = function(surface)
   return "daytime-day"
 end
 
-builders.summary = function(parent, player)
-  local surface, position = player.physical_surface, player.physical_position
-  text(parent, {"nan-e-gui.summary-time", game_time(game.tick)})
-  text(parent, {"nan-e-gui.summary-daytime", {"nan-e-gui." .. daytime(surface)}})
-  local enemy = game.forces.enemy
-  if enemy then
-    text(parent, {"nan-e-gui.summary-evolution", string.format("%.1f", enemy.get_evolution_factor(surface) * 100)})
-  end
-  text(parent, {"nan-e-gui.summary-pollution", string.format("%.0f", surface.get_pollution(position))})
-  local research = player.force.current_research
-  if research then
-    text(parent, {"nan-e-gui.summary-research", "[technology=" .. research.name .. "]", string.format("%.0f", player.force.research_progress * 100)})
-  else
-    text(parent, {"nan-e-gui.summary-noresearch"})
-  end
-  if remote.interfaces["paranoidal-rain"] then
-    local stage = remote.call("paranoidal-rain", "stage", surface.index)
-    local left = remote.call("paranoidal-rain", "time_left", surface.index)
-    if stage then
-      text(parent, {"nan-e-gui.summary-rain", {"nan-e-gui.rain-" .. stage}, left and math.ceil(left / 3600) or "?"})
+local function paint_summary(player, rows)
+  local function line(key, value, caption, second)
+    local row = rows[key]
+    local visible = value ~= nil
+    if row.visible ~= visible then row.visible = visible; row.label.visible = visible end
+    if visible and (row.value ~= value or row.second ~= second) then
+      row.value, row.second, row.label.caption = value, second, caption
     end
   end
+  local surface, position = player.physical_surface, player.physical_position
+  local day = daytime(surface)
+  line("time", game.tick, {"nan-e-gui.summary-time", game_time(game.tick)})
+  line("day", day, {"nan-e-gui.summary-daytime", {"nan-e-gui." .. day}})
+  local enemy = game.forces.enemy
+  local evo = enemy and string.format("%.1f", enemy.get_evolution_factor(surface) * 100)
+  line("evo", evo, {"nan-e-gui.summary-evolution", evo})
+  local pol = string.format("%.0f", surface.get_pollution(position))
+  line("pol", pol, {"nan-e-gui.summary-pollution", pol})
+  local research = player.force.current_research
+  local name = research and research.name
+  local pct = name and string.format("%.0f", player.force.research_progress * 100)
+  line("research", name or false, name and {"nan-e-gui.summary-research", "[technology=" .. name .. "]", pct} or {"nan-e-gui.summary-noresearch"}, pct)
+  local rain = remote.interfaces["paranoidal-rain"]
+  local stage = rain and remote.call("paranoidal-rain", "stage", surface.index)
+  local ticks = stage and remote.call("paranoidal-rain", "time_left", surface.index)
+  local left = ticks and math.ceil(ticks / 3600) or "?"
+  line("rain", stage or nil, stage and {"nan-e-gui.summary-rain", {"nan-e-gui.rain-" .. stage}, left}, left)
   local data = state.s.players[player.index]
   local scan = data and data.scan
-  if not scan then
-    text(parent, {"nan-e-gui.summary-debt-never"}, nil, {0.7, 0.7, 0.7})
-  else
-    local lines = {}
-    for _, key in ipairs(errands.debt_keys) do
-      if scan.counts[key] then
-        lines[#lines + 1] = key
-      end
-    end
-    if #lines == 0 then
-      text(parent, {"nan-e-gui.summary-debt-none"})
-    else
-      text(parent, {"nan-e-gui.summary-debt", math.floor((game.tick - scan.tick) / 3600)}, "bold_label")
-      for _, key in ipairs(lines) do
-        text(parent, {"", "• ", {"nan-e-gui.debt-" .. key}, ": ", scan.counts[key]})
-      end
-    end
+  local nonempty = scan and next(scan.counts)
+  local age = nonempty and math.floor((game.tick - scan.tick) / 3600)
+  line("never", not scan or nil, {"nan-e-gui.summary-debt-never"})
+  line("none", scan and not nonempty or nil, {"nan-e-gui.summary-debt-none"})
+  line("debt", age, {"nan-e-gui.summary-debt", age})
+  for _, key in ipairs(errands.debt_keys) do
+    local count = scan and scan.counts[key]
+    line(key, count, {"", "• ", {"nan-e-gui.debt-" .. key}, ": ", count})
   end
-  text(parent, {"nan-e-gui.summary-story", memory.solved_count(player.force)})
+  local solved = memory.solved_count(player.force)
+  line("story", solved, {"nan-e-gui.summary-story", solved})
+end
+
+builders.summary = function(parent, player)
+  local rows = {}
+  view(player).summary = rows
+  local function add(key, style, colour) rows[key] = {label = text(parent, "", style, colour)} end
+  for _, key in ipairs{"time", "day", "evo", "pol", "research", "rain"} do add(key) end
+  add("never", nil, {0.7, 0.7, 0.7}); add("none"); add("debt", "bold_label")
+  for _, key in ipairs(errands.debt_keys) do add(key) end
+  add("story")
+  paint_summary(player, rows)
 end
 
 builders.journal = function(parent, player)
@@ -313,8 +342,10 @@ end
 local show_page = function(player, root)
   local v = view(player)
   local data = state.s.players[player.index]
-  local met = data and data.met
-  if not (met and builders[v.page]) then v.page = "nanny" end
+  v.suspended = not sandbox.allowed(player, data)
+  v.answers, v.summary, v.card_label = nil, nil, nil
+  local met = not v.suspended and data and data.met
+  if not v.suspended and not (met and builders[v.page]) then v.page = "nanny" end
   local tabs = root.titlebar.story_pages
   tabs.visible = not not met
   for i, name in ipairs(pages) do if name == v.page then tabs.selected_index = i; break end end
@@ -324,7 +355,9 @@ local show_page = function(player, root)
   content.style.vertical_spacing = 6
   content.style.padding = 8
   content.style.maximal_width = pane.style.maximal_width
-  if met or (data and data.status == "boot") then
+  if v.suspended then
+    text(content, {"nan-e.sandbox-disabled"})
+  elseif met or (data and data.status == "boot") then
     builders[v.page](content, player)
   else
     text(content, {"my-droids.nane-found"})
@@ -379,7 +412,7 @@ function gui.selection(event)
   local player = game.get_player(event.player_index)
   local root = player and gui.get(player)
   local data = state.s.players[event.player_index]
-  if not (root and data and data.met and root.titlebar.story_pages == event.element) then return end
+  if not (root and data and data.met and sandbox.allowed(player, data) and root.titlebar.story_pages == event.element) then return end
   local page = pages[event.element.selected_index]
   if page then
     view(player).page = page
@@ -394,7 +427,7 @@ gui.on_click = function(event)
   if not player then return end
   local root = gui.get(player)
   local data = state.s.players[player.index]
-  if not (root and data and data.met and physical(player)) then return end
+  if not (root and data and data.met and physical(player) and sandbox.allowed(player, data)) then return end
   local node = element
   while node and node ~= root do node = node.parent end
   if not node then return end
@@ -410,6 +443,8 @@ gui.on_click = function(event)
       memory.answer(player, tags.q, choice)
       gui.refresh(player, "nan-e-question-" .. tags.q)
     end
+  elseif action == "read-letter" then
+    if not memory.read_recovered(player) then gui.refresh(player) end
   elseif (action == "call" or action == "quiet" or action == "talk") and gui.on_action and can_direct(player, data) then
     gui.on_action(player, action)
     gui.refresh(player)
@@ -418,18 +453,45 @@ end
 
 -- Every 60 ticks: the clock, and the pages that change by themselves.
 gui.on_second = function()
-  for _, player in pairs(game.connected_players) do
-    local root = gui.get(player)
+  for index, window in pairs(storage.droid_menu or {}) do
+    local player = window.role == "nane" and game.get_player(index)
+    local root = player and player.connected and gui.get(player)
     if root then
       root.titlebar.time.caption = game_time(game.tick)
-      local page = view(player).page
-      if page == "summary" or (page == "nanny" and game.tick % 180 < 60) then
+      local v = view(player)
+      local suspended = not sandbox.allowed(player, state.s.players[player.index])
+      if v.suspended ~= suspended then
         gui.refresh(player)
-      elseif page == "memory" then
-        -- The countdown in place: rebuilding would throw the reader back to the top.
+      elseif not suspended and v.page == "summary" and v.summary then
+        paint_summary(player, v.summary)
+      elseif not suspended and (v.page == "summary" or (v.page == "nanny" and game.tick % 180 < 60)) then
+        gui.refresh(player)
+      elseif not suspended and v.page == "case" then
+        local f = memory.force_data(player.force)
+        if not v.answers or v.recovered_letter ~= memory.can_read_recovered(f) then
+          gui.refresh(player)
+        else
+          local can_answer = physical(player)
+          for q, row in pairs(v.answers) do
+            if row.button.valid then paint_answer(row, f.locked[q], can_answer) end
+          end
+          local read = root.body.page.pane.content["nan-e-read-letter"]
+          if read and read.enabled ~= can_answer then read.enabled = can_answer end
+        end
+      elseif not suspended and v.page == "memory" then
+        -- Keep inventory and controls current without throwing the reader back to the top.
+        local cards = memory.count_any(player, shared.card)
+        if v.card_label and v.card_label.valid and cards ~= v.card_count then
+          v.card_count, v.card_label.caption = cards, {"nan-e-gui.cards", cards}
+        end
         local job = memory.force_data(player.force).decrypting
         local content = root.body.page.pane.content
-        if job and content and content["nan-e-decrypt-text"] then
+        local button = content and content["nan-e-decrypt"]
+        if not v.card_label then gui.refresh(player)
+        elseif button then
+          local enabled = cards > 0 and physical(player)
+          if button.enabled ~= enabled then button.enabled = enabled end
+        elseif job and content and content["nan-e-decrypt-text"] then
           local left = math.max(0, math.ceil((job.done - game.tick) / 60))
           content["nan-e-decrypt-text"].caption = {"nan-e-gui.decrypting", left}
           content["nan-e-decrypt-bar"].value = math.max(0, math.min(1, 1 - (job.done - game.tick) / job.total))
@@ -453,8 +515,8 @@ gui.on_memory_changed = function(force)
     if page == "memory" then
       local last = memory.force_data(force).last_fragment
       gui.refresh(player, last and ("nan-e-fragment-" .. last))
-    elseif page == "case" or page == "summary" then
-      gui.refresh(player)
+    elseif page == "summary" and view(player).summary then paint_summary(player, view(player).summary)
+    elseif page == "case" or page == "summary" then gui.refresh(player)
     end
   end
 end

@@ -32,6 +32,7 @@ local max_range = 500
 local cell_size = 8
 local cells_per_update = 8
 local dirt_wanted = 32
+local candidate_probes = 12
 local rescan_ticks = 60 * 60 * 5
 local idle_recheck_ticks = 60
 -- Paths wind, so a straight line home is padded, and some battery is kept back for the scrubbing itself.
@@ -230,13 +231,19 @@ local set_state = function(data, new_state)
   data.moved_from = nil
 end
 
+-- A continuation is only a disposable ranking. Reloading it from the dense queue gives the same pick.
+local rankings, eligibility_rev = {}, {}
+local function dirty(index) eligibility_rev[index] = (eligibility_rev[index] or 0) + 1 end
+
 local release_target = function(data)
+  rankings[data] = nil
   if data.proxy and data.proxy.valid then
     data.proxy.destroy()
   end
   data.proxy = nil
   if data.target then
     get_surface_table(state.s.claimed, data.surface_index)[data.target.key] = nil
+    dirty(data.surface_index)
   end
   data.target = nil
   data.missed = nil
@@ -245,6 +252,7 @@ end
 local skip_target = function(data)
   if not data.target or data.target.kind == "player" then return end
   get_surface_table(state.s.skipped, data.surface_index)[data.target.key] = game.tick + skip_ticks
+  dirty(data.surface_index)
 end
 
 local is_skipped = function(skipped, key)
@@ -288,7 +296,9 @@ local scan = function(data, tick)
     data.scan_bin_full = bin_full
     data.scan_index, data.scan_paused_until = 1, nil
   end
-  if queued_work(data) >= dirt_wanted or tick < (data.scan_paused_until or 0) then return end
+  if tick < (data.scan_paused_until or 0) then return end
+  local known = queued_work(data)
+  if known >= dirt_wanted then return end
   local dock = data.dock
   local surface = dock.surface
   local origin = dock.position
@@ -306,9 +316,12 @@ local scan = function(data, tick)
     local cx, cy = spiral(index)
     local x1 = math.floor(origin.x) + cx * cell_size - cell_size / 2
     local y1 = math.floor(origin.y) + cy * cell_size - cell_size / 2
+    local before = #data.queue
     contaminants.scan_cell(data, surface, x1, y1, cell_size, check_skipped, dock.force)
     data.scan_index = index + 1
-    if queued_work(data) >= dirt_wanted then return end
+    -- With a full bin scan_cell does not append items or wrecks, so every addition counts here.
+    known = known + #data.queue - before
+    if known >= dirt_wanted then return end
   end
 end
 
@@ -329,54 +342,130 @@ local requeue_target = function(data)
   end
 end
 
--- The nearest contaminant he can reach, clean and still get home from. Dropped from the queue on the way: what's gone
--- out of reach or been skipped. With his bin full, what would go in it waits.
-local nearest_target = function(data)
-  local surface_index = data.surface_index
-  local home = data.port
-  local from = data.bot.position
-  local claimed = get_surface_table(state.s.claimed, surface_index)
-  local skipped = get_surface_table(state.s.skipped, surface_index)
-  local capacity = get_capacity(data)
-  local best, best_distance
-  local index = 1
-  local queue = data.queue
-  while index <= #queue do
-    local target = queue[index]
-    local anchor = contaminants.anchor(target)
-    local home_distance = distance(anchor, home)
-    if is_skipped(skipped, target.key) or 2 * travel_energy(home_distance) + scrub_reserve > capacity then
-      remove_queued(data, index)
-    else
-      if not claimed[target.key] and not (data.bin_full and wants_bin[target.kind]) then
-        local away = distance(anchor, from)
-        local needed = travel_energy(away + home_distance) + scrub_reserve
-        if needed <= data.battery and (not best_distance or away < best_distance) then
-          best, best_distance = index, away
-        end
-      end
-      index = index + 1
-    end
-  end
-  if not best then return end
-  local target = queue[best]
-  remove_queued(data, best)
-  return target
+-- A temporary heap ranks the currently affordable work in one pass. Equal distances keep the
+-- old dense array's current slot order, even when rejecting a candidate swap-removes that slot.
+local function before(a, b)
+  return a.away < b.away or a.away == b.away and a.slot < b.slot
 end
 
--- The nearest contaminant still there, and where to scrub it from. What he can't pull up to is skipped for a while.
-local pick_target = function(data)
-  local surface = data.dock.surface
-  while true do
-    local target = nearest_target(data)
-    if not target then return end
-    if contaminants.still_there(surface, target) then
-      local point = contaminants.approach(surface, target, data.bot.position)
-      if point then
-        return target, point
+local function sift_down(heap, i)
+  local row, n = heap[i], #heap
+  while i*2 <= n do
+    local child = i*2
+    if child < n and before(heap[child+1], heap[child]) then child = child+1 end
+    if not before(heap[child], row) then break end
+    local next_row = heap[child]
+    heap[i], next_row.pos = next_row, i
+    i = child
+  end
+  heap[i], row.pos = row, i
+end
+
+local function sift_up(heap, row)
+  local i = row.pos
+  while i > 1 do
+    local parent = math.floor(i/2)
+    local parent_row = heap[parent]
+    if not before(row, parent_row) then break end
+    heap[i], parent_row.pos = parent_row, i
+    i = parent
+  end
+  heap[i], row.pos = row, i
+end
+
+-- In a clean queue only the nearest slot is needed: do not allocate a row per target.
+local function rank(data, from, claimed, skipped, capacity, cache)
+  local queue, home = data.queue, data.port
+  local best, nearest, eligible = nil, nil, 0
+  local i = 1
+  while i <= #queue do
+    local target = queue[i]
+    local offset = target.kind == "decor" and 0.5 or 0
+    local x, y = target.x + offset, target.y + offset
+    local hx, hy = x - home.x, y - home.y
+    local home_distance = (hx*hx + hy*hy)^0.5
+    if is_skipped(skipped, target.key) or 2 * travel_energy(home_distance) + scrub_reserve > capacity then
+      remove_queued(data, i)
+    else
+      if not claimed[target.key] and not (data.bin_full and wants_bin[target.kind]) then
+        local dx, dy = x - from.x, y - from.y
+        local away = (dx*dx + dy*dy)^0.5
+        local need = travel_energy(away + home_distance) + scrub_reserve
+        if need <= data.battery then
+          eligible = eligible + 1
+          if cache then
+            local row = {slot = i, away = away, pos = eligible, need = need}
+            cache.heap[eligible], cache.rows[i] = row, row
+          elseif not nearest or away < nearest then best, nearest = i, away end
+        end
       end
-      get_surface_table(state.s.skipped, surface.index)[target.key] = game.tick + skip_ticks
+      i = i + 1
     end
+  end
+  if cache then for k = math.floor(eligible/2), 1, -1 do sift_down(cache.heap, k) end end
+  return best, eligible
+end
+
+local function pop(cache)
+  local heap = cache.heap
+  local row, last = heap[1], heap[#heap]
+  cache.rows[row.slot], heap[#heap] = nil, nil
+  if last ~= row then heap[1] = last; sift_down(heap, 1) end
+end
+
+local function affordable(cache, battery)
+  local row = cache.heap[1]
+  while row and row.need > battery do pop(cache); row = cache.heap[1] end
+  return row and row.slot
+end
+
+local function pick_target(data)
+  local queue = data.queue
+  local cache = rankings[data]
+  rankings[data] = nil -- retain only across an actual budget deferral, never consume on failed proxy placement
+  if not queue[1] then return end
+  local dock, from, home = data.dock, data.bot.position, data.port
+  local surface, force, index = dock.surface, dock.force, data.surface_index
+  local capacity = get_capacity(data)
+  local claimed = get_surface_table(state.s.claimed, index)
+  local skipped = get_surface_table(state.s.skipped, index)
+  -- Other queue writers only append. The only other removal starts a new job, which discards the cache.
+  if cache and (cache.n ~= #queue or cache.rev ~= eligibility_rev[index] or cache.force ~= force or cache.surface ~= surface
+      or cache.x ~= from.x or cache.y ~= from.y or cache.hx ~= home.x or cache.hy ~= home.y
+      or cache.capacity ~= capacity or cache.bin ~= data.bin_full or data.battery > cache.battery) then cache = nil end
+  local slot, count
+  if cache then slot = affordable(cache, data.battery)
+  else slot, count = rank(data, from, claimed, skipped, capacity) end
+  for _ = 1, candidate_probes do
+    if not slot then return end
+    local target = queue[slot]
+    if contaminants.still_there(surface, target, force) then
+      local point = contaminants.approach(surface, target, from)
+      if point then return slot, point end
+      skipped[target.key] = game.tick + skip_ticks
+      dirty(index)
+    end
+    local tail = #queue
+    remove_queued(data, slot)
+    if cache then
+      pop(cache)
+      local moved = cache.rows[tail]
+      if moved then
+        cache.rows[tail], cache.rows[slot], moved.slot = nil, moved, slot
+        sift_up(cache.heap, moved)
+      end
+    else
+      if count == 1 then return end
+      cache = {heap = {}, rows = {}, x = from.x, y = from.y, hx = home.x, hy = home.y,
+        force = force, surface = surface, bin = data.bin_full, capacity = capacity}
+      rank(data, from, claimed, skipped, capacity, cache)
+    end
+    slot = affordable(cache, data.battery)
+  end
+  if slot then
+    cache.n, cache.battery, cache.rev = #queue, data.battery, eligibility_rev[index]
+    rankings[data] = cache
+    return nil, nil, true
   end
 end
 
@@ -452,6 +541,7 @@ local dock_bot = function(data, completed_return)
   data.fails = nil
   data.hesitated = nil
   data.gotcha = nil
+  data.pick_retry = nil
   data.next_think = game.tick + idle_recheck_ticks
   data.bot.commandable.set_command{type = defines.command.stop, distraction = defines.distraction.none}
   -- The last hair onto the port, and squared up to it.
@@ -479,6 +569,7 @@ local all_clean = function(data, over)
 end
 
 local go_home = function(data, finished)
+  data.pick_retry = nil
   release_target(data)
   if finished then
     all_clean(data)
@@ -494,6 +585,7 @@ end
 
 local claim = function(data, target)
   get_surface_table(state.s.claimed, data.surface_index)[target.key] = data.bot.unit_number
+  dirty(data.surface_index)
 end
 
 -- The scanner finds something: siren up, the reading over it. Only when he sets out (and for each wreck), so a floor
@@ -513,10 +605,12 @@ local announce = function(data, target, departing)
   end
 end
 
-local start_sweeping = function(data, target, point)
+local start_sweeping = function(data, index, point)
+  local target = data.queue[index]
   local surface = data.dock.surface
   local proxy = surface.create_entity{name = shared.proxy, position = point.brush, force = "neutral"}
-  if not proxy then return false end
+  if not (proxy and proxy.valid) then return false end
+  remove_queued(data, index)
   local departing = data.state == states.charging
   if departing then
     achievement_facts.begin(data)
@@ -574,9 +668,14 @@ end
 
 local think = function(data)
   local bot = data.bot
-  if not (bot and bot.valid) then return end
-  local target, point = pick_target(data)
-  if target and start_sweeping(data, target, point) then
+  if not (bot and bot.valid) or game.tick < (data.pick_retry or 0) then return end
+  data.pick_retry = nil
+  local index, point, deferred = pick_target(data)
+  if index and start_sweeping(data, index, point) then return end
+  if deferred or index then
+    -- On probe budget or failed proxy placement, leave live targets queued and retry on the next update.
+    data.pick_retry = game.tick + update_interval
+    if data.state ~= states.charging then wait_for_scan(data) end
     return
   end
   -- Waiting in the field pays only with an empty bin and battery to spare; otherwise home first.
@@ -612,6 +711,7 @@ local start_chase = function(data, player, character, dirt)
     kind = "player",
     key = "player:" .. player.index,
     player_index = player.index,
+    character = character,
     x = position.x,
     y = position.y,
     since = game.tick,
@@ -683,6 +783,14 @@ end
 -- One stroke on the engineer: a quarter of his dirt, or a smear in the face.
 local scrub_player = function(data, target)
   local bot = data.bot
+  local player = game.get_player(target.player_index)
+  local char = player and player.character
+  if not (char and char.valid and player.connected and (not target.character or char == target.character)
+      and char.surface == bot.surface and not player.vehicle and data.dock.force == bot.force
+      and data.proxy.surface == char.surface and distance(char.position, data.port) <= chase_radius + 8
+      and distance(bot.position, char.position) <= contaminants.stand_off + 0.75) then return end
+  local tip, box = data.proxy.position, char.bounding_box
+  if tip.x < box.left_top.x or tip.x > box.right_bottom.x or tip.y < box.left_top.y or tip.y > box.right_bottom.y then return end
   if not target.smeared and (target.start_dirt or 0) >= smear_dirt and math.random() < smear_chance then
     target.smeared = true
     reactions.say(data, shared.sounds.scream)
@@ -702,9 +810,8 @@ local scrub_player = function(data, target)
     return
   end
   if tracks.clean(target.player_index, chase_stroke) > 0 then return end
-  local player = game.get_player(target.player_index)
   data.cleaned = (data.cleaned or 0) + 1
-  all_clean(data, player and player.character)
+  all_clean(data, char)
   reactions.siren_down(data)
   release_target(data)
   think(data)
@@ -922,6 +1029,7 @@ end
 
 droid.on_object_destroyed = function(event)
   local s = state.s
+  if s.wreck_work then s.wreck_work[event.registration_number] = nil end
   local registration = s.registrations[event.registration_number]
   if not registration then return end
   s.registrations[event.registration_number] = nil
@@ -1014,7 +1122,8 @@ droid.on_script_trigger_effect = function(event)
   local source = event.source_entity
   if not (source and source.valid) then return end
   local data = get_data_by_bot(source.unit_number)
-  if not (data and data.target) then return end
+  if not (data and source == data.bot and data.target and data.proxy and data.proxy.valid and event.target_entity == data.proxy) then return end
+  achievement_facts.check_owner(data)
   local target = data.target
 
   if data.state == states.chasing and target.kind == "player" then
@@ -1034,8 +1143,10 @@ droid.on_script_trigger_effect = function(event)
     go_home(data)
     return
   end
-  data.cleaned = (data.cleaned or 0) + 1
-  if cleaned then achievement_facts.cleaned(data) end
+  if cleaned then
+    data.cleaned = (data.cleaned or 0) + 1
+    achievement_facts.cleaned(data)
+  end
   release_target(data)
 end
 
@@ -1089,6 +1200,7 @@ end
 local update_dock = function(data, tick)
   local dock = data.dock
   if not dock.valid then return end
+  achievement_facts.check_owner(data)
   reanchor_dock(data)
 
   local force = dock.force
@@ -1159,7 +1271,7 @@ local update_dock = function(data, tick)
     local target = data.target
     local player = target and game.get_player(target.player_index)
     local character = player and player.character
-    if not (character and character.valid and data.proxy and data.proxy.valid) or player.vehicle or
+    if not (character and character.valid and player.connected and data.proxy and data.proxy.valid) or target.character and target.character ~= character or player.vehicle or
       character.surface_index ~= data.surface_index or distance(character.position, data.port) > chase_radius + 8 or
       tracks.dirt(target.player_index) <= 0 or tick - target.since > chase_give_up or must_go_home(data) then
       give_up_chase(data)
@@ -1178,8 +1290,12 @@ local update_dock = function(data, tick)
     return
   end
 
-  if data.state == states.sweeping and must_go_home(data) then
-    turn_back(data)
+  if data.state == states.sweeping then
+    if must_go_home(data) then
+      turn_back(data)
+    elseif data.pick_retry and tick >= data.pick_retry and not data.target then
+      think(data)
+    end
   end
 end
 
@@ -1220,6 +1336,7 @@ end
 
 -- A new surface can be given a deleted one's index: it starts with nothing skipped.
 droid.on_surface_gone = function(event)
+  eligibility_rev[event.surface_index] = nil
   state.s.skipped[event.surface_index] = nil
   state.s.claimed[event.surface_index] = nil
   if state.s.dock_index then state.s.dock_index[event.surface_index] = nil end
@@ -1270,6 +1387,23 @@ end
 
 local get_dock_data = function(dock)
   return dock and dock.valid and state.s.docks[dock.unit_number]
+end
+
+-- Force counts alone include unpaired units and shared-force sandbox copies.
+function droid.has_pair(force, excluded_surface)
+  for index, by_force in pairs(dock_index()) do
+    local docks = by_force[force.index]
+    local world = docks and game.get_surface(index)
+    if world and not excluded_surface(world) then
+      for number in pairs(docks) do
+        local data = state.s.docks[number]
+        local dock, bot = data.dock, data.bot
+        if dock.valid and bot and bot.valid and dock.force == force and bot.force == force and bot.surface == world
+            and dock.surface == world then return true end
+      end
+    end
+  end
+  return false
 end
 
 -- Read-only panel; individual dock commands remain with the original service cycle.

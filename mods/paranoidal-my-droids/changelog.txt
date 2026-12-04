@@ -2,9 +2,20 @@
 Version: 1.0.1
 Date: 2026-11-30
   Optimizations:
-    - Skip the four field-service slot probes and search-budget closure on each tick until the first station is enrolled. Other droids keep their schedules.
+    - Pick the nearest M-O target without a heap on a clean pick; reuse the remaining ranking across stale-target slices while its inputs are unchanged. Keep at most twelve live probes per pick and the original tie order.
+    - Update NAN-E's summary, card count and field-service controls in place. Skip field slot probes when the last active chassis retires, even with freight still in recovery.
+    - Index pending NAN-E camps by chunk, bound the ore hint search to its local area, reuse moving goals, and select inspection targets without duplicating weighted entries.
+    - Update active case timers and reachable freight-return ports in place.
     - Repacked 19 PNG textures and icons, saving 214257 bytes in total without changing their dimensions.
   Bugfixes:
+    - Leave mining-locked wrecks and their fire-held cargo alone; dismantle a wreck only once across dock handoffs. A missed engineer or changed team cannot produce a cleaning or service fact.
+    - Keep the camp outdoors and permit a reachable fallback for an unissued box; old pending generation expires too, and merged cases cannot issue a second set of gifts. Mining wrecks credits cards independently of start loot rewrites.
+    - Claim a repaired public husk in person on its own team; recover a lost paid first boot at its grade and permit a paid replacement after a legacy lab body is gone. Search and card handoff require the real target and engineer.
+    - Revoking research or merging forces also stops jobs between charging inputs. Report an interrupted assay as delivered if the committed product actually reached its bench. Lab-only chassis do not reveal the toolbar outside.
+    - Restore a captured field dock's mining flag and remove its owned helpers while keeping cargo with the original force. Retain the charging buffer when moving a commissioned dock.
+    - Keep NAN-E's body, jobs and story out of Blueprint Sandboxes. Read a published camp's letter from the case board if its box is gone, without issuing new gifts.
+    - Recheck M-O's brush reach, the target's position and wreck ownership before cleaning. Keep queued dirt when service-proxy placement fails.
+    - Show the Droid Menu button only after a droid branch's first technology is complete and the player has a personal NAN-E body or their force has a working droid. Alt+N still gives access to instructions and retained cargo.
     - M-O weighs wreck salvage by expected quantity and follows its dock when moved. Field Service replans a return to the moved dock without spending the reserved items twice.
     - NAN-E keeps paid readings with the paying team and removes revoked lamp or umbrella effects even when the companion is offline.
     - Ruin clues and camp openings use their team's records. Camp completion waits for the actual drawing; new markers cannot cross world lifetimes. Unverified old index-only records do not bind to a replacement world.

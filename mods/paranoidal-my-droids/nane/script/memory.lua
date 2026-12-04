@@ -4,6 +4,7 @@ local shared = require("nane.shared")
 local state = require("nane.script.state")
 local story = require("nane.script.story")
 local speech = require("nane.script.speech")
+local sandbox = require("nane.script.sandbox")
 
 local memory = {}
 local memory_stage_event = script.generate_event_name()
@@ -43,7 +44,7 @@ local nannies_of = function(force)
   local list = {}
   for player_index, data in pairs(state.s.players) do
     local player = game.get_player(player_index)
-    if player and player.force == force and data.status == "active" then
+    if player and player.force == force and data.status == "active" and sandbox.allowed(player, data) then
       list[#list + 1] = data
     end
   end
@@ -53,7 +54,7 @@ end
 -- A line from the player's own nanny, or from any of the team's when he has none up.
 local tell = function(player, message, opts)
   local data = state.s.players[player.index]
-  if data and data.status == "active" then
+  if data and data.status == "active" and sandbox.allowed(player, data) then
     speech.say(data, message, opts)
     return
   end
@@ -68,6 +69,7 @@ memory.tell = tell
 
 -- The first fragment comes with her: "Where are my children?"
 memory.unlock_first = function(force)
+  if sandbox.force(force) then return end
   local f = memory.force_data(force)
   local fragments = story.chapters[1].fragments
   local first = fragments[1]
@@ -124,12 +126,8 @@ end
 -- Items of any quality (defects included) in the engineer's main inventory: the price takes whatever he carries.
 local count_any = function(player, name)
   local inventory = player.get_inventory(defines.inventory.character_main)
-  if not inventory then return 0 end
-  local total = 0
-  for _, entry in pairs(inventory.get_contents()) do
-    if entry.name == name then total = total + entry.count end
-  end
-  return total
+  -- The table form with no quality matches all grades, including distinct level-zero defects.
+  return inventory and inventory.get_item_count_filtered{name = name} or 0
 end
 memory.count_any = count_any
 
@@ -146,6 +144,7 @@ end
 
 -- Decoding a card for the player. Returns true, or false with the reason already said.
 memory.start_decrypt = function(player)
+  if not sandbox.character(player) or not sandbox.allowed(player, state.s.players[player.index]) then return false end
   local force = player.force
   local f = memory.force_data(force)
   if f.decrypting then
@@ -194,11 +193,11 @@ end
 memory.poll = function(event)
   for force_index, f in pairs(state.s.forces) do
     local job = f.decrypting
-    if job and event.tick >= job.done then
+    local force = job and game.forces[force_index]
+    if job and event.tick >= job.done and not sandbox.force(force) then
       local queue = f.decrypt_queue
       f.decrypting = queue and table.remove(queue, 1) or nil
       if queue and #queue == 0 then f.decrypt_queue = nil end
-      local force = game.forces[force_index]
       local player = job.reader -- old index-only requests still credit the force, never a guessed reader
       if force and force.valid then
         local id = unread_fragment(f, job.fragment)
@@ -209,8 +208,8 @@ memory.poll = function(event)
         elseif not id then
           f.tales = f.tales + 1
         end
-        if player and player.valid and player.force == force then
-          local data = state.s.players[player.index]
+        local data = player and player.valid and state.s.players[player.index]
+        if player and player.valid and player.force == force and sandbox.allowed(player, data) then
           if data and data.status == "active" then
             speech.sound(data, shared.sounds.decrypted)
           end
@@ -271,6 +270,8 @@ memory.poll_tags = function()
         if not entry.world then
           keep_legacy_tag(f, entry)
           table.remove(pending, i)
+        elseif sandbox.force(force) or sandbox.surface(surface) then
+          -- Keep legacy lab entries inert; never create a real marker from them.
         elseif not (force and surface) or entry.tries >= 30 then
           table.remove(pending, i)
         else
@@ -296,13 +297,18 @@ local reward_ore = function(player)
   local force = player.force
   local best, best_count
   local radius = 600
-  for chunk in surface.get_chunks() do
-    local cx, cy = chunk.x * 32 + 16, chunk.y * 32 + 16
-    if math.abs(cx - origin.x) < radius and math.abs(cy - origin.y) < radius and surface.is_chunk_generated(chunk)
-      and not force.is_chunk_charted(surface, chunk) then
-      local count = surface.count_entities_filtered{area = chunk.area, type = "resource"}
-      if count > 0 and (not best_count or count > best_count) then
-        best, best_count = chunk, count
+  local function lower(p) return math.floor((p - radius - 16) / 32) + 1 end
+  local function upper(p) return math.ceil((p + radius - 16) / 32) - 1 end
+  -- Strict centre bounds as before; equal richness now ties by (x,y), not by the whole-world iterator's order.
+  local chunk = {}
+  for x = lower(origin.x), upper(origin.x) do
+    chunk.x = x
+    for y = lower(origin.y), upper(origin.y) do
+      chunk.y = y
+      if surface.is_chunk_generated(chunk) and not force.is_chunk_charted(surface, chunk) then
+        local area = {{32*x, 32*y}, {32*(x+1), 32*(y+1)}}
+        local count = surface.count_entities_filtered{area = area, type = "resource"}
+        if count > (best_count or 0) then best, best_count = {x = x, y = y, area = area}, count end
       end
     end
   end
@@ -369,13 +375,37 @@ local function camp_world(camp, line)
   return live_world(camp)
 end
 
+local function exterior(world)
+  if not (world and world.valid) or sandbox.surface(world) or world.platform or world.name:find("factory-floor", 1, true) then return false end
+  local api = remote.interfaces.factorissimo
+  return not (api and api.is_factorissimo_surface and remote.call("factorissimo", "is_factorissimo_surface", world.index))
+end
+
+local function camp_surface(char)
+  local world, pos = char.surface, char.position
+  local api = remote.interfaces.factorissimo
+  for _ = 1, 16 do -- a nested factory must have a real, built exit at every step
+    if exterior(world) then return world end
+    if sandbox.surface(world) or world.platform or not (api and api.get_surrounding_factory_exit) then break end
+    local exit = remote.call("factorissimo", "get_surrounding_factory_exit", world.index, pos)
+    if not (exit and exit.built and exit.outside_surface and exit.outside_surface.valid) then break end
+    world, pos = exit.outside_surface, {x = exit.outside_x, y = exit.outside_y}
+  end
+  local world_a6 = live_world(state.s.axiom6)
+  if exterior(world_a6) then return world_a6 end
+end
+
 -- The camp: 400-700 tiles from the Axiom-6 (or the team's spawn), in a direction of its own.
-local camp_position = function(force, surface)
+local camp_position = function(force, surface, direction_only)
   local f = memory.force_data(force)
   if f.camp then
-    camp_world(f.camp, f.direction) -- a surviving capsule or direction line is sufficient evidence
-    return f.camp -- never replace an unresolved legacy location on sight
+    local old = camp_world(f.camp, f.direction)
+    if not (direction_only and surface and old and not sandbox.surface(old) and not exterior(old)
+        and not f.camp.capsule and not f.camp.revealed and not f.camp_rewarded) then return f.camp end
+    if f.direction and f.direction.valid then f.direction.destroy() end
+    f.direction = nil
   end
+  if not surface then return end
   local a6 = state.s.axiom6
   local legacy_husk = not a6.world and a6.husk and a6.husk.valid and a6.husk.surface.index == a6.surface and a6.husk
   local world = live_world(a6) or (legacy_husk and legacy_husk.surface)
@@ -390,8 +420,9 @@ end
 
 local function draw_direction(force, camp)
   local surface = live_world(camp)
-  if not surface then return end
+  if not surface or sandbox.surface(surface) or sandbox.force(force) then return end
   local o = camp.origin
+  if not o then return end
   local to = {x = o.x + (camp.x - o.x) * 0.66, y = o.y + (camp.y - o.y) * 0.66}
   return rendering.draw_line{color = {0.95, 0.5, 0.75}, width = 4, from = o, to = to, surface = surface,
     forces = {force}, render_mode = "chart", dash_length = 6, gap_length = 4}
@@ -399,23 +430,24 @@ end
 
 -- Q4: the direction: a line two thirds of the way on the map.
 local reward_direction = function(player)
-  local char = player.character
-  local camp = camp_position(player.force, char and char.surface or player.surface)
+  local camp = camp_position(player.force, camp_surface(player.character), true)
+  if camp and not camp_world(camp) then return false, true end -- An unverified world is not fixed by stepping outdoors.
+  if not camp or not exterior(camp.world) then return false, true, "camp-outside" end
   local line = draw_direction(player.force, camp)
   if not line then return false, not camp.world end
   memory.force_data(player.force).direction = line
   return true
 end
 
-local spawn_capsule = function(force, surface, camp)
+local spawn_capsule = function(force, surface, camp, reader)
   if camp.capsule then return camp.capsule.valid end -- do not issue a second set of gifts
   if not prototypes.entity[shared.capsule] then return false end
-  local spot = surface.find_non_colliding_position(shared.capsule, {camp.x, camp.y}, 32, 1)
+  local spot = surface.find_non_colliding_position(shared.capsule, {camp.x, camp.y}, reader and 6 or 32, 1)
   if not spot then return end
   local capsule = surface.create_entity{name = shared.capsule, position = spot, force = "neutral", create_build_effect_smoke = false}
   if not (capsule and capsule.valid) then return false end
   local inventory = capsule.get_inventory(defines.inventory.chest)
-  if not inventory or inventory.insert{name = shared.drawing, count = 1} ~= 1 then
+  if (reader and not reader.can_reach_entity(capsule)) or not inventory or inventory.insert{name = shared.drawing, count = 1} ~= 1 then
     capsule.destroy() -- New empty container: the reward has not been published.
     return false
   end
@@ -432,10 +464,13 @@ local spawn_capsule = function(force, surface, camp)
   return true
 end
 
+local delivered_camp
 local camp_retry_ticks, camp_retry_limit = 300, 12
-local function finish_camp(force, camp, surface, delayed)
-  if not spawn_capsule(force, surface, camp) then return false end
+local function finish_camp(force, camp, surface, delayed, reader)
   local f = memory.force_data(force)
+  if delivered_camp(f) or not exterior(surface) or sandbox.force(force) or not spawn_capsule(force, surface, camp, reader) then return false end
+  state.s.camp_index = nil
+  f.camp_rewarded = true
   f.solved.q5 = f.solved.q5 or game.tick
   if delayed then changed(force) end
   return true
@@ -443,11 +478,29 @@ end
 
 -- Q5 may request generation, but the solved flag and success message wait for an actual reward.
 local reward_camp = function(player)
-  local char = player.character
-  local camp = camp_position(player.force, char and char.surface or player.surface)
-  local surface = live_world(camp)
-  if not surface then return false end
+  local char, force = player.character, player.force
+  local f = memory.force_data(force)
+  if delivered_camp(f) then f.solved.q5 = f.solved.q5 or game.tick; return true end
+  local camp = camp_position(force, camp_surface(char))
+  if not camp then return false, true, "camp-outside" end
+  local surface = camp_world(camp, f.direction)
+  if not surface or sandbox.surface(surface) or camp.capsule then return false end
+  if not exterior(surface) or (camp.tries or 0) >= camp_retry_limit or camp.deadline and game.tick >= camp.deadline then
+    -- Explicit Q5 recovery only. No chunk generation, teleport or automatic gift near an absent engineer.
+    if not exterior(char.surface) or player.controller_type ~= defines.controllers.character or player.physical_surface ~= char.surface
+        or game.tick < (f.next_camp_site_try or 0) then return false, false, "camp-outside" end
+    f.next_camp_site_try = game.tick + camp_retry_ticks
+    local pos = char.position
+    local replacement = {world = char.surface, surface = char.surface.index, x = pos.x + 2, y = pos.y, origin = pos, revealed = true}
+    if not finish_camp(force, replacement, char.surface, false, player) then return false, false, "camp-outside" end
+    if f.direction and f.direction.valid then f.direction.destroy() end
+    f.camp, f.direction = replacement, nil -- the actual capsule has its own chart tag
+    return true
+  end
+  if camp.revealed then return false, false, "camp-wait" end
   camp.revealed, camp.tries, camp.retry = true, 0, nil
+  camp.deadline = game.tick + camp_retry_ticks * camp_retry_limit
+  state.s.camp_index = nil
   local chunk = {math.floor(camp.x / 32), math.floor(camp.y / 32)}
   if surface.is_chunk_generated(chunk) then
     if finish_camp(player.force, camp, surface, false) then return true end
@@ -456,18 +509,35 @@ local reward_camp = function(player)
     surface.request_to_generate_chunks({camp.x, camp.y}, 1)
   end
   player.force.chart(surface, {{camp.x - 48, camp.y - 48}, {camp.x + 48, camp.y + 48}})
-  return false
+  return false, false, "camp-wait"
 end
 
 local rewards = {ore = reward_ore, ruin = reward_ruin, toolbox = reward_toolbox, direction = reward_direction, camp = reward_camp}
 
+local function camp_receipt(camp)
+  if not (camp and camp.capsule) then return false end
+  local anchor = camp.world or (camp.capsule.valid and camp.capsule.surface)
+  return not sandbox.surface(anchor)
+end
+
+delivered_camp = function(f)
+  if f.epilogue or f.camp_rewarded or camp_receipt(f.camp) then return true end
+  for _, camp in ipairs(f.extra_camps or {}) do if camp_receipt(camp) then return true end end
+  -- A pre-fix surface retirement removed the camp record but retained Q5 only for a published reward.
+  return f.solved.q5 and not f.camp and not f.lab_camp_lost
+end
+
+function memory.unissued(f)
+  return f.camp and f.camp.revealed and not delivered_camp(f)
+end
+
 -- The case board: a version presented. Returns "solved", "pending", "wrong", "locked" or "closed".
 memory.answer = function(player, q, option)
   local question = story.questions[q]
-  if not question then return "closed" end
+  if not question or not sandbox.character(player) or not sandbox.allowed(player, state.s.players[player.index]) then return "closed" end
   local force = player.force
   local f = memory.force_data(force)
-  local legacy_unplaced = q == "q5" and f.camp and f.camp.revealed and not f.camp.capsule and not f.epilogue
+  local legacy_unplaced = q == "q5" and memory.unissued(f)
   if f.solved[q] and not legacy_unplaced then return "solved" end
   if not memory.question_open(force, q) then return "closed" end
   if legacy_unplaced and option ~= question.answer then return "pending" end
@@ -491,10 +561,10 @@ memory.answer = function(player, q, option)
     speech.sound(data, shared.sounds.solved)
   end
   tell(player, {"nan-e-case." .. q .. "-truth"}, {mood = "surprised", ticks = 1200})
-  local ok, unresolved = rewards[question.reward](player)
+  local ok, unresolved, hint = rewards[question.reward](player)
   if unresolved then f.solved[q] = nil end
   if q ~= "q5" or not ok then
-    tell(player, ok and {"nan-e-case." .. q .. "-reward"} or {"nan-e-case.reward-none"}, {mood = "happy", ticks = 600, silent = true})
+    tell(player, ok and {"nan-e-case." .. q .. "-reward"} or {"nan-e-case." .. (hint or "reward-none")}, {mood = "happy", ticks = 600, silent = true})
   end
   changed(force)
   return not unresolved and (q ~= "q5" or ok) and "solved" or "pending"
@@ -513,6 +583,7 @@ end
 -- Her search found a card? Not more often than once per search_gap a team, and only while the story lasts... and
 -- then for tales, rarely.
 memory.search_card = function(force)
+  if sandbox.force(force) then return false end
   local f = memory.force_data(force)
   if game.tick - f.last_search_card < search_gap then return false end
   local id = memory.next(force)
@@ -525,15 +596,21 @@ end
 -- A wreck mined by hand may hold a card.
 memory.on_player_mined = function(event)
   local entity = event.entity
-  if not (entity and entity.valid and string.find(entity.name, "wreck", 1, true)) then return end
+  if not (entity and entity.valid and entity.name:find("wreck", 1, true)) or sandbox.entity(entity)
+      or entity.name:find("paranoidal-shipwreck-mining-", 1, true) == 1 then return end -- the subsequent real mining event owns the roll
   local player = game.get_player(event.player_index)
-  if not player then return end
+  if not player or sandbox.player(player) then return end
   local f = memory.force_data(player.force)
   if game.tick - f.last_mined_card < mined_gap or math.random() >= mined_chance then return end
+  -- BnL replaces the mining buffer with its start loot later in this same event.
+  local card = {name = shared.card, count = 1}
+  if player.insert(card) == 0 then
+    local ground = entity.surface.spill_item_stack{position = entity.position, stack = card, allow_belts = false, drop_full_stack = true}
+    if #ground == 0 then return end
+  end
   f.last_mined_card = game.tick
-  event.buffer.insert{name = shared.card, count = 1}
   local data = state.s.players[player.index]
-  if data and data.status == "active" then
+  if data and data.status == "active" and sandbox.allowed(player, data) then
     speech.sound(data, shared.sounds.card)
     speech.say(data, {"nan-e.card-mined"}, {mood = "happy", silent = true})
   end
@@ -542,7 +619,7 @@ end
 -- paranoidal-ruins spawned a ruin: remember it (rewards) and perhaps hide a card in one of its chests.
 memory.on_ruin_spawned = function(event)
   local surface = event.surface
-  if not (surface and surface.valid and event.center) then return end
+  if not (surface and surface.valid and event.center) or sandbox.surface(surface) then return end
   local ruins = state.s.ruins
   local list = ruins.list
   list[#list + 1] = {surface = surface.index, world = surface, x = event.center.x, y = event.center.y, name = event.ruin_name}
@@ -580,6 +657,7 @@ end
 local function settle_axiom6(a6)
   local ship = a6.hold
   local world = live_world(a6)
+  if sandbox.surface(world) then return end
   if not world then
     -- A saved invalid reference still proves this delivery was tied to a lost
     -- site. A legacy record with no world at all does not prove that.
@@ -614,8 +692,8 @@ memory.poll_axiom6 = function()
     return
   end
   for _, player in pairs(game.connected_players) do
-    local char = player.character
-    if char and char.valid then
+    local char = sandbox.character(player)
+    if char then
       local ship = char.surface.find_entities_filtered{name = "bnl-old-expedition", position = char.position,
         radius = axiom6_radius, limit = 1}[1]
       if ship then
@@ -653,11 +731,23 @@ local function merge_camp(f, force, camp, line)
   f.extra_camps[#f.extra_camps + 1] = camp
 end
 
-function memory.merge(source_index, destination)
-  local forces = state.s.forces
+function memory.merge(source_index, destination, source_name)
+  local s = state.s
+  local forces = s.forces
   local source = forces[source_index]
   if not source then return end
+  s.camp_index = nil
+  if sandbox.force_name(source_name) or sandbox.force(destination) then
+    -- Do not let a temporary force's old jobs/history reach a real force or a reused force index.
+    s.retired_cases = s.retired_cases or {}
+    s.retired_cases[#s.retired_cases + 1] = {force = source_name, data = source}
+    forces[source_index] = nil
+    return
+  end
   local target = memory.force_data(destination)
+  target.camp_rewarded = delivered_camp(target) or delivered_camp(source) or nil
+  target.lab_camp_lost = target.lab_camp_lost or source.lab_camp_lost
+  target.next_camp_site_try = math.max(target.next_camp_site_try or 0, source.next_camp_site_try or 0)
   for id, tick in pairs(source.fragments) do
     if not target.fragments[id] then
       target.fragments[id], target.count = tick, target.count + 1
@@ -691,39 +781,63 @@ function memory.merge(source_index, destination)
   changed(destination)
 end
 
-local function retry_camp(force, camp, line, ready)
-  if not (camp and camp.revealed and not camp.capsule) then return end
-  if (camp.tries or 0) >= camp_retry_limit or game.tick < (camp.retry or 0) then return end
-  local surface = camp_world(camp, line)
-  if not surface or not ready(surface, camp) then return end
-  camp.tries, camp.retry = (camp.tries or 0) + 1, game.tick + camp_retry_ticks
-  finish_camp(force, camp, surface, true)
-end
-
-local function each_camp(fn)
-  for force_index, f in pairs(state.s.forces) do
+-- Derived from live pending rewards only; rebuild lazily on reveal, merge, retirement or queue drain.
+-- Keep force/camp iteration order, but never visit finished camps on a chunk or retry callback.
+local function camp_index()
+  local s = state.s
+  if s.camp_index and s.camp_index.bounded then return s.camp_index end -- older derived entries have no generation deadline
+  local waiting, surfaces = {}, {}
+  local function add(force, camp, line)
+    if not (camp and camp.revealed and not camp.capsule and (camp.tries or 0) < camp_retry_limit) then return end
+    local world = camp_world(camp, line)
+    if not exterior(world) then return end
+    camp.deadline = camp.deadline or (game.tick + camp_retry_ticks * (camp_retry_limit - (camp.tries or 0)))
+    if game.tick >= camp.deadline then return end
+    local x, y = math.floor(camp.x / 32), math.floor(camp.y / 32)
+    local columns = surfaces[world.index] or {}
+    surfaces[world.index] = columns
+    local col = columns[x] or {}
+    columns[x] = col
+    local row = col[y] or {}
+    col[y] = row
+    local entry = {force = force, camp = camp, world = world, chunk = {x = x, y = y}}
+    waiting[#waiting + 1], row[#row + 1] = entry, entry
+  end
+  for force_index, f in pairs(s.forces) do
     local force = game.forces[force_index]
-    if force and force.valid then
-      if f.camp then fn(force, f.camp, f.direction) end
-      for _, camp in ipairs(f.extra_camps or {}) do fn(force, camp, camp.direction) end
+    if force and force.valid and not sandbox.force(force) and not delivered_camp(f) then
+      add(force, f.camp, f.direction)
+      for _, camp in ipairs(f.extra_camps or {}) do add(force, camp, camp.direction) end
     end
   end
+  s.camp_index = {bounded = true, waiting = waiting, surfaces = surfaces}
+  return s.camp_index
+end
+
+local function retry_camps(entries, tick, generated_world)
+  local drained = false
+  for _, entry in ipairs(entries) do
+    local camp, world, force = entry.camp, entry.world, entry.force
+    if not (world.valid and force.valid) or camp.capsule or delivered_camp(memory.force_data(force)) or camp.deadline and tick >= camp.deadline then
+      drained = true
+    elseif tick >= (camp.retry or 0) and (world == generated_world or not generated_world and world.is_chunk_generated(entry.chunk)) then
+      camp.tries, camp.retry = (camp.tries or 0) + 1, tick + camp_retry_ticks
+      if finish_camp(force, camp, world, true) or camp.tries >= camp_retry_limit then drained = true end
+    end
+  end
+  if drained then state.s.camp_index = nil end
 end
 
 memory.on_chunk_generated = function(event)
-  local area = event.area
-  local function at_chunk(surface, camp)
-    return surface == event.surface and camp.x >= area.left_top.x and camp.x < area.right_bottom.x
-      and camp.y >= area.left_top.y and camp.y < area.right_bottom.y
-  end
-  each_camp(function(force, camp, line) retry_camp(force, camp, line, at_chunk) end)
+  local columns = camp_index().surfaces[event.surface.index]
+  local col = columns and columns[event.position.x]
+  local entries = col and col[event.position.y]
+  if entries then retry_camps(entries, event.tick, event.surface) end
 end
 
 function memory.poll_camps()
-  local function generated(surface, camp)
-    return surface.is_chunk_generated({math.floor(camp.x / 32), math.floor(camp.y / 32)})
-  end
-  each_camp(function(force, camp, line) retry_camp(force, camp, line, generated) end)
+  local waiting = camp_index().waiting
+  if waiting[1] then retry_camps(waiting, game.tick) end
 end
 
 -- Retire world-bound locations before an index can address another world.
@@ -732,6 +846,7 @@ function memory.on_surface_retiring(index)
   if not s then return end
   local world = game.get_surface(index)
   if not world then return end
+  s.camp_index = nil
   local function erase(rows, camps)
     for i = #(rows or {}), 1, -1 do
       local row = rows[i]
@@ -743,13 +858,22 @@ function memory.on_surface_retiring(index)
       end
     end
   end
-  for _, f in pairs(s.forces) do
-    if f.camp and camp_world(f.camp, f.direction) == world then
+  for force_index, f in pairs(s.forces) do
+    local issued = delivered_camp(f)
+    local primary_retired = f.camp and camp_world(f.camp, f.direction) == world
+    local extra_before = f.extra_camps and #f.extra_camps or 0
+    if primary_retired then
       if f.direction and f.direction.valid then f.direction.destroy() end
-      if f.camp.revealed and not f.camp.capsule and not f.epilogue then f.solved.q5 = nil end
+      if sandbox.surface(world) and not issued then f.lab_camp_lost = true end
+      if f.camp.revealed and not f.camp.capsule and not issued then f.solved.q5 = nil end
       f.camp, f.direction = nil, nil
     end
     erase(f.extra_camps, true)
+    if primary_retired or (f.extra_camps and #f.extra_camps < extra_before) then
+      f.camp_rewarded = issued or nil
+      local force = game.forces[force_index]
+      if force and force.valid and not sandbox.force(force) then changed(force) end
+    end
     erase(f.pending_tags)
   end
   erase(s.ruins.list)
@@ -760,26 +884,28 @@ function memory.on_surface_retiring(index)
   end
 end
 
--- The camp's box opened: the colony's letter.
-memory.on_gui_opened = function(event)
-  local entity = event.entity
-  if not (entity and entity.valid and entity.name == shared.capsule) then return end
-  local player = game.get_player(event.player_index)
-  if not (player and player.valid) then return end
-  local f = state.s.forces[player.force.index]
-  if not (f and f.solved.q5) then return end
-  local owned = f.camp and f.camp.capsule == entity
-  if not owned then
-    for _, camp in ipairs(f.extra_camps or {}) do if camp.capsule == entity then owned = true; break end end
-  end
-  if not owned then return end
-  local force_index, surface_index, unit_number = player.force.index, entity.surface.index, entity.unit_number
+local function visible_capsule(camp)
+  local entity = camp and camp.capsule
+  return entity and entity.valid and not sandbox.entity(entity) and (not camp.world or entity.surface == camp.world)
+end
+
+function memory.can_read_recovered(f)
+  if not (f.solved.q5 and not f.epilogue and delivered_camp(f)) or visible_capsule(f.camp) then return false end
+  for _, camp in ipairs(f.extra_camps or {}) do if visible_capsule(camp) then return false end end
+  return true
+end
+
+local function read_letter(player, f, entity)
+  local event = {force_index = player.force.index, surface_index = (entity and entity.surface or player.physical_surface).index,
+    entity_unit_number = entity and entity.unit_number, stage = "epilogue", success = true,
+    recovered = not entity or nil, reconfirmed = f.epilogue and true or nil}
   if f.epilogue then
-    script.raise_event(memory_stage_event, {force_index = force_index, surface_index = surface_index,
-      entity_unit_number = unit_number, success = true, stage = "epilogue", epilogue_tick = f.epilogue, reconfirmed = true})
+    event.epilogue_tick = f.epilogue
+    script.raise_event(memory_stage_event, event)
     return
   end
   f.epilogue = game.tick
+  event.epilogue_tick = f.epilogue
   local data = state.s.players[player.index]
   if data and data.status == "active" then
     speech.sound(data, shared.sounds.lullaby)
@@ -787,15 +913,39 @@ memory.on_gui_opened = function(event)
   tell(player, {"nan-e-case.epilogue"}, {mood = "happy", ticks = 1800, chat = true})
   tell(player, {"nan-e.epilogue-after"}, {mood = "glitch", ticks = 600, silent = true})
   changed(player.force)
-  script.raise_event(memory_stage_event, {force_index = force_index, surface_index = surface_index,
-    entity_unit_number = unit_number, success = true, stage = "epilogue", epilogue_tick = f.epilogue})
+  script.raise_event(memory_stage_event, event)
+end
+
+function memory.read_recovered(player)
+  if not sandbox.character(player) or not sandbox.allowed(player, state.s.players[player.index]) then return false end
+  local f = state.s.forces[player.force.index]
+  if not f or not memory.can_read_recovered(f) then return false end
+  read_letter(player, f)
+  return true
+end
+
+-- A surviving, team-owned box still has to be opened in person or via the normal inventory GUI.
+memory.on_gui_opened = function(event)
+  local entity = event.entity
+  if not (entity and entity.valid and entity.name == shared.capsule) or sandbox.entity(entity) then return end
+  local player = game.get_player(event.player_index)
+  if not (player and player.valid and sandbox.allowed(player, state.s.players[player.index])) then return end
+  local f = state.s.forces[player.force.index]
+  if not (f and f.solved.q5) then return end
+  if f.camp and f.camp.capsule == entity and visible_capsule(f.camp) then
+    read_letter(player, f, entity)
+    return
+  end
+  for _, camp in ipairs(f.extra_camps or {}) do
+    if camp.capsule == entity and visible_capsule(camp) then read_letter(player, f, entity); return end
+  end
 end
 
 -- Every 60 ticks: near the camp she notices the box; a minute after a distress beacon, the BnL update knocks.
 memory.poll_players = function()
   for _, data in pairs(state.s.players) do
     local player = game.get_player(data.player_index)
-    if player and data.status == "active" and data.unit and data.unit.valid then
+    if player and data.status == "active" and data.unit and data.unit.valid and sandbox.allowed(player, data) then
       if data.sos_line and game.tick >= data.sos_line then
         data.sos_line = nil
         speech.sound(data, shared.sounds.glitch)
@@ -820,7 +970,7 @@ memory.on_beacon_built = function(event)
   local player = event.player_index and game.get_player(event.player_index)
   if not player then return end
   local data = state.s.players[player.index]
-  if data and data.status == "active" then
+  if data and data.status == "active" and sandbox.allowed(player, data) and not sandbox.entity(event.entity) then
     data.sos_line = game.tick + minute
   end
 end
