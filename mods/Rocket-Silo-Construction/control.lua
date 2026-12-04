@@ -134,10 +134,19 @@ end
 
 
 
+local function inside_factory(surface)
+	local api = remote.interfaces["factorissimo"]
+	return api and api.is_factorissimo_surface and remote.call("factorissimo", "is_factorissimo_surface", surface)
+end
+
 function upgrade_construction_site(silo_data)
 
 local silo=silo_data.silo
 if silo and silo.valid then
+
+-- A legacy indoor site may remain, but its successor would be refused as new construction.
+-- Stop before placing tiles or retiring the paid stage, including calls from UpgradeConstruction.
+if inside_factory(silo.surface) then return end
 
 local stage=silo_data.stage
 local quality=site_quality(silo.quality)
@@ -296,6 +305,8 @@ local stage=1
 if ent and ent.valid then
 if string.sub(ent.name,1,15) == 'rsc-silo-stage1' then
 	local surface = ent.surface
+	-- Do not run any skip-stage replacement before Factorissimo can refuse the new placement.
+	if inside_factory(surface) then return end
 	local position = ent.position
 	local quality=site_quality(ent.quality)
 	local force=ent.force
@@ -516,7 +527,7 @@ elseif final_building == 'se-space-probe-rocket-silo' then sufix = '-sesprs' end
 local name = 'rsc-silo-stage' .. stage .. sufix
 if not prototypes.entity[name] then return nil end
 local surface = args.surface
-if not (surface and surface.valid) then return nil end
+if not (surface and surface.valid) or inside_factory(surface) then return nil end
 local ent = surface.create_entity{name = name, position = args.position, force = args.force, raise_built = true, quality = site_quality(args.quality)}
 if not (ent and ent.valid) then return nil end
 if args.last_user and args.last_user.valid then ent.last_user = args.last_user end
