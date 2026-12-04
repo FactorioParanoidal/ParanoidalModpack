@@ -56,6 +56,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-1-instantiated",
+        auto_recycle = false, -- the tag is the only item binding to a saved interior
         localised_name = {"item-name.factory-packed", {"entity-name.factory-1"}},
         icons = {
             {
@@ -137,6 +138,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-2-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.factory-2"}},
         icons = {
             {
@@ -218,6 +220,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-3-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.factory-3"}},
         icons = {
             {
@@ -302,6 +305,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "factory-4-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.factory-4"}},
         icons = {
             {
@@ -386,6 +390,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "space-factory-1-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.space-factory-1"}},
         icons = {
             {
@@ -467,6 +472,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "space-factory-2-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.space-factory-2"}},
         icons = {
             {
@@ -548,6 +554,7 @@ data:extend {
     {
         type = "item-with-tags",
         name = "space-factory-3-instantiated",
+        auto_recycle = false,
         localised_name = {"item-name.factory-packed", {"entity-name.space-factory-3"}},
         icons = {
             {
