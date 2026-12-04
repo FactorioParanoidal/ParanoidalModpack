@@ -236,6 +236,8 @@ local function update_power_connection(factory, pole) -- pole parameter is optio
 end
 factorissimo.update_power_connection = update_power_connection
 local function get_factories_near_pole(pole)
+    local by_entity = storage.factories_by_entity
+    if not (by_entity and next(by_entity)) then return {} end
     local surface = pole.surface
 
     local D = pole.prototype.get_supply_area_distance(pole.quality)
@@ -246,7 +248,6 @@ local function get_factories_near_pole(pole)
     local y = position.y
     local area = {{x - D, y - D}, {x + D, y + D}}
 
-    local by_entity = storage.factories_by_entity
     local result = {}
     for _, candidate in pairs(surface.find_entities_filtered {type = BUILDING_TYPE, area = area}) do
         local factory = by_entity[candidate.unit_number]
@@ -276,12 +277,13 @@ factorissimo.on_event(factorissimo.events.on_destroyed(), function(event)
     local pole = event.entity
     if not pole.valid or pole.type ~= "electric-pole" then return end
 
+    local factories = get_factories_near_pole(pole) -- geometry only; independent of the wire state
+    if not factories[1] then return end
     local wire_connector = pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
-
     local old_connections = wire_connector.connections
     factorissimo.disconnect_all_copper_connections(pole)
 
-    for _, factory in pairs(get_factories_near_pole(pole)) do
+    for _, factory in pairs(factories) do
         update_power_connection(factory, pole)
     end
 

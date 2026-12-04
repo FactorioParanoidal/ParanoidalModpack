@@ -439,15 +439,18 @@ local function recheck_nearby_connections(entity, delayed, old_position, old_sur
         right_bottom = {x = ceil(right_bottom.x) + 0.3, y = ceil(right_bottom.y) + 0.3}
     }
 
-    local nearby = surface.find_entities_filtered {area = area, type = BUILDING_TYPE}
-    for _, building in pairs(nearby) do
-        -- Rechecking a port can destroy a passive terminal in this same storage-tank snapshot.
-        local factory = Adjacent.factory_from_hull(building)
-        if factory and factory.built then
-            if delayed then
-                recheck_factory_connections_delayed(factory, area, nil)
-            else
-                recheck_factory_connections(factory, area, nil)
+    -- A packed interior can still exist without a bound hull. Skip only the exterior search.
+    if storage.factories_by_entity and next(storage.factories_by_entity) then
+        local nearby = surface.find_entities_filtered {area = area, type = BUILDING_TYPE}
+        for _, building in pairs(nearby) do
+            -- Rechecking a port can destroy a passive terminal in this same storage-tank snapshot.
+            local factory = Adjacent.factory_from_hull(building)
+            if factory and factory.built then
+                if delayed then
+                    recheck_factory_connections_delayed(factory, area, nil)
+                else
+                    recheck_factory_connections(factory, area, nil)
+                end
             end
         end
     end
