@@ -94,7 +94,7 @@ end
 local function is_standing(factory, force_index)
     if not (factory.built and factory.layout and factory.id) then return false end
     local force, building = factory.force, factory.building
-    return force and force.valid and force.index == force_index and building and building.valid
+    return force and force.valid and force.index == force_index and building and building.valid and building.force == force
 end
 
 local function parent_of(factory)
@@ -1079,6 +1079,12 @@ end)
 
 local function camera_to(player, surface, position)
     if not (surface and surface.valid) then return end
+    local controller = player.controller_type
+    if controller ~= defines.controllers.character and controller ~= defines.controllers.remote then
+        -- The shared shortcut supports physical travel in sandbox controllers. This window does not.
+        player.print({"factorissimo-dispatch.remote-unavailable"})
+        return
+    end
     close(player)
     factorissimo.camera_teleport(player, surface, position)
 end
@@ -1086,8 +1092,9 @@ end
 local function factory_of(element, player)
     local id = element.tags and element.tags.id
     local factory = id and storage.factories[id]
-    if factory and is_standing(factory, player.force.index) then return factory end
-    return nil
+    if not (factory and is_standing(factory, player.force.index) and factory.building.surface == factory.outside_surface) then return end
+    local position = factory.building.position
+    if position.x == factory.outside_x and position.y == factory.outside_y then return factory end
 end
 
 local function select_factory(player, id)
