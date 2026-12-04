@@ -14,6 +14,7 @@ Date: 2026-11-16
   Bugfixes:
     - Preserve configured displays, including disabled signals, on ordinary pickup. Packed previews and space-platform hub selection reject obsolete and competing stacks just like placement.
     - Preserve a pending robot request scan when research rebuilds the same equipment for the same force. On oversized uncontended scans, recognize a sampled robot already carrying the exact item and quality to its upgrade target, without replacing oldest-first rechecks.
+    - Follow standing parents when counting launches and interrupt record streaks when a workshop moves into or out of a sandbox. Greenhouses can use their parent planet's solar property without creating its missing surface.
     - Retain named or configured rooms on pickup, return one packed hull at its original quality and health from script deconstruction outside labs, and reject obsolete packed tags or a copy competing with an existing bound item.
     - Recognize packed items in discarded local cargo and corpse inventories during sandbox teardown; linked chests and player inventories do not authorize disposal.
     - Restore factory ownership before using transferred save state, reject cross-force hull clones, and reevaluate recursion after forces merge.

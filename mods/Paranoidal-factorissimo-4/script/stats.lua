@@ -334,10 +334,21 @@ local function same_force(a, b)
     return a and b and a.valid and b.valid and a.index == b.index
 end
 
+-- A child can move into or out of a lab with its parent without being rebuilt itself.
+local function in_sandbox(factory)
+    local building = factory.building
+    local live = building and building.valid
+    local surface = live and building.surface or factory.outside_surface
+    if not (surface and surface.valid) then return false end
+    local position = storage.surface_factories[surface.index] and (live and building.position or {x = factory.outside_x, y = factory.outside_y})
+    return factorissimo.is_inside_sandbox(surface, position, true)
+end
+
 local function launched_count(force, tier)
     local count = 0
     for _, other in pairs(storage.factories) do
-        if other.built and other.launched and other.layout and (other.layout.tier or 0) == tier and same_force(other.force, force) then
+        if other.built and other.launched and other.layout and (other.layout.tier or 0) == tier
+            and same_force(other.force, force) and not in_sandbox(other) then
             count = count + 1
         end
     end
@@ -367,15 +378,6 @@ local function is_nested(factory)
     return surface and surface.valid and storage.surface_factories[surface.index] ~= nil
 end
 
-local function in_sandbox(factory)
-    if factory.in_sandbox == nil then
-        local surface = factory.outside_surface
-        factory.in_sandbox = surface and surface.valid
-            and factorissimo.is_inside_sandbox(surface, {x = factory.outside_x, y = factory.outside_y}) or false
-    end
-    return factory.in_sandbox
-end
-
 -- SAMPLING --
 
 --- Called once per second for every factory. `released` is the pollution released outside in that second.
@@ -386,6 +388,13 @@ function factorissimo.sample_factory(factory, released, tick)
     end
 
     factorissimo.check_name_labels(factory)
+    local lab = in_sandbox(factory)
+    -- Track the last sampled context, not a cached eligibility decision. A lab interval
+    -- cannot establish power or a streak on the first ordinary sample after a move.
+    if factory.in_sandbox ~= nil and factory.in_sandbox ~= lab then
+        factory.clean_since, factory.uptime_since, factory.power_tick, factory.power_ratio = nil, nil, nil, nil
+    end
+    factory.in_sandbox = lab
     sample_power(factory, tick)
     local active_tick = factory.active_tick
     if not active_tick or active_tick + ACTIVITY_INTERVAL <= tick then factorissimo.scan_factory(factory, tick) end
@@ -409,7 +418,7 @@ function factorissimo.sample_factory(factory, released, tick)
     if storage.dispatch and next(storage.dispatch.open) then factorissimo.dispatch_sampled(factory, tick) end
 
     local force = factory.force
-    if not (force and force.valid) or in_sandbox(factory) then return end
+    if not (force and force.valid) or lab then return end
 
     local record = force_records(force.index)
     if factory.uptime_since then

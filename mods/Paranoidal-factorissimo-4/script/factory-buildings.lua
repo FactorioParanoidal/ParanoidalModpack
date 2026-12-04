@@ -1043,18 +1043,25 @@ local function is_sandbox_surface(surface)
 end
 
 --- Whether the position is in a sandbox, also through factories built inside factories.
-function is_inside_sandbox(surface, position)
+function is_inside_sandbox(surface, position, follow_placement)
     if not sandboxes_active then return false end
-    local seen
+    local seen, saw_lab
     while true do
-        if is_sandbox_surface(surface) then return true end
+        local lab = is_sandbox_surface(surface)
+        -- Cleanup includes lab-named floors. Records follow the standing parent instead:
+        -- the floor name does not change when a parent moves out of a lab.
+        if lab and not follow_placement then return true end
+        if not position then return lab end
         local factory = find_surrounding_factory(surface, position)
-        local outside_surface = factory and factory.built and factory.outside_surface
-        if not (outside_surface and outside_surface.valid) then return false end
+        local building = follow_placement and factory and factory.building
+        local live = building and building.valid
+        local outside_surface = factory and factory.built and (live and building.surface or factory.outside_surface)
+        if not (outside_surface and outside_surface.valid) then return lab end
         if not seen then seen = {} end
-        if seen[factory] then return false end
+        saw_lab = saw_lab or lab
+        if seen[factory] then return saw_lab end
         seen[factory] = true
-        surface, position = outside_surface, {x = factory.outside_x, y = factory.outside_y}
+        surface, position = outside_surface, live and building.position or {x = factory.outside_x, y = factory.outside_y}
     end
 end
 factorissimo.is_inside_sandbox = is_inside_sandbox
