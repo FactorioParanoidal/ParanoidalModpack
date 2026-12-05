@@ -5,6 +5,10 @@ local ordinary = data.raw.pipe.pipe
 if not wooden or not ordinary then return end
 
 local pipe = table.deepcopy(ordinary)
+-- Wooden pipes carry fluids only; do not inherit ordinary pipes' circuit capability.
+pipe.circuit_connector = nil
+pipe.circuit_wire_max_distance = 0
+pipe.default_fluid_temperature_signal = nil
 -- Keep the wooden item's identity, durability, mining result and menu placement.
 for _, field in ipairs({
     "name", "icon", "icons", "icon_size", "localised_name", "localised_description",

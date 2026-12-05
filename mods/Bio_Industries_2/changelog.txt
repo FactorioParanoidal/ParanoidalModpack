@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.34
+  Features:
+    - Paranoidal: added native red and green wire connectors to Bio farms, greenhouses, cokery, bioreactor, all Bio gardens, both boilers, the dart turret and the wooden fence for adjacent gate control. Connector positions are fitted to each housing; the largest garden can reach a pole outside its footprint.
   Locale:
     - Clarified the biomass feedback loop and distinguished the ash input in the English and Russian tooltips for biomass II and III.
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.

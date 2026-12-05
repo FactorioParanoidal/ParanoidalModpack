@@ -25,6 +25,7 @@ Version: 8.1.32
     - Kept recipe-only artwork off manganese oxide, fertilizer, uranium fuel cells, Krutag DNA and sand molds.
     - Distinguished phosphoric acid, coolant filtration and seeded/catalytic centrifuging with recipe-only ingredient badges. Gave the two sodium phosphates, casting powders and narrow ultimate loading crane distinct item and recipe icons. W93 uranium rounds keep their weapon badges on belts and on the ground without losing their glow.
   Features:
+    - Bio farm, greenhouse and bioreactor upgrades keep their native circuit connector in the same place across all three tiers. Wooden pipes do not take circuit wires; the ordinary wooden pipe no longer inherits the iron pipe's circuit connector.
     - Added contextual icons to five crushed-ore smelting hints and short hints for spent ceramic filters, slag slurry and coolant-based Invar casting.
     - Added a tooltip explaining how to clean and reuse a spent metal casting die.
     - The lab window now shows a panel below it with the total productivity bonus, including research and modules. It updates while the window is open and is hidden at zero.

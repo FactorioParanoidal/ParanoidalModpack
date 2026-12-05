@@ -931,3 +931,14 @@ data:extend({ -- ###############################################################
 		allowed_effects = { "consumption", "speed", "productivity", "pollution" },
 	},
 })
+
+-- The three tiers use the same housing geometry, so the socket stays in place on upgrades.
+local machines = data.raw["assembling-machine"]
+for _, name in ipairs({"bi-bio-farm", "bi-bio-greenhouse", "bi-bio-reactor"}) do
+	local base = machines[name]
+	for tier = 2, 3 do
+		local upgraded = machines[name .. "-" .. tier]
+		upgraded.circuit_connector = table.deepcopy(base.circuit_connector)
+		upgraded.circuit_wire_max_distance = base.circuit_wire_max_distance
+	end
+end

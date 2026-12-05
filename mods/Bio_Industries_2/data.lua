@@ -101,7 +101,8 @@ require("prototypes.Bio_Fuel.recipe")
 require("prototypes.Bio_Fuel.entities")
 require("prototypes.Bio_Fuel.technology")
 
-
+-- Install native connectors before the pack builds upgraded and ranked variants.
+require("prototypes.circuit-connectors")
 
 -- Create the hidden entities (Moved here so we can be sure the base
 -- entities already exist and their properties can be read.)
