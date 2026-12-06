@@ -171,8 +171,16 @@ end
 
 local function add_names(turret, names)
 	local list = read_list(turret)
-	append(list, names)
+	local added = append(list, names)
 	write_list(turret, list)
+	local record = state().air[turret.unit_number]
+	if record and #added > 0 then
+		-- A ground target the player removes and adds back is now their own entry.
+		local ground, kept = set_of(not_flyers()), set_of(record.kept)
+		for _, name in ipairs(added) do
+			if ground[name] and not kept[name] then record.kept[#record.kept + 1] = name end
+		end
+	end
 end
 
 local function remove_names(turret, names)
@@ -183,18 +191,24 @@ local function forget_air(turret)
 	state().air[turret.unit_number] = nil
 end
 
--- Всегда своя копия записи: у двух турелей в storage нет общих таблиц.
+local function copy_names(list)
+	if not list then return nil end
+	local copy = {}
+	for i, name in ipairs(list) do copy[i] = name end
+	return copy
+end
+
+-- Each turret owns its undo record, including after paste or a script replacement.
 local function remember_air(turret, record)
-	local kept, removed = {}, {}
-	for i, name in ipairs(record.kept) do kept[i] = name end
-	for i, name in ipairs(record.removed) do removed[i] = name end
-	state().air[turret.unit_number] = {kept = kept, removed = removed, ignore = record.ignore}
+	state().air[turret.unit_number] = {
+		original = copy_names(record.original), kept = copy_names(record.kept),
+		removed = copy_names(record.removed), ignore = record.ignore,
+	}
 	script.register_on_object_destroyed(turret)
 end
 
--- Запись кнопки «летуны» (storage, по unit_number): kept — не-летуны, которые уже были в списке (их отмена не
--- убирает), removed — убранные летуны, ignore — прежнее «Стрелять только по приоритетным целям». Добавленное
--- кнопкой не хранится (сотни имён на турель): это все не-летуны, кроме kept.
+-- `original` records the order before the toggle; `kept` distinguishes player ground
+-- entries from those added by the toggle. The large generated target list is not stored.
 -- Включено: есть запись или (после чертежа) список без летунов, со всеми остальными врагами, и галка.
 local function air_on(turret)
 	if state().air[turret.unit_number] then return true end
@@ -205,17 +219,32 @@ local function air_on(turret)
 	return true
 end
 
+local function undo_air(list, record)
+	local added = set_of(not_flyers())
+	for _, name in ipairs(record.kept) do added[name] = nil end
+	local remaining = without(list, added)
+	local removed = {}
+	for _, name in ipairs(record.removed) do
+		if prototypes.entity[name] then removed[#removed + 1] = name end
+	end
+	append(remaining, removed)
+	if not record.original then return remaining end -- old saves did not store the order
+
+	local present, result = set_of(remaining), {}
+	for _, name in ipairs(record.original) do
+		if present[name] then result[#result + 1] = name end
+	end
+	append(result, remaining)
+	return result
+end
+
 local function toggle_air(turret)
 	local s = state()
 	if air_on(turret) then
 		local record = s.air[turret.unit_number]
 		local list = read_list(turret)
 		if record then
-			local added = set_of(not_flyers())
-			for _, name in ipairs(record.kept) do added[name] = nil end
-			list = without(list, added)
-			append(list, record.removed)
-			write_list(turret, list)
+			write_list(turret, undo_air(list, record))
 			turret.ignore_unprioritised_targets = record.ignore
 		else
 			write_list(turret, without(list, set_of(not_flyers())))
@@ -223,17 +252,17 @@ local function toggle_air(turret)
 		end
 		forget_air(turret)
 	else
-		local list = read_list(turret)
+		local original = read_list(turret)
 		local flying = set_of(flyers())
 		local removed = {}
-		for _, name in ipairs(list) do if flying[name] then removed[#removed + 1] = name end end
-		list = without(list, flying)
+		for _, name in ipairs(original) do if flying[name] then removed[#removed + 1] = name end end
+		local list = without(original, flying)
 		local ground = set_of(not_flyers())
 		local kept = {}
 		for _, name in ipairs(list) do if ground[name] then kept[#kept + 1] = name end end
 		append(list, not_flyers())
 		write_list(turret, list)
-		remember_air(turret, {kept = kept, removed = removed, ignore = turret.ignore_unprioritised_targets})
+		remember_air(turret, {original = original, kept = kept, removed = removed, ignore = turret.ignore_unprioritised_targets})
 		turret.ignore_unprioritised_targets = true
 	end
 end
