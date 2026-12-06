@@ -24,7 +24,8 @@ function Queue.set_hash(t, data)
     local index = data.entity.unit_number or cantorPair_v7(data.entity.position)
     local hash = t._hash
     hash[index] = hash[index] or {}
-    hash[index][data.action] = data.action
+    local key = data.queue_key or data.action
+    hash[index][key] = key
     return index
 end
 
@@ -93,7 +94,7 @@ function Queue.execute(t, event)
             if Queue[data.action] then
                 Queue[data.action](data)
             end
-            t._hash[index][data.action] = nil
+            t._hash[index][data.queue_key or data.action] = nil
             if table_size(t._hash[index]) <= 0 then
                 t._hash[index] = nil
             end

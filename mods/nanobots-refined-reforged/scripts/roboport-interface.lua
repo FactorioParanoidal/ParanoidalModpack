@@ -31,19 +31,10 @@ local params_to_check = {
         action = 'mark_items_or_trees',
         find_type = 'item-entity'
     },
-    ['nano-tile'] = {
-        action = 'tile_ground'
-    },
     ['nano-signal-deconstruct-finished-miners'] = {
         action = 'deconstruct_finished_miners',
         find_type = 'mining-drill'
     },
-    --[[['nano-signal-landfill-the-world'] = {
-        action = 'landfill_the_world'
-    },
-    ['nano-signal-remove-tiles'] = {
-        action = 'remove_tiles'
-    },]] -- signals removed
     ['nano-signal-catch-fish'] = {
         action = 'mark_items_or_trees',
         find_type = 'fish',
@@ -51,38 +42,27 @@ local params_to_check = {
     }
 }
 
---[[
-raw-wood-cutting, scan for trees, if value is negative only scan for trees if wood in network is less then that amount
-tile-item, scan for tiles, only checks first signal, if negative, will not place tiles unless that many are in network.
-item-on-ground-sig, Scan for items on ground, if found cell will check for items-ground and mark for pickup if no enemies in range
-networks-sig
+local closest_roboport = 'nano-signal-closest-roboport'
 
-parameters ={
-    {
-        count = 1,
-        index = 1,
-        signal = {
-            name = "nano-signal-item-on-ground",
-            type = "virtual"
-        }
-    },
-    {
-        count = 1,
-        index = 2,
-        signal = {
-            type = "item"
-        }
-    },
-}
---]]
-local function get_parameters(params)
-    local parameters = {}
-    for _, param in pairs(params) do
-        if param.signal.name then
-            parameters[param.signal.name] = param.count
+-- Commands come only from the interface's own enabled sections, not from either wire.
+-- Sum duplicates with their section multipliers and keep signed wood/fish thresholds.
+local function get_commands(behaviour)
+    local counts = {}
+    for _, section in ipairs(behaviour.sections) do
+        if section.active then
+            local multiplier = section.multiplier
+            for _, filter in pairs(section.filters) do
+                local signal = filter.value
+                if signal and signal.type == 'virtual' then
+                    local name = signal.name
+                    if params_to_check[name] or name == closest_roboport then
+                        counts[name] = (counts[name] or 0) + (filter.min or 0) * multiplier
+                    end
+                end
+            end
         end
     end
-    return parameters
+    return counts
 end
 
 local function get_entity_info(entity)
@@ -185,28 +165,30 @@ local function run_interface(interface)
         local logistic_network, logistic_cell = find_network_and_cell(interface)
         if logistic_network and logistic_network.available_construction_robots > logistic_network.all_construction_robots * (settings['global']['nanobots-free-bots-per'].value / 100) then
             local tick_spacing = settings['global']['nanobots-cell-queue-rate'].value
-            local parameters = get_parameters(behaviour.parameters)
-            --game.print(serpent.block(parameters, {comment=false, sparse=false}))
-            -- If the closest roboport signal is present and > 0 then just run on the attached cell
-            local just_cell = (parameters['nano-signal-closest-roboport'] or 0) > 0 and logistic_cell and {logistic_cell} or nil
+            local commands = get_commands(behaviour)
+            -- If the closest roboport signal is positive, only run on the attached cell.
+            local just_cell = (commands[closest_roboport] or 0) > 0 and {logistic_cell} or nil
             local fdata = storage.forces[logistic_cell.owner.force.name]
             local next_tick = queue:next(fdata._next_cell_tick or game.tick, tick_spacing, true)
             for param_name, param_table in pairs(params_to_check) do
-                if (parameters[param_name] or 0) ~= 0 then
+                if (commands[param_name] or 0) ~= 0 then
                     for _, cell in pairs(just_cell or logistic_network.cells) do
                         local hash = queue:get_hash(cell.owner)
-                        if not cell.mobile and cell.construction_radius > 0 and queue:count() < 5000 and not (hash and hash[param_table.action]) then
+                        -- Older pending tasks are still indexed by handler; let them drain.
+                        local pending = hash and (hash[param_name] or hash[param_table.action])
+                        if not cell.mobile and cell.construction_radius > 0 and not pending and queue:count() < 5000 then
                             local data = {
                                 position = cell.owner.position,
                                 logistic_cell = cell,
                                 entity = cell.owner,
                                 logistic_network = logistic_network,
                                 name = param_name,
+                                queue_key = param_name,
                                 action = param_table.action,
                                 find_type = param_table.find_type,
                                 find_name = param_table.find_name,
                                 item_name = param_table.item_name,
-                                value = parameters[param_name],
+                                value = commands[param_name],
                                 unit_number = cell.owner.unit_number
                             }
                             queue:insert(data, next_tick())

@@ -1,5 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.7
+  Bugfixes:
+    - Read roboport interface commands from its own active combinator sections in Factorio 2.1. Sum signed counts with section multipliers and let tree, fish and ground-item commands queue independently for the same roboport.
+    - Poll the first connected player as soon as the round wraps, without skipping a refill or armor-chip slot. Running tasks keep their per-tick cadence.
+    - Return the reserved item when a construction ghost is gone or cannot be revived, including the part that does not fit in the player's inventory.
+    - Place landfill on a paver impact in cheat mode even when there is no payment stack.
   Locale:
     - Internal event, pending-action, queue and inventory errors are logged and shown in chat only with paranoidal-debug-chat enabled. Action results and existing DEBUG traces are unchanged.
     - Russian hardcoded player-facing text: 104 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.

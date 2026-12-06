@@ -1142,27 +1142,17 @@ complete_build_action = function(player, target, surface_index, actor)
         if config.DEBUG then
             game.print("Цель постройки больше недействительна")
         end
-        --refund reserved item
-        if not player.cheat_mode then
-            player.insert(data.item)
-        end
-    
+        refund_pending(data, surface_index, data.position or target)
         return false
     end
-    
-    local tile_mode = ghost.name == "tile-ghost"
-    
-    local revived, entity = ghost.revive { raise_revive = true }
 
+    local tile_mode = ghost.name == "tile-ghost"
+    local revived, entity = ghost.revive { raise_revive = true }
     if not revived then
         if config.DEBUG then
             game.print("Восстановление не удалось")
         end
-        --refund reserved item
-        if not player.cheat_mode then
-            player.insert(data.item)
-        end
-        
+        refund_pending(data, surface_index, data.position or target)
         return
     end
     
@@ -1388,8 +1378,8 @@ complete_pave_action = function(player, target, surface_index, actor)
     end
     
     local surface = data.tile.surface
-    local existing_tile = surface.get_tile(target)
-    local tile_name = data.item.name --this is a BAD PLAN but it might work anyway
+    -- Pavers always place landfill; in cheat mode there is no payment stack.
+    local tile_name = 'landfill'
     if config.DEBUG then
         game.print("Имя плитки: " .. tile_name)
     end

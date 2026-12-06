@@ -20,22 +20,19 @@ local function poll_players(event)
         NanobotsAuto.process_queue_tasks(tick, players)
     end
 
-    --By using modulus on poll_rate/#players, we can poll each player once per poll_rate ticks, evenly distributed.
+    -- Poll one player per slot. connected_players is a dense array; wrap without wasting a slot.
     if tick % math.max(1, math.floor(config.POLL_RATE / #players)) == 0 then
-        local last_player, player = next(players, storage._last_player)
-        
-        -- Establish player has character (i.e. has spawned)
+        local index = (storage._last_player or 0) % #players + 1
+        local player = players[index]
         if is_connected_player_ready(player) then
             ArmorMods.prepare_chips(player)
-        
+
             if nanobots_auto_mode then
                 NanobotsAuto.fill_player_queue(player, tick)
             end
         end
-        
-        storage._last_player = last_player
+        storage._last_player = index
     end
-    
 end
 events.on(defines.events.on_tick, poll_players)
 
