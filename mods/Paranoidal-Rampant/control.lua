@@ -1374,14 +1374,14 @@ local function onSectorScanned(event)
 	return
 end
 
-local function processProtectedUnits()
+local function processProtectedUnits(tick)
 	-- if not universe then
 		-- return
 	-- end	
 	for unitNumber, protectionData in pairs(universe.protectedUnits) do
 		if not (protectionData.entity and protectionData.entity.valid) then
 			universe.protectedUnits[unitNumber] = nil
-		elseif protectionData.tick <= game.tick then
+		elseif protectionData.tick <= tick then
 			protectionData.entity.destructible = true
 			universe.protectedUnits[unitNumber] = nil	
 			--game.print("tick:"..game.tick.." remove protection")
@@ -1676,9 +1676,9 @@ local function nextTickMap(maps, cursor)
 end
 
 script.on_event(defines.events.on_tick,
-                function ()
+                function (event)
                     local gameRef = game
-                    local tick = gameRef.tick
+                    local tick = event.tick
                     local pick = tick % 8
 					local pick60 = tick % 60
 					---------
@@ -1693,8 +1693,8 @@ script.on_event(defines.events.on_tick,
                         upgrade.rebuildActivePlayerForces(universe)
                     end
 					---------
-					removeOneTickImmunity(universe)
-					processProtectedUnits()
+					removeOneTickImmunity(universe, tick)
+					processProtectedUnits(tick)
 					
                     local map = universe.activeMap
                     if (not map) or map.suspended or (universe.processedChunks > #map.processQueue) then

@@ -778,9 +778,9 @@ function squadCompression.onUnitPreKilled(universe, surface, entity, eventForce,
 end
 
 
-function squadCompression.removeOneTickImmunity(universe)
+function squadCompression.removeOneTickImmunity(universe, tick)
  	for i,entityData in pairs(universe.oneTickImmunityUnits) do
-		if game.tick >= entityData.tick then
+		if tick >= entityData.tick then
 			local entity = entityData.entity
 			if entity and entity.valid then
 				entity.destructible = true
