@@ -22,6 +22,7 @@ Date: 31.01.2026
     - Paranoidal: listed inserters are registered with register_on_object_destroyed, so upgrades and removal without an event also drop the entry and its mark at once (replaces the mined/died/script_raised_destroy handlers); entries of older saves are registered on configuration change or by the list cycle.
     - Paranoidal: removed the leaked global variables print_debug, PI_checkInserterIsStuck, PI_db_inserters and PI_db_internal.
   Optimizations:
+    - Count removed entries against the per-tick inserter check limit and resume at the swapped-in entry. Large selections are cleared over several ticks.
     - Paranoidal: on_tick is registered only while the inserter list has entries (in Paranoidal the selector is off by default, so it ran every tick for nothing); the list is no longer read from and written back to storage every tick.
     - Paranoidal: on_train_changed_state is registered only while "Train: Clean up inserters at train stops" is on (off in Paranoidal); before, every state change of every train called the mod.
     - Paranoidal: selecting checks duplicates by unit number instead of walking the whole list for every inserter; deselecting removes all selected inserters in one pass; a removed entry is replaced by the last one instead of shifting the list.

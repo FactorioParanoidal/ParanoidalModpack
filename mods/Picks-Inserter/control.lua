@@ -23,10 +23,6 @@
 	
 	--databases
 		local PI_db_inserters = {}
-		local PI_db_internal ={
-			index=0,
-			cpt=6 		--purges per tick
-		}
 
 	--internal settings
 		local PI_type = {
@@ -91,13 +87,6 @@
 			--PI_print = bolValue
 			if storage.PI_db_inserters then PI_db_inserters = storage.PI_db_inserters or {} end
 			if PI_db_inserters == nil then PI_db_inserters = {} end
-			if storage.PI_db_internal then
-				PI_db_internal = storage.PI_db_internal or 
-				{
-					index=0,
-					cpt=10 		--purges per tick
-				}
-			end
 		end
 
 	--save
@@ -427,17 +416,13 @@
 			if not (db and db[1]) then return end
 			local internal = storage.PI_db_internal
 			if not internal then
-				internal = {index = 0, cpt = PI_clear_max}
+				internal = {index = 0}
 				storage.PI_db_internal = internal
 			end
-			PI_db_internal = internal
-			if internal.index == 0 or internal.index >= #db then
-				internal.cpt = PI_clear_max
-				internal.index = 0
-			end
-			local i = internal.index + 1
-			local last = internal.index + internal.cpt
-			while i <= last and i <= #db do
+			local i = internal.index < #db and internal.index + 1 or 1
+			-- A removal brings the last entry into this slot. It consumes a visit too.
+			for _ = 1, PI_clear_max do
+				if i > #db then break end
 				local rec = db[i]
 				local ins = rec and rec.inserter
 				if ins and ins.valid then
@@ -462,7 +447,7 @@
 					PI_remInserterFromDB(nil, i)
 				end
 			end
-			internal.index = internal.index + internal.cpt
+			internal.index = i - 1 -- resume at the swapped-in entry, or wrap at the end
 		end
 
 	--Paranoidal: on_tick is registered only while the list has inserters (in Paranoidal the selector is off by default).
