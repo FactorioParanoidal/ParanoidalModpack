@@ -9,7 +9,7 @@ local function add(p) collection[#collection + 1] = p end
 local function static_picture(name)
   return { layers = {
     {filename = gfx .. "stations/" .. name .. ".png", width = 128, height = 120, scale = 0.5, shift = {0, -0.28125}},
-    {filename = gfx .. "stations/" .. name .. "-shadow.png", width = 128, height = 120, scale = 0.5,
+    {filename = gfx .. "stations/shared-shadow.png", width = 128, height = 120, scale = 0.5,
       shift = {0, -0.28125}, draw_as_shadow = true},
   }}
 end
@@ -32,9 +32,10 @@ for _, role in ipairs(C.roles) do
   container(d.dock, 240)
   if d.port and role ~= "power" then container(d.port, 200) end
   local function sheet(shadow)
-    return {filename = gfx .. "robots/" .. role .. (shadow and "-shadow" or "") .. ".png",
+    return {filename = gfx .. "robots/" .. (shadow and "shared-shadow" or role) .. ".png",
       width = 104, height = 112, scale = 0.5, shift = {0, -0.3125},
-      direction_count = 8, frame_count = 4, line_length = 4, draw_as_shadow = shadow or nil}
+      direction_count = 8, frame_count = shadow and 1 or 4, line_length = 4,
+      repeat_count = shadow and 4 or nil, draw_as_shadow = shadow or nil}
   end
   add({type = "unit", name = d.body, icon = icon(role), icon_size = 64, hidden = true,
     flags = {"placeable-player", "player-creation", "placeable-off-grid", "not-blueprintable", "not-deconstructable"},

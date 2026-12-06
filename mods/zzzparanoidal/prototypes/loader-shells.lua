@@ -16,7 +16,8 @@ local function frame(machine, mode, index)
         s.x = (index - 1) * s.width
         layers[#layers + 1] = s
     end
-    add(machine.structure.back_patch.sheet)
+    -- The north and south cells of the back patch are fully transparent.
+    if index % 2 == 0 then add(machine.structure.back_patch.sheet) end
     for _, sheet in ipairs(machine.structure["direction_" .. (mode == "input" and "in" or "out")].sheets) do add(sheet) end
     add(machine.structure.front_patch.sheet)
     return { layers = layers }

@@ -243,8 +243,11 @@ data:extend{{
                     width = 256,
                     height = 448,
                     animation_speed = 0.15,
-                    frame_count = 16,
-                    line_length = 8,
+                    frame_count = 13,
+                    line_length = 13,
+                    -- The four transparent cells are identical after premultiplication.
+                    frame_sequence = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 11, 12, 13},
+                    premul_alpha = true,
                     shift = {0.5, -2.0},
                     draw_as_light = true,
                 },

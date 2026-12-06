@@ -27,6 +27,8 @@ Date: 2026-11-30
     - NAN-E counts memory cards and decoding materials of any grade, no longer consumes a paid fragment at the first meeting, and keeps recovered cards when errands are interrupted.
     - NAN-E keeps her owner's force, retries placing the Axiom-6 husk, and reveals the camp on its original surface.
     - Merging teams preserves NAN-E's case progress and paid readings. Revoking a lamp or umbrella upgrade removes its active effect.
+  Graphics:
+    - Paranoidal: Store one repeating glow frame per M-O running direction and share the pixel-identical field-bot and station shadows.
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2026-11-27

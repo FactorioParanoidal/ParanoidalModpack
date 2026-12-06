@@ -7,10 +7,11 @@ local function sprite(name)
     return "__Wind-Turbines-Reforged__/graphics/" .. name
 end
 
-local function stripes(prefix, count, columns, rows)
+local function stripes(prefix, count, columns, rows, last_rows)
     local list = {}
     for i = 1, count do
-        list[i] = { filename = sprite(prefix .. i .. ".png"), width_in_frames = columns, height_in_frames = rows }
+        list[i] = { filename = sprite(prefix .. i .. ".png"), width_in_frames = columns,
+            height_in_frames = i == count and last_rows or rows }
     end
     return list
 end
@@ -52,7 +53,7 @@ local definitions = {
         selection_box = { { -1.5, -1 }, { 1.5, 1 } },
         base_box = { { -1, -0.7 }, { 1, 0.9 } },
         animation = {
-            stripes = stripes("wind", 3, 4, 5),
+            stripes = stripes("wind", 3, 4, 5, 1),
             width = 500, height = 350, scale = 0.6, frame_count = 44,
             shift = { 2, -1.2 }, animation_speed = 0.005,
         },
@@ -78,7 +79,7 @@ local definitions = {
         selection_box = { { -2, -1 }, { 2, 1 } },
         base_box = { { -1, -1.4 }, { 1.8, 0.9 } },
         animation = {
-            stripes = stripes("winds", 4, 3, 4),
+            stripes = stripes("winds", 4, 3, 4, 3),
             width = 650, height = 500, scale = 0.5, frame_count = 44,
             shift = { 2.5, -1.6 }, animation_speed = 0.0007,
         },
@@ -110,7 +111,7 @@ local definitions = {
         selection_box = { { -3, -1.5 }, { 3, 1.5 } },
         base_box = { { -1.9, -1.2 }, { 1.9, 1.4 } },
         animation = {
-            stripes = stripes("windh", 8, 2, 3),
+            stripes = stripes("windh", 8, 2, 3, 1),
             width = 800, height = 550, scale = 1.1, frame_count = 44,
             shift = { 4.8, -4.1 }, animation_speed = 0.000015, priority = "low",
         },

@@ -194,5 +194,10 @@ data:extend({
 -- Factorio 2.1: base_picture moved to graphics_set.working_visualisations
 local move_base_picture = require("prototypes.buildings.base-picture-21")
 for _, name in pairs({ "angels-thermal-bore", "angels-thermal-extractor" }) do
-  move_base_picture(data.raw["mining-drill"][name])
+  local drill = data.raw["mining-drill"][name]
+  move_base_picture(drill)
+  -- Keep the explicit empty directions instead of falling back to the north sprite.
+  local base = drill.graphics_set.working_visualisations[1]
+  base.east_animation = { layers = { util.empty_sprite() } }
+  base.west_animation = { layers = { util.empty_sprite() } }
 end

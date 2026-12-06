@@ -6,6 +6,7 @@ Date: 2026-10-14
   Optimizations:
     - Paranoidal: share the sampled output between turbines and skip building turbine status when none are registered, without changing the wind clock or season sampling.
   Graphics:
+    - Paranoidal: Trim the unused final rows of the windmill animation sheets and declare the exact final stripe heights.
     - Paranoidal: replaced 9 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Features:
     - Quality raises the power by 1/12 per quality level (x2 at the quality "Rare V" / "Редкое", rare-t5) instead of the engine's +30% per level (x4.6 there, x40.9 at the highest quality); standard and defects unchanged. Turbines already built get the new power at the next wind update. The descriptions name the quality multipliers.

@@ -113,6 +113,9 @@ for name, map in pairs(tier_map) do
 		},
 	})
 
+	-- The fourth top remnant has no pixels in the tier-mask layer.
+	table.remove(remnant.animation_overlay[4].layers, 2)
+
 	-- Reskin entities
 	entity.pictures = {
 		layers = {

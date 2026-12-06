@@ -58,9 +58,11 @@ local function pictures(tier)
     }) do
         local layers = {}
         for _, suffix in ipairs({"", "-" .. tier}) do
+            local static = suffix ~= ""
             layers[#layers + 1] = {
                 filename = assets .. "graphics/ob_" .. spec[1] .. "_sheet" .. suffix .. ".png",
-                width = 256, height = spec[2], frame_count = spec[3], line_length = spec[3],
+                width = 256, height = spec[2], frame_count = static and 1 or spec[3], line_length = static and 1 or spec[3],
+                repeat_count = static and spec[3] or nil,
                 shift = {spec[4], 0}, scale = 0.5, animation_speed = 0.2, run_mode = "forward",
             }
         end

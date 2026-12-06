@@ -38,6 +38,12 @@ local function layer(spec)
 end
 
 local function own(name, directions, frames)
+  local glow = layer{file = path .. "own/" .. name .. "-glow.png", size = {96, 96}, frames = frames,
+    directions = directions, shift = own_shift, scale = 0.5, glow = true}
+  -- The running glow is constant within each direction, not across directions.
+  if name == "run" then
+    glow.frame_count, glow.line_length, glow.repeat_count = 1, 8, frames
+  end
   return
   {
     layers =
@@ -45,8 +51,7 @@ local function own(name, directions, frames)
       layer{file = path .. "own/" .. name .. ".png", size = {96, 96}, frames = frames, directions = directions, shift = own_shift, scale = 0.5},
       layer{file = path .. "own/" .. name .. "-shadow.png", size = {128, 96}, frames = frames, directions = directions,
             shift = {own_shift[1] + 0.25, own_shift[2]}, scale = 0.5, shadow = true},
-      layer{file = path .. "own/" .. name .. "-glow.png", size = {96, 96}, frames = frames, directions = directions, shift = own_shift,
-            scale = 0.5, glow = true}
+      glow
     }
   }
 end
