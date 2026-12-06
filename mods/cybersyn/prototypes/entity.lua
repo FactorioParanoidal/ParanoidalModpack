@@ -72,7 +72,7 @@ combinator_out_entity.flags = { "not-blueprintable", "not-deconstructable", "pla
 combinator_out_entity.hidden_in_factoriopedia = true
 
 local origin = { 0.0, 0.0 }
-local invisible_sprite = { filename = "__cybersyn__/graphics/invisible.png", width = 1, height = 1 }
+local invisible_sprite = { filename = "__core__/graphics/empty.png", width = 1, height = 1 }
 local wire_con1 = {
 	red = origin,
 	green = origin,

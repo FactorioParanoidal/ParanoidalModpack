@@ -18,7 +18,7 @@ circuit_wire_connection_points = {
 }
 
 local nothing = {
-	filename = "__paranoidal-deep-storage__/graphics/entity/nothing.png",
+	filename = "__core__/graphics/empty.png",
 	priority = "extra-high",
 	size = 1
 }

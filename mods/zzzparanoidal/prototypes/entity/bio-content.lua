@@ -37,7 +37,7 @@ local biofarmpipepictures = {
 -- а файлы base 2.0 уже HR: рисовалась четверть картинки трубы.
 local assembler2pipepicturesBioreactor = assembler2pipepictures()
 assembler2pipepicturesBioreactor.north = {
-	filename = "__Bio_Industries_2__/graphics/icons/empty.png",
+	filename = "__core__/graphics/empty.png",
 	priority = "extra-high",
 	width = 1,
 	height = 1,

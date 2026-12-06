@@ -28,6 +28,7 @@ Date: 2026-10-29
     - Russian hardcoded player-facing text: the 13 UI, chat and error-message literals of the 2.0.53 fork; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name in the mod list is "Project Cybersyn (Диспетчерская сеть поездов)", the same as in ParanoidalLocale (upstream 2.2.2 has no ru mod name).
   Graphics:
+    - Paranoidal: Use the Core empty image for the hidden output combinator sprites.
     - Paranoidal: thumbnail.png is the build's recompressed file; the upstream 2.2.2 thumbnail has the same pixels as 2.0.53.
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.1

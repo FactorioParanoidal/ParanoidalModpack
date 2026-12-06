@@ -70,6 +70,8 @@ Date: 2026-11-16
     - Saves made before the rename: factorissimo-2-notnotmelon 9.20.0 stays in the build as a save bridge without content that keeps the old Factorissimo state. In on_init this mod takes that state over before its other initialization (factories, interiors, connections, packed factories, names, dispatcher, records), then empties the bridge in on_configuration_changed of the same load, rebuilds the dispatcher button and windows and redraws names, overlay icons, port markers and planet icons. Icons drawn on ghosts of copied factories before the rename are not redrawn. A save with factory floors but no bridge state shows a warning.
     - The hidden optional dependency (?) factorissimo-2-notnotmelon >= 9.20.0 refuses to load this mod next to the full old Factorissimo.
     - The migrations of factorissimo-2-notnotmelon are not part of this mod: they are already applied to old saves under the old name, and as migrations of a mod new to the save they would run again over the transferred state (2.0.0.json would turn every unpacked factory item into a packed one without data; the permission fix would undo a deliberate server setting).
+  Graphics:
+    - Paranoidal: Use the Core empty image for invisible linked-belt structures.
 ---------------------------------------------------------------------------------------------------
 Version: 9.12.0
 Date: 2026-10-19

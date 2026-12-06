@@ -21,6 +21,7 @@ Version: 8.1.32
     - Index existing fluid disposal recipes at the energy-port stage; identify reciprocal container recipes without normalized product-list copies and check the five potential orphan unlocks in one technology pass. Keep cloning, fuel writes and unlock/hide decisions in their original order.
     - Reuse recipe classifications during recycling rebuild and keep only the best decomposition candidate per item; preserve source precedence and recycling outputs.
   Graphics:
+    - Paranoidal: Remove two unused transparent PNGs and the empty Beta 8 beacon layers. Use the Core empty image for the retained sprite placeholders and atlas aliases.
     - Concrete keeps its unmarked item icon in inventories and on the ground; the tier mark remains on the crafting recipe.
     - Kept recipe-only artwork off manganese oxide, fertilizer, uranium fuel cells, Krutag DNA and sand molds.
     - Distinguished phosphoric acid, coolant filtration and seeded/catalytic centrifuging with recipe-only ingredient badges. Gave the two sodium phosphates, casting powders and narrow ultimate loading crane distinct item and recipe icons. W93 uranium rounds keep their weapon badges on belts and on the ground without losing their glow.

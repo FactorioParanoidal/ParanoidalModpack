@@ -1,6 +1,6 @@
 local sounds = require("__base__.prototypes.entity.sounds")
 local blank = {
-  filename = "__aai-industry__/graphics/blank.png",
+  filename = "__core__/graphics/empty.png",
   priority = "high",
   width = 1,
   height = 1,

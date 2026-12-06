@@ -10,7 +10,7 @@ end
 util.empty_sprite = function()
   return
   {
-    filename = util.path("tf_util/empty-sprite.png"),
+    filename = "__core__/graphics/empty.png",
     height = 1,
     width = 1,
     frame_count = 1,

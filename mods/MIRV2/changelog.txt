@@ -10,6 +10,8 @@ Date: 05. 11. 2026
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - en/ru: ballistic missile silo name and description; M.I.R.V and technology descriptions follow the silo.
+  Graphics:
+    - Paranoidal: Use the Core empty sprite for invisible graphics without changing its descriptor.
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 15. 10. 2026

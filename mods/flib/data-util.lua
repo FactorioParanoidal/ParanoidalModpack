@@ -166,7 +166,7 @@ function flib_data_util.build_sprite(name, position, filename, size, mods)
 end
 
 --- An empty image. This image is 8x8 to facilitate usage with GUI styles.
-flib_data_util.empty_image = "__flib__/graphics/empty.png"
+flib_data_util.empty_image = "__core__/graphics/empty.png"
 
 --- A black image, for use with tool backgrounds. This image is 1x1.
 flib_data_util.black_image = "__flib__/graphics/black.png"

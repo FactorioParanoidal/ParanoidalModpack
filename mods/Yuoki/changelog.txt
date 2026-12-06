@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-10-24
   Graphics:
+    - Paranoidal: Use the Core empty image for the transparent pipe windows and fluid backgrounds.
     - Small generator recipes use the existing S/P icons of their respective products.
   Major Features:
     - Tips and tricks: 26 illustrated entries (category Yuoki) explain every Yuoki mechanic for a new player, from the solar Stirling dish and mechanical force to trade, armor and the domination symbols; each unlocks with its technology. Texts in locale/*/tips.cfg, pictures in graphics/tips.

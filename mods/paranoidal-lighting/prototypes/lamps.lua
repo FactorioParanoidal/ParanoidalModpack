@@ -113,7 +113,7 @@ data:extend({
     energy_usage_per_tick = "10kW",
     fast_replaceable_group = "large-lamp",
     light = oriented_light(GLOW_COLOUR, 0.4),
-    picture_off = {filename = ENTITY .. "blank.png", width = 1, height = 1, priority = "low"},
+    picture_off = {filename = "__core__/graphics/empty.png", width = 1, height = 1, priority = "low"},
     picture_on = sprite("floor-lamp/light.png", {blend_mode = "additive-soft", tint = {r = 1.0, g = 1.0, b = 0.85}}),
     integration_patch_layer = "floor-mechanics-under-corpse",
     integration_patch = sprite("floor-lamp/base.png"),

@@ -8,7 +8,7 @@ local F = "__Paranoidal-factorissimo-4__"
 
 local function blank()
     return {
-        filename = F .. "/graphics/nothing.png",
+        filename = "__core__/graphics/empty.png",
         priority = "high",
         width = 1,
         height = 1

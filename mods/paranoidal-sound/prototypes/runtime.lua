@@ -17,7 +17,7 @@ data:extend{
     {type = "sound", name = "tank-engine-loads-rotation", variations = variants("__paranoidal-sound__/sound/immersive/driving/tank-engine-load-rotation-%d.ogg", 4, 0.4)},
     -- Retained prototype ID for saved/externally spawned effects; no tick emitter.
     {type = "projectile", name = "tracks-noise", acceleration = 0, flags = {"not-on-map"},
-     animation = {{filename = "__paranoidal-sound__/graphics/dummy.png", priority = "low",
+     animation = {{filename = "__core__/graphics/empty.png", priority = "low",
                    width = 32, height = 32, frame_count = 1, line_length = 1, animation_speed = 1}},
      light = {intensity = 0, size = 0},
      working_sound = {apparent_volume = 1, sound = variants("__paranoidal-sound__/sound/immersive/driving/unused/tank-tracks-%d.ogg", 3, 0.4)}}

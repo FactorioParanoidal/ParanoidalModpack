@@ -20,3 +20,5 @@ Date: 2026-11-07
     - Replaced nuclear sound effects by type instead of overwriting a camera effect by array index.
     - Isolated the grenade selector from shared explosion wrappers.
     - Preserved BatteryElectricTrain clatter sharing, MIRV fire and explosion audio, and Picker sound copies across the new load order.
+  Graphics:
+    - Paranoidal: Use the Core empty image for the invisible tracks-noise effect.

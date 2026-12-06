@@ -4,6 +4,7 @@ Date: 2026-06-25
   Changes:
     - Paranoidal packaging: tests and the editable Aseprite source stay in the local development workspace, as in 0.16.5; game Lua modules and PNG resources are unchanged.
   Graphics:
+    - Paranoidal: Point the existing empty_image helper at the Core empty image.
     - Paranoidal: graphics/slots.png and thumbnail.png are the smaller recompressed files of the build; the upstream images have not changed since 0.16.5.
   Locale:
     - Russian hardcoded error-message literals: 28, the 0.16.5 translations carried over and the two new flib_array messages translated; technical identifiers and format parameters are unchanged.

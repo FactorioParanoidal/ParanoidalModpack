@@ -18,3 +18,5 @@ Date: 2026-10-19
     - При обновлении очищает потребителей, оставшихся без столбов в старых сохранениях.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
+  Graphics:
+    - Paranoidal: Remove the unused transparent image; the hidden consumer already uses the Core empty sprite.

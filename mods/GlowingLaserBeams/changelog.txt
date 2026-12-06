@@ -7,7 +7,8 @@ Version: 0.0.5
     - Updated changelog to use proper syntax.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
-
+  Graphics:
+    - Paranoidal: Remove the unused transparent32.png sprite sheet.
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.4
   Changes:
