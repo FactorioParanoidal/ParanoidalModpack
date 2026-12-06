@@ -16,7 +16,7 @@ local TICKING = { dormant = true }                       -- kind logic runs whil
 function S.state()
   local L = storage.legend
   if not L then
-    L = { next_id = 1, sites = {}, index = {}, spawned = {}, awake = {}, watch = {} }
+    L = { next_id = 1, sites = {}, index = {}, spawned = {}, awake = {}, watch = {}, build_pending = false }
     storage.legend = L
   end
   return L
@@ -207,7 +207,7 @@ local function player_buildings(surface, site)
   return false
 end
 
-local function start_build(site, surface)
+local function start_build(L, site, surface)
   local kind = kinds.by_name[site.kind]
   if not S.kind_allowed(surface, kind) then
     S.lose(site)
@@ -223,6 +223,7 @@ local function start_build(site, surface)
   kind.layout(plan, site, K)
   site.build = { phase = "clear", row = -site.half, tiles = plan.tiles, ti = 1, entities = plan.entities, ei = 1 }
   site.state = "building"
+  L.build_pending = true
 end
 
 local function build_step(site)
@@ -293,7 +294,7 @@ local function check_waiting(L)
         if not site.ready then
           site.ready = game.tick + C.SETTLE_TICKS
         elseif game.tick >= site.ready then
-          start_build(site, surface)
+          start_build(L, site, surface)
         end
       elseif game.tick - site.planned > 36000 then
         -- the map generator did not get there in 10 minutes: ask again
@@ -334,9 +335,22 @@ local function tag_for(site, force, icon)
   end
 end
 
+local function clear_tags(site)
+  site.tag_wait = nil
+  local tags = site.tags
+  if not tags then return end
+  for force_index, tag in pairs(tags) do
+    if tag.valid then tag.destroy() end
+    tags[force_index] = nil
+  end
+end
+
 local function retry_tags(L)
   for _, site in pairs(L.sites) do
-    if site.tag_wait and next(site.tag_wait) then
+    if site.state == "lost" then
+      -- Old saves can contain a tag recreated by this retry after the site was lost.
+      if site.tag_wait or (site.tags and next(site.tags)) then clear_tags(site) end
+    elseif site.tag_wait and next(site.tag_wait) then
       for force_index, icon in pairs(site.tag_wait) do
         local force = game.forces[force_index]
         if force then tag_for(site, force, icon) else site.tag_wait[force_index] = nil end
@@ -487,9 +501,7 @@ function S.lose(site)
   site.build = nil
   L.awake[site.id] = nil
   K.clear_renders(site)
-  for _, tag in pairs(site.tags or {}) do
-    if tag.valid then tag.destroy() end
-  end
+  clear_tags(site)
   index_site(L, site, false)
 end
 
@@ -499,8 +511,15 @@ function S.on_tick(event)
   local L = storage.legend
   if not L then return end
   local tick = event.tick
-  for _, site in pairs(L.sites) do
-    if site.state == "building" then build_step(site) end
+  -- A missing flag in an older save still allows the first sweep to resume construction.
+  if L.build_pending ~= false then
+    L.build_pending = false
+    for _, site in pairs(L.sites) do
+      if site.state == "building" then
+        build_step(site)
+        if site.state == "building" then L.build_pending = true end
+      end
+    end
   end
   K.process_relevers(L, tick)
   if tick % C.WAIT_INTERVAL == 0 then check_waiting(L) end
