@@ -78,85 +78,47 @@ local function update_on_tick_listener()
     end
 end
 
+local function service_target(work, entity)
+    if not entity.valid or entity.type == "tile-ghost" then return end
+    local name = util.convert_entity_name(entity.type == "entity-ghost" and entity.ghost_name or entity.name)
+    if not storage.name_to_slot_count[name] then return end
+    local recipe = util.recipe_pair_from_entity(entity)
+    local key = recipe and (name .. "|" .. recipe.name .. "|" .. recipe.quality) or name
+    local config = work.entity_recipe_to_config_cache[key]
+    local messages
+    if config == nil then
+        local set = util.find_module_set_to_use_for_entity(name, recipe, work.preset)
+        if set == true then config = true -- don't change this entity type
+        else config, messages = util.choose_module_config_from_set(name, recipe, set) end
+        work.entity_recipe_to_config_cache[key] = config
+    end
+    if config == true then return end
+    if config then util.create_request_proxy(entity, config --[[@as ModuleConfig]], true) end
+    if messages then
+        for k, v in pairs(messages) do work.result_messages[k] = v end
+    end
+end
+
+-- Only used for repeated selections; a job never acquires new target slots. Dropped
+-- on completion/config change, rebuilt on demand from the remaining keys after load.
+local target_keys = {}
+
 function control.delayed_creation(e)
     local work_data = storage.delayed_work[1]
     if work_data then
         local player = game.players[work_data.player_index]
-        local max_proxies = settings.global["module-inserter-ex-proxies-per-tick"].value
-
-        local num = 0
+        local remaining = settings.global["module-inserter-ex-proxies-per-tick"].value
         for key, entity in pairs(work_data.entities) do
             work_data.entities[key] = nil
-            if not entity.valid then
-                goto continue
-            end
-            --skip the entity if it is a tile ghost
-            if entity.type == "tile-ghost" then
-                goto continue
-            end
-
-            local is_ghost = entity.type == "entity-ghost"
-
-            local ent_name
-            if is_ghost then
-                ent_name = entity.ghost_name
-            else
-                ent_name = entity.name
-            end
-
-            ent_name = util.convert_entity_name(ent_name)
-
-            if not storage.name_to_slot_count[ent_name] then
-                -- No module in this entity (e.g. stone furnace)
-                goto continue
-            end
-
-            --- @type PrototypeWithQuality?
-            local recipe = nil
-            recipe = util.recipe_pair_from_entity(entity)
-
-            local cache_key
-            if recipe then
-                cache_key = ent_name .. "|" .. recipe.name .. "|" .. recipe.quality
-            else
-                cache_key = ent_name
-            end
-
-
-            local cached_value = work_data.entity_recipe_to_config_cache[cache_key]
-            local messages
-            if cached_value == nil then
-                local set_to_use = util.find_module_set_to_use_for_entity(ent_name, recipe, work_data.preset)
-                if set_to_use == true then
-                    cached_value = true
-                else
-                    cached_value, messages = util.choose_module_config_from_set(ent_name, recipe, set_to_use)
-                end
-                work_data.entity_recipe_to_config_cache[cache_key] = cached_value
-            end
-
-            if cached_value == true then
-                goto continue -- Don't set anything on this entity type
-            end
-
-            if cached_value then
-                util.create_request_proxy(entity, cached_value --[[@as ModuleConfig]], true)
-            end
-            if messages then
-                for k, v in pairs(messages) do
-                    work_data.result_messages[k] = v
-                end
-            end
-            num = num + 1
-            if (num >= max_proxies) then
-                break
-            end
-            ::continue::
+            service_target(work_data, entity)
+            remaining = remaining - 1 -- skipped/invalid targets consume a visit too
+            if remaining == 0 then break end
         end
         if not next(work_data.entities) then
             for _, message in pairs(work_data.result_messages) do
                 if player then player.print(message) end
             end
+            target_keys[work_data] = nil
             table.remove(storage.delayed_work, 1)
         end
     end
@@ -165,26 +127,61 @@ end
 
 -- A later selection supersedes queued intent for those entities only, not for the
 -- unaffected part of an older selection (including jobs saved across a reload).
+local function scan_targets(work, numbers, unnumbered)
+    local index = {size = 0}
+    for key, entity in pairs(work.entities) do
+        if entity.valid then
+            local number = entity.unit_number
+            if number then
+                if numbers[number] then work.entities[key] = nil
+                else
+                    local slot = index[number]
+                    if not slot then index[number] = key; index.size = index.size + 1
+                    elseif type(slot) == "table" then slot[#slot + 1] = key
+                    else index[number] = {slot, key} end -- duplicate in a saved job
+                end
+            else
+                for _, target in ipairs(unnumbered) do
+                    if target == entity then work.entities[key] = nil; break end
+                end
+            end
+        end
+    end
+    target_keys[work] = index
+end
+
+local function discard_live(entities, key)
+    -- A slot may already have run, or its entity may have become invalid since indexing.
+    local entity = entities[key]
+    if entity and entity.valid then entities[key] = nil end
+end
+
 local function discard_older_targets(entities)
     if not storage.delayed_work[1] then return end
-    local numbers, unnumbered = {}, {}
+    local numbers, unnumbered, count = {}, {}, 0
     for _, entity in pairs(entities) do
         if entity.valid then
             local number = entity.unit_number
-            if number then numbers[number] = true else unnumbered[#unnumbered + 1] = entity end
+            if not number then unnumbered[#unnumbered + 1] = entity
+            elseif not numbers[number] then numbers[number] = true; count = count + 1 end
         end
     end
+    if count == 0 and not unnumbered[1] then return end
     for _, work in ipairs(storage.delayed_work) do
-        for key, entity in pairs(work.entities) do
-            if entity.valid then
-                local number = entity.unit_number
-                local superseded = number and numbers[number]
-                if not number then
-                    for _, target in ipairs(unnumbered) do
-                        if target == entity then superseded = true; break end
-                    end
+        local index = target_keys[work]
+        if not index or unnumbered[1] then
+            scan_targets(work, numbers, unnumbered) -- LuaObject equality, not table-key identity
+        else
+            -- Probe the smaller numbered set. Never compact the sparse job or change its order.
+            local small = count <= index.size and numbers or index
+            for number in pairs(small) do
+                local slot = index[number]
+                if numbers[number] and slot then
+                    if type(slot) == "table" then
+                        for _, key in ipairs(slot) do discard_live(work.entities, key) end
+                    else discard_live(work.entities, slot) end
+                    index[number] = nil; index.size = index.size - 1
                 end
-                if superseded then work.entities[key] = nil end
             end
         end
     end
@@ -456,6 +453,7 @@ local function migrate_to_v_7()
 end
 
 script.on_configuration_changed(function(e)
+    target_keys = {}
     -- Special handling to do the major migration to v 7 first (nukes all player data)
     local changes = e.mod_changes[script.mod_name]
     local old_version = changes and changes.old_version
@@ -509,7 +507,7 @@ gui.handle_events()
 
 --- @return table<string, fun(e: flib.GuiEventData)>
 local function make_handler_table()
-    handler_table = {}
+    local handler_table = {}
     for group_name, group in pairs(mi_gui.handlers) do
         for name, func in pairs(group) do
             handler_table[group_name .. "_" .. name] = func

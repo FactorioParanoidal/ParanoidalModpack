@@ -2,6 +2,7 @@
 Version: 7.4.1
 Date: 2026-02-04
   Optimizations:
+    - Count skipped targets against the per-tick module work limit. Repeated selections of numbered entities use a lazy index of earlier jobs without changing FIFO order or the last selection's precedence.
     - Do not index the new selection for supersession when there are no older module jobs.
     - Paranoidal: use one conditional nth-tick interval of 1 for queued work instead of re-registering an absolute period every step; restore saved queues without changing their budget or order.
   Locale:
