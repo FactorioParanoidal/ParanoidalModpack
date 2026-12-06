@@ -11,12 +11,21 @@ than through a full scan every cycle; topology changes still rebuild the queue
 at a cycle boundary. Full synchronization when enabling solar occlusion or
 changing the mod configuration still scans existing panels.
 
-Multiplayer queues, diagonal movement, cross-surface see-through, and solar
-panel teleport/clone bookkeeping are corrected. Texture, coverage, lifetime,
-opacity/solar formulas, RNG-based rotation and blend coefficients are unchanged.
-The upstream inclusive batch bounds and cycle-end pause are retained: the
-configured batch size N can process N+1 entries, as before.
-No FPS/UPS improvement percentage is claimed without a representative benchmark.
+Cloud discovery and updates use bounded cursors over the camera and keep the
+original world texture and size. An empty render cache needs no update refill.
+Each live cloud reuses a visual pollution sample for 30 ticks; interaction-area
+opacity limits still apply at each service. Clean clouds fade out and are then
+retired after a fresh sample. Runtime settings reuse the existing render objects
+rather than restarting visual discovery from scratch. Solar reads are separate.
+No FPS/UPS improvement is claimed without a representative benchmark.
+
+**Dense smog at screen edges** is a per-player setting enabled by default.
+It adds static, click-through gradients where the peripheral samples are dense,
+leaving the centre clear. This is concealment, not a scene blur. It accounts for
+world DPI separately from GUI scale. The mask is limited to the character view;
+it does not activate on the map, in the remote controller or while holding an item
+or using a window. It samples only a few points per edge at the regular round-robin camera
+poll; sharp pollution boundaries and HUD clearance are not pixel-exact.
 
 Do you feel like your factory is _too clean_? A gross, smoggy atmosphere might be what you need. This mod adds a visible pollution cloud, based on the actual pollution in the area. It can also reduce the effectiveness of solar panels based on how occluded they are by pollution. It's quite configurable, and very efficient, compared to similar but older mods.
 

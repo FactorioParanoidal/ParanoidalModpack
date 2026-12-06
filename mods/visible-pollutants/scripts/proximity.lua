@@ -151,8 +151,19 @@ function Proximity.poll_camera()
   local players = game.connected_players
   if #players == 0 then return end
   local index = (storage.camera_poll_player - 1) % #players + 1
-  Proximity.add_sprites_near_player(players[index])
+  local player = players[index]
+  Proximity.add_sprites_near_player(player)
   storage.camera_poll_player = index % #players + 1
+  return player
+end
+
+function Proximity.rescan_visible_area()
+  Proximity.ensure_camera_storage()
+  for _, view in pairs(storage.player_view_requests) do
+    view.scan_remaining = view.count
+    view.next_scan_tick = game.tick
+  end
+  storage.camera_discovery_next_tick = game.tick
 end
 
 local function next_coordinate(view, cursor_name)
@@ -207,7 +218,7 @@ function Proximity.discover_sprites()
           local surface = game.surfaces[view.surface]
           if surface and surface.valid then
             local _, was_created = Sprite.ensure_existence_if_polluted(surface,
-              Grid.from_cell_position({ x = x, y = y }))
+              Grid.from_cell_position({ x = x, y = y }), true)
             if was_created then created = created + 1 end
           end
         end

@@ -96,6 +96,13 @@ data:extend({
   },
   {
     type = "bool-setting",
+    name = Settings.EdgeSmog,
+    setting_type = "runtime-per-user",
+    order = "o",
+    default_value = true,
+  },
+  {
+    type = "bool-setting",
     name = Settings.UpdateChartColors,
     setting_type = "startup",
     order = "j",

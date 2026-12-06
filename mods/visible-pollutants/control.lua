@@ -4,6 +4,7 @@ Proximity = require("scripts.proximity")
 Solar = require("scripts.solar")
 Pollution = require("scripts.pollution")
 Settings = require("scripts.settings")
+local EdgeSmog = require("scripts.edge-smog")
 
 -- Paranoidal portal-patch: refresh our factor when NightBrightness changes season.
 remote.add_interface("visible-pollutants", {
@@ -26,6 +27,7 @@ end)
 script.on_configuration_changed(function(event)
   Settings.update_caches()
   Settings.startup_settings_changed()
+  EdgeSmog.hide_all()
   Sprite.init_storage()
   Pollution.init_storage()
   Proximity.init_storage()
@@ -36,13 +38,20 @@ end)
 
 ---@param event EventData.on_runtime_mod_setting_changed
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-  if string.sub(event.setting, 1, #script.mod_name) ~= script.mod_name then return end
+  local setting = event.setting
+  if setting == Settings.EdgeSmog then
+    if event.player_index then EdgeSmog.remove(event.player_index) end
+    return
+  end
+  if event.setting_type ~= "runtime-global" or string.sub(setting, 1, #script.mod_name + 1) ~= script.mod_name .. "-" then return end
   Settings.update_caches()
-  Sprite.init_storage()
-  Pollution.init_storage()
-  Proximity.init_storage()
-  Proximity.add_sprites_near_players()
-  Solar.on_setting_changed(event.setting)
+  if setting == Settings.MinConsideredPollution or setting == Settings.MaxConsideredPollution
+      or setting == Settings.PollutionRangeExponent then
+    Sprite.invalidate_pollution_samples()
+    Proximity.rescan_visible_area()
+    EdgeSmog.hide_all()
+  end
+  Solar.on_setting_changed(setting)
 end)
 
 script.on_load(function()
@@ -57,35 +66,40 @@ end)
 ---@param event EventData.on_player_removed
 script.on_event({ defines.events.on_player_removed, defines.events.on_player_left_game }, function(event)
   Proximity.remove_player_storage(event.player_index)
+  EdgeSmog.remove(event.player_index)
 end)
 
----@param event EventData.on_player_changed_surface
 script.on_event({ defines.events.on_player_changed_surface,
+  defines.events.on_player_controller_changed,
   defines.events.on_player_display_resolution_changed,
   defines.events.on_player_display_scale_changed,
   defines.events.on_player_display_density_scale_changed }, function(event)
+  EdgeSmog.hide(event.player_index)
   Proximity.add_sprites_near_player(game.players[event.player_index])
 end)
 
 ---@param event EventData.on_player_changed_position
 script.on_event(defines.events.on_player_changed_position, function(event)
-  Proximity.add_sprites_near_player_if_moved(game.players[event.player_index])
-end)
-
----@param event EventData.on_player_controller_changed
-script.on_event(defines.events.on_player_controller_changed, function(event)
-  Proximity.add_sprites_near_player(game.players[event.player_index])
+  local player = game.players[event.player_index]
+  Proximity.add_sprites_near_player_if_moved(player)
+  if storage.edge_smog_players then EdgeSmog.on_moved(player) end
 end)
 
 ---@param event EventData.on_selected_entity_changed
 script.on_event(defines.events.on_selected_entity_changed, function(event)
+  local player = game.players[event.player_index]
   Proximity.ensure_camera_storage()
-  Proximity.set_selections_for_player(game.players[event.player_index])
+  Proximity.set_selections_for_player(player)
+  if storage.edge_smog_players then EdgeSmog.on_selection_changed(player) end
 end)
 
----@param event EventData.on_tick
-script.on_nth_tick(Proximity.ContextPollInterval, function(event)
-  Proximity.poll_camera()
+script.on_event({ defines.events.on_gui_opened, defines.events.on_player_cursor_stack_changed }, function(event)
+  if storage.edge_smog_players then EdgeSmog.hide(event.player_index) end
+end)
+
+script.on_nth_tick(Proximity.ContextPollInterval, function()
+  local player = Proximity.poll_camera()
+  if player then EdgeSmog.update(player) end
 end)
 
 ---@param event EventData.on_tick
@@ -140,7 +154,7 @@ script.on_event(defines.events.on_object_destroyed, function(event)
 end)
 
 script.on_event(defines.events.on_surface_deleted, function(event)
-  storage.sprites_by_surface_cells[event.surface_index] = nil
+  Sprite.on_surface_deleted(event.surface_index)
   storage.pollutant_color_by_surface[event.surface_index] = nil
   Proximity.on_surface_deleted(event.surface_index)
   Solar.on_surface_deleted(event.surface_index)

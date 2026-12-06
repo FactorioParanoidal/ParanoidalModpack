@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.6.0
+Date: 2026-12-06
+  Features:
+    - Dense smog at the screen edges is enabled by default and can be disabled per player. The static mask is separate from world clouds and solar output.
+  Optimizations:
+    - Skip empty visual queue refills, reuse each live cloud's pollution sample for 30 ticks, and leave the solar sampling path unchanged.
+    - Retire clouds that fade out after a fresh clean-air sample. Apply runtime visual settings without clearing the cloud cache.
+  Bugfixes:
+    - Support high-DPI edge smog with density-aware world sampling and styled GUI strips; leave extra space around the minimap and mod toolbar.
+---------------------------------------------------------------------------------------------------
 Version: 9.4.6
 Date: 2026-10-12
   Optimizations:
