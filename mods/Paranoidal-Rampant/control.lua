@@ -1652,6 +1652,29 @@ local function onScriptTriggerEffect(event)
 	end
 end
 
+local function nextTickMap(maps, cursor)
+    local index, map = next(maps, cursor)
+    local firstIndex, firstMap
+    if not index then
+        firstIndex, firstMap = next(maps)
+        index, map = firstIndex, firstMap
+    end
+    local start = index
+    for scanned = 1, 1001 do
+        if not map or not map.suspended or map.surface.name == "nauvis" then
+            return index, map
+        end
+        -- Keep the old scan limit and fallback when no eligible map was found.
+        if scanned == 1001 then return firstIndex or index, firstMap or map end
+        index, map = next(maps, index)
+        if not index then
+            firstIndex, firstMap = next(maps)
+            index, map = firstIndex, firstMap
+        end
+        if index == start then return firstIndex, firstMap end
+    end
+end
+
 script.on_event(defines.events.on_tick,
                 function ()
                     local gameRef = game
@@ -1674,17 +1697,8 @@ script.on_event(defines.events.on_tick,
 					processProtectedUnits()
 					
                     local map = universe.activeMap
-					local mapCounter = 0			-- it looks very much like some mods are able to remove the main world. If this happens and there are no worlds left with biters, it will turn out to be an endless cycle.
                     if (not map) or map.suspended or (universe.processedChunks > #map.processQueue) then
-						repeat
-							universe.mapIterator, map = next(universe.maps, universe.mapIterator)
-							if not map then
-								universe.mapIterator, map = next(universe.maps, nil)	
-								break
-							end
-							mapCounter = mapCounter + 1
-						until map and ((not map.suspended) or (map.surface.name == "nauvis") or (mapCounter > 1000))	-- nauvis cant be suspended, but just in case...
-						
+                        universe.mapIterator, map = nextTickMap(universe.maps, universe.mapIterator)
                         universe.processedChunks = 0
                         universe.activeMap = map
                     end
