@@ -1,6 +1,6 @@
 -- Delayed tasks: storage.sched[tick] = { {kind = ..., ...}, ... }.
--- on_tick is registered only while tasks are pending. Every task kind has a handler; tasks over
--- the per-tick budget move to the next tick, so a huge fire never runs in one tick.
+-- Small due buckets run directly. During a backlog, retain cursors instead of copying the
+-- unserved tail every tick. Two FIFO lanes let ordinary tasks pass quota-blocked explosions.
 local FO = require("scripts.registry")
 local C = require("scripts.config")
 
@@ -28,12 +28,27 @@ end
 local on_tick
 local ticking = false -- registration state of on_tick in this Lua state (set again in on_load)
 
+function M.pending()
+  return storage.flo_ready ~= nil or (storage.sched ~= nil and next(storage.sched) ~= nil)
+end
+
 function M.sync()
-  local sched = storage.sched
-  local want = sched ~= nil and next(sched) ~= nil
+  local want = M.pending()
   if want == ticking then return end
   ticking = want
   script.on_event(defines.events.on_tick, want and on_tick or nil)
+end
+
+-- Index original positions, not copies of tasks (some handlers reschedule the same table).
+local function index_task(bucket, i)
+  local kind = bucket[i].kind == "explode" and "blast" or "normal"
+  local lane = bucket[kind]
+  if not lane then lane = {}; bucket[kind] = lane end
+  lane[#lane + 1] = i
+end
+
+local function index_bucket(bucket)
+  for i = 1, #bucket do index_task(bucket, i) end
 end
 
 function M.schedule(delay, task)
@@ -42,19 +57,20 @@ function M.schedule(delay, task)
     sched = {}
     storage.sched = sched
   end
-  local was_empty = next(sched) == nil
   local tick = game.tick + math.max(1, math.floor(delay))
   local bucket = sched[tick]
   if not bucket then
     bucket = {}
     sched[tick] = bucket
   end
-  bucket[#bucket + 1] = task
-  if was_empty then M.sync() end
-end
-
-function M.pending()
-  return storage.sched ~= nil and next(storage.sched) ~= nil
+  local i = #bucket + 1
+  bucket[i] = task
+  if bucket.normal or bucket.blast then
+    index_task(bucket, i)
+  elseif i > C.MAX_TASKS_PER_TICK then
+    index_bucket(bucket) -- normally just limit + 1 entries; older saves can have larger buckets
+  end
+  if not ticking then M.sync() end
 end
 
 function M.next_ignition()
@@ -102,34 +118,87 @@ local function idle_cleanup()
   storage.checked_n = nil
 end
 
+-- Each FIFO holds flat segments, one per original due tick. Within a segment the
+-- original bucket index breaks ties, even when both classes arrive interleaved.
+local function push(ready, kind, bucket, positions, due)
+  if not positions then return end
+  local q = ready[kind]
+  if not q then q = { head = 1, tail = 0 }; ready[kind] = q end
+  q.tail = q.tail + 1
+  q[q.tail] = { due = due, tasks = bucket, positions = positions, at = 1, last = #positions }
+end
+
+local function run_task(task)
+  local handler = handlers[task.kind]
+  if handler then handler(task) end
+end
+
+local function take(ready, kind, segment)
+  local at = segment.at
+  local i = segment.positions[at]
+  local task = segment.tasks[i]
+  segment.tasks[i], segment.positions[at] = nil, nil
+  if at < segment.last then
+    segment.at = at + 1
+  else
+    local q = ready[kind]
+    q[q.head] = nil
+    q.head = q.head + 1
+    if q.head > q.tail then ready[kind] = nil end
+  end
+  run_task(task)
+end
+
+local function run_due(bucket, tick)
+  local ready = storage.flo_ready
+  if bucket and not ready and #bucket <= C.MAX_TASKS_PER_TICK then
+    -- Keep the common case as one dense-array pass, with no scheduler tables to allocate.
+    local blocked
+    for i = 1, #bucket do
+      local task = bucket[i]
+      if task.kind ~= "explode" or M.take_explosion_budget() then
+        bucket[i] = nil
+        run_task(task)
+      else
+        blocked = blocked or {}
+        blocked[#blocked + 1] = i
+      end
+    end
+    if blocked then
+      ready = {}; push(ready, "blast", bucket, blocked, tick); storage.flo_ready = ready
+    end
+    return
+  end
+  if not ready and not bucket then return end
+  ready = ready or {}
+  if bucket then
+    if not (bucket.normal or bucket.blast) then index_bucket(bucket) end
+    push(ready, "normal", bucket, bucket.normal, tick)
+    push(ready, "blast", bucket, bucket.blast, tick)
+  end
+  local blasts_allowed = true
+  for _ = 1, C.MAX_TASKS_PER_TICK do
+    local normal = ready.normal and ready.normal[ready.normal.head]
+    local blast = blasts_allowed and ready.blast and ready.blast[ready.blast.head]
+    if blast and (not normal or blast.due < normal.due or (blast.due == normal.due and
+        blast.positions[blast.at] < normal.positions[normal.at])) then
+      blasts_allowed = M.take_explosion_budget() -- ordinary handlers can spend it too
+      if blasts_allowed then take(ready, "blast", blast)
+      elseif normal then take(ready, "normal", normal) else break end
+    elseif normal then take(ready, "normal", normal)
+    else break end
+  end
+  storage.flo_ready = (ready.normal or ready.blast) and ready or nil
+end
+
 on_tick = function(event)
   local sched = storage.sched
   local tick = event.tick
   if sched then
     bind_legacy(sched)
     local bucket = sched[tick]
-    if bucket then
-      sched[tick] = nil
-      local done, deferred = 0, nil
-      for i = 1, #bucket do
-        local task = bucket[i]
-        if done < C.MAX_TASKS_PER_TICK and (task.kind ~= "explode" or M.take_explosion_budget()) then
-          done = done + 1
-          local handler = handlers[task.kind]
-          if handler then handler(task) end
-        else
-          deferred = deferred or {}
-          deferred[#deferred + 1] = task
-        end
-      end
-      if deferred then
-        local nxt = sched[tick + 1]
-        if nxt then
-          for _, task in ipairs(nxt) do deferred[#deferred + 1] = task end
-        end
-        sched[tick + 1] = deferred
-      end
-    end
+    sched[tick] = nil
+    run_due(bucket, tick)
 
     -- Safety net: a bucket in the past (e.g. edited save) would block the handler forever.
     if tick % 600 == 0 then
@@ -144,7 +213,7 @@ on_tick = function(event)
       end
     end
 
-    if next(sched) == nil then idle_cleanup() end
+    if not M.pending() then idle_cleanup() end
   else
     idle_cleanup()
   end
