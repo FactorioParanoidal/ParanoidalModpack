@@ -142,9 +142,10 @@ local function deploy(record, unit_name, quality)
   return true
 end
 
-local function process(record)
+-- Turn completed crafts into queued droids without deploying them. Before removal this
+-- also captures crafts that finished between checks, while the machine is still readable.
+function spawners.collect_completed(record)
   local entity = record.entity
-  if not entity.valid then return end
   local pending = record.pending
 
   -- finished deploy crafts since the last check
@@ -165,6 +166,13 @@ local function process(record)
     end
   end
   record.unit, record.quality = unit, quality_name
+end
+
+local function process(record)
+  local entity = record.entity
+  if not entity.valid then return end
+  spawners.collect_completed(record)
+  local pending = record.pending
 
   if #pending > 0 then
     local fd = state.force_data(entity.force)

@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026.10.25
   Bugfixes:
+    - Recover droids from deploy crafts that finished just before mining, death or a script-raised removal, even if the deployer had not been polled yet. Ignore destruction notifications belonging to non-entity IDs.
     - Resume deployer rotation at the immediate successor of a removed deployer.
     - Remove the trailing changelog separator without a version.
     - Force merges preserve discovered patrol chunks, pending scans and visit times.

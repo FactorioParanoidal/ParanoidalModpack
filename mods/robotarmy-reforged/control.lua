@@ -112,8 +112,7 @@ local function forget_structure(unit_number)
   end
 end
 
-local function on_object_destroyed(event)
-  local unit_number = event.useful_id
+local function forget_entity(unit_number)
   if not unit_number or unit_number == 0 then return end
   if storage.units[unit_number] then
     storage.units[unit_number] = nil
@@ -136,6 +135,16 @@ local function on_object_destroyed(event)
     return
   end
   forget_structure(unit_number)
+end
+
+local function on_object_destroyed(event)
+  if event.type == defines.target_type.entity then forget_entity(event.useful_id) end
+end
+
+local function collect_before_removal(event)
+  local entity = event.entity
+  local record = entity.valid and storage.spawners[entity.unit_number]
+  if record then spawners.collect_completed(record) end
 end
 
 ------------------------------------------------------------------------------------------
@@ -205,7 +214,7 @@ end
 --- Drops references to entities that disappeared without an event (removed prototypes).
 local function cleanup()
   for unit_number, unit in pairs(storage.units) do
-    if not unit.valid then on_object_destroyed({useful_id = unit_number}) end
+    if not unit.valid then forget_entity(unit_number) end
   end
   for unit_number, record in pairs(storage.structures) do
     local fd = storage.forces[record.force]
@@ -296,6 +305,7 @@ end
 
 --- Kill counter of the droids (script/ranks.lua) and the quick reaction force (script/qrf.lua).
 local function on_entity_died(event)
+  collect_before_removal(event)
   local cause = event.cause
   if cause and cause.valid and is_droid[cause.name] and cause.force.is_enemy(event.entity.force) then
     ranks.on_kill(cause)
@@ -442,6 +452,11 @@ script.on_event(defines.events.script_raised_built, on_built, built_filter)
 script.on_event(defines.events.script_raised_revive, on_built, built_filter)
 script.on_event(defines.events.on_entity_cloned, on_built, built_filter)
 script.on_event(defines.events.on_object_destroyed, on_object_destroyed)
+local deployer_filter = {{filter = "name", name = B.assembler}, {filter = "name", name = B.station}}
+for _, event in ipairs({defines.events.on_pre_player_mined_item, defines.events.on_robot_pre_mined,
+    defines.events.on_space_platform_pre_mined, defines.events.script_raised_destroy}) do
+  script.on_event(event, collect_before_removal, deployer_filter)
+end
 
 script.on_event(defines.events.on_tick, on_tick)
 script.on_nth_tick(config.CIRCUIT_PERIOD, circuit.on_nth_tick)
