@@ -171,22 +171,43 @@ local function on_upgrade_order_changed(event)
 end
 script.on_event({defines.events.on_cancelled_upgrade, defines.events.on_marked_for_upgrade}, on_upgrade_order_changed)
 
+-- A selected entity can disappear while all its trackers are disconnected.
+-- Restore the listener from stored jobs on load, without registering it on an idle map.
+local monitoring_ghosts = false
+local function sync_ghost_monitoring()
+    local needed = false
+    for _, playerdata in pairs(storage.playerdata or {}) do
+        local job = playerdata.job
+        if job and job.ghosts and next(job.ghosts) then
+            needed = true
+            break
+        end
+    end
+    if needed ~= monitoring_ghosts then
+        script.on_event(defines.events.on_object_destroyed, needed and on_ghost_destroyed or nil)
+        monitoring_ghosts = needed
+    end
+end
+
 ---Handles `on_object_destroyed` by looking up `event.useful_id` in ghost tables and updates
 ---requests tables where appropriate
 ---@param event EventData.on_object_destroyed Event table
 function on_ghost_destroyed(event)
-    -- Since even ghost tiles have `unit_number`, exit if none is provided
-    if not event.useful_id then return end
+    if event.type ~= defines.target_type.entity or event.useful_id == 0 then return end
 
-    -- Iterate over each player, and update their requests if they were tracking the entity
+    local resync = false
     for player_index, playerdata in pairs(storage.playerdata) do
-        if (playerdata.is_active or next(playerdata.logistic_requests)) and playerdata.job.ghosts[event.useful_id] then
-            local job = playerdata.job
-            subtract_items(job, job.ghosts[event.useful_id])
+        local job = playerdata.job
+        local items = job.ghosts[event.useful_id]
+        if items then
+            subtract_items(job, items)
             job.ghosts[event.useful_id] = nil
-            register_update(player_index, event.tick)
+            resync = resync or not next(job.ghosts)
+            -- Reconnecting players will refresh their inventory/requests on join.
+            if playerdata.luaplayer.connected then register_update(player_index, event.tick) end
         end
     end
+    if resync then sync_ghost_monitoring() end
 end
 
 ---Handles `on_nth_tick`—processes data for players who have had data updates. Aborts and
@@ -207,6 +228,7 @@ function on_nth_tick(event)
                     Gui.update_list(player_index)
                 elseif not next(playerdata.logistic_requests) then
                     playerdata.job = {area={}, ghosts={}, requests={}, requests_sorted={}}
+                    sync_ghost_monitoring()
                 end
             end
             if next(playerdata.logistic_requests) or playerdata.has_updates then pending = true end
@@ -219,3 +241,5 @@ function on_nth_tick(event)
     if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
     if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
 end
+
+return sync_ghost_monitoring

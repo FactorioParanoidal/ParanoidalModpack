@@ -496,13 +496,11 @@ function register_inventory_monitoring(state)
             on_player_main_inventory_changed)
         script.on_event(defines.events.on_player_cursor_stack_changed,
             on_player_main_inventory_changed)
-        script.on_event(defines.events.on_object_destroyed, on_ghost_destroyed)
     elseif state == false and storage.events.inventory then
         storage.events.inventory = false
 
         script.on_event(defines.events.on_player_main_inventory_changed, nil)
         script.on_event(defines.events.on_player_cursor_stack_changed, nil)
-        script.on_event(defines.events.on_object_destroyed, nil)
     end
 end
 

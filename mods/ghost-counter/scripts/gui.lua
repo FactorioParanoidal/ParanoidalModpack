@@ -1,4 +1,5 @@
 local Requests = require("scripts.requests")
+local sync_ghost_monitoring = require("scripts/events")
 Gui = {}
 
 ---Toggles mod GUI on or off
@@ -36,6 +37,7 @@ function Gui.toggle(player_index, state)
         if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
         if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
     end
+    sync_ghost_monitoring()
 end
 
 ---Make mod GUI

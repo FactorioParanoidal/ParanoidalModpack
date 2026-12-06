@@ -2,7 +2,7 @@ mod_prefix = "ghost-counter-"
 NAME = require("shared/constants")
 
 require("scripts/core")
-require("scripts/events")
+local sync_ghost_monitoring = require("scripts/events")
 require("scripts/gui")
 
 ---Creates all necessary global tables.
@@ -23,14 +23,14 @@ script.on_init(on_init)
 
 ---Re-setups conditional event handlers.
 function on_load()
-    -- Inventory/entity event handlers
+    -- Inventory events are gated by connected users; destruction follows the tracked jobs.
     if storage.events.inventory then
         script.on_event(defines.events.on_player_main_inventory_changed,
             on_player_main_inventory_changed)
         script.on_event(defines.events.on_player_cursor_stack_changed,
             on_player_main_inventory_changed)
-        script.on_event(defines.events.on_object_destroyed, on_ghost_destroyed)
     end
+    sync_ghost_monitoring()
 
     -- Logistics event handler
     if storage.events.logistics then
@@ -61,6 +61,7 @@ function on_configuration_changed()
             register_update(playerdata.index, game.tick)
         end
     end
+    sync_ghost_monitoring()
 end
 script.on_configuration_changed(on_configuration_changed)
 
@@ -89,6 +90,7 @@ script.on_event(defines.events.on_player_left_game, on_player_left_game)
 ---@param event EventData.on_player_removed Event table
 function on_player_removed(event)
     storage.playerdata[event.player_index] = nil
+    sync_ghost_monitoring()
 
     if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
     if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end

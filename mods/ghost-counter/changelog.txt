@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
+  Bugfixes:
+    - Track the destruction of selected ghosts, upgrade targets and request proxies while their owners are offline. Ignore destruction notifications for non-entities and stop listening when no selected objects remain.
   Locale:
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-24
