@@ -1,12 +1,11 @@
 local function get_stack_size(inserter, prototype)
-    local stack_size = inserter.inserter_stack_size_override
-    if stack_size > 0 then
-        return stack_size
-    end
-    if prototype.bulk then
-        return 1 + prototype.inserter_stack_size_bonus + inserter.force.bulk_inserter_capacity_bonus
-    end
-    return 1 + prototype.inserter_stack_size_bonus + inserter.force.inserter_stack_size_bonus
+    local limit = inserter.inserter_stack_size_override
+    if limit == 1 then return 1 end
+    local force = inserter.force
+    local bonus = prototype.bulk and force.bulk_inserter_capacity_bonus or force.inserter_stack_size_bonus
+    local capacity = 1 + prototype.inserter_stack_size_bonus + bonus
+    -- The configured limit can only reduce the hand's available capacity.
+    return limit > 0 and limit < capacity and limit or capacity
 end
 
 return {

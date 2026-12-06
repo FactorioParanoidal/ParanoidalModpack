@@ -6,7 +6,7 @@
   "author": "curiosity-a",
   "contact": "",
   "homepage": "",
-  "description": "Displays the throughput of the selected inserter (under ideal conditions).\nNow with a measuring tool for live testing.",
+  "description": "Shows the hovered inserter's estimated throughput (≈ items/s). The estimate accounts for the pickup and drop positions and the hand size. With belts, actual throughput can vary with item lane, movement and availability. Use /it-stopwatch to measure a working setup. The toolbar button toggles the display.",
   "dependencies": [
     "base >= 2.0"
 	]

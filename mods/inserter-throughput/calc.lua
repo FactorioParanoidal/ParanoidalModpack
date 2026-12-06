@@ -1,67 +1,39 @@
 local abs = math.abs
 local sqrt = math.sqrt
-local acos = math.acos
-local round_up = math.ceil
+local atan2 = math.atan2
+local ceil = math.ceil
+local floor = math.floor
+local max = math.max
 local full_circle_in_radians = math.pi * 2
 local item_size_on_belt = 0.25 -- in tiles
-local inserter_angle_precision = 0.001 -- hardcoded game mechanic, or so it seems
 
--- belt speed in tiles per tick
--- inserters can put items in the vicinity of their drop spot,
--- as long as there is no item center directly beneath them
--- e.g. they can place the second item on the very next tick
--- also, the inserter can put down an item either before or after
--- the belt moves in a given tick (usually before)
--- picking items up is vastly more complex and therefore not implemented
+-- Same idealized spacing model, without visiting every intervening tick.
+-- After the first item, there is at most one placement per tick. The last placement also
+-- needs the belt to have advanced strictly more than (remaining - 1) item widths by its next move.
 local function get_belt_penalty(belt_speed, stack_size)
-    local penalty = 0
-    stack_size = stack_size - 1
-    local item_center_offset = belt_speed
-    local acted = true
-    while stack_size > 0 do
-        if item_center_offset > 0 then
-            stack_size = stack_size - 1
-            item_center_offset = item_center_offset - item_size_on_belt
-            acted = true
-        end
-        item_center_offset = item_center_offset + belt_speed
-        if not acted and (item_center_offset > 0) then
-            stack_size = stack_size - 1
-            item_center_offset = item_center_offset - item_size_on_belt
-            acted = true
-        end
-        penalty = penalty + 1
-        acted = false
-    end
-    return penalty
+    local remaining = stack_size - 1
+    return max(remaining, floor((remaining - 1) * item_size_on_belt / belt_speed))
 end
 
-local function calc(rotation_speed, extension_speed, pickup_vector, drop_vector, stack_size, pickup_belt_speed, drop_belt_speed)
-    local pickup_x, pickup_y = pickup_vector[1], pickup_vector[2]
-    local drop_x, drop_y = drop_vector[1], drop_vector[2]
+local function calc(rotation_speed, extension_speed, pickup_x, pickup_y, drop_x, drop_y, stack_size, pickup_belt_speed, drop_belt_speed)
+    if pickup_belt_speed == 0 or drop_belt_speed == 0 then return 0 end
+
     local pickup_length = sqrt(pickup_x * pickup_x + pickup_y * pickup_y)
     local drop_length = sqrt(drop_x * drop_x + drop_y * drop_y)
-    -- get angle from the dot product
-    local angle = 0
+    local rotation_ticks = 0
     if pickup_length > 0 and drop_length > 0 then
-        local ratio = (pickup_x * drop_x + pickup_y * drop_y) / (pickup_length * drop_length)
-        if ratio > 1 then ratio = 1
-        elseif ratio < -1 then ratio = -1 end
-        angle = acos(ratio)
+        local cross = pickup_x * drop_y - pickup_y * drop_x
+        local dot = pickup_x * drop_x + pickup_y * drop_y
+        local angle = atan2(abs(cross), dot) / full_circle_in_radians
+        if angle > 0 then
+            rotation_ticks = ceil(angle / rotation_speed) - 1
+        end
     end
-    -- convert it to circles
-    -- the inserter doesn't have to swing all the way, only within a certain angle of destination
-    angle = angle / full_circle_in_radians - inserter_angle_precision
-    -- rotation speed is in circles per tick
-    local ticks_per_cycle = 2 * round_up(angle / rotation_speed)
-    local extension_time = 2 * round_up(abs(pickup_length - drop_length) / extension_speed)
-    if ticks_per_cycle < extension_time then
-        ticks_per_cycle = extension_time
-    end
-    -- inserters can not pick up and put down items in the same tick, so the full cycle is at least two ticks
-    if ticks_per_cycle < 2 then
-        ticks_per_cycle = 2
-    end
+    -- Match the measured 2.1.24 angular thresholds; radial timing at exact multiples
+    -- can still differ by one tick per leg. Rotation and extension overlap.
+    local reach_difference = abs(pickup_length - drop_length)
+    local extension_ticks = reach_difference > 0 and floor(reach_difference / extension_speed) or 0
+    local ticks_per_cycle = 2 * max(1, rotation_ticks, extension_ticks)
     if pickup_belt_speed and (stack_size > 1) then
         ticks_per_cycle = ticks_per_cycle + get_belt_penalty(pickup_belt_speed, stack_size)
     end

@@ -36,10 +36,6 @@ end
 
 -- LOGIC
 
-local function vector(from, to)
-    return {to.x - from.x, to.y - from.y}
-end
-
 local function number_to_string_with_precision(number, precision)
     local result = tostring(number)
     if precision > 0 then
@@ -94,13 +90,15 @@ local function get_throughput_info(inserter, precision, hand_size)
     local value = calc(
         prototype.get_inserter_rotation_speed(quality),
         prototype.get_inserter_extension_speed(quality),
-        vector(inserter_position, pickup_position),
-        vector(inserter_position, drop_position),
+        pickup_position.x - inserter_position.x,
+        pickup_position.y - inserter_position.y,
+        drop_position.x - inserter_position.x,
+        drop_position.y - inserter_position.y,
         hand_size,
         pickup_belt_speed,
         drop_belt_speed
     )
-    return {'', number_to_string_with_precision(value, precision), {'per-second-suffix'}}, hand_size
+    return {'', '≈ ', number_to_string_with_precision(value, precision), {'per-second-suffix'}}, hand_size
 end
 
 -- GUI
