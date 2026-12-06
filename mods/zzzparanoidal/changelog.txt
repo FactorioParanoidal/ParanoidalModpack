@@ -11,6 +11,7 @@ Version: 8.1.32
     - Infinite coal keeps its own mining time instead of receiving an unused top-level field.
     - Respect the unit-artifact switch and restore the faction loot rows. Explain which mod controls infinite-ore fluids, belt speeds and module settings.
     - Keep valid internal turret fuel, refresh connected gas-tank prompts after flushing, and keep the deployment deadline when turning a turret.
+    - Ignore destruction notifications from non-entity objects when removing the cable of a rail support; their IDs are not entity unit numbers.
     - Reconcile cable helpers when Blueprint Sandboxes changes the owning force of rail supports.
     - The burner assembling machine can combine up to five item ingredients, enough for the first electric assembler.
     - Keep the electronics recipe categories on ordinary assemblers when Bob's dedicated electronics machines are disabled. The Miles recipe and module adjustments follow the same switch.

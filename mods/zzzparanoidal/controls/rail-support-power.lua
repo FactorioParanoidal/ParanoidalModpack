@@ -137,7 +137,7 @@ function M.install()
 	end
 	on(defines.events.on_entity_cloned, function(e) attach(e.destination) end)
 	on(defines.events.on_object_destroyed, function(e)
-		if e.useful_id and storage.rail_support_poles and storage.rail_support_poles[e.useful_id] then
+		if e.type == defines.target_type.entity and storage.rail_support_poles and storage.rail_support_poles[e.useful_id] then
 			remove(e.useful_id)
 		end
 	end)
