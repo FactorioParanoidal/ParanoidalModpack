@@ -7,6 +7,7 @@ Date: 2026-10-18
     - Added per-user settings "Show only turrets short of ammo" (on by default) and "Shortage threshold, %" (default 100). A counter is shown only while the turret holds fewer magazines than the given share of its inserter fill limit (automated_ammo_count).
     - Empty turrets are now always shown (critical colour / full-urgency icon) instead of being skipped.
   Optimizations:
+    - Reuse friendship checks per force within one turret build event; preserve the existing coverage and scan schedule.
     - Honour the configured update frequency with an exact fractional work budget instead of rounding up every tick.
     - Unregister the empty on_tick handler; keep player discovery on its original 30-tick schedule and restore active work on load.
     - Preserve render objects when only the update frequency changes.

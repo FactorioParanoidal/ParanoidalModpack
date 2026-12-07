@@ -461,15 +461,28 @@ local function on_turret_built(event)
 	local pos = entity.position
 	local unit = entity.unit_number
 	local force = entity.force
+	local own, friends = force.index, nil
 	for pi, ps in pairs(storage.players) do
 		if ps.tick and ps.surface == surface_index and not ps.set[unit] then
 			local dx, dy = pos.x - ps.x, pos.y - ps.y
 			if dx * dx + dy * dy <= RADIUS_SQ then
 				local p = game.get_player(pi)
 				local pf = p and p.force
-				if pf and (force.index == pf.index or force.get_friend(pf)) then
-					ps.set[unit] = true
-					add_watch(unit, entity, pi)
+				if pf then
+					local index = pf.index
+					local visible = index == own
+					if not visible then
+						friends = friends or {}
+						visible = friends[index]
+						if visible == nil then
+							visible = force.get_friend(pf)
+							friends[index] = visible
+						end
+					end
+					if visible then
+						ps.set[unit] = true
+						add_watch(unit, entity, pi)
+					end
 				end
 			end
 		end
