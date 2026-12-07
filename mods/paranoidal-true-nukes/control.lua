@@ -37,9 +37,9 @@ end
 script.on_init(init_storage)
 script.on_configuration_changed(init_storage)
 
--- Index-keyed work is valid only for the lifetime of the admitting surface.
--- Retire it while the old index still denotes that surface, before it can be reused.
-script.on_event(defines.events.on_pre_surface_deleted, function(event)
+-- Work belongs to the old terrain, not just its surface index. A lab reset
+-- clears that terrain without deleting the surface; retire work before either operation.
+script.on_event({defines.events.on_pre_surface_deleted, defines.events.on_pre_surface_cleared}, function(event)
   local index = event.surface_index
   for id, wave in pairs(storage.blastWaves or {}) do
     if wave.s == index then storage.blastWaves[id] = nil end
