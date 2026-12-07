@@ -183,13 +183,25 @@ local function build()
 	end
 	table.sort(entity_names)
 	for _, list in pairs(variants) do table.sort(list) end
+	return {
+		entities = entities,
+		entity_names = entity_names,
+		canonical = canonical,
+		variants = variants,
+		place_items = place_items,
+		item_fuel = item_fuel,
+		item_ammo = item_ammo,
+	}
+end
 
-	-- Recipes that make the items of interest. Hidden ones (recycling, scripts) and
-	-- loops that give back an ingredient (hero ranks, defect repair) do not count.
+-- Only the researched picker needs manufacturing and raw-resource sources.
+-- Filling and validating existing rules use just the compatibility cache.
+local function research_index(c)
+	if c.item_recipes then return c end
 	local wanted = {}
-	for item in pairs(item_fuel) do wanted[item] = true end
-	for item in pairs(item_ammo) do wanted[item] = true end
-	for _, list in pairs(place_items) do
+	for item in pairs(c.item_fuel) do wanted[item] = true end
+	for item in pairs(c.item_ammo) do wanted[item] = true end
+	for _, list in pairs(c.place_items) do
 		for _, item in ipairs(list) do wanted[item] = true end
 	end
 	local item_recipes = {}
@@ -219,17 +231,8 @@ local function build()
 		end
 	end
 
-	return {
-		entities = entities,
-		entity_names = entity_names,
-		canonical = canonical,
-		variants = variants,
-		place_items = place_items,
-		item_recipes = item_recipes,
-		raw = raw,
-		item_fuel = item_fuel,
-		item_ammo = item_ammo,
-	}
+	c.item_recipes, c.raw = item_recipes, raw
+	return c
 end
 
 function M.get()
@@ -267,8 +270,7 @@ function M.fits(comp, item_name)
 	return cat ~= nil and comp.cats[cat] == true
 end
 
-local function recipe_enabled(force, item)
-	local list = M.get().item_recipes[item]
+local function recipe_enabled(force, list)
 	if not list then return false end
 	local recipes = force.recipes
 	for _, rname in ipairs(list) do
@@ -280,15 +282,19 @@ end
 
 -- Fuel/ammo the force can get: a researched recipe, a raw resource, or an item with no recipe.
 function M.item_learned(force, item)
-	local c = M.get()
-	if c.raw[item] or not c.item_recipes[item] then return true end
-	return recipe_enabled(force, item)
+	local c = research_index(M.get())
+	local recipes = c.item_recipes[item]
+	return c.raw[item] == true or not recipes or recipe_enabled(force, recipes)
 end
 
 -- A building is learned when one of its own items has a researched recipe.
 function M.entity_learned(force, name)
-	for _, item in ipairs(M.get().place_items[name] or {}) do
-		if recipe_enabled(force, item) then return true end
+	local c = M.get()
+	local items = c.place_items[name]
+	if not items then return false end
+	local recipes = research_index(c).item_recipes
+	for _, item in ipairs(items) do
+		if recipe_enabled(force, recipes[item]) then return true end
 	end
 	return false
 end
