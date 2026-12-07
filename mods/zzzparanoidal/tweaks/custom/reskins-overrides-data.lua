@@ -1,6 +1,5 @@
 -- Pack artwork; upstream Reskins files remain unchanged.
 return {
-    ["__reskins-angels__/graphics/entity/refining/clarifier/hr-clarifier-base.png"] = "__zzzparanoidal__/graphics/reskins-overrides/reskins-angels/entity/refining/clarifier/hr-clarifier-base.png",
     ["__reskins-angels__/graphics/icons/smelting/bearing-balls/ceramic-bearing-ball.png"] = "__zzzparanoidal__/graphics/reskins-overrides/reskins-angels/icons/smelting/bearing-balls/ceramic-bearing-ball.png",
     ["__reskins-angels__/graphics/icons/smelting/bearing-balls/cobalt-steel-bearing-ball.png"] = "__zzzparanoidal__/graphics/reskins-overrides/reskins-angels/icons/smelting/bearing-balls/cobalt-steel-bearing-ball.png",
     ["__reskins-angels__/graphics/icons/smelting/bearing-balls/nitinol-bearing-ball.png"] = "__zzzparanoidal__/graphics/reskins-overrides/reskins-angels/icons/smelting/bearing-balls/nitinol-bearing-ball.png",

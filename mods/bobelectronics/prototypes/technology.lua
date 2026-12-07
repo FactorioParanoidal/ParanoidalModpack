@@ -2,7 +2,7 @@ data:extend({
   {
     type = "technology",
     name = "bob-electronics",
-    icon = "__bobelectronics__/graphics/icons/technology/electronics.png",
+    icon = "__bobelectronics__/graphics/icons/basic-electronic-components.png",
     icon_size = 128,
     prerequisites = {
       "automation-science-pack",
@@ -36,7 +36,7 @@ data:extend({
   {
     type = "technology",
     name = "bob-advanced-processing-unit",
-    icon = "__bobelectronics__/graphics/icons/technology/advanced-electronics-3.png",
+    icon = "__bobelectronics__/graphics/icons/cpu.png",
     icon_size = 128,
     prerequisites = {
       "processing-unit",

@@ -65,8 +65,8 @@ end
 bobmods.lib.tech.add_recipe_unlock("bob-advanced-processing-unit", "bob-processing-electronics")
 bobmods.lib.tech.add_recipe_unlock("bob-advanced-processing-unit", "bob-multi-layer-circuit-board")
 
-data.raw.technology["advanced-circuit"].icon = "__bobelectronics__/graphics/icons/technology/advanced-electronics.png"
-data.raw.technology["processing-unit"].icon = "__bobelectronics__/graphics/icons/technology/advanced-electronics-2.png"
+data.raw.technology["advanced-circuit"].icon = "__bobelectronics__/graphics/icons/electronic-components.png"
+data.raw.technology["processing-unit"].icon = "__bobelectronics__/graphics/icons/integrated-electronics.png"
 
 data.raw.technology["advanced-circuit"].icon_size = 128
 data.raw.technology["processing-unit"].icon_size = 128
