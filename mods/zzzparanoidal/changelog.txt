@@ -30,6 +30,9 @@ Version: 8.1.32
     - Paranoidal: Use the 18 unique pellet press shadow cells in the full 60-step atlas cycle and drop the superseded late induction shadow rules.
     - Paranoidal: Omit the empty north/south loader shell back patches and store one repeated tier-overlay cell per fluid boiler direction.
     - Paranoidal: Remove two unused transparent PNGs and the empty Beta 8 beacon layers. Use the Core empty image for the retained sprite placeholders and atlas aliases.
+    - Use the perforated rubber icon for plain rubber, its recipes and recycling; retain recipe marks and remove the two superseded pack PNGs.
+    - Use one titanium ingot image for all three smelting routes while retaining their Roman numerals.
+    - Use the same sharp carbon base for all three purification recipes and remove the old 32 px PNG.
     - Concrete keeps its unmarked item icon in inventories and on the ground; the tier mark remains on the crafting recipe.
     - Kept recipe-only artwork off manganese oxide, fertilizer, uranium fuel cells, Krutag DNA and sand molds.
     - Distinguished phosphoric acid, coolant filtration and seeded/catalytic centrifuging with recipe-only ingredient badges. Gave the two sodium phosphates, casting powders and narrow ultimate loading crane distinct item and recipe icons. W93 uranium rounds keep their weapon badges on belts and on the ground without losing their glow.

@@ -28,6 +28,17 @@ local function match_product(recipe_name, item_name, keep_overlays, match_name)
     end
 end
 
+-- Plain rubber uses the perforated tile in the inventory and in both production paths.
+for _, name in ipairs({"bob-rubber", "angels-solid-rubber"}) do
+    local rubber = data.raw.item[name]
+    if rubber then
+        rubber.icon = "__zzzparanoidal__/graphics/reskins-library/rubber.png"
+        rubber.icon_size = 64
+        rubber.icons, rubber.icon_mipmaps = nil, nil
+    end
+end
+match_product("bob-rubber", "bob-rubber", true)
+
 local raw_brick = data.raw.item["angels-clay-brick-raw"]
 if raw_brick then
     raw_brick.icon = "__zzzparanoidal__/graphics/recipe-presentation/clay-brick-raw.png"
