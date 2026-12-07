@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-10-24
   Graphics:
+    - Paranoidal: Use one identical icon PNG for the fish basin entity, item and recipe.
     - Paranoidal: Use the Core empty image for the transparent pipe windows and fluid backgrounds.
     - Small generator recipes use the existing S/P icons of their respective products.
   Major Features:

@@ -238,7 +238,7 @@ data:extend({
 		type = "assembling-machine",
 		name = "ye_pool",
 		icon_size = 64,
-		icon = "__Yuoki__/engines/graphics/entity/pool_icon.png",
+		icon = "__Yuoki__/engines/graphics/icons/pool_icon.png",
 		flags = { "placeable-neutral", "placeable-player", "player-creation" },
 		minable = { hardness = 0.2, mining_time = 0.5, result = "ye_pool" },
 		max_health = 250,
