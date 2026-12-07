@@ -23,6 +23,7 @@ Date: 2026-10-29
     - Blueprints and copies always hold the normal locomotive names.
     - Compatibility code for mods outside the modpack (RET, FARL, SE elevators, train tunnels, fluid trains, Degraine's and other electric trains, FuelTrainStop, Yuoki steam, X-12 tender) is removed.
   Bugfixes:
+    - Cancelling a locomotive's deconstruction or upgrade wakes its pending stationary train, without requiring the driver to change its mode. All replacement safeguards still apply on the processing tick.
     - Replacing a locomotive no longer leaves two empty script inventories in the save for its fuel and burnt results.
     - A failed replacement no longer crashes: the locomotive item (by its real item name, also JunkTrain) and all its fuel and equipment are dropped on the ground and the force gets a message with the position.
     - A neighbour train that a rebuilt locomotive touched is processed too, so uncoupling an MU pair always turns both locomotives back to normal.

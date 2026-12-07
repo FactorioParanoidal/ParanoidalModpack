@@ -197,13 +197,24 @@ script.on_event(defines.events.on_train_created, function(event)
   sync_ticking()
 end)
 
-script.on_event(defines.events.on_train_changed_state, function(event)
-  local train = event.train
-  if storage.pending[train.id] and train.speed == 0 and SAFE_STATES[train.state] then
+local function wake_pending(train)
+  if train and train.valid and storage.pending[train.id] and train.speed == 0 and SAFE_STATES[train.state] then
     enqueue(train)
     sync_ticking()
   end
-end)
+end
+
+script.on_event(defines.events.on_train_changed_state, function(event) wake_pending(event.train) end)
+
+-- A stationary train need not change state when its last planner mark is removed.
+-- Only enqueue here; process() rechecks every safety condition before touching stock.
+local function mark_cancelled(event)
+  local entity = event.entity
+  if entity.valid then wake_pending(entity.train) end
+end
+local locomotive_filter = {{filter = "type", type = "locomotive"}}
+script.on_event(defines.events.on_cancelled_deconstruction, mark_cancelled, locomotive_filter)
+script.on_event(defines.events.on_cancelled_upgrade, mark_cancelled, locomotive_filter)
 
 local function on_research(event)
   local name = event.research.name
