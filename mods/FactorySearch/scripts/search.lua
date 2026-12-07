@@ -1019,16 +1019,28 @@ local function advance_search(player, player_data, search_data)
 end
 
 local function on_tick()
-  for index, search_data in pairs(storage.current_searches) do
+  local jobs = storage.current_searches
+  local index = storage.next_search_player
+  if not (index and jobs[index]) then index = next(jobs) end
+  local first_waiter
+  while index and index ~= first_waiter do
+    local search_data = jobs[index]
+    -- Capture the successor while the key exists: advancement or cancellation can retire it.
+    local following = next(jobs, index) or next(jobs)
+    if following == index then following = nil end
     local player = game.get_player(index)
     local player_data = storage.players[index]
     if not player or not player.valid or not search_data.player.valid or player ~= search_data.player or
       not player_data or not player_data.refs.frame.valid then
-      storage.current_searches[index] = nil
+      jobs[index] = nil
     elseif not search_data.blocking or search_data.tick_triggered + DEBOUNCE_TICKS < game.tick then
+      storage.next_search_player = following
       advance_search(player, player_data, search_data)
-      return -- Retain the single-search work budget; a debouncing player is not ready work.
+      return -- One ready search per tick, then give the next player a turn.
+    else
+      first_waiter = first_waiter or index
     end
+    index = following
   end
 end
 
