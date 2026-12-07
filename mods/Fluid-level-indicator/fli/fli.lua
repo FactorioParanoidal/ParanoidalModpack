@@ -297,15 +297,17 @@ end
 
 
 function placedfli(placed_entity)
-
-  local surface = placed_entity.surface
+  if not (placed_entity and placed_entity.valid) then return end
+  local id = placed_entity.unit_number
+  if not id or storage.flis[id] == placed_entity then return end
   for _, entityname in ipairs(flientities) do
     if placed_entity.name == entityname then
-      storage.flis[placed_entity.unit_number] = placed_entity
-      if storage.flishown then storage.flishown[placed_entity.unit_number] = nil end
-      create_textbox(placed_entity, surface)
+      storage.flis[id] = placed_entity
+      if storage.flishown then storage.flishown[id] = nil end
+      create_textbox(placed_entity, placed_entity.surface)
       -- A new indicator joins the scan without skipping the existing indicators.
-      storage.flitype[placed_entity.unit_number] = 1
+      storage.flitype[id] = 1
+      return
     end
   end
 end
