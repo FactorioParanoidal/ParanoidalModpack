@@ -30,7 +30,8 @@ local function return_enabled()
 	return setting == nil or setting.value == true
 end
 
-local function return_battery(entity, player)
+local function return_battery(event)
+	local entity = event.entity
 	if not (entity and entity.valid and entity.type == "locomotive" and is_handled(entity.name)) then return end
 	if not return_enabled() then return end
 	local burner = entity.burner
@@ -41,25 +42,10 @@ local function return_battery(entity, player)
 	local empty = base and prototypes.item[base .. "-empty"]
 	if not empty then return end
 
-	local stack = { name = empty.name, count = 1, quality = burning.quality and burning.quality.name or nil }
-	burner.currently_burning = nil
-	if burner.burnt_result_inventory.insert(stack) > 0 then return end
-	if player and player.valid and player.insert(stack) > 0 then return end
-	entity.surface.spill_item_stack({
-		position = entity.position,
-		stack = stack,
-		enable_looted = true,
-		force = entity.force,
-		allow_belts = false,
-	})
-end
-
-local function on_player_pre_mined(event)
-	return_battery(event.entity, game.get_player(event.player_index))
-end
-
-local function on_robot_pre_mined(event)
-	return_battery(event.entity, nil)
+	-- The mining buffer exists only after a successful mine. Do not void the charge before the return fits.
+	if event.buffer.insert{ name = empty.name, count = 1, quality = burning.quality } == 1 then
+		burner.currently_burning = nil
+	end
 end
 
 -- Сохраняем возможные ранние обработчики zzz, как остальные модули controls/.
@@ -76,8 +62,8 @@ end
 
 function M.install()
 	if not script.active_mods["BatteryElectricTrain"] then return end
-	on(defines.events.on_pre_player_mined_item, on_player_pre_mined)
-	on(defines.events.on_robot_pre_mined, on_robot_pre_mined)
+	on(defines.events.on_player_mined_entity, return_battery)
+	on(defines.events.on_robot_mined_entity, return_battery)
 end
 
 return M

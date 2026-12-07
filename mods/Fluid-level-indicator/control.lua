@@ -15,8 +15,9 @@ script.on_event(defines.events.on_entity_cloned, function(event) placedfli(event
 script.on_event(defines.events.on_space_platform_built_entity, function(event) placedfli(event.entity) end, fli_filter)
 
 -- flientities already includes names added by compatibility/com_control.
-script.on_event(defines.events.on_pre_player_mined_item, function(event) removedfli(event.entity) end, fli_filter)
-script.on_event(defines.events.on_robot_pre_mined, function(event) removedfli(event.entity) end, fli_filter)
+-- A mining attempt may leave the indicator in place; only retire a successful mine.
+script.on_event(defines.events.on_player_mined_entity, function(event) removedfli(event.entity) end, fli_filter)
+script.on_event(defines.events.on_robot_mined_entity, function(event) removedfli(event.entity) end, fli_filter)
 script.on_event(defines.events.on_entity_died, function(event) removedfli(event.entity) end, fli_filter)
 script.on_event(defines.events.script_raised_destroy, function(event) removedfli(event.entity) end, fli_filter)
 script.on_event(defines.events.on_space_platform_mined_entity, function(event) removedfli(event.entity) end, fli_filter)
@@ -54,7 +55,7 @@ script.on_configuration_changed(function(data)
     storage.flidig10 = {}
     storage.flidig100 = {}
     storage.flidigpc = {}
-    storage.fliindex = 1
+    storage.fliindex = nil
     if storage.flitype == nil then
         -- to keep settings
         storage.flitype = {}
@@ -71,7 +72,7 @@ script.on_init(function()
     storage.flidig10 = {}
     storage.flidig100 = {}
     storage.flidigpc = {}
-    storage.fliindex = 1
+    storage.fliindex = nil
     storage.flitype = {}
     storage.flishown = {}
     storage.fli_open = {}

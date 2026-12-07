@@ -11,6 +11,7 @@ Version: 8.1.32
     - Infinite coal keeps its own mining time instead of receiving an unused top-level field.
     - Respect the unit-artifact switch and restore the faction loot rows. Explain which mod controls infinite-ore fluids, belt speeds and module settings.
     - Keep valid internal turret fuel, refresh connected gas-tank prompts after flushing, and keep the deployment deadline when turning a turret.
+    - Return an empty battery of the same quality for compatible locomotives only after successful mining, through the mining result buffer. A failed mining attempt leaves the active charge untouched.
     - Restore the original turret priority order when undoing the anti-flyer toggle, without dropping ground targets explicitly re-added in the panel.
     - Ignore destruction notifications from non-entity objects when removing the cable of a rail support; their IDs are not entity unit numbers.
     - Reconcile cable helpers when Blueprint Sandboxes changes the owning force of rail supports.

@@ -77,9 +77,7 @@ end
 
 
 function removedfli(removed_entity)
-  if removed_entity == nil then
-    return
-  end
+  if not (removed_entity and removed_entity.valid) then return end
   for _, entityname in ipairs(flientities) do
     if removed_entity.name == entityname then
       local unit_number = removed_entity.unit_number
@@ -194,12 +192,20 @@ local function fli_update()
     storage.flishown = shown
   end
 
-  for _ = 1, units_per_update do
-    local index, fli = next(flis, storage.fliindex)
-    storage.fliindex = index
-    if not fli then return end
+  local cursor = storage.fliindex
+  if cursor and not flis[cursor] then cursor = nil end
+  for visit = 1, units_per_update do
+    local index, fli = next(flis, cursor)
+    if not index then
+      cursor = nil
+      -- Wrap at the start of an update, not in the same pass: a full slice
+      -- at the end must not cost an empty update or read a small list twice.
+      if visit == 1 then index, fli = next(flis) end
+      if not index then break end
+    end
 
     if fli.valid then
+      cursor = index
       local fli_type = flitype[index]
       if not fli_type then
         fli_type = 1
@@ -253,7 +259,7 @@ local function fli_update()
         end
       end
     else
-      -- Entity gone without an event: drop the record and restart the cursor safely.
+      -- Continue after the last surviving key: `next` must not use a deleted key.
       if sprite_font then
         destroyit(storage.flidig1[index])
         destroyit(storage.flidig10[index])
@@ -270,9 +276,9 @@ local function fli_update()
       flitype[index] = nil
       shown[index] = nil
       flis[index] = nil
-      storage.fliindex = nil
     end
   end
+  storage.fliindex = cursor
 end
 
 

@@ -144,20 +144,19 @@ script.on_event(defines.events.on_player_rotated_entity, function(event)
   end
 end)
 
--- Player mined entity, remove possible marker
-script.on_event(defines.events.on_pre_player_mined_item, function(event)
-  delete_arrow(event.entity)
+-- Remove a marker only after mining succeeds; a failed attempt leaves the target.
+script.on_event(defines.events.on_player_mined_entity, function(event)
+  if event.entity.valid then delete_arrow(event.entity) end
 end)
-script.set_event_filter(defines.events.on_pre_player_mined_item,
+script.set_event_filter(defines.events.on_player_mined_entity,
 {
   {filter = "type", type = "underground-belt"},
   {filter = "type", type = "pipe-to-ground"}
 })
--- Robot mined entity, remove possible marker
-script.on_event(defines.events.on_robot_pre_mined, function(event)
-  delete_arrow(event.entity)
+script.on_event(defines.events.on_robot_mined_entity, function(event)
+  if event.entity.valid then delete_arrow(event.entity) end
 end)
-script.set_event_filter(defines.events.on_robot_pre_mined,
+script.set_event_filter(defines.events.on_robot_mined_entity,
 {
   {filter = "type", type = "underground-belt"},
   {filter = "type", type = "pipe-to-ground"}

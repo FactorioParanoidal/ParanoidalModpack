@@ -6,6 +6,7 @@ Date: 25. 01. 2025
   Changes:
     - Rewrote control script to better support modded underground pipes with multiple connections
   Bugfixes:
+    - A failed mining attempt no longer clears orphan markers; a successful mine removes the target from every player's search.
     - Resolving an orphan clears the markers for that target from every player's search.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
