@@ -7,6 +7,7 @@ Date: 2026-10-21
   Changes:
     - Paranoidal fork of 2.0.2 (version 9.x marks the local fork).
   Bugfixes:
+    - Drag refunds keep the part that did not fit in the main inventory: return it using the normal overflow path and include any spilled stacks when restoring durability or rounds.
     - Leave tagged and other instance-bearing items to native inventory transfers.
     - Recheck the drag permission, surface and force before queued transfers; balance only inventory roles that can receive the item.
     - Preserve magazine rounds in refunds that spill to the ground and use the owning vehicle's actual requester and trunk.

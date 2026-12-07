@@ -343,9 +343,9 @@ function this.onStackTransferred(entity, player, cache) -- handle vanilla drag s
 		collected = entity.remove_item{ name = item, quality = quality, count = cache.itemCount }
 	end
 
+	local refund = 0
 	if cursor_stack.valid_for_read and (cursor_stack.name ~= item or cursor_stack.quality.name ~= quality) then
-		-- other items in cursor
-		player:inventory().insert{ name = item, quality = quality, count = collected }
+		refund = collected -- don't replace a different cursor stack
 
 	else -- same items
 		-- collect cursor and transferred items temporarily
@@ -363,14 +363,16 @@ function this.onStackTransferred(entity, player, cache) -- handle vanilla drag s
 				cursor_stack.set_stack{ name = item, quality = quality, count = collected }
 			else
 				cursor_stack.set_stack{ name = item, quality = quality, count = cache.cursorStackCount }
-				collected = collected - cache.cursorStackCount
-				if collected > 0 then
-					player:inventory().insert{ name = item, quality = quality, count = collected }
-				end
+				refund = collected - cache.cursorStackCount
 			end
 		end
 	end
-	itemstate.finish(transfer, {player, entity})
+	local spills
+	if refund > 0 then
+		local left = refund - player:inventory().insert{ name = item, quality = quality, count = refund }
+		if left > 0 then spills = player:returnItems(item, left, false, false, quality) end
+	end
+	itemstate.finish(transfer, {player, entity}, spills)
 
 	---- visuals ----
 	local totalItems  = player:itemcount(item, takeFromInv, takeFromCar, quality)
