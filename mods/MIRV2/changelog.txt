@@ -7,6 +7,10 @@ Date: 05. 11. 2026
     - Locale (en, ru): the ballistic missile silo description says that a ready missile strikes an enemy nest or worm within 1000 tiles by itself (in Paranoidal the launcher fires automatically); the remote is optional.
     - The M.I.R.V recipe is made only in the ballistic missile silo (category ballistic-missile), one strike per missile. A M.I.R.V built earlier can still be sent up in a rocket and leaves a launcher with five shots as before.
     - Graphics helpers scale_vector and scale_graphics taken from the tf_util of MIRV 2.1.0.
+  Bugfixes:
+    - Read ordinary rocket payloads through the Factorio 2.1 attached cargo pod API, and ignore destruction notifications for non-entity objects with a matching ID.
+  Optimizations:
+    - Poll ballistic missile ascent only while at least one tracked missile is flying; restore the subscription on load.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - en/ru: ballistic missile silo name and description; M.I.R.V and technology descriptions follow the silo.

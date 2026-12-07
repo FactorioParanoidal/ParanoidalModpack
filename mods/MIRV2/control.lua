@@ -47,10 +47,9 @@ local make_mirv_launcher = function(silo)
 
 end
 
--- 2.0: at launch time the cargo sits in the attached cargo-pod, not in the
--- rocket itself (rocket.get_item_count kept as a fallback)
+-- At launch time the payload can be in the attached cargo pod (Factorio 2.1 API).
 local get_mirv_count = function(rocket)
-  local pod = rocket.cargo_pod
+  local pod = rocket.attached_cargo_pod
   if pod and pod.valid then
     return pod.get_item_count(mirv_item)
   end
@@ -151,6 +150,8 @@ local update_silos = function()
   end
 end
 
+local sync_flight_handler
+
 local launch_missile = function(silo_data, surface, position)
   silo_data.target =
   {
@@ -167,6 +168,7 @@ local launch_missile = function(silo_data, surface, position)
 
   silo_data.loaded = nil
   script_data.flying[silo_data.entity.unit_number] = true
+  sync_flight_handler()
   return true
 end
 
@@ -207,12 +209,16 @@ local update_flying = function()
       end
     end
   end
+  sync_flight_handler()
 end
 
-local on_tick = function(event)
-  if next(script_data.flying) then
-    update_flying()
-  end
+local polling_flight = false
+sync_flight_handler = function()
+  local flying = script_data.flying
+  local wanted = flying ~= nil and next(flying) ~= nil
+  if wanted == polling_flight then return end
+  polling_flight = wanted
+  script.on_event(defines.events.on_tick, wanted and update_flying or nil)
 end
 
 local on_rocket_launch_ordered = function(event)
@@ -226,6 +232,7 @@ local on_rocket_launch_ordered = function(event)
   destroy_launcher(silo_data)
   silo_data.loaded = nil
   script_data.flying[silo.unit_number] = true
+  sync_flight_handler()
 end
 
 local on_cargo_pod_finished_ascending = function(event)
@@ -240,11 +247,14 @@ local on_built = function(event)
 end
 
 local on_object_destroyed = function(event)
-  local silo_data = script_data.silos[event.useful_id]
+  local id = event.useful_id
+  if event.type ~= defines.target_type.entity or not id or id == 0 then return end
+  local silo_data = script_data.silos[id]
   if not silo_data then return end
   destroy_launcher(silo_data)
-  script_data.silos[event.useful_id] = nil
-  script_data.flying[event.useful_id] = nil
+  script_data.silos[id] = nil
+  script_data.flying[id] = nil
+  sync_flight_handler()
 end
 
 local register_existing_silos = function()
@@ -276,6 +286,7 @@ local on_rocket_launched = function(event)
   local silo_data = script_data.silos[silo.unit_number]
   if silo_data then
     script_data.flying[silo.unit_number] = nil
+    sync_flight_handler()
     missile_arrived(silo_data)
     return
   end
@@ -381,7 +392,6 @@ local lib = {}
 
 lib.events =
 {
-  [defines.events.on_tick] = on_tick,
   [defines.events.on_rocket_launched] = on_rocket_launched,
   [defines.events.on_rocket_launch_ordered] = on_rocket_launch_ordered,
   [defines.events.on_cargo_pod_finished_ascending] = on_cargo_pod_finished_ascending,
@@ -403,10 +413,12 @@ lib.on_init = function()
   storage.mirv = storage.mirv or script_data
   script_data = storage.mirv
   register_existing_silos()
+  sync_flight_handler()
 end
 
 lib.on_load = function()
   script_data = storage.mirv or script_data
+  sync_flight_handler()
 end
 
 lib.on_configuration_changed = function()
@@ -417,6 +429,7 @@ lib.on_configuration_changed = function()
   script_data.flying = script_data.flying or {}
   register_existing_silos()
   enable_silo_recipe()
+  sync_flight_handler()
 end
 
 local handler = require("event_handler")
