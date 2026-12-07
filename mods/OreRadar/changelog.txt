@@ -17,6 +17,8 @@ Date: 2026-10-14
     - A scan tries up to eight random ore chunks and prefers chunks the force has not charted yet.
     - The ore index is rebuilt only when Ore Radar itself changes, not on every configuration change.
     - The item is sorted after the standard radars.
+  Optimizations:
+    - Change the tick subscription only when the queues start or stop. Scan probes waiting for an index no longer use up its work slots; paid scans stay queued in order.
   Bugfixes:
     - Retire disconnected or removed radar viewers before refreshing other players' panels.
     - Restore the scan mode tags when a script revives a radar from a blueprint.

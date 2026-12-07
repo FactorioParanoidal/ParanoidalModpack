@@ -14,6 +14,7 @@ local FRAME = "ore-radar-mode"
 -- storage.modes[unit number] = true for radars in the signal mode, "survey" in the survey mode;
 -- absent means resources.
 local on_tick
+local ticking = false
 
 local function queue()
   return {first = 1, last = 0}
@@ -36,8 +37,10 @@ local function pending()
   return storage.work and (storage.work.last > 0 or storage.scans.last > 0)
 end
 
-local function wake()
-  script.on_event(defines.events.on_tick, on_tick)
+local function set_ticking(want)
+  if ticking == want then return end
+  script.on_event(defines.events.on_tick, want and on_tick or nil)
+  ticking = want
 end
 
 local function key(p)
@@ -175,41 +178,43 @@ local function scan_step()
   local entry = pop(storage.scans)
   if type(entry) ~= "table" then entry = {radar = entry} end
   local radar = entry.radar
-  if not radar.valid then return end
+  if not radar.valid then return true end
   local surface, force = radar.surface, radar.force
+  local tried_mode = false
   -- The mode is read when the scan is processed; a kept scan looks for a ruin only once.
   if not entry.tried then
     local mode = mode_of(radar)
     if mode then
-      entry.tried = true
+      entry.tried, tried_mode = true, true
       if mode == SURVEY then
-        if forecast(surface, force, radar.position) then return end
+        if forecast(surface, force, radar.position) then return true end
       elseif reveal_ruin(surface, force) then
-        return
+        return true
       end
     end
   end
   local index = storage.surfaces[surface.index]
   if index and (not index.ready or (#index.chunks == 0 and index.pending > 0)) then
-    -- Retain the paid scan and let ready surfaces take their turn.
+    -- Keep the paid scan in rotation. A readiness-only probe should not
+    -- slow down the very index it is waiting for; remote mode attempts still cost work.
     push(storage.scans, entry)
-    return
+    return tried_mode
   end
   if index then reveal_ore(surface, force, index) end
+  return true
 end
 
 on_tick = function()
   local remaining = WORK_PER_TICK
   local attempts = math.min(SCANS_PER_TICK, storage.scans.last - storage.scans.first + 1)
   for _ = 1, attempts do
-    scan_step()
-    remaining = remaining - 1
+    if scan_step() then remaining = remaining - 1 end
   end
   for _ = 1, remaining do
     if storage.work.last == 0 then break end
     work_step()
   end
-  if not pending() then script.on_event(defines.events.on_tick, nil) end
+  if not pending() then set_ticking(false) end
 end
 
 local function rebuild()
@@ -222,7 +227,7 @@ local function rebuild()
     index.ready = false
     push(storage.work, {surface_index = surface.index, iterator = surface.get_chunks(), index = index})
   end
-  if pending() then wake() else script.on_event(defines.events.on_tick, nil) end
+  set_ticking(not not pending())
 end
 
 script.on_init(rebuild)
@@ -236,19 +241,19 @@ script.on_configuration_changed(function(event)
   if not storage.surfaces or event.mod_changes[script.mod_name] then rebuild() end
 end)
 script.on_load(function()
-  if pending() then wake() end
+  set_ticking(not not pending())
 end)
 
 script.on_event(defines.events.on_chunk_generated, function(event)
   local index = get_index(event.surface.index)
   index.pending = index.pending + 1
   push(storage.work, {surface_index = event.surface.index, position = event.position, index = index})
-  wake()
+  set_ticking(true)
 end)
 
 script.on_event(defines.events.on_sector_scanned, function(event)
   push(storage.scans, {radar = event.radar})
-  wake()
+  set_ticking(true)
 end, {{filter = "name", name = NAME}})
 
 -- Mode panel ---------------------------------------------------------------------------------
@@ -404,7 +409,7 @@ end)
 script.on_event(defines.events.on_chunk_deleted, function(event)
   if #event.positions == 0 then return end
   push(storage.work, {surface_index = event.surface_index, positions = event.positions, cursor = 1})
-  wake()
+  set_ticking(true)
 end)
 
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
