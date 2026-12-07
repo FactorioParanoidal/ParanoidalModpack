@@ -366,25 +366,84 @@ local function announce(rec, pos, got, kinds, more)
   end
 end
 
+-- A native limited area query has no offset. On saturation, cover smaller boxes instead of
+-- asking for the same prefix. Only an already saturated <=4x4 box ever needs a full snapshot
+-- (even coincident ground entities are possible); consume that snapshot in bounded slices.
+local function subdivide(todo, b)
+  local l,t,h,k = b[1],b[2],b[3],b[4]
+  if h-l <= 4 and k-t <= 4 then b[5] = true; todo[#todo+1] = b; return end
+  local mx,my = (l+h)/2,(t+k)/2
+  todo[#todo+1] = {mx,my,h,k}; todo[#todo+1] = {l,my,mx,k}
+  todo[#todo+1] = {mx,t,h,my}; todo[#todo+1] = {l,t,mx,my}
+end
+
+local function positive_request(allow)
+  for _, count in pairs(allow) do if count > 0 then return true end end
+  return false
+end
+
+local function pickup_page(rec, x, y, r)
+  local chest, sweep = rec.chest, rec.pickup_sweep
+  local surface = chest.surface
+  if sweep and (sweep.x ~= x or sweep.y ~= y or sweep.surface ~= surface.index) then
+    rec.pickup_sweep, sweep = nil, nil
+  end
+  local allow
+  if sweep then
+    allow = allowance(chest)
+    if not allow then rec.pickup_sweep, sweep = nil, nil -- disconnected: full square this scan
+    elseif not positive_request(allow) then rec.pickup_sweep = nil; return end
+  end
+  local items = sweep and sweep.page
+  local saturated_root
+  local cached = items ~= nil
+  if not items then
+    local box = sweep and table.remove(sweep.todo) or {x-r,y-r,x+r,y+r}
+    items = surface.find_entities_filtered{area={{box[1],box[2]},{box[3],box[4]}}, type="item-entity",
+      limit=not box[5] and MAX_ITEMS or nil}
+    if not sweep and items[1] then allow = allowance(chest) end
+    if not box[5] and #items == MAX_ITEMS and allow and positive_request(allow) then
+      if sweep then subdivide(sweep.todo, box) else saturated_root = box end
+    elseif #items > MAX_ITEMS then
+      sweep.page, sweep.first = items, 1
+    end
+  end
+  local first = sweep and sweep.first or 1
+  local last = math.min(first + MAX_ITEMS - 1, #items)
+  if sweep then
+    if last < #items then sweep.first = last + 1
+    else
+      sweep.page, sweep.first = nil, nil
+      if #sweep.todo == 0 then rec.pickup_sweep = nil end
+    end
+  end
+  return items, first, last, allow, cached, saturated_root
+end
+
+local function still_in_range(ent, surface, x, y, r)
+  if ent.surface ~= surface then return false end
+  local box = ent.bounding_box
+  return box.right_bottom.x >= x-r and box.left_top.x <= x+r
+     and box.right_bottom.y >= y-r and box.left_top.y <= y+r
+end
+
 local function pickup(rec)
   local chest = rec.chest
   local inv = chest.get_inventory(CHEST_INV)
   if inv.is_full() then return end
   follow_chest(rec)
   local x, y, r = rec.x, rec.y, rec.radius
-  local items = chest.surface.find_entities_filtered{
-    area = {{x - r, y - r}, {x + r, y + r}}, type = "item-entity", limit = MAX_ITEMS,
-  }
-  if not items[1] then return end
+  local items, first, last, allow, cached, saturated_root = pickup_page(rec, x, y, r)
+  if not items or first > last then return end
 
-  local allow = allowance(chest)
   local bar = inv.supports_bar() and inv.get_bar() or #inv + 1
   local blocked = {}           -- name -> quality -> true: did not fit during this pickup
   local index, got = {}, {}    -- name .. quality -> entry of got
-  local kinds, more = 0, false
+  local kinds, more, retired = 0, false, 0
 
-  for i = 1, #items do
+  for i = first, last do
     local ent = items[i]
+    if cached and (not ent.valid or not still_in_range(ent, chest.surface, x, y, r)) then goto next_item end
     local stack = ent.stack
     if stack.valid_for_read then
       local name = stack.name
@@ -414,6 +473,7 @@ local function pickup(rec)
           if moved > 0 then
             -- A full native move may already invalidate the ground entity/stack.
             if moved >= count then
+              retired = retired + 1
               if ent.valid then ent.destroy() end
             elseif not native_transfer then
               stack.count = count - moved
@@ -439,6 +499,12 @@ local function pickup(rec)
         end
       end
     end
+    ::next_item::
+  end
+  if saturated_root and retired < MAX_ITEMS then
+    local sweep = {x=x, y=y, surface=chest.surface.index, todo={}}
+    rec.pickup_sweep = sweep
+    subdivide(sweep.todo, saturated_root)
   end
 
   if kinds > 0 then announce(rec, {x = x, y = y}, got, kinds, more) end

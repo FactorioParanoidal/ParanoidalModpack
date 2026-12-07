@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-10-30
   Bugfixes:
+    - A wired tower rotates through smaller areas when unwanted ground stacks fill the first 1000 results; even coincident stacks in a dense cell are checked in pages without discarding quality or instance data.
     - The native placement preview now matches the pickup square at each quality. Existing-tower overlays follow the current player, setting, force and surface, and removed towers no longer leave stale render references in new views.
     - Failed hidden-radar creation keeps the tower and inventory intact and retries one pending tower per second; optional radar references, removal, movement and reloads are handled safely. Normal radar quality and pickup behavior are unchanged.
   Info:
