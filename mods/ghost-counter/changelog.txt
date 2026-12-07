@@ -6,6 +6,7 @@ Version: 2.0.2
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-24
   Optimizations:
+    - Skip unrelated destruction and upgrade notices without walking every player's selection; rebuild the derived set on load and keep shared and offline selections tracked.
     - Check for a nonempty selection request map without recounting its keys before opening the window.
   Bugfixes:
     - Count marked upgrade targets and qualities, including changed and cancelled orders, and export 2.1 combinator sections.

@@ -24,6 +24,7 @@ function Gui.toggle(player_index, state)
             playerdata.job.ghosts = {}
             playerdata.job.requests = {}
             playerdata.job.requests_sorted = {}
+            sync_ghost_monitoring(player_index)
         end -- Keep the selected orders while their temporary requests are still monitored.
 
         -- Destroy mod GUI and remove references to it
@@ -37,7 +38,6 @@ function Gui.toggle(player_index, state)
         if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
         if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
     end
-    sync_ghost_monitoring()
 end
 
 ---Make mod GUI

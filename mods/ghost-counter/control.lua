@@ -90,7 +90,7 @@ script.on_event(defines.events.on_player_left_game, on_player_left_game)
 ---@param event EventData.on_player_removed Event table
 function on_player_removed(event)
     storage.playerdata[event.player_index] = nil
-    sync_ghost_monitoring()
+    sync_ghost_monitoring(event.player_index)
 
     if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
     if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end

@@ -1,5 +1,9 @@
 local Requests = require("scripts.requests")
 
+-- Derived from the saved job maps, not saved separately. Counts allow overlapping selections.
+local watched, watched_jobs = {}, {}
+local sync_ghost_monitoring, on_ghost_destroyed
+
 ---Handles the lua shortcut button or hotkey being triggered.
 ---@param event EventData.on_lua_shortcut|EventData.CustomInputEvent Event table
 function on_lua_shortcut(event)
@@ -41,6 +45,7 @@ function on_player_selected_area(event, ignore_tiles)
         playerdata.job.ghosts = ghosts
         playerdata.job.requests = requests
         playerdata.job.requests_sorted = sort_requests(requests)
+        sync_ghost_monitoring(player_index)
 
         update_inventory_info(player_index)
         update_one_time_logistic_requests(player_index)
@@ -83,6 +88,7 @@ function on_player_selected_blueprint(event)
         requests=requests,
         requests_sorted=sort_requests(requests)
     }
+    sync_ghost_monitoring(player_index)
 
     update_inventory_info(player_index)
     update_one_time_logistic_requests(player_index)
@@ -145,6 +151,7 @@ local function on_upgrade_order_changed(event)
     if not entity.valid or not entity.unit_number or entity.type == "entity-ghost" or
         entity.type == "tile-ghost" or entity.type == "item-request-proxy" then return end
     local unit = entity.unit_number
+    if not watched[unit] then return end
     for player_index, playerdata in pairs(storage.playerdata) do
         local job = playerdata.job
         if (playerdata.is_active or next(playerdata.logistic_requests)) and job.ghosts[unit] then
@@ -174,40 +181,62 @@ script.on_event({defines.events.on_cancelled_upgrade, defines.events.on_marked_f
 -- A selected entity can disappear while all its trackers are disconnected.
 -- Restore the listener from stored jobs on load, without registering it on an idle map.
 local monitoring_ghosts = false
-local function sync_ghost_monitoring()
-    local needed = false
-    for _, playerdata in pairs(storage.playerdata or {}) do
-        local job = playerdata.job
-        if job and job.ghosts and next(job.ghosts) then
-            needed = true
-            break
-        end
-    end
+local function sync_listener()
+    local needed = next(watched) ~= nil
     if needed ~= monitoring_ghosts then
         script.on_event(defines.events.on_object_destroyed, needed and on_ghost_destroyed or nil)
         monitoring_ghosts = needed
     end
 end
 
+local function update_job(player_index, playerdata)
+    local old = watched_jobs[player_index]
+    local job = playerdata and playerdata.job
+    local current = job and job.ghosts
+    if old == current then return end
+    if old then
+        for unit in pairs(old) do
+            local count = watched[unit]
+            watched[unit] = count > 1 and count - 1 or nil
+        end
+    end
+    watched_jobs[player_index] = current
+    if current then
+        for unit in pairs(current) do watched[unit] = (watched[unit] or 0) + 1 end
+    end
+end
+
+sync_ghost_monitoring = function(player_index)
+    if player_index then
+        update_job(player_index, storage.playerdata[player_index])
+    else
+        watched, watched_jobs = {}, {}
+        for index, playerdata in pairs(storage.playerdata or {}) do update_job(index, playerdata) end
+    end
+    sync_listener()
+end
+
 ---Handles `on_object_destroyed` by looking up `event.useful_id` in ghost tables and updates
 ---requests tables where appropriate
 ---@param event EventData.on_object_destroyed Event table
-function on_ghost_destroyed(event)
+on_ghost_destroyed = function(event)
     if event.type ~= defines.target_type.entity or event.useful_id == 0 then return end
 
-    local resync = false
+    local unit = event.useful_id
+    if not watched[unit] then return end
+    watched[unit] = nil
+    -- Keep handling shared selections in the previous player order.
     for player_index, playerdata in pairs(storage.playerdata) do
         local job = playerdata.job
-        local items = job.ghosts[event.useful_id]
+        local items = job.ghosts[unit]
         if items then
             subtract_items(job, items)
-            job.ghosts[event.useful_id] = nil
-            resync = resync or not next(job.ghosts)
+            job.ghosts[unit] = nil
             -- Reconnecting players will refresh their inventory/requests on join.
             if playerdata.luaplayer.connected then register_update(player_index, event.tick) end
         end
     end
-    if resync then sync_ghost_monitoring() end
+    sync_listener()
 end
 
 ---Handles `on_nth_tick`—processes data for players who have had data updates. Aborts and
@@ -228,7 +257,7 @@ function on_nth_tick(event)
                     Gui.update_list(player_index)
                 elseif not next(playerdata.logistic_requests) then
                     playerdata.job = {area={}, ghosts={}, requests={}, requests_sorted={}}
-                    sync_ghost_monitoring()
+                    sync_ghost_monitoring(player_index)
                 end
             end
             if next(playerdata.logistic_requests) or playerdata.has_updates then pending = true end
