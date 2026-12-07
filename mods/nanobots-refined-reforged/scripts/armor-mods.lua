@@ -44,27 +44,28 @@ end
 
 --(( Helper functions ))-------------------------------------------------------
 
--- Loop through equipment grid and return a table of valid equipment tables indexed by equipment name
--- @param entity: the entity object
--- @return table: all equipment - name as key, arrary of named equipment as value
--- @return table: a table of valid equipment with energy in buffer - name as key, array of named equipment as value
--- @return table: shield_level = number, max_shield = number, equipment = array of shields
-local function get_valid_equipment(grid)
-    if grid and grid.valid then
-        local all, charged, energy_shields = {}, {}, {shield_level = grid.shield, max_shield = grid.max_shield, shields = {}}
-        for _, equip in pairs(grid.equipment) do
-            all[equip.name] = all[equip.name] or {}
-            all[equip.name][#all[equip.name] + 1] = equip
-            if equip.type == 'energy-shield-equipment' and equip.shield < equip.max_shield * .75 then
-                energy_shields.shields[#energy_shields.shields + 1] = equip
-            end
-            if equip.energy > 0 then
-                charged[equip.name] = charged[equip.name] or {}
-                charged[equip.name][#charged[equip.name] + 1] = equip
-            end
+local READY_ENERGY = {
+    ['equipment-bot-chip-launcher'] = 500,
+    ['equipment-bot-chip-items'] = 50,
+    ['equipment-bot-chip-trees'] = 50,
+    ['equipment-bot-chip-feeder'] = 120,
+}
+
+-- Do not build sublists for every unrelated piece of armor equipment.
+local function ready_equipment(grid)
+    local charged, shields = {}, {}
+    for _, equip in pairs(grid.equipment) do
+        local name = equip.name
+        local cost = READY_ENERGY[name]
+        if cost and equip.energy >= cost then
+            local group = charged[name] or {}
+            group[#group + 1] = equip
+            charged[name] = group
+        elseif equip.type == 'energy-shield-equipment' and equip.shield < equip.max_shield * .75 then
+            shields[#shields + 1] = equip
         end
-        return grid, all, charged, energy_shields
     end
+    return charged, shields
 end
 
 -- Increment the y position for flying text to keep text from overlapping
@@ -77,14 +78,6 @@ local function increment_position(position)
         y = y + 0.5
         return {x = x, y = y}
     end
-end
-
--- Is the personal roboport ready and have a radius greater than 0
--- @param entity: the entity object
--- @return bool: personal roboport construction radius > 0
-local function is_personal_roboport_ready(entity, ignore_radius)
-    local cell = entity.logistic_cell
-    return entity.grid and cell and cell.mobile and (cell.construction_radius > 0 or ignore_radius)
 end
 
 --TODO .15 will have a better/more reliable way to get the construction network
@@ -222,11 +215,11 @@ local function process_ready_chips(player, equipment)
     end
 end
 
-local function emergency_heal_shield(player, feeders, energy_shields)
+local function emergency_heal_shield(player, feeders, shields)
     local num_feeders = #feeders
     local pos = increment_position(player.character.position)
     --Only run if we have less than max shield, Feeder max energy is 480
-    for _, shield in pairs(energy_shields.shields) do
+    for _, shield in pairs(shields) do
         while num_feeders > 0 do
             local feeder = feeders[num_feeders]
             while feeder and feeder.energy > 120 do
@@ -273,18 +266,21 @@ local function emergency_heal_player(player, feeders)
 end
 
 --(( BOT CHIPS  ))-------------------------------------------------------------
-function ArmorMods.prepare_chips(player)
-    if is_personal_roboport_ready(player.character) and has_chips(player.character.grid) then
-        local _, _, charged, energy_shields = get_valid_equipment(player.character.grid)
-        if charged['equipment-bot-chip-launcher'] or charged['equipment-bot-chip-items'] or charged['equipment-bot-chip-trees'] then
-            process_ready_chips(player, charged)
-        end
-        if charged['equipment-bot-chip-feeder'] then
-            if #energy_shields.shields > 0 then
-                emergency_heal_shield(player, charged['equipment-bot-chip-feeder'], energy_shields)
-            elseif player.character.health < player.character.max_health * .75 then
-                emergency_heal_player(player, charged['equipment-bot-chip-feeder'])
-            end
+function ArmorMods.prepare_chips(player, character)
+    local cell = character.logistic_cell
+    if not (cell and cell.mobile and cell.construction_radius > 0) then return end
+    local grid = character.grid
+    if not (grid and has_chips(grid)) then return end
+    local charged, shields = ready_equipment(grid)
+    if charged['equipment-bot-chip-launcher'] or charged['equipment-bot-chip-items'] or charged['equipment-bot-chip-trees'] then
+        process_ready_chips(player, charged)
+    end
+    local feeders = charged['equipment-bot-chip-feeder']
+    if feeders then
+        if shields[1] then
+            emergency_heal_shield(player, feeders, shields)
+        elseif character.health < character.max_health * .75 then
+            emergency_heal_player(player, feeders)
         end
     end
 end

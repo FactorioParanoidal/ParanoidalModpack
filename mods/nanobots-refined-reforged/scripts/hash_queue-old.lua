@@ -31,7 +31,7 @@ end
 
 --- Number of queued ticks, kept in `_n`. Counting walked the whole queue, and the roboport
 --- interface asks once per cell and signal, which grew quadratically with a large network.
-local function length(t)
+function Queue.length(t)
     local n = t._n
     if n == nil then
         n = 0
@@ -46,7 +46,12 @@ local function length(t)
 end
 
 function Queue.count(t)
-    return length(t), table_size(t._hash)
+    local jobs, keys = 0, 0
+    for tick, bucket in pairs(t) do
+        if type(tick) == 'number' then jobs = jobs + #bucket end
+    end
+    for _, hash in pairs(t._hash) do keys = keys + table_size(hash) end
+    return jobs, keys
 end
 
 function Queue.get_hash(t, entity)
@@ -58,7 +63,7 @@ function Queue.insert(t, data, tick, count)
     data.hash = Queue.set_hash(t, data)
 
     if not t[tick] then
-        local n = length(t)
+        local n = Queue.length(t)
         t[tick] = {}
         t._n = n + 1
     end
@@ -86,24 +91,54 @@ function Queue.next(t, _next_tick, tick_spacing, dont_combine)
     return next_tick, queue_count
 end
 
---Tick handler, handles executing multiple data tables in a queue
-function Queue.execute(t, event)
-    if t[event.tick] then
-        for _, data in ipairs(t[event.tick]) do
-            local index = data.hash
-            if Queue[data.action] then
-                Queue[data.action](data)
-            end
-            t._hash[index][data.queue_key or data.action] = nil
-            if table_size(t._hash[index]) <= 0 then
-                t._hash[index] = nil
+-- An error in an older save could strand a bucket at a tick that will never recur.
+function Queue.discard_elapsed(t, tick)
+    local discarded = false
+    for when in pairs(t) do
+        if type(when) == 'number' and when < tick then
+            t[when] = nil
+            discarded = true
+        end
+    end
+    if not discarded then return end
+    t._hash, t._n = {}, 0
+    for when, bucket in pairs(t) do
+        if type(when) == 'number' then
+            t._n = t._n + 1
+            for _, data in ipairs(bucket) do
+                local index, key = data.hash, data.queue_key or data.action
+                local hash = t._hash[index] or {}
+                hash[key] = key
+                t._hash[index] = hash
             end
         end
-        local n = length(t)
-        t[event.tick] = nil
-        t._n = n - 1
     end
-    return t
+end
+
+function Queue.execute(t, event, report_error)
+    local tick = event.tick
+    local bucket = t[tick]
+    if not bucket then return end
+    t._n = Queue.length(t) - 1
+    t[tick] = nil
+    local errors
+    for _, data in ipairs(bucket) do
+        local index = data.hash
+        local hash = t._hash[index]
+        if hash then
+            hash[data.queue_key or data.action] = nil
+            if next(hash) == nil then t._hash[index] = nil end
+        end
+        local run = Queue[data.action]
+        if run then
+            local ok, err = pcall(run, data)
+            if not ok then
+                errors = errors or {}
+                errors[#errors + 1] = tostring(err)
+            end
+        end
+    end
+    if errors then report_error(table.concat(errors, '\n')) end
 end
 
 Queue.mt = {__index = Queue, __call = nil}

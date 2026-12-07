@@ -1,9 +1,9 @@
 local events = require('scripts/events')
-local Queue = require('scripts/hash_queue')
 local interface = {}
 
--- Queue resets, run by reset_queue(name); scripts/roboport-interface.lua adds 'cell_queue'.
+-- Modules expose the queues they actually own, under the existing remote/command names.
 interface.queue_resets = {}
+interface.queue_counts = {}
 
 function interface.reset_mod(are_you_sure)
     local name = game.player and game.player.name
@@ -21,18 +21,18 @@ end
 function interface.reset_queue(queue)
     queue = queue or 'nano_queue'
     local reset = interface.queue_resets[queue]
-    if storage[queue] and reset then
-        game.print('Сброс очереди ' .. queue)
+    if reset then
         reset()
+        game.print('Сброс очереди ' .. queue)
     end
 end
 
 function interface.count_queue(queue)
     queue = queue or 'nano_queue'
-    if storage[queue] then
-        local a, b = Queue.count(storage[queue])
-        game.print('В очереди:' .. a .. ' Хешировано:' .. b)
-    end
+    local count = interface.queue_counts[queue]
+    local a, b = 0, 0
+    if count then a, b = count() end
+    game.print('В очереди:' .. a .. ' Хешировано:' .. b)
 end
 
 return interface

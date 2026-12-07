@@ -5,6 +5,7 @@ require('nanobots-common')
 NanobotsAuto = {}
 
 local Queue = require('scripts/hash_queue')
+local interface = require('interface')
 local paranoidal_debug = require('paranoidal-debug-chat')
 local action_notices = require('scripts/action-notices')
 
@@ -19,24 +20,16 @@ local network_limit = true --keeping this here in case i decide to bring this op
 --- items) used to be one long freeze.
 local MAX_TRIES_PER_TICK = 10
 
---- A refill classifies at most this many search results. A large blueprint the player can't
---- afford used to be classified in full every second, in one tick; now each refill takes the
---- next part, starting where the previous one stopped.
+-- This bounds Lua visits, not the native result array returned by a search.
 local MAX_CANDIDATES_PER_FILL = 250
---- Unfinished refills in a row before the scan counts as done (sound, back to the 1 s poll):
---- together they cover more than the 707 tiles of the largest radius.
-local MAX_UNFINISHED_SCANS = 3
 
 -- ----local function forward declarations---- --
 local nano_network_check
-local get_gun_ammo_name
+local selected_nano_ammo
 local nano_state
 local forget_state
 local cooldown
-
-local queue_constructor_targets
-local queue_leveler_targets
-local queue_valid_targets
+local refill
 
 
 -- ----Public functions---- --
@@ -52,30 +45,20 @@ end
 --- @param player LuaPlayer
 --- @param pdata table
 --- @param tick uint
-local function process_player(player, pdata, tick)
+local function run_player_queue(player, pdata, tick)
     local queue = pdata.queue
-    if not queue then
-        queue = Queue()
-        pdata.queue = queue
-    end
-
     if (pdata.next_auto_tick or tick) > tick then
         return
     end
 
-    if not queue.active then
-        --attempt refill if player *was* active
+    if not (queue and queue.active) then
+        -- Finish the current traversal before reporting completion or a supply shortage.
         if pdata.active then
             local unfinished = NanobotsAuto.fill_player_queue(player)
-            local scans = pdata.unfinished_scans or 0
-            if queue.active then
-                pdata.unfinished_scans = nil
-            elseif unfinished and scans < MAX_UNFINISHED_SCANS then
-                -- the scan stopped at its budget without a target: go on later, no sound yet
-                pdata.unfinished_scans = scans + 1
+            if pdata.queue and pdata.queue.active then return end
+            if unfinished then
                 pdata.next_auto_tick = tick + cooldown(player)
             else
-                pdata.unfinished_scans = nil
                 if not settings.get_player_settings(player)["nanobots-mute-launcher"].value then
                     if pdata.lacking_supplies then
                         player.play_sound({path = "nano-sound-error"})
@@ -118,20 +101,38 @@ local function process_player(player, pdata, tick)
     end
 end
 
---- @param tick uint
---- @param players LuaPlayer[]? game.connected_players, if the caller already has it
-NanobotsAuto.process_queue_tasks = function(tick, players)
-    if config.DEBUG then
-        game.print("Вызов process_queue_tasks")
-    end
+local function has_work(pdata)
+    return pdata and (pdata.active or (pdata.queue and pdata.queue.active))
+end
 
-    for _, player in pairs(players or game.connected_players) do
-        -- Dead or detached player: no character to check or fire from, wait for respawn.
-        local pdata = player.character and storage.players[player.index]
-        if pdata then
-            process_player(player, pdata, tick)
+NanobotsAuto.has_work = function(player)
+    return has_work(storage.players[player.index])
+end
+
+NanobotsAuto.process_player = function(player, tick)
+    local pdata = storage.players[player.index]
+    if not has_work(pdata) then return false end
+    -- Keep a detached player's work until respawn, without accessing the old character.
+    if player.character then run_player_queue(player, pdata, tick) end
+    return has_work(pdata)
+end
+
+interface.queue_resets.nano_queue = function()
+    for _, pdata in pairs(storage.players) do
+        if pdata.queue then Queue.clear(pdata.queue) end
+        pdata.active, pdata.lacking_supplies, pdata.next_auto_tick, pdata.nano_scan = nil, nil, nil, nil
+    end
+end
+
+interface.queue_counts.nano_queue = function()
+    local jobs, keys = 0, 0
+    for _, pdata in pairs(storage.players) do
+        if pdata.queue then
+            local n, k = Queue.count(pdata.queue)
+            jobs, keys = jobs + n, keys + k
         end
     end
+    return jobs, keys
 end
 
 --- @param player LuaPlayer
@@ -144,16 +145,11 @@ NanobotsAuto.fill_player_queue = function(player)
         return false
     end
     local state = nano_state(player)
-    if not state then return false end
-    --- @class NanoScan
-    local scan = { left = MAX_CANDIDATES_PER_FILL, offset = pdata.scan_offset or 0, examined = 0, unfinished = false }
-    if state.ammo_name == 'ammo-nano-constructors' then
-        queue_constructor_targets(player, state, scan)
-    elseif state.ammo_name == 'ammo-nano-levelers' then
-        queue_leveler_targets(player, state, scan)
+    if not state then
+        pdata.nano_scan = nil
+        return false
     end
-    pdata.scan_offset = scan.unfinished and scan.offset + scan.examined or nil
-    return scan.unfinished
+    return refill(player, pdata, state)
 end
 
 -- ----Local functions---- --
@@ -186,12 +182,13 @@ nano_state = function(player)
     if state == nil then
         state = false
         local character = player.character
-        if character and (not network_limit or nano_network_check(character)) then
-            local gun, ammo, ammo_name = get_gun_ammo_name(character, 'gun-nano-emitter')
-            if gun then
+        local ammo, ammo_name = selected_nano_ammo(character)
+        if ammo then
+            local position = character.position
+            if not network_limit or nano_network_check(character, position) then
                 state = {
                     character = character,
-                    position = character.position,
+                    position = position,
                     surface_index = character.surface_index,
                     ammo = ammo,
                     ammo_name = ammo_name,
@@ -233,43 +230,36 @@ end
 --- Is the player character not in a logistic network or has a working nano-interface
 --- @param character LuaEntity
 --- @return boolean
-nano_network_check = function(character)
+nano_network_check = function(character, position)
     if has_powered_equipment(character, 'equipment-bot-chip-nanointerface') then
         return true
     else
         local c = character
-        local networks = c.surface.find_logistic_networks_by_construction_area(c.position, c.force)
-        -- Con bots in network
         local cell = c.logistic_cell
-        local pnetwork = cell and cell.mobile and cell.logistic_network
-        local has_pbots = cell and cell.construction_radius > 0 and cell.logistic_network and
-                              cell.logistic_network.all_construction_robots > 0
-        local has_nbots = false
-        for _, network in pairs(networks) do
-            if network ~= pnetwork and network.all_construction_robots > 0 then
-                has_nbots = true
-                break
-            end
+        local network = cell and cell.logistic_network
+        if network and cell.construction_radius > 0 and network.all_construction_robots > 0 then
+            return false
         end
-        return not (has_pbots or has_nbots)
+        local personal = cell and cell.mobile and network
+        for _, nearby in pairs(c.surface.find_logistic_networks_by_construction_area(position, c.force)) do
+            if nearby ~= personal and nearby.all_construction_robots > 0 then return false end
+        end
+        return true
     end
 end
 
---- Get the gun, ammo and ammo name for the named gun: will return nil for all returns if there is no ammo for the gun.
---- @param character LuaEntity
---- @param gun_name string
---- @return LuaItemStack|nil
---- @return LuaItemStack|nil
---- @return string|nil
-get_gun_ammo_name = function(character, gun_name)
-    local index = character.selected_gun_index
-    local gun = character.get_inventory(defines.inventory.character_guns)[index]
-    local ammo = character.get_inventory(defines.inventory.character_ammo)[index]
-
-    if gun and gun.valid_for_read and ammo.valid_for_read then
-        return gun, ammo, ammo.name
-    end
-    return nil, nil, nil
+-- Check the actual selected gun before touching its ammo slot or the world.
+selected_nano_ammo = function(character)
+    local index = character and character.selected_gun_index
+    if not index then return end
+    local guns = character.get_inventory(defines.inventory.character_guns)
+    local gun = guns and guns[index]
+    if not (gun and gun.valid_for_read and gun.name == 'gun-nano-emitter') then return end
+    local magazine = character.get_inventory(defines.inventory.character_ammo)
+    local ammo = magazine and magazine[index]
+    if not (ammo and ammo.valid_for_read) then return end
+    local name = ammo.name
+    if name == 'ammo-nano-constructors' or name == 'ammo-nano-levelers' then return ammo, name end
 end
 
 --- Is the target within the ammo radius of the character? The character, not the player: in
@@ -279,7 +269,7 @@ end
 --- @return boolean
 local function within_radius(position, state)
     local dx, dy = position.x - state.position.x, position.y - state.position.y
-    return (dx * dx + dy * dy) ^ 0.5 <= state.radius
+    return dx * dx + dy * dy <= state.radius * state.radius
 end
 
 --- within_radius, and on the character's surface (a queued target may be on the surface the
@@ -306,9 +296,7 @@ local function run_task(data, ammo_kind, target_finder)
 
     --perform ALL the checks again
     local state = player_using_ammo(player, ammo_kind)
-    if not state or not entity.valid then
-        return false
-    end
+    if not state or not entity.valid or not in_reach(entity, state) then return false end
 
     local target_type = target_finder(entity, player)
     if target_type ~= data.target_type then
@@ -317,10 +305,6 @@ local function run_task(data, ammo_kind, target_finder)
 
     if config.DEBUG then
         game.print("Извлечено из очереди " .. target_type .. " действие")
-    end
-
-    if not in_reach(entity, state) then
-        return false
     end
 
     if not is_valid_nanobot_target(entity, target_type, player) then
@@ -382,107 +366,60 @@ local function search(state, filter)
     return state.character.surface.find_entities_filtered(filter)
 end
 
---- Search the area around the player for constructor targets and queue them.
---- The engine picks the targets out: everything marked for deconstruction, then the player's
---- force's marked upgrades, ghosts and item requests, then its damaged entities. One unfiltered
---- search used to bring back every entity in reach - trees, ore, belts - every second, and each
---- one was classified in Lua. Every target is still classified by get_constructor_target_type,
---- so what counts as a target is unchanged; only the queueing order now follows these groups.
---- @param player LuaPlayer
---- @param state NanoState
-queue_constructor_targets = function(player, state, scan)
-    if config.DEBUG then
-        game.print("Вызов queue_constructor_targets")
-    end
-
-    local force = player.force
-    local finder = NanobotsCommon.get_constructor_target_type
-    local ghost_types = settings.get_player_settings(player)["nanobots-nano-build-tiles"].value
-        and { "entity-ghost", "tile-ghost" } or "entity-ghost"
-
-    if queue_valid_targets(search(state, { to_be_deconstructed = true }), finder, player, state, "constructor", scan)
-    or queue_valid_targets(search(state, { to_be_upgraded = true, force = force }), finder, player, state, "constructor", scan)
-    or queue_valid_targets(search(state, { type = ghost_types, force = force }), finder, player, state, "constructor", scan)
-    or queue_valid_targets(search(state, { name = "item-request-proxy", force = force }), finder, player, state, "constructor", scan) then
-        return
-    end
-
-    -- Repairs: the only group without an engine filter. One API call drops an undamaged entity.
-    local damaged = {}
-    for _, entity in pairs(search(state, { force = force })) do
-        local ratio = entity.get_health_ratio()
-        if ratio and ratio < 1 then
-            damaged[#damaged + 1] = entity
+local function group_results(state, force, constructors, tiles, group)
+    if constructors then
+        if group == 1 then return search(state, {to_be_deconstructed = true}) end
+        if group == 2 then return search(state, {to_be_upgraded = true, force = force}) end
+        if group == 3 then
+            return search(state, {type = tiles and {'entity-ghost', 'tile-ghost'} or 'entity-ghost', force = force})
         end
+        if group == 4 then return search(state, {name = 'item-request-proxy', force = force}) end
+        -- No native damage filter; charge every visited result to the Lua budget.
+        return search(state, {force = force})
     end
-    queue_valid_targets(damaged, finder, player, state, "constructor", scan)
-end
-
---- Search the area around the player for leveler targets and queue them.
---- @param player LuaPlayer
---- @param state NanoState
-queue_leveler_targets = function(player, state, scan)
-    if config.DEBUG then
-        game.print("Вызов queue_leveler_targets")
-    end
-
-    local finder = NanobotsCommon.get_leveler_target_type
-
-    -- Trees and cliffs only: the limit used to be spent on any neutral entity, so an ore patch
-    -- in reach could hide every tree.
-    if queue_valid_targets(search(state, { type = { "tree", "cliff" }, force = "neutral",
-                                           limit = config.MAX_QUEUE_SIZE * 1.2 }),
-                           finder, player, state, "leveler", scan)
-    or queue_valid_targets(search(state, { type = "simple-entity" }), finder, player, state, "leveler", scan) then
-        return
-    end
-
-    if settings.get_player_settings(player)["nanobots-levelers-place-landfill"].value then
-        local water = state.character.surface.find_tiles_filtered({ position = state.position,
-                                                              radius = state.radius,
-                                                              collision_mask = "water_tile" })
-        queue_valid_targets(water, finder, player, state, "leveler", scan)
-    end
-
-    --The structure here does mean trees and cliffs both will ALWAYS be processed before rocks,
-    --which is kind of annoying, but whatever.
-
-    --Also, all three of those are processed before landfill, but that part seems fine.
+    if group == 1 then return search(state, {type = {'tree', 'cliff'}, force = 'neutral'}) end
+    if group == 2 then return search(state, {type = 'simple-entity'}) end
+    return state.character.surface.find_tiles_filtered{position = state.position, radius = state.radius, collision_mask = 'water_tile'}
 end
 
 --- Key under which a supply check can be shared by targets of one fill: the items to place
 --- depend only on the ghost's prototype and quality, and the inventory does not change meanwhile.
 local SHARED_SUPPLY_ACTIONS = { build = true, build_tile = true, upgrade_tile = true }
 
---Given an array of potential targets, places all valid ones (up to MAX_QUEUE_SIZE) into the given player's queue.
---- @param possible_targets LuaEntity[]|LuaTile[]
---- @param target_finder function(LuaEntity|LuaTile, LuaPlayer) -> string
---- @param player LuaPlayer
---- @param state NanoState
---- @param ammo_type string The type of ammo, used to determine which function the queue passes into
---- @param scan NanoScan the budget of this refill
---- @return boolean stop the queue is full or the budget is spent
-queue_valid_targets = function(possible_targets, target_finder, player, state, ammo_type, scan)
-    local pdata = storage.players[player.index]
-    local queue = pdata.queue
-    if not queue then
-        queue = Queue()
-        pdata.queue = queue
+refill = function(player, pdata, state)
+    local constructors = state.ammo_name == 'ammo-nano-constructors'
+    local options = settings.get_player_settings(player)
+    local tiles = options[constructors and 'nanobots-nano-build-tiles' or 'nanobots-levelers-place-landfill'].value
+    local cliffs = not constructors and options['nanobots-levelers-only-targeted-cliffs'].value
+    local marked_nature = not constructors and options['nanobots-levelers-destroy-targeted-nature'].value
+    local force = player.force
+    local scan = pdata.nano_scan
+    if not scan or scan.surface ~= state.surface_index or scan.force ~= force.index or scan.ammo ~= state.ammo_name
+        or scan.radius ~= state.radius or scan.tiles ~= tiles or scan.cliffs ~= cliffs or scan.marked_nature ~= marked_nature
+        or not within_radius(scan.origin, state) then
+        scan = {surface = state.surface_index, force = force.index, ammo = state.ammo_name, origin = state.position,
+            radius = state.radius, tiles = tiles, cliffs = cliffs, marked_nature = marked_nature, group = 1, cursor = 1}
     end
-
+    local queue = pdata.queue
+    if queue then Queue.prepare(queue) end
+    local target_finder = constructors and NanobotsCommon.get_constructor_target_type or NanobotsCommon.get_leveler_target_type
+    local ammo_type = constructors and 'constructor' or 'leveler'
     local supplies = {}
     local index = player.index
 
     --- Queue one target if it qualifies; cheapest checks first: already queued, then in reach,
     --- then what it is and what it needs. The search ran on the character's surface, so only the
     --- distance needs checking here.
-    local function consider(target)
-        local position = target.position
-        if Queue.get_hash_at(queue, position) or not within_radius(position, state) then
-            return
+    local function consider(target, repair_group)
+        if not target.valid then return end
+        if repair_group then
+            local ratio = target.get_health_ratio()
+            if not ratio or ratio >= 1 then return end
         end
-
-        local target_type = target_finder(target, player)
+        if not within_radius(target.position, state) then return end
+        local key_at = Queue.key(target)
+        if queue and queue._hash[key_at] then return end
+        local target_type = target_finder(target, player, repair_group)
         if target_type == nil then
             return
         end
@@ -515,30 +452,38 @@ queue_valid_targets = function(possible_targets, target_finder, player, state, a
             return
         end
 
+        if not queue then
+            queue = Queue()
+            pdata.queue = queue
+        end
         --- @class Nanobots.data
-        Queue.insert(queue, {
-            player_index = index,
-            entity = target,
-            target_type = target_type,
-            action = ammo_type
-        })
+        Queue.insert(queue, {player_index = index, entity = target, target_type = target_type, action = ammo_type}, key_at)
     end
 
-    -- start where the previous, unfinished refill stopped
-    local count = #possible_targets
-    local start = count > 0 and scan.offset % count or 0
-    for step = 0, count - 1 do
-        if Queue.length(queue) >= config.MAX_QUEUE_SIZE then
-            --not allowed to queue any more tasks
+    local left = MAX_CANDIDATES_PER_FILL
+    local last_group = constructors and 5 or (tiles and 3 or 2)
+    -- Refetch the current group rather than retaining a world snapshot. A shifted order may
+    -- postpone targets until the next cycle. Small steps don't restart a dense early group;
+    -- a move out of the scan origin's reach starts a fresh traversal.
+    while scan.group <= last_group do
+        if left == 0 or (queue and Queue.length(queue) >= config.MAX_QUEUE_SIZE) then
+            pdata.nano_scan = scan
             return true
         end
-        if scan.left <= 0 then
-            scan.unfinished = true
-            return true
+        local targets = group_results(state, force, constructors, tiles, scan.group)
+        local repair_group = constructors and scan.group == 5
+        while scan.cursor <= #targets do
+            if left == 0 or (queue and Queue.length(queue) >= config.MAX_QUEUE_SIZE) then
+                pdata.nano_scan = scan
+                return true
+            end
+            local target = targets[scan.cursor]
+            scan.cursor = scan.cursor + 1
+            left = left - 1
+            consider(target, repair_group)
         end
-        scan.left = scan.left - 1
-        scan.examined = scan.examined + 1
-        consider(possible_targets[(start + step) % count + 1])
+        scan.group, scan.cursor = scan.group + 1, 1
     end
+    pdata.nano_scan = nil
     return false
 end

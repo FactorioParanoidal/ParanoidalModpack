@@ -63,5 +63,9 @@ remote.add_interface(script.mod_name, {
 
 commands.add_command(script.mod_name, 'Команды Nanobot', commands_handler)
 
--- Installed after every module has registered its handlers; the only death handler removes this interface.
-script.set_event_filter(defines.events.on_entity_died, {{filter = 'name', name = 'roboport-interface-main'}})
+-- Installed after registration. These events are only used by the interface module.
+local main_filter = {{filter = 'name', name = 'roboport-interface-main'}}
+script.set_event_filter(defines.events.on_entity_died, main_filter)
+for _, id in ipairs(events.build_events) do script.set_event_filter(id, main_filter) end
+for _, id in ipairs(events.mined_events) do script.set_event_filter(id, main_filter) end
+script.set_event_filter(defines.events.on_sector_scanned, {{filter = 'name', name = 'roboport-interface-scanner'}})
