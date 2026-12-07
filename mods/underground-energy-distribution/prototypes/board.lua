@@ -36,7 +36,7 @@ local function make_board(def)
 	board.integration_patch_render_layer = "decorative"
 	board.pictures = {
 		layers = {
-			{filename = GRAPHICS .. "empty.png", priority = "low", width = 256, height = 256, scale = def.scale, direction_count = 1},
+			{filename = "__core__/graphics/empty.png", priority = "low", width = 1, height = 1, scale = def.scale, direction_count = 1},
 		}
 	}
 	board.water_reflection = nil

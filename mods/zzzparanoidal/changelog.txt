@@ -24,6 +24,7 @@ Version: 8.1.32
     - Index existing fluid disposal recipes at the energy-port stage; identify reciprocal container recipes without normalized product-list copies and check the five potential orphan unlocks in one technology pass. Keep cloning, fuel writes and unlock/hide decisions in their original order.
     - Reuse recipe classifications during recycling rebuild and keep only the best decomposition candidate per item; preserve source precedence and recycling outputs.
   Graphics:
+    - Paranoidal: Use the 18 unique pellet press shadow cells in the full 60-step atlas cycle and drop the superseded late induction shadow rules.
     - Paranoidal: Omit the empty north/south loader shell back patches and store one repeated tier-overlay cell per fluid boiler direction.
     - Paranoidal: Remove two unused transparent PNGs and the empty Beta 8 beacon layers. Use the Core empty image for the retained sprite placeholders and atlas aliases.
     - Concrete keeps its unmarked item icon in inventories and on the ground; the tier mark remains on the crafting recipe.

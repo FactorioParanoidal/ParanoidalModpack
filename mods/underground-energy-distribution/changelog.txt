@@ -2,6 +2,7 @@
 Version: 1.11.0
 Date: 2026-10-10
   Graphics:
+    - Paranoidal: Use the Core transparent sprite for all distribution boards while keeping their visible floor patches and empty picture slots.
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

@@ -6,19 +6,35 @@ local hardmode = settings.startup["aircraft-hardmode"].value
 local fuel_multiplier = settings.startup["fuel-consumption-multiplier"].value
 assert(fuel_multiplier > 0 and fuel_multiplier < math.huge, "Множитель расхода топлива самолёта должен быть конечным и положительным")
 
+local function sheet_name(spec, suffix)
+  if spec.sheet == "flying_fortress" and suffix ~= "" then return "jet" end
+  return spec.sheet
+end
+
 local function sheet(spec, suffix)
-  local name = spec.sheet
-  if name == "flying_fortress" and suffix ~= "" then name = "jet" end
+  local name = sheet_name(spec, suffix)
   return path .. "graphics/entity/" .. name .. "/hr-" .. name .. "_spritesheet" .. suffix .. ".png"
 end
 
+-- A common padded source rectangle per light sheet, relative to its old 448x448 cell.
+local light_crops = {
+  gunship = {x = 88, y = 78, width = 233, height = 190},
+  jet = {x = 32, y = 56, width = 338, height = 260},
+}
+
 local function layer(spec, suffix)
   local shadow = suffix == "-shadow"
+  local light = suffix == "-light"
+  local crop = light and light_crops[sheet_name(spec, suffix)]
+  local pixels_x = crop and (crop.x + crop.width / 2 - 224) * 0.5 or 0
+  local pixels_y = crop and (crop.y + crop.height / 2 - 224) * 0.5 or 0
   return {
-    filename = sheet(spec, suffix), width = shadow and 224 or 448, height = shadow and 224 or 448,
+    filename = sheet(spec, suffix),
+    width = shadow and 224 or crop and crop.width or 448,
+    height = shadow and 224 or crop and crop.height or 448,
     scale = shadow and 1 or 0.5, frame_count = 1, direction_count = 36, line_length = 6, max_advance = 1,
-    shift = shadow and util.by_pixel(realism and 0 or 54, realism and 0 or 35) or util.by_pixel(9, -10),
-    draw_as_shadow = shadow or nil, draw_as_light = suffix == "-light" or nil
+    shift = shadow and util.by_pixel(realism and 0 or 54, realism and 0 or 35) or util.by_pixel(9 + pixels_x, -10 + pixels_y),
+    draw_as_shadow = shadow or nil, draw_as_light = light or nil
   }
 end
 

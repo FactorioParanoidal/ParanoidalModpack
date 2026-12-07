@@ -292,7 +292,7 @@ data:extend({
         {
           always_draw = true,
           north_animation = {
-            filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/vertical-pipe-shadow-patch.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
             priority = "high",
             width = 128,
             height = 128,
@@ -302,7 +302,7 @@ data:extend({
             scale = 0.5,
           },
           south_animation = {
-            filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/vertical-pipe-shadow-patch.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
             priority = "high",
             width = 128,
             height = 128,
@@ -570,7 +570,7 @@ data:extend({
         {
           always_draw = true,
           north_animation = {
-            filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/vertical-pipe-shadow-patch.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
             priority = "high",
             width = 128,
             height = 128,
@@ -580,7 +580,7 @@ data:extend({
             scale = 0.5,
           },
           south_animation = {
-            filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/vertical-pipe-shadow-patch.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
             priority = "high",
             width = 128,
             height = 128,
@@ -847,7 +847,7 @@ data:extend({
         {
           always_draw = true,
           north_animation = {
-            filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/vertical-pipe-shadow-patch.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
             priority = "high",
             width = 128,
             height = 128,
@@ -857,7 +857,7 @@ data:extend({
             scale = 0.5,
           },
           south_animation = {
-            filename = "__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/vertical-pipe-shadow-patch.png",
+            filename = "__angelsrefininggraphics__/graphics/entity/clarifier/vertical-pipe-shadow-patch.png",
             priority = "high",
             width = 128,
             height = 128,

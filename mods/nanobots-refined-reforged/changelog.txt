@@ -33,6 +33,7 @@ Date: 2026-10-21
     - Fixed bug preventing Bob's mods recipe replacements from working.
     - Fixed error "attempt to call global 'set_stack'" when fillers handle an insert request in cheat mode; a missing request count no longer errors either (Paranoidal local fix).
   Graphics:
+    - Paranoidal: Crop the padded cells of the roboport interface glow while retaining alignment and all 16 playback positions.
     - Paranoidal: Store one transparent charging-interface glow cell for its four blank frames; keep the 16-frame cycle.
     - PNG files recompressed (pingo -s4 -quality=45; the equipment chips and the projectile -quality=75; the roboport light glow, the combinator LED and the tinted cloud animation lossless): 1.88 MB -> 1.14 MB, names and sizes unchanged, worst 33.2 dB. Removed the unused file 'nano-projectile - Copy.png' (Paranoidal local change)
     - Roboport interface uses its HR sprites directly (2.0 ignores hr_version) (Paranoidal local fix)

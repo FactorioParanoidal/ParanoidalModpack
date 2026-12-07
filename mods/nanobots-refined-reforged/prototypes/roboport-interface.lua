@@ -240,15 +240,16 @@ data:extend{{
                     filename = '__nanobots-refined-reforged__/graphics/entity/roboport-interface/hr-roboport-interface-glow.png',
                     scale = 0.5,
                     priority = 'medium',
-                    width = 256,
-                    height = 448,
+                    width = 71,
+                    height = 61,
                     animation_speed = 0.15,
                     frame_count = 13,
                     line_length = 13,
                     -- The four transparent cells are identical after premultiplication.
                     frame_sequence = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11, 11, 11, 12, 13},
                     premul_alpha = true,
-                    shift = {0.5, -2.0},
+                    -- Center the cropped cell on the same pixels as the original.
+                    shift = util.by_pixel(-1.25, -108.25),
                     draw_as_light = true,
                 },
         }

@@ -47,6 +47,7 @@ Date: 04.06.2026
     - Factorio 2.1: MineEntityTechnologyTrigger::entity became the list entities - OV.set_research_difficulty builds mine-entity triggers with entities, and the item substitution of the overrides replaces names in that list (it read the removed entity field; no technology of Paranoidal used it).
     - Factorio 2.1: migration-functions replace_quick_bar_slot uses get/set_quick_bar_slot(page_index, slot_index) and the QuickBarSlot filter (was one index 1-100 and an item filter, an error in 2.1); used by the angelssmelting 0.6.20 migration, which runs when Angels are added to a save.
   Graphics:
+    - Paranoidal: Reuse the byte-identical clarifier sprite for the north/south flotation cell pipe shadow patches.
     - Paranoidal: Use the standard transparent sprite for the explicit east and west thermal-drill base slots, retaining their direction overrides.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3

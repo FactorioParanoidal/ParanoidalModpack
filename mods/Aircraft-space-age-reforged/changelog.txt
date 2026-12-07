@@ -27,6 +27,7 @@ Date: 2026-11-11
     - Napalm uses the Factorio 2.1 pollution field and recognizes Paranoidal-Alien-biomes directly.
     - Corrected EN/RU tooltips and supplied names for carbon-fiber and airborne variants.
   Graphics:
+    - Paranoidal: Crop the separate Gunship, Jet and Flying Fortress light sheets to aligned, padded cells, preserving every direction and the light pass.
     - Paranoidal: Omit the fully transparent cargo-plane light animation; the separate headlight remains.
     - Preserved the user's freshly repacked 40 PNG files byte for byte (21,163,214 to 3,760,548 bytes). All 43 PNGs retain their dimensions and frame layouts.
   Compatibility:
