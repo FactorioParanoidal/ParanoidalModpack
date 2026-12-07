@@ -28,6 +28,13 @@ local grid = Grid.ChunkAligned
 local function storage_key(x, y)
   return (x + 1e7) * 1e7 + (y + 1e7)
 end
+Grid.cell_key = storage_key
+
+-- Priority sets use coordinates and a key, not a separately allocated centre.
+function Grid.priority_cell(position)
+  local x, y = math.floor(position.x / 32), math.floor(position.y / 32)
+  return { x = x, y = y, key = storage_key(x, y) }
+end
 
 ---@param position MapPosition
 ---@return number

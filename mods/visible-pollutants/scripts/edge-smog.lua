@@ -4,6 +4,7 @@ local bands = { "left", "right", "top", "bottom" }
 local widget_prefix = "visible_pollutants_edge_smog_"
 local style_prefix = "visible-pollutants-edge-smog-strip-"
 local show_at, keep_at = 0.90, 0.80
+local layouts = {} -- pure geometry, never saved
 
 local function get_state(index)
   local players = storage.edge_smog_players
@@ -24,6 +25,7 @@ function EdgeSmog.hide(index)
 end
 
 function EdgeSmog.remove(index)
+  layouts[index] = nil
   local state = get_state(index)
   if not state then return end
   for _, widget in pairs(state.widgets) do
@@ -47,12 +49,21 @@ function EdgeSmog.on_moved(player)
   end
 end
 
-local function layout(width, height, view_settings)
+-- Pure geometry only (no handles or sampled air). A local miss after load is equivalent to a hit.
+local function layout(index, width, height, view_settings)
+  local minimap = view_settings.show_minimap
+  local bottom = not (view_settings.show_controller_gui or view_settings.show_quickbar
+    or view_settings.show_shortcut_bar or view_settings.show_tool_bar or view_settings.show_alert_gui
+    or view_settings.show_hotkey_suggestions or view_settings.show_crafting_queue)
+  local cached = layouts[index]
+  if cached and cached.width == width and cached.height == height and cached.minimap == minimap and cached.bottom == bottom then
+    return cached.rects
+  end
   -- Coordinates are in GUI units. Reserve the corners, side menu, minimap and quickbar.
   local side = math.floor(width * 0.11)
   local depth = math.floor(height * 0.12)
   local left_top = math.max(depth, 140, math.floor(height * 0.23))
-  local right_top = view_settings.show_minimap and math.max(left_top, 410) or left_top
+  local right_top = minimap and math.max(left_top, 410) or left_top
   local side_bottom = height - math.max(depth, 120)
   -- In this pack the top-left mod toolbar and status text extend past the vanilla menu.
   local top_left = math.max(side, 900)
@@ -62,12 +73,10 @@ local function layout(width, height, view_settings)
     { x = width - side, y = right_top, w = side, h = side_bottom - right_top },
     { x = top_left, y = 0, w = top_right - top_left, h = depth },
   }
-  if not view_settings.show_controller_gui and not view_settings.show_quickbar
-      and not view_settings.show_shortcut_bar and not view_settings.show_tool_bar
-      and not view_settings.show_alert_gui and not view_settings.show_hotkey_suggestions
-      and not view_settings.show_crafting_queue then
+  if bottom then
     rects[4] = { x = top_left, y = height - depth, w = top_right - top_left, h = depth }
   end
+  layouts[index] = {width = width, height = height, minimap = minimap, bottom = bottom, rects = rects}
   return rects
 end
 
@@ -81,18 +90,22 @@ local function project(player)
   return player.position, width, height, scale, 32 * zoom * density / scale
 end
 
-local function blocks_selection(player, rect, i, position, width, height, tiles_scale)
+local function project_selection(player, position, width, height, tile_scale)
   local entity = player.selected
-  if not entity or not entity.valid then return false end
-  if i == 2 and player.game_view_settings.show_entity_tooltip then return true end
+  if not entity or not entity.valid then return end
   local box = entity.selection_box
   if not box or box.orientation then return true end
-  local top, bottom = box.left_top, box.right_bottom
-  local left = width * 0.5 + (top.x - position.x) * tiles_scale - 16
-  local right = width * 0.5 + (bottom.x - position.x) * tiles_scale + 16
-  local above = height * 0.5 + (top.y - position.y) * tiles_scale - 16
-  local below = height * 0.5 + (bottom.y - position.y) * tiles_scale + 16
-  return left < rect.x + rect.w and right > rect.x and above < rect.y + rect.h and below > rect.y
+  local a, b = box.left_top, box.right_bottom
+  return { left = width * 0.5 + (a.x - position.x) * tile_scale - 16,
+    right = width * 0.5 + (b.x - position.x) * tile_scale + 16,
+    top = height * 0.5 + (a.y - position.y) * tile_scale - 16,
+    bottom = height * 0.5 + (b.y - position.y) * tile_scale + 16,
+    tooltip = player.game_view_settings.show_entity_tooltip }
+end
+
+local function blocks_selection(box, rect, i)
+  return box and (box == true or (i == 2 and box.tooltip) or (box.left < rect.x + rect.w
+    and box.right > rect.x and box.top < rect.y + rect.h and box.bottom > rect.y))
 end
 
 function EdgeSmog.on_selection_changed(player)
@@ -100,21 +113,24 @@ function EdgeSmog.on_selection_changed(player)
   if not state or not state.shown then return end
   local position, width, height, _, tiles_scale = project(player)
   if not position then EdgeSmog.hide(player.index); return end
+  local box = project_selection(player, position, width, height, tiles_scale)
+  if not box then return end
   for i, widget in pairs(state.widgets) do
-    if widget_shown(widget) and blocks_selection(player, state.rects[i], i, position, width, height, tiles_scale) then
+    if widget_shown(widget) and blocks_selection(box, state.rects[i], i) then
       widget.visible = false
     end
   end
 end
 
+local point = {} -- scratch for synchronous chunk reads only
 local function is_dense(surface, rect, i, position, width, height, tile_scale, seen, limit)
   -- At most three samples per strip, shared when two points land in the same chunk.
   for j = 1, 3 do
     local along = (j - 0.5) / 3
     local px = rect.x + rect.w * (i < 3 and 0.5 or along)
     local py = rect.y + rect.h * (i < 3 and along or 0.5)
-    local point = { x = position.x + (px - width * 0.5) / tile_scale,
-      y = position.y + (py - height * 0.5) / tile_scale }
+    point.x = position.x + (px - width * 0.5) / tile_scale
+    point.y = position.y + (py - height * 0.5) / tile_scale
     local key = Grid.key_from_map_position(point)
     local thickness = seen[key]
     if thickness == nil then
@@ -143,8 +159,7 @@ local function show_band(player, state, i, rect, scale)
     widget.location = { math.floor(rect.x * scale), math.floor(rect.y * scale) }
     widget.style.size = { rect.w, rect.h }
     -- Hidden bands keep the last *applied* layout, not the latest target layout.
-    rect.scale = scale
-    state.rects[i] = rect
+    state.rects[i] = { x = rect.x, y = rect.y, w = rect.w, h = rect.h, scale = scale }
   end
   if not widget.visible then widget.visible = true end
 end
@@ -160,7 +175,8 @@ function EdgeSmog.update(player)
   local position, width, height, scale, tile_scale = project(player)
   if not position then EdgeSmog.hide(index); return end
 
-  local rects, seen = layout(math.floor(width), math.floor(height), player.game_view_settings), {}
+  local rects, seen = layout(index, math.floor(width), math.floor(height), player.game_view_settings), {}
+  local box = project_selection(player, position, width, height, tile_scale)
   local state = get_state(index)
   if state and not state.styled then
     -- Older saved state can contain GUI sprites in place of styled strips.
@@ -173,7 +189,7 @@ function EdgeSmog.update(player)
     local visible = widget_shown(widget)
     local rect = rects[i]
     if rect and rect.w > 0 and rect.h > 0
-        and not blocks_selection(player, rect, i, position, width, height, tile_scale)
+        and not blocks_selection(box, rect, i)
         and is_dense(surface, rect, i, position, width, height, tile_scale, seen, visible and keep_at or show_at) then
       if not state then
         state = { widgets = {}, rects = {}, styled = true }

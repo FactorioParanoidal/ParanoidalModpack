@@ -6,7 +6,12 @@ Date: 2026-12-06
   Optimizations:
     - Skip empty visual queue refills, reuse each live cloud's pollution sample for 30 ticks, and leave the solar sampling path unchanged.
     - Retire clouds that fade out after a fresh clean-air sample. Apply runtime visual settings without clearing the cloud cache.
+    - Skip empty surface/region lookups, reuse stable opacity and mask geometry, and separate expiry checks from layer and lifetime changes.
+    - Give newly exposed camera strips priority while preserving bounded full sweeps; idle multiplayer rounds now span ticks.
+    - Reuse unchanged solar chunk lists and seasonal factors. Reconcile actual surface output without redundant writes; empty solar queues sleep until placement.
+    - Rechart only affected pollution surfaces on ordinary configuration changes and retain compatible renders. Keep full panel registry repair.
   Bugfixes:
+    - Account for physical density in world-cloud bounds in the ordinary character view without shrinking the conservative remote-view margin.
     - Support high-DPI edge smog with density-aware world sampling and styled GUI strips; leave extra space around the minimap and mod toolbar.
 ---------------------------------------------------------------------------------------------------
 Version: 9.4.6

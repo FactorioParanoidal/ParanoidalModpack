@@ -33,11 +33,12 @@ Solar.MaxEfficiencyReduction = 0.5 -- resulting in 50% of the original productio
 function Solar.init_storage()
   storage.solar_surfaces = {}
   storage.solar_registrations = {}
-  storage.solar_pollution_update_queue = {}
-  storage.solar_pollution_update_queue_index = 1
-  storage.solar_pollution_update_queue_surface_index = 1
+  storage.solar_segments = {}
+  storage.solar_segment_index, storage.solar_cell_index = 1, 1
+  storage.solar_pollution_update_queue, storage.solar_pollution_update_queue_index = nil, nil
+  storage.solar_pollution_update_queue_surface_index = nil
   storage.solar_full_synchronize_tick = nil -- drop the old tick-based guard's saved marker
-  storage.solar_queue_dirty = true
+  storage.solar_queue_dirty = false -- the first populated chunk wakes the empty queue
   storage.solar_queue_finished = false
   storage.solar_cycle_totals = {}
   storage.solar_cycle_invalidated = {}
@@ -62,7 +63,6 @@ local function get_or_create_surface_data(surface)
   if not storage.solar_surfaces then storage.solar_surfaces = {} end
   ---@type SolarSurface | nil
   local surface_data = storage.solar_surfaces[surface.index]
-  -- TODO: Store current and last-set SPM
   if not surface_data then
     surface_data = {
       index = surface.index,
@@ -85,7 +85,7 @@ local function get_or_create_cell_data(surface_data, position)
   if not cell_data then
     cell_data = {
       key = key,
-      center = position, -- not actually, but it does not matter
+      center = position, -- a panel position in the chunk; pollution is chunk-constant
       pollution = Pollution.thickness(game.surfaces[surface_data.index], position),
       base_effectiveness = 0,
       reduced_effectiveness = 0,
@@ -93,6 +93,7 @@ local function get_or_create_cell_data(surface_data, position)
       panels_by_quality = {},
     }
     surface_data.cells_by_key[key] = cell_data
+    surface_data.queue_keys = nil -- never mutate a snapshot still being serviced
     storage.solar_queue_dirty = true
   end
   return cell_data
@@ -101,13 +102,13 @@ end
 ---@param cell_data SolarCell
 ---@param quality number
 ---@param panel LuaEntity
-local function register_panel(cell_data, quality, panel, registration)
+local function register_panel(cell_data, quality, panel, registration, reuse)
   registration = registration or script.register_on_object_destroyed(panel)
-  storage.solar_registrations[registration] = {
-    surface_index = panel.surface_index,
-    cell_key = cell_data.key,
-    quality = quality,
-  }
+  -- Only reuse a record for an ID the engine just returned for a real panel. All values
+  -- come from the current entity, and stale IDs never enter the new registry.
+  local record = reuse and reuse[registration] or {}
+  record.surface_index, record.cell_key, record.quality = panel.surface_index, cell_data.key, quality
+  storage.solar_registrations[registration] = record
 end
 
 ---@param surface_data SolarSurface
@@ -118,18 +119,22 @@ local function update_solar_multiplier(surface_data)
     return
   end
   -- Paranoidal: compose pollution with NightBrightness instead of erasing seasons.
-  local seasonal_multiplier = 1
-  local night = remote.interfaces["NightBrightness"]
-  if night and night.get_solar_multiplier then
-    seasonal_multiplier = remote.call("NightBrightness", "get_solar_multiplier", surface.index)
+  local seasonal_multiplier = surface_data.seasonal_multiplier
+  if seasonal_multiplier == nil then
+    local night = remote.interfaces["NightBrightness"]
+    seasonal_multiplier = night and night.get_solar_multiplier
+      and remote.call("NightBrightness", "get_solar_multiplier", surface.index) or 1
+    surface_data.seasonal_multiplier = seasonal_multiplier
   end
   local multiplier = 1
   if Solar.OcclusionEnabled and surface_data.base_effectiveness > 0 then
     multiplier = surface_data.reduced_effectiveness / surface_data.base_effectiveness
     if multiplier < 0 then multiplier = 0 end
   end
-  surface.solar_power_multiplier = multiplier * seasonal_multiplier
-  -- Reporting only: these are application times, not simultaneous samples of every panel chunk.
+  local target = multiplier * seasonal_multiplier
+  -- Recover from external writers even when our own calculated value has not changed.
+  if surface.solar_power_multiplier ~= target then surface.solar_power_multiplier = target end
+  -- Reconciliation times, including an already-correct value. Not simultaneous samples.
   surface_data.pollution_component = multiplier
   surface_data.applied_tick = game.tick
 end
@@ -152,7 +157,16 @@ end
 -- Called when a season changes, including surfaces without registered panels.
 function Solar.refresh_solar_multiplier(surface_index)
   local surface = game.surfaces[surface_index]
-  if surface then update_solar_multiplier(get_or_create_surface_data(surface)) end
+  if surface then
+    local entry = get_or_create_surface_data(surface)
+    entry.seasonal_multiplier = nil
+    update_solar_multiplier(entry)
+  end
+end
+
+function Solar.on_surface_renamed(index)
+  local entry = storage.solar_surfaces and storage.solar_surfaces[index]
+  if entry then entry.seasonal_multiplier = nil end -- provider identifies Nauvis by name
 end
 
 ---@param surface_data SolarSurface
@@ -188,6 +202,7 @@ local function remove_panel_from_surface(surface_data, cell_data, quality)
 
   if cell_data.panels <= 0 then
     surface_data.cells_by_key[cell_data.key] = nil
+    surface_data.queue_keys = nil
     if not next(surface_data.cells_by_key) then
       -- Subtracting quality-weighted panels can leave tiny positive residues.
       -- An empty surface must return to 1, not a ratio of rounding errors.
@@ -202,8 +217,8 @@ local function remove_panel_from_surface(surface_data, cell_data, quality)
 end
 
 ---@param panel LuaEntity
-function Solar.on_panel_placed(panel)
-  local registration = script.register_on_object_destroyed(panel)
+function Solar.on_panel_placed(panel, registration)
+  registration = registration or script.register_on_object_destroyed(panel)
   if storage.solar_registrations[registration] then return end
   local surface_data = get_or_create_surface_data(panel.surface)
   local cell_data = get_or_create_cell_data(surface_data, panel.position)
@@ -224,7 +239,7 @@ function Solar.on_panel_moved(panel)
     -- The destruction registration, not the new surface, owns the old count.
     Solar.on_panel_destroyed(id)
   end
-  Solar.on_panel_placed(panel)
+  Solar.on_panel_placed(panel, id)
 end
 
 ---@param registration_key number
@@ -293,27 +308,26 @@ local function update_cell_pollution(surface, surface_data, cell_data)
   surface_data.reduced_effectiveness = surface_data.reduced_effectiveness + reduced_effectiveness_delta
 end
 
----@param chunk SolarChunkQueueItem
-local function update_queued_chunk(chunk, updated_surfaces)
-  local surface = game.surfaces[chunk.surface_index]
+local function update_queued_chunk(index, key, last_for_surface, updated_surfaces)
+  local surface = game.surfaces[index]
   if not surface then return end
-  local surface_data = storage.solar_surfaces[chunk.surface_index]
-  local cell_data = surface_data and surface_data.cells_by_key[chunk.cell_key]
+  local surface_data = storage.solar_surfaces[index]
+  local cell_data = surface_data and surface_data.cells_by_key[key]
   if not cell_data then return end -- removed after this cycle was queued
   update_cell_pollution(surface, surface_data, cell_data)
-  updated_surfaces[chunk.surface_index] = surface_data
+  updated_surfaces[index] = surface_data
 
   -- Rebase floating-point totals in queue order, spread over the existing batches.
   -- Build/remove/move/settings events invalidate only the affected surface's cycle.
-  if not storage.solar_cycle_invalidated[chunk.surface_index] then
-    local totals = storage.solar_cycle_totals[chunk.surface_index]
+  if not storage.solar_cycle_invalidated[index] then
+    local totals = storage.solar_cycle_totals[index]
     if not totals then
       totals = { base = 0, reduced = 0 }
-      storage.solar_cycle_totals[chunk.surface_index] = totals
+      storage.solar_cycle_totals[index] = totals
     end
     totals.base = totals.base + cell_data.base_effectiveness
     totals.reduced = totals.reduced + cell_data.reduced_effectiveness
-    if chunk.last_for_surface then
+    if last_for_surface then
       surface_data.base_effectiveness = totals.base
       surface_data.reduced_effectiveness = totals.reduced
       surface_data.last_complete_cycle_tick = game.tick
@@ -321,56 +335,69 @@ local function update_queued_chunk(chunk, updated_surfaces)
   end
 end
 
+-- A cycle is a list of immutable per-surface key arrays, in the same pairs order as
+-- the old flat queue. Rebuild only changed memberships at the normal cycle boundary.
 function Solar.queue_chunks_for_update()
-  if storage.solar_queue_dirty then
-    ---@type SolarChunkQueueItem[]
-    local queue = storage.solar_pollution_update_queue
-    local queue_index = 1
-    for surface_index, surface_data in pairs(storage.solar_surfaces) do
-      local first = queue_index
-      for cell_key in pairs(surface_data.cells_by_key) do
-        local entry = queue[queue_index] or {}
-        entry.surface_index = surface_index
-        entry.cell_key = cell_key
-        entry.last_for_surface = nil
-        queue[queue_index] = entry
-        queue_index = queue_index + 1
+  if storage.solar_queue_dirty or not storage.solar_segments then
+    local segments = {}
+    for index, entry in pairs(storage.solar_surfaces) do
+      local keys = entry.queue_keys
+      if not keys then
+        keys = {}
+        for key in pairs(entry.cells_by_key) do keys[#keys + 1] = key end
+        entry.queue_keys = keys
       end
-      if queue_index > first then queue[queue_index - 1].last_for_surface = true end
+      if #keys > 0 then segments[#segments + 1] = { surface = index, keys = keys } end
     end
-    for i = #queue, queue_index, -1 do queue[i] = nil end
-    storage.solar_queue_dirty = false
+    storage.solar_segments, storage.solar_queue_dirty = segments, false
+    storage.solar_pollution_update_queue, storage.solar_pollution_update_queue_index = nil, nil
+    storage.solar_pollution_update_queue_surface_index = nil
   end
-  storage.solar_pollution_update_queue_index = 1
+  storage.solar_segment_index, storage.solar_cell_index = 1, 1
   storage.solar_queue_finished = false
-  storage.solar_cycle_totals = {}
-  storage.solar_cycle_invalidated = {}
+  storage.solar_cycle_totals, storage.solar_cycle_invalidated = {}, {}
 end
 
----@return boolean finished if all chunks have been updated
+-- Same-version saves can resume mid-batch without configuration_changed. Drain the actual
+-- old snapshot (including stale keys and last markers) before building the first segmented one.
+local function service_legacy(updated)
+  local queue = storage.solar_pollution_update_queue
+  if not queue or #queue == 0 then return true end
+  local first = math.min(storage.solar_pollution_update_queue_index, #queue)
+  local last = math.min(first + Solar.MaxUpdatesPerTick - 1, #queue)
+  for i = first, last do
+    local e = queue[i]
+    update_queued_chunk(e.surface_index, e.cell_key, e.last_for_surface, updated)
+  end
+  storage.solar_pollution_update_queue_index = last + 1
+  storage.solar_queue_finished = last == #queue
+  return false
+end
+
+-- True requests a refill, not another batch in the same invocation. Stale keys consume their
+-- old slot. Applying only after the batch preserves both status timestamps and the sample order.
 function Solar.incrementally_update_chunks_in_queue()
-  local queue_length = #storage.solar_pollution_update_queue
-  if queue_length <= 0 or storage.solar_queue_finished then
-    storage.solar_pollution_update_queue_index = 1
-    return true
-  end
-  local next_index = math.min(storage.solar_pollution_update_queue_index, queue_length)
-  local end_index = math.min(next_index + Solar.MaxUpdatesPerTick - 1, queue_length)
-  local updated_surfaces = {}
-  for i = next_index, end_index do
-    update_queued_chunk(storage.solar_pollution_update_queue[i], updated_surfaces)
-  end
-  for _, surface_data in pairs(updated_surfaces) do
-    update_solar_multiplier(surface_data)
-  end
-  if end_index >= queue_length then
-    storage.solar_queue_finished = true
-    storage.solar_pollution_update_queue_index = 1
-    return false -- finish on the next run
+  if storage.solar_queue_finished then return true end
+  local segments = storage.solar_segments
+  if segments and #segments == 0 then return storage.solar_queue_dirty end
+  local updated = {}
+  if not segments then
+    if service_legacy(updated) then return true end
   else
-    storage.solar_pollution_update_queue_index = end_index + 1
-    return false
+    local s, i = storage.solar_segment_index, storage.solar_cell_index
+    for _ = 1, Solar.MaxUpdatesPerTick do
+      local segment = segments[s]
+      local last = i == #segment.keys
+      update_queued_chunk(segment.surface, segment.keys[i], last, updated)
+      if last then
+        s, i = s + 1, 1
+        if s > #segments then storage.solar_queue_finished = true; break end
+      else i = i + 1 end
+    end
+    storage.solar_segment_index, storage.solar_cell_index = s, i
   end
+  for _, entry in pairs(updated) do update_solar_multiplier(entry) end
+  return false
 end
 
 function Solar.full_recompute()
@@ -382,9 +409,10 @@ function Solar.full_recompute()
   end
 end
 
-function Solar.full_synchronize()
+function Solar.full_synchronize(reuse_registrations)
   -- Settings may change more than once at a given map tick. Each invalidation
   -- must rebuild from the currently active settings, not the first event's values.
+  local previous = reuse_registrations and storage.solar_registrations
   Solar.init_storage()
   for _, surface in pairs(game.surfaces) do
     local surface_data = get_or_create_surface_data(surface)
@@ -395,7 +423,7 @@ function Solar.full_synchronize()
       for _, panel in pairs(panels) do
         local cell_data = get_or_create_cell_data(surface_data, panel.position)
         local quality = panel.quality.level
-        register_panel(cell_data, quality, panel)
+        register_panel(cell_data, quality, panel, nil, previous)
         add_panel_to_surface(surface_data, cell_data, quality)
       end
     end

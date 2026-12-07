@@ -12,28 +12,33 @@ remote.add_interface("visible-pollutants", {
   get_surface_status = Solar.get_surface_status,
 })
 
-script.on_init(function()
+local function configure(full)
   Settings.update_caches()
-  Settings.startup_settings_changed()
-  Sprite.init_storage()
+  Settings.refresh_chart(full)
+  EdgeSmog.hide_all()
   Pollution.init_storage()
-  Proximity.init_storage()
+  if full or not storage.cloud_surfaces then
+    Sprite.init_storage()
+    Proximity.init_storage()
+  else
+    Sprite.refresh_surface_types()
+    Sprite.invalidate_pollution_samples()
+    Sprite.on_appearance_changed()
+    Proximity.invalidate_important_cells()
+    Proximity.rescan_visible_area()
+  end
   Proximity.add_sprites_near_players()
-  Solar.init_storage()
-  Solar.full_synchronize()
-end)
+  -- Other mods may silently replace panels during configuration. Checking the actual entities
+  -- repairs registrations and refreshes the pollution curve; aggregate recomputation cannot.
+  Solar.full_synchronize(not full)
+end
+
+script.on_init(function() configure(true) end)
 
 ---@param event ConfigurationChangedData
 script.on_configuration_changed(function(event)
-  Settings.update_caches()
-  Settings.startup_settings_changed()
-  EdgeSmog.hide_all()
-  Sprite.init_storage()
-  Pollution.init_storage()
-  Proximity.init_storage()
-  Proximity.add_sprites_near_players()
-  Solar.init_storage()
-  Solar.full_synchronize()
+  configure(not storage.vp_chart_state or event.old_version ~= nil or event.migration_applied
+    or next(event.migrations) ~= nil or event.mod_changes[script.mod_name] ~= nil)
 end)
 
 ---@param event EventData.on_runtime_mod_setting_changed
@@ -51,6 +56,7 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
     Proximity.rescan_visible_area()
     EdgeSmog.hide_all()
   end
+  if setting == Settings.PollutionLayer or setting == Settings.MaxLifetimeMinutes then Sprite.on_appearance_changed() end
   Solar.on_setting_changed(setting)
 end)
 
@@ -60,7 +66,7 @@ end)
 
 ---@param event EventData.on_player_joined_game
 script.on_event(defines.events.on_player_joined_game, function(event)
-  Proximity.add_sprites_near_player(game.players[event.player_index])
+  Proximity.on_player_joined(game.players[event.player_index])
 end)
 
 ---@param event EventData.on_player_removed
@@ -104,6 +110,7 @@ end)
 
 ---@param event EventData.on_tick
 script.on_nth_tick(Sprite.SpriteUpdateInterval, function(event)
+  Sprite.ensure_storage()
   Proximity.discover_sprites()
   Sprite.cleanup_expired()
   local finished = Sprite.incrementally_update_sprites_in_queue()
@@ -153,9 +160,14 @@ script.on_event(defines.events.on_object_destroyed, function(event)
   Solar.on_panel_destroyed(event.registration_number)
 end)
 
+script.on_event(defines.events.on_surface_renamed, function(event)
+  Solar.on_surface_renamed(event.surface_index)
+end)
+
 script.on_event(defines.events.on_surface_deleted, function(event)
   Sprite.on_surface_deleted(event.surface_index)
   storage.pollutant_color_by_surface[event.surface_index] = nil
+  if storage.vp_chart_state then storage.vp_chart_state[event.surface_index] = nil end
   Proximity.on_surface_deleted(event.surface_index)
   Solar.on_surface_deleted(event.surface_index)
 end)

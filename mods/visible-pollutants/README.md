@@ -7,16 +7,20 @@ its derived caches through the existing configuration-change handler.
 The fork caches see-through regions per surface, avoids unrelated player scans,
 reuses chunk layouts and solar queues, and incrementally cleans expired render
 references. Solar totals are rebased over the existing update batches rather
-than through a full scan every cycle; topology changes still rebuild the queue
-at a cycle boundary. Full synchronization when enabling solar occlusion or
-changing the mod configuration still scans existing panels.
+than through a full scan every cycle. At a cycle boundary only changed surfaces
+need new lists of panel chunks. Each batch reconciles the actual surface multiplier;
+NightBrightness refreshes the seasonal factor when it changes. Full synchronization
+when enabling solar occlusion or changing configuration still repairs panel registrations.
 
 Cloud discovery and updates use bounded cursors over the camera and keep the
-original world texture and size. An empty render cache needs no update refill.
-Each live cloud reuses a visual pollution sample for 30 ticks; interaction-area
+original world texture and size. The ordinary character viewport accounts for physical
+DPI; remote views keep the larger conservative bounds. Small pans prioritize exposed
+strips without starving periodic sweeps. Empty regions skip update lookups without
+stopping discovery. Each live cloud reuses a visual pollution sample for 30 ticks; interaction-area
 opacity limits still apply at each service. Clean clouds fade out and are then
 retired after a fresh sample. Runtime settings reuse the existing render objects
-rather than restarting visual discovery from scratch. Solar reads are separate.
+rather than restarting visual discovery from scratch. Stable opacity skips redundant
+render reads; rotation and solar pollution sampling remain separate.
 No FPS/UPS improvement is claimed without a representative benchmark.
 
 **Dense smog at screen edges** is a per-player setting enabled by default.
