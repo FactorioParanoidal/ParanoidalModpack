@@ -21,8 +21,11 @@ function Settings.update_caches()
   Sprite.Opacity = settings.global[Settings.PollutionOpacity].value
   Sprite.MaxImportantOpacity = settings.global[Settings.PollutionSeeThroughMaxOpacity].value
   Sprite.MaxNearbyOpacity = math.pow(Sprite.MaxImportantOpacity, 0.6)
-  Pollution.MinPollutionShown = settings.global[Settings.MinConsideredPollution].value
-  Pollution.MaxPollutionShown = settings.global[Settings.MaxConsideredPollution].value
+  local low = settings.global[Settings.MinConsideredPollution].value
+  local high = settings.global[Settings.MaxConsideredPollution].value
+  Pollution.MinPollutionShown = low
+  Pollution.MaxPollutionShown = math.max(high, low + 1)
+  Pollution.ConfiguredMaxPollution = high <= low and high or nil
   Pollution.Exponent = settings.global[Settings.PollutionRangeExponent].value
   Sprite.BlendIn = settings.global[Settings.BlendInAmount].value
   Sprite.OutOfBoundsSpriteTTL = settings.global[Settings.MaxLifetimeMinutes].value * 60 * 60

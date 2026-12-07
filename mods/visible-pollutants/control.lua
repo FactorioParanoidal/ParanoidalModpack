@@ -173,11 +173,4 @@ script.on_event(defines.events.on_surface_deleted, function(event)
   Solar.on_surface_deleted(event.surface_index)
 end)
 
----@param event EventData.on_tick
-script.on_nth_tick(Solar.ChunkUpdateInterval, function(event)
-  if not Solar.OcclusionEnabled then return end
-  local finished = Solar.incrementally_update_chunks_in_queue()
-  if finished then
-    Solar.queue_chunks_for_update()
-  end
-end)
+script.on_nth_tick(Solar.ChunkUpdateInterval, Solar.step)

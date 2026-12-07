@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-10-29
   Locale:
+    - /toxic air explains an adjusted Visible Pollutants curve when the saved thresholds are reversed or equal.
     - The EN/RU last-protection warning and matching tips distinguish unavailable automatic replacement from an empty inventory; the SOS tip notes the setting and manual replacement of equipment-grid armor. Warning thresholds, estimates, protection and damage are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
   Changes:

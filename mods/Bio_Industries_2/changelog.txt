@@ -9,6 +9,7 @@ Version: 2.0.34
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
   Bugfixes:
+    - Notify other mods when a solar-mat panel is created, so its contribution is tracked without a surface rescan.
     - Paranoidal: preserve better or equal soil when using fertilizers, seed bombs or an arboretum; seed planting still runs in the combined modes.
     - Paranoidal: use the target translation diagnostics API, preserve all fertilizer fluid tints, and connect the three wooden chest sizes in every direction.
     - Paranoidal: retain ingredient constraints, remove all adjacent matching recipe rows, and correct recycling yield encoding, per-output time and malformed-row diagnostics.

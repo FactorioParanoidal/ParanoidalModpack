@@ -12,6 +12,10 @@ need new lists of panel chunks. Each batch reconciles the actual surface multipl
 NightBrightness refreshes the seasonal factor when it changes. Full synchronization
 when enabling solar occlusion or changing configuration still repairs panel registrations.
 
+The surface-wide pollution factor weights each panel by nominal power while retaining
+its quality bonus. Older registries are rebuilt once without changing saved settings.
+The effective maximum of the shared curve is at least one unit above its minimum.
+
 Cloud discovery and updates use bounded cursors over the camera and keep the
 original world texture and size. The ordinary character viewport accounts for physical
 DPI; remote views keep the larger conservative bounds. Small pans prioritize exposed

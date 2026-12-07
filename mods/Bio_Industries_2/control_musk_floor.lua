@@ -77,6 +77,8 @@ local function place(surface, x, y, force)
             if created then
                 created.minable_flag = false -- Factorio 2.1: LuaEntity::minable is read-only
                 created.destructible = false
+                -- Unlike the pole, the panel participates in external solar registries.
+                if name == PANEL then script.raise_script_built { entity = created } end
             end
         end
     end

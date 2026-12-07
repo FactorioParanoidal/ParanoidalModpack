@@ -73,6 +73,9 @@ local function air(player)
 			solar.occlusion_enabled and { "tpr-air.enabled" } or { "tpr-air.disabled" } })
 		player.print({ "tpr-air.curve", tostring(solar.curve.min), tostring(solar.curve.max),
 			tostring(solar.curve.exponent), tostring(solar.reduction) })
+		if type(solar.curve.configured_max) == "number" then
+			player.print({ "tpr-air.curve-adjusted", tostring(solar.curve.configured_max), tostring(solar.curve.max) })
+		end
 	else
 		player.print({ "tpr-air.solar-unavailable" })
 	end
