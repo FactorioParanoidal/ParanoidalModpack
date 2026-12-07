@@ -9,6 +9,9 @@ Date: 25. 02. 2025
   Optimizations:
     - Selection tool will now only select electric poles
     - Improved algorithm for horiztonal and vertical matches
+    - Examine existing copper edges and sorted straight axes instead of building and sorting a distance table for every pole.
+  Bugfixes:
+    - Normal combing keeps the selected network connected even if a new wire is refused. It never removes external or script wires; alternate combing still removes non-straight player wires.
   Info:
     - Updated by @AckEmma, Optimizations by @CodeGreen
   Compatibility:
