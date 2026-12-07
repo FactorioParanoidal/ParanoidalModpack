@@ -10,9 +10,9 @@ local function release_layout(state)
 	if preview and preview.valid then preview.destroy() end
 end
 
-local function live_owner(state)
-	local player = state.player
-	return player and player.valid and storage.players[player.index]
+local function live_job(state)
+	local player, surface = state.player, state.surface
+	return surface and surface.valid and player and player.valid and storage.players[player.index]
 		and game.get_player(player.index) == player
 end
 
@@ -31,7 +31,7 @@ end
 
 function task_runner.mining_patch_task(state)
 	-- Queues from older saves may have an invalid LuaPlayer but no saved index.
-	if not live_owner(state) then
+	if not live_job(state) then
 		release_layout(state)
 		table.remove(storage.tasks, 1)
 		return
@@ -121,7 +121,7 @@ end
 
 ---@param state BeltinatorState
 function task_runner.belt_plan_task(state)
-	if live_owner(state) then belt_planner.layout(state) end
+	if live_job(state) then belt_planner.layout(state) end
 end
 
 return task_runner

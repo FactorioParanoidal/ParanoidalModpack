@@ -219,9 +219,12 @@ script.on_load(function()
 		end
 	end
 
-	if storage.tasks and #storage.tasks > 0 then
+	local tasks, immediate = storage.tasks, storage.immediate_tasks
+	if (tasks and #tasks > 0) or (immediate and #immediate > 0) then
 		script.on_event(defines.events.on_tick, task_runner_handler)
-		for _, task in ipairs(storage.tasks) do
+	end
+	if tasks then
+		for _, task in ipairs(tasks) do
 			---@type Layout
 			local layout = algorithm.layouts[task.layout_choice]
 			layout:on_load(task)
@@ -345,7 +348,7 @@ script.on_event(defines.events.on_built_entity, function(event)
 	local beltinator_state = {
 		type = "belt_planner",
 		player_index = event.player_index,
-		surface = player.surface,
+		surface = surface,
 		player = player,
 		coords = spec.coords,
 		direction_choice = spec.direction_choice,
