@@ -183,7 +183,8 @@ end
 --- @param inventory_define defines.inventory
 local function removePlansWithInventoryTarget(plans, inventory_define)
     for ip = #plans, 1, -1 do
-        local in_inv = plans[ip].items.in_inventory
+        local items = plans[ip].items
+        local in_inv = items.in_inventory
         if in_inv then
             for ii = #in_inv, 1, -1 do
                 if in_inv[ii].inventory == inventory_define then
@@ -191,7 +192,7 @@ local function removePlansWithInventoryTarget(plans, inventory_define)
                 end
             end
         end
-        if #in_inv == 0 then
+        if (not in_inv or #in_inv == 0) and (items.grid_count or 0) == 0 then
             table.remove(plans, ip)
         end
     end
@@ -208,10 +209,12 @@ function util.create_request_proxy(entity, module_config, clear)
         removePlansWithInventoryTarget(insert_plan, inventory_define)
         local slots = storage.name_to_slot_count[entity.ghost_name]
         if slots then
-            for i = 1, slots do
-                local insert_module = util.get_module_for_slot(module_config, i)
-                if insert_module then
-                    table.insert(insert_plan, createBlueprintInsertPlan(insert_module, i, inventory_define))
+            if #module_config.module_list > 0 then
+                for i = 1, slots do
+                    local insert_module = util.get_module_for_slot(module_config, i)
+                    if insert_module then
+                        table.insert(insert_plan, createBlueprintInsertPlan(insert_module, i, inventory_define))
+                    end
                 end
             end
             entity.insert_plan = insert_plan
@@ -238,7 +241,9 @@ function util.create_request_proxy(entity, module_config, clear)
     local module_requests = {}
     ---@type BlueprintInsertPlan[]
     local new_removal_plan = {}
-    for i = 1, #module_inventory do
+    -- Alt-selection cancels orders without altering installed modules.
+    local slots = (clear or #module_config.module_list > 0) and #module_inventory or 0
+    for i = 1, slots do
         local stack = module_inventory[i]
         local target = util.get_module_for_slot(module_config, i)
         local need_to_remove = clear

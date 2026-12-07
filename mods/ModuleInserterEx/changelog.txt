@@ -2,6 +2,7 @@
 Version: 7.4.1
 Date: 2026-02-04
   Optimizations:
+    - Cancel module orders without reading installed module stacks when no slot changes are requested.
     - Count skipped targets against the per-tick module work limit. Repeated selections of numbered entities use a lazy index of earlier jobs without changing FIFO order or the last selection's precedence.
     - Do not index the new selection for supersession when there are no older module jobs.
     - Paranoidal: use one conditional nth-tick interval of 1 for queued work instead of re-registering an absolute period every step; restore saved queues without changing their budget or order.
@@ -16,6 +17,7 @@ Date: 2026-02-04
     - Local Paranoidal patch: remote function toggle_gui(player_index) opens or closes the configuration window; used by the GUI Unifyer button.
     - Removed "Clear All" button (was causing a crash)
   Bugfixes:
+    - Keep equipment-grid requests when editing module plans, including plans without inventory positions.
     - Later selections supersede queued module applications only for the machines selected again.
     - Paranoidal: notify GUI Unifier on opening and closing the configuration window, including pinned windows toggled by shortcut.
     - Paranoidal: reject malformed imported arrays, module entries, counts and prototype identifiers without Lua errors; retain legacy module lists and default omitted quality to normal.
