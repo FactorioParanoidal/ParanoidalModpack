@@ -5,6 +5,7 @@ Date: 2026-11-02
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
   Compatibility:
+    - Expose the undiscounted solar surface property to permanent consumers such as Factorissimo greenhouses.
     - The optional dependency follows the rename of RampantFixed to Paranoidal-Rampant, so the rain still loads after its enemies.
   Bugfixes:
     - Retire deleted chunks from thunder and pollution cleaning, without duplicating regenerated chunks.

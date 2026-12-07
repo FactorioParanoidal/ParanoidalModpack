@@ -250,7 +250,11 @@ local function activate_factories(recheck)
     end
 end
 -- Connections of all built factories are rechecked by connections.lua in the same on_init/on_configuration_changed.
-factorissimo.on_event(factorissimo.events.on_init(), function() activate_factories(false) end)
+factorissimo.on_event(factorissimo.events.on_init(), function()
+    activate_factories(false)
+    storage.greenhouse_base_solar_ready = true
+end)
+
 
 local RECURSION_TECHNOLOGIES = {
     ["factory-recursion-t1"] = true,

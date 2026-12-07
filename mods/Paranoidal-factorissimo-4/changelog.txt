@@ -12,6 +12,7 @@ Date: 2026-11-16
     - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
+    - Base greenhouse solar power on the parent value before rain, not the weather when the greenhouse was built. Repair existing floors once.
     - Preserve configured displays, including disabled signals, on ordinary pickup. Packed previews and space-platform hub selection reject obsolete and competing stacks just like placement.
     - Preserve a pending robot request scan when research rebuilds the same equipment for the same force. On oversized uncontended scans, recognize a sampled robot already carrying the exact item and quality to its upgrade target, without replacing oldest-first rechecks.
     - Follow standing parents when counting launches and interrupt record streaks when a workshop moves into or out of a sandbox. Greenhouses can use their parent planet's solar property without creating its missing surface.

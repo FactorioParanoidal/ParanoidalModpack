@@ -271,6 +271,7 @@ local function surface_of(index)
 end
 
 remote.add_interface("paranoidal-rain", {
+  get_base_solar_power = R.solar.base_power,
   -- Temporary radar ownership shared with the optional BnL magnetic anomaly.
   radar_lightning_claim = R.lightning.radar_lightning_claim,
   -- true/false for a rain surface, nil for others

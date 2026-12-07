@@ -15,7 +15,11 @@ function factorissimo.build_greenhouse_upgrade(factory)
     local parent = parent_planet.surface
     local solar
     if parent and parent.valid then
-        solar = parent.get_property("solar-power")
+        local rain = remote.interfaces["paranoidal-rain"]
+        if rain and rain.get_base_solar_power then
+            solar = remote.call("paranoidal-rain", "get_base_solar_power", parent.index)
+        end
+        if solar == nil then solar = parent.get_property("solar-power") end
     else
         local properties = parent_planet.prototype.surface_properties
         solar = (properties and properties["solar-power"]) or prototypes.surface_property["solar-power"].default_value
@@ -23,3 +27,22 @@ function factorissimo.build_greenhouse_upgrade(factory)
     local target = solar / 2
     if inside.get_property("solar-power") ~= target then inside.set_property("solar-power", target) end
 end
+
+local function uses_greenhouse(layout)
+    if not layout then return false end
+    if not layout.upgrades then return true end -- DEFAULT_FACTORY_UPGRADES includes it
+    for _, upgrade in pairs(layout.upgrades) do
+        if upgrade[1] == "factorissimo" and upgrade[2] == "build_greenhouse_upgrade" then return true end
+    end
+    return false
+end
+
+-- A save with unchanged mod versions may not run configuration_changed. Reconcile only
+-- the solar property, using the same upgrade eligibility and factory order as initialization.
+factorissimo.on_nth_tick(60, function()
+    if storage.greenhouse_base_solar_ready then return end
+    for _, factory in pairs(storage.factories) do
+        if uses_greenhouse(factory.layout) then factorissimo.build_greenhouse_upgrade(factory) end
+    end
+    storage.greenhouse_base_solar_ready = true
+end)

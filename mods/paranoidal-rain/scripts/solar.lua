@@ -43,6 +43,15 @@ function M.sync(index, surface, raining)
   end
 end
 
+-- Read-only. A permanent consumer must not copy our temporary discount into another surface.
+function M.base_power(index)
+  local surface = type(index) == "number" and game.surfaces[index]
+  if not surface or not surface.valid then return end
+  local s = storage.solar and storage.solar[index]
+  if s and s.active and type(s.baseline) == "number" then return s.baseline end
+  return surface.get_property(PROPERTY)
+end
+
 -- Settings or surface list changed: restore everything; the next tick applies the current values again.
 function M.reset_all()
   if not storage.solar then return end
