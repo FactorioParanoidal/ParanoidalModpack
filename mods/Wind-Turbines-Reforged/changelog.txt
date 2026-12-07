@@ -5,6 +5,9 @@ Version: 1.0.0
 Date: 2026-10-14
   Optimizations:
     - Paranoidal: share the sampled output between turbines and skip building turbine status when none are registered, without changing the wind clock or season sampling.
+    - Update the output ceiling and season text only when their values change.
+  Bugfixes:
+    - Adopt cloned turbines and their helpers together at the next wind step. Restore a missing foundation independently of the pole, without scanning the map during wind updates.
   Graphics:
     - Paranoidal: Trim the unused final rows of the windmill animation sheets and declare the exact final stripe heights.
     - Paranoidal: replaced 9 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
