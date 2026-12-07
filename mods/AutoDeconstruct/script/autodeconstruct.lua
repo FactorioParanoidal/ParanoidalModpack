@@ -59,7 +59,19 @@ local function check_drill(drill)
     if batch.units[unit] then return end
     batch.units[unit] = true
   end
-  table.insert(storage.drill_queue, {tick=tick+RESOURCE_CHECK_TIME, check_drill=drill})
+  local queue, due = storage.drill_queue, tick + RESOURCE_CHECK_TIME
+  local tail = queue[#queue]
+  -- Only adjacent checks due together may share a FIFO. Never jump a belt or drill job.
+  if tail and tail.tick == due and (tail.check_drill or tail.checks) then
+    if not tail.checks then
+      tail.checks, tail.first, tail.last = {tail.check_drill}, 1, 1
+      tail.check_drill = nil
+    end
+    tail.last = tail.last + 1
+    tail.checks[tail.last] = drill
+  else
+    queue[#queue + 1] = {tick=due, check_drill=drill}
+  end
 end
 
 
@@ -731,21 +743,26 @@ function autodeconstruct.process_queue()
   if storage.drill_queue and next(storage.drill_queue) then
     for i, entry in pairs(storage.drill_queue) do
       
-      if entry.check_drill then
-        if not entry.check_drill.valid then
-          table.remove(storage.drill_queue, i)
+      if entry.check_drill or entry.checks then
+        -- Also prune an invalid head before the due tick; do not probe the entire future batch.
+        local drill = entry.check_drill or entry.checks[entry.first]
+        if not drill.valid then
           if storage.debug then msg_all({"autodeconstruct-debug", "Недействительный бур удалён из очереди проверки"}) end
-          break
-        elseif game.tick >= entry.tick then
-          if entry.check_drill.status == defines.entity_status.no_minable_resources then
-            if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(entry.check_drill.position) .. " — подходящих ресурсов нет, снос"}) end
-            queue_deconstruction(entry.check_drill)
-          else
-            if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(entry.check_drill.position) .. " — ресурсы ещё есть"}) end
-          end
-          table.remove(storage.drill_queue, i)
-          break
+        elseif game.tick < entry.tick then
+          goto next_entry
+        elseif drill.status == defines.entity_status.no_minable_resources then
+          if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(drill.position) .. " — подходящих ресурсов нет, снос"}) end
+          queue_deconstruction(drill)
+        elseif storage.debug then
+          msg_all({"autodeconstruct-debug", util.positiontostr(drill.position) .. " — ресурсы ещё есть"})
         end
+        if entry.checks and entry.first < entry.last then
+          entry.checks[entry.first] = nil
+          entry.first = entry.first + 1
+        else
+          table.remove(storage.drill_queue, i)
+        end
+        break
         
       elseif entry.drill then
         local deconstruct_drill = false
@@ -826,6 +843,7 @@ function autodeconstruct.process_queue()
         table.remove(storage.drill_queue, i)
         break
       end
+      ::next_entry::
     end
   end
 end
