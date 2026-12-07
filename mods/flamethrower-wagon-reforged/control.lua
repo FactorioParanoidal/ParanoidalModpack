@@ -434,7 +434,7 @@ local function on_built(event)
     if wagon and wagon.valid and wagon.name == WAGON then register(wagon) end
 end
 
---- Safety net for wagons created by scripts without raise_built: every rolling stock joins a train.
+--- Adopt scripted builds, and recheck parked wagons when their train is split or joined.
 local function on_train_created(event)
     local train = event.train
     if not (train and train.valid) then return end
@@ -442,7 +442,12 @@ local function on_train_created(event)
     local units = storage.units
     for i = 1, #wagons do
         local wagon = wagons[i]
-        if wagon.name == WAGON and not units[wagon.unit_number] then register(wagon) end
+        local rec = units[wagon.unit_number]
+        if rec then
+            activate(rec)
+        elseif wagon.name == WAGON then
+            register(wagon)
+        end
     end
 end
 

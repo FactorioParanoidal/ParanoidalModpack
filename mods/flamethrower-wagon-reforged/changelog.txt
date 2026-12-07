@@ -3,6 +3,7 @@ Version: 9.0.0
 Date: 2026-10-27
   Bugfixes:
     - Declare Bob's Metals, Chemicals and Intermediates as the steel bearing provider for the wagon recipe.
+    - Resume tracking a parked wagon as soon as its train is split or joined, instead of waiting for fuel service if no separate state change is emitted.
     - Service each wagon once per 60 ticks even in small fleets, without rounding excess work into each tick.
     - Refill full helper inputs holding incompatible fuel, and return any short transfer to the wagon tank.
     - A failed turret creation no longer destroys the wagon or its fluid: the existing service retries safely, including after reloads; deferred clones retain helper fluid and health.
