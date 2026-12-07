@@ -51,12 +51,16 @@ end)
 
 script.on_event(defines.events.on_player_removed, function(event)
     local playerData = storage.players[event.player_index]
+    if not playerData then return end
     Lab.DeleteLab(playerData.labName)
     if playerData.sandboxInventory then
         playerData.sandboxInventory.destroy()
     end
     if playerData.preSandboxInventory then
         playerData.preSandboxInventory.destroy()
+    end
+    for _, backup in ipairs(playerData.inventoryReturn or {}) do
+        if backup.valid then backup.destroy() end
     end
     storage.players[event.player_index] = nil
 end)
@@ -130,6 +134,7 @@ script.on_event(defines.events.on_technology_effects_reset, Force.OnTechnologyEf
 script.on_event(defines.events.on_player_controller_changed, function(event)
     local player = game.players[event.player_index]
     ToggleGUI.Update(player)
+    Sandbox.ReturnPendingInventory(player)
 end)
 
 script.on_event(defines.events.on_player_changed_surface, function(event)

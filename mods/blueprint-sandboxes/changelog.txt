@@ -17,6 +17,7 @@ Date: 2025-11-25
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Keep unreturned pre-sandbox items in a separate per-player backup until they fit in the real inventory; move whole stacks with their instance data and restore fitting slots in place.
     - Keep both sandbox charting and queued building active when their intervals coincide. After reload, unregister the actual previous request interval on setting changes even if the historical saved value is missing or stale.
     - Restricted lab reset and surface settings to the registered lab and checked force-reset permission on use.
     - Fixed force record recovery, sandbox bonuses after technology resets, and disposal of deleted labs' inventories.

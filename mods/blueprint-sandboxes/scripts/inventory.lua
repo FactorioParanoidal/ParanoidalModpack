@@ -80,12 +80,13 @@ function Inventory.Persist(from, to)
     if not from then
         return nil
     end
+    local size = #from
     if not to then
-        to = game.create_inventory(#from)
-    else
-        to.resize(#from)
+        to = game.create_inventory(size)
+    elseif #to ~= size then
+        to.resize(size)
     end
-    for i = 1, #from do
+    for i = 1, size do
         to[i].set_stack(from[i])
     end
     return to
@@ -106,6 +107,24 @@ function Inventory.Restore(from, to)
         for i = transition + 1, #to do
             to[i].set_stack()
         end
+    end
+end
+
+-- Restore the slot layout into a volatile inventory, replacing its lab contents as before.
+-- Move the actual stack, so anything that does not fit remains owned by the backup.
+function Inventory.MoveSnapshot(from, to)
+    if not (to and to.valid) then return end
+    to.clear()
+    for i = 1, math.min(#from, #to) do
+        local source = from[i]
+        if source.valid_for_read then to[i].swap_stack(source) end
+    end
+end
+
+function Inventory.ReturnRemaining(from, to)
+    for i = 1, #from do
+        local source = from[i]
+        if source.valid_for_read then to.transfer_from_stack(source) end
     end
 end
 

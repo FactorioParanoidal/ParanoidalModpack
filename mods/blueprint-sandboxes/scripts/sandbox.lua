@@ -1,5 +1,10 @@
 -- Managing multiple Sandboxes for each Player/Force
 local Sandbox = {}
+local restoringInventory = {} -- Controller and inventory events can arrive during a handoff.
+
+function Sandbox.IsRestoringInventory(playerIndex)
+    return restoringInventory[playerIndex] == true
+end
 
 Sandbox.pfx = BPSB.pfx .. "sb-"
 local pfxLength = string.len(Sandbox.pfx)
@@ -415,10 +420,11 @@ local function RestoreSandboxState(player, playerData)
         if not playerData.sandboxInventory then
             playerData.sandboxInventory = Inventory.Initialize(player.get_main_inventory())
         end
-        Inventory.Restore(
-                playerData.sandboxInventory,
-                player.get_main_inventory()
-        )
+        local index = player.index
+        local previous = restoringInventory[index]
+        restoringInventory[index] = true
+        Inventory.Restore(playerData.sandboxInventory, player.get_main_inventory())
+        restoringInventory[index] = previous
     end
 
     RestoreCursorBlueprint(player, playerData)
@@ -433,17 +439,56 @@ local function RestorePreSandboxController(player, playerData)
     end
     Controllers.RestoreLastController(player, playerData)
 
-    -- Sometimes a Player is already a God (like in Sandbox), and their Inventory wasn't on a body
-    if Inventory.ShouldPersist(player.controller_type) and playerData.preSandboxInventory then
-        Inventory.Restore(
-                playerData.preSandboxInventory,
-                player.get_main_inventory()
-        )
-    end
-    if playerData.preSandboxInventory then
-        playerData.preSandboxInventory.destroy()
+    local backup = playerData.preSandboxInventory
+    if not (backup and backup.valid) then
         playerData.preSandboxInventory = nil
+        return false
     end
+
+    if player.controller_type == playerData.preSandboxController and Inventory.ShouldPersist(player.controller_type) then
+        Inventory.MoveSnapshot(backup, player.get_main_inventory())
+    end
+    if backup.is_empty() then
+        backup.destroy()
+        playerData.preSandboxInventory = nil
+        return false
+    end
+    -- Keep only the real stacks that were not moved. This is separate from the next entry's
+    -- snapshot and from the sandbox inventory; neither is allowed to resize this backup.
+    local pending = playerData.inventoryReturn
+    if not pending then pending = {}; playerData.inventoryReturn = pending end
+    pending[#pending + 1] = backup
+    playerData.preSandboxInventory = nil
+    return true
+end
+
+function Sandbox.ReturnPendingInventory(player)
+    if not (player and player.valid) then return end
+    local index = player.index
+    local playerData = storage.players[index]
+    local pending = playerData and playerData.inventoryReturn
+    if not pending or restoringInventory[index] or playerData.insideSandbox or playerData.preSandboxController
+            or Sandbox.IsPlayerInsideSandbox(player) or Controllers.IsUsingRemoteView(player) then return end
+    local inventory = player.get_main_inventory()
+    if not (inventory and inventory.valid) or inventory.is_full() then return end
+
+    restoringInventory[index] = true
+    local kept = 0
+    for i = 1, #pending do
+        local backup = pending[i]
+        if backup.valid then
+            Inventory.ReturnRemaining(backup, inventory)
+            if backup.is_empty() then
+                backup.destroy()
+            else
+                kept = kept + 1
+                pending[kept] = backup
+            end
+        end
+    end
+    for i = #pending, kept + 1, -1 do pending[i] = nil end
+    if kept == 0 then playerData.inventoryReturn = nil end
+    restoringInventory[index] = nil
 end
 
 ---@param player LuaPlayer
@@ -559,7 +604,9 @@ end
 -- Update whether the Player is inside a known Sandbox
 ---@param player LuaPlayer
 function Sandbox.OnPlayerSurfaceChanged(player)
-    local playerData = storage.players[player.index]
+    local index = player.index
+    if restoringInventory[index] then return end
+    local playerData = storage.players[index]
     local insideSandbox = Sandbox.GetSandboxChoiceFor(player, player.surface)
     local lastKnownSandbox = playerData.insideSandbox
 
@@ -588,17 +635,25 @@ function Sandbox.OnPlayerSurfaceChanged(player)
     elseif wasInSandbox and not nowInSandbox then
         log(player.name .. " exiting last known Sandbox " .. lastKnownSandbox .. " to new Surface: " .. player.surface.name)
 
+        restoringInventory[index] = true
         StoreCursorBlueprint(player, playerData)
-        RestorePreSandboxController(player, playerData)
+        local deferred = RestorePreSandboxController(player, playerData)
         RestorePreSandboxPermissions(player, playerData)
         RestoreCursorBlueprint(player, playerData)
         Controllers.RestoreRemoteView(player, playerData)
         CleanStates(playerData)
+        restoringInventory[index] = nil
+        Sandbox.ReturnPendingInventory(player)
+        if deferred and playerData.inventoryReturn then
+            player.print({"messages.sandbox-inventory-overflow"})
+        end
 
     elseif wasInSandbox and nowInSandbox then
         log(player.name .. " transferred from last known Sandbox " .. lastKnownSandbox .. " to new Surface: " .. player.surface.name)
 
         player.force.chart_all(player.surface)
+    elseif not nowInSandbox then
+        Sandbox.ReturnPendingInventory(player)
     end
 end
 

@@ -206,11 +206,16 @@ end
 -- Ensure the God's Inventory is kept in-sync
 ---@param event EventData.on_player_main_inventory_changed
 function God.OnInventoryChanged(event)
-    if Isolation.IsNone() then return end
-    local player = game.players[event.player_index]
-    if Sandbox.IsPlayerInsideSandbox(player) and Inventory.ShouldPersist(player.controller_type) then
+    local index = event.player_index
+    local playerData = storage.players[index]
+    if not playerData or Sandbox.IsRestoringInventory(index) then return end
+    local nonIsolated = Isolation.IsNone()
+    if nonIsolated and not playerData.inventoryReturn then return end
+    local player = game.players[index]
+    if not player then return end
+    if playerData.inventoryReturn then Sandbox.ReturnPendingInventory(player) end
+    if not nonIsolated and Sandbox.IsPlayerInsideSandbox(player) and Inventory.ShouldPersist(player.controller_type) then
         Inventory.Prune(player)
-        local playerData = storage.players[event.player_index]
         playerData.sandboxInventory = Inventory.Persist(
                 player.get_main_inventory(),
                 playerData.sandboxInventory
