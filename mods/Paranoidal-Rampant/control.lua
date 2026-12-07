@@ -1811,22 +1811,14 @@ script.on_nth_tick(300,
 			processPlanetAISettings()
 			processNewSurfaceStasus(universe)			
 			-----------
-			if storage.showAISettingsForPlayer and (game.tick >=300) and (#game.players > 0) then
-				for playerIndex, player in pairs(game.players) do
-					local player_settings = settings.get_player_settings(player)
-					if player.admin or in_debug_list(player) then						
-						if player_settings["rampantFixed--showPlanetAISettings"].value then
-							GUI_Elements.openPlanetAISettings(player.index)
-							break
-						end
-					end
-				end			
-				for playerIndex, player in pairs(game.players) do
-					local player_settings = settings.get_player_settings(player)
-					player_settings["rampantFixed--showPlanetAISettings"] = {value = false}
-				end			
-				
+			if storage.showAISettingsForPlayer and game.tick >= 300 and #game.players > 0 then
 				storage.showAISettingsForPlayer = nil
+				for _, player in pairs(game.players) do
+					if (player.admin or in_debug_list(player))
+						and settings.get_player_settings(player)["rampantFixed--showPlanetAISettings"].value then
+						GUI_Elements.openPlanetAISettings(player.index, true)
+					end
+				end
 			end
 			-----------
 			
@@ -2205,30 +2197,34 @@ local function onConfigChanged()
     champions.onSettingsChanged(universe)
 end
 
--- Paranoidal: up to 9.02.15 this mod was named RampantFixed. Factorio keeps a mod's storage under its name, so in a
--- save made before the rename the Rampant state stays with the mod RampantFixed, now a bridge without content
--- (mods/RampantFixed). Its storage is already restored when this on_init runs in such a save (probe on 2.1.24:
--- shared tables, cycles, table keys and LuaObjects arrive intact), so the state is taken over as it is instead of
--- a fresh start, which would also kill every enemy unit. The bridge is emptied in on_configuration_changed (raised
--- as this mod is added), before the GUI is rebuilt: what the bridge's storage gets before its on_load is overwritten.
+-- Before 9.3.0 the state belonged to RampantFixed. When removed, Factorio hands it over via
+-- migrates_from. If RampantFixed remains enabled as the save bridge, take its state through the existing interface.
 local LEGACY_BRIDGE = "RampantFixed-save-bridge"
 
 local function takeOverLegacyState()
-    local bridge = remote.interfaces[LEGACY_BRIDGE]
-    if not (bridge and bridge.take) then
-        return false
+    local migrated = storage._migrated
+    local legacy = migrated and migrated.RampantFixed
+    local engineTransfer = (type(legacy) == "table") and (type(legacy.universe) == "table")
+    if not engineTransfer then
+        local bridge = remote.interfaces[LEGACY_BRIDGE]
+        if not (bridge and bridge.take) then return false end
+        legacy = remote.call(LEGACY_BRIDGE, "take")
+        if (type(legacy) ~= "table") or (type(legacy.universe) ~= "table") then return false end
     end
-    local legacy = remote.call(LEGACY_BRIDGE, "take")
-    if (type(legacy) ~= "table") or (type(legacy.universe) ~= "table") then
-        return false
-    end
+
     for key, value in pairs(legacy) do
-        storage[key] = value
+        if key ~= "_migrated" then storage[key] = value end
     end
-    storage.releaseLegacyBridge = true
+    if engineTransfer then
+        migrated.RampantFixed = nil
+        storage.releaseLegacyBridge = nil
+    else
+        -- The bridge's storage is not writable before its load completes.
+        storage.releaseLegacyBridge = true
+    end
     log("Paranoidal-Rampant: the Rampant state of RampantFixed is taken over (storage.version " ..
         tostring(storage.version) .. ")")
-    return true
+    return true, engineTransfer
 end
 
 local function releaseLegacyBridge()
@@ -2243,8 +2239,10 @@ local function releaseLegacyBridge()
 end
 
 local function onInit()
-    if takeOverLegacyState() then
+    local tookOver, engineTransfer = takeOverLegacyState()
+    if tookOver then
         universe = storage.universe
+        if engineTransfer then GUI_Elements.clearMigratedLegacyGui() end
         hookEvents()
         updateEntityDamagedHandler()
         return

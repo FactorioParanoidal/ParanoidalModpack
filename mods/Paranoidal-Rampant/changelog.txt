@@ -9,7 +9,7 @@ Date: 2026.11.16
     - Native No Enemies suppresses truce information and enemy warnings the same way as a zero enemy base size.
     - Surface indexing and legacy upgrade reports are logged and shown in chat only with paranoidal-debug-chat enabled. AI debug prose and learning reports use Russian display names; saved tactic/state IDs, remote learning data and AI behaviour are unchanged.
     - The mod is renamed from RampantFixed to Paranoidal-Rampant (title "Paranoidal Rampant"). Prototype, setting, remote interface, command and storage names stay as they were; graphics and sound paths are __Paranoidal-Rampant__ now.
-    - Saves made before the rename keep their Rampant state. The mod RampantFixed stays in the build as a bridge without content, and on the first load of such a save Paranoidal-Rampant takes over the state kept in the bridge (AI, bases, squads, champions, truce) instead of starting anew, which would also kill every enemy unit. Then the bridge is emptied and its old buttons are replaced by those of Paranoidal-Rampant. Values of map settings are kept, as the setting names did not change.
+    - Saves made before the rename keep their Rampant state. The mod RampantFixed stays in the build as a bridge without content, and on the first load of such a save Paranoidal-Rampant takes over the state kept in the bridge (AI, bases, squads, champions, truce) instead of starting anew. Then the bridge is emptied and its old buttons are replaced by those of Paranoidal-Rampant. Values of map settings are kept, as the setting names did not change.
     - The hidden optional dependency "RampantFixed >= 9.3.0" keeps Paranoidal-Rampant from loading next to the old full RampantFixed.
     - Super-hive auras drawn before the rename belong to RampantFixed; they are dropped too when the aura changes.
   Graphics:
@@ -51,6 +51,11 @@ Date: 2026.11.16
     - Train ambush sampling maintains a train index from events after seeding it once per surface; updates visit at most 80 entries per surface and sample at most 40 moving trains.
     - Super-hives bound heal queries. Dense colonies rotate through small cells instead of repeating a full enumeration every pulse.
   Bugfixes:
+    - Keep the original flamethrower data when the vanilla inputs required by the turret rebalance are missing or replaced.
+    - Use tier-specific descriptions for the three Space Age suppression recipes and count Aquilo silos in the existing Vulcanus evolution migration.
+    - Restore the pre-rename Rampant state if Factorio transfers it without the optional save bridge. Clean initialization no longer kills existing enemy units.
+    - Remote calls that require AI state return nil until it is initialized. A remote request to create one attack squad stops at the first successful formation.
+    - Show the one-time planet AI window to every eligible player who opted in, without resetting personal settings or rebuilding an already open window.
     - The AI checks whether a map is suspended after wrapping to the start of the map list, rather than taking the first map before checking it. Queue processing and the bounded fallback are unchanged.
     - Limit corpse duration in seconds to the range representable by the corpse prototype's tick field.
     - Validate the spawn-on-destroy tier against both ends of the supported range.

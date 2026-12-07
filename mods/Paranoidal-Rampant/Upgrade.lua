@@ -357,7 +357,10 @@ function upgrade.attempt(universe)
             universe = {}
             storage.universe = universe
         end
-        game.forces.enemy.kill_all_units()
+        -- Only an old Rampant state needs the v114 reset, not a clean installation.
+        if starting ~= nil then
+            game.forces.enemy.kill_all_units()
+        end
 
         universe.safeEntities = {}
 
@@ -1134,9 +1137,9 @@ function upgrade.attempt(universe)
 	if storage.version < 20204  then
 		storage.version = 20204
 		
-		-- reset vucanus evolution due bag at 2.02.03
+		-- Reset Vulcanus evolution after the 2.02.03 bug.
 		if universe.maps then
-			local aquilloSilo = 0
+			local aquiloSilo = 0
 			local glebaSilo = 0
 			local fulgoraSilo = 0
 			local vulcanusSilo = 0
@@ -1144,8 +1147,8 @@ function upgrade.attempt(universe)
 			local vulcanusIndex
 			
 			for _,surface in pairs(game.surfaces) do
-				if surface.planet and (surface.planet.name == "aquillo") then
-					aquilloSilo = surface.count_entities_filtered({force = "player", type = "rocket-silo"})
+				if surface.planet and (surface.planet.name == "aquilo") then
+					aquiloSilo = surface.count_entities_filtered({force = "player", type = "rocket-silo"})
 				elseif surface.planet and (surface.planet.name == "gleba") then
 					glebaSilo = surface.count_entities_filtered({force = "player", type = "rocket-silo"})
 				elseif surface.planet and (surface.planet.name == "fulgora") then
@@ -1162,9 +1165,9 @@ function upgrade.attempt(universe)
 			
 			if vulcanusIndex and (vulcanusEvo == 1) then
 				local surface = game.surfaces[vulcanusIndex]
-				if (aquilloSilo > 0) and (vulcanusSilo > 2) then
+				if (aquiloSilo > 0) and (vulcanusSilo > 2) then
 					game.forces.enemy.set_evolution_factor(0.8, surface)
-				elseif (aquilloSilo > 0) then 
+				elseif (aquiloSilo > 0) then
 					game.forces.enemy.set_evolution_factor(0.7, surface)
 				elseif (glebaSilo > 1) and (fulgoraSilo > 1) and (vulcanusSilo > 5) then
 					game.forces.enemy.set_evolution_factor(0.7, surface)

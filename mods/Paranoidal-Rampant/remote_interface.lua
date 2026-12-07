@@ -12,8 +12,8 @@
 --	get pheromones for specified chunk
 --  set enemy base to grow
 
--- setting parameters requires permission. Don't forget to check it out
--- it is recommended to issue a message to the user to enable setting
+-- AI state is only available after initialization. Since Rampant Fixed 1.8.3, external control is
+-- enabled on normal saves without a startup setting. _ExtCtrl calls still honor the saved control flag.
 
 local aiPlanning = require("libs/AIPlanning")
 local aiPredicates = require("libs/AIPredicates")
@@ -82,9 +82,24 @@ validAI_StateList[constants.AI_STATE_ONSLAUGHT] = constants.stateEnglish[constan
 validAI_StateList[constants.AI_STATE_GROWING] = constants.stateEnglish[constants.AI_STATE_GROWING]				-- [8]
 
 
+local function readyUniverse()
+    local universe = storage.universe
+    return universe and universe.maps and universe
+end
+
+local function externalControlUniverse()
+    local universe = readyUniverse()
+    if game and universe and universe.allowExternalControl then return universe end
+end
+
+local function managedMap(parameters)
+    local universe = readyUniverse()
+    if universe and type(parameters) == "table" then return universe.maps[parameters.surfaceIndex] end
+end
+
 local function waveMap(universe, surfaceIndex)
     if surfaceIndex ~= nil then return universe.maps[surfaceIndex] end
-    local nauvis = game.surfaces.nauvis
+    local nauvis = game and game.surfaces.nauvis
     if nauvis and universe.maps[nauvis.index] then return universe.maps[nauvis.index] end
     local id, map = next(universe.maps)
     if id and not next(universe.maps, id) then return map end
@@ -96,11 +111,10 @@ end
 
 remote.add_interface("rampantFixed", {
 	--------------------
-	-- return true if external control is enabled
-	-- note: all functions *_ExtCtrl do nothing and return nil, if allowExternalControl = false
-	-- note: since the "rampantFixed--allowExternalControl" is a startup setting, it is enough to check it once (on every load)
+	-- Return the saved control flag, or nil before Rampant initializes.
 	allowExternalControl = function()
-		return storage.universe.allowExternalControl
+		local universe = readyUniverse()
+		return universe and universe.allowExternalControl
 	end
 	,
 	--------------------
@@ -108,8 +122,8 @@ remote.add_interface("rampantFixed", {
 	-- parameters: {attackWaveMaxSize = number}
 	-- return: number 
 	setWaveMaxSize_ExtCtrl = function(parameters)
-        local universe = storage.universe
-        if not universe.allowExternalControl or (parameters ~= nil and type(parameters) ~= "table") then return nil end
+        local universe = externalControlUniverse()
+        if not universe or (parameters ~= nil and type(parameters) ~= "table") then return nil end
         universe.externalControlValues.attackWaveMaxSize = waveSizeValue(parameters and parameters.attackWaveMaxSize)
         aiPlanning.planningUniverse(universe, game.tick)
         return config.getAttackWaveMaxSize(universe)
@@ -119,7 +133,8 @@ remote.add_interface("rampantFixed", {
 	-- return: number of maximum wave size
 	-- note: Based on maximum wave size, the wave size is calculated
 	getWaveMaxSize = function()
-		return config.getAttackWaveMaxSize(storage.universe)
+		local universe = readyUniverse()
+		return universe and config.getAttackWaveMaxSize(universe)
 	end
 	,
 	--------------------
@@ -129,8 +144,8 @@ remote.add_interface("rampantFixed", {
 	-- note: its average wave size, including all modifiers.  When forming attacking squads, this value is taken 
 	-- note: starting from 50% of the maximum size, the cost of the squad increases
 	setWaveSize_ExtCtrl = function(parameters)
-        local universe = storage.universe
-        if not universe.allowExternalControl or (parameters ~= nil and type(parameters) ~= "table") then return nil end
+        local universe = externalControlUniverse()
+        if not universe or (parameters ~= nil and type(parameters) ~= "table") then return nil end
         local surfaceIndex = parameters and parameters.surfaceIndex
         local map = waveMap(universe, surfaceIndex)
         if surfaceIndex ~= nil and not map then return nil end
@@ -143,16 +158,19 @@ remote.add_interface("rampantFixed", {
 	-- return: number 
 	-- note: its average wave size, including all modifiers.  When forming attacking squads, this value is taken 
 	getWaveSize = function(parameters)
-        if parameters ~= nil and type(parameters) ~= "table" then return nil end
-        local map = waveMap(storage.universe, parameters and parameters.surfaceIndex)
+        local universe = readyUniverse()
+        if not universe or (parameters ~= nil and type(parameters) ~= "table") then return nil end
+        local map = waveMap(universe, parameters and parameters.surfaceIndex)
         return map and config.getAttackWaveSize(map)
 	end
 	,
 	--------------------
 	-- return: array of luaUnitGroup. All surfaces. Only Rampant squads. Settlers and underground attacks are not in this list
-	getRampantAttackGroups = function() 
+	getRampantAttackGroups = function()
+		local universe = readyUniverse()
+		if not universe then return nil end
 		local groups = {}
-		for groupNumber, squad in pairs(storage.universe.groupNumberToSquad) do
+		for _, squad in pairs(universe.groupNumberToSquad) do
 			if squad.map and not squad.settlers and not squad.undergoundAttack and squad.group and squad.group.valid then
 				groups[#groups+1] = squad.group
 			end
@@ -171,23 +189,13 @@ remote.add_interface("rampantFixed", {
 	-- 		size (optional)- number of squad members. If not specified, the default squad size is used. If there are no so many biters, then the actual size will be smaller
 	--
 	-- return: LuaUnitGroup or nil, if cant create squad
-	createSquad_ExtCtrl = function(parameters) 
-		if not storage.universe.allowExternalControl then
-			return nil
-		end
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		local map = storage.universe.maps[parameters.surfaceIndex]
-		if not map then 
-			return nil
-		end
-		local remoteInterfaceParameters
-		if parameters.size and (type(parameters.size) == "number") then
-			remoteInterfaceParameters = {ignoreSquadLimit = parameters.ignoreSquadLimit, size = parameters.size}
-		else
-			remoteInterfaceParameters = {ignoreSquadLimit = parameters.ignoreSquadLimit}
-		end
+	createSquad_ExtCtrl = function(parameters)
+		local universe = externalControlUniverse()
+		if not universe or type(parameters) ~= "table" then return nil end
+		local map = universe.maps[parameters.surfaceIndex]
+		if not map then return nil end
+		local remoteInterfaceParameters = {ignoreSquadLimit = parameters.ignoreSquadLimit}
+		if type(parameters.size) == "number" then remoteInterfaceParameters.size = parameters.size end
 		
 		for i = 1, 10 do
 			remoteInterfaceParameters.i = i
@@ -204,17 +212,9 @@ remote.add_interface("rampantFixed", {
 	--
 	-- return: table of base stats or nil, if no base
 	-- see the list of props in the "local function getBaseStats "
-	getBaseByPosition = function(parameters) 
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		local map = storage.universe.maps[parameters.surfaceIndex]
-		if not map then 
-			return nil
-		end
-		if not parameters.position then
-			return nil
-		end
+	getBaseByPosition = function(parameters)
+		local map = managedMap(parameters)
+		if not (map and parameters.position) then return nil end
 		
 		local chunk = mapUtils.getChunkByPosition(map, parameters.position)
 		if (chunk == -1) then
@@ -230,19 +230,20 @@ remote.add_interface("rampantFixed", {
 	--------------------
 	-- parameters: {id = number} 
 	-- return: table of base stats or nil, if no base
-	getBaseById = function(parameters) 
-		if parameters and parameters.id then
-			return getBaseStats(storage.universe.bases[parameters.id])
-		else
-			return nil
+	getBaseById = function(parameters)
+		local universe = readyUniverse()
+		if universe and type(parameters) == "table" then
+			return getBaseStats(universe.bases[parameters.id])
 		end
 	end
 	,
 	--------------------
 	-- return array of bases stats (look at getBaseStats)
-	getBases = function() 
+	getBases = function()
+		local universe = readyUniverse()
+		if not universe then return nil end
 		local bases = {}
-		for i, base in pairs(storage.universe.bases) do
+		for _, base in pairs(universe.bases) do
 			bases[#bases+1] = getBaseStats(base)
 		end
 		return bases
@@ -294,14 +295,13 @@ remote.add_interface("rampantFixed", {
 	-- note: it can take up to 10 minutes between the installation of new genes and the actual mutation. Depends 
 	-- 		  	on the size of the map and how long ago there was a mutation in the chunk. Mutation is not possible more than once every 10 minutes
 	--			also, if there is already a mass mutation in the chunk at the time the command is issued, then the delay will increase
-	setBaseFactions_ExtCtrl = function(parameters) 
-		if not storage.universe.allowExternalControl then
-			return nil
-		end
+	setBaseFactions_ExtCtrl = function(parameters)
+		local universe = externalControlUniverse()
+		if not universe then return nil end
 		if type(parameters) ~= "table" or type(parameters.id) ~= "number" then
 			return -1
 		end
-		local base = storage.universe.bases[parameters.id]
+		local base = universe.bases[parameters.id]
 		if not base then
 			return -1
 		end
@@ -343,27 +343,20 @@ remote.add_interface("rampantFixed", {
 	--------------------
 	-- parameters: {surfaceIndex = number} 
 	-- return: nil or number of points
-	getAI_points  = function(parameters) 
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		local map = storage.universe.maps[parameters.surfaceIndex]
-		if not map then 
-			return nil
-		end
-		return map.points
+	getAI_points = function(parameters)
+		local map = managedMap(parameters)
+		return map and map.points
 	end
 	
 	,
 	--------------------
-	-- set AI point for specified surface.  Return nil, if no surface, or surface is ignored by Rampant, or rampantFixed--allowExternalControl is disabled
-	-- set points if parameters.points defined
-	-- parameters: {surfaceIndex = number,  points = number} 
+	-- Set AI points for the managed surface if external control is available and points are provided.
+	-- parameters: {surfaceIndex = number,  points = number}
 	-- return: nil or number of points
 	-- note: attack squad cost 175 points (can vary from 90 to 350, depending on various modifiers). But it is worth focusing on the value 175
 	setAI_points_ExtCtrl = function(parameters)
-		local universe = storage.universe
-		if not universe.allowExternalControl or type(parameters) ~= "table" or type(parameters.surfaceIndex) ~= "number" then
+		local universe = externalControlUniverse()
+		if not universe or type(parameters) ~= "table" or type(parameters.surfaceIndex) ~= "number" then
 			return nil
 		end
 		local map = universe.maps[parameters.surfaceIndex]
@@ -377,12 +370,12 @@ remote.add_interface("rampantFixed", {
 	end
 	,
 	--------------------
-	-- set AI state for specified surface.  Return nil, if no surface, or surface is ignored by Rampant, or rampantFixed--allowExternalControl is disabled
-	-- parameters: {surfaceIndex = number,  state = number} 
-	-- return: nil or number (new AI state)
+	-- Set AI state for the managed surface if external control is available.
+	-- parameters: {surfaceIndex = number,  state = number}
+	-- return: nil or the new state and its English name
 	setAI_state_ExtCtrl = function(parameters)
-		local universe = storage.universe
-		if not universe.allowExternalControl or type(parameters) ~= "table" or type(parameters.surfaceIndex) ~= "number" then
+		local universe = externalControlUniverse()
+		if not universe or type(parameters) ~= "table" or type(parameters.surfaceIndex) ~= "number" then
 			return nil
 		end
 		local map = universe.maps[parameters.surfaceIndex]
@@ -400,14 +393,9 @@ remote.add_interface("rampantFixed", {
 	--------------------
 	-- parameters: {surfaceIndex = number} 
 	-- return: nil or number
-	getAI_state  = function(parameters) 
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		local map = storage.universe.maps[parameters.surfaceIndex]
-		if not map then
-			return nil
-		end	
+	getAI_state = function(parameters)
+		local map = managedMap(parameters)
+		if not map then return nil end
 		return {state = map.state, stateEnglish = validAI_StateList[map.state]}		
 	end
 	,
@@ -428,16 +416,9 @@ remote.add_interface("rampantFixed", {
 	-- return: nil (AI off or the map is peaceful) or {minEvo = number (percent), peaceful = boolean (AI state),
 	--         truce = boolean (evolution or peace period not reached), evolution = number (0..1, if requested)}
 	getTruceInfo = function(parameters)
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		-- no truce to count down on a peaceful map (no enemy bases): as if the AI were off
-		if peacefulMap.active() then
-			return nil
-		end
-		local universe = storage.universe
-		local map = universe and universe.maps and universe.maps[parameters.surfaceIndex]
-		if not (map and map.surface and map.surface.valid) then
+		local map = managedMap(parameters)
+		-- No truce to count down on a peaceful map (no enemy bases).
+		if not (map and map.surface and map.surface.valid and game) or peacefulMap.active() then
 			return nil
 		end
         local evolution
@@ -459,14 +440,12 @@ remote.add_interface("rampantFixed", {
 	-- return: nil - Rampant does not manage attacks there (AI off on the surface, external control off): the caller
 	--         attacks by itself; a number - units sent (0: no attack now or no nest in reach)
 	strikePosition_ExtCtrl = function(parameters)
-		local universe = storage.universe
-		if not (universe and universe.allowExternalControl) then
-			return nil
-		end
+		local universe = externalControlUniverse()
+		if not universe then return nil end
 		if not (type(parameters) == "table" and type(parameters.surfaceIndex) == "number" and type(parameters.position) == "table") then
 			return nil
 		end
-		local map = universe.maps and universe.maps[parameters.surfaceIndex]
+		local map = universe.maps[parameters.surfaceIndex]
 		if not (map and map.surface and map.surface.valid) then
 			return nil
 		end
@@ -493,11 +472,7 @@ remote.add_interface("rampantFixed", {
 	--         flights = {[kind] = {value, samples}}, outcomes, failStreak, winStreak, rethinking, pressing,
 	--         weakTargets, strongTargets, dominantDamage}
 	getAILearning = function(parameters)
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		local universe = storage.universe
-		local map = universe and universe.maps and universe.maps[parameters.surfaceIndex]
+		local map = managedMap(parameters)
 		if not map then
 			return nil
 		end
@@ -511,8 +486,8 @@ remote.add_interface("rampantFixed", {
 	-- parameters: {surfaceIndex = number, kind = "champion" | "hourBoss", unitType = nil | "biter" | "spitter" | "flyer"}
 	-- return: the LuaEntity or nil
 	spawnChampion_ExtCtrl = function(parameters)
-		local universe = storage.universe
-		if (not universe) or (not universe.allowExternalControl) or (not parameters) or (not parameters.surfaceIndex) then
+		local universe = externalControlUniverse()
+		if not universe or type(parameters) ~= "table" or not parameters.surfaceIndex then
 			return nil
 		end
 		return champions.spawnNow(universe, parameters.surfaceIndex, parameters.kind or "champion", parameters.unitType)
@@ -524,7 +499,7 @@ remote.add_interface("rampantFixed", {
 	-- return: {units = {{unitNumber, kind, name, state, pool, poolMax, nameIndex, color, health, maxHealth, speed,
 	--         position, home, target}}, corpses = number, nextTick = {[kind] = tick}}
 	getChampions = function()
-		local universe = storage.universe
+		local universe = readyUniverse()
 		if not universe then
 			return nil
 		end
@@ -537,7 +512,7 @@ remote.add_interface("rampantFixed", {
 	-- parameters: nil or {surfaceIndex = number}
 	-- return: {{unitNumber, name, surfaceIndex, position, health, maxHealth}}
 	getSuperHives = function(parameters)
-		local universe = storage.universe
+		local universe = readyUniverse()
 		if not universe then
 			return nil
 		end
@@ -549,18 +524,9 @@ remote.add_interface("rampantFixed", {
 	-- Returns a pheromones in specificed chunk
 	-- parameters: {surfaceIndex = number, position = {x = number , y = number}}
 	-- return: table {BASE_PHEROMONE = number, BASE_DETECTION_PHEROMONE = number, PLAYER_PHEROMONE = number, RESOURCE_PHEROMONE = number} (or nil if surface ignored or	chunk isn't generated or not processed yet)	
-	getPheromones = function(parameters) 
-		if (not parameters) or (not parameters.surfaceIndex) then
-			return nil
-		end
-		local map = storage.universe.maps[parameters.surfaceIndex]
-		if not map then
-			return nil
-		end	
-		
-		if not parameters.position then
-			return nil
-		end			
+	getPheromones = function(parameters)
+		local map = managedMap(parameters)
+		if not (map and parameters.position) then return nil end
 		local chunk = mapUtils.getChunkByPosition(map, parameters.position)
 		if (chunk == -1) then
 			return nil

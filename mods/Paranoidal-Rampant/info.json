@@ -2,6 +2,7 @@
     "name" : "Paranoidal-Rampant",
     "factorio_version" : "2.1",
     "version" : "9.3.0",
+    "migrates_from" : ["RampantFixed"],
     "title" : "Paranoidal Rampant",
     "author" : "Dimm2101 (RampantFixed), Veden (Rampant), Reforged Paranoidal (fork)",
     "homepage" : "",

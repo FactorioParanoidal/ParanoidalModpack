@@ -165,7 +165,7 @@ data:extend({
   {
     type = "recipe",
     name = "biterSupressor1-rampant",
-	localised_description = {"technology-description.biterSupressor-rampant"},
+    localised_description = {"technology-description.biterSupressor1-rampant"},
     enabled = false,
     ingredients =
     {
@@ -182,7 +182,7 @@ data:extend({
   {
     type = "recipe",
     name = "biterSupressor2-rampant",
-	localised_description = {"technology-description.biterSupressor-rampant"},
+    localised_description = {"technology-description.biterSupressor2-rampant"},
     enabled = false,
     ingredients =
     {
@@ -197,7 +197,7 @@ data:extend({
   {
     type = "recipe",
     name = "biterSupressor3-rampant",
-	localised_description = {"technology-description.biterSupressor-rampant"},
+    localised_description = {"technology-description.biterSupressor3-rampant"},
     enabled = false,
     ingredients =
     {

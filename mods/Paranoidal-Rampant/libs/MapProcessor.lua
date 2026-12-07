@@ -691,7 +691,8 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 		map.universe.area[1] = {chunk.x, chunk.y}
 		map.universe.area[2] = {chunk.x + 32, chunk.y + 32}
 		mapScanEnemyChunk(chunk, map)	-- if no nests then map[iterator] cleared here
-	end	
+	end
+    return squadCreated
 end
 
 -- delayed main strike of a probe or feint tactic (new behaviour)
@@ -752,18 +753,11 @@ function mapProcessor.processSpawners(map, tick, remoteInterfaceParameters)
 							)
 			end				
         elseif (map.state == AI_STATE_SIEGE) then
-            processSpawners(map,
-                            tick,
-                            "processActiveSpawnerIterator",
-                            map.chunkToActiveNest
-							, remoteInterfaceParameters
-							)
-            processSpawners(map,
-                            tick,
-                            "processActiveRaidSpawnerIterator",
-                            map.chunkToActiveRaidNest
-							, remoteInterfaceParameters
-							)
+            -- The remote caller requests one squad. Ordinary AI processes all its usual queues.
+            if processSpawners(map, tick, "processActiveSpawnerIterator", map.chunkToActiveNest, remoteInterfaceParameters)
+                and remoteInterfaceParameters then return end
+            if processSpawners(map, tick, "processActiveRaidSpawnerIterator", map.chunkToActiveRaidNest, remoteInterfaceParameters)
+                and remoteInterfaceParameters then return end
 			if (map.activeNests < 3) and (map.points > 5000) and not remoteInterfaceParameters then
 			   processSpawners(map,
 								tick,
@@ -779,12 +773,8 @@ function mapProcessor.processSpawners(map, tick, remoteInterfaceParameters)
 							, remoteInterfaceParameters
 							)
         else
-            processSpawners(map,
-                            tick,
-                            "processActiveSpawnerIterator",
-                            map.chunkToActiveNest
-							, remoteInterfaceParameters
-							)
+            if processSpawners(map, tick, "processActiveSpawnerIterator", map.chunkToActiveNest, remoteInterfaceParameters)
+                and remoteInterfaceParameters then return end
             processSpawners(map,
                             tick,
                             "processActiveRaidSpawnerIterator",

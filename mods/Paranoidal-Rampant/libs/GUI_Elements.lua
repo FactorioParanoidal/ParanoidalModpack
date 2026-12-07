@@ -12,6 +12,22 @@ local in_debug_list = tests.in_debug_list
 local constants = require("libs/Constants")
 local aiPredicates = require("libs/AIPredicates")
 
+local PLANET_AI_FRAME = "rampantFixed_planetAISettings_frame"
+local GUI_ROOTS = {"top", "left", "center", "screen", "goal", "relative"}
+
+-- When migrates_from transferred the old GUI, its elements already belong to this mod.
+function GUI_Elements.clearMigratedLegacyGui()
+    for _, player in pairs(game.players) do
+        for _, name in ipairs(GUI_ROOTS) do
+            for _, element in pairs(player.gui[name].children) do
+                if element.valid and element.get_mod() == script.mod_name then
+                    element.destroy()
+                end
+            end
+        end
+    end
+end
+
 local function setPlanetAISettings(root)
 	local universe = storage.universe
 	local title_table = root["rampantFixed--planetAISettings_table"]
@@ -37,24 +53,22 @@ local function setPlanetAISettings(root)
 	end
 end
 
-function GUI_Elements.openPlanetAISettings(player_index)
+function GUI_Elements.openPlanetAISettings(player_index, keepExisting)
 	local universe = storage.universe
 	local player = game.get_player(player_index)
 	if not player then
 		game.print("GUI_Elements.openPlanetAISettings: #"..player_index.." игрок не найден")
 		return
-	end	
+	end
 
 	local gui = player.gui.screen
-
-	for i, children in pairs(gui.children) do
-		if children.name ==  "rampantFixed_planetAISettings_frame" then
-			children.destroy()
-			break
-		end
+	local existing = gui[PLANET_AI_FRAME]
+	if existing then
+		if keepExisting or existing.get_mod() ~= script.mod_name then return end
+		existing.destroy()
 	end
-	
-	local root = gui.add{name = "rampantFixed_planetAISettings_frame", type = "frame", direction = "vertical"}
+
+	local root = gui.add{name = PLANET_AI_FRAME, type = "frame", direction = "vertical"}
 	root.force_auto_center()
 	player.opened = root
 	if not (root and root.valid) then return end -- setting player.opened can cause other scripts to delete UIs
