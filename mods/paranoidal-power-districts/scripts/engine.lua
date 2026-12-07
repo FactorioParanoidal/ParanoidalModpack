@@ -328,23 +328,28 @@ local function mark(name)
   prof.cur.reset()
 end
 
--- converters in networks: signature to notice when one is built, removed or rewired
+-- Active converter networks as a set; each plan still observes rewiring and invalid entities.
 local function converter_nets()
   local st = storage
-  local nets, ids = {}, {}
+  local previous, nets = st.conv_nets, {}
+  local changed, count = previous == nil, 0
   for unit, c in pairs(st.conv) do
     if c.valid then
       local id = c.electric_network_id
       if id and not nets[id] then
         nets[id] = true
-        ids[#ids + 1] = id
+        count = count + 1
+        if previous and not previous[id] then changed = true end
       end
     else
       st.conv[unit] = nil
     end
   end
-  table.sort(ids)
-  return nets, table.concat(ids, ",")
+  if changed or count ~= st.conv_net_count then
+    st.conv_nets, st.conv_net_count = nets, count
+    st.topo_dirty = true
+  end
+  return nets
 end
 
 -- groups, loops, transit and district settings from the gathered network ids
@@ -484,11 +489,7 @@ function M.plan(t)
   if M.prof then M.prof.cur.reset() end
   local st = storage
   st.next_plan = t + st.period
-  local conv_nets, sig = converter_nets()
-  if sig ~= st.conv_sig then
-    st.conv_sig = sig
-    st.topo_dirty = true
-  end
+  local conv_nets = converter_nets()
   -- the districts are rebuilt only when a network id, a transformer or a converter changed
   if st.topo_dirty or not st.by_in then
     st.topo_dirty = false

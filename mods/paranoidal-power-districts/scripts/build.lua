@@ -258,10 +258,13 @@ end
 function M.check_links(m)
   local ci = m.pin.get_wire_connector(copper, true)
   local co = m.pout.get_wire_connector(copper, true)
-  ci.connect_to(m.ain.get_wire_connector(copper, true), false, defines.wire_origin.script)
-  co.connect_to(m.aout.get_wire_connector(copper, true), false, defines.wire_origin.script)
-  ci.disconnect_from(co, defines.wire_origin.player)
-  ci.disconnect_from(co, defines.wire_origin.script)
+  local ai = m.ain.get_wire_connector(copper, true)
+  local ao = m.aout.get_wire_connector(copper, true)
+  local scripted, player = defines.wire_origin.script, defines.wire_origin.player
+  if not ci.is_connected_to(ai, scripted) then ci.connect_to(ai, false, scripted) end
+  if not co.is_connected_to(ao, scripted) then co.connect_to(ao, false, scripted) end
+  if ci.is_connected_to(co, player) then ci.disconnect_from(co, player) end
+  if ci.is_connected_to(co, scripted) then ci.disconnect_from(co, scripted) end
 end
 
 local function apply_tags(m, tags)

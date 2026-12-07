@@ -218,8 +218,10 @@ script.on_event(E.on_post_entity_died, function(e)
 end, { { filter = "type", type = "constant-combinator" } })
 
 script.on_event(E.on_object_destroyed, function(e)
+  -- Other registered object types have their own, potentially overlapping numeric ids.
+  if e.type ~= defines.target_type.entity then return end
   local id = e.useful_id
-  if not id then return end
+  if not id or id == 0 then return end
   if storage.tr[id] then
     build.remove_transformer(id)
     register_tick()
