@@ -51,12 +51,11 @@ local function on_quick_craft(e)
     end
   end
 
-  local recipes = util.get_selected_recipes(selected)
+  local selected_item = selected.base_type ~= "recipe" and util.get_selected_item(selected) or nil
+  local recipes = util.get_selected_recipes(selected, selected_item)
   if not recipes then
     return
   end
-
-  local selected_item = selected.base_type ~= "recipe" and util.get_selected_item(selected)
   local target_count = player.mod_settings["cen-quick-craft-count"].value
   for _, recipe in pairs(recipes) do
     local craftable_count = player.cheat_mode and math.huge or player.get_craftable_count(recipe.name)

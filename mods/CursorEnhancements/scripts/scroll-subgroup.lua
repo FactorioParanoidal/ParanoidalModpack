@@ -1,28 +1,20 @@
 local util = require("scripts.util")
 
---- @type table<string, LuaItemPrototype[]>
+-- Build only used subgroups, with the original filter and its iteration order.
 local subgroups = {}
-for subgroup_name in pairs(prototypes.item_subgroup) do
-  local subgroup = {}
-  local items = prototypes.get_item_filtered({ { filter = "subgroup", subgroup = subgroup_name } })
-  for _, item in pairs(items) do
+local function get_subgroup(name)
+  local group = subgroups[name]
+  if group then return group end
+  local items, by_name = {}, {}
+  for _, item in pairs(prototypes.get_item_filtered({ { filter = "subgroup", subgroup = name } })) do
     if not item.has_flag("spawnable") and not item.hidden then
-      subgroup[#subgroup + 1] = item
+      local index = #items + 1
+      items[index], by_name[item.name] = item, index
     end
   end
-  subgroups[subgroup_name] = subgroup
-end
-
--- Index the original ordered list on first use; never run a later filter to reconstruct its order.
-local indices = {}
-local function item_index(subgroup_name, subgroup, item_name)
-  local by_name = indices[subgroup_name]
-  if not by_name then
-    by_name = {}
-    for i, prototype in ipairs(subgroup) do by_name[prototype.name] = i end
-    indices[subgroup_name] = by_name
-  end
-  return by_name[item_name]
+  group = {items = items, by_name = by_name}
+  subgroups[name] = group
+  return group
 end
 
 --- @param e EventData.CustomInputEvent
@@ -40,12 +32,12 @@ local function scroll_item(e, delta)
   if not subgroup_name then
     return
   end
-  local subgroup = subgroups[subgroup_name]
-  local index = item_index(subgroup_name, subgroup, item.name.name)
+  local subgroup = get_subgroup(subgroup_name)
+  local index = subgroup.by_name[item.name.name]
   if not index then
     return
   end
-  local new_item = subgroup[index + delta]
+  local new_item = subgroup.items[index + delta]
   if not new_item then
     return
   end

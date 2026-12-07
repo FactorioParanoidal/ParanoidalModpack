@@ -2,7 +2,8 @@
 Version: 2.2.2
 Date: 2024-12-17
   Optimizations:
-    - Index the original subgroup list on first use instead of scanning it on every scroll. The list is still captured at control load, with the same order, flags and quality handling.
+    - Build and index each subgroup on first scroll, with the same item order, flags and quality handling; skip unused subgroups on load.
+    - Reuse quick-craft recipe candidates per item without caching the player's recipe eligibility or craftable count.
   Bugfixes:
     - Quick craft sizes the queue for the selected product (including ranged yields); cursor recall validates saved items and qualities and retires removed players' history.
   Locale:

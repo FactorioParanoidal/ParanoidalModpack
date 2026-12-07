@@ -38,9 +38,13 @@ function util.get_selected_item(selected)
   end
 end
 
+-- Cache only immutable candidates, not a player's crafting eligibility or count.
+local recipes_by_item = {}
+
 --- @param selected SelectedPrototypeData?
+--- @param item_name string?
 --- @return LuaCustomTable<string, LuaRecipePrototype>?
-function util.get_selected_recipes(selected)
+function util.get_selected_recipes(selected, item_name)
   if not selected then
     return
   end
@@ -48,14 +52,15 @@ function util.get_selected_recipes(selected)
     return { prototypes.recipe[selected.name] }
   end
 
-  local item = util.get_selected_item(selected)
-  if not item then
-    return
+  if not item_name then return end
+  local recipes = recipes_by_item[item_name]
+  if not recipes then
+    recipes = prototypes.get_recipe_filtered({
+      { filter = "has-product-item", elem_filters = { { filter = "name", name = item_name } } },
+    })
+    recipes_by_item[item_name] = recipes
   end
-
-  return prototypes.get_recipe_filtered({
-    { filter = "has-product-item", elem_filters = { { filter = "name", name = item } } },
-  })
+  return recipes
 end
 
 --- @param player LuaPlayer
