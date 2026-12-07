@@ -2,6 +2,7 @@
 Version: 3.0.4
 Date: 2026-06-26
   Graphics:
+    - Paranoidal: choose the final Bob belt sheet when applying the skin, retaining the layered custom-color and 64-frame alternatives.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed nine legacy hr-* sheets, six unused sheets in graphics/entity/reskins and two superseded standalone icons. Current presets, layered/custom-tint and frame-count alternatives, plus Space Age and frozen assets are retained.
   Locale:

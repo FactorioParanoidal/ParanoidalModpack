@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.7
+  Graphics:
+    - Use the byte-identical shared cloud animation in zzzparanoidal and remove the local copy. Standalone Nanobots use the base game's smoke animation.
   Optimizations:
     - Check the selected emitter and nano ammunition before a construction-network query. Cache the connected roster and only service players with outstanding work each tick.
     - Resume the target scan by group and cursor. Count all repair candidates against the same budget rather than collecting a separate damaged-entity list.

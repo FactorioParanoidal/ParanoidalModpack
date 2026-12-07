@@ -49,7 +49,8 @@ end
 ---@param make_tier_labels? boolean
 ---@param use_express_spritesheet? boolean
 ---@param reskin_vanilla_entity? boolean
-function reskins.lib.apply_skin.transport_belt(name, tier, tint, make_tier_labels, use_express_spritesheet, reskin_vanilla_entity)
+---@param defer_animation? boolean # Another skin owns the running sheet; keep the other Reskins graphics.
+function reskins.lib.apply_skin.transport_belt(name, tier, tint, make_tier_labels, use_express_spritesheet, reskin_vanilla_entity, defer_animation)
 	---@type SetupStandardEntityInputs
 	local inputs = {
 		type = "transport-belt",
@@ -81,7 +82,8 @@ function reskins.lib.apply_skin.transport_belt(name, tier, tint, make_tier_label
 	-- Reskin corpse
 	corpse.animation = corpse_animation(inputs.tint)
 
-	-- Reskin entity
-	local belt_sprite = reskins.lib.defines.belt_sprites
-	entity.belt_animation_set.animation_set = reskins.lib.sprites.belts.get_belt_animation_set(use_express_spritesheet and belt_sprite.express or belt_sprite.standard, inputs.tint).animation_set
+	if not defer_animation then
+		local belt_sprite = reskins.lib.defines.belt_sprites
+		entity.belt_animation_set.animation_set = reskins.lib.sprites.belts.get_belt_animation_set(use_express_spritesheet and belt_sprite.express or belt_sprite.standard, inputs.tint).animation_set
+	end
 end

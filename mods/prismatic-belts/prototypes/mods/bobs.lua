@@ -49,6 +49,46 @@ if is_reskin_adaptation_needed then
 	transport_belts["bob-ultimate-transport-belt"].mask_tint = reskins.lib.tiers.get_belt_tint(5)
 end
 
+-- Paranoidal's definite colors can use the finished sheets immediately. Keep
+-- the original layered inputs for other palettes and for standalone Prismatic.
+local pack_sheets = {
+	["bob-basic-transport-belt"] = { "bob-basic", 0x80, 0x80, 0x80 },
+	["turbo-transport-belt"] = { "bob-turbo", 0xB4, 0x59, 0xFF },
+	["bob-ultimate-transport-belt"] = { "bob-ultimate", 0x2E, 0xE5, 0x5C },
+}
+
+local function matches_baked_tint(color, sheet)
+	if not color then return false end
+	local r, g, b, a = color.r or color[1] or 0, color.g or color[2] or 0, color.b or color[3] or 0,
+		color.a or color[4] or 1
+	local scale = (r > 1 or g > 1 or b > 1 or a > 1) and 1 or 255
+	return math.abs(r * scale - sheet[2]) <= 0.5 and math.abs(g * scale - sheet[3]) <= 0.5
+		and math.abs(b * scale - sheet[4]) <= 0.5 and math.abs(a * scale - 255) <= 0.5
+end
+
+local function animation_for(name, tint)
+	local turbo = api.defines.belt_sprites.turbo
+	local sheet = mods["zzzparanoidal"] and pack_sheets[name]
+	local setting = settings.startup["paranoidal-bob-basic-belt-64-frames"]
+	local use_16 = sheet and name == "bob-basic-transport-belt" and not (setting and setting.value)
+	local use_baked = sheet and matches_baked_tint(tint, sheet)
+	local sprites = use_16 and not use_baked and api.defines.belt_sprites.standard or turbo
+	local result = api.get_transport_belt_animation_set({ mask_tint = tint, belt_sprites = sprites })
+	if use_baked then
+		local frames = use_16 and 16 or 64
+		result.alternate = not use_16
+		result.animation_set = {
+			filename = "__zzzparanoidal__/graphics/entity/prismatic-baked/" .. sheet[1] .. "-transport-belt-" .. frames .. ".png",
+			priority = "extra-high", width = 128, height = 128, scale = 0.5,
+			frame_count = frames, direction_count = 20,
+		}
+	elseif use_16 then
+		-- As before, only the running sheet changes with 16 frames; the ice patch is the turbo one.
+		result.frozen_patch = api.get_transport_belt_frozen_patch(turbo)
+	end
+	return result
+end
+
 -- Setup all the entities to use the updated belt animation sets
 for name, options in pairs(transport_belts) do
 	local entity = data.raw["transport-belt"][name]
@@ -76,10 +116,7 @@ for name, options in pairs(transport_belts) do
 
 	sprite_utils.icons.assign_deferrable_icon(assignable_belt_icon)
 
-	local animation_set = api.get_transport_belt_animation_set({
-		mask_tint = options.mask_tint,
-		belt_sprites = api.defines.belt_sprites.turbo,
-	})
+	local animation_set = animation_for(name, options.mask_tint)
 	-- Paranoidal: icon inputs let AAI basic/turbo/ultimate loaders get the colored belt icon layers.
 	api.apply_belt_animation_set_and_update_related_connectables(entity, animation_set, {
 		mask_tint = options.mask_tint,

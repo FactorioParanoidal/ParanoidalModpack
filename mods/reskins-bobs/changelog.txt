@@ -2,6 +2,7 @@
 Version: 2.3.8
 Date: 2026-06-01
   Graphics:
+    - Paranoidal: defer the running sheet of Bob belts to Prismatic when both integrations are active; keep the other Reskins graphics.
     - Paranoidal: Omit the empty fourth top-remnant tier mask for big poles and trim its unused sheet row; keep the other three variants.
     - Paranoidal: standalone centrifuge reskins use the shipped split sheets without changing shadows, lights, masks or tier colors.
     - Paranoidal: the existing steel/brass gear icons are now the canonical resources also referenced by zzzparanoidal's bobicons menu and steel stack-conversion recipe. Two byte-identical consumer copies were removed; these PNGs and their optional alternative skins are unchanged.

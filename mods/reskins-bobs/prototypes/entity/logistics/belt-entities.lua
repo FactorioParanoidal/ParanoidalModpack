@@ -18,8 +18,10 @@ local transport_belts = {
 	["bob-ultimate-transport-belt"] = { tier = 5, use_express_spritesheet = true },
 }
 
+-- In Paranoidal, Prismatic selects the running sheet from the configured tier color.
+local defer_animation = mods["zzzparanoidal"] and mods["prismatic-belts"] ~= nil
 for name, map in pairs(transport_belts) do
-	reskins.lib.apply_skin.transport_belt(name, map.tier, nil, make_tier_labels, map.use_express_spritesheet)
+	reskins.lib.apply_skin.transport_belt(name, map.tier, nil, make_tier_labels, map.use_express_spritesheet, nil, defer_animation)
 end
 
 -- UNDERGROUND BELTS
