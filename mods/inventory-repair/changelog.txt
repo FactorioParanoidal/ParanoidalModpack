@@ -7,9 +7,9 @@ Date: 2025-05-02
     - Fixed an error when a player was deleted from the game.
   Optimizations:
     - Read each examined inventory slot once when finding the first repairable damaged stack. Selection order and pack use stay the same.
-    - Paranoidal: a player's repair pack is found with one inventory read (get_contents) instead of one search per repair tool and quality (with the 47 qualities of ic-more-qualities up to 235 searches per player every interval). The same pack is chosen as before.
+    - Paranoidal: rank repair packs by exact item and quality in a single contents pass. Do not fetch a pack when there is no damaged placeable stack. The same repair priority is retained.
     - Paranoidal: the repair interval setting is cached instead of being read from settings.global every tick.
-    - Paranoidal: the check is registered with on_nth_tick(interval) (re-registered on load and when the setting changes) instead of running every tick behind a modulo gate.
+    - Paranoidal: the interval callback exists only while players need checking. Restore it from the saved queue and interval after a load or setting change.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------

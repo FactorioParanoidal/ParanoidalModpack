@@ -8,20 +8,11 @@ local function reverse_table(t)
 end
 
 
-local function sort_repair_tool (tool1, tool2)
-	local tool1Prototype = prototypes.item[tool1]
-	local tool2Prototype = prototypes.item[tool2]
-	if tool1Prototype.infinite ~= tool2Prototype.infinite then
-		return tool1Prototype.infinite
-	end
-	return tool1Prototype.speed > tool2Prototype.speed
-end
-
--- Names of the repair tools in storage.repair_tools (rebuilt from it after a load).
-local tool_names
+-- Rebuilt from the saved repair order, never by sorting tools again after a load.
+local tool_ranks
 
 local function index_tools()
-	tool_names = nil
+	tool_ranks = nil
 	local direction = settings.global["inventory-repair-order"].value
 	local qualities = {}
 	if direction == "ignore" then
@@ -127,36 +118,39 @@ local function check_inventory_for_repairs(player, time)
 	local performedRepairs = false
 	local playerInventory = player.get_main_inventory()
 	if playerInventory then -- spectators and ghosts don't have inventories
-		local repairPack, damagedItem = nil, nil
-		-- Paranoidal: one get_contents() instead of one find_item_stack per tool and quality (with the 47
-		-- qualities of ic-more-qualities up to 5 x 47 inventory searches per player every interval). The
-		-- first tool of storage.repair_tools that is present is used, as before.
-		if not tool_names then
-			index_tools() -- Rebuild persisted ordering on the first repair after loading.
-			tool_names = {}
-			for _, tool in ipairs(storage.repair_tools) do tool_names[tool.name] = true end
-		end
-		local present
-		for _, entry in pairs(playerInventory.get_contents()) do
-			if tool_names[entry.name] then
-				present = present or {}
-				present[entry.name .. "/" .. entry.quality] = true
+		if not tool_ranks then
+			if not storage.repair_tools then index_tools() end
+			tool_ranks = {}
+			for rank, tool in ipairs(storage.repair_tools) do
+				local by_quality = tool_ranks[tool.name]
+				if not by_quality then by_quality = {}; tool_ranks[tool.name] = by_quality end
+				by_quality[tool.quality] = rank
 			end
 		end
-		if present then
-			for _, tool in ipairs(storage.repair_tools) do
-				if present[tool.name .. "/" .. tool.quality] then
-					repairPack = playerInventory.find_item_stack(tool)
+		local first, present
+		for _, entry in pairs(playerInventory.get_contents()) do
+			local by_quality = tool_ranks[entry.name]
+			local rank = by_quality and by_quality[entry.quality]
+			if rank then
+				present = present or {}
+				present[rank] = true
+				if not first or rank < first then first = rank end
+			end
+		end
+		if not first then return false end
+		local damagedItem = find_damaged_item(playerInventory)
+		if not damagedItem then return false end
+		local repairPack = playerInventory.find_item_stack(storage.repair_tools[first])
+		if not repairPack then
+			-- If the inventory no longer agrees with its snapshot, try the next present tool.
+			for rank = first + 1, #storage.repair_tools do
+				if present[rank] then
+					repairPack = playerInventory.find_item_stack(storage.repair_tools[rank])
 					if repairPack then break end
 				end
 			end
 		end
-		
 		if repairPack then
-			damagedItem = find_damaged_item(playerInventory)
-		end
-
-		if repairPack and damagedItem then
 			if repair_item(repairPack, damagedItem, time) then
 				if damagedItem.health == 1 and player.auto_sort_main_inventory then -- inventory doesn't automatically re-sort, so sort it for them
 					playerInventory.sort_and_merge()
@@ -181,15 +175,16 @@ local function instant_repair(player)
 	end
 end
 
+local sync_tick
 local function register_player(pid)
 	storage.players[pid] = game.get_player(pid)
+	sync_tick()
 end
 
 local function deregister_player(pid)
 	storage.players[pid] = nil
 end
 
--- Cached: the handler runs every tick, the setting changes rarely.
 local repair_interval
 local function read_interval()
 	repair_interval = settings.global["inventory-repair-interval"].value
@@ -212,41 +207,47 @@ local function check_all_players(event)
 			end
 		end
 	end
+	sync_tick()
 end
 
-script.on_event({defines.events.on_player_joined_game,defines.events.on_player_main_inventory_changed}, function(event) register_player(event.player_index) end)
-script.on_event({defines.events.on_player_left_game}, function (event) deregister_player(event.player_index) end)
-
---script.on_nth_tick(PERIOD, function(event) check_all_players(event) end)
--- The check runs only on the interval ticks instead of every tick with a modulo gate.
--- Registration is derived from the runtime setting on every peer (init, load, setting change).
+-- No idle callbacks. On load restore the subscription from saved work and the current interval.
 local registered_interval
-local function register_tick()
-	read_interval()
-	if registered_interval and registered_interval ~= repair_interval then
-		script.on_nth_tick(registered_interval, nil)
-	end
-	registered_interval = repair_interval
-	script.on_nth_tick(repair_interval, check_all_players)
+sync_tick = function()
+	if not repair_interval then read_interval() end
+	local wanted = storage.players and next(storage.players) and repair_interval or nil
+	if registered_interval == wanted then return end
+	if registered_interval then script.on_nth_tick(registered_interval, nil) end
+	registered_interval = wanted
+	if wanted then script.on_nth_tick(wanted, check_all_players) end
 end
 
-script.on_init(function(event) 
-	index_tools() 
-	storage.players = {}
-	register_tick()
+script.on_event({defines.events.on_player_joined_game,defines.events.on_player_main_inventory_changed}, function(event)
+	register_player(event.player_index)
+end)
+script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, function(event)
+	deregister_player(event.player_index)
+	sync_tick()
 end)
 
-script.on_load(register_tick)
+script.on_init(function()
+	index_tools()
+	storage.players = {}
+	sync_tick()
+end)
 
-script.on_configuration_changed(function(event) 
-	index_tools() 
+script.on_load(sync_tick)
+
+script.on_configuration_changed(function()
+	index_tools()
 	storage.players = storage.players or {}
-	register_tick()
+	read_interval()
+	sync_tick()
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 	if event.setting == "inventory-repair-interval" then
-		register_tick()
+		read_interval()
+		sync_tick()
 	end
 	if event.setting == "inventory-repair-order" then
 		index_tools()
