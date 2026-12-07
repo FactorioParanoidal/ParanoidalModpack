@@ -1,3 +1,4 @@
+local Index = require("scripts.cloud-index")
 local Sprite = {}
 
 Sprite.RenderLayer = "arrow"
@@ -15,15 +16,15 @@ Sprite.MaxRotationsPerUpdate = 0.0015
 Sprite.OrientationDelta = math.min(Sprite.MaxRotationsPerUpdate, Sprite.RotationsPerSecond * Sprite.SpriteUpdateInterval / 60)
 
 -- One record per cloud, shared by the coordinate index, update batch and maintenance list.
--- Buckets count indexed handles (including not-yet-detected expirations): only ZERO proves a miss.
-local bucket_side = 8
-function Sprite.bucket_key(x, y)
-  return Grid.cell_key(math.floor(x / bucket_side), math.floor(y / bucket_side))
+local function region_changed(row)
+  local version = storage.cloud_region_generation + 1
+  storage.cloud_region_generation = version
+  if row then row.version = version end
 end
 
-function Sprite.bucket_occupied(index, bucket)
+function Sprite.has_indexed_cell(index, key)
   local row = storage.cloud_surfaces[index]
-  return row and row.buckets[bucket]
+  return row and row.cells[key]
 end
 
 local point = {} -- synchronous get_pollution input only; never saved or used as a render target
@@ -32,36 +33,27 @@ local function index_record(record, surface)
   local row = surfaces[record.surface]
   if not row then
     local pollutant = surface.pollutant_type
-    row = { cells = {}, buckets = {}, pollutant = pollutant and pollutant.name }
+    row = { cells = {}, pollutant = pollutant and pollutant.name }
+    Index.clear(row)
     surfaces[record.surface] = row
   end
-  local bx, by = math.floor(record.cx / bucket_side), math.floor(record.cy / bucket_side)
-  local key = Grid.cell_key(bx, by)
-  record.bucket = key
-  local count = row.buckets[key] or 0
-  if count == 0 then
-    -- Even at extreme zoom, disjoint envelopes prove a miss. Deletion can leave this
-    -- estimate too large, never too small; it dies with the last bucket.
-    row.left, row.right = math.min(row.left or bx, bx), math.max(row.right or bx, bx)
-    row.top, row.bottom = math.min(row.top or by, by), math.max(row.bottom or by, by)
-    storage.cloud_region_generation = storage.cloud_region_generation + 1
-  end
-  row.buckets[key], row.cells[record.key] = count + 1, record
+  Index.add(row, record)
+  row.cells[record.key] = record
+  region_changed(row)
 end
 
 local function uncache(record)
   local row = storage.cloud_surfaces[record.surface]
   if not row or row.cells[record.key] ~= record then return end -- a replacement already owns the key
   row.cells[record.key] = nil
-  local n = row.buckets[record.bucket] - 1
-  if n > 0 then row.buckets[record.bucket] = n; return end
-  row.buckets[record.bucket] = nil
-  storage.cloud_region_generation = storage.cloud_region_generation + 1
-  if not next(row.buckets) then storage.cloud_surfaces[record.surface] = nil end
+  Index.remove(row, record)
+  region_changed(row)
+  if row.bucket_count == 0 then storage.cloud_surfaces[record.surface] = nil end
 end
 
 local function initialize_index()
   storage.cloud_surfaces = {}
+  storage.cloud_exact_index = true
   storage.cloud_region_generation = 1
   storage.cloud_sample_generation = 1
   storage.cloud_sweep_index, storage.cloud_sweep_due = 0, 0
@@ -79,7 +71,16 @@ end
 -- Same-version loads need not get a configuration event. Adopt the old maintenance records in a
 -- writable event, without restarting an in-flight batch, destroying objects or rerolling positions.
 function Sprite.ensure_storage()
-  if storage.cloud_surfaces then return end
+  if storage.cloud_exact_index then return end
+  if storage.cloud_surfaces then
+    for _, row in pairs(storage.cloud_surfaces) do
+      Index.clear(row)
+      for _, record in pairs(row.cells) do Index.add(row, record) end
+      region_changed(row)
+    end
+    storage.cloud_exact_index = true
+    return
+  end
   local old, samples = storage.sprites_by_surface_cells or {}, storage.sprite_pollution_samples or {}
   initialize_index()
   for _, e in ipairs(storage.sprite_cleanup_queue) do
@@ -123,33 +124,17 @@ end
 function Sprite.on_surface_deleted(index)
   Sprite.ensure_storage()
   storage.cloud_surfaces[index] = nil
-  storage.cloud_region_generation = storage.cloud_region_generation + 1
+  region_changed()
 end
 
 -- Consumers invalidate the cached answer on movement and bucket transitions. Huge views use the
 -- bounded slot scanner instead of paying an unbounded rectangle query for an emptiness test.
 function Sprite.view_has_candidates(view)
   local row = storage.cloud_surfaces[view.surface]
-  if not row then return false end
-  local generation = storage.cloud_region_generation
-  if view.region_generation == generation then return view.region_occupied end
-  local x0, x1 = math.floor(view.left / bucket_side), math.floor(view.right / bucket_side)
-  local y0, y1 = math.floor(view.top / bucket_side), math.floor(view.bottom / bucket_side)
-  x0, x1 = math.max(x0, row.left), math.min(x1, row.right)
-  y0, y1 = math.max(y0, row.top), math.min(y1, row.bottom)
-  local occupied = false
-  if x0 <= x1 and y0 <= y1 then
-    occupied = (x1 - x0 + 1) * (y1 - y0 + 1) > 32
-    if not occupied then
-      for x = x0, x1 do
-        for y = y0, y1 do
-          if row.buckets[Grid.cell_key(x, y)] then occupied = true; break end
-        end
-        if occupied then break end
-      end
-    end
-  end
-  view.region_generation, view.region_occupied = generation, occupied
+  if not row or row.bucket_count == 0 then return false end
+  if view.region_version == row.version then return view.region_occupied end
+  local occupied = Index.view_has_candidates(row, view)
+  view.region_version, view.region_occupied = row.version, occupied
   return occupied
 end
 
@@ -200,11 +185,20 @@ local function thickness_at(surface, cx, cy)
   return Pollution.thickness(surface, point)
 end
 
+local function opacity_cap(cells, key)
+  if cells then
+    if cells.important[key] then return Sprite.MaxImportantOpacity end
+    if cells.nearby[key] then return Sprite.MaxNearbyOpacity end
+  end
+  return 1
+end
+
 -- Caller already checked this coordinate in the same discovery turn.
 function Sprite.create_if_polluted(surface, index, x, y, key, tick)
   local thickness = thickness_at(surface, x, y)
   local alpha = Sprite.Opacity * thickness
   if alpha <= 0 then return nil, false end
+  alpha = math.min(alpha, opacity_cap(Proximity.get_important_cells()[index], key))
   local obj = rendering.draw_sprite {
     sprite = "visible-pollutants-pollution", render_layer = Sprite.RenderLayer, surface = surface,
     target = { x = x * 32 + 16 + math.random(-2, 2), y = y * 32 + 16 + math.random(-2, 2) },
@@ -259,11 +253,7 @@ function Sprite.update_sprite(e, important, winds, tick)
   local rotation = Sprite.OrientationDelta * math.random() * direction
   if rotation ~= 0 then obj.orientation = (obj.orientation + rotation) % 1 end
 
-  local cells, cap = important[index], 1
-  if cells then
-    if cells.important[e.key] then cap = Sprite.MaxImportantOpacity
-    elseif cells.nearby[e.key] then cap = Sprite.MaxNearbyOpacity end
-  end
+  local cap = opacity_cap(important[index], e.key)
   tick = tick or game.tick
   local generation = storage.cloud_sample_generation
   local fresh = e.generation ~= generation or tick - e.sample_tick >= Sprite.PollutionSampleInterval

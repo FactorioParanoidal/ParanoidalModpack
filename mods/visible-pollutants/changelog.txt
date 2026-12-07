@@ -10,8 +10,9 @@ Date: 2026-12-06
     - Give newly exposed camera strips priority while preserving bounded full sweeps; idle multiplayer rounds now span ticks.
     - Reuse unchanged solar chunk lists and seasonal factors. Reconcile actual surface output without redundant writes; empty solar queues sleep until placement.
     - Rechart only affected pollution surfaces on ordinary configuration changes and retain compatible renders. Keep full panel registry repair.
-    - Reuse each solar surface through its update batch.
+    - Track important neighbourhoods incrementally, prove empty viewports down to the cell, and reuse each solar surface through its update batch.
   Bugfixes:
+    - Apply the interaction opacity cap from the first frame of new world clouds.
     - Track Bio Industries solar mats and isolate delayed removals from a reused surface index. Weight panels by nominal output while preserving the previous quality law.
     - Keep a continuous effective pollution curve when saved thresholds coincide or are reversed, without altering the saved values.
     - Keep edge smog strength stable across character-view zoom, blend nearby chunks and fade smoothly; still clear strips immediately for selection and windows.

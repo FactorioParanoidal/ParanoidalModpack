@@ -1,4 +1,5 @@
 local Viewport = require("scripts.viewport")
+local Priority = require("scripts.priority")
 local Proximity = {}
 
 Proximity.FullScanInterval = 5 * 60
@@ -7,10 +8,11 @@ Proximity.DiscoveryChecksPerTick = 32
 Proximity.CreatesPerTick = 2
 Proximity.QueueChecksPerRefill = 32
 
--- Pure derived sets. A cache miss after load builds exactly the same priority order.
-local important_by_surface, priority_cells, empty_priority_generation
+-- A local negative proof does not affect the cursor or the saved priority order.
+local empty_priority_revision, empty_priority_generation
 function Proximity.invalidate_important_cells()
-  important_by_surface, priority_cells, empty_priority_generation = nil, nil, nil
+  storage.cloud_priorities = nil
+  empty_priority_revision, empty_priority_generation = nil, nil
 end
 
 local function wake()
@@ -50,7 +52,7 @@ function Proximity.remove_player_storage(i)
   storage.player_cells[i], storage.player_surfaces[i] = nil, nil
   storage.player_selection_cells[i], storage.player_selection_surfaces[i] = nil, nil
   if storage.player_view_requests then storage.player_view_requests[i] = nil end
-  Proximity.invalidate_important_cells()
+  Priority.remove(i)
   if storage.camera_idle_slots ~= nil then wake() end
 end
 
@@ -64,9 +66,9 @@ function Proximity.set_selections_for_player(player)
   local key = pos and Grid.key_from_map_position(pos) or nil
   local old = storage.player_selection_cells[index]
   if (old and old.key) ~= key or storage.player_selection_surfaces[index] ~= surface then
-    storage.player_selection_cells[index] = pos and Grid.priority_cell(pos) or nil
-    storage.player_selection_surfaces[index] = surface
-    Proximity.invalidate_important_cells()
+    local cell = pos and Grid.priority_cell(pos) or nil
+    Priority.set("selection", index, surface, cell)
+    storage.player_selection_cells[index], storage.player_selection_surfaces[index] = cell, surface
   end
 end
 
@@ -79,9 +81,9 @@ function Proximity.add_sprites_near_player(player)
   local key = active and Grid.key_from_map_position(position) or nil
   local surface_index = active and surface.index or nil
   if (old and old.key) ~= key or storage.player_surfaces[index] ~= surface_index then
-    storage.player_cells[index] = active and Grid.priority_cell(position) or nil
-    storage.player_surfaces[index] = surface_index
-    Proximity.invalidate_important_cells()
+    local cell = active and Grid.priority_cell(position) or nil
+    Priority.set("position", index, surface_index, cell)
+    storage.player_cells[index], storage.player_surfaces[index] = cell, surface_index
   end
   Proximity.set_selections_for_player(player)
   local view = storage.player_view_requests[index]
@@ -99,6 +101,9 @@ end
 
 function Proximity.on_player_joined(player)
   Proximity.add_sprites_near_player(player)
+  local i = player.index
+  Priority.set("position", i, storage.player_surfaces[i], storage.player_cells[i])
+  Priority.set("selection", i, storage.player_selection_surfaces[i], storage.player_selection_cells[i])
   wake() -- connected roster changed, including a player joining in chart mode
 end
 
@@ -214,40 +219,7 @@ function Proximity.discover_sprites()
 end
 
 function Proximity.get_important_cells()
-  if important_by_surface then return important_by_surface end
-  important_by_surface = {}
-  local function add(surface, cell)
-    if not surface or not cell then return end
-    local row = important_by_surface[surface]
-    if not row then row = { important = {}, nearby = {} }; important_by_surface[surface] = row end
-    if row.important[cell.key] then return end
-    row.important[cell.key] = Sprite.bucket_key(cell.x, cell.y)
-    for x = cell.x - 1, cell.x + 1 do
-      for y = cell.y - 1, cell.y + 1 do row.nearby[Grid.cell_key(x, y)] = Sprite.bucket_key(x, y) end
-    end
-  end
-  for _, player in pairs(game.connected_players) do
-    local i = player.index
-    add(storage.player_selection_surfaces[i], storage.player_selection_cells[i])
-    add(storage.player_surfaces[i], storage.player_cells[i])
-  end
-  return important_by_surface
-end
-
-local function get_priority_cells()
-  if priority_cells then return priority_cells end
-  priority_cells = {}
-  local important = Proximity.get_important_cells()
-  local function append(surface, key, bucket)
-    priority_cells[#priority_cells + 1] = { surface = surface, key = key, bucket = bucket }
-  end
-  for surface, row in pairs(important) do
-    for key, bucket in pairs(row.important) do append(surface, key, bucket) end
-  end
-  for surface, row in pairs(important) do
-    for key, bucket in pairs(row.nearby) do if not row.important[key] then append(surface, key, bucket) end end
-  end
-  return priority_cells
+  return Priority.get().surfaces
 end
 
 local function append_cached(queue, seen, index, key)
@@ -260,23 +232,28 @@ function Proximity.get_sprites_near_players(queue)
   local players = game.connected_players
   local count = #players
   if count == 0 then return end
-  local priority = get_priority_cells()
+  local priority = Priority.get()
+  local important, nearby = priority.important, priority.nearby
+  local total = #important + #nearby
   local limit = math.min(80, Sprite.MaxUpdatesPerTick * 4)
   local seen
-  if #priority > 0 then
-    local slots = math.min(18, #priority, math.floor(limit / 3))
-    local start = (storage.sprite_priority_cursor - 1) % #priority
-    storage.sprite_priority_cursor = (start + slots) % #priority + 1
-    if empty_priority_generation ~= storage.cloud_region_generation then
+  if total > 0 then
+    local slots = math.min(18, total, math.floor(limit / 3))
+    local start = (storage.sprite_priority_cursor - 1) % total
+    storage.sprite_priority_cursor = (start + slots) % total + 1
+    if empty_priority_generation ~= storage.cloud_region_generation or empty_priority_revision ~= priority.revision then
       local occupied = false
       for n = 0, slots - 1 do
-        local p = priority[(start + n) % #priority + 1]
-        if Sprite.bucket_occupied(p.surface, p.bucket) then
+        local i = (start + n) % total + 1
+        local p = important[i] or nearby[i - #important]
+        if Sprite.has_indexed_cell(p.surface, p.key) then
           occupied = true
           seen = seen or {}; append_cached(queue, seen, p.surface, p.key)
         end
       end
-      if not occupied and slots == #priority then empty_priority_generation = storage.cloud_region_generation end
+      if not occupied and slots == total then
+        empty_priority_generation, empty_priority_revision = storage.cloud_region_generation, priority.revision
+      end
     end
   end
   local checks = Proximity.QueueChecksPerRefill
@@ -320,9 +297,11 @@ function Proximity.on_surface_deleted(surface_index)
     if view.surface == surface_index then Proximity.remove_player_storage(index) end
   end
   for index, s in pairs(storage.player_selection_surfaces) do
-    if s == surface_index then storage.player_selection_cells[index], storage.player_selection_surfaces[index] = nil, nil end
+    if s == surface_index then
+      Priority.set("selection", index)
+      storage.player_selection_cells[index], storage.player_selection_surfaces[index] = nil, nil
+    end
   end
-  Proximity.invalidate_important_cells()
 end
 
 return Proximity

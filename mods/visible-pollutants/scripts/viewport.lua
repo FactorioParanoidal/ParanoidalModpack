@@ -30,7 +30,7 @@ function Viewport.adopt(v)
     v.full = a
   end
   v.scan_cursor, v.scan_remaining = nil, nil
-  v.region_generation = nil
+  v.region_generation, v.region_version = nil, nil
 end
 
 local function overlaps(a, l, r, t, b)
@@ -64,7 +64,7 @@ function Viewport.move(v, l, r, t, b, tick)
   v.left, v.right, v.top, v.bottom = l, r, t, b
   v.width, v.count = r - l + 1, (r - l + 1) * (b - t + 1)
   v.update_cursor = (v.update_cursor or 0) % v.count
-  v.region_generation = nil
+  v.region_version = nil
   return true
 end
 

@@ -4,7 +4,7 @@ Maintained in Paranoidal, based on somethingtohide's version 1.4.4 (MIT).
 The mod ID and settings are retained for existing saves. Version 1.4.5 rebuilds
 its derived caches through the existing configuration-change handler.
 
-The fork caches see-through regions per surface, avoids unrelated player scans,
+The fork updates overlapping see-through neighbourhoods by reference count,
 reuses chunk layouts and solar queues, and incrementally cleans expired render
 references. Solar totals are rebased over the existing update batches rather
 than through a full scan every cycle. At a cycle boundary only changed surfaces
