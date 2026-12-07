@@ -27,7 +27,7 @@ end
 
 -- Drops data of forces, surfaces and players that no longer exist.
 local function prune()
-  for _, by_force in pairs({storage.risk, storage.crashes, storage.recent, storage.alerts, storage.force_enabled}) do
+  for _, by_force in pairs({storage.risk, storage.crashes, storage.recent, storage.alerts, storage.force_enabled, storage.cargo_alerts}) do
     for force_index in pairs(by_force) do
       if not game.forces[force_index] then by_force[force_index] = nil end
     end
@@ -35,7 +35,7 @@ local function prune()
   for surface_index in pairs(storage.surface_multiplier) do
     if not game.surfaces[surface_index] then storage.surface_multiplier[surface_index] = nil end
   end
-  for _, by_force in pairs({storage.risk, storage.alerts}) do
+  for _, by_force in pairs({storage.risk, storage.alerts, storage.cargo_alerts}) do
     for _, by_surface in pairs(by_force) do
       for surface_index in pairs(by_surface) do
         if not game.surfaces[surface_index] then by_surface[surface_index] = nil end
@@ -81,16 +81,17 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 end)
 
 script.on_event(defines.events.on_surface_deleted, function(event)
-  storage.surface_multiplier[event.surface_index] = nil
-  for _, by_force in pairs({storage.risk, storage.alerts}) do
-    for _, by_surface in pairs(by_force) do by_surface[event.surface_index] = nil end
+  local index = event.surface_index
+  storage.surface_multiplier[index] = nil
+  for _, by_force in pairs({storage.risk, storage.alerts, storage.cargo_alerts}) do
+    for _, by_surface in pairs(by_force) do by_surface[index] = nil end
   end
 end)
 
 script.on_event(defines.events.on_forces_merged, function(event)
   local source, destination = event.source_index, event.destination.index
-  storage.crashes[destination] = (storage.crashes[destination] or 0) + (storage.crashes[source] or 0)
-  for _, by_force in pairs({storage.risk, storage.crashes, storage.recent, storage.alerts, storage.force_enabled}) do
+  stats.merge(source, destination)
+  for _, by_force in pairs({storage.risk, storage.alerts, storage.force_enabled, storage.cargo_alerts}) do
     by_force[source] = nil
   end
 end)

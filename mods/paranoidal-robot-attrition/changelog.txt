@@ -24,6 +24,8 @@ Date: 2026-10-30
     - The damage rings of the crash and cargo explosions moved to shared.lua (the same numbers), so the animations draw them from the same place.
     - Remote interface "paranoidal-robot-attrition": get_event_ids (custom event on_robot_crashed before the robot dies: robot, force, surface_index, busy, wreck, detonated, ignited), get_crash_count, get_force_summary, set_surface_multiplier, get_surface_multiplier, set_force_enabled (check a force without players or skip one). Extension points in scripts/hooks.lua: rate multipliers, spare checks, victim selection.
     - The repair recipes are hidden from the signal selection window only when the zzzparanoidal setting "Show recipes in signal selection" is off (on by default).
+  Bugfixes:
+    - Merge both total crashes and the last hour's crash history when forces merge. Retire cargo alert cooldowns for removed surfaces and forces.
   Optimizations:
     - One check per second (on_nth_tick) with a Poisson draw per busy network; no state per network or per surface name. Charging queues are read from cell counters; the list of all flying robots is fetched only when a victim must come from it.
   Compatibility:
