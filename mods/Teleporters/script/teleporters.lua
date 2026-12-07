@@ -121,15 +121,21 @@ local add_recent = function(player, teleporter)
 end
 
 local unlink_teleporter = function(player)
-  -- Factorio 2.1: LuaEntity::active is read-only, disabled_by_script is what 2.0 wrote
-  if player.character then player.character.disabled_by_script = false end
-  close_gui(get_teleporter_frame(player))
-  local source = script_data.player_linked_teleporter[player.index]
-  if source and source.valid then
-    source.disabled_by_script = false
-    add_recent(player, source)
+  local index = player.index
+  local source = script_data.player_linked_teleporter[index]
+  script_data.player_linked_teleporter[index] = nil
+  if source then
+    -- Restore only the body we paused. Older saved links refer to the current body.
+    local bodies = script_data.linked_characters
+    local character = (bodies and bodies[index]) or player.character
+    if bodies then bodies[index] = nil end
+    if character and character.valid then character.disabled_by_script = false end
+    if source.valid then
+      source.disabled_by_script = false
+      add_recent(player, source)
+    end
   end
-  script_data.player_linked_teleporter[player.index] = nil
+  close_gui(get_teleporter_frame(player))
 end
 
 local clear_teleporter_data = function(teleporter_data)
@@ -491,13 +497,19 @@ local on_built_entity = function(event)
   local entity = event.created_entity or event.entity or event.destination
   if not (entity and entity.valid) then return end
   if entity.name ~= teleporter_name then return end
-  local surface = entity.surface
-  local force = entity.force
-  local name = "Teleporter ".. entity.unit_number
-  local network = get_network(force)
-  local teleporter_data = {teleporter = entity, flying_text = text, tag = tag}
+  local unit = entity.unit_number
+  -- A second build notification must not replace the record, label or tag.
+  if script_data.teleporter_map[unit] then return end
+  local network = get_network(entity.force)
+  local base = "Teleporter " .. unit
+  local name, suffix = base, 2
+  while network[name] do
+    name = base .. " (" .. suffix .. ")"
+    suffix = suffix + 1
+  end
+  local teleporter_data = {teleporter = entity}
   network[name] = teleporter_data
-  script_data.teleporter_map[entity.unit_number] = teleporter_data
+  script_data.teleporter_map[unit] = teleporter_data
   resync_teleporter(name, teleporter_data)
   refresh_teleporter_frames()
 end
@@ -523,7 +535,7 @@ local teleporter_triggered = function(entity, character)
   if not (entity and entity.valid and entity.name == teleporter_name) then return error("HEOK") end
   if character.type ~= "character" then return end
   local player = character.player
-  if not player or player.controller_type ~= defines.controllers.character
+  if not player or player.controller_type ~= defines.controllers.character or character.disabled_by_script
     or script_data.player_linked_teleporter[player.index] then return end
   local network = script_data.networks[entity.force.name]
   local known = script_data.teleporter_map[entity.unit_number]
@@ -535,6 +547,8 @@ local teleporter_triggered = function(entity, character)
   entity.timeout = entity.prototype.timeout
   character.disabled_by_script = true
   script_data.player_linked_teleporter[player.index] = entity
+  script_data.linked_characters = script_data.linked_characters or {}
+  script_data.linked_characters[player.index] = character
   make_teleporter_gui(player, entity)
 end
 
