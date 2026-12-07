@@ -6,6 +6,12 @@ local widget_prefix = "visible_pollutants_edge_smog_"
 local rise_ticks, fall_ticks = 90, 120 -- full-scale travel at 60 UPS: 1.5 s / 2 s
 local offsets = { { -32, 0 }, { 32, 0 }, { 0, -32 }, { 0, 32 } }
 local layouts = {} -- pure geometry, never saved
+local styles = {}
+for i, band in ipairs(bands) do
+  local names = {}
+  for level = 1, Styles.steps do names[level] = Styles.name(band, level) end
+  styles[i] = names
+end
 
 local function get_state(index)
   local players = storage.edge_smog_players
@@ -18,7 +24,7 @@ end
 
 local function clear_band(band)
   hide_widget(band.widget)
-  band.from, band.target, band.level = 0, 0, 0
+  band.from, band.target, band.level, band.blocked = 0, 0, 0, nil
 end
 
 local function cancel_fade(index)
@@ -38,9 +44,30 @@ function EdgeSmog.hide(index)
   state.x, state.y = nil, nil
 end
 
+local function cancel_request(index)
+  local q = storage.edge_smog_requests
+  local r = q and q.pending[index]
+  if not r then return end
+  local before, after = r.previous, r.following
+  if before then q.pending[before].following = after else q.first = after end
+  if after then q.pending[after].previous = before else q.last = before end
+  q.pending[index] = nil
+end
+
+function EdgeSmog.request(index)
+  local q = storage.edge_smog_requests
+  if not q then q = { pending = {} }; storage.edge_smog_requests = q end
+  if q.pending[index] then return end
+  local previous = q.last
+  if previous then q.pending[previous].following = index else q.first = index end
+  q.pending[index], q.last = { previous = previous, due = game.tick + 1 }, index
+end
+
 function EdgeSmog.remove(index)
   layouts[index] = nil
   cancel_fade(index)
+  cancel_request(index)
+  if storage.edge_smog_last_poll then storage.edge_smog_last_poll[index] = nil end
   local state = get_state(index)
   if not state then return end
   for _, entry in pairs(state.strips or state.widgets) do
@@ -56,16 +83,17 @@ function EdgeSmog.hide_all()
   for index in pairs(storage.edge_smog_players or {}) do EdgeSmog.hide(index) end
 end
 
-function EdgeSmog.on_moved(player)
-  local state = get_state(player.index)
-  if not state or not state.x then return end
-  local position = player.position
-  -- Compare consecutive position events, not total travel during a multiplayer poll round.
-  if math.abs(position.x - state.x) >= 16 or math.abs(position.y - state.y) >= 16 then
-    EdgeSmog.hide(player.index)
-  else
-    state.x, state.y = position.x, position.y
+local function watched(band)
+  return band.blocked or band.level > 0 or band.target > 0
+end
+
+local function active(state)
+  if not state then return false end
+  if not state.strips then return state.shown end
+  for _, band in pairs(state.strips) do
+    if watched(band) then return true end
   end
+  return false
 end
 
 -- Pure geometry only (no handles or sampled air). A local miss after load is equivalent to a hit.
@@ -106,17 +134,16 @@ local function eligible(player)
   return not (cursor and cursor.valid_for_read)
 end
 
-local function project(player)
+local function project(player, position)
   local res, scale, zoom, density = player.display_resolution, player.display_scale, player.zoom, player.display_density_scale
   if scale <= 0 or zoom <= 0 or density <= 0 then return end
   local width, height = res.width / scale, res.height / scale
   if width < 820 or height < 540 then return end
   -- World tiles use physical DPI; the widgets use GUI units independently of world zoom.
-  return player.position, width, height, scale, 32 * zoom * density / scale
+  return position or player.position, width, height, scale, 32 * zoom * density / scale
 end
 
-local function project_selection(player, position, width, height, tile_scale)
-  local entity = player.selected
+local function project_selection(player, entity, position, width, height, tile_scale)
   if not entity or not entity.valid then return end
   local box = entity.selection_box
   if not box or box.orientation then return true end
@@ -133,16 +160,44 @@ local function blocks_selection(box, rect, i)
     and box.right > rect.x and box.top < rect.y + rect.h and box.bottom > rect.y))
 end
 
+local function protect_selection(player, state, position)
+  local index = player.index
+  if not state.strips then EdgeSmog.hide(index); EdgeSmog.request(index); return end
+  local entity, box = player.selected, nil
+  if entity and entity.valid then
+    if not eligible(player) then EdgeSmog.hide(index); return end
+    local pos, width, height, _, tile_scale = project(player, position)
+    if not pos then EdgeSmog.hide(index); return end
+    box = project_selection(player, entity, pos, width, height, tile_scale)
+  end
+  for i, band in pairs(state.strips) do
+    if band.rect and watched(band) then
+      if blocks_selection(box, band.rect, i) then
+        if not band.blocked then clear_band(band); band.blocked = true end
+      elseif band.blocked then
+        band.blocked = nil
+        EdgeSmog.request(index)
+      end
+    end
+  end
+end
+
 function EdgeSmog.on_selection_changed(player)
   local state = get_state(player.index)
-  if not state then return end
-  if not state.strips or not eligible(player) then EdgeSmog.hide(player.index); return end
-  local position, width, height, _, tile_scale = project(player)
-  if not position then EdgeSmog.hide(player.index); return end
-  local box = project_selection(player, position, width, height, tile_scale)
-  if not box then return end
-  for i, band in pairs(state.strips) do
-    if band.rect and blocks_selection(box, band.rect, i) then clear_band(band) end
+  if active(state) then protect_selection(player, state) end
+end
+
+function EdgeSmog.on_moved(player)
+  local state = get_state(player.index)
+  if not active(state) or not state.x then return end
+  local position = player.position
+  -- Compare consecutive position events, not total travel during a multiplayer poll round.
+  if math.abs(position.x - state.x) >= 16 or math.abs(position.y - state.y) >= 16 then
+    EdgeSmog.hide(player.index)
+    EdgeSmog.request(player.index)
+  else
+    state.x, state.y = position.x, position.y
+    protect_selection(player, state, position)
   end
 end
 
@@ -201,7 +256,7 @@ local function display(player, i, band, alpha)
   end
   local rect, changed = band.rect, band.level ~= level
   if not widget or not widget.valid then
-    local id, name = widget_prefix .. bands[i], Styles.name(bands[i], level)
+    local id, name = widget_prefix .. bands[i], styles[i][level]
     local screen = player.gui.screen
     widget = screen[id]
     if widget and widget.type ~= "empty-widget" then widget.destroy(); widget = nil end
@@ -211,7 +266,7 @@ local function display(player, i, band, alpha)
         ignored_by_interaction = true, visible = false }
     end
     band.widget, band.resize, changed = widget, true, true
-  elseif changed then widget.style = Styles.name(bands[i], level) -- clears style overrides
+  elseif changed then widget.style = styles[i][level] -- clears style overrides
   elseif not band.resize then return end
   if changed or band.resize then widget.style.size = { rect.w, rect.h } end
   if band.resize then
@@ -237,6 +292,7 @@ end
 
 function EdgeSmog.update(player)
   local index = player.index
+  cancel_request(index)
   if not player.mod_settings[Settings.EdgeSmog].value then EdgeSmog.remove(index); return end
   if not eligible(player) then EdgeSmog.hide(index); return end
   local surface = player.surface
@@ -244,9 +300,14 @@ function EdgeSmog.update(player)
   local position, width, height, scale, tile_scale = project(player)
   if not position then EdgeSmog.hide(index); return end
 
+  local tick = game.tick
+  local last = storage.edge_smog_last_poll
+  if not last then last = {}; storage.edge_smog_last_poll = last end
+  if last[index] == tick then return end -- urgent and regular polls can land on the same tick
+  last[index] = tick
   local rects, seen = layout(index, math.floor(width), math.floor(height), player.game_view_settings), {}
-  local box = project_selection(player, position, width, height, tile_scale)
-  local tick, state = game.tick, get_state(index)
+  local box = project_selection(player, player.selected, position, width, height, tile_scale)
+  local state = get_state(index)
   if state and not state.strips then adopt(state) end
   local pending = false
   for i = 1, #bands do
@@ -264,6 +325,7 @@ function EdgeSmog.update(player)
           band = { from = 0, target = 0, level = 0 }
           state.strips[i] = band
         end
+        band.blocked = nil
         local alpha = alpha_at(band, tick)
         if target ~= band.target then band.from, band.target, band.since = alpha, target, tick
         elseif alpha == target then band.from = target end
@@ -271,7 +333,11 @@ function EdgeSmog.update(player)
         display(player, i, band, alpha)
         pending = pending or alpha ~= target
       end
-    elseif band then clear_band(band) end
+    elseif band then
+      local blocked = rect and rect.w > 0 and rect.h > 0 and watched(band)
+      clear_band(band)
+      band.blocked = blocked or nil
+    end
   end
   if state then
     state.x, state.y, state.surface = position.x, position.y, surface.index
@@ -280,6 +346,21 @@ function EdgeSmog.update(player)
     if not storage.edge_smog_fades then storage.edge_smog_fades = {} end
     storage.edge_smog_fades[index] = true
   else cancel_fade(index) end
+end
+
+-- At most two extra polls per tick, FIFO and coalesced by player index.
+-- Unlink on cancel so repeated lifecycle events never grow a tail of dead requests.
+function EdgeSmog.service_requests(tick)
+  local q = storage.edge_smog_requests
+  if not q then return end
+  for _ = 1, 2 do
+    local index = q.first
+    if not index or q.pending[index].due > tick then break end
+    cancel_request(index)
+    local player = game.get_player(index)
+    if player and player.connected then EdgeSmog.update(player) end
+  end
+  if not q.first then storage.edge_smog_requests = nil end
 end
 
 -- Only moving opacity levels are serviced between polls; never sample pollution here.

@@ -12,6 +12,7 @@ Date: 2026-12-06
     - Rechart only affected pollution surfaces on ordinary configuration changes and retain compatible renders. Keep full panel registry repair.
     - Track important neighbourhoods incrementally, prove empty viewports down to the cell, and reuse each solar surface through its update batch.
   Bugfixes:
+    - Protect visible edge smog during movement with the same selection; reopen it from a bounded refresh queue. Skip dormant input handlers.
     - Apply the interaction opacity cap from the first frame of new world clouds.
     - Track Bio Industries solar mats and isolate delayed removals from a reused surface index. Weight panels by nominal output while preserving the previous quality law.
     - Keep a continuous effective pollution curve when saved thresholds coincide or are reversed, without altering the saved values.

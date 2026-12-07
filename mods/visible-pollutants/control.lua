@@ -45,7 +45,10 @@ end)
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   local setting = event.setting
   if setting == Settings.EdgeSmog then
-    if event.player_index then EdgeSmog.remove(event.player_index) end
+    if event.player_index then
+      EdgeSmog.remove(event.player_index)
+      EdgeSmog.request(event.player_index)
+    end
     return
   end
   if event.setting_type ~= "runtime-global" or string.sub(setting, 1, #script.mod_name + 1) ~= script.mod_name .. "-" then return end
@@ -54,7 +57,7 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
       or setting == Settings.PollutionRangeExponent then
     Sprite.invalidate_pollution_samples()
     Proximity.rescan_visible_area()
-    EdgeSmog.hide_all()
+    for index in pairs(storage.edge_smog_players or {}) do EdgeSmog.request(index) end
   end
   if setting == Settings.PollutionLayer or setting == Settings.MaxLifetimeMinutes then Sprite.on_appearance_changed() end
   Solar.on_setting_changed(setting)
@@ -67,6 +70,7 @@ end)
 ---@param event EventData.on_player_joined_game
 script.on_event(defines.events.on_player_joined_game, function(event)
   Proximity.on_player_joined(game.players[event.player_index])
+  EdgeSmog.request(event.player_index)
 end)
 
 ---@param event EventData.on_player_removed
@@ -81,6 +85,7 @@ script.on_event({ defines.events.on_player_changed_surface,
   defines.events.on_player_display_scale_changed,
   defines.events.on_player_display_density_scale_changed }, function(event)
   EdgeSmog.hide(event.player_index)
+  EdgeSmog.request(event.player_index)
   Proximity.add_sprites_near_player(game.players[event.player_index])
 end)
 
@@ -99,8 +104,17 @@ script.on_event(defines.events.on_selected_entity_changed, function(event)
   if storage.edge_smog_players then EdgeSmog.on_selection_changed(player) end
 end)
 
-script.on_event({ defines.events.on_gui_opened, defines.events.on_player_cursor_stack_changed }, function(event)
+script.on_event(defines.events.on_gui_opened, function(event)
   if storage.edge_smog_players then EdgeSmog.hide(event.player_index) end
+end)
+
+script.on_event(defines.events.on_gui_closed, function(event)
+  EdgeSmog.request(event.player_index)
+end)
+
+script.on_event(defines.events.on_player_cursor_stack_changed, function(event)
+  if storage.edge_smog_players then EdgeSmog.hide(event.player_index) end
+  EdgeSmog.request(event.player_index)
 end)
 
 script.on_nth_tick(Proximity.ContextPollInterval, function()
@@ -110,6 +124,7 @@ end)
 
 ---@param event EventData.on_tick
 script.on_nth_tick(Sprite.SpriteUpdateInterval, function(event)
+  EdgeSmog.service_requests(event.tick)
   EdgeSmog.animate(event.tick)
   Sprite.ensure_storage()
   Proximity.discover_sprites()
