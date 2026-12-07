@@ -5,7 +5,9 @@ Version: 2.0.15
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-09-08
   Bugfixes:
-    - Retain valid pipe mappings on configuration changes, even when the map has not advanced a tick.
+    - Refresh known recipe-derived pipe mappings on configuration changes while keeping valid remote overrides and legacy mappings with unknown origin.
+    - Refund only paid pipe and cover items at their original quality. If the inventory refuses the refund, drop it by the underground; retry an undelivered refund on return to the game or on another connector build.
+    - Notify other mods about a melt cover and its new pipe only after both exist. A failed placement restores the old tile before announcing anything.
     - Use the actual quality of carried melt cover and only refund stock that was paid.
     - Stop paving ground a pipe can sit on. A connector on ordinary buildable ground
       no longer gets a cover tile laid under it, and is no longer downgraded to a

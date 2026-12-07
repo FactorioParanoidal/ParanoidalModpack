@@ -6,11 +6,8 @@ local undo = require("lib.undo")
 ---@class (exact) Storage
 ---@field pipe_lookup PipeLookup
 ---@field tile_lookup TileLookup
----@type Storage
-storage=storage
-
--- Both tables are created in on_init/on_configuration_changed (rebuild_index). Writing `storage`
--- from the main chunk did nothing useful: when a save loads, storage is replaced after it runs.
+---@field inferred_pipes table<string, boolean>?
+---@field pending_refunds table<uint, ItemStackDefinition[]>?
 
 --- Lookup table from underground pipe entity to the equivalent pipe entity and item, based on recipes
 ---@alias PipeLookupEntry { item:string, entity:string }
@@ -36,6 +33,35 @@ local function pick_item_quality(inventory, item_name, preferred_quality)
         if content.name == item_name and content.count > 0 then return content.quality end
     end
     return nil
+end
+
+---
+local function deliver_refund(inventory, stack, surface, position)
+    if inventory and inventory.valid and inventory.insert(stack) == stack.count then return true end
+    if not (surface and surface.valid) then return false end
+    return #surface.spill_item_stack{
+        position = position, stack = stack, enable_looted = true, allow_belts = false,
+        use_start_position_on_failure = true, drop_full_stack = true,
+    } > 0
+end
+
+local function queue_refund(index, stack)
+    local pending = storage.pending_refunds or {}
+    storage.pending_refunds = pending
+    local queue = pending[index] or {}
+    pending[index] = queue
+    queue[#queue+1] = stack
+end
+
+local function flush_refunds(player)
+    local pending = storage.pending_refunds
+    local queue = pending and pending[player.index]
+    if not queue then return end
+    pending[player.index] = nil
+    local inventory, surface, position = player.get_main_inventory(), player.physical_surface, player.physical_position
+    for _, stack in ipairs(queue) do
+        if not deliver_refund(inventory, stack, surface, position) then queue_refund(player.index, stack) end
+    end
 end
 
 ---
@@ -89,7 +115,9 @@ local function on_built_entity(event)
         placing_ghost = true
     end
 
-    local player = game.get_player(event.player_index) --[[@as LuaPlayer]]
+    local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
+    flush_refunds(player)
     local inventory = player.get_main_inventory()
     -- The map editor does not charge for a build, so a connector placed alongside
     -- one should not be charged for either, and there is nothing to run out of
@@ -289,27 +317,27 @@ local function on_built_entity(event)
     -- so anything that fails has to put back whatever the steps before it managed to place
     ---@type LuaEntity[]
     local placed_tile_ghosts = {}
-    local placed_melt_tile = false
+    local paid_cover, paid_pipe = false, false
     ---@type UndoState?
     local undo_state_before_melt_tile
 
-    --- Undo whatever we placed, so a failure part way through leaves no trace
+    local function refund(name, quality)
+        local stack = {name = name, quality = quality, count = 1}
+        if not deliver_refund(inventory, stack, underground_surface, underground_position) then
+            queue_refund(event.player_index, stack)
+        end
+    end
+
     local function rollback()
         for _, tile_ghost in pairs(placed_tile_ghosts) do
-            if tile_ghost.valid then
-                tile_ghost.destroy()
-            end
+            if tile_ghost.valid then tile_ghost.destroy() end
         end
-        if placed_melt_tile then
-            tiles.restore_tile_state( underground_surface, existing_tile_state, true )
-            if undo_state_before_melt_tile then
-                -- the tile is gone again, so the player shouldn't be offered an undo for it
-                undo.restore_undo_state( player, undo_state_before_melt_tile )
-            end
-            if melt_tile_item_name and inventory then
-                inventory.insert({name=melt_tile_item_name, quality=melt_tile_item_quality, count=1})
-            end
+        if undo_state_before_melt_tile and underground_surface.valid then
+            tiles.restore_tile_state(underground_surface, existing_tile_state, true)
+            if player.valid then undo.restore_undo_state(player, undo_state_before_melt_tile) end
         end
+        if paid_cover then refund(melt_tile_item_name, melt_tile_item_quality) end
+        if paid_pipe then refund(pipe_item_name, pipe_quality) end
     end
 
     if tile_ghost_definition then
@@ -333,29 +361,27 @@ local function on_built_entity(event)
         placed_tile_ghosts[#placed_tile_ghosts+1] = tile_ghost
     end
 
+    if melt_tile_item_name then
+        paid_cover = inventory.valid and inventory.remove({name=melt_tile_item_name,
+            quality=melt_tile_item_quality, count=1}) == 1
+        if not paid_cover then return rollback() end
+    end
+    if not placing_ghost and not free_build then
+        paid_pipe = inventory.valid and inventory.remove({name=pipe_item_name, quality=pipe_quality, count=1}) == 1
+        if not paid_pipe then return rollback() end
+    end
     if melt_tile then
-        -- the trial run above proved the pipe fits once this tile is down.
-        -- passing the player puts the tile in their undo queue, alongside the underground they just placed
-        undo_state_before_melt_tile = undo.save_undo_state( player )
-        if melt_tile_item_name and inventory.remove({name=melt_tile_item_name, quality=melt_tile_item_quality, count=1}) ~= 1 then
-            rollback()
-            return
-        end
-        underground_surface.set_tiles( {melt_tile}, true, false, true, true, player )
-        placed_melt_tile = true
+        -- No foreign tile/build handler can intervene between taking the undo snapshot
+        -- and the result of the placement. Announce both changes only on commit.
+        undo_state_before_melt_tile = undo.save_undo_state(player)
+        underground_surface.set_tiles({melt_tile}, true, false, true, false, player)
+        pipe_entity_definition.raise_built = false
     end
-
-    local paid_pipe = not placing_ghost and not free_build
-    if paid_pipe and inventory.remove({name=pipe_item_name, quality=pipe_quality, count=1}) ~= 1 then
-        rollback()
-        return
-    end
-
-    -- place the pipe or ghost entity
-    if not underground_surface.create_entity(pipe_entity_definition --[[@as LuaSurface.create_entity_param]]) then
-        -- the world changed under us between the checks above and now
-        rollback()
-        if paid_pipe then inventory.insert({name=pipe_item_name, quality=pipe_quality, count=1}) end
+    local pipe = underground_surface.create_entity(pipe_entity_definition --[[@as LuaSurface.create_entity_param]])
+    if not pipe then return rollback() end
+    if melt_tile then
+        script.raise_script_set_tiles{surface_index = underground_surface.index, tiles = {melt_tile}}
+        if pipe.valid then script.raise_script_built{entity = pipe} end
     end
 end
 
@@ -388,13 +414,13 @@ local function rebuild_index()
     storage.pipe_lookup = storage.pipe_lookup or {}
     -- tile prototypes and the items that place them can change with the mod list
     storage.tile_lookup = {}
-    -- Entries are kept across mod changes, since other mods may have added them through the remote
-    -- interface, but one whose prototypes are gone would break the next build next to it
-    for underground_entity_name, lookup_entry in pairs(storage.pipe_lookup) do
-        if not is_valid_lookup(underground_entity_name, lookup_entry) then
-            log("Removing the lookup entry for '"..underground_entity_name.."': its prototypes are gone")
-            storage.pipe_lookup[underground_entity_name] = nil
-        end
+    -- Refresh recipe-derived entries. Older entries without provenance could be
+    -- remote overrides: keep them as long as their prototypes are still valid.
+    local old_inferred = storage.inferred_pipes or {}
+    local inferred = {}
+    storage.inferred_pipes = inferred
+    for name, entry in pairs(storage.pipe_lookup) do
+        if old_inferred[name] or not is_valid_lookup(name, entry) then storage.pipe_lookup[name] = nil end
     end
     local underground_recipe_prototypes = prototypes.get_recipe_filtered(
         {
@@ -425,6 +451,7 @@ local function rebuild_index()
                 if result and result.type == "pipe" then
                     -- Remember that when this underground entity is placed, this pipe item and entity are the ones to use
                     storage.pipe_lookup[underground_entity_name] = { item = ingredient.name, entity = result.name }
+                    inferred[underground_entity_name] = true
                     break
                 end
             end
@@ -448,6 +475,14 @@ local function validate_lookup(underground_entity, lookup_entry)
     return lookup_entry
 end
 
+local function validated_lookups(new_lookup)
+    local checked = {}
+    for underground, entry in pairs(new_lookup) do
+        checked[underground] = validate_lookup(underground, entry)
+    end
+    return checked
+end
+
 remote.add_interface("automatic-underground-pipe-connectors", {
     --- Allows mods to see what undergrounds are considered
     ---@return PipeLookup
@@ -457,19 +492,18 @@ remote.add_interface("automatic-underground-pipe-connectors", {
     --- Allows mods to completely overwrite undergrounds
     ---@param new_lookup PipeLookup
     set_undergrounds = function(new_lookup)
-        -- To make sure the new lookup is valid
-        for underground, lookup_entry in pairs(new_lookup) do
-            new_lookup[underground] = validate_lookup(underground, lookup_entry)
-        end
-
-        storage.pipe_lookup = new_lookup
+        storage.pipe_lookup = validated_lookups(new_lookup)
+        storage.inferred_pipes = {}
     end,
     --- Allows mods to add underground and pipe connections for when they don't follow the expected recipe pattern.
     ---@param new_undergrounds PipeLookup
     add_undergrounds = function(new_undergrounds)
+        local checked = validated_lookups(new_undergrounds)
         storage.pipe_lookup = storage.pipe_lookup or {}
-        for underground, lookup_entry in pairs(new_undergrounds) do
-            storage.pipe_lookup[underground] = validate_lookup(underground, lookup_entry)
+        storage.inferred_pipes = storage.inferred_pipes or {}
+        for underground, lookup_entry in pairs(checked) do
+            storage.pipe_lookup[underground] = lookup_entry
+            storage.inferred_pipes[underground] = nil
         end
     end,
     --- Allows mods to remove undergrounds just in case
@@ -480,9 +514,19 @@ remote.add_interface("automatic-underground-pipe-connectors", {
                 log("Removing the lookup entry for '"..underground.."'")
                 storage.pipe_lookup[underground] = nil
             end
+            if storage.inferred_pipes then storage.inferred_pipes[underground] = nil end
         end
     end,
 })
+
+script.on_event(defines.events.on_player_joined_game, function(event)
+    local player = game.get_player(event.player_index)
+    if player and player.valid then flush_refunds(player) end
+end)
+
+script.on_event(defines.events.on_player_removed, function(event)
+    if storage.pending_refunds then storage.pending_refunds[event.player_index] = nil end
+end)
 
 script.on_event(
     defines.events.on_built_entity,
