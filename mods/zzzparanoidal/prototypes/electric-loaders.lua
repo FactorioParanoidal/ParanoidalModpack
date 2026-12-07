@@ -71,7 +71,7 @@ for i, tier in ipairs(tiers) do
     local buffer = math.max(power, per_item * 2)
     -- The shell has no energy source, so the engine's electricity block is absent.
     -- Shown instead as tooltip fields; values are the native loader's real figures.
-    local description = { "" }
+    local description = { "paranoidal-loader-tooltip.lane-filters" }
     local fields = {
         { name = { "paranoidal-loader-tooltip.speed" },
           value = { "paranoidal-loader-tooltip.items-per-second", string.format("%.6g", throughput) } },
@@ -96,7 +96,8 @@ for i, tier in ipairs(tiers) do
     -- Former AAI 1x1 values.
     entity.minable = { mining_time = 0.25, result = tier.name }
     entity.max_health = 300
-    entity.filter_count = 5
+    entity.filter_count = 2
+    entity.per_lane_filters = true
     entity.next_upgrade = tiers[i + 1] and tiers[i + 1].name or nil
     entity.speed = belt.speed
     entity.belt_animation_set = table.deepcopy(belt.belt_animation_set)

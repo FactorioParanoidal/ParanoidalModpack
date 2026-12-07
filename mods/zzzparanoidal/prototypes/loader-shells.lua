@@ -117,7 +117,10 @@ if linked_template then
         linked.belt_length = nil
         linked.collision_mask = { layers = { transport_belt = true } }
         linked.collision_box = { { -0.4, -0.4 }, { 0.4, 0.4 } }
+        -- A wall port is a linked belt, not a filtering loader.
         linked.filter_count = nil
+        linked.per_lane_filters = nil
+        linked.localised_description = { "" }
         linked.structure_render_layer = nil
         linked.container_distance = nil
         -- Loader-only fields: a linked belt has no energy source.

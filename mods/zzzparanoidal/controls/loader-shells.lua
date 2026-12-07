@@ -94,15 +94,17 @@ end
 local function configure(machine, c, direction)
     if type(c) == "table" then
         machine.loader_type = loader_mode(c.mode, "output")
-        if c.filter_mode ~= nil and not pcall(function() machine.loader_filter_mode = c.filter_mode end) then
-            log("Paranoidal loader: ignored a stored filter mode")
-        end
         local filters = type(c.filters) == "table" and c.filters or {}
         for i = 1, machine.filter_slot_count do
             if not pcall(machine.set_filter, i, filters[tostring(i)]) then
                 log("Paranoidal loader: ignored an unknown stored filter in slot " .. i)
                 pcall(machine.set_filter, i, nil)
             end
+        end
+        -- Writing a nonempty slot can enable the whitelist. Restore the saved mode last
+        -- so a blueprint or settings paste can keep filled slots with filtering off.
+        if c.filter_mode ~= nil and not pcall(function() machine.loader_filter_mode = c.filter_mode end) then
+            log("Paranoidal loader: ignored a stored filter mode")
         end
         local b = machine.get_or_create_control_behavior()
         local circuit = type(c.circuit) == "table" and c.circuit or {}
