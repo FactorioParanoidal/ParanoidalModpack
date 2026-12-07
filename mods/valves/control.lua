@@ -143,10 +143,11 @@ script.on_event(defines.events.on_player_rotated_entity, on_built_or_rotated)
 ---@field object LuaRenderObject
 ---@field valve LuaEntity
 ---@field default number
+---@field percent integer? Last value written to the label; absent in older saves.
 
 ---@param threshold number
-local function format_threshold(threshold)
-    return string.format("%d%%", math.floor(threshold * 100 + 0.5))
+local function rounded_percent(threshold)
+    return math.floor(threshold * 100 + 0.5)
 end
 
 local on_label_tick
@@ -161,27 +162,29 @@ end
 
 ---@param player_index uint
 local function remove_label(player_index)
-    local label = storage.labels[player_index]
+    local labels = storage.labels
+    local label = labels and labels[player_index]
     if not label then return end
     label.object.destroy() -- safe on invalid objects
-    storage.labels[player_index] = nil
+    labels[player_index] = nil
     update_label_listener()
 end
 
 script.on_event(defines.events.on_selected_entity_changed, function(event)
     remove_label(event.player_index)
-    local player = game.get_player(event.player_index) ---@cast player -?
-    local entity = player.selected
+    local player = game.get_player(event.player_index)
+    local entity = player and player.selected
     if not (entity and entity.valid) then return end
     local default = valves[real_name(entity)]
     if not default then return end
 
-    local threshold = entity.valve_threshold_override or default
+    local percent = rounded_percent(entity.valve_threshold_override or default)
     storage.labels[event.player_index] = {
         valve = entity,
         default = default,
+        percent = percent,
         object = rendering.draw_text{
-            text = format_threshold(threshold),
+            text = string.format("%d%%", percent),
             surface = entity.surface,
             target = entity,
             color = { 1, 1, 1, 0.8 },
@@ -194,11 +197,17 @@ script.on_event(defines.events.on_selected_entity_changed, function(event)
     update_label_listener()
 end)
 
--- Keep active labels in sync even when another script changes the threshold.
+script.on_event(defines.events.on_player_removed, function(event) remove_label(event.player_index) end)
+
+-- Poll for changes from other scripts, but do not rewrite an unchanged percentage.
 on_label_tick = function()
     for player_index, label in pairs(storage.labels) do
         if label.object.valid and label.valve.valid then
-            label.object.text = format_threshold(label.valve.valve_threshold_override or label.default)
+            local percent = rounded_percent(label.valve.valve_threshold_override or label.default)
+            if percent ~= label.percent then
+                label.object.text = string.format("%d%%", percent)
+                label.percent = percent
+            end
         else
             remove_label(player_index)
         end
