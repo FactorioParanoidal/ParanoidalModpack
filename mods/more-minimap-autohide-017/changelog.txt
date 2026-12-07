@@ -5,6 +5,7 @@ Date: 2024.10.24
     - Skip selection reads when autohide is inactive for the player, and apply a needed minimap change without reading the same view setting twice.
   Bugfixes:
     - Forget a removed player's minimap preference without changing preferences on disconnect.
+    - The minimap hotkey toggles the saved preference even while selection temporarily hides the map. A new player initializes only their own preference.
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Info:
