@@ -17,12 +17,36 @@ end
 -- runs the same events in the same order within a tick.
 local budget_tick, budget_used = -1, 0
 
-function M.take_explosion_budget()
-  local tick = game.tick
+local function explosion_available(tick)
+  return (budget_tick == tick and budget_used or 0) < C.MAX_EXPLOSIONS_PER_TICK
+end
+
+local function reserve_explosion(tick)
   if budget_tick ~= tick then budget_tick, budget_used = tick, 0 end
   if budget_used >= C.MAX_EXPLOSIONS_PER_TICK then return false end
   budget_used = budget_used + 1
   return true
+end
+
+function M.take_explosion_budget()
+  return reserve_explosion(game.tick)
+end
+
+-- Cancelled ignitions cost no dispatch slot, but retiring a large backlog is still bounded.
+local CANCELS_PER_TICK = C.MAX_TASKS_PER_TICK
+
+local function cancelled(task)
+  local kind = task.kind
+  local owners
+  if kind == "tank" then owners = storage.tanks
+  elseif kind == "cook" then owners = storage.cook
+  else return false end
+  local owner = owners and owners[task.id]
+  return not (owner and task.ignition and task.ignition == owner.ignition)
+end
+
+local function requires_explosion_slot(task)
+  return task.kind == "explode" or (task.kind == "tank" and task.overheated)
 end
 
 local on_tick
@@ -41,7 +65,7 @@ end
 
 -- Index original positions, not copies of tasks (some handlers reschedule the same table).
 local function index_task(bucket, i)
-  local kind = bucket[i].kind == "explode" and "blast" or "normal"
+  local kind = requires_explosion_slot(bucket[i]) and "blast" or "normal"
   local lane = bucket[kind]
   if not lane then lane = {}; bucket[kind] = lane end
   lane[#lane + 1] = i
@@ -128,15 +152,15 @@ local function push(ready, kind, bucket, positions, due)
   q[q.tail] = { due = due, tasks = bucket, positions = positions, at = 1, last = #positions }
 end
 
-local function run_task(task)
+local function run_task(task, tick)
+  -- Delayed tank completions revalidate fuel/protection before taking their own slot.
+  if task.kind == "explode" then reserve_explosion(tick) end
   local handler = handlers[task.kind]
   if handler then handler(task) end
 end
 
-local function take(ready, kind, segment)
+local function discard_head(ready, kind, segment, i)
   local at = segment.at
-  local i = segment.positions[at]
-  local task = segment.tasks[i]
   segment.tasks[i], segment.positions[at] = nil, nil
   if at < segment.last then
     segment.at = at + 1
@@ -146,7 +170,6 @@ local function take(ready, kind, segment)
     q.head = q.head + 1
     if q.head > q.tail then ready[kind] = nil end
   end
-  run_task(task)
 end
 
 local function run_due(bucket, tick)
@@ -156,9 +179,11 @@ local function run_due(bucket, tick)
     local blocked
     for i = 1, #bucket do
       local task = bucket[i]
-      if task.kind ~= "explode" or M.take_explosion_budget() then
+      if cancelled(task) then
         bucket[i] = nil
-        run_task(task)
+      elseif not requires_explosion_slot(task) or explosion_available(tick) then
+        bucket[i] = nil
+        run_task(task, tick)
       else
         blocked = blocked or {}
         blocked[#blocked + 1] = i
@@ -176,17 +201,33 @@ local function run_due(bucket, tick)
     push(ready, "normal", bucket, bucket.normal, tick)
     push(ready, "blast", bucket, bucket.blast, tick)
   end
-  local blasts_allowed = true
-  for _ = 1, C.MAX_TASKS_PER_TICK do
-    local normal = ready.normal and ready.normal[ready.normal.head]
-    local blast = blasts_allowed and ready.blast and ready.blast[ready.blast.head]
+  local work_left, cancels_left = C.MAX_TASKS_PER_TICK, CANCELS_PER_TICK
+  local normal_open, blast_open = true, true
+  while work_left > 0 do
+    local normal = normal_open and ready.normal and ready.normal[ready.normal.head]
+    local blast = blast_open and ready.blast and explosion_available(tick) and ready.blast[ready.blast.head]
+    local kind, segment
     if blast and (not normal or blast.due < normal.due or (blast.due == normal.due and
         blast.positions[blast.at] < normal.positions[normal.at])) then
-      blasts_allowed = M.take_explosion_budget() -- ordinary handlers can spend it too
-      if blasts_allowed then take(ready, "blast", blast)
-      elseif normal then take(ready, "normal", normal) else break end
-    elseif normal then take(ready, "normal", normal)
-    else break end
+      kind, segment = "blast", blast
+    elseif normal then
+      kind, segment = "normal", normal
+    else
+      break
+    end
+    local i = segment.positions[segment.at]
+    local task = segment.tasks[i]
+    if cancelled(task) then
+      if cancels_left > 0 then
+        discard_head(ready, kind, segment, i)
+        cancels_left = cancels_left - 1
+      elseif kind == "normal" then normal_open = false
+      else blast_open = false end
+    else
+      discard_head(ready, kind, segment, i)
+      work_left = work_left - 1
+      run_task(task, tick)
+    end
   end
   storage.flo_ready = (ready.normal or ready.blast) and ready or nil
 end

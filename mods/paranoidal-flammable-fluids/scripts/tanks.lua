@@ -51,7 +51,7 @@ local function catastrophe(id, st, content)
   FO.core.die_silently(entity) -- the explosion is done: its death must not explode volatile contents again
 end
 
----Killed while burning: the catastrophe happens right now.
+---Killed while burning: use the common explosion dispatch.
 function M.burning_tank_died(entity, event)
   local st = storage.tanks[entity.unit_number]
   storage.tanks[entity.unit_number] = nil
@@ -93,15 +93,24 @@ local function update(task)
   end
 
   local tick = game.tick
-  -- rain (paranoidal-rain): the tank heats up slower, the countdown moves on 1/slowdown of the time
-  local slowdown = FO.weather.slowdown(entity.surface)
-  if slowdown > 1 then
-    local delay = math.floor(C.TANK_UPDATE * (1 - 1 / slowdown) + 0.5)
-    st.start = st.start + delay
-    st.finish = st.finish + delay
+  if not task.overheated then
+    -- Rain slows the countdown, not the wait for an explosion slot after it has ended.
+    local slowdown = FO.weather.slowdown(entity.surface)
+    if slowdown > 1 then
+      local delay = math.floor(C.TANK_UPDATE * (1 - 1 / slowdown) + 0.5)
+      st.start = st.start + delay
+      st.finish = st.finish + delay
+    end
   end
-  if tick >= st.finish then
-    catastrophe(task.id, st, content)
+  if task.overheated or tick >= st.finish then
+    if FO.sched.take_explosion_budget() then
+      catastrophe(task.id, st, content)
+    else
+      -- Keep the original ignition and live tank. The blast lane waits for a slot
+      -- without repeatedly polling it; fuel, protection and ownership are rechecked.
+      task.overheated = true
+      FO.sched.schedule(1, task)
+    end
     return
   end
 

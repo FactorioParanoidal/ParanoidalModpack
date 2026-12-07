@@ -15,6 +15,7 @@ Date: 2026-11-01
     - Remote interface "flammable_oils": cook_off(entity) starts the cook-off of a store with ammunition (also gun and artillery turrets) as a fire next to it would; extinguish(entity) and extinguish_area(surface_index, position, radius) stop the overheating of burning tanks and cook-offs (water barrel of zzzparanoidal-start-bnl); ignite_tank takes an optional cause. Cause "lightning" (paranoidal-rain).
   Optimizations:
     - Keep a cursor for backlogged fire tasks instead of scanning and copying the entire deferred tail each tick. Due order, both quotas and immediate explosions are preserved; ordinary tasks still run after the explosion quota is spent.
+    - Retire cancelled tank and cook-off updates without using live work slots, within a separate per-tick discard limit.
     - During a turret's target scan, use its already-read position for each candidate. Protection checks and later barrel steps still use the current position.
     - The fire safety check is a direct function call instead of remote.call("paranoidal_fire_safety", "is_protected") with a surface search for every check; active turrets are indexed by surface and 32x32 cell, so a check looks only at the cells within the largest turret range and costs nothing while no turret is active.
     - Cook-off asks for fire safety only after it found ammunition in the store (before: for every store damaged by fire or explosion).
@@ -29,6 +30,7 @@ Date: 2026-11-01
     - Removed the remote interface "paranoidal_fire_safety" (only this mod used it), the French locale and the optional dependencies on mods absent from the build.
     - Saves: the storage of Flammable_Oils_QUICKFIX cannot move to a new mod name and is lost (agreed): oil ruin traps not yet triggered stay as plain ruins, and a fire burning at save time stops. Fire safety turrets are picked up again from the map on the first load; their barrels start folded.
   Bugfixes:
+    - Tank catastrophes share the explosion quota. A tank waiting for a slot can still be drained or extinguished; a live tank explodes once before being killed.
     - Keep tank and cook-off updates with their original ignition, not a later ignition after extinguishing.
     - Track pipe fuse visits per incident instead of tying them to unrelated scheduled work.
     - Recheck queued fire safety shots against the turret's current coverage after moving.

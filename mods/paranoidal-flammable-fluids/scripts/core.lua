@@ -210,7 +210,7 @@ local function explode(rec, cfg, source)
   if rec.catastrophe then FO.ach.near("flo-catastrophe", surface, pos, 150) end
 end
 
----Explode now (inside the guard), ignoring the budget.
+---Explode now (inside the guard). The caller has reserved an explosion slot.
 function M.run(rec, source)
   rec.fuse_run = rec.fuse_run or {}
   M.guarded_fuse(rec.fuse_run, explode, rec, M.settings(), source)
