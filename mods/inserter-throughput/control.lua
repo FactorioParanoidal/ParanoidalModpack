@@ -5,12 +5,8 @@ local mod_button_style = mod_gui.button_style
 local migrations = require('migrations')
 
 local calc = require('calc')
-local floor = math.floor
-
 local lib = require('lib')
 local get_stack_size = lib.get_stack_size
-
-local strlen = string.len
 local format = string.format
 
 local draw_text = rendering.draw_text
@@ -38,11 +34,13 @@ end
 
 local function number_to_string_with_precision(number, precision)
     local result = tostring(number)
-    if precision > 0 then
-        local rounded = format(format('%%.%if', precision), number)
-        if strlen(rounded) < strlen(result) then
-            result = rounded
-        end
+    if precision <= 0 then return result end
+    local fraction = result:match('%.(%d+)$')
+    if fraction and #fraction > precision then
+        -- Carry across the decimal point even when the result isn't shorter until trimmed.
+        local rounded = format('%.' .. math.min(precision, 99) .. 'f', number)
+        rounded = rounded:gsub('0+$', ''):gsub('%.$', '')
+        return rounded == '-0' and '0' or rounded
     end
     return result
 end
@@ -51,7 +49,7 @@ local function get_inserter_prototype(inserter)
     return inserter.type == 'entity-ghost' and inserter.ghost_prototype or inserter.prototype
 end
 
-local function get_throughput_info(inserter, precision, hand_size)
+local function get_throughput(inserter, hand_size)
     local inserter_position = inserter.position
     local prototype = get_inserter_prototype(inserter)
     hand_size = hand_size or get_stack_size(inserter, prototype)
@@ -98,7 +96,7 @@ local function get_throughput_info(inserter, precision, hand_size)
         pickup_belt_speed,
         drop_belt_speed
     )
-    return {'', '≈ ', number_to_string_with_precision(value, precision), {'per-second-suffix'}}, hand_size
+    return value, hand_size
 end
 
 -- GUI
@@ -121,20 +119,36 @@ local function init_toggle_button(player)
     toggle_element.toggled = player_settings['inserter-throughput-enabled'].value
 end
 
+local function clear_overlay(data)
+    if data and data.text_object then data.text_object.destroy() end
+    if data then data.text_object, data.entity, data.value, data.label = nil, nil, nil, nil end
+end
+
+local function overlay_text(label)
+    return {'', '≈ ', label, {'per-second-suffix'}}
+end
+
+local function update_label(data, precision)
+    local label = number_to_string_with_precision(data.value, precision)
+    if data.label ~= label then
+        data.text_object.text = overlay_text(label)
+        data.label = label
+    end
+end
+
 local function on_entity_selected(event)
-    -- event.player_index   current player
-    -- event.last_entity    previous entity
     local player_index = event.player_index
     local player_settings = settings.get_player_settings(player_index)
     if not player_settings['inserter-throughput-enabled'].value then
         return
     end
     local player = game.get_player(player_index)
+    if not (player and player.valid) then return end
     local current_entity = player.selected
     local global_player_data = storage.player_data
     local data = global_player_data[player_index]
     local text_object = data and data.text_object
-    if current_entity then
+    if current_entity and current_entity.valid then
         local entity_type = current_entity.type
         local entity_name = nil
         if entity_type == 'entity-ghost' then
@@ -146,66 +160,65 @@ local function on_entity_selected(event)
         if entity_type ~= 'inserter' or name_blacklist[entity_name] then
             current_entity = nil
         end
+    else
+        current_entity = nil
     end
-    if current_entity then -- a valid inserter by now
-        if not data then
-            data = {}
-            global_player_data[player_index] = data
-        elseif text_object then
-            text_object.destroy()
-        end
-        local precision = player_settings['inserter-throughput-rounding-precision'].value
-        local text, hand_size = get_throughput_info(current_entity, precision)
-        data.hand_size = hand_size
-        data.text_object = draw_text{
-            text = text,
-            surface = current_entity.surface,
-            target = current_entity,
-            target_offset = text_offset,
-            scale = player.display_scale,
-            color = text_color,
-            players = {player_index},
-            scale_with_zoom = true,
-            vertical_alignment = 'baseline',
-        }
-    elseif text_object then
-        text_object.destroy()
-        data.text_object = nil
+    if not current_entity then return clear_overlay(data) end
+    if not data then
+        data = {}
+        global_player_data[player_index] = data
     end
+    local precision = player_settings['inserter-throughput-rounding-precision'].value
+    data.value, data.hand_size = get_throughput(current_entity)
+    if text_object and text_object.valid and data.entity == current_entity and text_object.surface == current_entity.surface then
+        update_label(data, precision)
+        if text_object.scale ~= player.display_scale then text_object.scale = player.display_scale end
+        return
+    end
+    if text_object then text_object.destroy() end
+    data.entity = current_entity
+    data.label = number_to_string_with_precision(data.value, precision)
+    data.text_object = draw_text{
+        text = overlay_text(data.label),
+        surface = current_entity.surface,
+        target = current_entity,
+        target_offset = text_offset,
+        scale = player.display_scale,
+        color = text_color,
+        players = {player_index},
+        scale_with_zoom = true,
+        vertical_alignment = 'baseline',
+    }
 end
 
 local function on_setting_changed(event)
-    -- event.player_index   player whose setting has changed, if applicable
-    -- event.setting        name of the setting, as seen in the prototype
-    -- event.setting_type   type of the setting, as seen in the prototype
-    local setting_name = event.setting
-    local player_index = event.player_index
-    if setting_name == 'inserter-throughput-show-toggle' then
-        local player = game.get_player(player_index)
-        local button = get_mod_button_flow(player)['inserter-throughput-toggle']
-        if button then
-            local new_state = settings.get_player_settings(player_index)[setting_name].value
-            button.visible = new_state
+    local name, index = event.setting, event.player_index
+    if not index or (name ~= 'inserter-throughput-show-toggle' and name ~= 'inserter-throughput-enabled'
+        and name ~= 'inserter-throughput-rounding-precision') then return end
+    local player = game.get_player(index)
+    if not (player and player.valid) then return end
+    local data = storage.player_data[index]
+    if name == 'inserter-throughput-rounding-precision' then
+        -- A display-only update needn't read the inserter or either belt again.
+        if not player.mod_settings['inserter-throughput-enabled'].value then return end
+        if data and data.text_object and data.text_object.valid and data.entity == player.selected and data.value then
+            update_label(data, player.mod_settings[name].value)
         else
-            init_toggle_button(player)
+            on_entity_selected(event)
         end
-    elseif setting_name == 'inserter-throughput-enabled' then
-        local player = game.get_player(player_index)
-        local button = get_mod_button_flow(player)['inserter-throughput-toggle']
-        if button then
-            local new_state = settings.get_player_settings(player_index)[setting_name].value
-            button.toggled = new_state
-            if not new_state then -- remove the tooltip on disable, if any
-                local data = storage.player_data[player_index]
-                local text_object = data and data.text_object
-                if text_object then
-                    text_object.destroy()
-                    data.text_object = nil
-                end
-            end
-        else
-            init_toggle_button(player)
-        end
+        return
+    end
+    local button = get_mod_button_flow(player)['inserter-throughput-toggle']
+    local enabled = player.mod_settings[name].value
+    if not button then
+        init_toggle_button(player)
+    elseif name == 'inserter-throughput-show-toggle' then
+        button.visible = enabled
+    else
+        button.toggled = enabled
+    end
+    if name == 'inserter-throughput-enabled' then
+        if enabled then on_entity_selected(event) else clear_overlay(data) end
     end
 end
 
@@ -314,9 +327,7 @@ end
 local function on_player_removed(event)
     local data = storage.player_data and storage.player_data[event.player_index]
     if data then
-        if data.text_object then
-            data.text_object.destroy() -- does not error when already invalid
-        end
+        clear_overlay(data)
         storage.player_data[event.player_index] = nil
     end
 end
@@ -355,8 +366,8 @@ local function refresh_force(force)
                 local hand_size = get_stack_size(entity, get_inserter_prototype(entity))
                 if hand_size ~= data.hand_size then
                     local precision = player.mod_settings['inserter-throughput-rounding-precision'].value
-                    text_object.text = get_throughput_info(entity, precision, hand_size)
-                    data.hand_size = hand_size
+                    data.value, data.hand_size = get_throughput(entity, hand_size)
+                    update_label(data, precision)
                 end
             end
         end

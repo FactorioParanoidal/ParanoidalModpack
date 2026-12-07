@@ -16,6 +16,7 @@ data:extend{
         name = 'inserter-throughput-rounding-precision',
         setting_type = 'runtime-per-user',
         default_value = 2,
-        minimum_value = 0
+        minimum_value = 0,
+        maximum_value = 99,
     },
 }

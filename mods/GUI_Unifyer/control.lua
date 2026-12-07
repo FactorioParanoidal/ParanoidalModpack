@@ -97,10 +97,12 @@ local function on_setting(event)
     if event.setting == "gu_enable_logging" or event.setting == "gu_log_level" then logging.invalidate(index) end
     if not index then queue_all(); return end
     local player = game.get_player(index)
+    if not (player and player.valid) then return end
+    -- Precision only changes the owner's world text. The known toggle changes
+    -- one button; keep the general refresh as a fallback for missing controls.
+    if event.setting == "inserter-throughput-rounding-precision" then return end
+    if event.setting == "inserter-throughput-enabled" and toolbar.throughput_changed(player) then return end
     queue(player)
-    if event.setting == "inserter-throughput-enabled" and player and player.valid then
-        toolbar.throughput_changed(player)
-    end
 end
 
 local function on_joined(event)
@@ -146,6 +148,10 @@ local function on_click(event)
     if name == "module_inserter_config_button" then
         local interface = remote.interfaces.ModuleInserterEx
         if interface and interface.toggle_gui then remote.call("ModuleInserterEx", "toggle_gui", player.index) end
+    end
+    if name == "inserter-throughput-toggle" and element.get_mod() == "inserter-throughput" then
+        -- The owner changes its setting, and on_setting handles the exact button.
+        return
     end
     -- Other owners can mutate any of the watched windows on an unrelated click.
     queue(player)

@@ -55,12 +55,16 @@ local function throughput(button, ps, style)
     props.style(button, style)
     set_sprite(button, sprite, "sprite-button")
     props.set(button, "tooltip", {"guiu." .. sprite})
+    return true
 end
 
 function M.throughput_changed(player)
     if not mods["inserter-throughput"] then return end
     local ps = settings.get_player_settings(player)
-    throughput(mod_gui.get_button_flow(player)["inserter-throughput-toggle"], ps, ps["gu_button_style_setting"].value)
+    local button = mod_gui.get_button_flow(player)["inserter-throughput-toggle"]
+    if button and button.valid and button.get_mod() == "inserter-throughput" then
+        return throughput(button, ps, ps["gu_button_style_setting"].value)
+    end
 end
 
 local function add(ctx, spec)

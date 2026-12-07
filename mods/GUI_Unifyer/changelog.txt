@@ -13,6 +13,8 @@ Date: 2026-11-22
     - Paranoidal: finish the toolbar on player join, even during the BnL profession pause. Apply the existing refresh once without waiting for a game tick.
     - Put the existing EvoUi root after the toolbar without destroying it. Only the Inserter Throughput mod creates its toggle, so its per-player visibility is respected.
     - Removed the unused window-state cache and the name-based click debugger.
+  Optimizations:
+    - Update the Inserter Throughput owner's toggle directly instead of queuing an additional toolbar scan. Precision changes affect only the estimate; other clicks still reconcile the live toolbar.
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.5
   Compatibility:
