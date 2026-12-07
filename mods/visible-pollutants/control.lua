@@ -110,6 +110,7 @@ end)
 
 ---@param event EventData.on_tick
 script.on_nth_tick(Sprite.SpriteUpdateInterval, function(event)
+  EdgeSmog.animate(event.tick)
   Sprite.ensure_storage()
   Proximity.discover_sprites()
   Sprite.cleanup_expired()

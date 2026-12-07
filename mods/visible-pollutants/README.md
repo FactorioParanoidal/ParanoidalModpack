@@ -24,12 +24,12 @@ render reads; rotation and solar pollution sampling remain separate.
 No FPS/UPS improvement is claimed without a representative benchmark.
 
 **Dense smog at screen edges** is a per-player setting enabled by default.
-It adds static, click-through gradients where the peripheral samples are dense,
-leaving the centre clear. This is concealment, not a scene blur. It accounts for
-world DPI separately from GUI scale. The mask is limited to the character view;
-it does not activate on the map, in the remote controller or while holding an item
-or using a window. It samples only a few points per edge at the regular round-robin camera
-poll; sharp pollution boundaries and HUD clearance are not pixel-exact.
+Click-through gradients sample the air about one chunk from the character in each
+direction, independent of world zoom. Neighbouring chunks blend by coverage; the
+strips fade in over up to 1.5 s and out over up to 2 s at 60 UPS. The centre stays
+clear. This is concealment, not a scene blur. The mask is limited to the character
+view and yields immediately on selection over a strip, when holding an item or
+using a window. World DPI still applies to selection projection, separately from GUI scale.
 
 Do you feel like your factory is _too clean_? A gross, smoggy atmosphere might be what you need. This mod adds a visible pollution cloud, based on the actual pollution in the area. It can also reduce the effectiveness of solar panels based on how occluded they are by pollution. It's quite configurable, and very efficient, compared to similar but older mods.
 

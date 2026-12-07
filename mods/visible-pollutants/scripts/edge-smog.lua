@@ -1,9 +1,10 @@
+local Styles = require("scripts.edge-smog-styles")
 local EdgeSmog = {}
 
-local bands = { "left", "right", "top", "bottom" }
+local bands = Styles.bands
 local widget_prefix = "visible_pollutants_edge_smog_"
-local style_prefix = "visible-pollutants-edge-smog-strip-"
-local show_at, keep_at = 0.90, 0.80
+local rise_ticks, fall_ticks = 90, 120 -- full-scale travel at 60 UPS: 1.5 s / 2 s
+local offsets = { { -32, 0 }, { 32, 0 }, { 0, -32 }, { 0, 32 } }
 local layouts = {} -- pure geometry, never saved
 
 local function get_state(index)
@@ -11,25 +12,41 @@ local function get_state(index)
   return players and players[index]
 end
 
-local function widget_shown(widget)
-  return widget and widget.valid and widget.visible
+local function hide_widget(widget)
+  if widget and widget.valid and widget.visible then widget.visible = false end
+end
+
+local function clear_band(band)
+  hide_widget(band.widget)
+  band.from, band.target, band.level = 0, 0, 0
+end
+
+local function cancel_fade(index)
+  local active = storage.edge_smog_fades
+  if active then active[index] = nil end
 end
 
 function EdgeSmog.hide(index)
+  cancel_fade(index)
   local state = get_state(index)
-  if not state or not state.shown then return end
-  for _, widget in pairs(state.widgets) do
-    if widget_shown(widget) then widget.visible = false end
+  if not state then return end
+  if state.strips then
+    for _, band in pairs(state.strips) do clear_band(band) end
+  else -- pre-fade saves can deliver events before their first camera poll
+    for _, widget in pairs(state.widgets) do hide_widget(widget) end
   end
-  state.shown = false
+  state.x, state.y = nil, nil
 end
 
 function EdgeSmog.remove(index)
   layouts[index] = nil
+  cancel_fade(index)
   local state = get_state(index)
   if not state then return end
-  for _, widget in pairs(state.widgets) do
-    if widget.valid then widget.destroy() end
+  for _, entry in pairs(state.strips or state.widgets) do
+    local widget = entry
+    if state.strips then widget = entry.widget end
+    if widget and widget.valid then widget.destroy() end
   end
   storage.edge_smog_players[index] = nil
   if not next(storage.edge_smog_players) then storage.edge_smog_players = nil end
@@ -41,11 +58,13 @@ end
 
 function EdgeSmog.on_moved(player)
   local state = get_state(player.index)
-  if not state or not state.shown then return end
+  if not state or not state.x then return end
   local position = player.position
-  -- Drop a stale mask after a jump without blinking on every ordinary step.
+  -- Compare consecutive position events, not total travel during a multiplayer poll round.
   if math.abs(position.x - state.x) >= 16 or math.abs(position.y - state.y) >= 16 then
     EdgeSmog.hide(player.index)
+  else
+    state.x, state.y = position.x, position.y
   end
 end
 
@@ -80,8 +99,14 @@ local function layout(index, width, height, view_settings)
   return rects
 end
 
+local function eligible(player)
+  if player.controller_type ~= defines.controllers.character or player.render_mode ~= defines.render_mode.game
+      or player.opened_gui_type ~= defines.gui_type.none or player.cursor_ghost then return false end
+  local cursor = player.cursor_stack
+  return not (cursor and cursor.valid_for_read)
+end
+
 local function project(player)
-  if player.controller_type ~= defines.controllers.character or player.render_mode ~= defines.render_mode.game then return end
   local res, scale, zoom, density = player.display_resolution, player.display_scale, player.zoom, player.display_density_scale
   if scale <= 0 or zoom <= 0 or density <= 0 then return end
   local width, height = res.width / scale, res.height / scale
@@ -110,66 +135,110 @@ end
 
 function EdgeSmog.on_selection_changed(player)
   local state = get_state(player.index)
-  if not state or not state.shown then return end
-  local position, width, height, _, tiles_scale = project(player)
+  if not state then return end
+  if not state.strips or not eligible(player) then EdgeSmog.hide(player.index); return end
+  local position, width, height, _, tile_scale = project(player)
   if not position then EdgeSmog.hide(player.index); return end
-  local box = project_selection(player, position, width, height, tiles_scale)
+  local box = project_selection(player, position, width, height, tile_scale)
   if not box then return end
-  for i, widget in pairs(state.widgets) do
-    if widget_shown(widget) and blocks_selection(box, state.rects[i], i) then
-      widget.visible = false
-    end
+  for i, band in pairs(state.strips) do
+    if band.rect and blocks_selection(box, band.rect, i) then clear_band(band) end
   end
 end
 
 local point = {} -- scratch for synchronous chunk reads only
-local function is_dense(surface, rect, i, position, width, height, tile_scale, seen, limit)
-  -- At most three samples per strip, shared when two points land in the same chunk.
-  for j = 1, 3 do
-    local along = (j - 0.5) / 3
-    local px = rect.x + rect.w * (i < 3 and 0.5 or along)
-    local py = rect.y + rect.h * (i < 3 and along or 0.5)
-    point.x = position.x + (px - width * 0.5) / tile_scale
-    point.y = position.y + (py - height * 0.5) / tile_scale
-    local key = Grid.key_from_map_position(point)
-    local thickness = seen[key]
-    if thickness == nil then
-      thickness = Pollution.thickness(surface, point)
-      seen[key] = thickness
-    end
-    if thickness < limit then return false end
+local function thickness(surface, seen, x, y)
+  local key = Grid.cell_key(x, y)
+  local value = seen[key]
+  if value == nil then
+    point.x, point.y = x * 32 + 16, y * 32 + 16
+    value = Pollution.thickness(surface, point)
+    seen[key] = value
   end
-  return true
+  return value
 end
 
-local function show_band(player, state, i, rect, scale)
-  local old, widget = state.rects[i], state.widgets[i]
+local function strength(surface, seen, position, i)
+  -- Bilinear weights equal the area in each chunk of a 32x32 world square one chunk away.
+  -- A scroll wheel changes only the projection of the selection box, never these coordinates.
+  local offset = offsets[i]
+  local u, v = (position.x + offset[1]) / 32 - 0.5, (position.y + offset[2]) / 32 - 0.5
+  local x, y = math.floor(u), math.floor(v)
+  local fx, fy = u - x, v - y
+  local a = thickness(surface, seen, x, y)
+  local b = fx == 0 and a or a + fx * (thickness(surface, seen, x + 1, y) - a)
+  if fy ~= 0 then
+    local c = thickness(surface, seen, x, y + 1)
+    if fx ~= 0 then c = c + fx * (thickness(surface, seen, x + 1, y + 1) - c) end
+    b = b + fy * (c - b)
+  end
+  local t = math.max(0, math.min(1, (b - 0.80) / (0.90 - 0.80)))
+  return t * t * (3 - 2 * t)
+end
+
+local function alpha_at(band, tick)
+  local from, target = band.from, band.target
+  if from == target then return target end
+  local elapsed = tick - band.since
+  if target > from then return math.min(target, from + elapsed / rise_ticks) end
+  return math.max(target, from - elapsed / fall_ticks)
+end
+
+local function set_rect(band, rect, scale)
+  local old = band.rect
+  if old and old.scale == scale and old.x == rect.x and old.y == rect.y and old.w == rect.w and old.h == rect.h then return end
+  -- Compare scalars, not identity with a local cache that is rebuilt after load.
+  band.rect = { x = rect.x, y = rect.y, w = rect.w, h = rect.h, scale = scale }
+  band.resize = true
+end
+
+local function display(player, i, band, alpha)
+  local level = math.floor(alpha * Styles.steps + 0.5)
+  local widget = band.widget
+  if level == 0 then
+    if band.level ~= 0 then hide_widget(widget); band.level = 0 end
+    return
+  end
+  local rect, changed = band.rect, band.level ~= level
   if not widget or not widget.valid then
-    local name = widget_prefix .. bands[i]
+    local id, name = widget_prefix .. bands[i], Styles.name(bands[i], level)
     local screen = player.gui.screen
-    widget = screen[name]
+    widget = screen[id]
     if widget and widget.type ~= "empty-widget" then widget.destroy(); widget = nil end
-    widget = widget or screen.add {
-      type = "empty-widget", name = name, style = style_prefix .. bands[i],
-      ignored_by_interaction = true, visible = false,
-    }
-    state.widgets[i], old = widget, nil
+    if widget then widget.style = name
+    else
+      widget = screen.add { type = "empty-widget", name = id, style = name,
+        ignored_by_interaction = true, visible = false }
+    end
+    band.widget, band.resize, changed = widget, true, true
+  elseif changed then widget.style = Styles.name(bands[i], level) -- clears style overrides
+  elseif not band.resize then return end
+  if changed or band.resize then widget.style.size = { rect.w, rect.h } end
+  if band.resize then
+    widget.location = { math.floor(rect.x * rect.scale), math.floor(rect.y * rect.scale) }
+    band.resize = nil
   end
-  if not old or old.scale ~= scale or old.x ~= rect.x or old.y ~= rect.y or old.w ~= rect.w or old.h ~= rect.h then
-    widget.location = { math.floor(rect.x * scale), math.floor(rect.y * scale) }
-    widget.style.size = { rect.w, rect.h }
-    -- Hidden bands keep the last *applied* layout, not the latest target layout.
-    state.rects[i] = { x = rect.x, y = rect.y, w = rect.w, h = rect.h, scale = scale }
+  if band.level == 0 or not widget.visible then widget.visible = true end
+  band.level = level
+end
+
+local function adopt(state)
+  state.strips = {}
+  for i, widget in pairs(state.widgets or {}) do
+    if widget.valid then
+      widget.visible = false
+      if widget.type == "empty-widget" then
+        state.strips[i] = { widget = widget, from = 0, target = 0, level = 0 }
+      else widget.destroy() end
+    end
   end
-  if not widget.visible then widget.visible = true end
+  state.widgets, state.rects, state.styled, state.shown = nil, nil, nil, nil
 end
 
 function EdgeSmog.update(player)
   local index = player.index
   if not player.mod_settings[Settings.EdgeSmog].value then EdgeSmog.remove(index); return end
-  if player.opened_gui_type ~= defines.gui_type.none or player.cursor_ghost then EdgeSmog.hide(index); return end
-  local cursor = player.cursor_stack
-  if cursor and cursor.valid_for_read then EdgeSmog.hide(index); return end
+  if not eligible(player) then EdgeSmog.hide(index); return end
   local surface = player.surface
   if not surface.pollutant_type then EdgeSmog.hide(index); return end
   local position, width, height, scale, tile_scale = project(player)
@@ -177,35 +246,64 @@ function EdgeSmog.update(player)
 
   local rects, seen = layout(index, math.floor(width), math.floor(height), player.game_view_settings), {}
   local box = project_selection(player, position, width, height, tile_scale)
-  local state = get_state(index)
-  if state and not state.styled then
-    -- Older saved state can contain GUI sprites in place of styled strips.
-    for _, widget in pairs(state.widgets) do if widget.valid then widget.destroy() end end
-    state.widgets, state.rects, state.styled = {}, {}, true
-  end
-  local shown = false
+  local tick, state = game.tick, get_state(index)
+  if state and not state.strips then adopt(state) end
+  local pending = false
   for i = 1, #bands do
-    local widget = state and state.widgets[i]
-    local visible = widget_shown(widget)
+    local band = state and state.strips[i]
     local rect = rects[i]
-    if rect and rect.w > 0 and rect.h > 0
-        and not blocks_selection(box, rect, i)
-        and is_dense(surface, rect, i, position, width, height, tile_scale, seen, visible and keep_at or show_at) then
-      if not state then
-        state = { widgets = {}, rects = {}, styled = true }
-        if not storage.edge_smog_players then storage.edge_smog_players = {} end
-        storage.edge_smog_players[index] = state
+    if rect and rect.w > 0 and rect.h > 0 and not blocks_selection(box, rect, i) then
+      local target = strength(surface, seen, position, i)
+      if band or target > 0 then
+        if not state then
+          state = { strips = {} }
+          if not storage.edge_smog_players then storage.edge_smog_players = {} end
+          storage.edge_smog_players[index] = state
+        end
+        if not band then
+          band = { from = 0, target = 0, level = 0 }
+          state.strips[i] = band
+        end
+        local alpha = alpha_at(band, tick)
+        if target ~= band.target then band.from, band.target, band.since = alpha, target, tick
+        elseif alpha == target then band.from = target end
+        set_rect(band, rect, scale)
+        display(player, i, band, alpha)
+        pending = pending or alpha ~= target
       end
-      show_band(player, state, i, rect, scale)
-      shown = true
-    elseif visible then
-      widget.visible = false
-    end
+    elseif band then clear_band(band) end
   end
   if state then
-    state.shown = shown
-    state.x, state.y = position.x, position.y
+    state.x, state.y, state.surface = position.x, position.y, surface.index
   end
+  if pending then
+    if not storage.edge_smog_fades then storage.edge_smog_fades = {} end
+    storage.edge_smog_fades[index] = true
+  else cancel_fade(index) end
+end
+
+-- Only moving opacity levels are serviced between polls; never sample pollution here.
+function EdgeSmog.animate(tick)
+  local active = storage.edge_smog_fades
+  if not active then return end
+  for index in pairs(active) do
+    local state, player = get_state(index), game.get_player(index)
+    if not state or not player or not player.connected then EdgeSmog.remove(index)
+    elseif not eligible(player) or player.surface.index ~= state.surface then EdgeSmog.hide(index)
+    else
+      local pending = false
+      for i = 1, #bands do
+        local band = state.strips[i]
+        if band and band.from ~= band.target then
+          local alpha = alpha_at(band, tick)
+          display(player, i, band, alpha)
+          if alpha == band.target then band.from = alpha else pending = true end
+        end
+      end
+      if not pending then active[index] = nil end
+    end
+  end
+  if not next(active) then storage.edge_smog_fades = nil end
 end
 
 return EdgeSmog
