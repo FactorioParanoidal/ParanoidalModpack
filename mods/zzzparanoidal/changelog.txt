@@ -37,6 +37,7 @@ Version: 8.1.32
     - Bio farm, greenhouse and bioreactor upgrades keep their native circuit connector in the same place across all three tiers. Wooden pipes do not take circuit wires; the ordinary wooden pipe no longer inherits the iron pipe's circuit connector.
     - Added contextual icons to five crushed-ore smelting hints and short hints for spent ceramic filters, slag slurry and coolant-based Invar casting.
     - Added a tooltip explaining how to clean and reuse a spent metal casting die.
+    - Added three buttons below the loader window: copy either lane filter to both lanes, or swap the two. They preserve quality conditions and filter mode and leave circuit-set filters untouched.
     - All six Paranoidal loaders now use two native belt-lane filters instead of five shared slots. Review filtered loaders and blueprints from older factories: slots 3–5 no longer fit and the first two filters apply to separate lanes. Blueprints and settings paste keep disabled filters off even when slots are filled.
     - The lab window now shows a panel below it with the total productivity bonus, including research and modules. It updates while the window is open and is hidden at zero.
     - New gas reservoirs accept only the selected gas. Set the filter with the large gas picker in the tank window; blueprints and settings paste carry it. Existing unfiltered tanks retain their contents and keep working without a filter until configured.

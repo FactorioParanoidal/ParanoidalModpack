@@ -21,6 +21,7 @@ if not feature_present() then
     function M.init() end
     return M
 end
+local lane_actions = require("controls.loader-lane-actions")
 -- Exact own-name filters: never return unrelated combinators/loaders to Lua on init.
 local shell_names, machine_names = {}, {}
 for name in pairs(defs.shells) do shell_names[#shell_names + 1] = name end
@@ -883,12 +884,15 @@ on(defines.events.on_gui_opened, function(e)
         player.opened = r.machine
     elseif entity == r.machine then
         state().viewers[e.player_index] = r
+        lane_actions.open(player, r.machine)
     end
 end)
+on(defines.events.on_gui_click, function(e) lane_actions.click(e, record) end)
 on(defines.events.on_gui_closed, function(e)
     if e.item then planners.extend(e.item) end
     local r = state().viewers[e.player_index]
     if r and e.entity and r.machine == e.entity then
+        lane_actions.close(game.get_player(e.player_index))
         -- The native window may toggle input/output: follow it with the shell.
         sync_viewed(e.player_index)
         state().viewers[e.player_index] = nil
