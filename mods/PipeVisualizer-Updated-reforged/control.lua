@@ -188,25 +188,27 @@ local function connected_neighbours(entity, out)
   end
 end
 
-local function any_viewing()
-  for _, V in pairs(storage.viewers) do
+local function run_refresh(pending)
+  local viewers = storage.viewers
+  local first, count = nil, 0
+  for _, V in pairs(viewers) do
     if V.mode then
-      return true
+      first = first or V
+      count = count + 1
+      if count == 2 then break end
     end
   end
-  return false
-end
+  if not first then return end
 
-local function run_refresh(pending)
-  local list = pending.list
-  local n = #list
-  for i = 1, n do
+  local list, neighbours = pending.list, {}
+  for i = 1, #list do
     local entity = list[i]
     if entity.valid and pending.expand[entity.unit_number] then
-      local neighbours = {}
+      -- Expand before grouping: linked pipes can lead to another surface.
       connected_neighbours(entity, neighbours)
       for j = 1, #neighbours do
         local neighbour = neighbours[j]
+        neighbours[j] = nil
         local unit = neighbour.unit_number
         if unit and not pending.units[unit] then
           pending.units[unit] = true
@@ -215,34 +217,76 @@ local function run_refresh(pending)
       end
     end
   end
-  -- Connectivity cannot change during this draw-only pass. Keep the original viewer and entity
-  -- order, but let system viewers share one lazy snapshot per entity. Overlay viewers don't use it.
-  local get_segments, first_system_viewer
-  for _, V in pairs(storage.viewers) do
-    if V.mode == "systems" then
-      if first_system_viewer then
-        local by_unit = {}
-        get_segments = function(entity, unit)
-          local entry = by_unit[unit]
-          if not entry then
-            entry = {{}, {}}
-            core.collect_segments(entity, entry[1], entry[2])
-            by_unit[unit] = entry
-          end
-          return entry[1], entry[2]
+
+  if count == 1 then
+    -- One viewer needs no partition or copied queue.
+    local O = first.overlay
+    for i = 1, #list do
+      local entity = list[i]
+      if entity.valid and protos.info(entity.name) then
+        if not O then
+          core.refresh_systems(first, entity)
+        elseif entity.surface_index == O.surface and entity.force_index == O.force then
+          core.refresh_overlay(first, entity, core.chunk_at(entity.position))
         end
-        break
       end
-      first_system_viewer = true
+    end
+    return
+  end
+
+  local by_surface, overlay_batches = {}, {}
+  local system_count = 0
+  for index, V in pairs(viewers) do
+    if V.mode == "systems" then
+      system_count = system_count + 1
+    elseif V.overlay then
+      local O = V.overlay
+      local by_force = by_surface[O.surface]
+      if not by_force then by_force = {}; by_surface[O.surface] = by_force end
+      local batch = by_force[O.force]
+      if not batch then batch = { entities = {}, chunks = {} }; by_force[O.force] = batch end
+      overlay_batches[index] = batch
     end
   end
-  for _, V in pairs(storage.viewers) do
-    if V.mode then
-      for i = 1, #list do
-        local entity = list[i]
-        if entity.valid and protos.info(entity.name) then
-          core.refresh(V, entity, get_segments)
+  local systems = system_count > 0 and {} or nil
+  local has_overlays = next(by_surface) ~= nil
+  for i = 1, #list do
+    local entity = list[i]
+    if entity.valid and protos.info(entity.name) then
+      if systems then systems[#systems + 1] = entity end
+      if has_overlays then
+        local by_force = by_surface[entity.surface_index]
+        local batch = by_force and by_force[entity.force_index]
+        if batch then
+          local j = #batch.entities + 1
+          batch.entities[j], batch.chunks[j] = entity, core.chunk_at(entity.position)
         end
+      end
+    end
+  end
+
+  -- Keep viewer order and the order within each batch. The draw-only pass shares live segment
+  -- lookups across system viewers; overlay viewers never need those lookups here.
+  local get_segments
+  if system_count > 1 then
+    local by_unit = {}
+    get_segments = function(entity, unit)
+      local entry = by_unit[unit]
+      if not entry then
+        entry = {{}, {}}
+        core.collect_segments(entity, entry[1], entry[2])
+        by_unit[unit] = entry
+      end
+      return entry[1], entry[2]
+    end
+  end
+  for index, V in pairs(viewers) do
+    if V.mode == "systems" then
+      for i = 1, #systems do core.refresh_systems(V, systems[i], get_segments) end
+    else
+      local batch = overlay_batches[index]
+      if batch then
+        for i = 1, #batch.entities do core.refresh_overlay(V, batch.entities[i], batch.chunks[i]) end
       end
     end
   end
@@ -250,7 +294,7 @@ end
 
 on_built = function(e)
   local entity = e.entity or e.destination
-  if entity and entity.valid and protos.fluid_names[entity.name] and any_viewing() then
+  if registered.watch and entity and entity.valid and protos.fluid_names[entity.name] then
     queue_refresh(entity, true)
   end
 end
@@ -261,7 +305,7 @@ on_destroyed = function(e)
     return
   end
   local unit = entity.unit_number
-  if not unit or not any_viewing() then
+  if not unit or not registered.watch then
     return
   end
   for _, V in pairs(storage.viewers) do
@@ -278,7 +322,7 @@ end
 
 on_rotated = function(e)
   local entity = e.entity
-  if not (entity and entity.valid and protos.fluid_names[entity.name]) or not any_viewing() then
+  if not (registered.watch and entity and entity.valid and protos.fluid_names[entity.name]) then
     return
   end
   queue_refresh(entity, true)

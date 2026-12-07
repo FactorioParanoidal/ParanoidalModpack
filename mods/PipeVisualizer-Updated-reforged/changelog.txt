@@ -15,6 +15,7 @@ Date: 2026-10-31
     - Pumps and other entities whose fluidbox has no fluid segment of its own show arrows for the networks they connect, and Y on them shows those networks.
     - Toggling colour by fluid/system recolours the shown systems as well, not only the overlay.
   Optimizations:
+    - Match refresh batches to overlay surfaces and forces before visiting their viewers. Keep linked-pipe expansion and draw order, and avoid requeuing a system entity already waiting to be drawn.
     - When the overlay crosses a chunk boundary, queue only the newly exposed parts of the viewport rings, in the same nearest-first order.
     - System viewers share one segment lookup per changed entity in a refresh batch. Clearing the last viewer's drawings uses one engine call; other viewers' drawings are never cleared with it.
     - Underground connections are two dashed lines per pair (world and map) instead of two sprites per tile.

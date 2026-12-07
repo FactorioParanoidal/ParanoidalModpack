@@ -864,6 +864,10 @@ local function chunk_key(cx, cy)
   return cx * 65536 + cy
 end
 
+function core.chunk_at(position)
+  return chunk_key(floor(position.x / 32), floor(position.y / 32))
+end
+
 local function chunk_xy(key)
   local cx = floor((key + 32768) / 65536)
   return cx, key - cx * 65536
@@ -1130,67 +1134,59 @@ function core.forget(V, unit)
   end
 end
 
---- An entity was built, rotated or lost a neighbour: bring its drawing up to date.
+--- Refresh an entity already matched to the overlay's surface and force by the caller.
+--- @param V PvViewer
+--- @param entity LuaEntity
+--- @param key integer
+function core.refresh_overlay(V, entity, key)
+  local unit = entity.unit_number
+  local list = V.overlay.chunks[key]
+  if not unit or not list then return end -- If not scanned yet, the scan will find it.
+  if not V.entities[unit] and not V.queued[unit] then list[#list + 1] = unit end
+  push_redraw(V, entity, unit, key)
+end
+
+--- Refresh a shown system after building, rotation or removal of a neighbour.
 --- @param V PvViewer
 --- @param entity LuaEntity
 --- @param get_segments function? Read-only snapshot shared by system viewers of this refresh batch.
-function core.refresh(V, entity, get_segments)
+function core.refresh_systems(V, entity, get_segments)
   local unit = entity.unit_number
-  if not unit then
-    return
+  if not unit or V.mode ~= "systems" then return end
+  local fbs, idxs
+  if get_segments then
+    fbs, idxs = get_segments(entity, unit)
+  else
+    fbs, idxs = {}, {}
+    collect_segments(entity, fbs, idxs)
   end
-  local mode = V.mode
-  if mode == "overlay" then
-    local O = V.overlay
-    if entity.surface_index ~= O.surface or entity.force_index ~= O.force then
-      return
+  local rec = V.entities[unit]
+  if rec then
+    local changed = nil
+    for seg in pairs(rec.segs) do
+      if not fbs[seg] then
+        changed = changed or {}
+        changed[#changed + 1] = seg
+      end
     end
-    local pos = entity.position
-    local key = chunk_key(floor(pos.x / 32), floor(pos.y / 32))
-    local list = O.chunks[key]
-    if not list then
-      return -- Not scanned yet: the scan will find it.
-    end
-    if not V.entities[unit] and not V.queued[unit] then
-      list[#list + 1] = unit
-    end
-    push_redraw(V, entity, unit, key)
-  elseif mode == "systems" then
-    local fbs, idxs
-    if get_segments then
-      fbs, idxs = get_segments(entity, unit)
-    else
-      fbs, idxs = {}, {}
-      collect_segments(entity, fbs, idxs)
-    end
-    local rec = V.entities[unit]
-    if rec then
-      local changed = nil
-      for seg in pairs(rec.segs) do
-        if not fbs[seg] then
-          changed = changed or {}
-          changed[#changed + 1] = seg
+    if changed then
+      -- The engine gave the network a new segment id (merge or split): draw it again from here.
+      for i = 1, #changed do
+        local sys = V.systems[changed[i]]
+        if sys then
+          local hover = sys.hover
+          core.clear_system(V, changed[i])
+          request(V, entity, hover, fbs, idxs)
         end
       end
-      if changed then
-        -- The engine gave the network a new segment id (merge or split): draw it again from here.
-        for i = 1, #changed do
-          local sys = V.systems[changed[i]]
-          if sys then
-            local hover = sys.hover
-            core.clear_system(V, changed[i])
-            request(V, entity, hover, fbs, idxs)
-          end
-        end
-      else
-        push_redraw(V, entity, unit, true)
-      end
     else
-      for seg in pairs(fbs) do
-        if V.systems[seg] then
-          push(V, entity, unit, true)
-          break
-        end
+      push_redraw(V, entity, unit, true)
+    end
+  elseif not V.queued[unit] then
+    for seg in pairs(fbs) do
+      if V.systems[seg] then
+        push(V, entity, unit, true)
+        break
       end
     end
   end
