@@ -11,7 +11,7 @@ local function corpse_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-library__/graphics/entity/base/underground-belt/remnants/underground-belt-remnants-base.png",
+				filename = "__reskins-library__/graphics/entity/base/underground-belt/remnants/underground-belt-remnants-baked.png",
 				width = 156,
 				height = 144,
 				direction_count = 8,
@@ -21,20 +21,11 @@ local function corpse_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-library__/graphics/entity/base/underground-belt/remnants/underground-belt-remnants-mask.png",
+				blend_mode = "additive",
 				width = 156,
 				height = 144,
 				direction_count = 8,
 				tint = tint,
-				shift = util.by_pixel(10.5, 3),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-library__/graphics/entity/base/underground-belt/remnants/underground-belt-remnants-highlights.png",
-				width = 156,
-				height = 144,
-				direction_count = 8,
-				blend_mode = reskins.lib.settings.blend_mode,
 				shift = util.by_pixel(10.5, 3),
 				scale = 0.5,
 			},
@@ -51,7 +42,7 @@ local function entity_structure(tint)
 			sheets = {
 				-- Base
 				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure.png",
+					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-baked.png",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
@@ -61,21 +52,12 @@ local function entity_structure(tint)
 				-- Mask
 				{
 					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
+					blend_mode = "additive",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
 					y = 192,
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-highlights.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192,
-					blend_mode = reskins.lib.settings.blend_mode,
 					scale = 0.5,
 				},
 			},
@@ -84,7 +66,7 @@ local function entity_structure(tint)
 			sheets = {
 				-- Base
 				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure.png",
+					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-baked.png",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
@@ -93,19 +75,11 @@ local function entity_structure(tint)
 				-- Mask
 				{
 					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
+					blend_mode = "additive",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-highlights.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					blend_mode = reskins.lib.settings.blend_mode,
 					scale = 0.5,
 				},
 			},
@@ -114,7 +88,7 @@ local function entity_structure(tint)
 			sheets = {
 				-- Base
 				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure.png",
+					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-baked.png",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
@@ -124,21 +98,12 @@ local function entity_structure(tint)
 				-- Mask
 				{
 					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
+					blend_mode = "additive",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
 					y = 192 * 3,
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-highlights.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192 * 3,
-					blend_mode = reskins.lib.settings.blend_mode,
 					scale = 0.5,
 				},
 			},
@@ -147,30 +112,18 @@ local function entity_structure(tint)
 			sheets = {
 				-- Base
 				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure.png",
+					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-side-out-base.png",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
-					y = 192 * 2,
 					scale = 0.5,
 				},
 				-- Mask
 				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
+					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-side-out-mask-baked.png",
 					priority = "extra-high",
 					width = 192,
 					height = 192,
-					y = 192 * 2,
-					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-highlights.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192 * 2,
 					tint = tint,
 					scale = 0.5,
 				},
