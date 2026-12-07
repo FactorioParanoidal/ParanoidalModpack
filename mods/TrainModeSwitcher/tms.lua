@@ -1,101 +1,52 @@
-function tms_toggle(event)
-    local player = game.players[event.player_index]
+local M = {}
 
-    if not player or not player.valid then
-        return
-    end
+local function own_train(entity, force)
+    if not (entity and entity.valid and entity.force == force) then return end
+    local train = entity.train
+    if train and train.valid then return train end
+end
 
-    if player.selected then
-        if player.selected.train and player.selected.train.valid then
-            local train = player.selected.train
-
-            if train.manual_mode == true then
-                train.manual_mode = false
-            else
-                train.manual_mode = true
-            end
-        end
-    else
-        tms_provide_selectiontool(event)
+local function provide_selectiontool(player)
+    local cursor = player.cursor_stack
+    if not (cursor and cursor.valid) or (cursor.valid_for_read and cursor.name == "tms-switcher") then return end
+    if player.clear_cursor() and cursor.valid then
+        cursor.set_stack({name = "tms-switcher", count = 1})
     end
 end
 
-function tms_provide_selectiontool(event)
-    local player = game.players[event.player_index]
-
-    if not player or not player.valid then
-        return
-    end
-
-    if player.cursor_stack and player.cursor_stack.valid and player.cursor_stack.valid_for_read and player.cursor_stack.name == "tms-switcher" then
-        return
-    end
-
-    if not player.clear_cursor() then
-        return
-    end
-
-    player.cursor_stack.set_stack({
-        name = "tms-switcher",
-        count = 1
-    })
+function M.toggle(event)
+    local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
+    local selected = player.selected
+    if not selected then return provide_selectiontool(player) end
+    local train = own_train(selected, player.force)
+    if train then train.manual_mode = not train.manual_mode end
 end
 
-function tms_enact(player, event, alt)
-    local config = settings.get_player_settings(player)
-
-    local trains_switched = {}
-    for _, ent in pairs(event.entities) do
-        if ent.valid then
-            if ent.train and ent.train.valid then
-                local train = ent.train
-
-                if not trains_switched[train.id] then
-                    if config['tms-alt-mode'].value then
-                        if alt then
-                            train.manual_mode = true
-                        else
-                            train.manual_mode = false
-                        end
-                    elseif train.manual_mode == true then
-                        train.manual_mode = false
-                    else
-                        train.manual_mode = true
-                    end
-
-                    trains_switched[train.id] = true
-                end
+local function select_area(event, alt)
+    if event.item ~= "tms-switcher" then return end
+    local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
+    local force = player.force
+    local set_mode = settings.get_player_settings(player)["tms-alt-mode"].value
+    local switched = {}
+    for _, entity in pairs(event.entities) do
+        local train = own_train(entity, force)
+        if train then
+            local id = train.id
+            if not switched[id] then
+                switched[id] = true
+                if set_mode then train.manual_mode = alt
+                else train.manual_mode = not train.manual_mode end
             end
         end
     end
 end
 
-function tms_selectiontool(event)
-    local player = game.players[event.player_index]
-
-    if not player or not player.valid or not event.entities or event.item ~= "tms-switcher" then
-        return
-    end
-
-    tms_enact(player, event, false)
+function M.select(event) select_area(event, false) end
+function M.alt_select(event) select_area(event, true) end
+function M.shortcut(event)
+    if event.prototype_name == "tms-toggle" then M.toggle(event) end
 end
 
-function tms_selectiontool_alt(event)
-    local player = game.players[event.player_index]
-
-    if not player or not player.valid or not event.entities or event.item ~= "tms-switcher" then
-        return
-    end
-
-    tms_enact(player, event, true)
-end
-
-function tms_shortcut(event)
-    local player = game.players[event.player_index]
-
-    if not player or not player.valid or not event.prototype_name or event.prototype_name ~= "tms-toggle" then
-        return
-    end
-
-    tms_toggle(event)
-end
+return M
