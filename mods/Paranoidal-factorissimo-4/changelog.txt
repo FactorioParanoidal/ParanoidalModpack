@@ -59,6 +59,7 @@ Date: 2026-11-16
   Optimizations:
     - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.
     - Allocate steam-flow adjacency lists only for the circuit being evaluated, without changing rated flow or specialization bonuses.
+    - Reuse the checked force index when crediting steam power; reuse a temporary position within each pollution transfer batch without changing release amounts or order.
     - Skip zero-output generators in the steam station's per-tick credit calculation before checking their status, network and room bounds. Credit, sampling and generator order are unchanged.
     - Reuse the steam-station calculation when a fresh check confirms the same ordered graph, including pending rechecks. Keep live cleaner checks, helper retries and credit timing unchanged.
     - Skip steam connections in rooms without the required equipment, reject known workshop blockers before a full scan, and combine reachability passes where the output tier does not need them separately.

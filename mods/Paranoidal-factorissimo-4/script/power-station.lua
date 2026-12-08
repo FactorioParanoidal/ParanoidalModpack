@@ -14,10 +14,11 @@ local EMPTY = {}
 
 local function allowed(factory)
     local b, f, s = factory.building, factory.force, factory.inside_surface
-    if not (factory.built and not factory.inactive and factory.layout and b and b.valid and f and f.valid
-        and b.force_index == f.index and s and s.valid) then return false end
+    if not (factory.built and not factory.inactive and factory.layout and b and b.valid and f and f.valid) then return false end
+    local building_force, force_index = b.force_index, f.index
+    if building_force ~= force_index or not (s and s.valid) then return false end
     local tech = f.technologies[TECH]
-    return tech and tech.researched
+    return tech and tech.researched, force_index
 end
 
 local function rated_pollution(entity, source)
@@ -406,12 +407,13 @@ factorissimo.on_event(defines.events.on_tick, function(event)
     for id, factory in pairs(active) do
         local state = factory.power_station
         local helper = state and state.helper
-        if not allowed(factory) or not (helper and helper.valid) then
+        local permitted, force_index = allowed(factory)
+        if not permitted or not (helper and helper.valid) then
             M.clear(factory)
         elseif not state.dirty and state.last_tick ~= event.tick then
             local produced, network = 0, helper.electric_network_id
             if network then
-                local force_index, surface_index = factory.force.index, factory.inside_surface.index
+                local surface_index = factory.inside_surface.index
                 local left, right = state.bounds[1], state.bounds[2]
                 for _, generator in ipairs(state.generators) do
                     if generator.valid and generator.active then
