@@ -1,0 +1,5 @@
+{
+  "mod": "chest-slot-filters",
+  "source": "local",
+  "changeReason": "Собственный мод Paranoidal: включает штатные фильтры ячеек у сундуков и складов без скриптов во время игры."
+}

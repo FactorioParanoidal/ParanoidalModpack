@@ -1,0 +1,9 @@
+{
+  "name": "chest-slot-filters",
+  "version": "0.2.0",
+  "title": "Chest Slot Filters",
+  "author": "Paranoidal",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1.24", "? boblogistics", "? Bio_Industries_2", "? osha_mini_containers", "? Warehousing", "? WideChests"],
+  "description": "Native slot filters and the red inventory bar for regular, logistic, mini and merged chests, and Warehousing buildings. No runtime scripts."
+}
