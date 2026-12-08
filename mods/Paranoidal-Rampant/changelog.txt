@@ -51,6 +51,7 @@ Date: 2026.11.16
     - Train ambush sampling maintains a train index from events after seeding it once per surface; updates visit at most 80 entries per surface and sample at most 40 moving trains.
     - Super-hives bound heal queries. Dense colonies rotate through small cells instead of repeating a full enumeration every pulse.
   Bugfixes:
+    - Use an unambiguous throw area to queue cliff passability scans when players use cliff explosives, without storing the temporary query in saves.
     - Keep the original flamethrower data when the vanilla inputs required by the turret rebalance are missing or replaced.
     - Use tier-specific descriptions for the three Space Age suppression recipes and count Aquilo silos in the existing Vulcanus evolution migration.
     - Restore the pre-rename Rampant state if Factorio transfers it without the optional save bridge. Clean initialization no longer kills existing enemy units.

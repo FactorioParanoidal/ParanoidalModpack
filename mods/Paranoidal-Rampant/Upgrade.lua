@@ -83,16 +83,10 @@ local function addCommandSet(queriesAndCommands)
             -1
     }
 
-    queriesAndCommands.position2Top = {0, 0}
-    queriesAndCommands.position2Bottom = {0, 0}
     --this is shared between two different queries
     queriesAndCommands.area = {
         {0, 0},
         {0, 0}
-    }
-    queriesAndCommands.area2 = {
-        queriesAndCommands.position2Top,
-        queriesAndCommands.position2Bottom
     }
     queriesAndCommands.buildPositionTop = {0, 0}
     queriesAndCommands.buildPositionBottom = {0, 0}
@@ -212,10 +206,6 @@ local function addCommandSet(queriesAndCommands)
         area=sharedArea,
         collision_mask="player",
         limit = 1
-    }
-    queriesAndCommands.cliffQuery = {
-        area=queriesAndCommands.area2,
-        type="cliff"
     }
     queriesAndCommands.canPlaceQuery = {
         name="",

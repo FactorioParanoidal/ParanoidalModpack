@@ -1065,21 +1065,24 @@ local function onRobotCliff(event)
     end
 end
 
-local function onUsedCapsule(event)
-    local surface = game.players[event.player_index].surface
-    local map = universe.maps[surface.index]
-	if not map then
-		return
-	end	
-    if (event.item.name == "cliff-explosives") then
-        local position2Top = universe.position2Top
-        local position2Bottom = universe.position2Bottom
-        position2Top.x = event.position.x-0.75
-        position2Top.y = event.position.y-0.75
-        position2Bottom.x = event.position.x+0.75
-        position2Bottom.y = event.position.y+0.75
-        local cliffs = surface.find_entities_filtered(universe.cliffQuery)
-        for i=1,#cliffs do
+local onUsedCapsule
+do
+    -- Temporary query, fully overwritten for each throw; no saved scratch state.
+    local cliffQuery = {area = {{x = 0, y = 0}, {x = 0, y = 0}}, type = "cliff"}
+    onUsedCapsule = function(event)
+        if event.item.name ~= "cliff-explosives" then return end
+        local surface = game.players[event.player_index].surface
+        local map = universe.maps[surface.index]
+        if not map then return end
+
+        local position = event.position
+        local x, y = position.x, position.y
+        local area = cliffQuery.area
+        local leftTop, rightBottom = area[1], area[2]
+        leftTop.x, leftTop.y = x - 0.75, y - 0.75
+        rightBottom.x, rightBottom.y = x + 0.75, y + 0.75
+        local cliffs = surface.find_entities_filtered(cliffQuery)
+        for i = 1, #cliffs do
             entityForPassScan(map, cliffs[i])
         end
     end
