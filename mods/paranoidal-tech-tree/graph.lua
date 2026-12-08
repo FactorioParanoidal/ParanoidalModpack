@@ -1,8 +1,8 @@
 -- Pure deterministic graph model. No GUI, surfaces, mutable prototype data or research writes.
 local M = {}
 
-local function visible(t)
-  return not t.prototype.hidden and (t.enabled or t.visible_when_disabled)
+local function visible(t, proto)
+  return not (proto or t.prototype).hidden and (t.enabled or t.visible_when_disabled)
 end
 M.visible = visible
 
@@ -14,22 +14,24 @@ function M.build(source, is_pack)
     pre = {}, post = {}, eras = {}, era_of = {}, pack_rank = {}, trigger = {} }
   -- Full prerequisite map, including hidden/disabled technologies: the engine
   -- requires them for research even when the browser does not show them.
-  local all = {}
-  for name in pairs(source) do all[#all + 1] = name end
+  local all, technologies = {}, {}
+  for name, technology in pairs(source) do
+    all[#all + 1], technologies[name] = name, technology
+  end
   table.sort(all)
   for _, name in ipairs(all) do g.post[name] = {} end
   for _, name in ipairs(all) do
+    local technology = technologies[name]
     local list = {}
-    for pname in pairs(source[name].prerequisites) do list[#list + 1] = pname end
+    for pname in pairs(technology.prerequisites) do list[#list + 1] = pname end
     table.sort(list)
     g.pre[name] = list
     for _, pname in ipairs(list) do
       if g.post[pname] then table.insert(g.post[pname], name) end
     end
-  end
-  for _, name in ipairs(all) do
-    if source[name].prototype.research_trigger then g.trigger[name] = true end
-    if visible(source[name]) then
+    local proto = technology.prototype
+    if proto.research_trigger then g.trigger[name] = true end
+    if visible(technology, proto) then
       g.names[#g.names + 1] = name
       g.nodes[name] = { name = name, parents = {}, children = {} }
     end
@@ -77,10 +79,12 @@ function M.build(source, is_pack)
   end
   -- Science-pack eras. A pack ranks by the earliest dependency layer that uses it;
   -- a technology belongs to the era of its latest pack. No hand-written pack list.
-  local first = {}
+  local first, ingredients, no_ingredients = {}, {}, {}
   for _, name in ipairs(g.names) do
     local d = g.nodes[name].depth
-    for _, i in ipairs(source[name].research_unit_ingredients or {}) do
+    local list = technologies[name].research_unit_ingredients or no_ingredients
+    ingredients[name] = list
+    for _, i in ipairs(list) do
       if not first[i.name] or d < first[i.name] then first[i.name] = d end
     end
   end
@@ -90,7 +94,10 @@ function M.build(source, is_pack)
     if first[a] ~= first[b] then return first[a] < first[b] end
     return a < b
   end)
-  for i, item in ipairs(packs) do g.pack_rank[item] = i end
+  local science = {}
+  for i, item in ipairs(packs) do
+    g.pack_rank[item], science[item] = i, is_pack(item)
+  end
   local by_key = {}
   local function era(key, item, order)
     if not by_key[key] then
@@ -102,8 +109,8 @@ function M.build(source, is_pack)
   for d = 1, g.max_depth do
     for _, name in ipairs(g.layers[d] or {}) do
       local best, fallback
-      for _, i in ipairs(source[name].research_unit_ingredients or {}) do
-        if is_pack(i.name) then
+      for _, i in ipairs(ingredients[name]) do
+        if science[i.name] then
           if not best or g.pack_rank[i.name] > g.pack_rank[best] then best = i.name end
         elseif not fallback or g.pack_rank[i.name] > g.pack_rank[fallback] then fallback = i.name end
       end

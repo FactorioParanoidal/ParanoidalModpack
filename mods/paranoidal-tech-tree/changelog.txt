@@ -23,6 +23,8 @@ Version: 0.3.0
     - "Start / add to queue" is now "Add to queue"; prerequisites and next technologies are always titled, with a line when there are none.
     - The "View" menu is replaced by the toolbar buttons and the settings window.
     - Goal messages go only to players who keep "Goal messages in chat" on.
+  Optimizations:
+    - Reuse technology handles, research ingredients and science-pack classifications within a graph build. The background search and graph order are unchanged.
   Bugfixes:
     - Retires a removed player's preferences and search state without resetting them on reconnect.
     - Retires goals of merged forces, keeps the destination goal, and prevents inheritance at a reused force index.
