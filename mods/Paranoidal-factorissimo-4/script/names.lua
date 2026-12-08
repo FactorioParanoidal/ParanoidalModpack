@@ -1,6 +1,6 @@
 -- Paranoidal: factory names. A name is kept in the factory (also while it is packed) and shown:
 --   * on the building under the overlay icons, in alt mode;
---   * inside the factory above the door, in alt mode.
+--   * inside the factory by the power monitor at the entrance, in alt mode.
 -- Not on the map (9.12.0): the map and the minimap cannot be told apart by a render object.
 -- Render objects are attached to entities (the building, the inside power pole), so they disappear together
 -- with them; they are redrawn only when the name or the building changes, or once when LABELS_REV changes.
@@ -9,7 +9,7 @@ local Passages = require("script.passages")
 local MAX_NAME_LENGTH = 40 -- characters
 local NAME_COLOR = {r = 1, g = 0.9, b = 0.6}
 local SHADOW_COLOR = {r = 0, g = 0, b = 0, a = 0.85}
-local LABELS_REV = 2 -- 2: no map label
+local LABELS_REV = 3 -- Interior label starts at the right edge of the power monitor.
 
 --- Trims the name, replaces control characters and limits it to MAX_NAME_LENGTH UTF-8 characters.
 --- Returns nil for an empty name.
@@ -92,14 +92,13 @@ function factorissimo.update_name_labels(factory)
     local inside_surface = factory.inside_surface
     if inside_surface and inside_surface.valid and factory.inside_door_x then
         local pole = factorissimo.get_or_create_inside_power_pole(factory)
-        local pole_position = pole.position
         ids[#ids + 1] = rendering.draw_text {
             text = name,
             surface = inside_surface,
-            target = {entity = pole, offset = {factory.inside_door_x - pole_position.x, factory.inside_door_y - 4 - pole_position.y}},
+            target = {entity = pole, offset = {1.25, 0.35}},
             color = NAME_COLOR,
             scale = 2,
-            alignment = "center",
+            alignment = "left",
             vertical_alignment = "middle",
             only_in_alt_mode = true,
             use_rich_text = rich,

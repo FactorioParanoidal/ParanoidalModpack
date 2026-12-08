@@ -209,6 +209,7 @@ local function refresh(factory, tick, interval)
     local machines, series, park, matches, station_blocker = snapshot(factory)
     local speed, efficiency = tier_for(series, #machines), tier_for(park, #machines)
     apply(state, factory.id, machines, speed, efficiency)
+    state.speed_tier, state.efficiency_tier = speed, efficiency
     indicators.update(factory, state, series, park, #machines, speed, efficiency, THRESHOLDS)
     station.refresh(factory, station_blocker)
     state.tick = tick

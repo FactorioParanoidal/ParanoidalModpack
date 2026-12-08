@@ -78,7 +78,12 @@ function M.view(catalog, force_index, state, key, search)
 end
 
 local function before(a, b, sort)
-    if sort == "name" then
+    if sort == "icon" and a.icon ~= b.icon then
+        if not a.icon then return false end
+        if not b.icon then return true end
+        return a.icon < b.icon
+    end
+    if sort == "name" or sort == "icon" then
         if a.name ~= b.name then
             if a.name == nil then return false end
             if b.name == nil then return true end
@@ -97,7 +102,7 @@ local function before(a, b, sort)
     return a.id < b.id
 end
 
-function M.view_step(job)
+function M.view_step(job, first_icon)
     local nodes, ids = job.catalog.nodes, job.force.ids
     if job.phase == "reveal" then
         local node = job.reveal and nodes[job.reveal]
@@ -132,7 +137,9 @@ function M.view_step(job)
         end
         if job.included[id] then
             local n = nodes[id]
-            job.items[#job.items + 1] = {id = id, name = n.name, tier = n.tier, surface = n.surface, depth = n.depth,
+            -- Read each displayed controller at most once per catalog, and only for icon sorting.
+            if job.sort == "icon" and n.icon == nil then n.icon = n.built and first_icon(id) or false end
+            job.items[#job.items + 1] = {id = id, name = n.name, icon = n.icon, tier = n.tier, surface = n.surface, depth = n.depth,
                 power = n.power, packed = not n.built, parent = n.tree_parent, cycle = n.cycle_parent,
                 context = not job.matched[id]}
         end

@@ -70,6 +70,9 @@ Date: 2026-11-16
     - Find the first free interior slot without sorting occupied slots; update the preview's GUI geometry only when values change.
     - Reuse the specialization hover mask when the floor bounds and machine openings have not changed.
   Changes:
+    - Show chosen display icons before factory buttons, active specialization bonuses with tooltips in the list and details, and the details rename button in the upper-right corner.
+    - Open a compact card for the selected factory instead of its native storage-tank window. Reuse the dispatcher name editor and show current estimates separately from full-load consumption. Add sorting by the first displayed icon.
+    - Start interior names next to the power monitor and show southern passage destinations under the arrows on each side of the entrance.
     - Missing internal factory bindings are logged and shown in chat only with paranoidal-debug-chat enabled. Lookup results and factory behaviour are unchanged.
     - Paranoidal: the tips get language-neutral schemes (outside and inside size of the four buildings and the power pole, connection types by research, port indicators, recursion, hull and alarm; graphics/tips, pingo -s4) and the "Ports" entry an animation in which iron plates go into the building and gears come out through the ports (each outside port and its inside end are linked by a line of their own colour and route, with rings on the ports). Text fixes: the pole only has to cover the building with its supply area, the inside end of a port is at the same wall, every connection has an indicator (arrow or dot), rotation changes pipes and chests only, the siren is heard by the players inside.
   Compatibility:

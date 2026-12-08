@@ -2,7 +2,7 @@
 --   power_ratio      power satisfaction of the network the factory is wired to, from its power sensor
 --                    (factory-power-input-*: charges at 1 kW, the buffer is read and emptied here);
 --   active           a machine inside works or a generator produces (checked once a minute, see scan_factory);
---   power_use/power_gen  estimated consumption and production inside, J per tick (same scan);
+--   power_use/power_gen/power_use_max  estimated consumption, production and full-load demand, J per tick (same scan);
 --   pollution_rate   pollution released outside during the last second;
 --   uptime_since     start of the current streak of work without power shortage;
 --   clean_since      start of the current streak of work without releasing pollution;
@@ -115,8 +115,8 @@ end
 -- Add each descendant's own last measurement once. Never sum already aggregated totals:
 -- packed factories can form cycles, and a cached total would count the same machines repeatedly.
 local function nested_power(factory, child_ids)
-    if not child_ids[1] then return 0, 0 end
-    local use, gen = 0, 0
+    if not child_ids[1] then return 0, 0, 0 end
+    local use, gen, max_use = 0, 0, 0
     local seen = {[factory.id] = true}
     local pending = {{parent = factory, ids = child_ids}}
     local i = 1
@@ -131,13 +131,15 @@ local function nested_power(factory, child_ids)
                 seen[id] = true
                 use = use + (child.own_power_use or 0)
                 gen = gen + (child.own_power_gen or 0)
+                -- Old or not-yet-sampled children do not have a known peak demand.
+                max_use = max_use and child.own_power_use_max and max_use + child.own_power_use_max
                 local ids = child.child_factory_ids
                 if ids and ids[1] then pending[#pending + 1] = {parent = child, ids = ids} end
             end
         end
         i = i + 1
     end
-    return use, gen
+    return use, gen, max_use
 end
 
 -- A scan returns values, without changing the gameplay sampling clock or records.
@@ -145,7 +147,7 @@ local function scan_factory(factory, tick)
     local result = {active_tick = tick, active = false}
     local surface = factory.inside_surface
     if not (surface and surface.valid and factory.layout) then return result end
-    local use, gen, generators, generators_working = 0, 0, 0, 0
+    local use, gen, max_use, generators, generators_working = 0, 0, 0, 0, 0
     local machines, machines_working, children = 0, 0, 0
     local child_ids, waiting = {}, {}
     local solar -- nil: not read yet; false: the floor gives no solar power; else the share of full output
@@ -167,16 +169,14 @@ local function scan_factory(factory, tick)
                     end
                 end
                 if kind == "consumer" then
+                    local multiplier = info.bonus and math.max(MIN_CONSUMPTION, 1 + entity.consumption_bonus) or 1
+                    local rated = info.usage * multiplier
                     if working then
-                        local multiplier = 1
-                        if info.bonus then
-                            multiplier = 1 + entity.consumption_bonus
-                            if multiplier < MIN_CONSUMPTION then multiplier = MIN_CONSUMPTION end
-                        end
-                        use = use + info.usage * multiplier + info.drain
+                        use = use + rated + info.drain
                     else
                         use = use + info.drain
                     end
+                    max_use = max_use + rated + info.drain
                 end
             elseif kind == "generator" then
                 generators = generators + 1
@@ -201,7 +201,9 @@ local function scan_factory(factory, tick)
             elseif kind == "interface" then
                 local station = factory.power_station
                 local produced = station and station.helper == entity and (station.last_output or 0) or entity.power_production
-                use = use + entity.power_usage
+                local demand = entity.power_usage
+                use = use + demand
+                max_use = max_use + demand
                 if produced > 0 then
                     generators = generators + 1
                     generators_working = generators_working + 1
@@ -216,11 +218,12 @@ local function scan_factory(factory, tick)
             end
         end
     end
-    result.own_power_use, result.own_power_gen, result.child_factory_ids = use, gen, child_ids
-    local nested_use, nested_gen = nested_power(factory, child_ids)
+    result.own_power_use, result.own_power_gen, result.own_power_use_max, result.child_factory_ids = use, gen, max_use, child_ids
+    local nested_use, nested_gen, nested_max_use = nested_power(factory, child_ids)
     result.machines, result.machines_working, result.children = machines, machines_working, children
     result.machine_waiting, result.machine_waiting_tick = waiting, tick
     result.power_use, result.power_gen = use + nested_use, gen + nested_gen
+    result.power_use_max = nested_max_use and max_use + nested_max_use
     result.generators, result.generators_working = generators, generators_working
     result.active = machines_working > 0 or result.power_gen > 0
     return result
@@ -229,6 +232,7 @@ end
 function factorissimo.scan_factory(factory, tick)
     local result = scan_factory(factory, tick)
     factory.power_use, factory.power_gen = result.power_use, result.power_gen
+    factory.power_use_max, factory.own_power_use_max = result.power_use_max, result.own_power_use_max
     for key, value in pairs(result) do factory[key] = value end
 end
 
@@ -306,6 +310,7 @@ function factorissimo.reset_factory_stats(factory)
     factory.in_sandbox = nil
     factory.preview_stats = nil
     factory.own_power_use, factory.own_power_gen, factory.child_factory_ids = nil, nil, nil
+    factory.power_use_max, factory.own_power_use_max = nil, nil
 end
 
 -- RECORDS, MILESTONES, EXPERIENCE --

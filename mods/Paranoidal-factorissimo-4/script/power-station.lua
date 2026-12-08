@@ -2,7 +2,6 @@ local rules = require("script.power-station-rules")
 local credit = require("script.power-station-credit")
 local filters = require("script.power-station-filters")
 local indicators = require("script.specialization-indicators")
-local markers = require("script.passage-markers")
 local M = {}
 local ENERGY = "factory-specialization-power-energy"
 local TECH = "factory-specialization-optimization"
@@ -271,14 +270,7 @@ end
 
 local function update_panel(factory, state)
     local specialization = factory.specialization
-    if not specialization then return end
-    local was_visible = specialization.rows and specialization.rows[3] ~= nil
-    indicators.update_station(factory, specialization, state)
-    local is_visible = specialization.rows and specialization.rows[3] ~= nil
-    if was_visible ~= is_visible then
-        local index = storage.factory_passages and storage.factory_passages[factory.id]
-        if index then markers.update_labels(factory, index) end
-    end
+    if specialization then indicators.update_station(factory, specialization, state) end
 end
 
 function M.clear(factory)

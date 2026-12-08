@@ -5,6 +5,7 @@ local green = "[color=0.63,0.89,0.53]"
 local red = "[color=1,0.57,0.51]"
 local max_groups = 6
 local rows = {"speed", "efficiency"}
+local steam_engine_items = {"steam-engine", "bob-steam-engine-2", "bob-steam-engine-3"}
 local panel_size = prototypes.entity[prefix .. rows[1]].selection_box.right_bottom
 local first_row_offset, row_spacing = 4.4, 2.1
 local layout_revision = 1
@@ -16,6 +17,15 @@ local tooltip_schema = "v3\0"
 local inactive_icon_color = {0.5, 0.5, 0.5, 0.65}
 -- At the reference Full HD view (~26 px/tile), world scale 1.38 matches the old screen scale 1.13.
 local label_scale = 1.38
+
+function M.workshop_sprite(index, tier)
+    return prefix .. rows[index] .. "-" .. tier
+end
+
+function M.station_sprite(tier)
+    local item = steam_engine_items[tier]
+    return "item/" .. (prototypes.item[item] and item or steam_engine_items[1])
+end
 
 local function destroy(row)
     local marker = row.marker
@@ -31,14 +41,6 @@ end
 
 local function row_y(factory, i)
     return factory.inside_door_y + first_row_offset + (i - 1) * row_spacing
-end
-
-function M.label_reservation(factory)
-    local state = factory.specialization
-    local third = state and state.rows and state.rows[3]
-    return {left = factory.inside_door_x - panel_size.x - 0.5,
-        right = factory.inside_door_x + panel_size.x + 0.5,
-        bottom = row_y(factory, third and 3 or #rows) + panel_size.y}
 end
 
 local function create(factory, i)
@@ -61,7 +63,7 @@ local function create(factory, i)
         right_bottom = {entity = marker, offset = {width, height}},
     }
     local icon = rendering.draw_sprite {
-        sprite = station and "item/steam-engine" or prefix .. rows[i] .. "-0", tint = inactive_icon_color,
+        sprite = station and "item/steam-engine" or M.workshop_sprite(i, 0), tint = inactive_icon_color,
         surface = surface, forces = {force}, target = {entity = marker, offset = {1.15 - width, 0}},
         x_scale = icon_scale, y_scale = icon_scale, render_layer = "entity-info-icon",
     }
@@ -136,7 +138,7 @@ local function update_row(row, index, groups, total, tier, thresholds)
         row.text.scale = label_scale
         row.text.scale_with_zoom = false
     end
-    local sprite = prefix .. rows[index] .. "-" .. tier
+    local sprite = M.workshop_sprite(index, tier)
     -- A saved inactive row can still show the old tier-I sprite.
     if row.tier ~= tier or (tier == 0 and row.icon.sprite ~= sprite) then
         local active = tier > 0
@@ -174,6 +176,23 @@ function M.update(factory, state, series, park, total, speed, efficiency, thresh
     end
 end
 
+function M.station_caption(fuel, ecology, power)
+    local text = {"", {locale .. "station-name"}, ": "}
+    local amounts = {0, 25, 50, 100}
+    local separator = false
+    for _, entry in ipairs {{"station-fuel", fuel, false}, {"station-cleanup", ecology, false},
+        {"station-output", power, true}} do
+        if entry[2] > 0 then
+            if separator then text[#text + 1] = " · " end
+            local amount = entry[3] and entry[2] * 5 or amounts[entry[2] + 1] / 10
+            local percent = amount == 2.5 and {locale .. "station-quarter"} or {locale .. "station-percent", amount}
+            text[#text + 1] = {locale .. entry[1], percent}
+            separator = true
+        end
+    end
+    return text
+end
+
 function M.update_station(factory, state, station)
     state.rows = state.rows or {}
     local tier = station and math.max(station.fuel, station.ecology, station.power) or 0
@@ -186,23 +205,8 @@ function M.update_station(factory, state, station)
     if not row then return end
     local signature = "filters-v1:" .. station.fuel .. ":" .. station.ecology .. ":" .. station.power
     if row.signature == signature then return end
-    local icons = {"steam-engine", "bob-steam-engine-2", "bob-steam-engine-3"}
-    local item = prototypes.item[icons[tier]] and icons[tier] or "steam-engine"
-    row.icon.sprite, row.icon.color, row.text.color = "item/" .. item, {1, 1, 1, 1}, font_color
-    local text = {"", {locale .. "station-name"}, ": "}
-    local amounts = {0, 25, 50, 100}
-    local separator = false
-    for _, entry in ipairs {{"station-fuel", station.fuel, false}, {"station-cleanup", station.ecology, false},
-        {"station-output", station.power, true}} do
-        if entry[2] > 0 then
-            if separator then text[#text + 1] = " · " end
-            local amount = entry[3] and entry[2] * 5 or amounts[entry[2] + 1] / 10
-            local percent = amount == 2.5 and {locale .. "station-quarter"} or {locale .. "station-percent", amount}
-            text[#text + 1] = {locale .. entry[1], percent}
-            separator = true
-        end
-    end
-    row.text.text, row.signature = text, signature
+    row.icon.sprite, row.icon.color, row.text.color = M.station_sprite(tier), {1, 1, 1, 1}, font_color
+    row.text.text, row.signature = M.station_caption(station.fuel, station.ecology, station.power), signature
     field(row, 1, {locale .. "station-name"}, {locale .. "station-description"})
 end
 

@@ -1,9 +1,9 @@
-local Panels = require("script.specialization-indicators")
-local Markers = {revision = 3}
+local Markers = {revision = 4}
 local min, max = math.min, math.max
 local color = {r = 96 / 255, g = 208 / 255, b = 80 / 255}
 local row_step = 1.4
 local arrow_offset = 3.2 -- From the first walking cell: clear of the logistics indicator.
+local south_label_offset = 1.05 -- Below the arrowhead, in the strip above the specialization panels.
 
 -- One triangle strip per port. Repeated x coordinates join the two arrowheads to the narrow shaft.
 local arrow = {{-0.48, 0}, {-0.22, -0.23}, {-0.22, 0.23}, {-0.22, -0.06}, {-0.22, 0.06},
@@ -44,32 +44,7 @@ local function text_and_width(other)
     return {"factorissimo-dispatch.number", id}, (10 + #id) * 0.65 + 1.2
 end
 
-local function overlaps(left, right, other_left, other_right)
-    return left < other_right and other_left < right
-end
-
-local function draw_label(factory, group, wall, rows, reserve)
-    local text, width = text_and_width(storage.factories[group.id])
-    local x0, y0, edge = factory.inside_x, factory.inside_y, factory.layout.inside_size / 2 + 4
-    local x, y, align = x0, y0, "center"
-    if wall == 2 or wall == 4 then
-        local east = wall == 2
-        x, y, align = x0 + (east and edge or -edge), group.center, east and "left" or "right"
-    else
-        local south = wall == 3
-        x = group.center
-        local left, right = x - width / 2, x + width / 2
-        local row = 1
-        if south and (overlaps(left, right, reserve.left, reserve.right)
-            or (group.first < factory.inside_door_x and group.last > factory.inside_door_x)) then
-            -- Reserve the gate and the bonus panels even before the research makes them visible.
-            row = max(1, 1 + math.ceil((reserve.bottom + 1 - (y0 + edge)) / row_step))
-        end
-        -- Groups are sorted left to right; only the previous right edge of each row matters.
-        while rows[row] and left < rows[row] do row = row + 1 end
-        rows[row] = right
-        y = y0 + (south and 1 or -1) * (edge + (row - 1) * row_step)
-    end
+local function draw_caption(factory, text, x, y, align)
     return rendering.draw_text {
         text = text,
         surface = factory.inside_surface,
@@ -83,39 +58,84 @@ local function draw_label(factory, group, wall, rows, reserve)
     }
 end
 
+local function draw_wall_label(factory, group, wall, rows)
+    local text, width = text_and_width(storage.factories[group.id])
+    local edge = factory.layout.inside_size / 2 + 4
+    if wall == 2 or wall == 4 then
+        local east = wall == 2
+        return draw_caption(factory, text, factory.inside_x + (east and edge or -edge), group.center, east and "left" or "right")
+    end
+    -- Keep the northern labels staggered outwards when two names overlap.
+    local left, right, row = group.center - width / 2, group.center + width / 2, 1
+    while rows[row] and left < rows[row] do row = row + 1 end
+    rows[row] = right
+    return draw_caption(factory, text, group.center, factory.inside_y - edge - (row - 1) * row_step, "center")
+end
+
+local function draw_south_labels(factory, groups, side, labels)
+    -- Lay out from the gate towards the edge. Never push a long name down behind the panels.
+    local gate = factory.inside_door_x
+    local monitor_x = factory.inside_x + (factory.layout.inside_energy_x or gate - factory.inside_x - 4)
+    local bound = side == -1 and min(gate - 2.6, monitor_x - 1.15) or gate + 2.6
+    table.sort(groups, function(a, b)
+        return a.center * side < b.center * side or a.center == b.center and a.id < b.id
+    end)
+    for _, group in ipairs(groups) do
+        local text, width = text_and_width(storage.factories[group.id])
+        local half = width * 0.4
+        local x = side == -1 and min(group.center, bound - half) or max(group.center, bound + half)
+        labels[side .. ":" .. group.id] = draw_caption(factory, text, x, group.arrow_y + south_label_offset, "center")
+        bound = x + side * (half + 0.3)
+    end
+end
+
 function Markers.update_labels(factory, index)
     Markers.clear_labels(index)
     if not (factory and factory.inside_surface and factory.inside_surface.valid) then return end
 
-    local by_destination, walls = {}, {{}, {}, {}, {}}
+    local by_destination, walls, south = {}, {{}, {}, {}, {}}, {[-1] = {}, [1] = {}}
     for _, endpoint in pairs(index.ports) do
         local id = endpoint.other
         local wall = wall_number(endpoint)
         local axis = (endpoint.dx == 0 and endpoint.x or endpoint.y) + 0.5
         local group = by_destination[id]
         if not group or wall < group.wall then
-            by_destination[id] = {id = id, wall = wall, first = axis, last = axis}
-        elseif wall == group.wall then
-            group.first, group.last = min(group.first, axis), max(group.last, axis)
+            group = {wall = wall, parts = {}}
+            by_destination[id] = group
+        end
+        if wall == group.wall then
+            local side = wall == 3 and (axis < factory.inside_door_x and -1 or 1) or 0
+            local part = group.parts[side]
+            local arrow_y = endpoint.y + 0.5 + arrow_offset
+            if part then
+                part.first, part.last = min(part.first, axis), max(part.last, axis)
+                part.arrow_y = max(part.arrow_y, arrow_y)
+            else
+                group.parts[side] = {id = id, first = axis, last = axis, arrow_y = arrow_y}
+            end
         end
     end
     for id, group in pairs(by_destination) do
         if storage.factories[id] then
-            local wall = walls[group.wall]
-            group.center = (group.first + group.last) / 2
-            wall[#wall + 1] = group
+            for side, part in pairs(group.parts) do
+                local dest = side == 0 and walls[group.wall] or south[side]
+                part.center = (part.first + part.last) / 2
+                dest[#dest + 1] = part
+            end
         end
     end
 
-    local reserve = Panels.label_reservation(factory)
-    index.labels = {}
+    local labels = {}
+    index.labels = labels
     for wall, groups in ipairs(walls) do
         table.sort(groups, function(a, b) return a.center < b.center or a.center == b.center and a.id < b.id end)
         local rows = {}
         for _, group in ipairs(groups) do
-            index.labels[group.id] = draw_label(factory, group, wall, rows, reserve)
+            labels[group.id] = draw_wall_label(factory, group, wall, rows)
         end
     end
+    draw_south_labels(factory, south[-1], -1, labels)
+    draw_south_labels(factory, south[1], 1, labels)
 end
 
 return Markers

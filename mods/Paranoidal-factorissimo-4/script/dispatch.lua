@@ -7,17 +7,20 @@
 
 local mod_gui = require("mod-gui")
 local model = require("script.dispatch-model")
+local indicators = require("script.specialization-indicators")
 
 local FRAME = "factorissimo_dispatch_frame"
+local GUI_SCHEMA = 4
 local BUTTON = "factorissimo_dispatch_button"
 local P = "fdisp_" -- names of interactive elements
 local MOD_NAME = script.mod_name
 local PAGE_SIZE = 20
 local MAX_ICONS = 8
+local BONUS_ICON_SIZE = 22
 local CAMERA_SIZE = 280
 local LIGHT_REFRESH = 120
 local UNLOCK_TECHNOLOGY = "factory-architecture-t1"
-local SORTS = {"id", "name", "tier", "place", "power"}
+local SORTS = {"id", "name", "tier", "place", "power", "icon"}
 
 local floor = math.floor
 
@@ -153,8 +156,9 @@ local function status_of(factory)
     return "utility/status_working", {"factorissimo-dispatch.status-working"}, false
 end
 
-local function overlay_icons(factory)
+local function overlay_icons(factory, limit)
     local icons = {}
+    limit = limit or MAX_ICONS
     local controller = factory.inside_overlay_controller
     if not (controller and controller.valid) then return icons end
     local behavior = controller.get_control_behavior()
@@ -168,12 +172,17 @@ local function overlay_icons(factory)
                     if kind == "virtual" then kind = "virtual-signal" end
                     local path = kind .. "/" .. value.name
                     if valid_sprite(path) then icons[#icons + 1] = path end
-                    if #icons >= MAX_ICONS then return icons end
+                    if #icons >= limit then return icons end
                 end
             end
         end
     end
     return icons
+end
+
+local function first_overlay_icon(id)
+    local factory = storage.factories[id]
+    return factory and overlay_icons(factory, 1)[1] or false
 end
 
 local POWER_PREFIXES = {{1e9, "si-prefix-symbol-giga"}, {1e6, "si-prefix-symbol-mega"}, {1e3, "si-prefix-symbol-kilo"}}
@@ -311,7 +320,7 @@ factorissimo.register_delayed_function("dispatch-work", function()
             local done
             for _ = 1, 32 do
                 if job.kind == "catalog" then done = model.catalog_step(job, storage.factories, describe)
-                else done = model.view_step(job) end
+                else done = model.view_step(job, first_overlay_icon) end
                 if done then break end
             end
             if done then
@@ -410,6 +419,46 @@ local function tool_button(parent, action, sprite, tooltip, id)
     return button
 end
 
+local function add_icon(parent, path, size, tooltip)
+    local icon = parent.add {type = "sprite", sprite = path, tooltip = tooltip}
+    icon.style.size = size
+    icon.style.stretch_image_to_widget_size = true
+end
+
+local function add_bonus_strip(parent)
+    local flow = parent.add {type = "flow", name = "bonus_icons", direction = "horizontal"}
+    flow.style.horizontal_spacing = 2
+    return flow
+end
+
+-- Read the applied tiers from the existing specialization pass. Older saves kept workshop tiers in the panels.
+local function update_bonus_strip(flow, factory, keep_space)
+    local specialization = factory.built and not factory.inactive and factory.specialization
+    local rows = specialization and specialization.rows
+    local speed = specialization and (specialization.speed_tier or (rows and rows[1] and rows[1].tier)) or 0
+    local efficiency = specialization and (specialization.efficiency_tier or (rows and rows[2] and rows[2].tier)) or 0
+    local station = specialization and factory.power_station
+    if station and station.dirty then station = nil end
+    local fuel, ecology, power = station and station.fuel or 0, station and station.ecology or 0, station and station.power or 0
+    local last = flow.tags
+    if last.speed == speed and last.efficiency == efficiency and last.fuel == fuel
+        and last.ecology == ecology and last.power == power then return end
+    flow.tags = {speed = speed, efficiency = efficiency, fuel = fuel, ecology = ecology, power = power}
+    flow.clear()
+    if speed > 0 then
+        add_icon(flow, indicators.workshop_sprite(1, speed), BONUS_ICON_SIZE, {"factorissimo-dispatch.bonus-speed", speed * 5})
+    end
+    if efficiency > 0 then
+        add_icon(flow, indicators.workshop_sprite(2, efficiency), BONUS_ICON_SIZE, {"factorissimo-dispatch.bonus-efficiency", efficiency * 5})
+    end
+    local steam_tier = math.max(fuel, ecology, power)
+    if steam_tier > 0 then
+        add_icon(flow, indicators.station_sprite(steam_tier), BONUS_ICON_SIZE,
+            {"", indicators.station_caption(fuel, ecology, power), "\n\n", {"factory-specialization.station-description"}})
+    end
+    flow.visible = keep_space or speed > 0 or efficiency > 0 or steam_tier > 0
+end
+
 local function add_row(list_flow, factory, selected, entry, slot, revision)
     local id = factory.id
     local container = list_flow[tostring(slot)]
@@ -425,6 +474,7 @@ local function add_row(list_flow, factory, selected, entry, slot, revision)
             if expand.sprite ~= sprite then expand.sprite = sprite end
         end
         update_status(row.row_info.status, factory)
+        update_bonus_strip(row.bonus_icons, factory, true)
         update_power_label(row.power_label, factory)
         return
     end
@@ -443,8 +493,18 @@ local function add_row(list_flow, factory, selected, entry, slot, revision)
         end
     end
     row.style.vertical_align = "center"
-    row.style.horizontal_spacing = 8
+    row.style.horizontal_spacing = 6
     row.style.padding = {4, 6, 4, 4}
+
+    -- Keep all selected signals, with smaller icons only when the compact column would grow taller than the row.
+    local paths = overlay_icons(factory)
+    local columns = #paths <= 2 and 1 or 2
+    local size = columns == 1 and 24 or (#paths <= 6 and 16 or 12)
+    local icons = row.add {type = "table", column_count = columns}
+    icons.style.width = 34
+    icons.style.horizontal_spacing = 2
+    icons.style.vertical_spacing = 2
+    for _, path in ipairs(paths) do add_icon(icons, path, size) end
 
     local layout_name = factory.layout.name
     local picture = row.add {
@@ -475,15 +535,9 @@ local function add_row(list_flow, factory, selected, entry, slot, revision)
     if entry.cycle then place.caption = {"factorissimo-dispatch.cycle-link", tostring(entry.cycle)} end
     add_status(info, factory)
 
-    local icons = row.add {type = "table", column_count = 4}
-    icons.style.width = 4 * 26
-    icons.style.horizontal_spacing = 2
-    icons.style.vertical_spacing = 2
-    for _, path in pairs(overlay_icons(factory)) do
-        local sprite = icons.add {type = "sprite", sprite = path}
-        sprite.style.size = 24
-        sprite.style.stretch_image_to_widget_size = true
-    end
+    local bonuses = add_bonus_strip(row)
+    bonuses.style.width = 3 * BONUS_ICON_SIZE + 4
+    update_bonus_strip(bonuses, factory, true)
 
     local filler = row.add {type = "empty-widget"}
     filler.style.horizontally_stretchable = true
@@ -673,7 +727,7 @@ local function fill_alarm(summary, factory)
         or {"factorissimo-dispatch.alarm-source-missing"}
 end
 
-local function fill_info(info, factory, summary)
+local function fill_info(info, factory, summary, compact)
     summary = summary or info
     local layout = factory.layout
     local status_sprite, status_caption = status_of(factory)
@@ -691,9 +745,12 @@ local function fill_info(info, factory, summary)
     add_info(summary, "info-power", power)
     fill_alarm(summary, factory)
 
-    local use, gen = factory.power_use, factory.power_gen or 0
-    add_info(info, "info-consumption", use and {"factorissimo-dispatch.approx", format_power(use)} or {"factorissimo-dispatch.measuring"},
-        {"factorissimo-dispatch.power-scope"})
+    local use, gen, max_use = factory.power_use, factory.power_gen or 0, factory.power_use_max
+    local measuring = {"factorissimo-dispatch.measuring"}
+    add_info(info, "info-current-consumption", use and {"factorissimo-dispatch.approx", format_power(use)} or measuring,
+        {"factorissimo-dispatch.power-current-scope"})
+    add_info(info, "info-consumption", max_use and {"factorissimo-dispatch.approx", format_power(max_use)} or measuring,
+        {"factorissimo-dispatch.power-max-scope"})
     local generators = factory.generators or 0
     local producing = use and (generators > 0 or gen > 0)
     add_info(info, "info-production", producing and format_power(gen) or nil,
@@ -702,6 +759,7 @@ local function fill_info(info, factory, summary)
     local balance = use and (net == 0 and format_power(0) or net > 0 and {"", "[color=#80e080]+", format_power(net), "[/color]"}
         or {"", "−", format_power(-net)}) or nil
     add_info(info, "info-balance", balance, {"factorissimo-dispatch.balance-tooltip"})
+    if compact then return end
 
     local used, by_type = 0, {}
     for _, conn in pairs(factory.connections or {}) do
@@ -779,9 +837,11 @@ end
 
 local function build_details(frame, player, state)
     local details = frame.body.details.scroll.content
+    local compact = frame.tags.compact
     local factory = state.selected and storage.factories[state.selected]
     if not (factory and is_standing(factory, player.force.index)) then
         state.selected = nil
+        if compact then return false end
         if details.select_hint then return end
         details.clear()
         details.tags = {}
@@ -793,12 +853,13 @@ local function build_details(frame, player, state)
     end
 
     if details.tags.id == factory.id and details.info then
-        fill_info(details.info, factory, details.summary)
+        fill_info(details.info, factory, details.summary, compact)
         update_path(details, factory)
         details.rename.visible = state.rename_id == factory.id
-        local title = details.header.titles.title
+        local titles = details.header.titles
+        update_bonus_strip(titles.bonus_icons, factory)
         local caption = factorissimo.factory_caption(factory)
-        if not same_caption(title.caption, caption) then title.caption = caption end
+        if not same_caption(titles.title.caption, caption) then titles.title.caption, titles.title.tooltip = caption, caption end
         return
     end
 
@@ -807,18 +868,21 @@ local function build_details(frame, player, state)
     local layout = factory.layout
 
     local header = details.add {type = "flow", name = "header", direction = "horizontal"}
-    header.style.vertical_align = "center"
+    header.style.vertical_align = "top"
     header.style.horizontal_spacing = 8
-    local picture = header.add {type = "sprite", sprite = picture_of(layout.name)}
-    picture.style.size = 72
-    picture.style.stretch_image_to_widget_size = true
+    header.style.horizontally_stretchable = true
+    add_icon(header, picture_of(layout.name), 72)
     local titles = header.add {type = "flow", name = "titles", direction = "vertical"}
-    local title = titles.add {type = "label", name = "title", caption = factorissimo.factory_caption(factory), style = "caption_label"}
-    title.style.maximal_width = 220
-    titles.add {type = "label", caption = {"factorissimo-dispatch.tier-line", entity_name_of(layout.name), tostring(factory.id),
+    titles.style.horizontally_stretchable = true
+    local caption = factorissimo.factory_caption(factory)
+    local title = titles.add {type = "label", name = "title", caption = caption, style = "caption_label", tooltip = caption}
+    title.style.maximal_width = 180
+    local tier = titles.add {type = "label", name = "tier_line", caption = {"factorissimo-dispatch.tier-line", entity_name_of(layout.name), tostring(factory.id),
         tostring(layout.inside_size)}}
+    tier.style.maximal_width = 180
+    update_bonus_strip(add_bonus_strip(titles), factory)
 
-    tool_button(titles, "rename", "utility/rename_icon", {"factorissimo-dispatch.rename-tooltip"}, factory.id)
+    tool_button(header, "rename", "utility/rename_icon", {"factorissimo-dispatch.rename-tooltip"}, factory.id)
     details.add {type = "flow", name = "path", direction = "horizontal"}
     update_path(details, factory)
 
@@ -847,9 +911,9 @@ local function build_details(frame, player, state)
         button.style.horizontally_stretchable = true
     end
 
-    local camera_frame = details.add {type = "frame", style = "deep_frame_in_shallow_frame"}
     local surface = factory.inside_surface
-    if surface and surface.valid then
+    if not compact and surface and surface.valid then
+        local camera_frame = details.add {type = "frame", style = "deep_frame_in_shallow_frame"}
         local camera = camera_frame.add {
             type = "camera",
             name = "camera",
@@ -864,20 +928,21 @@ local function build_details(frame, player, state)
     local info = details.add {type = "table", name = "info", column_count = 2}
     info.style.horizontal_spacing = 8
     info.style.vertical_spacing = 2
-    fill_info(info, factory, summary)
+    fill_info(info, factory, summary, compact)
 end
 
-local open
+local open, close
 local function refresh(player)
     local frame = get_frame(player)
     if not frame then return end
-    if frame.tags.schema ~= 2 then open(player); return end
+    local compact = frame.tags.compact
+    if frame.tags.schema ~= GUI_SCHEMA then open(player, compact); return end
     local state = player_state(player)
-    build_list(frame, player, state)
-    build_details(frame, player, state)
+    if not compact then build_list(frame, player, state) end
+    if build_details(frame, player, state) == false then close(player) end
 end
 
-local function close(player)
+close = function(player)
     local frame = get_frame(player)
     if frame then frame.destroy() end
     local dispatch = storage.dispatch
@@ -889,33 +954,7 @@ local function close(player)
     end
 end
 
-open = function(player)
-    close(player)
-    local state = player_state(player)
-    local frame = player.gui.screen.add {type = "frame", name = FRAME, direction = "vertical", tags = {schema = 2}}
-    local resolution, scale = player.display_resolution, player.display_scale
-    local height = math.max(240, math.min(560, floor(resolution.height / scale) - 100))
-    if state.location then
-        frame.location = {x = math.max(0, math.min(state.location.x, resolution.width - 1040 * scale)),
-            y = math.max(0, math.min(state.location.y, resolution.height - (height + 80) * scale))}
-    else
-        frame.auto_center = true
-    end
-
-    local titlebar = frame.add {type = "flow", direction = "horizontal", style = "frame_header_flow"}
-    titlebar.drag_target = frame
-    titlebar.add {type = "label", caption = {"factorissimo-dispatch.title"}, style = "frame_title", ignored_by_interaction = true}
-    local drag = titlebar.add {type = "empty-widget", style = "draggable_space_header", ignored_by_interaction = true}
-    drag.style.height = 24
-    drag.style.horizontally_stretchable = true
-    titlebar.add {type = "sprite-button", name = P .. "refresh", sprite = "utility/refresh", style = "frame_action_button",
-        tooltip = {"factorissimo-dispatch.refresh"}}
-    titlebar.add {type = "sprite-button", name = P .. "close", sprite = "utility/close", style = "frame_action_button",
-        tooltip = {"gui.close-instruction"}}
-
-    local body = frame.add {type = "flow", name = "body", direction = "horizontal"}
-    body.style.horizontal_spacing = 12
-
+local function add_list_pane(body, state, height)
     local left = body.add {type = "frame", name = "left", direction = "vertical", style = "inside_deep_frame"}
     local nav = left.add {type = "flow", name = "nav", direction = "horizontal"}
     nav.style.vertical_align = "center"
@@ -953,6 +992,47 @@ open = function(player)
     local filler = footer.add {type = "empty-widget"}
     filler.style.horizontally_stretchable = true
     footer.add {type = "label", name = "summary"}
+end
+
+local function unlocked(force)
+    local technology = force.technologies[UNLOCK_TECHNOLOGY]
+    return technology == nil or technology.researched
+end
+
+open = function(player, compact)
+    close(player)
+    local state = player_state(player)
+    local frame = player.gui.screen.add {type = "frame", name = FRAME, direction = "vertical",
+        tags = {schema = GUI_SCHEMA, compact = compact}}
+    local resolution, scale = player.display_resolution, player.display_scale
+    local height = math.max(240, math.min(compact and 320 or 560, floor(resolution.height / scale) - 100))
+    if not compact and state.location then
+        frame.location = {x = math.max(0, math.min(state.location.x, resolution.width - 1040 * scale)),
+            y = math.max(0, math.min(state.location.y, resolution.height - (height + 80) * scale))}
+    else
+        frame.auto_center = true
+    end
+
+    local titlebar = frame.add {type = "flow", name = "titlebar", direction = "horizontal", style = "frame_header_flow"}
+    titlebar.drag_target = frame
+    titlebar.add {type = "label", caption = {compact and "factorissimo-dispatch.card-title" or "factorissimo-dispatch.title"},
+        style = "frame_title", ignored_by_interaction = true}
+    local drag = titlebar.add {type = "empty-widget", style = "draggable_space_header", ignored_by_interaction = true}
+    drag.style.height = 24
+    drag.style.horizontally_stretchable = true
+    if compact then
+        titlebar.add {type = "sprite-button", name = P .. "dispatcher", sprite = "utility/list_view", style = "frame_action_button",
+            tooltip = {"factorissimo-dispatch.title"}, enabled = unlocked(player.force)}
+    else
+        titlebar.add {type = "sprite-button", name = P .. "refresh", sprite = "utility/refresh", style = "frame_action_button",
+            tooltip = {"factorissimo-dispatch.refresh"}}
+    end
+    titlebar.add {type = "sprite-button", name = P .. "close", sprite = "utility/close", style = "frame_action_button",
+        tooltip = {"gui.close-instruction"}}
+
+    local body = frame.add {type = "flow", name = "body", direction = "horizontal"}
+    body.style.horizontal_spacing = 12
+    if not compact then add_list_pane(body, state, height) end
 
     local details = body.add {type = "frame", name = "details", direction = "vertical", style = "inside_shallow_frame_with_padding"}
     details.style.width = 340
@@ -963,35 +1043,35 @@ open = function(player)
     details_scroll.style.horizontally_stretchable = true
     local content = details_scroll.add {type = "flow", name = "content", direction = "vertical"}
     content.style.vertical_spacing = 6
+    content.style.horizontally_stretchable = true
 
     storage.dispatch.open[player.index] = true
     refresh(player)
-    player.opened = frame
+    if frame.valid then player.opened = frame end
 end
 
 local function toggle(player)
-    if get_frame(player) then close(player) else open(player) end
+    local frame = get_frame(player)
+    if frame and not frame.tags.compact then close(player) else open(player) end
 end
 
 -- BUTTON --
-
-local function unlocked(force)
-    local technology = force.technologies[UNLOCK_TECHNOLOGY]
-    return technology == nil or technology.researched
-end
 
 local function update_button(player)
     if not (player and player.valid) then return end
     local flow = mod_gui.get_button_flow(player)
     local button = flow[BUTTON]
-    if unlocked(player.force) then
+    local available, frame = unlocked(player.force), get_frame(player)
+    local compact = frame and frame.tags.compact
+    if compact then frame.titlebar[P .. "dispatcher"].enabled = available end
+    if available then
         if not button then
             flow.add {type = "sprite-button", name = BUTTON, sprite = "factorissimo-dispatch-button", style = mod_gui.button_style,
                 tooltip = {"factorissimo-dispatch.button-tooltip"}}
         end
     else
         if button then button.destroy() end
-        close(player)
+        if frame and not compact then close(player) end
     end
 end
 
@@ -1082,7 +1162,8 @@ end)
 factorissimo.on_event(defines.events.on_forces_merged, function() factorissimo.dispatch_changed() end)
 factorissimo.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, function(event)
     local player = game.get_player(event.player_index)
-    if player and get_frame(player) then open(player) end
+    local frame = player and get_frame(player)
+    if frame then open(player, frame.tags.compact) end
 end)
 
 -- GUI EVENTS --
@@ -1099,16 +1180,18 @@ local function camera_to(player, surface, position)
     factorissimo.camera_teleport(player, surface, position)
 end
 
-local function factory_of(element, player)
-    local id = element.tags and element.tags.id
-    local factory = id and storage.factories[id]
+local function standing_factory(factory, player)
     if not (factory and is_standing(factory, player.force.index) and factory.building.surface == factory.outside_surface) then return end
     local position = factory.building.position
     if position.x == factory.outside_x and position.y == factory.outside_y then return factory end
 end
 
-local function select_factory(player, id)
-    local state = player_state(player)
+local function factory_of(element, player)
+    local id = element.tags and element.tags.id
+    return standing_factory(id and storage.factories[id], player)
+end
+
+local function remember_selection(state, id)
     if state.selected and state.selected ~= id then
         state.history[#state.history + 1] = state.selected
         if #state.history > 20 then table.remove(state.history, 1) end
@@ -1117,11 +1200,24 @@ local function select_factory(player, id)
     state.reveal = id
     state.scroll_selected = true
     if state.view == "tree" and not (state.result and state.result.positions[id]) then query_changed(state) end
-    local frame = get_frame(player)
-    if not frame then return end
-    build_list(frame, player, state)
-    build_details(frame, player, state)
 end
+
+local function select_factory(player, id)
+    remember_selection(player_state(player), id)
+    refresh(player)
+end
+
+factorissimo.on_event(defines.events.on_gui_opened, function(event)
+    local entity = event.entity
+    if not (event.gui_type == defines.gui_type.entity and entity and entity.valid and entity.type == BUILDING_TYPE) then return end
+    local player = game.get_player(event.player_index)
+    if not (player and player.opened == entity) then return end
+    local factory = standing_factory(storage.factories_by_entity[entity.unit_number], player)
+    if not (factory and factory.building == entity) then return end
+    -- The hull uses a storage-tank prototype, but its tank UI is not a factory control.
+    remember_selection(player_state(player), factory.id)
+    open(player, true)
+end)
 
 local function rename(player, factory, field)
     factorissimo.set_factory_name(factory, field.text)
@@ -1135,6 +1231,7 @@ end
 
 local click_actions = {
     close = function(player) close(player) end,
+    dispatcher = function(player) if unlocked(player.force) then open(player) end end,
     refresh = function(player) factorissimo.dispatch_changed(); refresh(player) end,
     list = function(player)
         local state = player_state(player); state.view = "list"; state.page = 1; query_changed(state); refresh(player)
@@ -1302,6 +1399,7 @@ gui_events[defines.events.on_gui_selection_state_changed]["^" .. P] = function(e
     elseif element.name == P .. "sort" then
         local state = player_state(player)
         state.sort = SORTS[element.selected_index] or "id"
+        state.page, state.reveal, state.scroll_selected = 1, nil, nil
         query_changed(state)
         refresh(player)
     end
@@ -1309,7 +1407,7 @@ end
 
 gui_events[defines.events.on_gui_location_changed]["^" .. FRAME .. "$"] = function(event)
     local element, player = own_element(event)
-    if element then player_state(player).location = element.location end
+    if element and not element.tags.compact then player_state(player).location = element.location end
 end
 
 factorissimo.on_event(defines.events.on_gui_closed, function(event)
