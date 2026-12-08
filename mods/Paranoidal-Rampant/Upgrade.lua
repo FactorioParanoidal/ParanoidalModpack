@@ -282,15 +282,6 @@ local function addCommandSet(queriesAndCommands)
         type = DEFINES_COMMAND_STOP
     }
 
-    queriesAndCommands.compoundSettleCommand = {
-        type = DEFINES_COMMMAD_COMPOUND,
-        structure_type = DEFINES_COMPOUND_COMMAND_RETURN_LAST,
-        commands = {
-            queriesAndCommands.wonder2Command,
-            queriesAndCommands.settleCommand
-        }
-    }
-
     queriesAndCommands.retreatCommand = {
         type = DEFINES_COMMAND_GROUP,
         group = nil,
@@ -906,18 +897,19 @@ function upgrade.attempt(universe)
 	
 	if storage.version < 161  then	-- Version 1.6.1
 		storage.version = 161
-		for chunkIndex,_ in pairs(universe.chunkToPassScan) do
-			if chunkIndex and (type(attribute) == "table") then
-				local chunkIndexNew = "x"..chunkIndex[1].."y"..chunkIndex[2].."m"..chunkIndex[3]
-				local chunkData = {}
-				for i = 1, 3 do
-					chunkData[i] = chunkIndex[i]
-				end	
-				universe.chunkToPassScan[chunkIndexNew] = chunkData
-				universe.chunkToPassScan[chunkIndex] = nil
-				
-			end	
-		end	
+		local pending = universe.chunkToPassScan
+		local converted = {}
+		for key in pairs(pending) do
+			if type(key) == "table" then
+				local x, y, surfaceIndex = key[1], key[2], key[3]
+				converted["x"..x.."y"..y.."m"..surfaceIndex] = {x, y, surfaceIndex}
+				pending[key] = nil
+			end
+		end
+		-- A newer entry may already carry the live chunk reference; keep it.
+		for key, data in pairs(converted) do
+			if pending[key] == nil then pending[key] = data end
+		end
 		
 		universe.pendingMutations = {
 		["chunks"] = {},			-- {"x"..x.."y"..y.."m"..surface.index}

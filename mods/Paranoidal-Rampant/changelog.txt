@@ -51,6 +51,9 @@ Date: 2026.11.16
     - Train ambush sampling maintains a train index from events after seeding it once per surface; updates visit at most 80 entries per surface and sample at most 40 moving trains.
     - Super-hives bound heal queries. Dense colonies rotate through small cells instead of repeating a full enumeration every pulse.
   Bugfixes:
+    - Keep the two-step command for bridgehead settlers: a brief wander, then build the base.
+    - Preserve pending passability scans while converting older save data in the existing v161 migration.
+    - RFx keeps a nest or worm if its replacement fails, preserves quality, and reports partial results without turning off new enemies.
     - Use an unambiguous throw area to queue cliff passability scans when players use cliff explosives, without storing the temporary query in saves.
     - Keep the original flamethrower data when the vanilla inputs required by the turret rebalance are missing or replaced.
     - Use tier-specific descriptions for the three Space Age suppression recipes and count Aquilo silos in the existing Vulcanus evolution migration.

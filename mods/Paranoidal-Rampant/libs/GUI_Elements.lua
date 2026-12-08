@@ -376,7 +376,7 @@ end
 
 local function replaceNewEnemiesNests()
 	local universe = storage.universe
-	local totalReplaced = 0
+	local totalReplaced, totalFailed = 0, 0
 	if not universe.buildingTierLookup then
 		return
 	end
@@ -386,7 +386,6 @@ local function replaceNewEnemiesNests()
 		for i=1,buildingsTotal do
 			local building = buildings[i]
 			local entityName
-			local entityPosition = {x = 0, y = 0}
 			
 			if building.type == "turret" then
 				local wormTier = 0
@@ -414,22 +413,29 @@ local function replaceNewEnemiesNests()
 				end
 			end	
 			if entityName then
-				entityPosition.x = building.position.x
-				entityPosition.y = building.position.y
-				building.destroy()
-				surface.create_entity({name = entityName, position = entityPosition, force = "enemy"}) 
-				totalReplaced = totalReplaced + 1
-			end	
-		end	
-
-		if universe.bases then
-		    for i, base in pairs(universe.bases) do
-				base.thisIsRampantEnemy = false
-			end			
+				-- Create first: a rejected placement must not remove the original.
+				local replacement = prototypes.entity[entityName] and surface.create_entity{
+					name = entityName, position = building.position, direction = building.direction,
+					force = building.force, quality = building.quality
+				}
+				if replacement and replacement.valid and building.destroy() then
+					totalReplaced = totalReplaced + 1
+				else
+					if replacement and replacement.valid then replacement.destroy() end
+					totalFailed = totalFailed + 1
+				end
+			end
 		end
-	end	
-	game.print({"description.rampantFixed--msg_replaceNewEnemiesNests", totalReplaced})
+	end
+	if totalFailed > 0 then
+		game.print({"description.rampantFixed--msg_replaceNewEnemiesNestsPartial", totalReplaced, totalFailed})
+		return
+	end
+	for _, base in pairs(universe.bases or {}) do
+		base.thisIsRampantEnemy = false
+	end
 	universe.NEW_ENEMIES = false
+	game.print({"description.rampantFixed--msg_replaceNewEnemiesNests", totalReplaced})
 end
 
 function GUI_Elements.on_gui_click(event)
