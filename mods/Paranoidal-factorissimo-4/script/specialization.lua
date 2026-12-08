@@ -53,7 +53,7 @@ local function release(unit, entry)
 end
 
 local function clear(factory)
-    station.clear(factory)
+    station.clear(factory, true)
     local state = factory.specialization
     if not state then return end
     local slots = storage.factory_specialization_slots
@@ -211,7 +211,7 @@ local function refresh(factory, tick, interval)
     apply(state, factory.id, machines, speed, efficiency)
     state.speed_tier, state.efficiency_tier = speed, efficiency
     indicators.update(factory, state, series, park, #machines, speed, efficiency, THRESHOLDS)
-    station.refresh(factory, station_blocker)
+    station.refresh(factory, station_blocker, true)
     state.tick = tick
     inspection.update(factory, machines, matches, speed, efficiency)
     return true

@@ -53,6 +53,8 @@ Date: 2026-11-16
     - Inactive specialization indicators now use dedicated dimmed tier-0 icons; active tiers keep their existing icons.
     - Specialization labels scale with their in-world panels instead of staying small on high-density displays.
     - Aligned the workshop and power station panels, moved them below the entrance, and enlarged the power station icon to match the module icons.
+    - Aligned the nearest lower-left passage name with the power monitor and restored inline icons in passage names.
+    - Kept workshop inspection highlights without dimming the floor while the power station panel is shown.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
     - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.

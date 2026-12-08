@@ -214,6 +214,11 @@ local function has_marker(state, row, selected)
     return marker and marker.valid and marker == selected
 end
 
+function M.has_station_panel(state)
+    local row = state.rows and state.rows[3]
+    return row and row.marker and row.marker.valid or false
+end
+
 function M.redraw(player)
     local sessions = views()
     local view = sessions and sessions[player.index]
@@ -247,23 +252,32 @@ function M.redraw(player)
     local floor = floor_view(view.id)
     local snapshot = floor and floor.snapshot
     local repaint = row and snapshot and (view.paint_snapshot ~= snapshot or view.paint_row ~= row)
-    local hover = view.hover and snapshot
-    local area = (repaint or hover) and factorissimo.factory_interior_area(factory)
+    local shade = view.hover and snapshot and not M.has_station_panel(state)
+    local area = (repaint or shade) and factorissimo.factory_interior_area(factory)
     local changed = repaint and update_marks(view, factory, snapshot, row, viewers, area)
-    if hover then
+    if shade then
         update_mask(view, factory, viewers, area, changed)
     else
         clear_mask(view)
     end
 end
 
-function M.update(factory, machines, matches, speed, efficiency)
-    local floor = floor_view(factory.id, true)
-    floor.snapshot = {machines = machines, matches = matches, tiers = {speed, efficiency}}
+local function redraw_viewers(floor)
     for index in pairs(floor.players) do
         local player = game.get_player(index)
         if player and player.valid then M.redraw(player) else M.drop(index) end
     end
+end
+
+function M.station_panel_changed(factory)
+    local floor = floor_view(factory.id)
+    if floor then redraw_viewers(floor) end
+end
+
+function M.update(factory, machines, matches, speed, efficiency)
+    local floor = floor_view(factory.id, true)
+    floor.snapshot = {machines = machines, matches = matches, tiers = {speed, efficiency}}
+    redraw_viewers(floor)
 end
 
 function M.position_changed(event)

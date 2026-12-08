@@ -2,6 +2,7 @@ local rules = require("script.power-station-rules")
 local credit = require("script.power-station-credit")
 local filters = require("script.power-station-filters")
 local indicators = require("script.specialization-indicators")
+local inspection = require("script.specialization-inspection")
 local M = {}
 local ENERGY = "factory-specialization-power-energy"
 local TECH = "factory-specialization-optimization"
@@ -268,15 +269,21 @@ local function evaluate(factory, sample, previous, blocker)
     return tiers, ecology_limit
 end
 
-local function update_panel(factory, state)
+local function update_panel(factory, state, inspection_follows)
     local specialization = factory.specialization
-    if specialization then indicators.update_station(factory, specialization, state) end
+    if not specialization then return end
+    local was_visible = not inspection_follows and inspection.has_station_panel(specialization)
+    indicators.update_station(factory, specialization, state)
+    -- A workshop refresh or teardown already updates its own viewers using the new state.
+    if not inspection_follows and was_visible ~= inspection.has_station_panel(specialization) then
+        inspection.station_panel_changed(factory)
+    end
 end
 
-function M.clear(factory)
+function M.clear(factory, inspection_follows)
     graph_cache[factory.id] = nil
     filters.clear(factory)
-    update_panel(factory, nil)
+    update_panel(factory, nil, inspection_follows)
     local state = factory.power_station
     if state and state.helper and state.helper.valid then state.helper.destroy() end
     factory.power_station = nil
@@ -284,8 +291,8 @@ function M.clear(factory)
     if storage.factory_station_dirty then storage.factory_station_dirty[factory.id] = nil end
 end
 
-function M.refresh(factory, workshop_blocker)
-    if not allowed(factory) then M.clear(factory); return end
+function M.refresh(factory, workshop_blocker, inspection_follows)
+    if not allowed(factory) then M.clear(factory, inspection_follows); return end
     local area = factorissimo.factory_interior_area(factory)
     local previous = graph_cache[factory.id]
     local sample, blocker = snapshot(factory, area, previous, workshop_blocker)
@@ -326,7 +333,7 @@ function M.refresh(factory, workshop_blocker)
         state.helper = nil
         storage.factory_station_active[factory.id] = nil
     end
-    update_panel(factory, state)
+    update_panel(factory, state, inspection_follows)
 end
 
 local function queue_refresh(factory)

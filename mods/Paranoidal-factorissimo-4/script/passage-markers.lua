@@ -1,4 +1,4 @@
-local Markers = {revision = 4}
+local Markers = {revision = 5}
 local min, max = math.min, math.max
 local color = {r = 96 / 255, g = 208 / 255, b = 80 / 255}
 local row_step = 1.4
@@ -55,6 +55,7 @@ local function draw_caption(factory, text, x, y, align)
         scale = 1.15,
         color = color,
         only_in_alt_mode = true,
+        use_rich_text = true,
     }
 end
 
@@ -72,20 +73,37 @@ local function draw_wall_label(factory, group, wall, rows)
     return draw_caption(factory, text, group.center, factory.inside_y - edge - (row - 1) * row_step, "center")
 end
 
+local function south_left_boundary(factory, gate)
+    local monitor = factory._inside_power_pole
+    if monitor and monitor.valid and monitor.surface == factory.inside_surface then
+        return min(gate - 2.6, monitor.selection_box.left_top.x)
+    end
+    local monitor_x = factory.inside_x + (factory.layout.inside_energy_x or gate - factory.inside_x - 4)
+    return min(gate - 2.6, monitor_x - 1.15)
+end
+
 local function draw_south_labels(factory, groups, side, labels)
+    if #groups == 0 then return end
     -- Lay out from the gate towards the edge. Never push a long name down behind the panels.
     local gate = factory.inside_door_x
-    local monitor_x = factory.inside_x + (factory.layout.inside_energy_x or gate - factory.inside_x - 4)
-    local bound = side == -1 and min(gate - 2.6, monitor_x - 1.15) or gate + 2.6
+    local left = side == -1
+    local bound = left and south_left_boundary(factory, gate) or gate + 2.6
     table.sort(groups, function(a, b)
         return a.center * side < b.center * side or a.center == b.center and a.id < b.id
     end)
-    for _, group in ipairs(groups) do
+    for i, group in ipairs(groups) do
         local text, width = text_and_width(storage.factories[group.id])
         local half = width * 0.4
-        local x = side == -1 and min(group.center, bound - half) or max(group.center, bound + half)
-        labels[side .. ":" .. group.id] = draw_caption(factory, text, x, group.arrow_y + south_label_offset, "center")
-        bound = x + side * (half + 0.3)
+        local x, alignment
+        if left then
+            -- Let the renderer pin the end of the first name, including inline icons.
+            x, alignment = i == 1 and bound or min(group.center + half, bound), "right"
+            bound = x - width - 0.3
+        else
+            x, alignment = max(group.center, bound + half), "center"
+            bound = x + half + 0.3
+        end
+        labels[side .. ":" .. group.id] = draw_caption(factory, text, x, group.arrow_y + south_label_offset, alignment)
     end
 end
 
