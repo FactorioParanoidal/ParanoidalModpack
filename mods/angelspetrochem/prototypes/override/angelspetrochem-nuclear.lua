@@ -328,7 +328,6 @@ if mods["bobplates"] then
   OV.global_replace_technology("bob-plutonium-fuel-cell", "kovarex-enrichment-process")
   OV.disable_technology("bob-plutonium-fuel-cell")
 
-  OV.disable_recipe("bob-thorium-fuel-cell")
   if data.raw.reactor["bob-nuclear-reactor-2"] then
     data.raw.item["angels-thorium-fuel-cell"].fuel_categories = {"bob-thorium"}
     OV.add_unlock("angels-thorium-power", "bob-nuclear-reactor-2")

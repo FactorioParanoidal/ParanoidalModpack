@@ -222,8 +222,5 @@ end
 
 --Generic recipe generation
 require("prototypes.smelting-generate")
---Overrides for refining/angels internal
+-- Overrides for refining/Angels internal; flushes OV before updating recycling.
 require("prototypes.smelting-override")
-
--- EXECUTE OVERRIDES
-angelsmods.functions.OV.execute()

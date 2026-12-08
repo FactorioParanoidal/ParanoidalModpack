@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.5
 Date: 04.06.2026
+  Optimizations:
+    - Skip the empty data-updates override flush after recycling is updated.
   Bugfixes:
     - Resolve the shipped split induction furnace and pellet press sheets without Paranoidal, including late reskins and copied mixer graphics.
     - Correct historical changelog continuations and consolidate the duplicate 0.4.2 section.

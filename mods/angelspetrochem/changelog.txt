@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
+  Optimizations:
+    - Register each sodium compound replacement once when Bob hard mode and RTG are both enabled.
+    - Register identical Bob fluid conversions and the thorium-cell recipe closure once; skip the empty data-updates flush after recycling is updated.
 Date: 04.06.2026
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.

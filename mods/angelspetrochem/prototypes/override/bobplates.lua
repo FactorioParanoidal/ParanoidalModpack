@@ -5,25 +5,10 @@ local move_item = angelsmods.functions.move_item
 -- CONVERT FLUIDS TO ANGELS VERSION -------------------------------------------
 -------------------------------------------------------------------------------
 if mods["bobplates"] then
-  -- water
+  -- The other Bob fluids were already registered by petrochem-generate.
   OV.converter_fluid("bob-pure-water", "angels-water-purified")
-  OV.converter_fluid("bob-oxygen", "angels-gas-oxygen")
-  OV.converter_fluid("bob-hydrogen", "angels-gas-hydrogen")
-
-  -- nitrogen (air)
+  -- Override the earlier compressed-air mapping at this stage.
   OV.converter_fluid("bob-liquid-air", "angels-gas-oxygen")
-  OV.converter_fluid("bob-nitrogen", "angels-gas-nitrogen")
-  OV.converter_fluid("bob-nitrogen-dioxide", "angels-gas-nitrogen-dioxide")
-  OV.converter_fluid("bob-nitric-acid", "angels-liquid-nitric-acid")
-
-  -- sulfur
-  OV.converter_fluid("bob-hydrogen-sulfide", "angels-gas-hydrogen-sulfide")
-  OV.converter_fluid("bob-sulfur-dioxide", "angels-gas-sulfur-dioxide")
-
-  -- chlorine
-  OV.converter_fluid("bob-chlorine", "angels-gas-chlorine")
-  OV.converter_fluid("bob-hydrogen-chloride", "angels-gas-hydrogen-chloride")
-  OV.converter_fluid("bob-ferric-chloride-solution", "angels-liquid-ferric-chloride-solution")
 end
 
 -------------------------------------------------------------------------------

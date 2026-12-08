@@ -2,6 +2,7 @@ local OV = angelsmods.functions.OV
 local move_item = angelsmods.functions.move_item
 
 if mods["bobrevamp"] then
+  local hard_mode = mods["bobplates"] and settings.startup["bobmods-revamp-hardmode"].value
   -----------------------------------------------------------------------------
   -- SOLID FUEL ---------------------------------------------------------------
   -----------------------------------------------------------------------------
@@ -46,7 +47,7 @@ if mods["bobrevamp"] then
   -----------------------------------------------------------------------------
   -- HARDMODE -----------------------------------------------------------------
   -----------------------------------------------------------------------------
-  if mods["bobplates"] and settings.startup["bobmods-revamp-hardmode"].value then
+  if hard_mode then
     OV.hide_recipe("bob-carbon-dioxide-oil-processing")
     --disable all the recipes
     --NaClO3+H2O-->NaClO4+H2
@@ -83,26 +84,17 @@ if mods["bobrevamp"] then
   -- RTG ----------------------------------------------------------------------
   -----------------------------------------------------------------------------
   if mods["bobplates"] and settings.startup["bobmods-revamp-rtg"].value then
-    OV.global_replace_item("bob-sodium-carbonate", "angels-solid-sodium-carbonate")
-    angelsmods.functions.hide("bob-sodium-carbonate")
-
-    if settings.startup["bobmods-revamp-hardmode"].value then
+    if not hard_mode then
+      OV.global_replace_item("bob-sodium-carbonate", "angels-solid-sodium-carbonate")
+      angelsmods.functions.hide("bob-sodium-carbonate")
+    else
       OV.disable_recipe({
         "bob-ammoniated-brine",
         "bob-sodium-bicarbonate",
         "bob-sodium-carbonate", -- angels has own process of creating "angels-solid-sodium-carbonate" from saline water
       })
-
       angelsmods.functions.hide("bob-ammoniated-brine")
-
       angelsmods.functions.hide("bob-sodium-bicarbonate")
-
-      OV.global_replace_item("bob-sodium-chlorate", "angels-solid-sodium-chlorate")
-      angelsmods.functions.hide("bob-sodium-chlorate")
-
-      OV.global_replace_item("bob-sodium-perchlorate", "angels-solid-sodium-perchlorate")
-      angelsmods.functions.hide("bob-sodium-perchlorate")
-
       OV.disable_recipe({ "bob-ammonium-chloride-reprocessing" })
       angelsmods.functions.hide("bob-ammonium-chloride")
     end
