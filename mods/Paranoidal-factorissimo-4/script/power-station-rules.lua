@@ -67,14 +67,67 @@ local function max_flow(nodes, edges, sources, sinks, component_nodes)
 end
 M.max_flow = max_flow
 
-local function reachable(graph, start)
-    local seen, queue = {[start] = true}, {start}
-    for _, node in ipairs(queue) do
+local function walk(graph, queue, tail, seen, stamp, counts)
+    local head = 1
+    while head <= tail do
+        local node = queue[head]
+        if counts then counts[node] = (counts[node] or 0) + 1 end
         for _, target in ipairs(graph[node]) do
-            if not seen[target] then seen[target] = true; queue[#queue + 1] = target end
+            if seen[target] ~= stamp then
+                seen[target] = stamp
+                tail = tail + 1
+                queue[tail] = target
+            end
+        end
+        head = head + 1
+    end
+end
+
+local function reachable_from_any(graph, terminals)
+    local seen, queue = {}, {}
+    for _, terminal in ipairs(terminals) do
+        local node = terminal.node
+        if not seen[node] then seen[node] = 1; queue[#queue + 1] = node end
+    end
+    walk(graph, queue, #queue, seen, 1)
+    return seen
+end
+
+local function reach_counts(graph, terminals)
+    if #terminals == 1 then return reachable_from_any(graph, terminals) end
+    local counts, seen, queue = {}, {}, {}
+    for stamp, terminal in ipairs(terminals) do
+        local node = terminal.node
+        seen[node], queue[1] = stamp, node
+        walk(graph, queue, 1, seen, stamp, counts)
+    end
+    return counts
+end
+
+local function station_reachability(c, adjacency, reverse, generators)
+    local supply, demand, flow = c.supply, c.demand, c.flow
+    local sources, sinks = c.sources, c.sinks
+    -- If even tier I is impossible, only the generators' any-source reachability matters.
+    local sustained = #sources >= 2 and supply + EPS >= demand * surplus[1] and flow + EPS >= demand
+    local buffered = (#c.tanks > 0 or demand * reserve[1] <= EPS)
+        and math.abs(supply - demand) / math.max(supply, demand) <= 0.10 + EPS
+        and flow + EPS >= math.min(supply, demand) * 0.90
+    local need_common = demand <= EPS or sustained or buffered
+    local counts = need_common and reach_counts(adjacency, sources) or reachable_from_any(adjacency, sources)
+    for _, sink in ipairs(sinks) do
+        if counts[sink.node] and sink.entity then generators[#generators + 1] = sink.entity end
+    end
+    c.collector, c.capacity = false, 0
+    if not need_common then return end
+    local back_counts = reach_counts(reverse, sinks)
+    for _, node in ipairs(c.nodes) do
+        if counts[node] == #sources and back_counts[node] == #sinks then c.collector = true; break end
+    end
+    for _, tank in ipairs(c.tanks) do
+        if counts[tank.node] == #sources and back_counts[tank.node] == #sinks then
+            c.capacity = c.capacity + tank.capacity
         end
     end
-    return seen
 end
 
 local function thresholds(size)
@@ -84,15 +137,15 @@ local function thresholds(size)
 end
 
 -- Uniform-temperature components are deliberately conservative: do not invent a mixing model.
-function M.evaluate(snapshot, size)
-    local result = {fuel = 0, power = 0, ecology = 0, blocks = 0, generators = {}}
-    if snapshot.disqualified or #snapshot.sources == 0 or #snapshot.sinks == 0 then return result end
-    local n, adjacency, reverse, weak = snapshot.nodes, {}, {}, {}
-    for i = 1, n do adjacency[i], reverse[i], weak[i] = {}, {}, {} end
+-- The graph result needs no live filter state. Return the ceiling for a separate ecology check.
+function M.evaluate_graph(snapshot, size)
+    local result = {fuel = 0, power = 0, blocks = 0, generators = {}}
+    if snapshot.disqualified or #snapshot.sources == 0 or #snapshot.sinks == 0 then return result, 0 end
+    local n, adjacency, reverse = snapshot.nodes, {}, {}
+    for i = 1, n do adjacency[i], reverse[i] = {}, {} end
     for _, edge in ipairs(snapshot.edges) do
         local a, b = edge[1], edge[2]
         adjacency[a][#adjacency[a] + 1], reverse[b][#reverse[b] + 1] = b, a
-        weak[a][#weak[a] + 1], weak[b][#weak[b] + 1] = b, a
     end
     local components, owner = {}, {}
     for i = 1, n do
@@ -101,7 +154,10 @@ function M.evaluate(snapshot, size)
             components[#components + 1] = c
             owner[i] = c
             for _, node in ipairs(c.nodes) do
-                for _, target in ipairs(weak[node]) do
+                for _, target in ipairs(adjacency[node]) do
+                    if not owner[target] then owner[target] = c; c.nodes[#c.nodes + 1] = target end
+                end
+                for _, target in ipairs(reverse[node]) do
                     if not owner[target] then owner[target] = c; c.nodes[#c.nodes + 1] = target end
                 end
             end
@@ -146,26 +202,10 @@ function M.evaluate(snapshot, size)
                     loss = loss + sink.rate * (1 - math.max(0, fraction))
                 end
             end
-            local flow = max_flow(n, c.edges, c.sources, compatible, c.nodes)
+            local flow = #compatible > 0 and max_flow(n, c.edges, c.sources, compatible, c.nodes) or 0
             if flow > EPS then
-                c.sinks, c.supply, c.demand, c.flow, c.loss = compatible, supply, demand, flow, loss
-                local counts, back_counts = {}, {}
-                for _, source in ipairs(c.sources) do
-                    for node in pairs(reachable(adjacency, source.node)) do counts[node] = (counts[node] or 0) + 1 end
-                end
-                for _, sink in ipairs(c.sinks) do
-                    for node in pairs(reachable(reverse, sink.node)) do back_counts[node] = (back_counts[node] or 0) + 1 end
-                    if counts[sink.node] and sink.entity then result.generators[#result.generators + 1] = sink.entity end
-                end
-                c.collector, c.capacity = false, 0
-                for _, node in ipairs(c.nodes) do
-                    if counts[node] == #c.sources and back_counts[node] == #c.sinks then c.collector = true; break end
-                end
-                for _, tank in ipairs(c.tanks) do
-                    if counts[tank.node] == #c.sources and back_counts[tank.node] == #c.sinks then
-                        c.capacity = c.capacity + tank.capacity
-                    end
-                end
+                c.sinks, c.supply, c.demand, c.flow = compatible, supply, demand, flow
+                station_reachability(c, adjacency, reverse, result.generators)
                 components_used[#components_used + 1] = c
                 total_supply, total_demand = total_supply + supply, total_demand + demand
                 rated = rated + flow
@@ -174,9 +214,11 @@ function M.evaluate(snapshot, size)
         end
     end
     result.blocks = rated / 60
-    if total_demand <= EPS then return result end
+    if total_demand <= EPS then return result, 0 end
+    local ecology_limit = 0
     for tier = 1, 3 do
         if result.blocks + EPS >= threshold[tier] then
+            ecology_limit = tier
             local imbalance = math.abs(total_supply - total_demand) / math.max(total_supply, total_demand)
             local bad, weight = 0, 0
             local all_power = true
@@ -195,11 +237,24 @@ function M.evaluate(snapshot, size)
             if imbalance <= tolerance[tier] + EPS and (tier == 1 or bad <= weight * (tier == 2 and 0.05 or 0.02) + EPS)
                 and (tier < 3 or waste <= total_demand * 0.01 + EPS) then result.fuel = tier end
             if all_power and #components_used > 0 then result.power = tier end
-            if (snapshot.pollution or 0) > EPS and (snapshot.cleaning or 0) + EPS >= snapshot.pollution * cleaning[tier] then
-                result.ecology = tier
-            end
         end
     end
+    return result, ecology_limit
+end
+
+function M.ecology_tier(limit, pollution, serviced)
+    if limit > 0 and (pollution or 0) > EPS then
+        local cleaned = (serviced or 0) + EPS
+        for tier = limit, 1, -1 do
+            if cleaned >= pollution * cleaning[tier] then return tier end
+        end
+    end
+    return 0
+end
+
+function M.evaluate(snapshot, size)
+    local result, limit = M.evaluate_graph(snapshot, size)
+    result.ecology = M.ecology_tier(limit, snapshot.pollution, snapshot.cleaning)
     return result
 end
 

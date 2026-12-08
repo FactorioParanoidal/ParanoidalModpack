@@ -142,12 +142,14 @@ end
 
 local function snapshot(factory)
     local machines, series, park, machine_series, machine_models = {}, {}, {}, {}, {}
+    local station_blocker
     local area = factorissimo.factory_interior_area(factory)
     local left, right = area[1], area[2]
     for _, machine in ipairs(factory.inside_surface.find_entities_filtered {area = area, type = TYPES, force = factory.force}) do
         local p = machine.position
         -- The engine's area query uses bounding boxes; the machine's centre determines its floor.
         if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then
+            if not station_blocker and machine.unit_number and station.workshop_blocker(machine) then station_blocker = machine end
             local model = model_of(machine)
             if model then
                 local recipe = machine.get_recipe()
@@ -177,7 +179,7 @@ local function snapshot(factory)
         matches[i] = (group.recipe ~= "" and group.count == best_series and 1 or 0)
             + (machine_models[i].count == best_model and 2 or 0)
     end
-    return machines, series, park, matches
+    return machines, series, park, matches, station_blocker
 end
 
 local function apply(state, factory_id, machines, speed, efficiency)
@@ -204,11 +206,11 @@ local function refresh(factory, tick, interval)
     if not eligible(factory) then clear(factory); return end
     local state = factory.specialization
     if not state or (state.tick and tick - state.tick < interval and inspection.has_snapshot(factory)) then return end
-    local machines, series, park, matches = snapshot(factory)
+    local machines, series, park, matches, station_blocker = snapshot(factory)
     local speed, efficiency = tier_for(series, #machines), tier_for(park, #machines)
     apply(state, factory.id, machines, speed, efficiency)
     indicators.update(factory, state, series, park, #machines, speed, efficiency, THRESHOLDS)
-    station.refresh(factory)
+    station.refresh(factory, station_blocker)
     state.tick = tick
     inspection.update(factory, machines, matches, speed, efficiency)
     return true

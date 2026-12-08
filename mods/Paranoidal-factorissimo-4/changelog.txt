@@ -36,6 +36,7 @@ Date: 2026-11-16
     - Validate external-room doors and observer policies before admission, retry blocked emergency returns, account for detached visitor bodies, use the correct force-merge event fields, and quarantine equipment holding fluids.
     - External-room travel shares the existing cooldown, transit surface and recovery authority. Ordinary factory doors keep priority, a recognized blocked passage cannot fall through to another route, and unknown room contents quarantine only their plot.
     - Ecology boosts serviced air cleaners without discounting exported pollution; old clouds and nested transfers no longer receive a repeated export discount. Other local effects and original boiler/engine identities are preserved.
+    - Blueprint ghosts no longer suspend steam-station bonuses or occupy a station refresh slot. Building the actual equipment still triggers a refresh.
     - Operation Optimization uses the mod's tier-0 speed/efficiency symbols in its technology artwork and research effects, not actual tier-1 modules.
     - Chest ports ignore construction logistics helpers; linked terminals sharing one inventory no longer transfer to themselves.
     - Rejected construction no longer edits the player's undo history.
@@ -57,6 +58,8 @@ Date: 2026-11-16
     - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.
     - Allocate steam-flow adjacency lists only for the circuit being evaluated, without changing rated flow or specialization bonuses.
     - Skip zero-output generators in the steam station's per-tick credit calculation before checking their status, network and room bounds. Credit, sampling and generator order are unchanged.
+    - Reuse the steam-station calculation when a fresh check confirms the same ordered graph, including pending rechecks. Keep live cleaner checks, helper retries and credit timing unchanged.
+    - Skip steam connections in rooms without the required equipment, reject known workshop blockers before a full scan, and combine reachability passes where the output tier does not need them separately.
     - Keep distant pole wires untouched and skip exterior port and pole searches when no hull is bound. Keep unchanged robot insert plans and visible dispatcher rows without rewriting them.
     - Cache specialization eligibility and IndustrialCraft mode-twin models per prototype; keep live recipe reads and existing grouping.
     - Update external door cells per binding. Routine travel only services active visits, pending notifications and cleanup work, not the history of retired hosts.

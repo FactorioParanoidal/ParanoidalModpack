@@ -9,7 +9,8 @@ local TECH = "factory-specialization-optimization"
 local blocked = {furnace = true, lab = true, ["mining-drill"] = true, reactor = true,
     ["fusion-reactor"] = true, ["fusion-generator"] = true, ["burner-generator"] = true,
     ["solar-panel"] = true, ["rocket-silo"] = true}
-local models = {}
+local models, graph_cache = {}, {}
+local EMPTY = {}
 
 local function allowed(factory)
     local b, f, s = factory.building, factory.force, factory.inside_surface
@@ -27,6 +28,15 @@ local function rated_pollution(entity, source)
             * p.get_max_energy_usage(entity.quality) * 60
     end
     return emissions * 60
+end
+
+local function air_filter(name)
+    return name:match("^CW%-air%-filter%-machine%-") or name:match("^angels%-air%-filter")
+end
+
+function M.workshop_blocker(entity)
+    local kind = entity.type
+    return kind == "furnace" or (kind == "assembling-machine" and not air_filter(entity.name))
 end
 
 local function model(entity)
@@ -59,8 +69,7 @@ local function model(entity)
                 break
             end
         end
-    elseif t == "assembling-machine" and (entity.name:match("^CW%-air%-filter%-machine%-")
-        or entity.name:match("^angels%-air%-filter")) then
+    elseif t == "assembling-machine" and air_filter(entity.name) then
         local source = p.electric_energy_source_prototype or p.burner_prototype or p.fluid_energy_source_prototype
         info = {kind = "filter", cleaning = math.max(0, -rated_pollution(entity, source))}
     end
@@ -82,28 +91,63 @@ local function filter_ready(entity)
     return true
 end
 
-local function snapshot(factory)
-    local result = {nodes = 0, edges = {}, sources = {}, sinks = {}, tanks = {}, generators = {}, filters = {}, pollution = 0, cleaning = 0}
-    local area = factorissimo.factory_interior_area(factory)
-    local entities = factory.inside_surface.find_entities_filtered {area = area, force = factory.force}
-    -- Rule out a mixed workshop before reading any fluid connections, even if the blocker is last.
-    -- Keep the query's order: it determines node numbers and generator order for a valid station.
-    local classified = {}
-    for index, entity in ipairs(entities) do
-        local p, kind = entity.position, entity.type
-        if entity.unit_number and kind ~= "entity-ghost" and p.x >= area[1][1] and p.x < area[2][1]
-            and p.y >= area[1][2] and p.y < area[2][2] then
-            local needs_model = kind == "boiler" or kind == "generator" or kind == "assembling-machine"
-            local info = needs_model and model(entity)
-            if has_layout(entity.name) or blocked[kind] or (kind == "electric-energy-interface" and entity.power_production > 0)
-                or (needs_model and not info) then
-                result.disqualified = true
-                return result -- refresh still releases the helper, filters and panel this tick.
-            end
-            classified[index] = info -- false: ordinary equipment; nil: outside the room or a ghost.
+local function in_room(entity, left, right)
+    if not entity.unit_number or entity.type == "entity-ghost" then return false end
+    local p = entity.position
+    return p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2]
+end
+
+-- nil: disqualifying equipment; false: ordinary equipment that is not a terminal or cleaner.
+local function classify(entity, kind)
+    if blocked[kind] or has_layout(entity.name) or (kind == "electric-energy-interface" and entity.power_production > 0) then
+        return nil
+    end
+    if kind == "boiler" or kind == "generator" or kind == "assembling-machine" then return model(entity) or nil end
+    return false
+end
+
+local function copy_prefix(array, count)
+    local copy = {}
+    for i = 1, count do copy[i] = array[i] end
+    return copy
+end
+
+local function snapshot(factory, area, previous, workshop_blocker)
+    local surface, force = factory.inside_surface, factory.force
+    local left, right = area[1], area[2]
+    -- This witness came from the workshop's native query earlier in this callback.
+    if workshop_blocker and workshop_blocker.valid and workshop_blocker.force == force and workshop_blocker.surface == surface
+        and in_room(workshop_blocker, left, right) and M.workshop_blocker(workshop_blocker) then
+        return nil, workshop_blocker.name
+    end
+    if previous and previous.blocker then
+        -- Confirm one blocker with the same native area/force query, not cached geometry or state.
+        local candidate = surface.find_entities_filtered {area = area, force = force, name = previous.blocker, limit = 1}[1]
+        if candidate and in_room(candidate, left, right) and classify(candidate, candidate.type) == nil then
+            return nil, previous.blocker
         end
     end
-    local boxes, connections = {}, {}
+    local entities = surface.find_entities_filtered {area = area, force = force}
+    -- Keep the native query order for node IDs, ties and generator summation.
+    local classified, boiler, engine = {}, false, false
+    for index, entity in ipairs(entities) do
+        if in_room(entity, left, right) then
+            local info = classify(entity, entity.type)
+            if info == nil then return nil, entity.name end
+            classified[index] = info
+            if info then
+                boiler = boiler or info.kind == "boiler"
+                engine = engine or (info.kind == "engine" and info.rate > 0)
+            end
+        end
+    end
+    if not (boiler and engine) then return end
+
+    local result = {nodes = 0, sources = {}, sinks = {}, tanks = {}, filters = {}, pollution = 0, cleaning = 0}
+    local boxes, connections, fluid_entities = {}, {}, {}
+    local old_sources = previous and previous.sources or EMPTY
+    local old_sinks = previous and previous.sinks or EMPTY
+    local old_tanks = previous and previous.tanks or EMPTY
     for index, entity in ipairs(entities) do
         local info = classified[index]
         if info ~= nil then
@@ -114,61 +158,115 @@ local function snapshot(factory)
                     result.filters[#result.filters + 1] = entity
                 end
             end
-            local list, links = {}, {}
-            boxes[entity.unit_number], connections[entity.unit_number] = list, links
+            local list, links, tank
             for i = 1, entity.fluids_count do
                 local box = entity.get_fluid_box_prototype(i)
-                if box and box.object_name == "LuaFluidBoxPrototype" and (not box.filter or box.filter.name == "steam")
-                    and entity.status ~= defines.entity_status.pipeline_overextended then
-                    result.nodes = result.nodes + 1
-                    list[i] = result.nodes
-                    links[i] = entity.get_fluid_box_pipe_connections(i) or {}
-                    if entity.type == "storage-tank" and not entity.prototype.hidden then
-                        result.tanks[#result.tanks + 1] = {node = list[i], capacity = entity.get_fluid_capacity(i)}
+                if box and box.object_name == "LuaFluidBoxPrototype" and (not box.filter or box.filter.name == "steam") then
+                    if not list then
+                        if entity.status == defines.entity_status.pipeline_overextended then break end
+                        list, links = {}, {}
+                        local unit = entity.unit_number
+                        boxes[unit], connections[unit] = list, links
+                        fluid_entities[#fluid_entities + 1] = entity
+                        tank = entity.type == "storage-tank" and not entity.prototype.hidden
+                    end
+                    local node = result.nodes + 1
+                    result.nodes, list[i] = node, node
+                    links[i] = entity.get_fluid_box_pipe_connections(i) or EMPTY
+                    if tank then
+                        local capacity, index = entity.get_fluid_capacity(i), #result.tanks + 1
+                        local old = old_tanks[index]
+                        result.tanks[index] = old and old.node == node and old.capacity == capacity and old
+                            or {node = node, capacity = capacity}
                     end
                 end
             end
-            if info and info.kind == "boiler" and list[info.box] then
-                result.sources[#result.sources + 1] = {node = list[info.box], rate = info.rate, temperature = info.temperature}
+            local node = list and info and list[info.box]
+            if node and info.kind == "boiler" then
+                local index = #result.sources + 1
+                local old = old_sources[index]
+                result.sources[index] = old and old.node == node and old.model == info and old
+                    or {node = node, model = info, rate = info.rate, temperature = info.temperature}
                 result.pollution = result.pollution + info.pollution
-            elseif info and info.kind == "engine" and list[info.box] and info.rate > 0 then
-                result.sinks[#result.sinks + 1] = {node = list[info.box], entity = entity, rate = info.rate, minimum = info.minimum,
-                    maximum = info.maximum, useful_temperature = info.useful_temperature, default_temperature = info.default_temperature}
-                result.generators[#result.generators + 1] = entity
+            elseif node and info.kind == "engine" and info.rate > 0 then
+                local index = #result.sinks + 1
+                local old = old_sinks[index]
+                result.sinks[index] = old and old.node == node and old.model == info and old.entity == entity and old
+                    or {node = node, model = info, entity = entity, rate = info.rate, minimum = info.minimum,
+                        maximum = info.maximum, useful_temperature = info.useful_temperature, default_temperature = info.default_temperature}
                 result.output = (result.output or 0) + info.output
             end
         end
     end
-    for _, entity in ipairs(entities) do
-        local list = entity.valid and boxes[entity.unit_number]
-        if list then
-            for i, node in pairs(list) do
-                for _, link in ipairs(connections[entity.unit_number][i]) do
-                    local target, index = link.target, link.target_fluidbox_index
-                    local other = target and target.valid and boxes[target.unit_number]
-                    if other and other[index] and link.flow_direction ~= "input" then
-                        local back = connections[target.unit_number][index][link.target_pipe_connection_index or 0]
-                        if back and back.flow_direction ~= "output" then
-                            result.edges[#result.edges + 1] = {node, other[index]}
-                        end
+    if #result.sources == 0 or #result.sinks == 0 then return end
+
+    -- Verify the edge stream in its original order, sharing it on a hit. Copy only at the first difference.
+    local old_edges = previous and previous.edges or EMPTY
+    local edges, count = nil, 0
+    local function add_edge(a, b)
+        count = count + 1
+        if not edges then
+            local old = old_edges[count]
+            if old and old[1] == a and old[2] == b then return end
+            edges = copy_prefix(old_edges, count - 1)
+        end
+        edges[count] = {a, b}
+    end
+    for _, entity in ipairs(fluid_entities) do
+        local unit = entity.unit_number
+        local list, links = boxes[unit], connections[unit]
+        for i, node in pairs(list) do
+            for _, link in ipairs(links[i]) do
+                local target, index = link.target, link.target_fluidbox_index
+                if target and target.valid and link.flow_direction ~= "input" then
+                    local target_unit = target.unit_number
+                    local other = boxes[target_unit]
+                    if other and other[index] then
+                        local back = connections[target_unit][index][link.target_pipe_connection_index or 0]
+                        if back and back.flow_direction ~= "output" then add_edge(node, other[index]) end
                     end
                 end
             end
-            if entity.type == "pump" then
-                for i, input in pairs(list) do
-                    local a = entity.get_fluid_box_prototype(i)
-                    if a.production_type == "input" then
-                        for j, output in pairs(list) do
-                            if entity.get_fluid_box_prototype(j).production_type == "output" then
-                                result.edges[#result.edges + 1] = {input, output}
-                            end
-                        end
+        end
+        if entity.type == "pump" then
+            for i, input in pairs(list) do
+                local a = entity.get_fluid_box_prototype(i)
+                if a.production_type == "input" then
+                    for j, output in pairs(list) do
+                        if entity.get_fluid_box_prototype(j).production_type == "output" then add_edge(input, output) end
                     end
                 end
             end
         end
     end
+    result.edges = edges or (count == #old_edges and old_edges or copy_prefix(old_edges, count))
     return result
+end
+
+local function same_entries(a, b)
+    if #a ~= #b then return false end
+    for i = 1, #a do if a[i] ~= b[i] then return false end end
+    return true
+end
+
+local function evaluate(factory, sample, previous, blocker)
+    local id = factory.id
+    if not sample then
+        if not blocker then graph_cache[id] = nil
+        elseif not previous or previous.blocker ~= blocker then graph_cache[id] = {blocker = blocker} end
+        return nil, 0
+    end
+    local size = factory.layout.inside_size
+    if previous and previous.size == size and previous.nodes == sample.nodes and previous.edges == sample.edges
+        and same_entries(previous.sources, sample.sources) and same_entries(previous.sinks, sample.sinks)
+        and same_entries(previous.tanks, sample.tanks) then
+        return previous.tiers, previous.ecology_limit
+    end
+    local tiers, ecology_limit = rules.evaluate_graph(sample, size)
+    -- Derived and unsaved. Filter readiness, power used and effects are never read from this cache.
+    graph_cache[id] = {size = size, nodes = sample.nodes, edges = sample.edges, sources = sample.sources,
+        sinks = sample.sinks, tanks = sample.tanks, tiers = tiers, ecology_limit = ecology_limit}
+    return tiers, ecology_limit
 end
 
 local function update_panel(factory, state)
@@ -184,6 +282,7 @@ local function update_panel(factory, state)
 end
 
 function M.clear(factory)
+    graph_cache[factory.id] = nil
     filters.clear(factory)
     update_panel(factory, nil)
     local state = factory.power_station
@@ -193,19 +292,25 @@ function M.clear(factory)
     if storage.factory_station_dirty then storage.factory_station_dirty[factory.id] = nil end
 end
 
-function M.refresh(factory)
+function M.refresh(factory, workshop_blocker)
     if not allowed(factory) then M.clear(factory); return end
-    local sample = snapshot(factory)
-    local tiers = rules.evaluate(sample, factory.layout.inside_size)
+    local area = factorissimo.factory_interior_area(factory)
+    local previous = graph_cache[factory.id]
+    local sample, blocker = snapshot(factory, area, previous, workshop_blocker)
+    local tiers, ecology_limit = evaluate(factory, sample, previous, blocker)
     local state = factory.power_station or {}
     factory.power_station = state
-    state.fuel, state.power, state.ecology = tiers.fuel, tiers.power, tiers.ecology
-    state.generators, state.multiplier = tiers.generators or {}, credit.multiplier(tiers.fuel, tiers.power)
+    state.fuel, state.power = tiers and tiers.fuel or 0, tiers and tiers.power or 0
+    state.ecology = sample and rules.ecology_tier(ecology_limit, sample.pollution, sample.cleaning) or 0
+    state.generators = tiers and tiers.generators or {}
+    state.multiplier = credit.multiplier(state.fuel, state.power)
     state.dirty = false
-    state.bounds = factorissimo.factory_interior_area(factory)
-    state.capacity = math.max(1, (sample.output or 0) * (state.multiplier - 1) * 2)
+    state.bounds = area
+    state.capacity = math.max(1, (sample and sample.output or 0) * (state.multiplier - 1) * 2)
     state.last_output = 0
-    filters.apply(factory, sample.filters, filters.rate(state.ecology))
+    if state.ecology > 0 or (state.filter_units and next(state.filter_units)) then
+        filters.apply(factory, sample and sample.filters or EMPTY, filters.rate(state.ecology))
+    end
     storage.factory_station_active = storage.factory_station_active or {}
     if state.multiplier > 1 then
         if not (state.helper and state.helper.valid and state.helper.force == factory.force) then
@@ -248,12 +353,13 @@ end
 
 local function invalidate_station(factory)
     if not (factory and factory.built) then return end
-    filters.clear(factory)
+    local state = factory.power_station
+    if state and state.filter_units and next(state.filter_units) then filters.clear(factory) end
     queue_refresh(factory)
 end
 
 local function mark_entity(entity, old_surface, old_position)
-    if not (entity and entity.valid) or entity.name:find("^factory%-specialization%-") then return end
+    if not (entity and entity.valid) or entity.type == "entity-ghost" or entity.name:find("^factory%-specialization%-") then return end
     filters.invalidate(entity)
     local current = remote_api.find_surrounding_factory(entity.surface, entity.position)
     if old_surface and old_surface.valid and old_position then
@@ -277,7 +383,7 @@ end)
 
 factorissimo.on_event(factorissimo.events.on_init(), function()
     filters.reset()
-    models = {}
+    models, graph_cache = {}, {}
     storage.factory_station_active = storage.factory_station_active or {}
     storage.factory_station_dirty = {}
 end)
@@ -289,6 +395,8 @@ factorissimo.on_event(defines.events.on_tick, function(event)
         local budget = 2
         for id, factory in pairs(dirty) do
             dirty[id] = nil
+            -- A periodic refresh can have cleared the flag. Revalidate live inputs and retry the helper;
+            -- the verified graph cache avoids solving the same layout again without delaying either.
             M.refresh(factory)
             budget = budget - 1
             if budget == 0 then break end
