@@ -606,18 +606,28 @@ trackers["quiet-sky"] = {
 local gas_list
 local function gases()
   if gas_list then return gas_list end
-  local produced = {}
-  for _, recipe in pairs(prototypes.recipe) do
-    for _, product in pairs(recipe.products) do
-      if product.type == "fluid" then produced[product.name] = true end
+  local names, pending, result = {}, {}, {}
+  for name, fluid in pairs(prototypes.fluid) do
+    if name:find("^angels%-gas%-") and not fluid.hidden then
+      names[#names + 1], pending[name] = name, true
     end
   end
-  gas_list = {}
-  for name, fluid in pairs(prototypes.fluid) do
-    if name:find("^angels%-gas%-") and not fluid.hidden and produced[name] then table.insert(gas_list, name) end
+  if #names > 0 then
+    -- Keep hidden and disabled recipes eligible, as before; only narrow by fluid product.
+    local recipes = prototypes.get_recipe_filtered{{filter = "has-product-fluid",
+      elem_filters = {{filter = "name", name = names}}}}
+    for _, recipe in pairs(recipes) do
+      for _, product in pairs(recipe.products) do
+        if product.type == "fluid" and pending[product.name] then
+          result[#result + 1], pending[product.name] = product.name, nil
+        end
+      end
+      if #result == #names then break end
+    end
   end
-  table.sort(gas_list)
-  return gas_list
+  table.sort(result)
+  gas_list = result
+  return result
 end
 
 -- Every gas produced at least once. The gases not seen yet are asked from the shared statistics read
