@@ -8,10 +8,16 @@ local surplus = {1.05, 1.10, 1.15}
 local cleaning = {0.25, 0.50, 1}
 local EPS = 0.000001
 
-local function max_flow(nodes, edges, sources, sinks)
+local function max_flow(nodes, edges, sources, sinks, component_nodes)
     local graph = {}
-    for i = 1, nodes + 2 do graph[i] = {} end
     local start, finish = nodes + 1, nodes + 2
+    -- Keep snapshot-wide node IDs, but allocate lists only for the component being solved.
+    if component_nodes and #component_nodes < nodes then
+        for _, node in ipairs(component_nodes) do graph[node] = {} end
+        graph[start], graph[finish] = {}, {}
+    else
+        for i = 1, nodes + 2 do graph[i] = {} end
+    end
     local function add(a, b, cap)
         local forward, backward = {to = b, cap = cap}, {to = a, cap = 0}
         forward.reverse, backward.reverse = backward, forward
@@ -140,7 +146,7 @@ function M.evaluate(snapshot, size)
                     loss = loss + sink.rate * (1 - math.max(0, fraction))
                 end
             end
-            local flow = max_flow(n, c.edges, c.sources, compatible)
+            local flow = max_flow(n, c.edges, c.sources, compatible, c.nodes)
             if flow > EPS then
                 c.sinks, c.supply, c.demand, c.flow, c.loss = compatible, supply, demand, flow, loss
                 local counts, back_counts = {}, {}
