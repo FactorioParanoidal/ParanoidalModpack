@@ -13,8 +13,10 @@ local models = {}
 
 local function allowed(factory)
     local b, f, s = factory.building, factory.force, factory.inside_surface
-    return factory.built and not factory.inactive and factory.layout and b and b.valid and f and f.valid
-        and b.force == f and s and s.valid and f.technologies[TECH] and f.technologies[TECH].researched
+    if not (factory.built and not factory.inactive and factory.layout and b and b.valid and f and f.valid
+        and b.force_index == f.index and s and s.valid) then return false end
+    local tech = f.technologies[TECH]
+    return tech and tech.researched
 end
 
 local function rated_pollution(entity, source)
@@ -302,15 +304,22 @@ factorissimo.on_event(defines.events.on_tick, function(event)
         elseif not state.dirty and state.last_tick ~= event.tick then
             local produced, network = 0, helper.electric_network_id
             if network then
+                local force_index, surface_index = factory.force.index, factory.inside_surface.index
+                local left, right = state.bounds[1], state.bounds[2]
                 for _, generator in ipairs(state.generators) do
-                    -- Disabled/sleeping generators can retain their last nonzero production value.
-                    if generator.valid and generator.active
-                        and (generator.status == defines.entity_status.working or generator.status == defines.entity_status.low_power)
-                        and generator.force == factory.force and generator.surface == factory.inside_surface
-                        and generator.electric_network_id == network then
-                        local p, a = generator.position, state.bounds
-                        if p.x >= a[1][1] and p.x < a[2][1] and p.y >= a[1][2] and p.y < a[2][2] then
-                            produced = produced + generator.energy_generated_last_tick
+                    if generator.valid and generator.active then
+                        local generated = generator.energy_generated_last_tick
+                        if generated ~= 0 then
+                            -- Disabled/sleeping generators can retain their last nonzero production value.
+                            local status = generator.status
+                            if (status == defines.entity_status.working or status == defines.entity_status.low_power)
+                                and generator.force_index == force_index and generator.surface_index == surface_index
+                                and generator.electric_network_id == network then
+                                local p = generator.position
+                                if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then
+                                    produced = produced + generated
+                                end
+                            end
                         end
                     end
                 end

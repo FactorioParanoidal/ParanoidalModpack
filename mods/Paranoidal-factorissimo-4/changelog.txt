@@ -56,6 +56,7 @@ Date: 2026-11-16
   Optimizations:
     - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.
     - Allocate steam-flow adjacency lists only for the circuit being evaluated, without changing rated flow or specialization bonuses.
+    - Skip zero-output generators in the steam station's per-tick credit calculation before checking their status, network and room bounds. Credit, sampling and generator order are unchanged.
     - Keep distant pole wires untouched and skip exterior port and pole searches when no hull is bound. Keep unchanged robot insert plans and visible dispatcher rows without rewriting them.
     - Cache specialization eligibility and IndustrialCraft mode-twin models per prototype; keep live recipe reads and existing grouping.
     - Update external door cells per binding. Routine travel only services active visits, pending notifications and cleanup work, not the history of retired hosts.
