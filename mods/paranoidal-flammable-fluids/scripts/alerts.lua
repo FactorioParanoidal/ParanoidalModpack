@@ -73,11 +73,19 @@ local function say(players, message)
   for _, player in pairs(players) do player.print(message) end
 end
 
+local function relay(force, surface, position, message)
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  if force and force.valid and sandbox and sandbox.relay_base_alert then
+    remote.call("blueprint-sandboxes", "relay_base_alert", force.index, message, surface.index, position, true)
+  end
+end
+
 function M.explosion(rec, flame)
   if not enabled() or not fresh("fire", rec.surface, rec.position) then return end
   local players = players_of(rec.force)
   local message = { "flo-alert.fire", rec.what or { "flo-alert.unknown" }, rec.cause or { "flo-cause.unknown" } }
   alert(players, flame, "fire", message)
+  relay(rec.force, rec.surface, rec.position, message)
   if rec.catastrophe then
     say(players, { "", { "flo-alert.catastrophe", rec.what or { "flo-alert.unknown" } }, " ", gps(rec.surface, rec.position) })
   end
@@ -100,6 +108,7 @@ function M.tank(entity, ticks, cause)
   local players = players_of(entity.force)
   local seconds = math.ceil(ticks / 60)
   M.refresh_tank(entity, ticks)
+  relay(entity.force, entity.surface, entity.position, { "flo-alert.tank", entity.localised_name, seconds })
   say(players, { "", { "flo-alert.tank-chat", entity.localised_name, cause or { "flo-cause.unknown" }, seconds }, " ",
     gps(entity.surface, entity.position) })
 end
@@ -130,14 +139,18 @@ end
 function M.cookoff(entity)
   if not enabled() or not fresh("cookoff", entity.surface, entity.position) then return end
   local players = players_of(entity.force)
-  alert(players, entity, "cookoff", { "flo-alert.cookoff", entity.localised_name })
+  local message = { "flo-alert.cookoff", entity.localised_name }
+  alert(players, entity, "cookoff", message)
+  relay(entity.force, entity.surface, entity.position, message)
   say(players, { "", { "flo-alert.cookoff", entity.localised_name }, " ", gps(entity.surface, entity.position) })
 end
 
 function M.toxic(entity, cloud)
   if not enabled() or not fresh("toxic", entity.surface, entity.position) then return end
   local players = players_of(entity.force)
-  alert(players, cloud, "toxic", { "flo-alert.toxic", entity.localised_name })
+  local message = { "flo-alert.toxic", entity.localised_name }
+  alert(players, cloud, "toxic", message)
+  relay(entity.force, entity.surface, entity.position, message)
   say(players, { "", { "flo-alert.toxic", entity.localised_name }, " ", gps(entity.surface, entity.position) })
 end
 
@@ -147,6 +160,7 @@ function M.pipe(entity, fluid)
   local message = { "flo-alert.pipe-heat", entity.localised_name,
     prototypes.fluid[fluid.name].localised_name, math.floor(fluid.temperature + 0.5) }
   alert(players, entity, "fire", message)
+  relay(entity.force, entity.surface, entity.position, message)
   say(players, { "", message, " ", gps(entity.surface, entity.position) })
 end
 

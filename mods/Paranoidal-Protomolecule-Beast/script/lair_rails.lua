@@ -382,13 +382,23 @@ local function lay_spec(rails, surface, index)
   return rail
 end
 
+local function relay_alert(force, target, message)
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  if sandbox and sandbox.relay_base_alert then
+    remote.call("blueprint-sandboxes", "relay_base_alert", force.index, message,
+      target.surface.index, target.position, true)
+  end
+end
+
 local function tell_junction(rail)
   local force = game.forces[target_force]
   if not force then return end
-  force.print({"the-beast.rails-junction"}, {color = {r = 1, g = 0.2, b = 0.3}})
+  local message = {"the-beast.rails-junction"}
+  force.print(message, {color = {r = 1, g = 0.2, b = 0.3}})
   for _, player in pairs(force.players) do
-    player.add_custom_alert(rail, {type = "virtual", name = "signal-skull"}, {"the-beast.rails-junction"}, true)
+    player.add_custom_alert(rail, {type = "virtual", name = "signal-skull"}, message, true)
   end
+  relay_alert(force, rail, message)
 end
 
 -- One piece, from its own end back towards the player's line. free: for admins and tests.
@@ -812,10 +822,13 @@ end
 
 local function tell_arrival(the_train, stop_name)
   local force = game.forces[target_force]
-  if not (force and the_train.front_stock) then return end
+  local front = the_train.front_stock
+  if not (force and front) then return end
+  local message = {"the-beast.ride-arrived", stop_name}
   for _, player in pairs(force.players) do
-    player.add_custom_alert(the_train.front_stock, {type = "virtual", name = "signal-skull"}, {"the-beast.ride-arrived", stop_name}, true)
+    player.add_custom_alert(front, {type = "virtual", name = "signal-skull"}, message, true)
   end
+  relay_alert(force, front, message)
 end
 
 local function update_raider(state, rails)

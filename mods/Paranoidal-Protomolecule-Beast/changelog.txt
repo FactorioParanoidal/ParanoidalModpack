@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-03
+  Changes:
+    - Paranoidal: forward the existing landing, railway, and outbreak notifications to players in fully isolated Blueprint Sandboxes.
   Optimizations:
     - Stop the outpost drill count at the required size, and test a moving train's station with only as many fixed and walking inserters as are needed to hold it.
     - Limit wall, ore and guard counts where only a threshold decides the action. Fighting raids still weigh every turret; lair selection, target order and RNG are unchanged.

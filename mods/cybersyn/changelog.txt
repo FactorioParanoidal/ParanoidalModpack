@@ -2,6 +2,7 @@
 Version: 2.2.2
 Date: 2026-10-29
   Features:
+    - Paranoidal: mirror newly sent train and station warnings into fully isolated Blueprint Sandboxes without replaying marker refreshes.
     - Paranoidal: added a network status combinator. It outputs the manager's supply, request or in-transit totals as circuit signals, optionally filtered by network signal and ID.
   Optimizations:
     - Check a shared train's base schedule once per requester selection, unless removing a broken train raises callbacks. Network status reports sharing a force, network and mask read each polled signal once across supply and request modes.

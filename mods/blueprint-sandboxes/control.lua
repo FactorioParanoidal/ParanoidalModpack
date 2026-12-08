@@ -32,6 +32,7 @@ SurfacePropsGUI = require("scripts.surface-props-gui")
 ToggleGUI = require("scripts.toggle-gui")
 
 require('scripts.remote-interface')
+local BaseAlerts = require("scripts.base-alerts")
 
 -- Initializations
 
@@ -47,9 +48,19 @@ script.on_event(defines.events.on_player_created, function(event)
     local player = game.players[event.player_index]
     Force.Init(player.force --[[@as LuaForce]])
     Init.Player(player)
+    BaseAlerts.Refresh(player)
+end)
+
+script.on_event(defines.events.on_player_joined_game, function(event)
+    BaseAlerts.Refresh(game.get_player(event.player_index))
+end)
+
+script.on_event(defines.events.on_player_left_game, function(event)
+    BaseAlerts.Leave(event.player_index)
 end)
 
 script.on_event(defines.events.on_player_removed, function(event)
+    BaseAlerts.Leave(event.player_index, true)
     local playerData = storage.players[event.player_index]
     if not playerData then return end
     Lab.DeleteLab(playerData.labName)
@@ -80,9 +91,13 @@ script.on_load(function()
     Settings.SetupConditionalHandlers()
     Isolation.StoreCurrentLevel()
     SurfacePropsGUI.InitPresets()
+    BaseAlerts.OnLoad()
 end)
 
-script.on_event(defines.events.on_runtime_mod_setting_changed, Settings.OnRuntimeSettingChanged)
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+    Settings.OnRuntimeSettingChanged(event)
+    if event.setting == Settings.isolationLevel then BaseAlerts.RefreshAll() end
+end)
 
 -- Important Game Events
 
@@ -100,17 +115,20 @@ script.on_configuration_changed(function(event)
             Lab.ExcludeFromMods(surface)
         end
     end
+    BaseAlerts.RefreshAll()
 end)
 
 script.on_event(defines.events.on_player_changed_force, function(event)
     local player = game.players[event.player_index]
     Force.Init(player.force --[[@as LuaForce]])
     Sandbox.OnPlayerForceChanged(player)
+    BaseAlerts.Refresh(player)
 end)
 
 script.on_event(defines.events.on_forces_merged, function(event)
     Force.Init(event.destination)
     Force.Merge(event.source_name, event.destination)
+    BaseAlerts.RefreshAll()
 end)
 
 script.on_event(defines.events.on_player_promoted, function(event)
@@ -141,6 +159,7 @@ script.on_event(defines.events.on_player_changed_surface, function(event)
     local player = game.players[event.player_index]
     Sandbox.OnPlayerSurfaceChanged(player)
     ToggleGUI.Update(player)
+    BaseAlerts.Refresh(player)
 end)
 
 script.on_event(defines.events.on_surface_created, function(event)
@@ -234,11 +253,14 @@ end)
 -- GUI
 ---@param event EventData.on_gui_click
 script.on_event(defines.events.on_gui_click, function (event)
-    local _ = ToggleGUI.OnGuiClick(event) or SurfacePropsGUI.OnGuiClick(event) or SelectionPlanner.OnGuiClick(event)
+    local _ = ToggleGUI.OnGuiClick(event) or SurfacePropsGUI.OnGuiClick(event) or BaseAlerts.OnClick(event)
+        or SelectionPlanner.OnGuiClick(event)
 end)
 ---@param event EventData.on_gui_selection_state_changed
 script.on_event(defines.events.on_gui_selection_state_changed, function (event)
     local _ = ToggleGUI.OnGuiDropdown(event) or SurfacePropsGUI.OnGuiDropdown(event)
 end)
 script.on_event(defines.events.on_gui_elem_changed, SelectionPlanner.OnPrototypeSelected)
-script.on_event(defines.events.on_gui_checked_state_changed, ToggleGUI.OnGuiChecked)
+script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+    if not BaseAlerts.OnChecked(event) then ToggleGUI.OnGuiChecked(event) end
+end)

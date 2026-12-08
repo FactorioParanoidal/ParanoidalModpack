@@ -116,12 +116,17 @@ local function find_outpost(ignore_evolution)
 end
 
 local function announce(force, entity)
-  force.print({"the-beast.arrived"}, {color = {r = 1, g = 0.2, b = 0.3}})
+  local message = {"the-beast.arrived"}
+  force.print(message, {color = {r = 1, g = 0.2, b = 0.3}})
+  local valid = entity and entity.valid
   for _, player in pairs(force.players) do
-    if entity and entity.valid then
-      player.add_custom_alert(entity, {type = "virtual", name = "signal-skull"}, {"the-beast.arrived"}, true)
-    end
+    if valid then player.add_custom_alert(entity, {type = "virtual", name = "signal-skull"}, message, true) end
     player.play_sound{path = "utility/alert_destroyed"}
+  end
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  if sandbox and sandbox.relay_base_alert then
+    remote.call("blueprint-sandboxes", "relay_base_alert", force.index, message,
+      valid and entity.surface.index or nil, valid and entity.position or nil, true, "utility/alert_destroyed")
   end
 end
 

@@ -353,7 +353,13 @@ end
 
 local function message(key, ...)
   local force = game.forces[target_force]
-  if force then force.print({key, ...}, {color = {r = 1, g = 0.2, b = 0.3}}) end
+  if not force then return end
+  local text = {key, ...}
+  force.print(text, {color = {r = 1, g = 0.2, b = 0.3}})
+  local sandbox = remote.interfaces["blueprint-sandboxes"]
+  if sandbox and sandbox.relay_base_alert then
+    remote.call("blueprint-sandboxes", "relay_base_alert", force.index, text)
+  end
 end
 outbreak.message = message
 

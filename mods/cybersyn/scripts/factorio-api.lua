@@ -1112,13 +1112,24 @@ end
 --[[alerts]] --
 ------------------------------------------------------------------------------
 
+---@param entity LuaEntity
+local function relay_base_alert(entity, message, sound)
+	local sandbox = remote.interfaces["blueprint-sandboxes"]
+	if sandbox and sandbox.relay_base_alert then
+		remote.call("blueprint-sandboxes", "relay_base_alert", entity.force.index, message,
+			entity.surface.index, entity.position, false, sound)
+	end
+end
+
 ---@param train LuaTrain
 ---@param icon {}
 ---@param message string
 local function send_alert_for_train(train, icon, message, ...)
 	local loco = train.front_stock or train.back_stock
 	if loco then
-		loco.force.add_custom_alert(loco, icon, { message, ... }, true)
+		local text = { message, ... }
+		loco.force.add_custom_alert(loco, icon, text, true)
+		relay_base_alert(loco, text)
 	end
 end
 
@@ -1127,8 +1138,10 @@ end
 ---@param icon {}
 ---@param message string
 local function send_alert_for_station(station, icon, message)
-	station.force.add_custom_alert(station, icon, { message }, true)
+	local text = { message }
+	station.force.add_custom_alert(station, icon, text, true)
 	station.force.play_sound({ path = ALERT_SOUND })
+	relay_base_alert(station, text, ALERT_SOUND)
 end
 
 
@@ -1140,6 +1153,7 @@ local send_alert_about_missing_train_icon = { name = MISSING_TRAIN_NAME, type = 
 function send_alert_about_missing_train(r_stop, p_stop, message)
 	local text = { message, r_stop.backer_name, p_stop.backer_name }
 	r_stop.force.add_custom_alert(r_stop, send_alert_about_missing_train_icon, text, true)
+	relay_base_alert(r_stop, text)
 	return text
 end
 
@@ -1245,6 +1259,7 @@ local function set_train_alert(map_data, train, id, context, group)
 	map_data.active_alerts[train.id] = data
 	present_train_alert(data)
 	if id ~= 1 then send_alert_sounds(train) end
+	if data.entity then relay_base_alert(data.entity, data.message, id ~= 1 and ALERT_SOUND or nil) end
 	return true
 end
 

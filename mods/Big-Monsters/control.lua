@@ -190,10 +190,15 @@ end
 script.on_event(defines.events.on_gui_click, on_gui_click)
 
 
-function alert_force(force,message)
+function alert_force(force,message,surface,position)
 if storage.show_alerts then 
 	mf_print(force,{"bm-txt-alert"}, colors.lightred, maf_icons.warning)
 	mf_print(force,message, colors.lightred, maf_icons.info)
+	local sandbox = remote.interfaces["blueprint-sandboxes"]
+	if sandbox and sandbox.relay_base_alert then
+		remote.call("blueprint-sandboxes", "relay_base_alert", force.index, message,
+			surface and surface.index, position, true, storage.play_sound_alert and "utility/alert_destroyed" or nil)
+	end
 	end
 end
 
@@ -294,7 +299,7 @@ for p=1,#storage.player_forces do
 					local attack = {surface=surface,target=last_building}   --(at.surface,at.target,at.limit,at.multiplier)
 					table.insert (next_waves,attack) 	
 					--CallFrenzyAttack(surface,last_building)  --- now on waves
-					alert_force(pforce,{"bm-txt-swarm"})
+					alert_force(pforce,{"bm-txt-swarm"},surface,last_building)
 					Play_sound_alert(pforce,1)	
 						
 				elseif the_event=='invasion' then
@@ -302,7 +307,7 @@ for p=1,#storage.player_forces do
 					local rchunk = player_chunks[math.random(#player_chunks)]
 					local target = {x= rchunk.x*32+math.random(31), y= rchunk.y*32+math.random(31)}
 					create_invasion(surface,target,pcount,evo)
-					alert_force(pforce,{"bm-txt-invasion"})
+					alert_force(pforce,{"bm-txt-invasion"},surface,target)
 					Play_sound_alert(pforce,1)	
 					if storage.show_cameras then CreateCameraForForce(pforce,target,surface,nil,nil,120,0.15) end
 					

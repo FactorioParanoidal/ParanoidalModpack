@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.2
 Date: 2025-11-25
+  Features:
+    - Paranoidal: replay supported home-force alerts during full isolation. The base-alert journal can leave the sandbox and open a known location after restoring the player's normal state.
   Compatibility:
     - Paranoidal: the optional dependency and the Factorissimo tip check follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
