@@ -7,6 +7,7 @@ Date: 2026-09-11
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Crane names follow the colour of the bulk inserter they are made from, as in the build: fast, express, turbo and ultimate loading crane (ru: быстрый, экспресс, турбо, гипер погрузочный кран) and their wide versions; the crane technologies are "Loading cranes 1-4" (ru: "Погрузочные краны 1–4").
   Bugfixes:
+    - Report missing inserter, item and recipe bases before generating the eight Bob cranes. Their colours, prices and characteristics are unchanged.
     - Restored the non-wide express crane footprint and recipe scale
     - Namespaced the startup setting and removed leftover debug output
     - Crane technologies no longer copy the name of their parent technology; locale keys follow the 2.0 technology names

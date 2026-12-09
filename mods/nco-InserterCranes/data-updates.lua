@@ -11,6 +11,21 @@ local function register_crane(entityName, newName, wide, forced_ips)
 	setup_crane_tech(entityName, newName)
 end
 
+-- With Bob's Logistics the eight-crane profile needs all four colour bases.
+-- Check actual prototypes, not a setting: another provider may supply them.
+if mods["boblogistics"] then
+	local missing = {}
+	for _, name in ipairs({"bulk-inserter", "bob-red-bulk-inserter", "bob-turbo-bulk-inserter", "bob-express-bulk-inserter"}) do
+		for _, kind in ipairs({"inserter", "item", "recipe"}) do
+			if not data.raw[kind][name] then missing[#missing + 1] = kind .. "/" .. name end
+		end
+	end
+	if #missing > 0 then
+		error("nco-InserterCranes: the eight Bob cranes require four complete bulk inserter tiers. " ..
+			"Use the Bob inserter overhaul (bobmods-logistics-inserteroverhaul) or a compatible provider. Missing: " .. table.concat(missing, ", "), 0)
+	end
+end
+
 --vanilla inserters
 local speed_limit = 108
 local speed_limit_wide = 324
