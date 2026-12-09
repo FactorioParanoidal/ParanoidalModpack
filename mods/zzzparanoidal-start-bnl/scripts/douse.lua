@@ -68,19 +68,24 @@ end
 
 local function take_one(player)
     local stack = player.cursor_stack
-    local name = stack.name
+    local name, quality, health = stack.name, stack.quality.name, stack.health
     if stack.count > 1 then stack.count = stack.count - 1 else stack.clear() end
-    return name
+    return name, quality, health
 end
 
--- The empty barrel goes back into the inventory (ready to be filled at water), onto the ground only
--- when there is no room.
-local function drop_empty(player, name)
+local function give_or_spill(character, inventory, name, count, quality, health)
+    local item = {name = name, count = count, quality = quality, health = health}
+    item.count = count - inventory.insert(item)
+    if item.count > 0 then
+        character.surface.spill_item_stack({position = character.position, stack = item,
+            enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+    end
+end
+
+-- Only an emptied fluid barrel leaves a shell. Keep its quality on the ground as well.
+local function drop_empty(player, name, quality, health)
     if name:sub(-7) == "-barrel" and prototypes.item[EMPTY] then
-        local character = player.character
-        if character and character.insert({name = EMPTY, count = 1}) > 0 then return end
-        character.surface.spill_item_stack({position = character.position, stack = {name = EMPTY, count = 1},
-            enable_looted = true, allow_belts = false})
+        give_or_spill(player.character, player.character, EMPTY, 1, quality, health)
     end
 end
 
@@ -113,16 +118,27 @@ local function fill_barrels(player)
     local character = player.character
     local inventory = character and character.get_main_inventory()
     if not (inventory and prototypes.item[FILLED]) then return false end
-    local count = player.cursor_stack.count + inventory.get_item_count(EMPTY)
-    if count <= 0 then return false end
-    player.cursor_stack.set_stack({name = FILLED, count = player.cursor_stack.count})
-    local removed = inventory.remove({name = EMPTY, count = count})
-    if removed > 0 then
-        local inserted = inventory.insert({name = FILLED, count = removed})
-        if inserted < removed then
-            character.surface.spill_item_stack({position = character.position, stack = {name = FILLED, count = removed - inserted},
-                enable_looted = true, allow_belts = false})
+    local cursor = player.cursor_stack
+    local count, quality, health = cursor.count, cursor.quality.name, cursor.health
+    local keep = math.min(count, prototypes.item[FILLED].stack_size)
+    if not cursor.set_stack({name = FILLED, count = keep, quality = quality, health = health}) then return false end
+    local batches = {}
+    if keep < count then batches[1] = {count = count - keep, quality = quality, health = health} end
+    -- Find the actual empty stacks, not just normal quality. Read wear before removing a
+    -- stack. Collect before inserting: the main inventory can compact or gain empty slots.
+    for _, entry in ipairs(inventory.get_contents()) do
+        if entry.name == EMPTY then
+            local id = {name = EMPTY, quality = entry.quality}
+            local stack = inventory.find_item_stack(id)
+            while stack do
+                batches[#batches + 1] = {count = stack.count, quality = entry.quality, health = stack.health}
+                stack.clear()
+                stack = inventory.find_item_stack(id)
+            end
         end
+    end
+    for _, batch in ipairs(batches) do
+        give_or_spill(character, inventory, FILLED, batch.count, batch.quality, batch.health)
     end
     player.play_sound({path = "utility/inventory_move"})
     return true

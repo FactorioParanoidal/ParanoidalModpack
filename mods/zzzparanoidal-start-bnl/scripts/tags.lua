@@ -24,28 +24,35 @@ local function make(spec)
     return true
 end
 
+local function clear_slot(s, slot)
+    s.pending[slot] = nil
+    local tag = s.made[slot]
+    if tag and tag.valid then tag.destroy() end
+    s.made[slot] = nil
+end
+
 function M.set(slot, force, surface, position, key, icon, suffix)
     local s = state()
     if not slot then
         s.next_slot = s.next_slot + 1
         slot = "auto-" .. s.next_slot
     end
-    M.remove(slot)
+    local had_pending = next(s.pending) ~= nil
+    clear_slot(s, slot)
     local spec = {slot = slot, force = force.index, surface = surface.index, position = util.pos(position), key = key,
         icon = icon or {type = "virtual", name = "signal-info"}, suffix = suffix}
     if not make(spec) then
         s.pending[slot] = spec
-        events.refresh()
     end
+    if had_pending ~= (next(s.pending) ~= nil) then events.refresh() end
     return slot
 end
 
 function M.remove(slot)
     local s = state()
-    s.pending[slot] = nil
-    local tag = s.made[slot]
-    if tag and tag.valid then tag.destroy() end
-    s.made[slot] = nil
+    local was_pending = s.pending[slot] ~= nil
+    clear_slot(s, slot)
+    if was_pending and not next(s.pending) then events.refresh() end
 end
 
 local function on_chunk_charted(event)

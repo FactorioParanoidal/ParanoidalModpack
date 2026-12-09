@@ -62,7 +62,7 @@ data:extend({
     dying_explosion = "medium-explosion",
     collision_box = {{-2.2, -1.2}, {2.2, 1.2}},
     selection_box = {{-2.5, -1.5}, {2.5, 1.5}},
-    entity_info_icon_shift = util.by_pixel(32, 0),
+    icon_draw_specification = {shift = util.by_pixel(32, 0)},
     light = {intensity = 0.9, size = 12, color = {r = 1, g = 1, b = 1}, shift = {1.5, 0.5}},
     on_animation = animations.lab_on,
     off_animation = animations.lab_off,
