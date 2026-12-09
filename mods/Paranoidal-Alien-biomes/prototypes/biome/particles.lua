@@ -170,10 +170,8 @@ Particles.make_particle = function(params)
   if not params then error("Для функции Particles.make_particle не заданы параметры") end
   local name = params.name or error("Имя не задано")
 
-  local ended_in_water_trigger_effect = params.ended_in_water_trigger_effect or default_ended_in_water_trigger_effect()
-  if params.ended_in_water_trigger_effect == false then
-    ended_in_water_trigger_effect = nil
-  end
+  local water_effect = params.ended_in_water_trigger_effect
+  if water_effect == nil then water_effect = default_ended_in_water_trigger_effect() end
 
   local particle =
   {
@@ -189,7 +187,7 @@ Particles.make_particle = function(params)
 
     regular_trigger_effect_frequency = params.regular_trigger_effect_frequency or 2,
     regular_trigger_effect = params.regular_trigger_effect,
-    ended_in_water_trigger_effect = ended_in_water_trigger_effect,
+    ended_in_water_trigger_effect = water_effect or nil,
 
     pictures = params.pictures,
     shadows = params.shadows,

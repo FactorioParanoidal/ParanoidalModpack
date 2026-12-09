@@ -5,6 +5,7 @@ Version: 9.8.6
     - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
     - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
   Optimizations:
+    - Do not construct a default water effect for particles that explicitly disable it.
     - Apply the independent terrain aliases in one pass per prototype group, retaining placement, transition removal and restriction order. Chained aliases still resolve in their original order. Skip the duplicate grass pass when vegetation is disabled.
   Locale:
     - The Bio Tile description reports its pollution absorption after the terrain cap.
