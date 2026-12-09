@@ -78,7 +78,7 @@ local function ore_names()
 end
 
 -- The geologist: the land around the ship is charted and the nearest deposit of every ore marked.
--- A ring search with limit 1 per ring and ore: a few dozen cheap queries, no full scan.
+-- Only compare patches in the first nonempty search circle for each ore.
 function M.prospect()
     local s = storage.bnl
     if not s or s.prospected then return end
@@ -90,7 +90,8 @@ function M.prospect()
     util.chart(force, surface, center, cfg.chart_radius)
     for _, name in ipairs(ore_names()) do
         for radius = cfg.ring, cfg.chart_radius, cfg.ring do
-            local found = surface.find_entities_filtered({name = name, position = center, radius = radius, limit = 1})[1]
+            local candidates = surface.find_entities_filtered({name = name, position = center, radius = radius})
+            local found = candidates[1] and surface.get_closest(center, candidates)
             if found then
                 tags.set("ore-" .. name, force, surface, found.position, name, resource_icon(name))
                 break
