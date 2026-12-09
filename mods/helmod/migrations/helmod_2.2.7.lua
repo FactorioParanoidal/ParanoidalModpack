@@ -1,5 +1,4 @@
 if storage.rules ~= nil then
-    table.reindex_list(storage.rules)
     local new_rule = {index=-1, mod="base", name="selector-filter", category="recipe", type="entity-category", value="recycling", excluded = true}
     local add_rules = true
     for _, rule in pairs(storage.rules) do
@@ -13,8 +12,5 @@ if storage.rules ~= nil then
             add_rules = false
         end
     end
-    if add_rules == true then
-        table.insert(storage.rules, 0, new_rule)
-        table.reindex_list(storage.rules)
-    end
+    storage.rules = Model.compactRules(storage.rules, add_rules and new_rule or nil)
 end

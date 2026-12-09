@@ -71,11 +71,26 @@ function Model.getBlockOrder(block)
 end
 
 -------------------------------------------------------------------------------
+---Keep the displayed rule order, but use real array slots for listing, export and removal.
+function Model.compactRules(rules, first_rule)
+  local ordered = {}
+  if first_rule then first_rule.index = 0; ordered[1] = first_rule end
+  for _, rule in spairs(rules, function(t,a,b) return t[b].index > t[a].index end) do
+    rule.index = #ordered
+    ordered[#ordered + 1] = rule
+  end
+  return ordered
+end
+
+-------------------------------------------------------------------------------
 ---Get rules
 ---@return table
 function Model.getRules()
   if storage.rules == nil then
     Model.resetRules()
+  elseif storage.rules[0] ~= nil then
+    -- Previously applied 2.2.7: fix the keys, not the user's rule selection.
+    storage.rules = Model.compactRules(storage.rules)
   end
   return storage.rules
 end

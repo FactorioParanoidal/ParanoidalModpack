@@ -8,6 +8,7 @@ Date: 2026-06-19
   Features:
     - Added pipette tool to create combinator from input or ouput items
   Bugfixes:
+    - Keep migrated rules in ordered array slots and repair empty legacy plans during recalculation. A failed plan is logged by ID and no longer skips the remaining plans.
     - Isolated planner close order and selector translation caches by player, classifier and locale.
     - Corrected hidden-product tooltip labels and omitted row counts.
     - Filtered ordinary recipe hosts by fixed recipe and compatible fluid port roles and counts.

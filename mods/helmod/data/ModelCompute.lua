@@ -91,10 +91,29 @@ function ModelCompute.try_update(model)
 end
 
 -------------------------------------------------------------------------------
+---Recalculate each saved plan independently when crossing a registered version boundary.
+function ModelCompute.migrateModels(version)
+    for id, model in pairs(storage.models or {}) do
+        local ok, err = pcall(function()
+            if Player.try_load_by_name(model.owner) then ModelCompute.update(model) end
+        end)
+        if not ok then log("[helmod " .. version .. "] model " .. tostring(id) .. ": " .. tostring(err)) end
+    end
+end
+
+-------------------------------------------------------------------------------
 ---Update model
 ---@param model ModelData
 function ModelCompute.update(model)
     if model ~= nil and model.blocks ~= nil then
+        if not model.block_root then
+            -- The original new-model action saved this exact empty shape, before any recipe.
+            -- A nonempty orphaned block map is not equivalent to an empty plan.
+            if next(model.blocks) then error("missing root for nonempty model " .. tostring(model.id)) end
+            local root = Model.newBlock(model, {name=model.id})
+            root.parent_id, root.owner = model.id, model.owner
+            model.block_root = root
+        end
         -- Add parameters
         Model.appendParameters(model)
         ModelCompute.updateBlock(model, model.block_root)
