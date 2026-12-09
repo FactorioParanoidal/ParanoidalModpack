@@ -35,7 +35,16 @@ end
 -- performance probe for tests (not saved): bench_start / bench_stop through the remote interface
 local BENCH
 
+local function machines_active()
+  return storage.tr and (next(storage.tr) ~= nil or next(storage.lb) ~= nil or (storage.meters and next(storage.meters) ~= nil))
+end
+
 local function on_tick(e)
+  -- The last removal can leave one chart frame after the normal scheduler goes idle.
+  if not next(storage.tr) then
+    if next(storage.emap) then map.clear_all() end
+    if not machines_active() then script.on_event(E.on_tick, nil); return end
+  end
   local t = e.tick
   if BENCH then
     BENCH.p.reset()
@@ -68,8 +77,7 @@ local function on_tick(e)
 end
 
 local function register_tick()
-  local active = storage.tr and (next(storage.tr) ~= nil or next(storage.lb) ~= nil
-    or (storage.meters and next(storage.meters) ~= nil))
+  local active = machines_active() or (storage.emap and next(storage.emap) ~= nil)
   script.on_event(E.on_tick, active and on_tick or nil)
 end
 
@@ -116,7 +124,9 @@ local function init_all()
     build.register_bushings(m)
     build.size_buffers(m)
   end
+  if not storage.parent_keys then storage.next_plan = game.tick end
   scan_converters()
+  map.redraw_all() -- replace legacy unfiltered chart objects on init/config, never on_load
   engine.label_players()
   register_tick()
 end
@@ -135,7 +145,7 @@ script.on_load(register_tick)
 
 ---------------------------------------------------------------- build / remove
 
-local BUILD_FILTER = { { filter = "type", type = "electric-pole" }, { filter = "name", name = S.LOAD_BANK },
+local BUILD_FILTER = { { filter = "type", type = "electric-pole" }, { filter = "type", type = "power-switch" }, { filter = "name", name = S.LOAD_BANK },
   { filter = "name", name = S.METER } }
 for _, t in ipairs(S.TIERS) do BUILD_FILTER[#BUILD_FILTER + 1] = { filter = "name", name = t.name } end
 for _, n in ipairs(CONVERTERS) do BUILD_FILTER[#BUILD_FILTER + 1] = { filter = "name", name = n } end
@@ -164,8 +174,8 @@ local function on_built(e)
     register_tick()
   elseif CONVERTER_SET[name] then
     storage.conv[entity.unit_number] = entity
-  elseif entity.type == "electric-pole" then
-    guard.on_pole_built(entity, e.player_index and game.get_player(e.player_index) or nil)
+  elseif entity.type == "electric-pole" or entity.type == "power-switch" then
+    if entity.type == "electric-pole" then guard.on_pole_built(entity, e.player_index and game.get_player(e.player_index) or nil) end
     if next(storage.pending) or storage.bp_ambiguous then bpwires.on_built(entity) end
   end
 end
@@ -326,16 +336,14 @@ script.on_event(E.on_player_setup_blueprint, function(e)
 end)
 
 script.on_event(E.on_surface_deleted, function(e)
-  local alt = storage.alt[e.surface_index]
-  storage.alt[e.surface_index] = nil
   storage.pending[e.surface_index] = nil
   if storage.bp_ambiguous then storage.bp_ambiguous[e.surface_index] = nil end
-  if alt and alt.valid then game.delete_surface(alt) end
+  build.release_alt(e.surface_index)
 end)
 
 script.on_event(E.on_force_created, function(e)
-  for _, alt in pairs(storage.alt) do
-    if alt.valid then e.force.set_surface_hidden(alt, true) end
+  for _, r in pairs(storage.alt_owners or {}) do
+    if r.main and r.main.valid and r.alt and r.alt.valid then e.force.set_surface_hidden(r.alt, true) end
   end
   state.force(e.force.index)
 end)
@@ -356,7 +364,16 @@ script.on_event(E.on_forces_merged, function(e)
   for _, ds in pairs(storage.dist) do
     if ds.force == from then ds.force = to end
   end
+  local src, dst = storage.forces[from], state.force(to)
+  if src then
+    dst.saved = (dst.saved or 0) + (src.saved or 0)
+    dst.saved_acc = (dst.saved_acc or 0) + (src.saved_acc or 0)
+    dst.saved_now = (dst.saved_now or 0) + (src.saved_now or 0)
+    dst.counter = math.max(dst.counter or 0, src.counter or 0)
+    journal.merge(from, to) -- keep destination automation settings and queue
+  end
   storage.forces[from] = nil
+  map.redraw_all()
   state.refresh_research(to)
   resize_force(to)
   storage.topo_dirty = true
@@ -383,7 +400,24 @@ script.on_event(E.on_runtime_mod_setting_changed, function(e)
   end
 end)
 
-for _, ev in ipairs({ E.on_player_created, E.on_player_joined_game, E.on_player_removed }) do
+script.on_event(E.on_player_changed_force, function(e)
+  local p = game.get_player(e.player_index)
+  if not p then return end
+  local pd = storage.players[p.index]
+  if pd then
+    pd.map_did = nil
+    if pd.dsp then ui_dsp.close(p) end
+    if pd.tr then ui_tr.close(p) end
+    if pd.lb then ui_lb.close(p) end
+    if pd.meter then meter.close(p) end
+  end
+  if storage.emap_players[p.index] then map.redraw_all() end
+end)
+script.on_event(E.on_player_removed, function(e)
+  if storage.emap_players[e.player_index] then storage.emap_players[e.player_index] = nil; map.redraw_all() end
+  engine.label_players()
+end)
+for _, ev in ipairs({ E.on_player_created, E.on_player_joined_game }) do
   script.on_event(ev, function() engine.label_players() end)
 end
 

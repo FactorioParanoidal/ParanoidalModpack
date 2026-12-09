@@ -123,11 +123,13 @@ function M.district(ds)
       end
     end
     if s == "under" and f.has_bank and N > 0 then
-      local B = S.TIERS[lead.tier].bonus * state.bonus_mult(f)
-      if ds.r >= lo / (1 + B) then
-        out[#out + 1] = { level = "ok", msg = { "ppd-advice.bank-yes", name, mw(lo * 1.01 * N - L) } }
-      else
-        out[#out + 1] = { level = "warn", msg = { "ppd-advice.bank-no", name, math.floor(lo / (1 + B) * 100 + 0.5) } }
+      -- This is a zone target at steady load, not a financial break-even point.
+      local target = lo * 1.01 * N
+      local extra = target - L
+      if extra > 0 and target <= hi * N and extra * 60 <= S.LOAD_BANK_MAX then
+        out[#out + 1] = { level = "warn", msg = { "ppd-advice.bank-yes", name, mw(extra) } }
+      elseif extra > 0 then
+        out[#out + 1] = { level = "warn", msg = { "ppd-advice.bank-no", name, mw(extra) } }
       end
     end
   end

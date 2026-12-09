@@ -69,6 +69,23 @@ function M.current(m, message)
   m.current_alert_message, m.current_alert_key, m.current_alert_tick = message, key, game.tick
 end
 
+-- Combine bounded rings without emitting alerts. Stable on the same tick: keep
+-- each ring's original order and put the destination last. Retain the newest MAX.
+function M.merge(from, to)
+  local src, dst = storage.forces[from], state.force(to)
+  if not src or (src.jn or 0) == 0 then return end
+  local rows = {}
+  for _, f in ipairs({src, dst}) do
+    for n = math.max(1, f.jn - MAX + 1), f.jn do
+      local e = f.journal[(n - 1) % MAX + 1]
+      if e then rows[#rows + 1] = {e = e, tie = #rows + 1} end
+    end
+  end
+  table.sort(rows, function(a, b) if a.e.t == b.e.t then return a.tie < b.tie end return a.e.t < b.e.t end)
+  dst.journal, dst.jn = {}, dst.jn + src.jn
+  for i = math.max(1, #rows - MAX + 1), #rows do dst.journal[(dst.jn - #rows + i - 1) % MAX + 1] = rows[i].e end
+end
+
 -- newest first, optional kind filter
 function M.list(force_index, kind, limit)
   local f = state.force(force_index)

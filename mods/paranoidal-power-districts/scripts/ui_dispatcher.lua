@@ -70,6 +70,9 @@ local function producers(pole, count)
   return list, total
 end
 
+local input_parts = {}
+for _, tier in ipairs(S.TIERS) do input_parts[tier.eei_in] = true end
+
 local function consumption(pole)
   local stats = pole.electric_network_statistics
   return stats and U.minute_load(stats) or 0
@@ -350,9 +353,9 @@ local function refresh_scheme(player, refs)
   end
   local sat = pole and engine.flow_numbers(pole) or 1
   local list = districts(player.force.index)
-  local outside = pole and consumption(pole) or 0
-  for _, ds in ipairs(list) do outside = outside - (ds.take or 0) end
-  refs.busl.caption = { "ppd-dsp.bus", U.tpower(total), U.pct(sat or 1), U.tpower(math.max(0, outside)) }
+  local stats = pole and pole.electric_network_statistics
+  local outside = stats and U.minute_load(stats, input_parts)
+  refs.busl.caption = { "ppd-dsp.bus", U.tpower(total), U.pct(sat or 1), outside and U.tpower(outside) or "—" }
   refs.cards.clear()
   for _, ds in ipairs(list) do card(refs.cards, ds) end
   if #list == 0 then refs.cards.add({ type = "label", caption = { "ppd-dsp.no-districts" } }) end
@@ -406,7 +409,7 @@ local function refresh_map(player, refs)
     end
     if #list == 0 then refs.mlist.add({ type = "label", caption = { "ppd-dsp.no-districts" } }) end
   end
-  if not (pd.map_did and storage.dist[pd.map_did]) then pd.map_did = list[1] and list[1].did or nil end
+  if not (pd.map_did and refs.mbtn and refs.mbtn[pd.map_did]) then pd.map_did = list[1] and list[1].did or nil end
   for did, b in pairs(refs.mbtn or {}) do
     local ds = storage.dist[did]
     if b.valid and ds then
@@ -416,6 +419,7 @@ local function refresh_map(player, refs)
     end
   end
   local ds = pd.map_did and storage.dist[pd.map_did]
+  if ds and ds.force ~= player.force.index then ds = nil end
   local lead = ds and storage.tr[ds.lead]
   if lead and lead.e.valid then
     refs.minimap.surface_index = lead.e.surface.index
@@ -477,7 +481,10 @@ local function refresh_districts(player, refs)
   table.sort(list, function(a, b)
     if col == "name" then
       local na, nb = storage.tr[a.lead].name or "", storage.tr[b.lead].name or ""
-      if na ~= nb then return na < nb end
+      if na ~= nb then
+        if pd.sort_desc then return na > nb end
+        return na < nb
+      end
       return a.did < b.did
     end
     local va, vb = sort_value(a, col), sort_value(b, col)
@@ -841,7 +848,7 @@ function W.on_click(player, el, tags, event)
   local f = state.force(player.force.index)
   if a == "dsp-show" then
     local m = storage.tr[tags.unit]
-    if m and m.e.valid then
+    if m and m.e.valid and m.e.force == player.force then
       goto_entity(player, m.e)
       map.show_district(player, m)
     end
@@ -852,7 +859,7 @@ function W.on_click(player, el, tags, event)
     return true
   elseif a == "dsp-open" then
     local m = storage.tr[tags.unit]
-    if m and m.e.valid then
+    if m and m.e.valid and m.e.force == player.force then
       if event.button == defines.mouse_button_type.right then
         goto_entity(player, m.e)
         map.show_district(player, m)
@@ -863,7 +870,8 @@ function W.on_click(player, el, tags, event)
     end
     return true
   elseif a == "dsp-map-select" then
-    pd.map_did = tags.did
+    local ds = storage.dist[tags.did]
+    pd.map_did = ds and ds.force == player.force.index and tags.did or nil
   elseif a == "dsp-emap" then
     map.toggle(player)
   elseif a == "dsp-sort" then

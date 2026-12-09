@@ -91,33 +91,68 @@ function M.converter_names()
 end
 
 function M.alt_surface(surface)
-  local alt = storage.alt[surface.index]
-  if alt and alt.valid then return alt end
-  local name = "ppd-hidden-" .. surface.index
-  alt = game.get_surface(name)
-  if not alt then
-    alt = game.create_surface(name, {
-      default_enable_all_autoplace_controls = false,
-      autoplace_controls = {},
-      autoplace_settings = {
-        entity = { treat_missing_as_default = false, settings = {} },
-        decorative = { treat_missing_as_default = false, settings = {} },
-        tile = { treat_missing_as_default = false, settings = {} },
-      },
-      no_enemies_mode = true,
-      peaceful_mode = true,
-      width = 0, height = 0,
-    })
-    alt.generate_with_lab_tiles = true
-    alt.show_clouds = false
-    alt.always_day = true
-    alt.freeze_daytime = true
+  local owners = storage.alt_owners
+  local record = owners and owners[surface.index]
+  if record and record.main == surface and record.alt and record.alt.valid then return record.alt end
+  local base = "ppd-hidden-" .. surface.index
+  local name, suffix = base, 0
+  while game.get_surface(name) do
+    suffix = suffix + 1
+    name = base .. "-" .. suffix
   end
+  local alt = game.create_surface(name, {
+    default_enable_all_autoplace_controls = false,
+    autoplace_controls = {},
+    autoplace_settings = {
+      entity = { treat_missing_as_default = false, settings = {} },
+      decorative = { treat_missing_as_default = false, settings = {} },
+      tile = { treat_missing_as_default = false, settings = {} },
+    },
+    no_enemies_mode = true,
+    peaceful_mode = true,
+    width = 0, height = 0,
+  })
+  alt.generate_with_lab_tiles = true
+  alt.show_clouds = false
+  alt.always_day = true
+  alt.freeze_daytime = true
+  storage.alt_owners = owners or {}
+  storage.alt_owners[surface.index] = {main = surface, alt = alt}
   for _, force in pairs(game.forces) do
     force.set_surface_hidden(alt, true)
   end
   storage.alt[surface.index] = alt
   return alt
+end
+
+local ALT_PARTS = {"ain", "aout", "ein", "eout"}
+
+-- Indexes may be reused. Only a create record for the departed main surface
+-- authorizes retirement. A legacy cache or unrelated contents are left alone.
+function M.release_alt(index)
+  local owners = storage.alt_owners or {}
+  local r = owners[index]
+  if r and r.main and r.main.valid then return false end
+  local alt = storage.alt[index]
+  storage.alt[index], owners[index] = nil, nil
+  for i, other in pairs(storage.alt) do
+    if not other.valid then storage.alt[i], owners[i] = nil, nil end
+  end
+  if not (r and alt and alt.valid and r.alt == alt and alt.deletable) then return false end
+  for _, other in pairs(storage.alt) do if other == alt then return false end end
+  local ours, n = {}, 0
+  for _, m in pairs(storage.tr) do
+    if m.surface == index then
+      for _, k in ipairs(ALT_PARTS) do
+        local e = m[k]
+        if e and e.valid and e.surface == alt and e.unit_number then ours[e.unit_number] = e; n = n + 1 end
+      end
+    end
+  end
+  for _, e in pairs(alt.find_entities_filtered{limit = n + 1}) do
+    if not e.unit_number or ours[e.unit_number] ~= e then return false end
+  end
+  return game.delete_surface(alt)
 end
 
 local function ensure_chunk(surface, pos)
@@ -202,9 +237,25 @@ function M.ensure_parts(m)
     m.pout = make(surface, S.POLE_OUT, offset(pos, S.TIP_OUT), force)
     m.wout = nil
   end
-  local alt = M.alt_surface(surface)
+  local alt
   local apin, apout = { x = pos.x - 0.4, y = pos.y }, { x = pos.x + 0.4, y = pos.y }
   if not (m.ain and m.ain.valid and m.ein and m.ein.valid and m.aout and m.aout.valid and m.eout and m.eout.valid) then
+    alt = M.alt_surface(surface)
+    -- Healthy legacy helpers remain in service. When one needs replacement,
+    -- never split the pair across rooms or create more parts on an unproven surface.
+    for _, k in ipairs(ALT_PARTS) do
+      local e = m[k]
+      if e and e.valid and e.surface ~= alt then
+        m.move_buffers = m.move_buffers or {input = m.ein and m.ein.valid and m.ein.energy or 0,
+          output = m.eout and m.eout.valid and m.eout.energy or 0, rate = m.rate}
+        for _, part in ipairs(ALT_PARTS) do
+          local old = m[part]
+          if old and old.valid then old.destroy() end
+          m[part] = nil
+        end
+        break
+      end
+    end
     ensure_chunk(alt, pos)
   end
   if not (m.ain and m.ain.valid) then m.ain = make(alt, S.POLE_ALT, apin, force) end

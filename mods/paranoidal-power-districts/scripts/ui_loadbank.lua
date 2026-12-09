@@ -84,6 +84,7 @@ function W.refresh(player)
   r.cur.caption = U.power(lb.cur or 0)
   local ds = lb.did and storage.dist[lb.did]
   local lead = ds and storage.tr[ds.lead]
+  if not (lead and lb.eei and lb.eei.valid and engine.network_key(lb.eei.electric_network) == ds.out_net) then ds, lead = nil, nil end
   local working = (lb.cur or 0) > 0 and lb.eei and lb.eei.valid and lb.eei.energy > 0
   r.st_sprite.sprite = working and "utility/status_working" or "utility/status_yellow"
   r.st_label.caption = working and { "ppd-gui.lb-working" } or { "ppd-gui.lb-idle" }
@@ -96,24 +97,31 @@ function W.refresh(player)
   end
   local tier = S.TIERS[lead.tier]
   r.dname.caption = { "ppd-gui.lb-district", engine.name_of(lead), { "", "Т-", tier.key } }
-  local bank = (lb.cur or 0) / 60
-  local machines = math.max(0, ds.Lnow - bank)
-  r.r_without.caption = U.pct(machines / ds.N)
-  r.r_with.caption = U.pct(ds.Lnow / ds.N)
-  local f = state.force(ds.force)
-  local B = tier.bonus * state.bonus_mult(f)
-  local idle = 0
-  local with_bank = ds.Lnow / (1 + ((ds.Lnow / ds.N >= ds.lo and ds.Lnow / ds.N <= ds.hi) and B or 0)) + idle
-  local without = machines
-  if machines / ds.N >= ds.lo and machines / ds.N <= ds.hi then without = machines / (1 + B) end
-  if bank <= 0 then
-    G.lines(r.verdict, { { level = "warn", msg = { "ppd-gui.lb-off" } } }, 420)
-  elseif with_bank < without then
-    G.lines(r.verdict, { { level = "ok", msg = { "ppd-gui.lb-good", U.tpower(with_bank), U.tpower(without), U.tpower(without - with_bank) } } }, 420)
+  r.r_with.caption = U.pct(ds.r)
+  local bank = ds.bank_rate
+  local load = ds.Lnow
+  local ready = bank and load and bank <= load and ds.bank_sample and ds.bank_sample.tick == ds.t
+  local base = ready and load - bank
+  r.r_without.caption = base and U.pct(base / ds.N) or "—"
+  local msg, level
+  if not ds.zone or (ds.bonus or 0) <= 0 then
+    msg, level = {"ppd-gui.lb-no-bonus"}, "warn"
+  elseif not ready or not lead.b or lead.b <= 0 or ds.rnow < ds.lo or ds.rnow > ds.hi or ds.off or ds.loop or ds.conv then
+    msg, level = {"ppd-gui.lb-no-sample"}, "warn"
+  elseif bank == 0 then
+    msg, level = {"ppd-gui.lb-off"}, "warn"
   else
-    G.lines(r.verdict, { { level = "bad", msg = { "ppd-gui.lb-bad", U.tpower(bank), U.tpower(with_bank), U.tpower(without),
-      math.floor(ds.lo / (1 + B) * 100 + 0.5) } } }, 420)
+    -- One transformer, no transit. Explicit steady-load model, not an observed
+    -- counterfactual. The bank demand is the metered sum for this output network.
+    local B = lead.b
+    local before_b = base >= ds.lo * ds.N and base <= ds.hi * ds.N and B or 0
+    local with = load / (1 + B) + lead.idle
+    local without = base / (1 + before_b) + lead.idle
+    local good = with < without
+    msg = {good and "ppd-gui.lb-good" or "ppd-gui.lb-bad", U.tpower(with), U.tpower(without)}
+    level = good and "ok" or "warn"
   end
+  G.lines(r.verdict, {{level = level, msg = msg}}, 420)
 end
 
 function W.on_click(player, el, tags)

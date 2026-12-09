@@ -29,6 +29,8 @@ Date: 2026-11-12
       is hidden. The numbers stay in the windows and the Dispatcher.
     - Placed transformers move their bushing poles to the new tips on load and keep their wires.
   Bugfixes:
+    - Separate copper terminals from power-exchange networks, validate district commands and restore blueprint switch ports. Scope map overlays by force, retire the last frame and combine bounded force histories. Base load-bank advice and grid readings on their stated interval; correct tutorial availability, example settings and name sort direction.
+    - Allocate a separate helper surface on a name collision. Only hide or retire surfaces created for that district; keep healthy legacy helpers and preserve surviving buffers when repairing them.
     - Ignore destruction notifications for non-entities even when their identifier matches a transformer, load bank or meter.
     - Reanchored hidden power parts after an accepted body move, retaining buffered energy and reachable bushing wires.
     - Matched blueprint bushing wires to exact typed endpoints across placement orders and deferred ambiguous transformations.

@@ -7,6 +7,8 @@ local S = require("shared")
 
 local M = {}
 local copper = defines.wire_connector_id.pole_copper
+local left = defines.wire_connector_id.power_switch_left_copper
+local right = defines.wire_connector_id.power_switch_right_copper
 local PLAYER = defines.wire_origin.player
 local KEEP = 36000 -- a pending wire waits 10 min for its pole
 
@@ -45,9 +47,9 @@ function M.record(m, index_of)
               local op = other.e.position
               out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = other.e.name, t = oside, q = other.e.quality.name }
             end
-          elseif o.unit_number and index_of[o.unit_number] then
+          elseif o.unit_number and index_of[o.unit_number] and (o.type == "electric-pole" or o.type == "power-switch") then
             local op = o.position
-            out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = o.name, q = o.quality.name }
+            out[#out + 1] = { s = side, x = op.x - pos.x, y = op.y - pos.y, n = o.name, q = o.quality.name, kind = o.type, port = w.target.wire_connector_id }
           end
         end
       end
@@ -60,7 +62,7 @@ local function matches(entity, x, y, w, force, ghost)
   if not entity.valid or entity.force ~= force or w.q and entity.quality.name ~= w.q then return false end
   local name = ghost and entity.ghost_name or entity.name
   local p = entity.position
-  return name == w.n and (w.t or (ghost and entity.ghost_type or entity.type) == "electric-pole")
+  return name == w.n and (w.t or (ghost and entity.ghost_type or entity.type) == (w.kind or "electric-pole"))
     and math.abs(p.x - x) < 0.001 and math.abs(p.y - y) < 0.001
 end
 
@@ -79,7 +81,7 @@ local function connector(entity, w)
     local pole = m and m.e == entity and m[w.t == "i" and "pin" or "pout"]
     return pole and pole.valid and pole.get_wire_connector(copper, true)
   end
-  return entity.get_wire_connector(copper, true)
+  return entity.get_wire_connector(w.port or copper, true)
 end
 
 local function connect(m, side, con)
@@ -109,19 +111,23 @@ local function valid_wire(w)
     and math.abs(w.x) < math.huge and math.abs(w.y) < math.huge and type(w.n) == "string"
     and (w.s == "i" or w.s == "o") and (w.t == nil or w.t == "i" or w.t == "o")
     and (w.q == nil or type(w.q) == "string")
+    and ((w.kind == nil and w.port == nil) or (not w.t and
+      ((w.kind == "electric-pole" and w.port == copper) or (w.kind == "power-switch" and (w.port == left or w.port == right)))))
 end
 
 local function resolve(m, wires)
   local e = m.e
   local surface, pos = e.surface, e.position
   local best, best_n, best_signature, tied = nil, 0, nil, false
+  local has_wire = false
   for v = 1, 8 do
     local n, signature = 0, {}
     for _, w in ipairs(wires) do
       if valid_wire(w) then
+        has_wire = true
         local x, y = transform(v, w.x, w.y)
         x, y = pos.x + x, pos.y + y
-        signature[#signature + 1] = ("%.6f:%.6f:%s:%s:%s:%s"):format(x, y, w.s, w.t or "", w.n, w.q or "")
+        signature[#signature + 1] = ("%.6f:%.6f:%s:%s:%s:%s:%s:%s"):format(x, y, w.s, w.t or "", w.n, w.q or "", w.kind or "", w.port or "")
         if endpoint(e, x, y, w) or endpoint(e, x, y, w, true) then n = n + 1 end
       end
     end
@@ -133,7 +139,7 @@ local function resolve(m, wires)
     end
   end
   if tied then return false end
-  if not best then return true end
+  if not best then return not has_wire end
   for _, w in ipairs(wires) do
     if valid_wire(w) then
       local x, y = transform(best, w.x, w.y)
@@ -142,8 +148,8 @@ local function resolve(m, wires)
       local con = part and connector(part, w)
       if con then
         connect(m, w.s, con)
-      elseif part or endpoint(e, x, y, w, true) then
-        add_pending(surface, x, y, { u = m.unit, s = w.s, n = w.n, t = w.t, q = w.q, x = x, y = y })
+      elseif not part then
+        add_pending(surface, x, y, { u = m.unit, s = w.s, n = w.n, t = w.t, q = w.q, kind = w.kind, port = w.port, x = x, y = y })
       end
     end
   end
@@ -184,8 +190,10 @@ function M.on_built(entity)
   for _, w in ipairs(l) do
     local m = storage.tr[w.u]
     if m and m.e.valid and m.e.surface == entity.surface then
-      local con = matches(entity, w.x or p.x, w.y or p.y, w, m.e.force) and connector(entity, w)
-      if con then connect(m, w.s, con) else keep[#keep + 1] = w end
+      if matches(entity, w.x or p.x, w.y or p.y, w, m.e.force) then
+        local con = connector(entity, w)
+        if con then connect(m, w.s, con) end -- actual endpoint: never substitute the other port
+      else keep[#keep + 1] = w end
     end
   end
   s[k] = (#keep > 0) and keep or nil

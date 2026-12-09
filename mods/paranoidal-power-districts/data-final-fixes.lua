@@ -30,3 +30,10 @@ for _, t in ipairs(S.TIERS) do
     r.ingredients = keep
   end
 end
+
+-- The illustration is authored for four Bio accumulators, not four arbitrary batteries.
+local tip = data.raw["tips-and-tricks-item"]["ppd-smoothing"]
+if tip and not ((data.raw.accumulator or {})["bi-bio-accumulator"] and data.raw.item["bi-bio-accumulator"]) then
+  tip.simulation = nil
+  tip.localised_description = {"ppd-tips-sim.smooth-no-bio"}
+end

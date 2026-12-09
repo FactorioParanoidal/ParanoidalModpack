@@ -222,13 +222,44 @@ local function automation(t, by_in, groups_of_in)
   end
 end
 
+-- A parent has no numeric id. Within one observation use its smallest physical
+-- subnetwork id as the shared electrical key. Never key persistent tables by LuaObjects.
+local function network_key(sub, cache)
+  if not (sub and sub.valid) then return nil end
+  local id = sub.id
+  if cache and cache[id] then return cache[id] end
+  local parent = sub.parent_network
+  if not (parent and parent.valid) then return nil end
+  local parts = parent.sub_networks
+  local key = id
+  for _, part in ipairs(parts) do key = min(key, part.id) end
+  if cache then for _, part in ipairs(parts) do cache[part.id] = key end end
+  return key
+end
+M.network_key = network_key
+
+-- A load bank in range of independent networks cannot be attributed to just one district.
+local function bank_network(e, cache)
+  local key
+  for _, part in ipairs(e.electric_networks or {}) do
+    local id = network_key(part, cache)
+    if key and key ~= id then return nil end
+    key = id
+  end
+  return key
+end
+
 local function load_banks()
   local st = storage
+  local cache = {}
+  st.meter_banks = {}
   for unit, lb in pairs(st.lb) do
     local e = lb.e
     if not (e and e.valid) then
       build.remove_load_bank(unit)
     elseif build.ensure_load_bank(lb) then
+      lb.did = st.out2did[bank_network(lb.eei, cache)]
+      if lb.did then st.meter_banks[lb.did] = true end
       local w = 0
       if lb.mode == 1 then
         w = lb.w
@@ -236,16 +267,13 @@ local function load_banks()
         local v = e.get_signal({ type = "virtual", name = "signal-W" }, RED, GREEN)
         w = U.clamp(v * 1000, 0, S.LOAD_BANK_MAX)
       else
-        local did = st.out2did[lb.eei.electric_network_id]
-        local ds = did and st.dist[did]
-        lb.did = did
+        local ds = lb.did and st.dist[lb.did]
         if ds and ds.N > 0 and not ds.off and ds.status ~= "limit" and ds.status ~= "noinput" then
           -- half a step towards the lower zone border + 1 % (the effect shows one period later; a full step would
           -- swing); converges to (target - machines) when the bank draws fully
           w = U.clamp((lb.cur or 0) + 0.5 * (ds.lo * 1.01 * ds.N - ds.Lnow) * 60, 0, S.LOAD_BANK_MAX)
         end
       end
-      if lb.mode ~= 3 then lb.did = st.out2did[lb.eei.electric_network_id] end
       lb.cur = w
       local pt = w / 60
       lb.eei.power_usage = pt
@@ -255,7 +283,7 @@ local function load_banks()
 end
 
 -- read the network ids of one transformer (spread over the period by M.gather_slice)
-local function gather_one(unit, m, t, P)
+local function gather_one(unit, m, t, P, cache)
   local e = m.e
   if not (e and e.valid) then
     build.remove_transformer(unit)
@@ -267,21 +295,15 @@ local function gather_one(unit, m, t, P)
     if not build.ensure_parts(m) then return end
     pin, pout = m.pin, m.pout
   end
-  local inn, out = pin.electric_network_id, pout.electric_network_id
-  if inn ~= m.in_net or out ~= m.out_net then
-    m.in_net, m.out_net = inn, out
+  local a, b = pin.electric_network, pout.electric_network
+  local inn, out = network_key(a, cache), network_key(b, cache)
+  m.in_net, m.out_net = a and a.id, b and b.id -- physical terminals (remote inspection, wire tools)
+  m.ps_bypass = inn ~= nil and inn == out and m.in_net ~= m.out_net
+  if inn ~= m.feed_net or out ~= m.load_net then
+    m.feed_net, m.load_net = inn, out
     storage.topo_dirty = true
   end
   local period_no = floor(t / P)
-  if inn and out and inn ~= out and (period_no + unit) % 5 == 0 then
-    -- a closed power switch joins two sub-networks into one network: that is a bypass too
-    local a, b = pin.electric_network, pout.electric_network
-    local ps = (a and b and a.parent_network == b.parent_network) or false
-    if ps ~= (m.ps_bypass or false) then
-      m.ps_bypass = ps
-      storage.topo_dirty = true
-    end
-  end
   if (period_no + unit) % 30 == 0 then
     if m.ain and m.ain.valid and m.aout and m.aout.valid then build.check_links(m) else build.ensure_parts(m) end
   end
@@ -305,13 +327,13 @@ function M.gather_slice(t)
   if n == 0 then return end
   local P = st.period
   local per = math.ceil(n / P)
-  local i = st.oi or 1
+  local i, cache = st.oi or 1, {}
   local tr = st.tr
   for _ = 1, per do
     if i > n then i = 1 end
     local u = order[i]
     local m = tr[u]
-    if m then gather_one(u, m, t, P) end
+    if m then gather_one(u, m, t, P, cache) end
     i = i + 1
   end
   st.oi = i
@@ -331,15 +353,17 @@ end
 -- Active converter networks as a set; each plan still observes rewiring and invalid entities.
 local function converter_nets()
   local st = storage
-  local previous, nets = st.conv_nets, {}
+  local previous, nets, cache = st.conv_nets, {}, {}
   local changed, count = previous == nil, 0
   for unit, c in pairs(st.conv) do
     if c.valid then
-      local id = c.electric_network_id
-      if id and not nets[id] then
-        nets[id] = true
-        count = count + 1
-        if previous and not previous[id] then changed = true end
+      for _, part in ipairs(c.electric_networks or {}) do
+        local id = network_key(part, cache)
+        if id and not nets[id] then
+          nets[id] = true
+          count = count + 1
+          if previous and not previous[id] then changed = true end
+        end
       end
     else
       st.conv[unit] = nil
@@ -360,13 +384,12 @@ local function rebuild(t, conv_nets)
   local groups, list = {}, {}
   local by_in = {}
   local adj = {}
-  local edges = {}
+  local edges, cache = {}, {}
   for unit, m in pairs(tr) do
-    if not m.gathered then gather_one(unit, m, t, P) end
-    local inn, out = m.in_net, m.out_net
+    if not m.gathered or not st.parent_keys then gather_one(unit, m, t, P, cache) end
+    local inn, out = m.feed_net, m.load_net
     if m.gathered and tr[unit] then
       local bypass = (inn == nil or out == nil or inn == out)
-      if not bypass then bypass = m.ps_bypass or false end
       if bypass then
         list[#list + 1] = { key = "b" .. unit, units = { unit }, lead = unit, bypass = true }
       else
@@ -418,8 +441,8 @@ local function rebuild(t, conv_nets)
   end
   for unit in pairs(edges) do
     local m = tr[unit]
-    local ci = comp[m.in_net]
-    m.loop = ci ~= nil and ci == comp[m.out_net] and comp[-ci] == true
+    local ci = comp[m.feed_net]
+    m.loop = ci ~= nil and ci == comp[m.load_net] and comp[-ci] == true
   end
   mark("2-loops")
   -- unify district settings, ids, transit and loops per group
@@ -474,6 +497,16 @@ local function rebuild(t, conv_nets)
       end
     end
   end
+  -- Preserve the live district's id. A bypassed former member is not its command owner.
+  local detached = {}
+  for _, g in ipairs(list) do
+    if g.bypass then
+      local m = tr[g.lead]
+      if not m.did or used_did[m.did] or detached[m.did] then m.did, m.dnum = state.new_did(m.force) end
+      detached[m.did] = true
+    end
+  end
+  st.parent_keys = true
   for did in pairs(st.dist) do
     if not used_did[did] then st.dist[did] = nil end
   end
@@ -491,7 +524,7 @@ function M.plan(t)
   st.next_plan = t + st.period
   local conv_nets = converter_nets()
   -- the districts are rebuilt only when a network id, a transformer or a converter changed
-  if st.topo_dirty or not st.by_in then
+  if st.topo_dirty or not st.by_in or not st.parent_keys then
     st.topo_dirty = false
     rebuild(t, conv_nets)
     st.rebuilds = (st.rebuilds or 0) + 1
@@ -920,7 +953,7 @@ function M.process(g, t)
     local drew = ie0 - (m.ie_last or ie0)
     if drew < 0 then drew = 0 end
     m.draw = drew / dt
-    local charge = M.charge_allowance(m, st.nets[m.in_net])
+    local charge = M.charge_allowance(m, st.nets[m.feed_net])
     if off or not m._active then
       local oe = m._oe
       local ie = ie0
@@ -990,6 +1023,26 @@ function M.process(g, t)
   ds.status, ds.zone, ds.off = status, zone, off ~= nil
   ds.bonus = L > 0 and bonus_w / L or 0
   ds.take, ds.saved, ds.engaged, ds.t = take_sum, saved_sum, engaged, t
+  -- Meter all bank inputs on this output network, not the next command in watts.
+  -- Deltas use the same end ticks as the single transformer output sample. Refuse
+  -- the estimate across rebuilds, a reset or transit/parallel supply by other transformers.
+  local previous = ds.bank_sample
+  ds.bank_sample, ds.bank_rate = nil, nil
+  if st.meter_banks and st.meter_banks[lead.did] and #members == 1 and not g.transit then
+    local sub = lead.pout and lead.pout.valid and lead.pout.electric_network
+    local net = sub and sub.parent_network
+    if net and net.valid and network_key(sub) == g.key then
+      local stats = net.statistics
+      if stats and stats.valid then
+        local amount = stats.get_input_count(S.LOAD_BANK_EEI)
+        if previous and previous.net == net and previous.rev == st.rebuilds and previous.lead == lead.unit
+          and previous.tick == lead._achievement_lt and t > previous.tick and amount >= previous.amount then
+          ds.bank_rate = (amount - previous.amount) / (t - previous.tick)
+        end
+        ds.bank_sample = {net = net, rev = st.rebuilds, lead = lead.unit, tick = t, amount = amount}
+      end
+    end
+  end
   ds.transit = trate
   ds.loop, ds.conv = g.loop, g.conv
   ds.ins = g.ins

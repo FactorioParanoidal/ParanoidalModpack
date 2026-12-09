@@ -7,30 +7,44 @@ local M = {}
 local copper = defines.wire_connector_id.pole_copper
 local LIMIT_POLES = 2000
 
--- poles of the network reachable from `start` on the same surface
-local function walk(start, limit, want_parent, goal)
-  local surface = start.surface
-  local seen = { [start.unit_number] = true }
-  local queue = { start }
-  local parent = want_parent and {} or nil
+-- Walk physical copper connectors of this force and surface. The two sides of
+-- an open switch are different vertices, even if its body is reachable twice.
+local function walk(start, limit, goal)
+  local seen, queue, poles, counted = {}, {}, {}, {}
   local head = 1
-  while queue[head] and #queue < limit do
-    local p = queue[head]
-    head = head + 1
-    if goal and p == goal then break end
-    local con = p.get_wire_connector(copper, false)
-    if con then
-      for _, c in pairs(con.real_connections) do
-        local o = c.target.owner
-        if o.surface == surface and not seen[o.unit_number] then
-          seen[o.unit_number] = true
-          queue[#queue + 1] = o
-          if parent then parent[o.unit_number] = p end
-        end
-      end
-    end
+  local function add(e, port, prev)
+    if #queue >= limit or not e.valid or e.force ~= start.force or e.surface ~= start.surface then return end
+    if e.type ~= "electric-pole" and e.type ~= "power-switch" then return end
+    local u = e.unit_number
+    local ports = seen[u] or {}
+    if ports[port] then return end
+    ports[port], seen[u] = true, ports
+    queue[#queue+1] = {e=e, port=port, prev=prev}
+    if e.type == "electric-pole" and not counted[u] then poles[#poles+1], counted[u] = e, true end
   end
-  return queue, parent
+  add(start, copper)
+  local left, right = defines.wire_connector_id.power_switch_left_copper, defines.wire_connector_id.power_switch_right_copper
+  while queue[head] do
+    local row = queue[head]
+    local e = row.e
+    if e == goal then
+      local path, last = {}, nil
+      while row do
+        if row.e ~= last then path[#path+1], last = row.e, row.e end
+        row = row.prev and queue[row.prev]
+      end
+      return poles, path -- goal to start
+    end
+    local con = e.get_wire_connector(row.port, false)
+    if con then
+      for _, c in ipairs(con.real_connections) do add(c.target.owner, c.target.wire_connector_id, head) end
+    end
+    if e.type == "power-switch" and e.power_switch_state then
+      add(e, row.port == left and right or left, head)
+    end
+    head = head + 1
+  end
+  return poles
 end
 
 local function area_of(pole)
@@ -49,9 +63,9 @@ function M.show_district(player, m)
     local lt, rb = area_of(p)
     if rb.x > lt.x then
       rendering.draw_rectangle({ color = fill, filled = true, left_top = lt, right_bottom = rb, surface = p.surface,
-        time_to_live = 600, players = { player }, draw_on_ground = true })
+        time_to_live = 600, players = { player }, forces = {m.e.force}, draw_on_ground = true })
       rendering.draw_rectangle({ color = c, width = 2, filled = false, left_top = lt, right_bottom = rb, surface = p.surface,
-        time_to_live = 600, players = { player } })
+        time_to_live = 600, players = { player }, forces = {m.e.force} })
       n = n + 1
     end
   end
@@ -61,19 +75,16 @@ end
 -- the copper path from the input bushing to the output bushing
 function M.find_wire(player, m)
   if not (m.pin and m.pin.valid and m.pout and m.pout.valid) then return end
-  local _, parent = walk(m.pin, LIMIT_POLES * 5, true, m.pout)
-  local node = m.pout
+  local _, path = walk(m.pin, LIMIT_POLES * 5, m.pout)
   local steps = 0
-  if not parent[node.unit_number] then
+  if not path then
     player.create_local_flying_text({ text = { "ppd-flying.no-path" }, position = m.e.position, surface = m.e.surface })
     return
   end
-  while node and node ~= m.pin and steps < 5000 do
-    local prev = parent[node.unit_number]
-    if not prev then break end
+  for i = 1, math.min(5000, #path - 1) do
+    local node, prev = path[i], path[i+1]
     rendering.draw_line({ color = { 1, 0.3, 0.2 }, width = 4, from = prev, to = node, surface = node.surface,
-      time_to_live = 900, players = { player } })
-    node = prev
+      time_to_live = 900, players = { player }, forces = {m.e.force} })
     steps = steps + 1
   end
   player.create_local_flying_text({ text = { "ppd-flying.path", steps }, position = m.e.position, surface = m.e.surface })
@@ -85,7 +96,11 @@ local function players_list()
   local list = {}
   for pi in pairs(storage.emap_players) do
     local p = game.get_player(pi)
-    if p then list[#list + 1] = p end
+    if p then
+      local f = p.force.index
+      list[f] = list[f] or {}
+      list[f][#list[f] + 1] = p
+    end
   end
   return list
 end
@@ -107,6 +122,8 @@ end
 local function draw_district(ds, plist)
   local lead = storage.tr[ds.lead]
   if not (lead and lead.e.valid and lead.pout and lead.pout.valid) then return nil end
+  plist = plist[lead.e.force.index]
+  if not plist or #plist == 0 or lead.e.force.index ~= ds.force then return nil end
   local poles = walk(lead.pout, LIMIT_POLES)
   local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
   for _, p in ipairs(poles) do
@@ -124,20 +141,20 @@ local function draw_district(ds, plist)
   local c = S.COLORS[lead.color or 1]
   if x1 < x2 then
     objs[#objs + 1] = rendering.draw_rectangle({ color = { r = c.r * 0.3, g = c.g * 0.3, b = c.b * 0.3, a = 0.3 }, filled = true,
-      left_top = { x1, y1 }, right_bottom = { x2, y2 }, surface = surface, players = plist, render_mode = "chart" })
+      left_top = { x1, y1 }, right_bottom = { x2, y2 }, surface = surface, players = plist, forces = {lead.e.force}, render_mode = "chart" })
     objs[#objs + 1] = rendering.draw_rectangle({ color = st.color, width = 3, filled = false,
-      left_top = { x1, y1 }, right_bottom = { x2, y2 }, surface = surface, players = plist, render_mode = "chart" })
+      left_top = { x1, y1 }, right_bottom = { x2, y2 }, surface = surface, players = plist, forces = {lead.e.force}, render_mode = "chart" })
   end
   local b = math.floor((ds.bonus or 0) * 1000 + 0.5)
   local text = { "", engine.name_of(lead), " · ", math.floor((ds.r or 0) * 100 + 0.5), " %" }
   if b > 0 then text[#text + 1] = { "", " · +", U.num(b / 10, 1), " %" } end
   objs[#objs + 1] = rendering.draw_text({ text = text, surface = surface, target = lead.e.position, color = st.color,
-    scale = 1.4, alignment = "center", players = plist, render_mode = "chart", scale_with_zoom = true })
+    scale = 1.4, alignment = "center", players = plist, forces = {lead.e.force}, render_mode = "chart", scale_with_zoom = true })
   for _, u in ipairs(ds.units or {}) do
     local m = storage.tr[u]
-    if m and m.e.valid then
+    if m and m.e.valid and m.e.force == lead.e.force then
       objs[#objs + 1] = rendering.draw_sprite({ sprite = "item/" .. m.e.name, target = { type = "entity", entity = m.e, offset = { 0, 1.2 } },
-        surface = surface, x_scale = 1, y_scale = 1, players = plist, render_mode = "chart" })
+        surface = surface, x_scale = 1, y_scale = 1, players = plist, forces = {lead.e.force}, render_mode = "chart" })
     end
   end
   return objs
@@ -153,7 +170,7 @@ end
 function M.redraw_all()
   M.clear_all()
   local plist = players_list()
-  if #plist == 0 then return end
+  if not next(plist) then return end
   for did, ds in pairs(storage.dist) do
     storage.emap[did] = draw_district(ds, plist)
   end
@@ -163,7 +180,7 @@ end
 function M.tick()
   if next(storage.emap_players) == nil then return end
   local plist = players_list()
-  if #plist == 0 then return end
+  if not next(plist) then return end
   local key = storage.emap_cursor
   if key ~= nil and storage.dist[key] == nil then key = nil end
   key = next(storage.dist, key)

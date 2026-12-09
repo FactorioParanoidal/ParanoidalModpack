@@ -32,12 +32,25 @@ end
 function U.tpower(j) return U.power(j * 60) end
 
 -- Network consumption in J/tick, averaged over the last minute by the engine.
-function U.minute_load(stats)
+function U.minute_load(stats, omit)
   local query = { category = "input", precision_index = defines.flow_precision_index.one_minute }
   local load = 0
-  for name in pairs(stats.input_counts) do
-    query.name = name
-    load = load + stats.get_flow_count(query)
+  if omit then
+    -- Include all qualities of ordinary consumers; the hidden transformer inputs
+    -- are excluded by prototype name, not by a possibly stale district id.
+    for quality, counts in pairs(stats.input_quality_counts) do
+      for name in pairs(counts) do
+        if not omit[name] then
+          query.name = {name = name, quality = quality}
+          load = load + stats.get_flow_count(query)
+        end
+      end
+    end
+  else
+    for name in pairs(stats.input_counts) do
+      query.name = name
+      load = load + stats.get_flow_count(query)
+    end
   end
   return load
 end

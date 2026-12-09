@@ -18,13 +18,28 @@ local DIODE_SPRITE = {
 }
 local CMPS = { ">", "<", "=", "≥", "≤", "≠" }
 
-local function members_of(m)
+local function belongs(m, ds)
+  if not (ds and m and m.e.valid and m.did == ds.did and m.force == ds.force and
+      m.pin and m.pin.valid and m.pout and m.pout.valid) then return false end
+  local out = engine.network_key(m.pout.electric_network)
+  local inn = engine.network_key(m.pin.electric_network)
+  return inn ~= nil and out ~= nil and out ~= inn and ds.out_net == out
+end
+
+local function district_of(m)
   local ds = storage.dist[m.did]
+  if belongs(m, ds) then
+    for _, u in ipairs(ds.units or {}) do if u == m.unit then return ds end end
+  end
+end
+
+local function members_of(m)
+  local ds = district_of(m)
   local out = {}
   if ds and ds.units then
     for _, u in ipairs(ds.units) do
       local x = storage.tr[u]
-      if x then out[#out + 1] = x end
+      if belongs(x, ds) then out[#out + 1] = x end
     end
   end
   if #out == 0 then out[1] = m end
@@ -273,7 +288,7 @@ function W.refresh(player)
     return
   end
   local f = state.force(m.force)
-  local ds = storage.dist[m.did]
+  local ds = district_of(m)
   local st = engine.STATUS[m.status] or engine.STATUS.idle
   r.st_sprite.sprite = DIODE_SPRITE[st.diode]
   r.st_label.caption = { "ppd-status." .. m.status }
@@ -443,7 +458,7 @@ function W.on_click(player, el, tags, e)
         x.tap = v
         build.apply_limits(x)
       end)
-      local ds = storage.dist[m.did]
+      local ds = district_of(m)
       if ds then ds.tap_t = game.tick end
     end
     W.fill_settings(player)

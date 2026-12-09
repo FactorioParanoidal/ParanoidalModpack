@@ -397,6 +397,7 @@ simulations.green_zone = simulation([=[
 S.run(function()
   S.camera({-1, 0}, 1.4)
   S.board(-40, -24, 40, 24)
+  K.hw = 0.10 -- this example demonstrates the default zone; does not change a real district
   local SPEED, EACH, KEY = 6, 4, "40"
   local N = K.tiers[KEY].nominal
   local tr = S.still(KEY, {-12, -1}, {-15, -4})
