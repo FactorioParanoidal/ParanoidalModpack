@@ -137,6 +137,7 @@ function S.plan(surface, chunk, kind, forced)
   }
   site.reserve_epoch = L.reserve_epoch and L.reserve_epoch[kind.name] or 0
   L.sites[id] = site
+  L.wait_pending = true
   L.spawned[kind.name] = (L.spawned[kind.name] or 0) + 1
   index_site(L, site, true)
   surface.request_to_generate_chunks({ x = x, y = y }, math.ceil(n / 2) + 1)
@@ -290,6 +291,8 @@ local function build_step(site)
 end
 
 local function check_waiting(L)
+  if L.wait_pending == false then return end -- nil in earlier saves: allow the first sweep
+  L.wait_pending = false
   for _, site in pairs(L.sites) do
     if site.state == "waiting" then
       local surface = K.surface(site)
@@ -306,6 +309,7 @@ local function check_waiting(L)
         site.planned = game.tick
         surface.request_to_generate_chunks({ x = site.x, y = site.y }, math.ceil(site.half / 32) + 1)
       end
+      if site.state == "waiting" then L.wait_pending = true end
     end
   end
 end

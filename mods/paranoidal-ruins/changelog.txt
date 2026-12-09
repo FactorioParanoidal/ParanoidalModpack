@@ -1,12 +1,14 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
+    - The Inferno Oilfield warns that the valves must isolate the depot before the fire reaches it. The four tanks and their reward still stand or fall together.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Major Features:
     - One mod instead of AbandonedRuins_updated_fork 1.5.7 (Abandoned Ruins - Updated, Paranoidal fork of the core by roland77, Keysivi, Gangsir, Bilka), AbandonedRuins-base 0.1.8 (its vanilla "base" ruin set) and AbandonedRuins-paranoidal 9.1.0 (the Paranoidal ruin set, discovery journal and legendary ruins). Ruins, item, entity, force, setting, command and locale key names are unchanged; the remote interfaces "AbandonedRuins" and "AbandonedRuins-paranoidal" keep their names for the other mods.
   Optimizations:
+    - Skip waiting-site sweeps when nothing is waiting. Keep gate ring order without sorting on movement. Reuse entity-type lists per build and compute forge hits by cell.
     - Skip the per-tick legendary construction scan when no site is building. Construction still advances at the same pace and order away from players and resumes on older saves.
     - The relic minelayer stops its population check at 24; inventory priority, quality, paid placement and random draws are unchanged.
     - The labyrinth's moving walls and the World Tree's regrowth and fire checks stop at the first matching entity; occupied tiles and fire penalties keep their original rules.

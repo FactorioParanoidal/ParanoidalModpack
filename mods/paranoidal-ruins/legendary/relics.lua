@@ -77,7 +77,7 @@ function R.on_object_destroyed(event)
   if id then L.relics[id] = nil end
 end
 
-local function of_force(name, force_index, surface_index)
+local function of_force(name, force_index, surface_index, unsorted)
   local out = {}
   local L = storage.legend
   for _, r in pairs(L and L.relics or {}) do
@@ -86,7 +86,7 @@ local function of_force(name, force_index, surface_index)
       out[#out + 1] = r.entity
     end
   end
-  table.sort(out, function(a, b) return a.unit_number < b.unit_number end)
+  if not unsorted then table.sort(out, function(a, b) return a.unit_number < b.unit_number end) end
   return out
 end
 
@@ -356,29 +356,36 @@ function R.on_player_changed_position(player)
   if not (L and L.relics) or not next(L.relics) or gate_moving[player.index] then return end
   local char = player.character
   if not (char and char.valid) then return end
-  local gates = of_force("pd-relic-forerunner-gate", player.force.index, player.surface_index)
+  local gates = of_force("pd-relic-forerunner-gate", player.force.index, player.surface_index, true)
   if #gates < 2 then return end
   L.gate_cooldown = L.gate_cooldown or {}
   local pos = char.position
-  for i, gate in ipairs(gates) do
+  local last = L.gate_cooldown[player.index]
+  if last and game.tick - last < 120 then return end
+  local source
+  for _, gate in ipairs(gates) do
     local gp = gate.position
-    if math.abs(gp.x - pos.x) < 0.9 and math.abs(gp.y - pos.y) < 0.9 then
-      local last = L.gate_cooldown[player.index]
-      if last and game.tick - last < 120 then return end
-      local target = gates[i % #gates + 1]
-      local dest = { x = target.position.x, y = target.position.y + 1.6 }
-      local mover = player.vehicle or char
-      dest = target.surface.find_non_colliding_position(mover.name, dest, 4, 0.5) or dest
-      gate_moving[player.index] = true
-      local moved = mover.teleport(dest)
-      gate_moving[player.index] = nil
-      if not moved then return end
-      L.gate_cooldown[player.index] = game.tick
-      target.surface.create_entity({ name = "spark-explosion", position = dest })
-      F.player(player, "gate", { member = "pd-relic-forerunner-gate" })
-      return
-    end
+    if math.abs(gp.x - pos.x) < 0.9 and math.abs(gp.y - pos.y) < 0.9
+        and (not source or gate.unit_number < source) then source = gate.unit_number end
   end
+  if not source then return end
+  local first, following
+  for _, gate in ipairs(gates) do
+    local id = gate.unit_number
+    if not first or id < first.unit_number then first = gate end
+    if id > source and (not following or id < following.unit_number) then following = gate end
+  end
+  local target = following or first
+  local dest = { x = target.position.x, y = target.position.y + 1.6 }
+  local mover = player.vehicle or char
+  dest = target.surface.find_non_colliding_position(mover.name, dest, 4, 0.5) or dest
+  gate_moving[player.index] = true
+  local moved = mover.teleport(dest)
+  gate_moving[player.index] = nil
+  if not moved then return end
+  L.gate_cooldown[player.index] = game.tick
+  target.surface.create_entity({ name = "spark-explosion", position = dest })
+  F.player(player, "gate", { member = "pd-relic-forerunner-gate" })
 end
 
 -- Time anchor: on death the character's belongings are pulled into the force's anchor.

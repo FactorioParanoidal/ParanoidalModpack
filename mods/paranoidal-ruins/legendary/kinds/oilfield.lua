@@ -1,8 +1,7 @@
 -- The Inferno Oilfield: a web of old pipelines between wellheads and a tank depot. When someone
 -- arrives, a wellhead in the far corner bursts into flames, and the fire runs along the pipes from
 -- junction to junction; gas lines pass it on at once. Close valves to cut the fire off from the
--- depot. Each tank that catches fire explodes and burns part of the reward; lose all four and the
--- depot is gone.
+-- depot before it ignites. Once the depot is burning, the valves cannot stop the four tank explosions.
 local C = require("legendary.config")
 
 local KIND = { name = "oilfield", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-eternal-spring" }

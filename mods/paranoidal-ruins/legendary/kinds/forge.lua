@@ -59,15 +59,14 @@ function KIND.tick(site, ctx, K)
   local d = site.data
   local t = ctx.tick % PERIOD
   local step = math.floor(ctx.tick / PERIOD)
-  local cells = pattern(step)
   if t < 6 then
-    for _, r in ipairs(cells) do
+    for _, r in ipairs(pattern(step)) do
       rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = { 0.9, 0.5, 0.1, 0.35 },
         left_top = K.abs(site, HX0 + r[1] * CELL, HY0 + r[2] * CELL),
         right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = WARN })
     end
   elseif t >= WARN and t < WARN + 6 then
-    for _, r in ipairs(cells) do
+    for _, r in ipairs(pattern(step)) do
       rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = { 1, 0.15, 0.05, 0.55 },
         left_top = K.abs(site, HX0 + r[1] * CELL, HY0 + r[2] * CELL),
         right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = PERIOD - WARN })
@@ -77,12 +76,11 @@ function KIND.tick(site, ctx, K)
     for _, p in ipairs(ctx.players) do
       local i, j = math.floor((p.rx - HX0) / CELL), math.floor((p.ry - HY0) / CELL)
       if i >= 0 and j >= 0 and i < NI and j < NJ then
-        for _, r in ipairs(cells) do
-          if i >= r[1] and i <= r[3] and j >= r[2] and j <= r[4] then
-            K.damage(p.char, 14, "fire")
-            K.stick(site, p.char, "fire-sticker")
-            break
-          end
+        local phase = step % 8
+        if (phase < 3 and i % 3 == phase) or (phase >= 3 and phase < 6 and j % 3 == phase - 3)
+            or (phase >= 6 and (i + j) % 2 == phase - 6) then
+          K.damage(p.char, 14, "fire")
+          K.stick(site, p.char, "fire-sticker")
         end
       end
     end

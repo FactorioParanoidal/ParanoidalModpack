@@ -165,8 +165,8 @@ local function insert_items(entity, items, vars)
   if next(plain) then util.insert_safe(entity, plain) end
 end
 
-local function spawn_entity(expression, offset, center, surface, opts, vars, with_fauna)
-  local name = expressions.entity(expression, vars)
+local function spawn_entity(expression, offset, center, surface, opts, vars, with_fauna, names_by_type)
+  local name = expressions.entity(expression, vars, names_by_type)
   -- Explicit template fallback only; keep the original when its prototype is available.
   if not prototypes.entity[name] and type(opts.fallback) == "string" and prototypes.entity[opts.fallback] then
     name = opts.fallback
@@ -250,10 +250,11 @@ end
 ---@return boolean
 local function build(ruin, half, center, surface, queued)
   if not clear_area(half, center, surface, queued) then return false end
-  local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables) or {}
+  local names_by_type = {}
+  local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables, names_by_type) or {}
   local with_fauna = enemy_mode.enabled(surface)
   for _, info in pairs(ruin.entities or {}) do
-    spawn_entity(info[1], info[2], center, surface, info[3] or {}, vars, with_fauna)
+    spawn_entity(info[1], info[2], center, surface, info[3] or {}, vars, with_fauna, names_by_type)
   end
   if ruin.tiles and next(ruin.tiles) then spawn_tiles(ruin.tiles, center, surface) end
   for _, corpse in pairs(surface.find_entities_filtered({ area = area_of(half, center), type = { "corpse", "rail-remnants" } })) do
