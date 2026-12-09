@@ -4,6 +4,7 @@ Date: 29.06.2025
   Changes:
     - Paranoidal packaging: moved stray Git metadata, sample hooks and object files out of the mod root into the local archive; game files and migrations are unchanged.
   Bugfixes:
+    - Apply the no-recipe fluid-box flag to the advanced assembler itself rather than to its two input boxes.
     - Fix recycling of copper and iron ore
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

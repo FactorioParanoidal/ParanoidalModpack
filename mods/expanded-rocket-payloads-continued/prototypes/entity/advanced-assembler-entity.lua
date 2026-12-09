@@ -68,6 +68,7 @@ data:extend({
       usage_priority = "secondary-input",
       emissions = 0.08 / 5.5,
     },
+    fluid_boxes_off_when_no_fluid_recipe = true,
     fluid_boxes =
     {
       {
@@ -79,7 +80,6 @@ data:extend({
         volume = 1000,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -1.0} } },
         secondary_draw_orders = { north = -1 },
-        fluid_boxes_off_when_no_fluid_recipe  = true
       },
       {
         production_type = "input",
@@ -90,7 +90,6 @@ data:extend({
         volume = 1000,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.south, position = { 0, 1.0 } } },
         secondary_draw_orders = { south = -1 },
-        fluid_boxes_off_when_no_fluid_recipe  = true
       },
     },
   },
