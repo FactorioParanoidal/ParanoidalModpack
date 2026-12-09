@@ -11,6 +11,7 @@ Date: 2026-03-03
     - Pi-C
 
   Bugfixes:
+    - In the pending 2.0.7 checkbox migration, stop after the first all-player cleanup when the selector is disabled. Saves that already ran the migration do not run it again.
     - Respect the characterless scenario flag on init, reload and configuration changes. Keep an unlimited-lifetime corpse backup in the legacy migration and repair its identifiable zero-TTL deadline without copying inventory again.
     - Migrate an old dummy only after its complete inventory and manual logistic requests have been transferred; never retire the player's live character.
     - Rebuild previews only from characters and rooms created by this mod. Leave ambiguous legacy surfaces, untracked entities and occupied rooms intact.
