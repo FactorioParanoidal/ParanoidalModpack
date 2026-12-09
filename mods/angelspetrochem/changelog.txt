@@ -2,6 +2,7 @@
 Version: 2.0.3
   Optimizations:
     - Register each sodium compound replacement once when Bob hard mode and RTG are both enabled.
+    - Skip the second empty override flush after the recipe tint pass in ordinary builds.
     - Register identical Bob fluid conversions and the thorium-cell recipe closure once; skip the empty data-updates flush after recycling is updated.
 Date: 04.06.2026
   Locale:

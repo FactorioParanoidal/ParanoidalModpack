@@ -9,12 +9,19 @@ end
 table.sort(item_type_names)
 
 
+-- This pass changes recipes only; positive and negative item lookups stay valid until it ends.
+local present = {}
 local function item_exists(item_name)
+	local cached = present[item_name]
+	if cached ~= nil then return cached end
 	for _, type_name in ipairs(item_type_names) do
-		if (data.raw[type_name] or {})[item_name] then
+		local items = data.raw[type_name]
+		if items and items[item_name] then
+			present[item_name] = true
 			return true
 		end
 	end
+	present[item_name] = false
 	return false
 end
 

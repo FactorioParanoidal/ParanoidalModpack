@@ -1566,23 +1566,27 @@ function angelsmods.functions.disable_barreling_recipes(fluid_to_disable)
 end
 
 function angelsmods.functions.modify_barreling_icon()
-  for ix, item in pairs(data.raw.item) do
-    if item.subgroup and string.sub(item.name, -6, -1) == "barrel" then
-      local icon_name = string.sub(item.name, 1, -8)
-      for kx, fluid in pairs(data.raw.fluid) do
-        if fluid.name == icon_name then
-          if item.icons then
-            if fluid.icons then
-              item.icons = util.combine_icons(item.icons, fluid.icons, { scale = 0.5, shift = { 0, 5 } }, 64)
-            elseif fluid.icon then
-              local icon_size = fluid.icon_size or 64
-              table.insert(item.icons, {
-                icon = fluid.icon,
-                icon_size = icon_size,
-                shift = { 0, 5 },
-                scale = 16 / icon_size,
-              })
-            end
+  local fluids_by_name
+  for _, item in pairs(data.raw.item) do
+    if item.icons and item.subgroup and string.sub(item.name, -6) == "barrel" then
+      if not fluids_by_name then
+        fluids_by_name = {}
+        for _, fluid in pairs(data.raw.fluid) do
+          if fluid.name then
+            local list = fluids_by_name[fluid.name] or {}
+            list[#list + 1] = fluid
+            fluids_by_name[fluid.name] = list
+          end
+        end
+      end
+      local matches = fluids_by_name[string.sub(item.name, 1, -8)]
+      if matches then
+        for _, fluid in ipairs(matches) do
+          if fluid.icons then
+            item.icons = util.combine_icons(item.icons, fluid.icons, { scale = 0.5, shift = { 0, 5 } }, 64)
+          elseif fluid.icon then
+            local size = fluid.icon_size or 64
+            table.insert(item.icons, {icon = fluid.icon, icon_size = size, shift = { 0, 5 }, scale = 16 / size})
           end
         end
       end

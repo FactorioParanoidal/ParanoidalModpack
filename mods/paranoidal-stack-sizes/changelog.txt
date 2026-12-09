@@ -8,6 +8,7 @@ Version: 1.0.0
     - Russian hardcoded player-facing text: 10 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-10
   Optimizations:
+    - Release completed planning rows as the ordered public audit is built.
     - Read each recipe's main category once and skip missing fuel/launch lists without allocating empty tables for every prototype. The selection boundary and rule precedence are unchanged.
   Changes:
     - Paranoidal packaging: moved regression fixtures out of the distributed mod into the local test collection; stack rules and configuration are unchanged by this packaging change.

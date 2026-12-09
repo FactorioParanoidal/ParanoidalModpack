@@ -116,6 +116,8 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
             changed = changed + 1
         end
         sources[entry.source] = (sources[entry.source] or 0) + 1
+        -- Drop the finished planning row but preserve the public dictionary's sorted insertion order.
+        plan[key] = nil
         audit[key] = {stack_size = entry.size, source = entry.source}
         local launch = snapshot.launch_products[entry.name]
         local selected = snapshot.categories[entry.name]

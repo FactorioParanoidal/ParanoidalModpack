@@ -33,6 +33,7 @@ Date: 04.06.2026
     - Fixed migration function to check if a logistics slot is manual before attempting to migrate it (1306)
   Optimizations:
     - Paranoidal: skip inactive recipe, upgrade and mining walks in shared OV batches; keep technology normalization, item alias rules and patch order.
+    - Index fluids by their declared names for barrel icons, retaining all matching layers in order.
   Changes:
     - Paranoidal: pavement stack-size tuning and configurable initial defaults moved to paranoidal-stack-sizes; override_item_conditions remains a compatibility API and registers minimums without early prototype writes.
     - Prevented resources being removed from planets other than Nauvis (1289)
