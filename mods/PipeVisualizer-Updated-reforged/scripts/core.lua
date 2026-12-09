@@ -102,6 +102,7 @@ end
 --- @field rq integer[] Chunks waiting for removal.
 --- @field rfirst integer
 --- @field rlast integer
+--- @field rindex integer? Next unit of the partially retired chunk at rq[rfirst].
 --- @field rmark table<integer, true>
 
 --- @class PvViewer
@@ -1065,30 +1066,41 @@ function core.overlay_open(V, surface, position, w, h, force, opacity)
   core.overlay_move(V, position)
 end
 
---- Removes chunks that left the view, up to `budget` entities.
+--- Bound both removal queue entries and unit-list entries visited (not render handles).
 --- @param V PvViewer
 --- @param O PvOverlay
 --- @param budget integer
 local function remove_chunks(V, O, budget)
   local rq, entities = O.rq, V.entities
-  while budget > 0 and O.rfirst <= O.rlast do
+  local chunks_left = budget
+  while chunks_left > 0 and budget > 0 and O.rfirst <= O.rlast do
+    chunks_left = chunks_left - 1
     local first = O.rfirst
     local key = rq[first]
-    rq[first] = nil
-    O.rfirst = first + 1
-    O.rmark[key] = nil
     local list = O.chunks[key]
-    if list and not chunk_visible(O, key) then
-      for i = 1, #list do
+    local visible = chunk_visible(O, key)
+    if list and (O.rindex or not visible) then
+      local start = O.rindex or 1
+      local last = math.min(#list, start + budget - 1)
+      for i = start, last do
         local unit = list[i]
         local rec = entities[unit]
-        if rec and rec.chunk == key then
-          remove_record(V, unit, rec)
-        end
+        if rec and rec.chunk == key then remove_record(V, unit, rec) end
       end
+      if last < #list then
+        O.rindex = last + 1
+        return
+      end
+      budget = budget - (last - start + 1)
       O.chunks[key] = nil
-      budget = budget - #list
+      if visible then
+        -- We came back mid-removal: rebuild the whole chunk, including the removed prefix.
+        O.slast = O.slast + 1
+        O.sq[O.slast] = key
+      end
     end
+    O.rindex, O.rmark[key], rq[first] = nil, nil, nil
+    O.rfirst = first + 1
   end
 end
 
@@ -1116,7 +1128,7 @@ function core.work(V, budget)
       redraw[unit] = nil
       if entity.valid then
         if O then
-          if O.chunks[tag] then
+          if O.chunks[tag] and not (O.rindex and O.rq[O.rfirst] == tag) then
             process(V, entity, unit, force, tag)
           end
         else
@@ -1179,8 +1191,10 @@ end
 --- @param key integer
 function core.refresh_overlay(V, entity, key)
   local unit = entity.unit_number
-  local list = V.overlay.chunks[key]
-  if not unit or not list then return end -- If not scanned yet, the scan will find it.
+  local O = V.overlay
+  local list = O.chunks[key]
+  -- Do not redraw behind the removal cursor. A returning visible chunk gets a fresh scan.
+  if not unit or not list or (O.rindex and O.rq[O.rfirst] == key) then return end
   if not V.entities[unit] and not V.queued[unit] then list[#list + 1] = unit end
   push_redraw(V, entity, unit, key)
 end
