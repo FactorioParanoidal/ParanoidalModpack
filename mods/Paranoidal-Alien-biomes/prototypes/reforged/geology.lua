@@ -24,18 +24,20 @@ local function constrain(volume, axes, dimensions)
 end
 
 -- list of {category = colour | "volcanic", volume = ...}
-function geology.boxes(spec, axes)
+function geology.boxes(spec, axes, enabled)
   local boxes = {}
   for _, group_name in ipairs({"mineral", "vegetation"}) do
     local group = spec[group_name]
     for colour, axis in pairs(group.axes) do
-      if map.BY_COLOUR[colour] then
+      if map.BY_COLOUR[colour] and (not enabled or enabled[group_name][colour]) then
         local volume = constrain(constrain({}, axes, group.dimensions), axes, axis.dimensions)
         boxes[#boxes + 1] = {category = colour, group = group_name, volume = volume}
       end
     end
   end
-  boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", volume = constrain({}, axes, spec.volcanic.dimensions)}
+  if not enabled or enabled.volcanic then
+    boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", volume = constrain({}, axes, spec.volcanic.dimensions)}
+  end
   table.sort(boxes, function(a, b) return a.group .. a.category < b.group .. b.category end)
   return boxes
 end
@@ -68,10 +70,10 @@ local function condition(box, e, grass)
 end
 
 -- {[resource] = expression}
-function geology.expressions(spec, axes)
+function geology.expressions(spec, axes, enabled)
   local e, grass = ends(axes), grass_moisture(spec, axes)
   local terms = {}
-  for _, box in ipairs(geology.boxes(spec, axes)) do
+  for _, box in ipairs(geology.boxes(spec, axes, enabled)) do
     local resources = box.category == "volcanic" and map.VOLCANIC or {map.BY_COLOUR[box.category]}
     for _, resource in ipairs(resources) do
       terms[resource] = terms[resource] or {}
@@ -86,10 +88,10 @@ function geology.expressions(spec, axes)
 end
 
 -- category of a climate point (for the test): the colour or "volcanic" of the first matching box
-function geology.classify(spec, axes, temperature, moisture, aux)
+function geology.classify(spec, axes, temperature, moisture, aux, enabled)
   local point = {temperature = temperature, moisture = moisture, aux = aux}
   local grass = grass_moisture(spec, axes)
-  for _, box in ipairs(geology.boxes(spec, axes)) do
+  for _, box in ipairs(geology.boxes(spec, axes, enabled)) do
     local inside = true
     for _, dim in ipairs({"temperature", "moisture", "aux"}) do
       local lo, hi = box.volume[dim .. "_min"], box.volume[dim .. "_max"]
@@ -103,7 +105,22 @@ end
 
 if data and data.extend then
   if settings.startup["alien-biomes-reforged-geology"].value then
-    local expressions = geology.expressions(alien_biomes.spec, alien_biomes.axes)
+    -- build_tiles only registers enabled variants. Keep field-centre climate selection;
+    -- a disabled tile family is not evidence for a soil colour.
+    -- Our final-fixes pass removes the autoplace of all tiles with "grass" in
+    -- the name when this switch is on. Keep the existing registration stage for
+    -- consumers, but do not advertise a grass colour we are going to remove.
+    local no_grass = settings.startup["alien-biomes-disable-vegetation"].value == "Enabled"
+    local enabled = {mineral = {}, vegetation = {}}
+    for name in pairs(alien_biomes.all_tiles()) do
+      local group, colour = name:match("^(%a+)%-(%a+)%-")
+      local proto = data.raw.tile[name]
+      if proto and proto.autoplace and not (no_grass and name:find("grass", 1, true)) then
+        if group == "volcanic" then enabled.volcanic = true
+        elseif enabled[group] then enabled[group][colour] = true end
+      end
+    end
+    local expressions = geology.expressions(alien_biomes.spec, alien_biomes.axes, enabled)
     local names = {}
     for resource in pairs(expressions) do names[#names + 1] = resource end
     table.sort(names)

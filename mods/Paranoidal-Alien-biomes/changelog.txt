@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.8.6
+  Bugfixes:
+    - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
+    - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
   Optimizations:
     - Apply the independent terrain aliases in one pass per prototype group, retaining placement, transition removal and restriction order. Chained aliases still resolve in their original order. Skip the duplicate grass pass when vegetation is disabled.
   Locale:
@@ -10,6 +13,7 @@ Version: 9.8.6
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 08. 11. 2026
   Changes:
+    - Remove disabled vegetation from Nauvis map-generation lists without deleting prototypes; a terrain alias cannot reintroduce a tile with no autoplace specification.
     - Removed the shadowed tile restriction on the dryland dreamtrap; its grass and dirt tiles are unchanged.
     - Paranoidal packaging: moved the complete maintenance toolkit, reports, plans and upstream manifests to the local development workspace. Generated Lua and all game assets are unchanged.
   Changes:

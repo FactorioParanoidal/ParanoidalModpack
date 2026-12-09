@@ -22,7 +22,7 @@
 if    data.raw['optimized-decorative']['red-croton']
   and data.raw['optimized-decorative']['red-croton'].autoplace
 then
-  local autoplace = data.raw['optimized-decorative']['red-desert-bush'].autoplace
+  local autoplace = data.raw['optimized-decorative']['red-croton'].autoplace
   autoplace.probability_expression = "random_penalty{x=x,y=y,seed=map_seed,source=(max_probability * sharpness_filter), amplitude=penalty}"
   autoplace.local_expressions = {
     max_probability = 0.5,
@@ -51,7 +51,7 @@ end
 if    data.raw['optimized-decorative']['red-pita']
   and data.raw['optimized-decorative']['red-pita'].autoplace
 then
-  local autoplace = data.raw['optimized-decorative']['red-desert-bush'].autoplace
+  local autoplace = data.raw['optimized-decorative']['red-pita'].autoplace
   autoplace.probability_expression = "random_penalty{x=x,y=y,seed=map_seed,source=(max_probability * sharpness_filter), amplitude=penalty}"
   autoplace.local_expressions = {
     max_probability = 0.5,
@@ -88,7 +88,7 @@ end
 if    data.raw['optimized-decorative']['red-asterisk']
   and data.raw['optimized-decorative']['red-asterisk'].autoplace
 then
-  local autoplace = data.raw['optimized-decorative']['brown-asterisk'].autoplace
+  local autoplace = data.raw['optimized-decorative']['red-asterisk'].autoplace
   autoplace.probability_expression = "(max_probability * sharpness_filter)"
   autoplace.local_expressions = {
     max_probability = 1,
@@ -215,7 +215,7 @@ then
   }
 end
 if    data.raw['optimized-decorative']['brown-fluff-dry']
-  and data.raw['optimized-decorative']['brown-fluff-dry'].autopalce
+  and data.raw['optimized-decorative']['brown-fluff-dry'].autoplace
 then
   local autoplace = data.raw['optimized-decorative']['brown-fluff-dry'].autoplace
   autoplace.probability_expression = "random_penalty{x=x,y=y,seed=map_seed,source=(max_probability * sharpness_filter), amplitude=penalty}"

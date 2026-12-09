@@ -230,7 +230,7 @@ function Particles.add_tile_particles(biome)
 
     if biome.group == "dirt" or biome.group == "sand" then
       set_tint = Particles.particle_tints_dirt_sand[biome.axis]
-    elseif biome.group == "vegetation" then
+    elseif biome.group == "grass" then
       set_tint = Particles.particle_tints_vegetation[biome.axis]
     elseif biome.group == "volcanic" then
       set_tint = Particles.particle_tints_dirt_sand["black"]
@@ -395,7 +395,7 @@ function Particles.add_tile_particles(biome)
       }
       Particles.entity_particle_sets[entity_type][biome_set_name] = entity_particle_set
       if entity_type == "character" then
-        if biome.group == "vegetation" then
+        if biome.group == "grass" then
           entity_particle_set.actions =  {
             {
               type = "create-particle",
@@ -480,7 +480,7 @@ function Particles.add_tile_particles(biome)
           }
         end
       else -- tanks and car together for now
-        if biome.group == "vegetation" then
+        if biome.group == "grass" then
           entity_particle_set.actions =  {
             {
               type = "create-particle",

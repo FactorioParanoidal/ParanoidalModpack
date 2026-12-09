@@ -18,24 +18,31 @@ end
 -- it may be tempting to completely remove all vegetation entities from the game for this
 -- but that would be bad becuase it would affect existing chunks and break mods
 if settings.startup["alien-biomes-disable-vegetation"].value == "Enabled" then
-  for _, prototype in pairs(data.raw['tree']) do
+  local nauvis = data.raw.planet.nauvis
+  local groups = nauvis and nauvis.map_gen_settings and nauvis.map_gen_settings.autoplace_settings
+  local function disable(prototype, kind)
     prototype.autoplace = nil
+    local group = groups and groups[kind]
+    if group and group.settings then group.settings[prototype.name] = nil end
+  end
+  for _, prototype in pairs(data.raw['tree']) do
+    disable(prototype, "entity")
   end
   for _, prototype in pairs(data.raw['tile']) do
     if string.find(prototype.name, "grass") then
-      prototype.autoplace = nil
+      disable(prototype, "tile")
     end
   end
   local block_decorative_words = {"grass", "asterisk", "fluff", "garballo", "bush", "croton", "pita", "cane"}
   for _, prototype in pairs(data.raw['optimized-decorative']) do
     for _, word in pairs(block_decorative_words) do
       if string.find(prototype.name, word) then
-        prototype.autoplace = nil
+        disable(prototype, "decorative")
         break
       end
     end
   end
-  data.raw['fish']['fish'].autoplace = nil
+  disable(data.raw['fish']['fish'], "entity")
 end
 
 data.raw.tile.landfill.map_color = { r = 68, g = 61, b = 55 }
@@ -437,11 +444,8 @@ end
 --log_tiles()
 
 local function tiles_enabled(tile_name)
-  if data.raw.tile[tile_name] then
-    return true
-  else
-    return false
-  end
+  local tile = data.raw.tile[tile_name]
+  return tile and tile.autoplace ~= nil
 end
 
 local function update_nauvis_autoplace()

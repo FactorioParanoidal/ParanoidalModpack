@@ -262,8 +262,8 @@ local function apply_beach_expression(probability_expression, volume, beach_weig
       -- boost at beaches but it must be the right type of terrain.
       -- ignore the moisture axis
       local volume2 = table.deepcopy(volume)
-      volume2.water_min = nil
-      volume2.water_max = nil
+      volume2.moisture_min = nil
+      volume2.moisture_max = nil
       local sanswater = volume_to_noise_expression(volume2)
       local beach = "min(elevation, 0 - elevation) / " .. beach_range
 
@@ -483,11 +483,7 @@ biomes.build_tiles = function ()
       local water_weight = 1
       local water_scale = 8
       if (biome.group == "frozen") then
-        if (biome.variant == "snow-5") or
-           (biome.variant == "snow-6") or
-           (biome.variant == "snow-7") or
-           (biome.variant == "snow-8") or
-           (biome.variant == "snow-9") then
+        if tile.tags.ice then
              -- ice
              probability_expression = probability_expression .. " - " .. (snow_bias - water_weight) .. " * " .. scaled_noise_layer_expression("water", water_scale)
         else
@@ -499,7 +495,7 @@ biomes.build_tiles = function ()
       local grass_bias = 0.6
       local grass_noise_weight = 0.7
       local grass_noise_scale = 1
-      if biome.group == "vegetation" then
+      if biome.group == "grass" then
         probability_expression = probability_expression .. " + " .. grass_bias .. " - " .. grass_noise_weight .. " * " .. scaled_noise_layer_expression("crater", grass_noise_scale)
       elseif biome.variant == "dirt-3" or biome.variant == "dirt-4" then  -- the ones in the grass moisture zone
         probability_expression = probability_expression .. " - " .. grass_bias .. " - " .. grass_noise_weight .. " * " .. scaled_noise_layer_expression("crater", grass_noise_scale)
@@ -579,10 +575,7 @@ biomes.build_tiles = function ()
         tile_data.walking_sound = table.deepcopy(biomes.sounds.snow)
         tile_data.walking_speed_modifier = 0.8
         tile_data.vehicle_friction_modifier = 2
-        if biome.variant == "snow-5"
-        or biome.variant == "snow-6"
-        or biome.variant == "snow-7"
-        or biome.variant == "snow-9" then -- ice
+        if tile.tags.ice then
           tile_data.walking_sound = table.deepcopy(biomes.sounds.ice)
         end
       elseif biome.group == "volcanic" then
@@ -635,8 +628,8 @@ if not(settings.startup["alien-biomes-include-inland-shallows"] and settings.sta
   -- inland shallows, high moisture areas, allows decoratives
   data.raw.tile["water-mud"].autoplace = {
     probability_expression = volume_to_noise_expression({
-      water_min = 0.9,
-      water_max = 1.1,
+      moisture_min = 0.9,
+      moisture_max = 1.1,
       temperature_min = 0,
       temperature_max = 100
     })
@@ -715,8 +708,8 @@ if settings.startup["alien-biomes-include-coastal-shallows"].value ~= "Disabled"
   local rc = "(0.05 * " .. ra .. " + 0.95 * min(" .. ra .. ", " .. rb .. "))"
   local rivers =
      "2 * (" .. volume_to_noise_expression({
-       water_min = 0.66,
-       water_max = 1.5,
+       moisture_min = 0.66,
+       moisture_max = 1.5,
        temperature_min = -20,
        temperature_max = 100
      }) .. " - 1)"

@@ -494,6 +494,7 @@ local function make_tree(treedata)
       collision_box = {{-0.4, -0.4}, {0.4, 0.4}}, --{{-1/32, -1/32}, {1/32, 1/32}},
       selection_box = treedata.selection_box or {{-0.9, -2.2}, {0.9, 0.6}},
       drawing_box = treedata.model.drawing_box,
+      drawing_box_vertical_extension = treedata.model.drawing_box_vertical_extension,
       subgroup = "trees",
       order = "a[tree]-b[alien-biomes]-a[" .. treedata.name .. "]",
       --vehicle_impact_sound =  { filename = "__base__/sound/car-wood-impact.ogg", volume = 1.0 },
