@@ -183,8 +183,10 @@ function util.entities(spec)
   for _, name in ipairs(spec.names or {}) do accept(name, index.entity[name]) end
   if spec.patterns then
     for name, prototype in pairs(index.entity) do
-      for _, pattern in ipairs(spec.patterns) do
-        if name:find(pattern) then accept(name, prototype) break end
+      if not types or types[prototype.type] then
+        for _, pattern in ipairs(spec.patterns) do
+          if name:find(pattern) then accept(name, prototype) break end
+        end
       end
     end
   end

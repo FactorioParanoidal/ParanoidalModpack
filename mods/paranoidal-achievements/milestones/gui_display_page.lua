@@ -142,29 +142,40 @@ function confirm_edit_time(player_index, element)
     refresh_gui_for_force(force)
 end
 
-local function display_records(own, grouped, show_incomplete)
-    local records = {}
+local function display_records(own, grouped, show_incomplete, requested)
+    local groups, total = {}, 0
     if grouped then
-        local groups = {}
         for name, milestones in pairs(own.milestones_by_group) do
             local visible = filter_hidden_milestones(milestones, show_incomplete)
             if #visible > 0 then
                 local order = math.huge
                 for _, milestone in ipairs(visible) do order = math.min(order, milestone.sort_index) end
-                groups[#groups + 1] = {name=name, records=visible, order=order}
+                groups[#groups + 1] = {name=name, records=visible, order=order, count=#visible}
+                total = total + #visible
             end
         end
         table.sort(groups, function(a, b) return a.order == b.order and a.name < b.name or a.order < b.order end)
-        for _, group in ipairs(groups) do
-            for _, milestone in ipairs(group.records) do records[#records + 1] = {milestone=milestone, group=group.name} end
-        end
     else
-        for _, milestone in ipairs(own.complete_milestones) do records[#records + 1] = {milestone=milestone} end
-        for _, milestone in ipairs(filter_hidden_milestones(own.incomplete_milestones, show_incomplete)) do
-            records[#records + 1] = {milestone=milestone}
-        end
+        local complete = own.complete_milestones
+        local incomplete = filter_hidden_milestones(own.incomplete_milestones, show_incomplete)
+        -- Keep the original ipairs boundary, including in an older list with a gap.
+        local count = 0
+        for i in ipairs(complete) do count = i end
+        groups[1], groups[2] = {records=complete, count=count}, {records=incomplete, count=#incomplete}
+        total = count + #incomplete
     end
-    return records
+    local pages = math.max(1, math.ceil(total / PAGE_SIZE))
+    local page = math.max(1, math.min(requested or 1, pages))
+    local first, last = (page - 1) * PAGE_SIZE + 1, page * PAGE_SIZE
+    local records, offset = {}, 0
+    for _, group in ipairs(groups) do
+        for i = math.max(1, first - offset), math.min(group.count, last - offset) do
+            records[#records + 1] = {milestone=group.records[i], group=group.name}
+        end
+        offset = offset + group.count
+        if offset >= last then break end
+    end
+    return records, page, pages
 end
 
 local function empty_cells(parent, count)
@@ -180,16 +191,14 @@ function build_display_page(player)
     local inner = get_inner_frame(player.index)
     inner.clear()
     local own, force = get_display_storage_force(player.force)
-    local records = {}
+    local state = storage.players[player.index]
+    local records, page, pages = {}, 1, 1
     local options = settings.get_player_settings(player)
     local grouped = options["milestones_list_by_group"].value
     if own then
         identity.ensure(own)
-        records = display_records(own, grouped, options["milestones_show_incomplete"].value)
+        records, page, pages = display_records(own, grouped, options["milestones_show_incomplete"].value, state.display_page)
     end
-    local state = storage.players[player.index]
-    local pages = math.max(1, math.ceil(#records / PAGE_SIZE))
-    local page = math.max(1, math.min(state.display_page or 1, pages))
     state.display_page = page
     if pages > 1 then
         local bar = inner.add{type="flow", direction="horizontal"}
@@ -203,13 +212,11 @@ function build_display_page(player)
     local compact = options["milestones_compact_list"].value
     local estimations = options["milestones_show_estimations"].value
     local milliseconds = settings.global["milestones_check_frequency"].value < 60
-    local first, last = (page - 1) * PAGE_SIZE + 1, math.min(page * PAGE_SIZE, #records)
     local max_columns = math.max(1, math.floor((player.display_resolution.width / player.display_scale * 0.9 - 32) / (compact and 264 or 283)))
-    local columns = math.max(1, math.min(8, max_columns, math.ceil(math.sqrt((last - first + 1) / 3))))
+    local columns = math.max(1, math.min(8, max_columns, math.ceil(math.sqrt(#records / 3))))
     local content = scroll.add{type="table", column_count=columns, style="milestones_table_style"}
     local group, count = nil, 0
-    for i = first, last do
-        local record = records[i]
+    for _, record in ipairs(records) do
         if grouped and record.group ~= group then
             if group then
                 empty_cells(content, (columns - count % columns) % columns)

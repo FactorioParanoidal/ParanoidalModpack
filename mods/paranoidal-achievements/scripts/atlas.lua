@@ -71,17 +71,25 @@ local function rows_for(player, s)
     return rows
   end
 end
-local function matches(s, row)
+local function matches(s, row, query)
   if VIEWS[s.view] == "cards" and s.theme > 1 and row.theme ~= model.themes[s.theme - 1] then return false end
   if VIEWS[s.view] == "cards" or VIEWS[s.view] == "archive" then
     if s.filter == 2 and row.status == "unavailable" then return false end
     if s.filter == 3 and row.status ~= "complete" then return false end
     if s.filter == 4 and row.status ~= "unknown" and row.status ~= "native" then return false end
   end
-  if s.query == "" then return true end
+  if not query then return true end
   local translated = s.translations[row.translation_id or row.id]
   local text = row.id .. " " .. (type(translated) == "string" and translated or "")
-  return fold(text):find(fold(s.query), 1, true) ~= nil
+  return fold(text):find(query, 1, true) ~= nil
+end
+local function filtered_rows(s, rows, view)
+  local query = s.query ~= "" and fold(s.query)
+  if not query and (view ~= "cards" or s.theme == 1) and
+      ((view ~= "cards" and view ~= "archive") or s.filter == 1) then return rows end
+  local filtered = {}
+  for _, row in ipairs(rows) do if matches(s, row, query) then filtered[#filtered + 1] = row end end
+  return filtered
 end
 local function layout(player, frame)
   local scale = player.display_scale
@@ -104,8 +112,7 @@ local function draw(player)
   local view = VIEWS[s.view]
   local rows = rows_for(player, s)
   translate(player, rows)
-  local filtered = {}
-  for _, row in ipairs(rows) do if matches(s, row) then filtered[#filtered + 1] = row end end
+  local filtered = filtered_rows(s, rows, view)
   local pages = math.max(1, math.ceil(#filtered / PAGE))
   s.page = math.max(1, math.min(s.page, pages))
   local force = select(2, get_display_storage_force(player.force)) or player.force
