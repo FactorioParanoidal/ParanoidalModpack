@@ -198,6 +198,22 @@ local function removePlansWithInventoryTarget(plans, inventory_define)
     end
 end
 
+-- Ascending slots only: advance through the configuration's runs once. Empty runs and
+-- runs with no module are distinct; a missing module still occupies its configured slots.
+function util.modules_by_slot(config)
+    local list, group, last, module = config.module_list, 0, 0, nil
+    return function(slot)
+        while slot > last do
+            group = group + 1
+            local entry = list[group]
+            if not entry then last, module = math.huge, nil; break end
+            last = last + entry.count
+            module = entry.module
+        end
+        return module
+    end
+end
+
 --- Process data to create logistic requests to insert/remove modules
 --- @param entity LuaEntity -- Already checked to be valid
 --- @param module_config ModuleConfig
@@ -210,8 +226,9 @@ function util.create_request_proxy(entity, module_config, clear)
         local slots = storage.name_to_slot_count[entity.ghost_name]
         if slots then
             if #module_config.module_list > 0 then
+                local module_at = util.modules_by_slot(module_config)
                 for i = 1, slots do
-                    local insert_module = util.get_module_for_slot(module_config, i)
+                    local insert_module = module_at(i)
                     if insert_module then
                         table.insert(insert_plan, createBlueprintInsertPlan(insert_module, i, inventory_define))
                     end
@@ -243,9 +260,10 @@ function util.create_request_proxy(entity, module_config, clear)
     local new_removal_plan = {}
     -- Alt-selection cancels orders without altering installed modules.
     local slots = (clear or #module_config.module_list > 0) and #module_inventory or 0
+    local module_at = slots > 0 and util.modules_by_slot(module_config)
     for i = 1, slots do
         local stack = module_inventory[i]
-        local target = util.get_module_for_slot(module_config, i)
+        local target = module_at(i)
         local need_to_remove = clear
         local need_to_add = not not target
         if stack.valid_for_read then

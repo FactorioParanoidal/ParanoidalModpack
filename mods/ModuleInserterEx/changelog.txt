@@ -2,6 +2,7 @@
 Version: 7.4.1
 Date: 2026-02-04
   Optimizations:
+    - Read module groups once for consecutive request and remote slots; preserve empty slots and quality.
     - Cancel module orders without reading installed module stacks when no slot changes are requested.
     - Count skipped targets against the per-tick module work limit. Repeated selections of numbered entities use a lazy index of earlier jobs without changing FIFO order or the last selection's precedence.
     - Do not index the new selection for supersession when there are no older module jobs.

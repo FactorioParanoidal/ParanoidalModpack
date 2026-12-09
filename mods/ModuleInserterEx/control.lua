@@ -571,8 +571,9 @@ remote.add_interface("ModuleInserterEx", {
         if not module_config then return end
 
         local result = {}
+        local module_at = util.modules_by_slot(module_config)
         for slot = 1, module_count do
-            local module = util.get_module_for_slot(module_config, slot)
+            local module = module_at(slot)
             result[slot] = module and { name = module.name, quality = module.quality or "normal" } or false
         end
         return result
