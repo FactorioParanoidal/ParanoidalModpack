@@ -1,4 +1,4 @@
--- Материалы должны быть доступны из предков технологии, открывающей их потребителей.
+-- Материалы, образцы и лаборатории должны быть доступны из предков технологии-потребителя.
 -- После OV.execute и восстановления дерева; рецептуры и цены не меняются.
 local prerequisites = {
     { "basic-logistics", "steam-power" },
@@ -123,6 +123,15 @@ local prerequisites = {
     { "garden-mutation", "utility-science-pack" },
     { "toolbelt-5", "bob-advanced-logistic-science-pack" },
     { "follower-robot-count-4", "utility-science-pack" },
+    -- Источники лабораторий, образцов и комплектующих, выявленные аудитом дерева 2.1.
+    { "extremely-advanced-rocket-payloads", "erp-lab" },
+    { "angels-bio-refugium-hatchery", "angels-gardens" },
+    { "bob-boiler-4", "bob-ceramics" },
+    { "bob-heat-exchanger-3", "bob-ceramics" },
+    { "bob-area-drills-4", "bob-drills-5" },
+    { "angels-water-washing-3", "bob-drills-3" },
+    { "pickup-tower-1", "radar" },
+    { "roboport-interface", "radar" },
 }
 for _, pair in ipairs(prerequisites) do
     if data.raw.technology[pair[1]] and data.raw.technology[pair[2]] then
