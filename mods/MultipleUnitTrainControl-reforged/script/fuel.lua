@@ -28,6 +28,31 @@ end
 
 -- Evens out every item (name and quality) over the inventories. Items move only when the target
 -- accepts them, so nothing is lost; a full target simply keeps less.
+local function move_fuel(from, to, item, limit)
+  local moved = 0
+  local last = to.supports_bar() and to.get_bar() - 1 or #to
+  for i = 1, #from do
+    local source = from[i]
+    if source.valid_for_read and source.name == item.name and source.quality.name == item.quality then
+      -- Top up compatible stacks first. Never recreate an item from the count key.
+      for pass = 1, 2 do
+        for j = 1, last do
+          if not source.valid_for_read or moved == limit then break end
+          local dest = to[j]
+          if (pass == 2 and not dest.valid_for_read) or (pass == 1 and dest.valid_for_read and
+              dest.name == source.name and dest.quality == source.quality and dest.health == source.health) then
+            local before = source.count
+            dest.transfer_stack(source, math.min(limit - moved, before))
+            moved = moved + (before - (source.valid_for_read and source.count or 0))
+          end
+        end
+      end
+      if moved == limit then break end
+    end
+  end
+  return moved
+end
+
 local function balance(inventories)
   local count = #inventories
   if count < 2 then return end
@@ -65,9 +90,8 @@ local function balance(inventories)
         while donor <= count and (held[donor][key] or 0) <= want[donor] do donor = donor + 1 end
         if donor > count then break end
         local amount = math.min(need, held[donor][key] - want[donor])
-        local moved = inventories[receiver].insert({name = item.name, quality = item.quality, count = amount})
+        local moved = move_fuel(inventories[donor], inventories[receiver], item, amount)
         if moved == 0 then break end
-        inventories[donor].remove({name = item.name, quality = item.quality, count = moved})
         held[donor][key] = held[donor][key] - moved
         held[receiver][key] = (held[receiver][key] or 0) + moved
         need = need - moved
