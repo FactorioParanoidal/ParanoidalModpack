@@ -5,12 +5,49 @@ data.rso_ignore_resource_entities = data.rso_ignore_resource_entities or {}
 local ignored_resources = data.rso_ignore_resource_entities
 local ignored_planets = data.rso_ignore_planets
 
+-- Planet properties take expression NAMES, not bodies. Preserve the original local
+-- scope only when an ignored planet would inherit a resource property we replace.
+local ignored_maps = {}
+for name, planet in pairs(data.raw.planet) do
+	if ignored_planets[name] then ignored_maps[#ignored_maps + 1] = planet end
+end
+local saved = {}
+local function preserve_resource(name, autoplace)
+	if #ignored_maps == 0 or saved[name] then return end
+	saved[name] = true
+	for _, prop in ipairs({"probability", "richness"}) do
+		local value = autoplace[prop .. "_expression"]
+		-- AutoplaceSpecification uses its probability expression when richness is omitted.
+		if prop == "richness" and value == nil then value = autoplace.probability_expression end
+		local key = "entity:" .. name .. ":" .. prop
+		local ref = value
+		for _, planet in ipairs(ignored_maps) do
+			local settings = planet.map_gen_settings or {}
+			local overrides = settings.property_expression_names or {}
+			if value ~= nil and overrides[key] == nil then
+				if type(value) == "string" and ref == value then
+					local stem = "rso-preserved-" .. prop .. "-" .. name
+					ref = stem
+					while data.raw["noise-expression"][ref] or ref == value do ref = ref .. "-original" end
+					data:extend({{type = "noise-expression", name = ref, expression = value,
+						local_expressions = autoplace.local_expressions and table.deepcopy(autoplace.local_expressions),
+						local_functions = autoplace.local_functions and table.deepcopy(autoplace.local_functions)}})
+				end
+				overrides[key] = ref
+				settings.property_expression_names = overrides
+				planet.map_gen_settings = settings
+			end
+		end
+	end
+end
+
 -- The vanilla autoplace of resources is switched off: RSO places the configured ones with its own
 -- noise expressions (prototypes/noise.lua), the others are not placed. The autoplace stays
 -- defined, so the map generator sliders keep working.
 for name, resource in pairs(data.raw.resource) do
 	local autoplace = resource.autoplace
 	if autoplace and autoplace.tile_restriction == nil and not ignored_resources[name] then
+		preserve_resource(name, autoplace)
 		autoplace.richness_expression = "0"
 		autoplace.probability_expression = "0"
 	end
@@ -52,7 +89,7 @@ for name, turret in pairs(data.raw.turret) do
 	end
 end
 
-require("prototypes.noise")(ignored_resources, ignored_planets)
+require("prototypes.noise")(ignored_resources, ignored_planets, preserve_resource)
 
 -- No decoratives on and next to ore tiles and wells; no trees and rocks on them with
 -- rso-remove-trees.

@@ -41,6 +41,78 @@ function M.forget_forces(retired)
     end
   end
 end
+local function owner_key(i, j) return math.floor(i + 0.5) .. ":" .. math.floor(j + 0.5) end
+
+-- Build a temporary index for the administrative command only. Old vein rows have a
+-- centre but no resource name: resolve them with the same noise used by query_cells.
+function M.command_claims(surface, info, clearing)
+  local index = {}
+  local function watch(key, claim)
+    local list = index[key] or {}; index[key] = list; list[#list + 1] = claim
+  end
+  local p = info.prefix
+  local points, rows = {}, {}
+  local function flush()
+    if #points > 0 then
+      local v = surface.calculate_tile_properties({p .. "ci", p .. "cj", p .. "kind", p .. "multi", p .. "partner"}, points)
+      for i, site in ipairs(rows) do
+        local resource = site.resource or info.resources[math.floor(v[p .. "kind"][i] + 0.5)]
+        local partner = site.partner
+        if not site.resource and v[p .. "multi"][i] > 0 then partner = info.resources[math.floor(v[p .. "partner"][i] + 0.5)] end
+        if resource then
+          watch(owner_key(v[p .. "ci"][i], v[p .. "cj"][i]), {row = site, resource = resource, partner = partner})
+        end
+      end
+      points, rows = {}, {}
+    end
+  end
+  for _, sites in pairs((storage.sites or {})[surface.index] or {}) do
+    for _, site in ipairs(sites) do
+      if site.kind == "vein" and (clearing or site.cleared) then
+        rows[#rows + 1] = site; points[#points + 1] = {site.x, site.y}
+        if #rows == 512 then flush() end
+      end
+    end
+  end
+  flush()
+  if clearing then
+    for force, pending in pairs((storage.survey_pending or {})[surface.index] or {}) do
+      for key, site in pairs(pending) do
+        if site.verified_resource then watch(key, {cached = site, resource = site.verified_resource, force = game.forces[force]}) end
+      end
+    end
+  end
+  return next(index) and index
+end
+
+-- Positions and receipts belong to the same chunk (centres, not overlapping collision boxes).
+function M.command_observations(index, surface, info, chunk, positions, changes)
+  if #positions == 0 then return end
+  local ci, cj = info.prefix .. "ci", info.prefix .. "cj"
+  local owners = surface.calculate_tile_properties({ci, cj}, positions)
+  for i, change in ipairs(changes) do
+    local watches = index[owner_key(owners[ci][i], owners[cj][i])]
+    for _, w in ipairs(watches or {}) do
+      local name = change.name
+      if name == w.resource or (not w.cached and (name == w.partner or name == "infinite-" .. w.resource
+          or (w.partner and name == "infinite-" .. w.partner))) then
+        if change.removed then w.removed = true
+        elseif not w.cached or (w.force and w.force.is_chunk_charted(surface, chunk)) then w.present = true end
+      end
+    end
+  end
+end
+
+function M.finish_command(index, clearing)
+  for _, watches in pairs(index or {}) do
+    for _, w in ipairs(watches) do
+      if clearing and w.removed and not w.present then
+        if w.cached then w.cached.verified_resource = nil else w.row.cleared = true end
+      elseif not clearing and w.present then w.row.cleared = nil end
+    end
+  end
+end
+
 local function finish(pending, anchors, key, site, surface, force)
   if not (site.confirmed_anchor and site.verified_resource) then return end
   pending[key] = nil -- consume all matching forecasts before callbacks
@@ -67,7 +139,10 @@ function M.chart(e, surface, info)
   local current_key = e.position.x .. ":" .. e.position.y
   for key in pairs(anchors[current_key] or {}) do
     local site = pending[key]
-    if site then site.confirmed_anchor = site.anchors[current_key];finish(pending, anchors, key, site, si, force) end
+    if site then
+      if site.verified_resource and not info.managed[site.verified_resource] then site.verified_resource = nil end
+      site.confirmed_anchor = site.anchors[current_key];finish(pending, anchors, key, site, si, force)
+    end
     if not surface.valid or not e.force.valid or by_force[force] ~= pending then return end
   end
   if next(pending) == nil then return end
@@ -88,7 +163,7 @@ function M.chart(e, surface, info)
     local key = math.floor(owners[ci][i] + 0.5) .. ":" .. math.floor(owners[cj][i] + 0.5)
     local site = pending[key]
     local name = entity.valid and entity.amount > 0 and entity.name
-    if site and name and (name == site.resource or name == site.partner or name == "infinite-" .. site.resource
+    if site and name and info.managed[name] and (name == site.resource or name == site.partner or name == "infinite-" .. site.resource
       or (site.partner and name == "infinite-" .. site.partner)) then
       site.verified_resource = name
       finish(pending, anchors, key, site, si, force)

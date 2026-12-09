@@ -5,6 +5,7 @@ Version: 9.2.0
     - Russian hardcoded player-facing text: 7 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026.10.23
   Bugfixes:
+    - Protect starts by entity position on clear and leave intersecting chunks alone on regeneration. Retire only affected future vein claims and survey evidence. Respect ignored planet resource expressions and exact ore variants, compare both ring coordinates, and gate guard forecasts on enemy placement. Clarify ring, starting well and experimental shape descriptions.
     - Retire merged forces' discovery counters, site claims and forecast reservations together; retain the destination force's own record.
     - Explain which map generator controls affect infinite cores without changing the finite parent or core placement.
     - Regenerating or clearing a surface preserves mobile units, including scripted bosses, and only clears listed enemy bases of the enemy force.
