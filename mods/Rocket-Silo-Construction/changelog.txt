@@ -10,6 +10,7 @@ Date: 26. 09. 2025
   Features:
     - Paranoidal: remote interface RocketSiloCon.create_site(args) puts and registers a construction site of stage 2-6 (used by RocketExplosions2 to throw a silo back to stage 4 after a launch failure).
   Bugfixes:
+    - Update both existing progress lines when Alt visibility changes, use the fixed recipes’ statistics flag, and label the scope of the material total without charging a repair for the initial site.
     - Preserve legacy construction stages inside Factorissimo instead of removing them when the next stage is prohibited. Reject new scripted sites there before creation.
     - Restore excavation recipe availability for every force, including sparse force indices.
     - The total construction cost includes fluids and excludes skipped stages. The same stage breakdown is available in the player window, server stdout and RCON.

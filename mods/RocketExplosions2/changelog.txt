@@ -23,6 +23,7 @@ Date: 2026-10-30
     - Paranoidal: remote interface RocketExplosions2: get_reliability(silo), set_next_outcome(force_name, outcome) for scenarios and tests.
     - Paranoidal: the technologies show what they do in the tooltip.
   Bugfixes:
+    - Announce a silo reaching full reliability after experience or research changes as well as a launch order. Remove only the matching accident alert for its original recipients.
     - Report a failed replacement separately from the health of a real silo or construction site.
     - Remove reliability labels from the ledger when their silos are destroyed.
     - Fix the indentation of the 1.1.3 and 1.1.4 changelog entries.

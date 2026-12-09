@@ -50,7 +50,14 @@ end
 
 
 function ReadRunTimeSettings(event)
-storage.st_only_in_alt_mode = settings.global["rsc-only-in-alt-mode"].value
+local alt = settings.global["rsc-only-in-alt-mode"].value
+if storage.st_only_in_alt_mode ~= alt then
+	storage.st_only_in_alt_mode = alt
+	for _, site in ipairs(storage.rsc_silo_under_construction or {}) do
+		if site.bar_back and site.bar_back.valid then site.bar_back.only_in_alt_mode = alt end
+		if site.progress_bar and site.progress_bar.valid then site.progress_bar.only_in_alt_mode = alt end
+	end
+end
 storage.st_fill_concrete = settings.global["rsc-fill-concrete"].value
 end
 script.on_event(defines.events.on_runtime_mod_setting_changed, ReadRunTimeSettings)
@@ -437,7 +444,7 @@ script.on_event(defines.events.on_gui_click, on_gui_click)
 
 -- /COMMAND  --
 --------------------------------------------------------------------------------------
-commands.add_command('rsc-totalcost', 'Вывести общую стоимость строительства', function(event)
+commands.add_command('rsc-totalcost', {'rsc-cost.title'}, function(event)
 	local player = event.player_index and game.get_player(event.player_index)
 	if event.player_index and not player then return end
 	local text, totals, order = {}, {}, {}
@@ -445,7 +452,7 @@ commands.add_command('rsc-totalcost', 'Вывести общую стоимос�
 		if player then text[#text + 1] = value else localised_print(value); rcon.print(value) end
 	end
 	local function heading(title)
-		line(player and ('[font=default-large-bold][color=yellow]'..title..'[/color][/font]') or title)
+		line(player and {'', '[font=default-large-bold][color=yellow]', title, '[/color][/font]'} or title)
 	end
 	local function material(kind, name, amount)
 		local icon = player and ('[img='..kind..'/'..name..'] ') or ''
@@ -453,7 +460,7 @@ commands.add_command('rsc-totalcost', 'Вывести общую стоимос�
 	end
 	for _, stage in ipairs({2, 4, 5, 6}) do
 		if not in_list(storage.skip_construction_stage, stage) then
-			heading('Этап '..stage..':')
+			heading({'rsc-cost.stage', stage})
 			for _, ingredient in ipairs(prototypes.recipe['rsc-construction-stage'..stage].ingredients) do
 				local kind, name = ingredient.type, ingredient.name
 				local amount = ingredient.amount * storage.st_insert_material_work
@@ -464,9 +471,9 @@ commands.add_command('rsc-totalcost', 'Вывести общую стоимос�
 			end
 		end
 	end
-	heading('ИТОГО: стоимость строительства:')
+	heading({'rsc-cost.total'})
 	for _, row in ipairs(order) do material(row[1], row[2], totals[row[3]]) end
-	if player then create_message_board_gui_for_player(player, 'Стоимость строительства ракетной шахты', nil, nil, text, 1) end
+	if player then create_message_board_gui_for_player(player, {'rsc-cost.title'}, nil, nil, text, 1) end
 end)
 
 

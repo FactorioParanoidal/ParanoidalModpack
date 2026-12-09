@@ -203,7 +203,27 @@ local function label_color(success)
 	return {r = 1, g = 0.3, b = 0.3}
 end
 
-local function update_label(record)
+-- Announce the first observed threshold crossing at this site. Preserve the old
+-- launch-order random draw at its original place, even if a refresh announced first.
+local function notify_perfect(silo, value, ordered)
+	if value < 1 then return end
+	local site = site_data(silo.surface, silo.position, true)
+	if site.perfect then return end
+	local phrase
+	if ordered then
+		site.perfect = true
+		phrase = quip("perfect")
+		if site.threshold_announced then return end
+	else
+		if site.threshold_announced then return end
+		phrase = {"re2-quip.perfect-" .. (1 + silo.unit_number % QUIPS.perfect)}
+	end
+	site.threshold_announced = true
+	silo.force.print({"", {"re2-message.perfect", gps(silo.surface, silo.position), site.launches}, " ", phrase},
+		{color = {r = 0.5, g = 1, b = 0.5}})
+end
+
+local function update_label(record, changed)
 	local silo = record.entity
 	if not (silo and silo.valid) then
 		return false
@@ -212,6 +232,10 @@ local function update_label(record)
 		return true
 	end
 	local value = reliability(silo).success
+	if value >= 1 and (record.below_perfect or (changed and record.below_perfect == nil)) then
+		notify_perfect(silo, value, false)
+	end
+	record.below_perfect = value < 1
 	local text = {"re2-label.reliability", percent(value)}
 	local color = label_color(value)
 	local alt = setting("re-label-alt-mode")
@@ -276,7 +300,7 @@ local function update_labels(force)
 		elseif exempt(silo) then
 			forget(unit_number)
 		elseif not force or silo.force == force then
-			update_label(record)
+			update_label(record, force ~= nil)
 		end
 	end
 end
@@ -394,11 +418,13 @@ local function protect(entity, fraction, tick)
 end
 
 local function alert(force, entity, kind, tick)
+	local recipients = {}
 	for _, player in pairs(force.players) do
+		recipients[#recipients + 1] = player
 		player.add_custom_alert(entity, {type = "item", name = "rocket-silo"}, {"re2-alert." .. kind}, true)
 	end
 	force.play_sound({path = "utility/alert_destroyed"})
-	schedule({tick = tick + ALERT_TICKS, action = "clear_alert", entity = entity, force = force})
+	schedule({tick = tick + ALERT_TICKS, action = "clear_alert", entity = entity, recipients = recipients, kind = kind})
 end
 
 -- The rocket and its cargo pod of a failed launch never leave: no on_rocket_launched, no ascending pod.
@@ -535,13 +561,16 @@ local function run(job, tick)
 				entity.destructible = true
 			end
 		end
+	elseif job.action == "refresh_launch_count" then
+		if job.force and job.force.valid then refresh(job.force) end
 	elseif job.action == "clear_alert" then
-		local entity, force = job.entity, job.force
-		if force and force.valid then
-			for _, player in pairs(force.players) do
-				if entity and entity.valid then
-					player.remove_alert({entity = entity, type = defines.alert_type.custom})
-				end
+		local entity = job.entity
+		-- A legacy timeout has no message identity. Do not remove unrelated alerts.
+		if entity and entity.valid and job.kind and job.recipients then
+			local filter = {entity = entity, type = defines.alert_type.custom, icon = {type = "item", name = "rocket-silo"},
+				message = {"re2-alert." .. job.kind}}
+			for _, player in ipairs(job.recipients) do
+				if player.valid then player.remove_alert(filter) end
 			end
 		end
 	end
@@ -605,12 +634,7 @@ local function on_success(silo, r)
 			end
 		end
 	end
-	local after = reliability(silo)
-	if after.success >= 1 and not site.perfect then
-		site.perfect = true
-		force.print({"", {"re2-message.perfect", where, site.launches}, " ", quip("perfect")},
-			{color = {r = 0.5, g = 1, b = 0.5}})
-	end
+	notify_perfect(silo, reliability(silo).success, true)
 end
 
 script.on_event(defines.events.on_rocket_launch_ordered, function(event)
@@ -674,7 +698,8 @@ end)
 script.on_event(defines.events.on_cargo_pod_finished_ascending, function(event)
 	local pod = event.cargo_pod
 	if event.launched_by_rocket and pod and pod.valid then
-		refresh(pod.force)
+		-- The counter is engine-owned; read it after the ascent callback finishes.
+		schedule({tick = event.tick + 1, action = "refresh_launch_count", force = pod.force})
 	end
 end)
 
