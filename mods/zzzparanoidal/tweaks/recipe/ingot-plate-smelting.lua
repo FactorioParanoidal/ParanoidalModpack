@@ -56,28 +56,40 @@ local function ancestors(name)
 end
 
 -- Технология, которая открывает первый рецепт слитка (нескрытая и не выключенная).
-local function unlocking_technology(ingot)
-	local producers = {}
+local wanted, best, producers = {}, nil, nil
+for _, metal in ipairs(metals) do wanted[metal.ingot] = true end
+local function index_unlocks()
+	best, producers = {}, {}
 	for name, recipe in pairs(raw.recipe) do
 		for _, result in pairs(recipe.results or {}) do
-			if result.name == ingot and bobmods.lib.recipe.get_category(recipe) ~= "recycling" then producers[name] = true end
+			local ingot = result.name
+			if wanted[ingot] and bobmods.lib.recipe.get_category(recipe) ~= "recycling" then
+				producers[name] = producers[name] or {}
+				producers[name][ingot] = true
+			end
 		end
 	end
-	local found
 	for name, technology in pairs(raw.technology) do
 		if not technology.hidden and technology.enabled ~= false then
 			for _, effect in pairs(technology.effects or {}) do
 				if effect.type == "unlock-recipe" and producers[effect.recipe] then
 					-- Детерминированно: из подходящих — с наименьшим числом предков, затем по имени.
 					local depth = ancestors(name)
-					if not found or depth < found.depth or (depth == found.depth and name < found.name) then
-						found = {name = name, depth = depth}
+					for ingot in pairs(producers[effect.recipe]) do
+						local found = best[ingot]
+						if not found or depth < found.depth or (depth == found.depth and name < found.name) then
+							best[ingot] = {name = name, depth = depth}
+						end
 					end
 				end
 			end
 		end
 	end
-	return found and found.name
+end
+
+local function unlocking_technology(ingot)
+	if not best then index_unlocks() end
+	return best[ingot] and best[ingot].name
 end
 
 -- Модули как у прочих рецептов без продуктивности (prototypes/modules-beta8.lua уже отработал): все категории,
@@ -112,6 +124,8 @@ for _, metal in ipairs(metals) do
 			allowed_module_categories = table.deepcopy(module_categories),
 			allow_decomposition = false,
 		}})
+		-- The new recipe yields only plate. Re-index if it displaced an older ingot producer.
+		if producers[name] then best = nil end
 		local technology = raw.technology[technology_name]
 		technology.effects = technology.effects or {}
 		table.insert(technology.effects, {type = "unlock-recipe", recipe = name})

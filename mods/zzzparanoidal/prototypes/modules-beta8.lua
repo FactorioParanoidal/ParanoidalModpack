@@ -109,17 +109,19 @@ for category, recipes in pairs(integration.limits) do
         allowed[name][category] = true
     end
 end
+local ordered_categories = {}
+for category in pairs(data.raw["module-category"]) do ordered_categories[#ordered_categories + 1] = category end
+table.sort(ordered_categories)
 for name, recipe in pairs(data.raw.recipe) do
-    local permitted = allowed[name] or {}
+    local permitted = allowed[name]
     local categories = {}
-    for category in pairs(data.raw["module-category"]) do
-        if integration.limits[category] == nil or permitted[category] then
+    for _, category in ipairs(ordered_categories) do
+        if integration.limits[category] == nil or (permitted and permitted[category]) then
             categories[#categories + 1] = category
         end
     end
-    table.sort(categories)
     recipe.allowed_module_categories = categories
-    recipe.allow_productivity = next(permitted) ~= nil
+    recipe.allow_productivity = permitted ~= nil
 end
 
 require("tweaks.recipe.module-productivity-beta8")

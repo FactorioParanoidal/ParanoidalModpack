@@ -138,28 +138,24 @@ local function choose(record)
     end
 
     local list = choices[entity.name]
-    local allowed = {}
-    for _, name in ipairs(list.all) do
-        local fluid = resources[name].fluid
-        if (record.fluid and fluid == record.fluid) or (not record.fluid and not fluid) then
-            allowed[#allowed + 1] = name
+    -- Without a witness an empty area needs one bounded probe, not one search per ore.
+    -- Do not cache misses across ticks: script-created resources must be seen next service.
+    if record.witness or #list.all < 2 or entity.surface.count_entities_filtered({area = area, type = "resource", limit = 1}) > 0 then
+        for _, name in ipairs(list.all) do
+            local fluid = resources[name].fluid
+            if (record.fluid and fluid == record.fluid) or (not record.fluid and not fluid) then
+                local found = entity.surface.find_entities_filtered({area = area, type = "resource", name = name, limit = 1})[1]
+                if found then record.resource, record.witness, record.waits = name, found, nil; return name end
+            end
         end
-    end
-    -- Retain one ore type until its last cell is exhausted. A cached witness avoids
-    -- searching the full mining area every cycle. The sort is deterministic in MP.
-    for _, name in ipairs(allowed) do
-        local found = entity.surface.find_entities_filtered({area = area, type = "resource", name = name, limit = 1})[1]
-        if found then record.resource, record.witness, record.waits = name, found, nil; return name end
-    end
-    -- Nothing to mine with this fluid, or no fluid yet and no dry ore: wait on a wet ore that lies
-    -- under the drill rather than admitting every resource. Without its own fluid it is not mined,
-    -- and the filter shows the player the real ore and the fluid it needs. Name order, as above.
-    for _, name in ipairs(list.wet) do
-        if resources[name].fluid ~= record.fluid then -- ores of the known fluid were searched above
-            local found = entity.surface.find_entities_filtered({area = area, type = "resource", name = name, limit = 1})[1]
-            if found then
-                record.resource, record.witness, record.waits = name, found, record.fluid or false
-                return name
+        -- A wet ore without its own fluid may block mining, in the same name order.
+        for _, name in ipairs(list.wet) do
+            if resources[name].fluid ~= record.fluid then
+                local found = entity.surface.find_entities_filtered({area = area, type = "resource", name = name, limit = 1})[1]
+                if found then
+                    record.resource, record.witness, record.waits = name, found, record.fluid or false
+                    return name
+                end
             end
         end
     end

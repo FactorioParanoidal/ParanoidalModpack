@@ -38,6 +38,7 @@ Version: 8.1.32
   Optimizations:
     - Index existing fluid disposal recipes at the energy-port stage; identify reciprocal container recipes without normalized product-list copies and check the five potential orphan unlocks in one technology pass. Keep cloning, fuel writes and unlock/hide decisions in their original order.
     - Reuse recipe classifications during recycling rebuild and keep only the best decomposition candidate per item; preserve source precedence and recycling outputs.
+    - Short-circuit searches on empty FMD fields without caching misses. Sort module categories once while preserving independent recipe lists. Index producers and unlocks for the seven ingot recipes together.
   Graphics:
     - Paranoidal: Remove the obsolete Reskins clarifier sheet and its unused redirect; the Angel's Refining graphics are unchanged.
     - Paranoidal: Pack the hiend electric locomotive's 256 shadow directions into four sheets and drop the redundant originals from the mod. Preserve frame order, size and offsets.
