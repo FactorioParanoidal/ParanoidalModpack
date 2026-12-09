@@ -41,6 +41,8 @@ Date: 2025-11-25
     - Paranoidal: research sync of all forces skips forces without a Sandbox instead of stopping at the first one.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
+  Optimizations:
+    - Clear an empty inventory snapshot in one operation; nonempty inventories still copy the actual stacks.
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.1
 Date: 2025-10-24

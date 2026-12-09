@@ -86,8 +86,12 @@ function Inventory.Persist(from, to)
     elseif #to ~= size then
         to.resize(size)
     end
-    for i = 1, size do
-        to[i].set_stack(from[i])
+    if from.is_empty() then
+        to.clear()
+    else
+        for i = 1, size do
+            to[i].set_stack(from[i])
+        end
     end
     return to
 end
