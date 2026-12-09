@@ -370,10 +370,10 @@ function angelsmods.migration.replace_quick_bar_slot(items_to_replace)
 
   -- Factorio 2.1: get/set_quick_bar_slot take (page_index, slot_index) and the slot is a QuickBarSlot
   -- ({type = "filter", filter = {name, quality}}) instead of (index 1-100) and an item filter.
-  -- 10 pages of 10 slots are the 100 slots of 2.0.
+  -- Pages and columns are distinct; each player supplies their actual row width.
   for _, player in pairs(game.players) do
     for page = 1, 10 do
-      for index = 1, 10 do
+      for index = 1, player.quick_bar_width do
         for _, item_to_replace in pairs(items_to_replace) do
           local slot = player.get_quick_bar_slot(page, index)
           local filter = slot and slot.type == "filter" and slot.filter

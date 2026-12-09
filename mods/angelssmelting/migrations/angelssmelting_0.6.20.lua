@@ -19,7 +19,6 @@ for _, upgrade in pairs({
         angelsmods.migration.replace_recipes(entities, { { upgrade.oldEntity, nil } })
       end
     end
+    angelsmods.migration.replace_quick_bar_slot({ { upgrade.oldEntity, upgrade.newEntity } })
   end
-
-  angelsmods.migration.replace_quick_bar_slot({ { upgrade.oldEntity, upgrade.newEntity } })
 end

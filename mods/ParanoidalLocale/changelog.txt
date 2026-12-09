@@ -5,6 +5,8 @@ Version: 1.26.0
   Bugfixes:
     - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:
+    - Corrected the Russian warehouse description for both capacity modes and logistic storage.
+    - Clarified the automatic pump mode and the build-specific ingot, not plate, remelting routes.
     - Point ore sorting tips at the selected ore IDs in Russian, and crushed-stone images at the Angels item in Ukrainian.
     - Corrected the maximum battery capacity multiplier in the Russian setting tooltip to 43.
     - Reconciled the Russian catalogue and aggregate mod entries by internal ID; kept the actual MK0 wagon and pump details and removed the obsolete flow-meter claim.
