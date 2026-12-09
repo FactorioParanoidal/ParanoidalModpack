@@ -977,64 +977,25 @@ end
 local function onSurfaceTileChange(event)
     local surfaceIndex = event.surface_index or (event.robot and event.robot.surface and event.robot.surface.index)
     local map = universe.maps[surfaceIndex]
-	if not map then
-		return
-	end	
-    local surface = map.surface
-    local chunks = {}
+    local common = event.tile and event.tile.name
+    if not map or (common and common ~= "landfill" and not sFind(common, "water")) then return end
+
+    local seen = {}
     local tiles = event.tiles
-    if event.tile then
-        if ((event.tile.name == "landfill") or sFind(event.tile.name, "water")) then
-            for i=1,#tiles do
-                local position = tiles[i].position
-                local chunk = getChunkByPosition(map, position)
-
-                if (chunk ~= -1) then
-					chunkProcessor.queuePassScan(map, chunk)
+    for i = 1, #tiles do
+        local tile = tiles[i]
+        if common or tile.name == "landfill" or sFind(tile.name, "water") then
+            local p = tile.position
+            local x, y = positionToChunkXY(p.x and p or {x = p[1], y = p[2]})
+            local column = seen[x]
+            if not column then column = {}; seen[x] = column end
+            if not column[y] then
+                column[y] = true
+                local chunk = mapUtils.getChunkByXY(map, x, y)
+                if chunk ~= -1 then
+                    chunkProcessor.queuePassScan(map, chunk)
                 else
-                    local x,y = positionToChunkXY(position)
-                    local addMe = true
-                    for ci=1,#chunks do
-                        local c = chunks[ci]
-                        if (c.x == x) and (c.y == y) then
-                            addMe = false
-                            break
-                        end
-                    end
-                    if addMe then
-                        local chunkXY = {x=x,y=y}
-                        chunks[#chunks+1] = chunkXY
-                        onChunkGenerated({area = { left_top = chunkXY },
-                                          surface = surface})
-                    end
-                end
-            end
-        end
-    else
-        for i=1,#tiles do
-            local tile = tiles[i]
-            if (tile.name == "landfill") or sFind(tile.name, "water") then
-                local position = tile.position
-                local chunk = getChunkByPosition(map, position)
-
-                if (chunk ~= -1) then
-					chunkProcessor.queuePassScan(map, chunk)
-                else
-                    local x,y = positionToChunkXY(position)
-                    local addMe = true
-                    for ci=1,#chunks do
-                        local c = chunks[ci]
-                        if (c.x == x) and (c.y == y) then
-                            addMe = false
-                            break
-                        end
-                    end
-                    if addMe then
-                        local chunkXY = {x=x,y=y}
-                        chunks[#chunks+1] = chunkXY
-                        onChunkGenerated({area = { left_top = chunkXY },
-                                          surface = surface})
-                    end
+                    chunkProcessor.queueGeneratedChunk(map, x, y)
                 end
             end
         end

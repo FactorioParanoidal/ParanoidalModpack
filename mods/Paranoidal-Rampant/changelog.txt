@@ -2,6 +2,7 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - Landfill and water tile changes queue each affected chunk once per event, in first-visit order. Known chunks still use the pass scan; unknown chunks use the delayed generated-chunk queue.
     - Share the byte-identical cloud animation with Nanobots in zzzparanoidal; use the base game's smoke sheet when running without the pack.
     - Removing a squad from a chunk no longer counts all other squads just to decide whether to forget the chunk's empty set.
     - Removed the duplicate minor-resistance entry on the fire biter spawner, preserving its effective resistance list.
