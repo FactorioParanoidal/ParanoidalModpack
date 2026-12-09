@@ -95,6 +95,10 @@ function M.install()
 		claim()
 	end)
 	on(defines.events.on_rocket_launched, on_launched)
+	-- The survivor keeps its own launch history. A dissolved force does not
+	-- award a first launch to the survivor or to a later user of its name.
+	on(defines.events.on_forces_merged, function(event) state().won[event.source_name] = nil end)
+	on(defines.events.on_force_created, function(event) state().won[event.force.name] = nil end)
 end
 
 return M
