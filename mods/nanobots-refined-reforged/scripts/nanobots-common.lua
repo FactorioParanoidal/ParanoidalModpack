@@ -620,6 +620,14 @@ can_player_insert_contents = function(entity, player, at_least_one)
     return false
 end
 
+-- A scripted revive cannot hand PDS the physical stack that contains its stock.
+-- Leave packed units for manual placement; only the ordinary shell can pay for a ghost.
+local pds_bodies = {
+    ['memory-unit'] = true, ['fluid-memory-unit'] = true,
+    ['logistic-memory-unit-passive-provider'] = true, ['logistic-memory-unit-storage'] = true,
+    ['logistic-memory-unit-buffer'] = true, ['logistic-memory-unit-requester'] = true,
+}
+
 --- Gets a list of items that can be used to create the given prototype at the given quality
 --- @param prototype LuaEntityPrototype
 --- @param quality QualityID
@@ -628,6 +636,12 @@ get_quality_placing_items = function(prototype, quality)
     if not (prototype and quality) then return {} end
     local base_items = prototype.items_to_place_this or {}
     local cloned = clone_item_stacks(base_items)
+    if pds_bodies[prototype.name] and script.active_mods['paranoidal-deep-storage'] then
+        local packed = prototype.name .. '-with-tags'
+        for i = #cloned, 1, -1 do
+            if cloned[i].name == packed then table.remove(cloned, i) end
+        end
+    end
     return make_items_quality(cloned, quality)
 end
 

@@ -8,6 +8,7 @@ Version: 9.0.7
     - Filter interface events at registration. Skip roboport area searches when the stock or free-robot budget is already satisfied, and do not assemble equipment lists for unrelated armor gear.
   Bugfixes:
     - Ghosts paid from a single item or an unambiguous stack use its condition before the revive notification. An interrupted placement refunds that stock with its wear and extra item data.
+    - Leave packed deep-storage units in the inventory when paying for a ghost or upgrade. Nanobots can use an ordinary shell of the requested quality without discarding packed stock.
     - Resume lower-priority target groups even behind an unaffordable blueprint; distinguish targets in different surfaces or sharing a tile where they have separate identities.
     - Return the payment if a construction or paving projectile cannot launch or is interrupted. Do not pave over a tile that changed to land or remove colliding entities at impact.
     - Fulfil equipment grid insertion requests at the matching ghost and quality, including plans without inventory positions.
