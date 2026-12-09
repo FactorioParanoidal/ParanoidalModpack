@@ -5,6 +5,7 @@ require "__mferrari_lib__/mf_lib"
 require "__mferrari_lib__/particles"
 local ticks_1_s  =    60
 local format_number = util.format_number
+local site_copies = require("site-copies")
 
 -- CUSTOM EVENT HANDLING --
 -- if your mod creates the stage 1 construction site via script, you should add the "raise_built=true" to your create_entity, so here
@@ -147,6 +148,7 @@ local function inside_factory(surface)
 end
 
 function upgrade_construction_site(silo_data)
+if silo_data.unpaid or silo_data.transfer then return end -- also applies to remote upgrades
 
 local silo=silo_data.silo
 if silo and silo.valid then
@@ -225,6 +227,7 @@ end
 
 
 function check_construction_site(silo_data)
+if site_copies.on_hold(silo_data) then return end
 local entity=silo_data.silo
 local progress=entity.products_finished 
 local max_progress=silo_data.work_value
@@ -311,6 +314,7 @@ local stage=1
 
 if ent and ent.valid then
 if string.sub(ent.name,1,15) == 'rsc-silo-stage1' then
+	if site_copies.record(ent) then return end
 	local surface = ent.surface
 	-- Do not run any skip-stage replacement before Factorissimo can refuse the new placement.
 	if inside_factory(surface) then return end
@@ -390,20 +394,7 @@ script.on_event(defines.events.script_raised_revive, On_Built,filters)
 
 
 
-function on_entity_cloned(event)
-local destination = event.destination
-if string.sub(destination.name,1,14)=='rsc-silo-stage' then
-	for k,silo_data in pairs (storage.rsc_silo_under_construction) do
-		if silo_data.silo == event.source then
-		   storage.rsc_silo_under_construction[k].silo = destination
-		   storage.rsc_silo_under_construction[k].bar_back=nil
-		   storage.rsc_silo_under_construction[k].progress_bar=nil
-		   break
-		   end
-		end
-	end
-end
-script.on_event(defines.events.on_entity_cloned, on_entity_cloned)
+script.on_event(defines.events.on_entity_cloned, site_copies.cloned)
 
 
 
@@ -481,6 +472,34 @@ end)
 -- INTERFACE  --
 --------------------------------------------------------------------------------------
 local interface = {}
+
+-- The mover owns the native cargo and the actual retirement; RSC only transfers
+-- its paid registration. Never infer a successful move from a later disappearance.
+function interface.prepare_site_move(source, destination)
+    if not (destination and destination.valid) or inside_factory(destination.surface) then return false end
+    return site_copies.prepare(source, destination)
+end
+interface.cancel_site_move = site_copies.cancel
+function interface.finish_site_move(destination)
+    if not (destination and destination.valid) or inside_factory(destination.surface) then return false end
+    return site_copies.finish(destination)
+end
+
+function interface.restart_site_copy(destination)
+    if not (destination and destination.valid) or inside_factory(destination.surface) then return 'not-available' end
+    return site_copies.restart(destination, site_quality)
+end
+
+commands.add_command('rsc-restart-copy', {'rsc-copy.help'}, function(event)
+    local player = event.player_index and game.get_player(event.player_index)
+    if not player then return end
+    local dest = player.selected
+    local result = 'not-available'
+    if dest and dest.valid and dest.force == player.force and player.can_reach_entity(dest) then
+        result = interface.restart_site_copy(dest)
+    end
+    player.print({'rsc-copy.' .. result})
+end)
 
 -- /c remote.call("RocketSiloCon","UpgradeConstruction")
 function interface.UpgradeConstruction()
