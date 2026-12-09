@@ -114,14 +114,6 @@ function sensor:update_ui(owner)
         if not p.connected and not sensor_settings.show_offline then goto next_player end
         if not gui_list[row] then gui_list.add{type="label", name=row} end
 
-        local direction = '?'
-        local current_player = game.players[owner.player_index]
-        if p == current_player then
-            direction = ''
-        elseif current_player then
-            direction = directions(current_player, p)
-        end
-
         local desc = {''}
         if sensor_settings.show_player_index then
             table.insert(desc, string.format('(%d) ', p.index))
@@ -152,7 +144,7 @@ function sensor:update_ui(owner)
 
         if sensor_settings.show_direction then
             table.insert(desc, ' ')
-            table.insert(desc, direction)
+            table.insert(desc, p == player and '' or directions(player, p))
         end
 
         gui_list[row].caption = desc

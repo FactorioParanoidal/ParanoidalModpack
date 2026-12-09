@@ -6,12 +6,14 @@ Date: 2026-10-12
     - Paranoidal: keep the pollution caption in its original format; show current Toxic Pollution protection, armor resource and intoxication only in the tooltip. Removed stale/pending display modes and the explanatory footer.
     - Paranoidal packaging: moved regression fixtures and the editable Paint.NET source to the local development workspace; game resources are unchanged.
   Bugfixes:
+    - Saved remote sensors can be queried, updated or removed before the first GUI tick after loading. A joining client only reconstructs its local sensor objects.
     - Restore the last remote sensor text and color, and key location rows by player index instead of display name.
     - Remote rebuild resolves player names and indices consistently. Removing optional providers retires their saved sensors and labels.
     - Location lists drop removed players and show a direction only within the same surface. Closing an unchanged settings window keeps the latest refresh interval.
     - Paranoidal: notify GUI Unifier when the sensor display is created so it can restore its place next to the toolbar immediately.
     - Paranoidal: show Rampant's truce while its start timer is active even after evolution reaches the configured threshold.
   Optimizations:
+    - Only read player directions when the player-location sensor displays them.
     - Paranoidal: share a successful NightBrightness read within one GUI refresh across time and season labels. A failed read still allows the next row to retry; per-player names and both fallback displays are unchanged.
     - Paranoidal: read evolution and truce once per visible surface in each GUI refresh; player precision remains individual.
     - Paranoidal: schedule positive exact integer update intervals with on_nth_tick; restore subscriptions on load and retain the legacy modulo path for fractional or out-of-range values without rewriting settings.

@@ -86,10 +86,15 @@ function EvoUi.validate_sensors()
             table.remove(EvoUi.value_sensors, i)
         end
     end
-    for name in pairs(retired) do EvoUi.retire_sensor(name) end
+    for name in pairs(retired) do EvoUi.retire_sensor(name, true) end
+    if next(retired) or not storage.remote_registry_checked then
+        -- An old save can have stale settings rows even if all providers are still active.
+        for _, player in pairs(game.players) do EvoUi.refresh_settings_sensors(player) end
+    end
+    storage.remote_registry_checked = true
 end
 
-function EvoUi.retire_sensor(name)
+function EvoUi.retire_sensor(name, defer_refresh)
     for _, data in pairs(storage.EvoUi or {}) do
         if data.always_visible then data.always_visible[name] = nil end
         if data.in_popup then data.in_popup[name] = nil end
@@ -104,7 +109,7 @@ function EvoUi.retire_sensor(name)
         end
         local editor = player.gui.center[name .. "_settings"]
         if editor then editor.destroy() end
-        EvoUi.refresh_settings_sensors(player)
+        if not defer_refresh then EvoUi.refresh_settings_sensors(player) end
     end
 end
 

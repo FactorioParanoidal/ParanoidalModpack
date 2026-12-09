@@ -61,9 +61,12 @@ local function update(event)
     local settings_table = storage.settings
     local delay = settings_table and settings_table.update_delay or 60
     if delay < 1 or (event.tick % delay) ~= 0 then return end
-    local status, err = pcall(RemoteSensor.initialize)
-    if not status then report("on_tick:remote_initialize", err) end
-    status, err = pcall(EvoUi.update_gui, event)
+    if not storage.remote_registry_checked then
+        -- Repair pre-fix settings rows on a writable update, never on a client join.
+        local ok, err = pcall(EvoUi.validate_sensors)
+        if not ok then report("on_tick:remote_reconcile", err) end
+    end
+    local status, err = pcall(EvoUi.update_gui, event)
     if not status then report("on_tick:update_gui", err) end
 end
 
@@ -90,7 +93,10 @@ script.on_configuration_changed(function(event)
     EvoUi.mod_update(event)
     EvoUi.update_interval()
 end)
-script.on_load(EvoUi.update_interval)
+script.on_load(function()
+    RemoteSensor.restore()
+    EvoUi.update_interval()
+end)
 
 local last_clicked = nil
 local last_checked = nil

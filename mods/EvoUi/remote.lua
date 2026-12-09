@@ -58,11 +58,10 @@ local function create_remote_sensor(sensor_data)
         end
     end
 
-    local sensor = RemoteSensor.get_by_name(sensor_data.name)
-    if not sensor then
-        -- A provider can register again before the first post-load GUI update.
-        local saved = storage.remote_sensors and storage.remote_sensors[sensor_data.name]
-        RemoteSensor.new(saved and script.active_mods[saved.mod_name] and saved or sensor_data)
+    if not script.active_mods[sensor_data.mod_name] then return end
+    local saved = storage.remote_sensors and storage.remote_sensors[sensor_data.name]
+    if not (saved and script.active_mods[saved.mod_name]) then
+        RemoteSensor.new(sensor_data)
     end
 end
 
@@ -107,8 +106,8 @@ local function has_remote_sensor(sensor_name)
         EvoUi.log({"err_nosensorname"})
         return
     end
-    local sensor = RemoteSensor.get_by_name(sensor_name)
-    return sensor ~= nil
+    local saved = storage.remote_sensors and storage.remote_sensors[sensor_name]
+    return saved ~= nil and script.active_mods[saved.mod_name] ~= nil
 end
 
 --
@@ -120,19 +119,16 @@ local function remove_remote_sensor(sensor_name)
         EvoUi.log({"err_nosensorname"})
         return
     end
-    local sensor = RemoteSensor.get_by_name(sensor_name)
-    if not sensor then
-        -- impossible to know if the sensor was removed in advance, so just return a status
-        return false
-    end
+    if not has_remote_sensor(sensor_name) then return false end
+    local internal_name = "remote_sensor_" .. sensor_name
     for idx, registered in ipairs(EvoUi.value_sensors) do
-        if registered == sensor then
+        if registered.name == internal_name then
             table.remove(EvoUi.value_sensors, idx)
             break
         end
     end
     storage.remote_sensors[sensor_name] = nil
-    EvoUi.retire_sensor(sensor.name)
+    EvoUi.retire_sensor(internal_name)
     return true
 end
 
