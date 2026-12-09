@@ -100,6 +100,7 @@ Date: 2026. 10. 14
     - Drills, pumpjacks and their items show "Deposit drain (by quality)" with the actual percent per quality (tooltip; Factoriopedia on the item), since the engine line shows only the standard part.
     - info.json: the English description no longer mentions production losses or says that the extension is not verified in the engine.
   Optimizations:
+    - Propagate ingredient exclusions through recipes waiting on newly excluded products, rather than rescanning every recipe.
     - Paranoidal: use the same eligibility check for explicit machine wakes and initial scheduling, without querying the entity twice.
     - A machine in a production mode needs no scheduler looks after quality control 10 and one per operation before it (was a look every few ticks to rewind its progress, about 110 per flawless operation), plus one beacon check every 1.5 s.
     - Refinement workshop: looked at every 30 ticks while an attempt runs (more often while its progress is slowed by a mode or low power, so the furnace bar runs at most 3% ahead), one tick before the engine can complete an attempt and every 30 ticks while idle (was every 3 and 6 ticks); its inventories and full power are kept on the record. An item put into an idle workshop waits up to half a second before the workshop takes it; circuit commands and returning power are seen within half a second.

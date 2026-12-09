@@ -156,31 +156,47 @@ function M.classify(raw, mode)
     -- feeds a white (intermediate) product or a science pack must stay white,
     -- otherwise its defective copies block that recipe. Iterate to a fixpoint:
     -- excluding a product can make its own finished ingredients blocking too.
-    local changed = true
-    while changed do
-        changed = false
-        for _, recipe in pairs(raw.recipe or {}) do
-            if not M.is_recycling(recipe) then
-                local consumer = mode == "all-ingredients"
-                if not consumer then
-                    for _, product in ipairs(M.products(recipe)) do
-                        if product.type == "item" and (not finished[product.name] or science[product.name]) then
-                            consumer = true
-                            break
-                        end
-                    end
+    local waiting, queue = {}, {}
+    local function exclude_inputs(recipe)
+        for _, ingredient in ipairs(M.ingredients(recipe)) do
+            local name = ingredient.name
+            if ingredient.type == "item" and finished[name] then
+                finished[name], reasons[name] = nil, "ingredient"
+                if mode ~= "all-ingredients" then queue[#queue + 1] = name end
+            end
+        end
+    end
+    for _, recipe in pairs(raw.recipe or {}) do
+        if not M.is_recycling(recipe) then
+            local consumer = mode == "all-ingredients"
+            local products
+            if not consumer then
+                products = M.products(recipe)
+                for _, p in ipairs(products) do
+                    if p.type == "item" and (not finished[p.name] or science[p.name]) then consumer = true; break end
                 end
-                if consumer then
-                    for _, ingredient in ipairs(M.ingredients(recipe)) do
-                        if ingredient.type == "item" and finished[ingredient.name] then
-                            finished[ingredient.name] = nil
-                            reasons[ingredient.name] = "ingredient"
-                            changed = true
-                        end
+            end
+            if consumer then
+                exclude_inputs(recipe)
+            else
+                for _, p in ipairs(products) do
+                    if p.type == "item" then
+                        local list = waiting[p.name]
+                        if not list then list = {}; waiting[p.name] = list end
+                        list[#list + 1] = recipe
                     end
                 end
             end
         end
+    end
+    local done, i = {}, 1
+    while i <= #queue do
+        local name = queue[i]
+        for _, recipe in ipairs(waiting[name] or {}) do
+            if not done[recipe] then done[recipe] = true; exclude_inputs(recipe) end
+        end
+        waiting[name] = nil
+        i = i + 1
     end
     return finished, reasons
 end
