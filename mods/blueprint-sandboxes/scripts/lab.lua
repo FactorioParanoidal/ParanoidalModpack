@@ -57,6 +57,7 @@ function Lab.GetOrCreateSurface(labName, forceName, sandboxForceName)
 
     if surface then
         if storage.labSurfaces[labName] then
+            if storage.labSurfaces[labName].retired then return end
             return surface
         end
         log("Found a Lab Surface, but not the Data; recreating it for safety")
@@ -78,6 +79,56 @@ function Lab.GetOrCreateSurface(labName, forceName, sandboxForceName)
     return surface
 end
 
+function Lab.RebindPrivate(name, main, sandboxName)
+    local surface, data = game.surfaces[name], storage.labSurfaces[name]
+    if not (surface and Lab.IsLab(surface) and data) or data.retired then return end
+    if data.forceName == main.name and data.sandboxForceName == sandboxName then return end
+    for _, shared in pairs(storage.sandboxForces) do if shared.labName == name then return end end
+    local oldMain = game.forces[data.forceName]
+    local oldSandbox = game.forces[data.sandboxForceName]
+    local target = Isolation.IsFull() and Force.GetOrCreateSandboxForce(main) or main
+    data.forceName, data.sandboxForceName = main.name, sandboxName
+    local function transfer(old)
+        if not old or old == target then return end
+        for _, entity in pairs(surface.find_entities_filtered{force=old}) do
+            if entity.valid and entity.type ~= "character" then entity.force = target end
+        end
+    end
+    transfer(oldMain); transfer(oldSandbox)
+    -- A real force merge may already have moved the old main-force entities.
+    if not oldMain then transfer(main) end
+    RemoteView.DetermineVisibilityForEveryone(surface)
+end
+
+-- Never delete a shared lab underneath a viewer/physical body. A refusal keeps its
+-- exact surface and inventory registered for later cleanup, not for the next force of the same name.
+function Lab.TryRetired()
+    local pending = storage.retiredLabDeletes
+    if not pending then return end
+    for index, record in pairs(pending) do
+        local surface = record.surface
+        if not surface.valid or storage.labSurfaces[surface.name] ~= record.data then
+            pending[index] = nil
+        else
+            local busy = false
+            for _, p in pairs(game.players) do
+                if p.surface == surface or p.physical_surface == surface then busy = true; break end
+            end
+            if not busy and Lab.DeleteLab(surface.name) then pending[index] = nil end
+        end
+    end
+    if not next(pending) then storage.retiredLabDeletes = nil end
+end
+
+function Lab.RetireMerged(name, oldMain, oldSandbox)
+    local surface, data = game.surfaces[name], storage.labSurfaces[name]
+    if not (surface and data and data.forceName == oldMain and data.sandboxForceName == oldSandbox) then return end
+    data.retired, data.forceName, data.sandboxForceName = true, nil, nil
+    storage.retiredLabDeletes = storage.retiredLabDeletes or {}
+    storage.retiredLabDeletes[surface.index] = {surface=surface, data=data}
+    Lab.TryRetired()
+end
+
 -- The pre-deletion event owns disposal: delete_surface may refuse or defer the request.
 function Lab.DeleteLab(surfaceName)
     local surface = game.surfaces[surfaceName]
@@ -97,7 +148,7 @@ end
 function Lab.GetEquipmentInventory(surface)
     if not surface or not surface.valid or not Lab.IsLab(surface) or game.surfaces[surface.name] ~= surface then return end
     local data = storage.labSurfaces[surface.name]
-    local inventory = data and data.equipmentBlueprints
+    local inventory = data and not data.retired and data.equipmentBlueprints
     if inventory and inventory.valid and #inventory > 0 then
         local blueprint = inventory[1]
         if blueprint.valid_for_read and blueprint.is_blueprint then return inventory, data end
@@ -152,8 +203,7 @@ function Lab.SetEquipmentBlueprint(surface, equipmentString)
     local inventory = Lab.GetEquipmentInventory(surface)
     if not inventory then return false end
     log("Setting Lab equipment: " .. surface.name)
-    Equipment.Set(inventory, equipmentString)
-    return true
+    return Equipment.Set(inventory, equipmentString)
 end
 
 -- Reset the Lab a Player is currently in

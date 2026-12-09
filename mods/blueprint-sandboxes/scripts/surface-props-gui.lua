@@ -295,7 +295,7 @@ function SurfacePropsGUI.Init(player)
     local frame = player.gui.screen.add {
         type = "frame",
         name = SurfacePropsGUI.name,
-        tags = { surface_index = surface.index },
+        tags = { surface_index = surface.index, revision = storage.labSurfaces[surface.name].editRevision or 0 },
         caption = { "gui." .. SurfacePropsGUI.name },
         visible = true,
         direction = "vertical",
@@ -429,6 +429,14 @@ function SurfacePropsGUI.Apply(player)
     local equipmentString = equipment.tags[SurfacePropsGUI.equipmentBlueprintTag]
     if type(equipmentString) ~= "string" then return end
 
+    local lab = storage.labSurfaces[sandboxSurface.name]
+    if frame.tags.revision ~= (lab.editRevision or 0) then
+        player.print({"messages.sandbox-lab-properties-stale"}); return
+    end
+    if equipmentString ~= Lab.GetEquipmentBlueprint(sandboxSurface) and not Lab.SetEquipmentBlueprint(sandboxSurface, equipmentString) then
+        player.print({"messages.sandbox-equipment-single"}); return
+    end
+    lab.editRevision = (lab.editRevision or 0) + 1
     sandboxSurface.freeze_daytime = forcedDay.state
     sandboxSurface.daytime = daytime.slider_value
     sandboxSurface.ignore_surface_conditions = ignoreConditions.state
@@ -448,7 +456,6 @@ function SurfacePropsGUI.Apply(player)
         sandboxSurface.destroy_global_electric_network()
     end
 
-    Lab.SetEquipmentBlueprint(sandboxSurface, equipmentString)
 end
 
 ---@param event EventData.on_gui_selection_state_changed
@@ -478,11 +485,18 @@ function SurfacePropsGUI.OnGuiClick(event)
             event.element.tags = { [SurfacePropsGUI.equipmentBlueprintTag] = Lab.equipmentString }
             event.element.toggled = false
         else
+            local held = player.cursor_stack
+            if held and held.valid_for_read and held.is_blueprint_book then
+                player.print({"messages.sandbox-equipment-single"}); return true
+            end
             local blueprintString = Inventory.GetCursorBlueprintString(player)
             if blueprintString then
+                if not Equipment.IsSingleBlueprint(blueprintString) then
+                    player.print({"messages.sandbox-equipment-single"}); return true
+                end
                 event.element.tags = { [SurfacePropsGUI.equipmentBlueprintTag] = blueprintString }
                 event.element.toggled = blueprintString ~= Lab.equipmentString
-            else
+            elseif not player.is_cursor_blueprint() and Inventory.WasCursorSafelyCleared(player) then
                 local equipmentString = event.element.tags[SurfacePropsGUI.equipmentBlueprintTag]
                 player.cursor_stack.import_stack(equipmentString)
                 player.cursor_stack_temporary = true

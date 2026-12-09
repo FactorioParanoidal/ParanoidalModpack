@@ -35,10 +35,10 @@ Force.syncedProperties = {
 
 -- Setup Force, if necessary
 ---@param force LuaForce
-function Force.Init(force)
+function Force.Init(force, hasStoredOwners)
     if storage.forces[force.name]
             or Sandbox.IsSandboxForce(force)
-            or #force.players < 1
+            or (not hasStoredOwners and #force.players < 1)
     then
         return
     end
@@ -61,6 +61,7 @@ end
 function Force.Merge(oldForceName, newForce)
     -- Double-check we know about this Force
     local oldForceData = storage.forces[oldForceName]
+    if oldForceData then Force.Init(newForce, true) end
     local newForceData = storage.forces[newForce.name]
     if not oldForceData or not newForceData then
         log("Skip Force.Merge: " .. oldForceName .. " -> " .. newForce.name)
@@ -70,19 +71,25 @@ function Force.Merge(oldForceName, newForce)
     local oldSandboxForceData = storage.sandboxForces[sandboxForceName]
     local oldSandboxForce = game.forces[sandboxForceName]
 
-    -- Bounce any Players currently using the older Sandboxes
-    if oldSandboxForce then
-        for _, player in pairs(oldSandboxForce.players) do
-            if Sandbox.IsPlayerInsideSandbox(player) then
-                log("Force.Merge must manually change Sandbox Player's Force: " .. player.name .. " -> " .. newForce.name)
-                player.force = newForce
+    -- Walk the stable player array, not the force.players array being reassigned.
+    for _, player in pairs(game.players) do
+        local data = storage.players[player.index]
+        local wasSandbox = oldSandboxForce ~= nil and player.force == oldSandboxForce
+        if data and (data.forceName == oldForceName or data.preSandboxForceName == oldForceName or wasSandbox) then
+            local main = Sandbox.IsSandboxForce(player.force) and newForce or player.force
+            Force.Init(main, true)
+            if data.forceName == oldForceName or wasSandbox then
+                Sandbox.RecordMainForce(player, main)
+            elseif data.preSandboxForceName == oldForceName then
+                data.preSandboxForceName = main.name
+            end
+            if wasSandbox then player.force = main end
+            if data.insideSandbox and (wasSandbox or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
                 Sandbox.Exit(player)
             end
         end
     end
-
-    -- Delete the old Force-related Surfaces/Forces
-    if oldSandboxForceData then Lab.DeleteLab(oldSandboxForceData.labName) end
+    if oldSandboxForceData then Lab.RetireMerged(oldSandboxForceData.labName, oldForceName, sandboxForceName) end
     if oldSandboxForce then
         local destination = Force.GetOrCreateSandboxForce(newForce)
         log("Force.Merge must merge Sandbox Forces: " .. oldSandboxForce.name .. " -> " .. destination.name)
@@ -167,6 +174,7 @@ function Force.GetOrCreateSandboxForce(force)
     sandboxForce = game.create_force(sandboxForceName)
     ConfigureSandboxForce(force, sandboxForce)
     Research.Sync(force, sandboxForce)
+    if Isolation.IsFull() and not settings.global[Settings.allowAllTech].value then Research.SyncQueue(force, sandboxForce) end
     return sandboxForce
 end
 

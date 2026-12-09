@@ -7,6 +7,7 @@ Date: 2026-06-02
   Optimizations:
     - Seed the pole connectivity work set directly in row order and test it for presence without counting a whole component.
   Bugfixes:
+    - Do not overwrite a blueprint or book that cannot be put away when leaving blueprint selection.
     - Resume a queued belt job after reload even when no layout is pending. Keep the ghost's surface and retire work whose target surface was deleted.
     - Retired queued work for removed players and kept collected resources on their original surface.
     - Fixed both convolution resume boundaries and the blueprint collection quota.

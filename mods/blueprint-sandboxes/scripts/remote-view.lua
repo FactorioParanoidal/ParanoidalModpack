@@ -105,14 +105,22 @@ end
 
 -- Charts and generates chunks for all players in sandboxes
 function RemoteView.ChartAndGenerateOccupiedSandboxes()
-    local charted = {}
+    local requested, charted = {}, {}
     for _, player in pairs(game.players) do
-        local hash = player.force.name .. player.surface.name
-        if Sandbox.IsSandbox(player.surface) and not charted[hash] then
-            local chunkRadius = CalculateChunkRadiusFromZoom(player)
-            player.surface.request_to_generate_chunks(player.position, chunkRadius)
-            player.force.chart_all(player.surface)
-            charted[hash] = true
+        local surface = player.surface
+        if Sandbox.IsSandbox(surface) then
+            local p, radius = player.position, CalculateChunkRadiusFromZoom(player)
+            local windows = requested[surface.index] or {}; requested[surface.index] = windows
+            local key = math.floor(p.x / 32) .. ":" .. math.floor(p.y / 32) .. ":" .. radius
+            if not windows[key] then
+                surface.request_to_generate_chunks(p, radius)
+                windows[key] = true
+            end
+            local forces = charted[surface.index] or {}; charted[surface.index] = forces
+            if not forces[player.force.index] then
+                player.force.chart_all(surface)
+                forces[player.force.index] = true
+            end
         end
     end
 end

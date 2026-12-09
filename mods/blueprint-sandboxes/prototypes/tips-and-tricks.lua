@@ -140,17 +140,14 @@ data:extend({
                 }
 
                 script.on_nth_tick(30, function()
-                    local requestsHandled = 0
                     local requestedRevives = game.surfaces[1].find_entities_filtered({
                         type = "entity-ghost",
-                        limit = 1,
+                        limit = 2,
                     })
-                    for _, request in pairs(requestedRevives) do
-                        requestsHandled = requestsHandled + 1
-                        request.revive()
-                    end
-                    if requestsHandled == 0 then
-                        script.on_nth_tick(60, nil)
+                    local first = requestedRevives[1]
+                    if first then first.revive() end
+                    if not requestedRevives[2] and not (first and first.valid) then
+                        script.on_nth_tick(30, nil)
                     end
                 end)
             ]]

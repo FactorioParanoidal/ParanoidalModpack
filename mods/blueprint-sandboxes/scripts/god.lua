@@ -232,6 +232,7 @@ function God.OnPlayerCraftedItem(event)
             and Isolation.IsFull()
             and player.cursor_stack
             and player.cursor_stack.valid
+            and player.is_cursor_empty()
             and event.item_stack.valid
             and event.item_stack.valid_for_read
             and event.recipe.valid
@@ -244,9 +245,10 @@ function God.OnPlayerCraftedItem(event)
     )
             and player.mod_settings[Settings.craftToCursor].value
     then
-        event.item_stack.count = event.item_stack.prototype.stack_size
-        player.cursor_stack.clear()
-        player.cursor_stack.transfer_stack(event.item_stack)
+        local stack_size = event.item_stack.prototype.stack_size
+        if player.cursor_stack.transfer_stack(event.item_stack) then
+            player.cursor_stack.count = stack_size
+        end
     end
 end
 

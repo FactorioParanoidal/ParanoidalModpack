@@ -10,11 +10,24 @@ function Equipment.Init(default)
     return equipment
 end
 
+-- Validate in a disposable slot, never by importing over the registered blueprint.
+local function import_single(value, target)
+    local scratch = game.create_inventory(1)
+    local slot = scratch[1]
+    local ok, status = pcall(function() return slot.import_stack(value) end)
+    local valid = ok and status == 0 and slot.valid_for_read and slot.is_blueprint
+    if valid and target then valid = target.swap_stack(slot) end
+    scratch.destroy()
+    return valid
+end
+
+function Equipment.IsSingleBlueprint(value) return import_single(value) end
+
 -- Updates the default equipment Blueprint(s)
 ---@param equipment LuaInventory
 ---@param default string
 function Equipment.Set(equipment, default)
-    equipment[1].import_stack(default)
+    return import_single(default, equipment[1])
 end
 
 --[[

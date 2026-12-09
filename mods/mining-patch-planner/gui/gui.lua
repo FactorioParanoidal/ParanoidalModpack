@@ -1414,10 +1414,9 @@ local function abort_blueprint_mode(player)
 	if not player_data.blueprint_add_mode then return end
 	player_data.blueprint_add_mode = false
 	update_blueprint_selection(player_data)
+	if not player.clear_cursor() then return end
 	local cursor_stack = player.cursor_stack
-	if cursor_stack == nil then return end
-	player.clear_cursor()
-	cursor_stack.set_stack("mining-patch-planner")
+	if cursor_stack then cursor_stack.set_stack("mining-patch-planner") end
 end
 
 ---@param player LuaPlayer
@@ -1550,11 +1549,10 @@ local function on_gui_click(event)
 		event.element.style = style_helper_selection(not last_value)
 		if evt_ele_tags.refresh then update_selections(player) end
 	elseif evt_ele_tags["mpp_blueprint_add_mode"] then
+		if not player.clear_cursor() then return end
+		local cursor = player.cursor_stack
+		if player_data.blueprint_add_mode and not (cursor and cursor.set_stack("mining-patch-planner")) then return end
 		player_data.blueprint_add_mode = not player_data.blueprint_add_mode
-		player.clear_cursor()
-		if not player_data.blueprint_add_mode then
-			player.cursor_stack.set_stack("mining-patch-planner")
-		end
 		player_data.gui["blueprint_add_section"].visible = player_data.blueprint_add_mode
 		player_data.gui["blueprint_add_button"].style = style_helper_blueprint_toggle(player_data.blueprint_add_mode)
 		update_blueprint_selection(player_data)

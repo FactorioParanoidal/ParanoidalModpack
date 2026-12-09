@@ -17,6 +17,7 @@ Date: 2026-02-04
     - Local Paranoidal patch: remote function toggle_gui(player_index) opens or closes the configuration window; used by the GUI Unifyer button.
     - Removed "Clear All" button (was causing a crash)
   Bugfixes:
+    - Keep the current cursor item if it cannot be put away when requesting the module inserter.
     - Keep equipment-grid requests when editing module plans, including plans without inventory positions.
     - Later selections supersede queued module applications only for the machines selected again.
     - Paranoidal: notify GUI Unifier on opening and closing the configuration window, including pinned windows toggled by shortcut.

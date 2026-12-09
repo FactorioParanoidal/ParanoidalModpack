@@ -158,12 +158,15 @@ end
 local function GiveSelectionPlannerToPlayer(element, player)
     if element.type ~= "choose-elem-button" then return false end
     if element.elem_value == nil then return false end
-    player.clear_cursor()
+    local tool
     if element.elem_type == "tile" then
-        return player.cursor_stack.set_stack({ name = SelectionPlanner.forTiles })
+        tool = SelectionPlanner.forTiles
     elseif element.elem_type == "entity" or element.elem_type == "entity-with-quality" then
-        return player.cursor_stack.set_stack({ name = SelectionPlanner.forEntities })
+        tool = SelectionPlanner.forEntities
     end
+    if not tool or not player.clear_cursor() then return false end
+    local cursor = player.cursor_stack
+    return cursor ~= nil and cursor.set_stack({ name = tool })
 end
 
 -- Create a Selection Planner when something is chosen from the GUI

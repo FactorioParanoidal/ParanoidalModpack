@@ -58,7 +58,7 @@ function Research.SyncQueue(originalForce, sandboxForce)
         log("Emptying Research Queue for: " .. sandboxForce.name)
     else
         local newQueue = {}
-        for _, tech in pairs(originalForce.research_queue) do
+        for _, tech in ipairs(originalForce.research_queue) do
             table.insert(newQueue, tech.name)
         end
         sandboxForce.research_queue = newQueue

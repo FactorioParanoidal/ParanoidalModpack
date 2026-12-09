@@ -342,8 +342,9 @@ local function get_next_planner(player, last_planner)
     end
 
     -- clear the player cursor and set stack to planner
-    player.clear_cursor()
-    player.cursor_stack.set_stack(planner)
+    if not planner or not player.clear_cursor() then return last_planner end
+    local cursor = player.cursor_stack
+    if not (cursor and cursor.set_stack(planner)) then return last_planner end
     player.cursor_stack_temporary = true
     -- compatibility required to set tree killer filters
     if planner == "tree-killer" then

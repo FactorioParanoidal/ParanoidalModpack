@@ -25,8 +25,9 @@ end
 local function get_module_inserter(e)
     local player = game.get_player(e.player_index)
     if not player then return end
-    player.clear_cursor()
-    player.cursor_stack.set_stack({ name = "module-inserter-ex" })
+    if not player.clear_cursor() then return end
+    local cursor = player.cursor_stack
+    if cursor then cursor.set_stack({ name = "module-inserter-ex" }) end
 end
 
 --- @param player LuaPlayer

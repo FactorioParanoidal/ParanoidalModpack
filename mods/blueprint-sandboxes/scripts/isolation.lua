@@ -43,7 +43,7 @@ function Isolation.OnLevelChanged(event)
         for _, surface in pairs(game.surfaces) do
             if Sandbox.IsSandbox(surface) then
                 local surfaceData = storage.labSurfaces[surface.name]
-                if surfaceData then
+                if surfaceData and not surfaceData.retired then
                     local sandboxForceName = surfaceData.sandboxForceName
                     local sandboxForceData = storage.sandboxForces[sandboxForceName]
                     local mainForceName = sandboxForceData.forceName

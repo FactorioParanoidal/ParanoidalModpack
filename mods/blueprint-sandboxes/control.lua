@@ -61,6 +61,7 @@ end)
 
 script.on_event(defines.events.on_player_removed, function(event)
     BaseAlerts.Leave(event.player_index, true)
+    Lab.TryRetired()
     local playerData = storage.players[event.player_index]
     if not playerData then return end
     Lab.DeleteLab(playerData.labName)
@@ -103,6 +104,7 @@ end)
 
 script.on_configuration_changed(function(event)
     Migrate.Run()
+    Lab.TryRetired()
     Migrate.RecreateGuis()
     Research.SyncAllForces()
     for _, force in pairs(game.forces) do
@@ -158,6 +160,7 @@ end)
 script.on_event(defines.events.on_player_changed_surface, function(event)
     local player = game.players[event.player_index]
     Sandbox.OnPlayerSurfaceChanged(player)
+    Lab.TryRetired()
     ToggleGUI.Update(player)
     BaseAlerts.Refresh(player)
 end)

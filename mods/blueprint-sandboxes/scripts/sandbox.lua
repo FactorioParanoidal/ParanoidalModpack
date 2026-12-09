@@ -62,6 +62,8 @@ function Sandbox.GetOrCreateSandboxSurface(player)
 
     if playerData.selectedSandbox == Sandbox.player
     then
+        local main = game.forces[playerData.forceName]
+        if main then Lab.RebindPrivate(playerData.labName, main, playerData.sandboxForceName) end
         return Lab.GetOrCreateSurface(playerData.labName, playerData.forceName, playerData.sandboxForceName)
     elseif playerData.selectedSandbox == Sandbox.force
     then
@@ -280,36 +282,25 @@ function Sandbox.Transfer(player)
     Teleport.ToPositionOnSurface(player, surface, playerData.lastSandboxPositions[surface.name] or { 0, 0 })
 end
 
--- Update Sandboxes Player if a Player actually changes Forces (outside of this mod)
----@param player LuaPlayer
+-- Change only the player's registered private lab. A shared lab belongs to its force.
+function Sandbox.RecordMainForce(player, force)
+    local data = storage.players[player.index]
+    local sandboxName = Sandbox.NameFromForce(force)
+    if data.preSandboxForceName or data.insideSandbox then data.preSandboxForceName = force.name end
+    data.forceName, data.sandboxForceName = force.name, sandboxName
+    Lab.RebindPrivate(data.labName, force, sandboxName)
+end
+
 function Sandbox.OnPlayerForceChanged(player)
-    local playerData = storage.players[player.index]
-    if not playerData then return end
-    local force = player.force --[[@as LuaForce]]
-    if not Sandbox.IsSandboxForce(force)
-            and playerData.forceName ~= force.name
-    then
-        log("Storing changed Player's Force: " .. player.name .. " -> " .. force.name)
-        playerData.forceName = force.name
-
-        local sandboxForceName = Sandbox.NameFromForce(force)
-        playerData.sandboxForceName = sandboxForceName
-        local labData = storage.labSurfaces[playerData.labName]
-        if labData then
-            labData.sandboxForceName = sandboxForceName
-        end
-
-        local labSurface = game.surfaces[playerData.labName]
-        if labSurface then
-            local labForce = Force.GetOrCreateSandboxForce(force)
-            Lab.AssignEntitiesToForce(labSurface, labForce)
-        end
-
-        if Isolation.IsFull() and Sandbox.IsPlayerInsideSandbox(player) then
-            player.print{"messages.sandbox-force-changed-while-in-sandbox"}
-            playerData.preSandboxForceName = force.name
-            Sandbox.Exit(player)
-        end
+    local data = storage.players[player.index]
+    local force = player.force
+    -- An entry to the sandbox force is not a new owner. Reattaching the old body on
+    -- exit may momentarily report its force; the saved return target wins that handoff.
+    if not data or restoringInventory[player.index] or Sandbox.IsSandboxForce(force) or data.forceName == force.name then return end
+    Sandbox.RecordMainForce(player, force)
+    if data.insideSandbox and (Isolation.IsFull() or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
+        player.print{"messages.sandbox-force-changed-while-in-sandbox"}
+        Sandbox.Exit(player)
     end
 end
 
@@ -613,18 +604,18 @@ function Sandbox.OnPlayerSurfaceChanged(player)
     local wasInSandbox = lastKnownSandbox ~= nil
     local nowInSandbox = not not insideSandbox
 
+    if not wasInSandbox and nowInSandbox and not Controllers.IsSandboxSupported(player) then
+        log(player.name .. " entered a Sandbox with the Controller ID " .. player.controller_type .. "; bailing out.")
+        player.create_local_flying_text({
+            text = {"messages.sandbox-entrace-from-unsupported-controller"},
+            position = player.position,
+        })
+        return -- external arrival: do not acquire a session or restore one on departure
+    end
     playerData.insideSandbox = insideSandbox
 
     if not wasInSandbox and nowInSandbox then
         log(player.name .." entered a Sandbox: " .. player.surface.name)
-
-        if not Controllers.IsSandboxSupported(player) then
-            log(player.name .. " entered a Sandbox with the Controller ID " .. player.controller_type .. "; bailing out.")
-            player.create_local_flying_text({
-                text = {"messages.sandbox-entrace-from-unsupported-controller"},
-                position = player.position,
-            })
-        end
 
         StorePreSandboxStateOnArrival(player, playerData)
         EnableSandboxFeatures(player)
@@ -635,6 +626,9 @@ function Sandbox.OnPlayerSurfaceChanged(player)
     elseif wasInSandbox and not nowInSandbox then
         log(player.name .. " exiting last known Sandbox " .. lastKnownSandbox .. " to new Surface: " .. player.surface.name)
 
+        if Isolation.IsNone() and not Sandbox.IsSandboxForce(player.force) then
+            playerData.preSandboxForceName = player.force.name
+        end
         restoringInventory[index] = true
         StoreCursorBlueprint(player, playerData)
         local deferred = RestorePreSandboxController(player, playerData)
