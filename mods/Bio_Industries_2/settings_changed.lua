@@ -21,50 +21,18 @@ settings_changed.musk_floor = function()
     local sm_panel_name = "bi-musk-mat-hidden-panel"
     local sm_pole_name = "bi-musk-mat-hidden-pole"
 
-    -- If dummy force is not used, force of a hidden pole should be that of the hidden solar panel.
-    -- That force will be "enemy" for poles/solar panels created with versions of Bio Industries
-    -- prior to 0.17.45/0.18.13 because of the bug. We can fix that for singleplayer games by setting
-    -- the force to player force. In multiplayer games, we can do this as well if all players are
-    -- on the same force. If there are several forces that have players, it's impossible to find out
-    -- which force built a certain musk floor tile, so "enemy" will still be used.
-    -- (Only fix in this case: Players must remove and rebuild all existing musk floor tiles!)
-
-    local force = nil
-
-    -- Always use dummy force if option is set
-    if BioInd.UseMuskForce then
-        force = BioInd.MuskForceName
-        -- Singleplayer mode: use force of first player
-    elseif not game.is_multiplayer() then
-        -- Apparently, this crashed for someone (https://mods.factorio.com/mod/Bio_Industries_2/discussion/649d41b778d997d29385b8cf).
-        -- Could it be that a game that was originally a multiplayer game has been saved and reused
-        -- as singleplayer game, but there was no player 1? Let's go over all players and break after
-        -- the first hit, so we make sure we'll get the single player whatever its index!
-        for p, player in pairs(game.players) do
-            force = player.force.name
-            break
-        end
-        -- Still got no force? Fall back to "player" -- as one of the 3 default forces,
-        -- it can't be removed, so we can use it!
-        force = force or "player"
-
-        -- Multiplayer game
-    else
-        local count = 0
-        -- Count forces with players
-        for _, check_force in pairs(game.forces) do
-            if next(check_force.players) then
-                force = check_force.name
-                count = count + 1
+    -- Show the panel owner's network; do not assign all known panels to a
+    -- single force. Only the historical enemy-owner workaround can use the
+    -- sole populated force. A saved dummy panel cannot identify its builder.
+    local old_enemy_fallback
+    if not BioInd.UseMuskForce then
+        for _, f in pairs(game.forces) do
+            if #f.players > 0 then
+                if old_enemy_fallback then old_enemy_fallback = nil; break end
+                old_enemy_fallback = f.name
             end
         end
-        -- Several forces with players: reset force to nil now and use force of panel later
-        -- (If this happens in a game were musk floor was created the buggy way with "force == nil",
-        --  it will be impossible to determine which force built it, so the force will still be
-        --  the default, i.e. "enemy".)
-        if count > 1 then
-            force = nil
-        end
+        if not game.is_multiplayer() and not old_enemy_fallback then old_enemy_fallback = "player" end
     end
 
     if prototypes.entity[sm_panel_name] and prototypes.entity[sm_pole_name] then
@@ -86,7 +54,9 @@ settings_changed.musk_floor = function()
 
                 -- Set force of the pole
                 if sm_pole[1] then
-                    sm_pole[1].force = force or panel.force
+                    local owner = panel.force
+                    sm_pole[1].force = BioInd.UseMuskForce and BioInd.MuskForceName or
+                        (owner.name == "enemy" and old_enemy_fallback or owner)
                 end
             end
         end

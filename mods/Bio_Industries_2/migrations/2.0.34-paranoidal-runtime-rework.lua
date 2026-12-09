@@ -14,5 +14,5 @@ for name, count in pairs(stats.registered) do
 end
 table.sort(registered)
 log(string.format(
-    "Bio Industries runtime rework: registered %s; hidden entities restored %d; stale entries removed %d; growing-tree entries dropped %d",
-    registered[1] and table.concat(registered, ", ") or "nothing", stats.restored, stats.removed, stats.dropped_trees))
+    "Bio Industries runtime rework: registered %s; hidden entities restored on existing bases %d (all bases: created %d, adopted %d, missing %d); stale entries removed %d; growing-tree entries dropped %d",
+    registered[1] and table.concat(registered, ", ") or "nothing", stats.restored, stats.created, stats.adopted, stats.missing, stats.removed, stats.dropped_trees))

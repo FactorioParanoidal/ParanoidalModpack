@@ -416,6 +416,7 @@ local function schedule(name, data, create_tree)
             return
         end
         -- The entry keeps the actual position of the tree (the index and removal use it).
+        if data.tree_name == data.final_tree then return end -- terminal species has no young form
         local p = tree.position
         data.position = { x = p.x, y = p.y }
     end
@@ -437,8 +438,45 @@ local function schedule(name, data, create_tree)
     keys[pos_key(data.position)] = data.time
 end
 
+-- Old saves have only a position and deadline. Bind a sole compatible candidate
+-- once, on a writable path; never repeat a coordinate lookup when a deadline fires.
+-- An observed new planting/removal is not evidence that the old plant survived.
+local function bind_old_seedlings(bi, changed)
+    if bi.seed_entities_bound then return end
+    local sites = {}
+    for _, bucket in pairs(bi.tree_growing or {}) do
+        for _, row in pairs(bucket) do
+            if row.surface and row.surface.valid and row.position then
+                local sid = row.surface.index
+                local keys = sites[sid] or {}; sites[sid] = keys
+                local key = pos_key(row.position)
+                if keys[key] ~= nil then keys[key] = false else keys[key] = row end
+            end
+        end
+    end
+    for sid, keys in pairs(sites) do
+        for key, row in pairs(keys) do
+            if row and row.seed == nil and not (changed and changed.surface.index == sid and pos_key(changed.position) == key) then
+                local selected
+                for _, e in pairs(row.surface.find_entities_filtered{
+                    name = {"seedling", "seedling-2", "seedling-3"}, position = row.position,
+                }) do
+                    local p = e.position
+                    if p.x == row.position.x and p.y == row.position.y then
+                        if selected then selected = nil; break end
+                        selected = e
+                    end
+                end
+                if selected and (row.seed_bomb or selected.name == "seedling") then row.seed = selected end
+            end
+        end
+    end
+    bi.seed_entities_bound = true
+end
+
 local function plant_seed(entity, tick, t_base, t_penalty, seed_bomb)
     local surface = entity.surface
+    bind_old_seedlings(storage.bi, entity)
     local p = entity.position
     local position = { x = p.x, y = p.y }
     -- Things will grow faster on fertile than on barren tiles
@@ -450,6 +488,7 @@ local function plant_seed(entity, tick, t_base, t_penalty, seed_bomb)
         time = tick + grow_time,
         surface = surface,
         seed_bomb = seed_bomb,
+        seed = entity,
     })
 end
 
@@ -472,11 +511,6 @@ end
 ------------------------------------------------------------------------------------
 -- Grow stages
 ------------------------------------------------------------------------------------
--- find_entity() with a plain name only finds normal quality; seedlings of any quality must grow
-local function find_seedling(surface, name, position)
-    return surface.find_entities_filtered({ name = name, position = position, limit = 1 })[1]
-end
-
 local function grow_first_stage(data, tick)
     local surface = data.surface
     if not surface.valid then
@@ -485,10 +519,13 @@ local function grow_first_stage(data, tick)
     local position = data.position
     local seed_bomb = data.seed_bomb
 
-    local seedling = find_seedling(surface, "seedling", position)
-    -- Seedlings of the standard and advanced seed bombs
-    local seedling_2 = seed_bomb and find_seedling(surface, "seedling-2", position)
-    local seedling_3 = seed_bomb and find_seedling(surface, "seedling-3", position)
+    local seed = data.seed
+    if not (seed and seed.valid and seed.surface == surface) then return end
+    local p = seed.position
+    if p.x ~= position.x or p.y ~= position.y then return end
+    local seedling = seed.name == "seedling" and seed
+    local seedling_2 = seed_bomb and seed.name == "seedling-2" and seed
+    local seedling_3 = seed_bomb and seed.name == "seedling-3" and seed
 
     local tile_name = surface.get_tile(position.x, position.y).name
     -- fertility will be 1 if terrain type is not listed above, so very small chance to grow.
@@ -557,6 +594,7 @@ local function grow_last_stage(data)
 end
 
 local function grow_stage(data, stage, tick)
+    if data.tree_name == data.final_tree then return end -- old pending terminal entry
     if stage == 4 then
         return grow_last_stage(data)
     end
@@ -648,6 +686,7 @@ function M.process(now)
     if not (bi and bi.tree_growing) then
         return
     end
+    bind_old_seedlings(bi)
     local last = bi.tree_tick
     bi.tree_tick = now
 
@@ -684,7 +723,8 @@ function M.removed(entity)
     local bi = storage.bi
     local name = entity.name
     local tab_name
-    if name == "seedling" then
+    if name == "seedling" or name == "seedling-2" or name == "seedling-3" then
+        bind_old_seedlings(bi, entity)
         tab_name = "tree_growing"
     else
         local stage = M.bio_trees[name]
@@ -701,7 +741,6 @@ function M.removed(entity)
     if not tick then
         return false
     end
-    keys[key] = nil
     local tab = bi[tab_name]
     local bucket = tab[tick]
     if not bucket then
@@ -711,7 +750,9 @@ function M.removed(entity)
     for i = #bucket, 1, -1 do
         local data = bucket[i]
         local p, surface = data.position, data.surface
-        if p.x == x and p.y == y and surface.valid and surface.index == surface_index then
+        if p.x == x and p.y == y and surface.valid and surface.index == surface_index and
+                (tab_name ~= "tree_growing" or data.seed == entity) then
+            keys[key] = nil
             table.remove(bucket, i)
             if not bucket[1] then
                 tab[tick] = nil

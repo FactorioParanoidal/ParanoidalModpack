@@ -10,6 +10,9 @@ require("util")
 
 -- Quality tables of the gardens are built for every quality in data-final-fixes.lua (Paranoidal).
 local crafting_speed_quality_multiplier = nil
+-- The easy recipes take either fertilizer solution; the basic recipe still takes water.
+local garden_input_filter
+if not BI.Settings.BI_Easy_Bio_Gardens then garden_input_filter = "water" end
 
 --- Bio Garden
 data:extend({
@@ -150,7 +153,7 @@ data:extend({
         base_area = 1,
         base_level = -1,
         volume = 1000,
-        filter = "water",
+        filter = garden_input_filter,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -4 } } },
         --pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, 4 } } },
         -- pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { -4, 0 } } },
@@ -286,7 +289,7 @@ data:extend({
         base_area = 1,
         base_level = -1,
         volume = 1000,
-        filter = "water",
+        filter = garden_input_filter,
         pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, -13 } } },
         -- pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { 0, 13 } } },
         -- pipe_connections = { { flow_direction = "input", direction = defines.direction.north, position = { -13, 0 } } },

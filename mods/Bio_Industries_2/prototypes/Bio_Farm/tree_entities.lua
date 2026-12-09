@@ -136,7 +136,7 @@ for id, prototype in pairs(data.raw.tree) do
           variation.leaf_generation.offset_deviation = {{-0.5, -0.5}, {0.5, 0.5}}
           variation.leaf_generation.initial_height = 2/TREE_LEVELS*i
           variation.leaf_generation.initial_height_deviation = 1/TREE_LEVELS*i
-          variation.leaf_generation.entity_name = "bio-leaf-particle-" .. i
+          variation.leaf_generation.particle_name = "bio-leaf-particle-" .. i
           variation.branch_generation.scale = (variation.branch_generation.scale or 1) * i / TREE_LEVELS
           variation.branch_generation.offset_deviation = {
             {0.5*i/TREE_LEVELS, 0.5*i/TREE_LEVELS},
@@ -144,7 +144,7 @@ for id, prototype in pairs(data.raw.tree) do
           }
           variation.branch_generation.initial_height = 2/TREE_LEVELS*i
           variation.branch_generation.initial_height_deviation = 2/TREE_LEVELS*i
-          variation.branch_generation.entity_name = "bio-branch-particle-" .. i
+          variation.branch_generation.particle_name = "bio-branch-particle-" .. i
           variation.shadow.scale = (variation.shadow.scale or 1) * i / TREE_LEVELS
 
           if variation.shadow.shift then

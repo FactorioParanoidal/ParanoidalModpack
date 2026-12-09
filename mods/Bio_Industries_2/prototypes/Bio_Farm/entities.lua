@@ -991,7 +991,7 @@ data:extend({
 						height = 640,
 						frame_count = 1,
 						scale = 0.5,
-						sshift = { 0.75, 1 }
+						shift = { 0.75, 1 }
 					}
 				}
 			}

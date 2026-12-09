@@ -39,9 +39,6 @@ end
 
 -- Force of musk floor placed by a script (the event names no force)
 local function default_force()
-    if BioInd.UseMuskForce then
-        return BioInd.MuskForceName
-    end
     local found
     for _, force in pairs(game.forces) do
         if #force.players > 0 then
@@ -68,12 +65,21 @@ local function place(surface, x, y, force)
         if have[entity.name] then
             entity.destroy()
         else
-            have[entity.name] = true
+            have[entity.name] = entity
         end
     end
+    local tiles = surface_tiles(surface.index, true)
+    local column = tiles[x]
+    local recorded = column and column[y]
+    -- An anonymous script refresh of an existing tile keeps the physical panel's owner
+    -- (including an unknown historical dummy). Only a genuinely new tile needs a default.
+    force = force or (have[PANEL] and have[PANEL].force.name) or (recorded and game.forces[recorded] and recorded) or default_force()
     for _, name in ipairs(HIDDEN) do
-        if not have[name] then
-            local created = surface.create_entity({ name = name, position = position, force = force })
+        local target_force = name == POLE and BioInd.UseMuskForce and BioInd.MuskForceName or force
+        if have[name] then
+            if have[name].force.name ~= target_force then have[name].force = target_force end
+        else
+            local created = surface.create_entity({ name = name, position = position, force = target_force })
             if created then
                 created.minable_flag = false -- Factorio 2.1: LuaEntity::minable is read-only
                 created.destructible = false
@@ -83,9 +89,8 @@ local function place(surface, x, y, force)
         end
     end
 
-    local tiles = surface_tiles(surface.index, true)
     tiles[x] = tiles[x] or {}
-    tiles[x][y] = type(force) == "string" and force or force.name
+    tiles[x][y] = force
 end
 
 local function remove(surface, x, y)
@@ -178,9 +183,7 @@ function M.on_tile_built(event)
             return
         end
         local force
-        if BioInd.UseMuskForce then
-            force = BioInd.MuskForceName
-        elseif event.player_index then
+        if event.player_index then
             force = game.get_player(event.player_index).force.name
         elseif event.robot and event.robot.valid then
             force = event.robot.force.name
@@ -218,17 +221,15 @@ function M.on_script_set_tiles(event)
     end
     local surface_index = event.surface_index
     local known = surface_tiles(surface_index)
-    local surface, force
+    local surface
     for _, t in pairs(tiles) do
         if t.name == MAT then
             surface = surface or game.get_surface(surface_index)
             if not surface then
                 return
             end
-            force = force or default_force()
             local x, y = tile_xy(t.position)
-            local column = known and known[x]
-            place(surface, x, y, column and column[y] or force)
+            place(surface, x, y)
         elseif known then
             local x, y = tile_xy(t.position)
             local column = known[x]

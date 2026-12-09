@@ -127,7 +127,7 @@ local function on_removed(event)
     local name = entity.name
     if compounds[name] then
         compound.removed(entity)
-    elseif name == "seedling" or bio_trees[name] then
+    elseif name == "seedling" or name == "seedling-2" or name == "seedling-3" or bio_trees[name] then
         trees.removed(entity)
     end
 end
@@ -201,7 +201,7 @@ register({ events.on_built_entity, events.on_robot_built_entity,
 
 register({ events.on_player_mined_entity, events.on_robot_mined_entity,
         events.on_entity_died, events.script_raised_destroy },
-    on_removed, name_filters(compound.names, { "seedling" }, tree_names))
+    on_removed, name_filters(compound.names, { "seedling", "seedling-2", "seedling-3" }, tree_names))
 
 register({ events.on_entity_damaged }, compound.damaged,
     compound.arboretum_radar and name_filters({ "bi-arboretum", compound.arboretum_radar }) or {})

@@ -220,7 +220,7 @@ end
 -- Register a base entity and make sure it has all hidden entities.
 -- adopt: true to reuse hidden entities found at their place instead of creating new
 -- ones, or a table {key = entity} of hidden entities to reuse.
--- Returns the table entry and the number of hidden entities created or adopted.
+-- Returns the entry and separate counts: created, adopted and missing after the attempt.
 function M.register(base, adopt)
     local compound = compounds[base.name]
     if not compound then
@@ -239,7 +239,7 @@ function M.register(base, adopt)
     end
     entry.base = base
 
-    local added = 0
+    local created, adopted, missing = 0, 0, 0
     for key, hidden in pairs(compound.hidden) do
         local entity = entry[key]
         if not (entity and entity.valid) then
@@ -250,13 +250,19 @@ function M.register(base, adopt)
             else
                 entity = nil
             end
-            if entity then
+            local found = entity and entity.valid
+            if found then
                 attach(base, key, entity)
             else
                 entity = create_hidden(base, key, hidden)
             end
-            entry[key] = entity
-            added = added + 1
+            if entity and entity.valid then
+                entry[key] = entity
+                if found then adopted = adopted + 1 else created = created + 1 end
+            else
+                entry[key] = nil
+                missing = missing + 1
+            end
         end
     end
 
@@ -265,7 +271,7 @@ function M.register(base, adopt)
             entry[key] = value
         end
     end
-    return entry, added
+    return entry, created, adopted, missing
 end
 
 
@@ -366,7 +372,14 @@ end
 -- on_init / on_configuration_changed / migration: bring the tables in line with the
 -- prototypes and the map. Idempotent.
 function M.setup_storage()
-    local stats = { removed = 0, restored = 0, registered = {} }
+    local stats = { removed = 0, restored = 0, created = 0, adopted = 0, missing = 0, registered = {} }
+    local function register_report(base, existing)
+        local _, created, adopted, missing = M.register(base, true)
+        stats.created = stats.created + created
+        stats.adopted = stats.adopted + adopted
+        stats.missing = stats.missing + missing
+        if existing then stats.restored = stats.restored + created + adopted end
+    end
 
     -- Tables used by the compound entities of this game
     local used = {}
@@ -414,8 +427,7 @@ function M.setup_storage()
             for unit_number, entry in pairs(tab) do
                 local base = entry.base
                 if base and base.valid and compounds[base.name] and not is_overlay(base.name, compounds[base.name]) then
-                    local _, added = M.register(base, true)
-                    stats.restored = stats.restored + added
+                    register_report(base, true)
                 else
                     destroy_hidden(entry)
                     tab[unit_number] = nil
@@ -437,7 +449,7 @@ function M.setup_storage()
             for _, base in pairs(surface.find_entities_filtered({ name = names })) do
                 local name = base.name
                 if not storage[compounds[name].tab][base.unit_number] then
-                    M.register(base, true)
+                    register_report(base, false)
                     stats.registered[name] = (stats.registered[name] or 0) + 1
                 end
             end
