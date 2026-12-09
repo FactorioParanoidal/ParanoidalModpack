@@ -101,8 +101,8 @@ minime.show("corpse.character_corpse_tick_of_death", corpse.character_corpse_tic
         character_corpse_death_cause = corpse.character_corpse_death_cause,
 
         character_corpse_tick_of_death = corpse.character_corpse_tick_of_death,
-        corpse_expires_on_tick = corpse.character_corpse_tick_of_death +
-                                  proto.time_to_live,
+        corpse_expires_on_tick = proto.time_to_live > 0 and
+                                  (corpse.character_corpse_tick_of_death + proto.time_to_live) or nil,
 
         -- For unique identification, store unit number of dead character and index
         -- of corpse in this table. (As we cumulate corpses from all surfaces under

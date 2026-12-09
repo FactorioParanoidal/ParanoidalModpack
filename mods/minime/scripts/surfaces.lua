@@ -2,7 +2,8 @@ minime.entered_file()
 
 local minime_surfaces = {}
 
-local CHAR_NAME_START_POS = string.len(minime.preview_surface_name_prefix) + 1
+local rooms = require("scripts.preview_rooms")
+minime_surfaces.preview_rooms = rooms
 local new_surface_properties = {
   always_day              = true,
   generate_with_lab_tiles = true,
@@ -47,15 +48,13 @@ local function restore_preview_characters(char_name)
                   minime.arg_err(char_name, "character prototype")
 
 minime.show(char_name, c_data)
-  if not (c_data.preview and
-          c_data.preview.surface and c_data.preview.surface.valid) then
+  if not c_data.preview or c_data.preview ~= rooms.current(char_name) then
     minime.writeDebug("Необходимо инициализировать mod.minime_character[%s].preview!",
                       {char_name})
     minime_character.initialize_character_preview(char_name)
   end
 
-  local surface = c_data.preview and c_data.preview.surface
-  local chars = c_data.preview and c_data.preview.entities
+  local chars = c_data.preview.entities
   local offset = 10
 
 
@@ -70,12 +69,7 @@ minime.show("player_chars", player_chars)
       -- We make sure that preview characters of different players don't overlap by
       -- using the player index to determine the character position
       pos = {(p * offset) - offset, 0}
-      chars[p] = surface.create_entity({
-        name = char_name,
-        position = pos,
-        force = player.force,
-        direction = defines.direction.south,
-      })
+      rooms.entity(char_name, player, pos)
       minime.writeDebug("Создан предпросмотр %s для игрока %s!",
                         {minime.argprint(chars[p]), minime.argprint(p)})
 
@@ -107,6 +101,7 @@ minime_surfaces.create_surface = function(surface_name, flags)
   minime.assert(flags, {"table", "nil"}, "таблица флагов или nil")
 
   local surface = game.get_surface(surface_name)
+  local created = false
 
   -- When we create surfaces while initializing the game we will skip the call to
   -- minime_surfaces.hide_surface. We will call that function once all surfaces have
@@ -125,6 +120,8 @@ minime_surfaces.create_surface = function(surface_name, flags)
 
     minime.writeDebugNewBlock("Trying to create surface!")
     surface = game.create_surface(surface_name, map_gen_settings)
+    created = true
+    if surface_name == minime.dummy_surface then storage.minime_created_dummy = surface end
     minime.writeDebug("Создано %s!", {minime.argprint(surface)})
 
     if surface and surface.valid then
@@ -160,7 +157,7 @@ minime_surfaces.create_surface = function(surface_name, flags)
 
 
   minime.entered_function("leave")
-  return surface
+  return surface, created
 end
 
 
@@ -172,15 +169,20 @@ minime_surfaces.delete_surface = function(surface)
 
   surface = minime.ascertain_surface(surface)
 
-  if surface and surface.valid and minime.prefixed(surface.name, minime.modName) then
-
-    -- Set flag so that we'll ignore on_surface_deleted and don't restore things!
+  local character = surface and surface.valid and rooms.lookup(surface)
+  if character then
+    rooms.clear(character)
+    -- A chest, a player body, or any other unowned entity keeps even our room alive.
+    if surface.count_entities_filtered{limit = 1} ~= 0 then return end
+  end
+  if surface and surface.valid and (character or surface == storage.minime_created_dummy)
+      and surface.deletable and game.delete_surface(surface) then
+    if character then storage.minime_preview_rooms[character] = nil end
+    -- Deletion was queued; on_surface_deleted handles the notification later.
     mod.deleted_surfaces = mod.deleted_surfaces or {}
     mod.deleted_surfaces[surface.index] = surface.name
 
-    -- Delete surface
     minime.writeDebug("Удаляю %s!", {minime.argprint(surface)})
-    game.delete_surface(surface)
 
     --------------------------------------------------------------------------------
     --  The surface will be removed on a later tick, so we will whitelist it when --
@@ -332,10 +334,10 @@ minime_surfaces.on_pre_surface_deleted = function(event)
     minime.writeDebug("%s помечена для удаления!", {minime.argprint(surface)})
 
   -- Some other mod destroyed one of our surfaces!
-  elseif name == minime.dummy_surface or
-                  minime.prefixed(name, minime.preview_surface_name_prefix) then
+  elseif name == minime.dummy_surface or rooms.lookup(surface) then
     mod.restore_surfaces = mod.restore_surfaces or {}
-    mod.restore_surfaces[index] = name
+    local character = rooms.lookup(surface)
+    mod.restore_surfaces[index] = character and {character = character} or name
 
     minime.writeDebug("Помечена %s для восстановления!", {minime.argprint(surface)})
   end
@@ -403,10 +405,15 @@ minime_surfaces.on_surface_deleted = function(event)
     end
 
   -- Recreate surface for preview character and reinitialize preview data
-  elseif minime.prefixed(name, minime.preview_surface_name_prefix) then
-    local char_name = string.sub(name, CHAR_NAME_START_POS)
-    minime.writeDebug("Восстанавливаю поверхность предпросмотра для \"%s\"!", {char_name})
-    restore_preview_characters(char_name)
+  elseif type(name) == "table" and name.character then
+    local char_name = name.character
+    if minime.character_selector and mod.minime_characters and mod.minime_characters[char_name] then
+      minime.writeDebug("Восстанавливаю поверхность предпросмотра для \"%s\"!", {char_name})
+      restore_preview_characters(char_name)
+    elseif storage.minime_preview_rooms and not rooms.current(char_name) then
+      -- An occupied room can outlive its character prototype.
+      storage.minime_preview_rooms[char_name] = nil
+    end
   end
 
   mod.restore_surfaces[index] = nil

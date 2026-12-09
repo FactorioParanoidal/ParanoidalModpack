@@ -88,6 +88,13 @@ minime.show("DST slots", #dst)
   local ignore_slot_filters = flags and flags.ignore_slot_filters
 
   local limit = math.min(#src, #dst)
+  local strict = flags and flags.require_all
+  if strict then
+    local filtered = src.is_filtered()
+    for i = limit + 1, #src do
+      assert(not src[i].valid_for_read and not (filtered and src.get_filter(i)), "Replacement dummy inventory is too small")
+    end
+  end
   local made_changes = 0
 
   -- Transfer inventory contents if inventory isn't empty
@@ -117,6 +124,7 @@ minime.show("DST slots", #dst)
 
         elseif dst[i].can_set_stack(src[i]) then
           success = dst[i].set_stack(src[i])
+          if strict then assert(success, "Could not copy a dummy item") end
           minime.writeDebug("%s: %s %s (стек %s)", {
             i,
             success and "Set" or "Не удалось установить",
@@ -127,6 +135,8 @@ minime.show("DST slots", #dst)
             transferred = transferred + 1
             made_changes = made_changes + 1
           end
+        elseif strict then
+          error("Replacement dummy cannot accept slot " .. i)
         end
       -- If only source slot is empty, clear destination slot
       elseif clear_target and dst[i].valid_for_read then
@@ -150,7 +160,9 @@ minime.show("DST slots", #dst)
   elseif src.is_filtered() then
     minime.writeDebug("Да!")
     for i = 1, limit do
-      local success = dst.set_filter(i, src.get_filter(i))
+      local filter = src.get_filter(i)
+      local success = dst.set_filter(i, filter)
+      if strict and filter then assert(success, "Cannot retain a dummy slot filter") end
       minime.writeDebug("Установлен фильтр для ячейки %s: %s", {i, success})
     end
   elseif dst.is_filtered() then

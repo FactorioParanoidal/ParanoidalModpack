@@ -372,6 +372,13 @@ minime_corpse.check_corpses = function()
     for c, corpse in pairs(char_data) do
       name = corpse.name
 
+      -- The old zero-TTL migration wrote death + 0. Repair a surviving record
+      -- without copying items or replaying the migration on physical corpses.
+      if char_id == "migrated corpses" and corpse.corpse_expires_on_tick ~= nil and
+          corpse.corpse_expires_on_tick == corpse.character_corpse_tick_of_death then
+        corpse.corpse_expires_on_tick = nil
+      end
+
       -- Remove data of expired corpse
       --~ if corpse.corpse_expires_on_tick <= game.tick then
       if corpse.corpse_expires_on_tick and

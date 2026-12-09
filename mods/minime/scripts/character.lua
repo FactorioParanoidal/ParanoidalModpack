@@ -1116,8 +1116,26 @@ minime.show("keep_opened", keep_opened)
   -- Copy properties
   minime.writeDebugNewBlock("Copying properties!")
   do
-    local passon_flags = {keep_opened = keep_opened}
-    copy_properties(src, dst, passon_flags)
+    if flags and flags.dummy_migration then
+      -- char_properties belongs to the player record; an unattached dummy has no
+      -- controller GUI/selection. Preserve its physical body and inventory capacity.
+      if flags.dummy_migration == "replace" then
+        dst.force = src.force
+        dst.color = src.color
+        for key, spec in pairs(minime.copyable_character_properties) do
+          if not spec.init_from_player and key ~= "selected" and key ~= "health" then
+            local value = src[key]
+            if value ~= nil then dst[key] = value end
+          end
+        end
+        dst.health = src.health
+      else
+        dst.character_inventory_slots_bonus = src.character_inventory_slots_bonus
+        dst.character_trash_slot_count_bonus = src.character_trash_slot_count_bonus
+      end
+    else
+      copy_properties(src, dst, {keep_opened = keep_opened})
+    end
   end
 
   ----------------------------------------------------------------------------------
@@ -1162,6 +1180,7 @@ minime.show("keep_opened", keep_opened)
   minime.writeDebugNewBlock("Transferring items!")
   do
     local s, d, e_name
+    local strict = flags and flags.dummy_migration and {require_all = true}
     for i, inv_name in ipairs(minime.inventory_list) do
       minime.writeDebugNewBlock("%s: Trying to transfer items from %s inventory!",
                                 {i, inv_name})
@@ -1170,7 +1189,13 @@ minime.show("keep_opened", keep_opened)
       d = dst.get_inventory(inventory)
       -- Mark next on_player_*_inventory_changed events to be ignored if we've
       -- transferred armor/gun inventory items from dummy to player character!
-      if minime_inventories.transfer_inventory(s, d) > 0 and copy_to_player and
+      local changed = 0
+      if strict and (not s or not d) then
+        assert(not s or (s.is_empty() and not s.is_filtered()), "Missing destination dummy inventory")
+      else
+        changed = minime_inventories.transfer_inventory(s, d, strict)
+      end
+      if changed > 0 and copy_to_player and
           (inv_name == "armor" or inv_name == "gun") then
 
         e_name = string.format("on_player_%s_inventory_changed", inv_name)
@@ -1277,6 +1302,12 @@ minime.show("dst_logistics", dst_logistics)
           end
           if to.active ~= from.active then to.active = from.active end
           if to.multiplier ~= from.multiplier then to.multiplier = from.multiplier end
+          if flags and flags.dummy_migration then
+            assert(to.group == from.group and to.active == from.active and to.multiplier == from.multiplier
+                and util.table.compare(from.filters, to.filters), "Incomplete dummy requester section")
+          end
+        elseif flags and flags.dummy_migration then
+          error("Cannot retain a manual requester section")
         else
           minime.writeDebug("Не удалось скопировать раздел %s!", {index})
         end
@@ -1284,11 +1315,13 @@ minime.show("dst_logistics", dst_logistics)
       -- Removal compacts the remaining section indices. Do not remove an engine-owned section.
       for i = #target, #source + 1, -1 do
         if not dst_logistics.remove_section(target[i]) then
+          if flags and flags.dummy_migration then error("Cannot remove extra manual requester section") end
           minime.writeDebug("Не удалось удалить раздел %s!", {target[i]})
         end
       end
 
     else
+      if flags and flags.dummy_migration then assert(not src_logistics, "Missing replacement requester point") end
       minime.writeDebug("Нет (src: %s, dst: %s)!",
                   {minime.argprint(src_logistics), minime.argprint(dst_logistics)})
     end
@@ -2197,37 +2230,10 @@ minime_character.initialize_character_preview = function(char_name, passon_flags
 
   local chars = mod.minime_characters
   local c_data = chars and chars[c_name] or minime.arg_err(char_name, "valid character name")
-  local surface_name = minime.preview_surface_name_prefix..c_name
-
-  local created_surface
-
-  c_data.preview = c_data.preview or {}
-
-  -- Make sure we have a surface for the preview entities
-  if game.surfaces[surface_name] and game.surfaces[surface_name].valid then
-    minime.writeDebug("Используем существующую поверхность \"%s\"!", {surface_name})
-    c_data.preview.surface = game.surfaces[surface_name]
-  else
-    c_data.preview.surface = minime_surfaces.create_surface(surface_name, passon_flags)
-    if not (c_data.preview.surface and c_data.preview.surface.valid) then
-      error(string.format("Не удалось создать поверхность \"%s\"!", surface_name))
-    end
-    created_surface = true
-minime.show("Created", c_data.preview.surface)
-  end
-
-  c_data.preview.surface.generate_with_lab_tiles = false
-  c_data.preview.surface.always_day = true
-  c_data.preview.surface.show_clouds = false
-
-  -- Blacklist surface with "Abandoned Ruins" etc.
-  -- (This has already been done if we created the surface!)
-  if not created_surface then
-    minime_surfaces.blacklist_surface(c_data.preview.surface.name)
-  end
-
-  -- Initialize table for preview entities
-  c_data.preview.entities = c_data.preview.entities or {}
+  local room, created = minime_surfaces.preview_rooms.acquire(c_name, minime.preview_surface_name_prefix,
+                                                              minime_surfaces.create_surface, passon_flags)
+  c_data.preview = room
+  if not created then minime_surfaces.blacklist_surface(room.surface.name) end
 
   minime.entered_function("leave")
 end

@@ -84,6 +84,13 @@ end
 ------------------------------------------------------------------------------------
 --                             INITIALIZE A NEW GAME!                             --
 ------------------------------------------------------------------------------------
+-- Restored on load as well as init. Repair the old spelling only on a writable event.
+local function characterless_player_created(event)
+  mod.no_characters = true
+  mod.no_characcters = nil
+  minime_player.on_player_created(event)
+end
+
 --~ local function init()
 init = function(event)
   minime.entered_function({event})
@@ -107,8 +114,8 @@ init = function(event)
     local remote = "CharacterModHelper"
     if scenario_supports_characters() then
       minime.writeDebug("Сценарий поддерживает персонажей!")
-      if mod.no_characters then
-        mod.no_characters = nil
+      if mod.no_characters or mod.no_characcters then
+        mod.no_characters, mod.no_characcters = nil, nil
         minime.writeDebug("Удалён флаг mod.no_characters!")
 
         minime.remote_call(remote, "selector_mode_active", mod_name)
@@ -140,7 +147,7 @@ init = function(event)
         game.print(msg)
       end
 
-      mod.no_characcters = true
+      mod.no_characters, mod.no_characcters = true, nil
       minime.writeDebug("Установлен флаг mod.no_characters!")
 
       -- Remove GUIs
@@ -165,7 +172,7 @@ init = function(event)
 
       -- If new players are added, we must disable their shortcuts!
       local e_name = "on_player_created"
-      script.on_event(defines.events[e_name], minime_player[e_name])
+      script.on_event(defines.events[e_name], characterless_player_created)
       minime.writeDebug("Добавлен обработчик события \"%s\"!", {e_name})
 
       minime.entered_function({}, "leave", "сценарий не поддерживает персонажей")
@@ -395,6 +402,13 @@ minime.show("mod.minime_characters", mod.minime_characters)
 
 minime.show("minime.character_selector", minime.character_selector)
 
+  if not scenario_supports_characters() then
+    local change = event.mod_changes and event.mod_changes.minime
+    if not (change and not change.old_version and mod.no_characters) then init(event) end
+    minime.entered_event(event, "leave")
+    return
+  end
+
   -- Check whether player data contains properties from removed mods. If we don't
   -- delete them, a non-existant character may be picked. While the button of the
   -- proper character would be selected on the GUI, the player would still be in god
@@ -514,40 +528,13 @@ minime.show("next(mod.minime_characters)", mod.minime_characters and
     -- Remove existing GUIs
     remove_guis()
 
-    -- Remove preview surfaces!
-    do
-minime.writeDebug("Удалить поверхности предварительного просмотра?")
-for s_name, s in pairs(game.surfaces) do
-  minime.show("s_name", s_name)
-end
-minime.show("mod.minime_characters", mod.minime_characters)
-      -- Remove preview surfaces and entities stored in our data
-      local preview
-      for c_name, c_data in pairs(mod.minime_characters or {}) do
-minime.show(c_name, c_data)
-        preview = c_data.preview
-        if preview then
-          -- Remove surface
-          if preview.surface and preview.surface.valid then
-            minime_surfaces.delete_surface(preview.surface)
-          end
-
-          -- Entities are removed when surface is destroyed, remove their data!
-          if preview.entities then
-            preview.entities = nil
-            minime.writeDebug("Удалены сущности предварительного просмотра!")
-          end
-        end
+    -- A legacy preview name or cached surface is not a creation record.
+    for character, room in pairs(storage.minime_preview_rooms or {}) do
+      if room.surface and room.surface.valid then
+        minime_surfaces.delete_surface(room.surface)
+      else
+        storage.minime_preview_rooms[character] = nil
       end
-
-      -- Look for preview surfaces we may have missed, using our name prefix
-      for s_name, surface in pairs(game.surfaces) do
-minime.show(s_name, surface)
-        if s_name:match("^"..minime.preview_surface_name_prefix)  then
-          minime_surfaces.delete_surface(surface)
-        end
-      end
-
     end
   end
 
@@ -579,6 +566,7 @@ script.on_load(function()
     end
 
   else
+    script.on_event(defines.events.on_player_created, characterless_player_created)
     minime.writeDebug("Сценарий \"%s\" мода \"%s\" не поддерживает события!",
                       {script.level.level_name, script.level.mod_name})
   end

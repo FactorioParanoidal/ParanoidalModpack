@@ -34,7 +34,7 @@ minime.show("player_chars", player_chars)
       {filter = "type", type = "character"}
     })
 
-    local chars, surface
+    local chars
 
     -- We make sure that preview characters of different players don't overlap by
     -- using the player index to determine the character position
@@ -56,36 +56,16 @@ minime.show(c_name, c_data)
         if player_chars and player_chars[c_name] then
           minime.writeDebug("Да!")
 
-          if not (c_data.preview and c_data.preview.surface and
-                                      c_data.preview.surface.valid) then
+          if not c_data.preview or c_data.preview ~= minime_surfaces.preview_rooms.current(c_name) then
             minime.writeDebug("Необходимо инициализировать mod.minime_character[%s].preview!",
                               {c_name})
             minime_character.initialize_character_preview(c_name)
           end
-          surface = c_data.preview and c_data.preview.surface
-          chars = c_data.preview and c_data.preview.entities
+          chars = c_data.preview.entities
 minime.show("chars[p]", chars[p])
 
-          -- There are no data of that character for this player. We may have lost the
-          -- data (look for entity at the expected position), or we really didn't create
-          -- one yet (do so now).
-          --~ if player_chars[c_name] and not (chars[p] and chars[p].valid) then
-          if not (chars[p] and chars[p].valid) then
-            chars[p] = surface.find_entity(c_name, pos)
-            if chars[p] and chars[p].valid then
-              minime.writeDebug("Повторно использую существующий предпросмотр %s для игрока %s!",
-                                {minime.argprint(chars[p]), minime.argprint(p)})
-            else
-              chars[p] = surface.create_entity({
-                name = c_name,
-                position = pos,
-                force = player.force,
-                direction = defines.direction.south,
-              })
-              minime.writeDebug("Создан предпросмотр %s для игрока %s!",
-                                {minime.argprint(chars[p]), minime.argprint(p)})
-            end
-          end
+          -- Reuse only the exact entity created for this player's preview slot.
+          minime_surfaces.preview_rooms.entity(c_name, player, pos)
 
           if chars[p] and chars[p].valid and chars[p].active then
             chars[p].disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
@@ -228,15 +208,12 @@ minime_player.remove_single_character_preview = function(player, char)
 
     surface = c_data.preview and c_data.preview.surface
     chars = c_data.preview and c_data.preview.entities
-minime.show("chars", chars)
-minime.show("chars[p]", chars[p])
     -- Remove preview character
-    if chars[p] and chars[p].valid then
-      chars[p].destroy()
-      chars[p] = nil
-      minime.writeDebug("Удалён персонаж предпросмотра \"%s\" у игрока %s!",
-                        {char, p})
+    if not chars or c_data.preview ~= minime_surfaces.preview_rooms.current(char) then
+      minime.entered_function("leave")
+      return
     end
+    minime_surfaces.preview_rooms.remove_one(char, p)
     --~ if surface and surface.valid and not next(chars[p]) then
       --~ s_name = surface.name
 
@@ -1025,7 +1002,7 @@ end
 ------------------------------------------------------------------------------------
 --                      Create a dummy character for player!                      --
 ------------------------------------------------------------------------------------
-minime_player.make_dummy = function(player)
+minime_player.make_dummy = function(player, snapshot_if_missing)
   minime.entered_function({player})
 
   player = minime.ascertain_player(player)
@@ -1036,37 +1013,55 @@ minime_player.make_dummy = function(player)
   -- Check if we have an old dummy that we need to migrate if
   -- minime.dummy_character_name has been changed.
   local p_data = mod.player_data[player.index]
-  local old_dummy = p_data and p_data.dummy
-  local new_dummy
-
-  local function create()
-    return game.surfaces[minime.dummy_surface].create_entity({
-      name = minime.dummy_character_name,
-      force = player.force,
-      position = {player.index * 3, 0}
-    })
+  local old = p_data and p_data.dummy
+  if old and not old.valid then old = nil end
+  local source = old or (snapshot_if_missing and player.character)
+  local snapshot = source and (source == player.character or source == p_data.detached_character)
+  if source then
+    assert(source.type == "character", "Unexpected dummy source")
+    assert(not source.player or source.player == player, "Dummy belongs to another player")
+    assert(not source.associated_player or source.associated_player == player, "Dummy is associated with another player")
+    snapshot = snapshot or source.player or source.associated_player
+  end
+  if old and not snapshot and old.name == minime.dummy_character_name then return old end
+  if old and not snapshot then
+    for index, other in pairs(mod.player_data) do
+      assert(index == player.index or (other.dummy ~= old and other.detached_character ~= old), "Shared dummy source")
+    end
   end
 
-  -- Player has no dummy yet
-  if not (old_dummy and old_dummy.valid) then
-    minime.writeDebug("Создаю персонажа-заглушку для игрока %s (заглушки пока нет)!",
-                      {player.index})
-    new_dummy = create()
-
-  -- We decided to change the dummy name, migrate old dummy!
-  elseif old_dummy.name ~= minime.dummy_character_name then
-    minime.writeDebug("У персонажа-заглушки \"%s\" неожиданное имя: ожидалось \"%s\"!",
-                      {old_dummy.name, minime.dummy_character_name})
-    new_dummy = create()
-    minime_character.copy_character(old_dummy, new_dummy)
-    minime.writeDebug("Скопировал %s в %s", {minime.argprint(old_dummy), minime.argprint(new_dummy)})
-    old_dummy.destroy()
-    minime.writeDebug("Удалил старого персонажа-заглушку!")
-
-  -- Player already has a dummy with the expected name, use that!
-  else
-    minime.writeDebug("Использую старую заглушку!")
-    new_dummy = old_dummy
+  local room = game.get_surface(minime.dummy_surface) or minime_surfaces.create_surface(minime.dummy_surface)
+  local new_dummy = assert(room.create_entity{name=minime.dummy_character_name, force=player.force,
+                                             position={player.index * 3, 0}}, "Cannot create replacement dummy")
+  if source then
+    -- Keep both inventories stable while copying armor/weapon-dependent slots.
+    -- Exchange numbered originals for those copies only after the whole backup fits.
+    local exchanged = {}
+    local ok, err = xpcall(function()
+      minime_character.copy_character(source, new_dummy, {dummy_migration = snapshot and "snapshot" or "replace"})
+      if not snapshot then
+        for _, name in ipairs(minime.inventory_list) do
+          local kind = defines.inventory["character_" .. name]
+          local src, dst = source.get_inventory(kind), new_dummy.get_inventory(kind)
+          for i = 1, src and #src or 0 do
+            local item = src[i]
+            if item.valid_for_read and item.item_number then
+              local copy = dst[i]
+              assert(item.swap_stack(copy), "Cannot move a numbered dummy item")
+              exchanged[#exchanged + 1] = {item, copy}
+            end
+          end
+        end
+        assert(source.destroy(), "Cannot retire old dummy")
+      end
+    end, debug.traceback)
+    if not ok then
+      for i = #exchanged, 1, -1 do
+        assert(exchanged[i][1].swap_stack(exchanged[i][2]), "Cannot restore original dummy item")
+      end
+      assert(new_dummy.destroy(), "Cannot discard incomplete dummy")
+      error(err, 0)
+    end
   end
 
   minime.entered_function("leave")
