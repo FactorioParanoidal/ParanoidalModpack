@@ -2980,18 +2980,7 @@ local function create_window(player, combinator)
       }
     }
 
-    ---@type string
-    local description
-
-    if entity.name == "entity-ghost" then
-      if not entity.tags then
-        entity.tags = { description = "" }
-      end
-      description = entity.tags.description or "" --[[@as string]]
-    else
-      description = entity.combinator_description
-    end
-
+    local description = combinator:get_description()
     local has_description = description ~= ""
 
     local description_container = {

@@ -5,9 +5,16 @@ local cleanup = {}
 function cleanup.track_wagon(train, wagon)
 	local list = train.wagon_restore or {}
 	train.wagon_restore = list
-	local saved = { entity = wagon, filters = {}, n = 0 }
+	local saved = { entity = wagon, filters = {}, applied = {}, n = 0 }
 	list[#list + 1] = saved
 	return saved
+end
+
+-- Both values originate from get_filter, not the table passed to set_filter.
+local function same_filter(a, b)
+	if not a or not b then return false end
+	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+	return a.name == b.name and a.quality == b.quality and a.comparator == b.comparator
 end
 
 function cleanup.restore_wagons(train)
@@ -19,46 +26,47 @@ function cleanup.restore_wagons(train)
 			local inv = wagon.valid and wagon.get_inventory(defines.inventory.cargo_wagon)
 			if inv then
 				local size = #inv
-				for i = 1, math.min(saved.n, size) do
-					local f = saved.filters[i]
-					-- A removed prototype or quality cannot be restored after a configuration change.
-					if type(f) == "string" then
-						if not prototypes.item[f] then f = nil end
-					elseif f and ((f.name and not prototypes.item[f.name]) or (f.quality and not prototypes.quality[f.quality])) then
-						f = nil
+				for i, overlay in pairs(saved.applied or {}) do
+					if i <= size and same_filter(inv.get_filter(i), overlay) then
+						local f = saved.filters[i]
+						-- A removed prototype or quality cannot be restored after a configuration change.
+						if type(f) == "string" then
+							if not prototypes.item[f] then f = nil end
+						elseif f and ((f.name and not prototypes.item[f.name]) or (f.quality and not prototypes.quality[f.quality])) then
+							f = nil
+						end
+						inv.set_filter(i, f)
 					end
-					inv.set_filter(i, f)
 				end
-				if saved.bar then inv.set_bar(math.min(saved.bar, size + 1)) end
+				if saved.bar and saved.applied_bar and inv.get_bar() == saved.applied_bar then
+					inv.set_bar(math.min(saved.bar, size + 1))
+				end
 			end
 		end
-	elseif train.has_filtered_wagon and train.entity and train.entity.valid then
-		-- Delivery already loading in an older save: it has only the boolean, not the pre-load filters/bar.
-		for _, wagon in ipairs(train.entity.cargo_wagons) do
-			local inv = wagon.get_inventory(defines.inventory.cargo_wagon)
-			if inv then
-				for i = 1, inv.get_bar() - 1 do inv.set_filter(i, nil) end
-				inv.set_bar()
-			end
-		end
+	-- A boolean or pre-overlay snapshot cannot identify any currently owned filter.
 	end
 	train.has_filtered_wagon = nil
 end
 
 -- These are script snapshots, so unlike filters still in the inventory the engine does not rename their ids.
-function cleanup.migrate_filters(list, migrations)
-	for _, saved in ipairs(list) do
-		for slot, f in pairs(saved.filters) do
+local function migrate_set(filters, migrations)
+		for slot, f in pairs(filters or {}) do
 			if type(f) == "string" then
 				local name = migrations.item[f]
-				if name == "" then saved.filters[slot] = nil elseif name then saved.filters[slot] = name end
+				if name == "" then filters[slot] = nil elseif name then filters[slot] = name end
 			else
 				local name = migrations.item[f.name]
 				local quality = f.quality and migrations.quality[f.quality]
-				if name == "" or quality == "" then saved.filters[slot] = nil
+				if name == "" or quality == "" then filters[slot] = nil
 				else f.name, f.quality = name or f.name, quality or f.quality end
 			end
 		end
+end
+
+function cleanup.migrate_filters(list, migrations)
+	for _, saved in ipairs(list) do
+		migrate_set(saved.filters, migrations)
+		migrate_set(saved.applied, migrations)
 	end
 end
 

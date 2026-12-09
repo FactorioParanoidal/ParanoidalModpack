@@ -335,11 +335,23 @@ function ElevatorTravel.se_set_manifest_schedule(
 	return builder
 end
 
+-- Refuel routes cover at most two surfaces, including the return to the depot.
+function ElevatorTravel.refuel_elevators(connections, a, b)
+	local result = {}
+	for _, lift in ipairs(se_get_elevators(connections) or {}) do
+		local left, right = lift[a] and lift[a].stop, lift[b] and lift[b].stop
+		if left and left.valid and left.connected_rail and right and right.valid and right.connected_rail then
+			result[#result + 1] = lift
+		end
+	end
+	return result[1] and result or nil
+end
+
 ---@param map_data MapData
 ---@param data RefuelSchedulingData
 ---@return ScheduleBuilder?
 function ElevatorTravel.se_add_refueler_schedule(map_data, data)
-	local elevators = se_get_elevators(data.surface_connections)
+	local elevators = data.refuel_elevators
 	if not elevators then return end -- surface_connections contained no elevators
 
 	local builder = SeScheduleBuilder:new(elevators)

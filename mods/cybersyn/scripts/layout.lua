@@ -308,7 +308,9 @@ function set_p_wagon_combs(map_data, station, train)
 							local filter = { name = item.name, quality = item_qual, comparator = "=" }
 							for j = 1, slots_to_fill do
 								original.filters[inv_filter_i] = inv.get_filter(inv_filter_i)
-								inv.set_filter(inv_filter_i, filter)
+								if inv.set_filter(inv_filter_i, filter) then
+									original.applied[inv_filter_i] = inv.get_filter(inv_filter_i)
+								end
 								inv_filter_i = inv_filter_i + 1
 							end
 							original.n = inv_filter_i - 1
@@ -334,6 +336,7 @@ function set_p_wagon_combs(map_data, station, train)
 						original = original or cleanup.track_wagon(train, carriage)
 						original.bar = inv.get_bar()
 						inv.set_bar(inv_filter_i --[[@as uint]])
+							original.applied_bar = inv.get_bar()
 					end
 					set_combinator_output(map_data, comb, signals)
 				end

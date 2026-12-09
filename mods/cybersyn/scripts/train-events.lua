@@ -451,7 +451,7 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 					local best_dist = INF
 					local best_prior = -INF
 					local best_f_surface
-					local best_surface_connections
+					local best_surface_connections, best_elevators, best_ready
 
 					for id, _ in pairs(refuelers) do
 						local refueler = map_data.refuelers[id]
@@ -477,16 +477,19 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 										and Surfaces.find_surface_connections(t_surface, d_surface) -- will return {} if all on same surface
 										or Surfaces.find_surface_connections(t_surface, f_surface)
 
-									if surface_connections and refueler.priority >= best_prior then
+									if surface_connections then
+										local filtered = Surfaces.filter_by_network(surface_connections, network_name, netand)
+										local same = t_surface == f_surface and t_surface == d_surface
+										local elevators = not same and IS_SE_PRESENT and ElevatorTravel.refuel_elevators(filtered,
+											t_surface, t_surface == f_surface and d_surface or f_surface)
+										local ready = refueler.entity_stop.connected_rail ~= nil and (same or not not elevators)
 										local t = get_any_train_entity(train.entity)
 										local dist = t and get_dist(t, refueler.entity_stop) or INF
-										if refueler.priority > best_prior or dist < best_dist then
-											best_refueler_id = id
-											best_dist = dist
-											best_prior = refueler.priority
-											best_f_surface = f_surface
-											-- now filter by network mask
-											best_surface_connections = Surfaces.filter_by_network(surface_connections, network_name, netand)
+										if not best_refueler_id or (ready and not best_ready) or (ready == best_ready and
+											(refueler.priority > best_prior or (refueler.priority == best_prior and dist < best_dist))) then
+											best_refueler_id, best_ready = id, ready
+											best_dist, best_prior, best_f_surface = dist, refueler.priority, f_surface
+											best_surface_connections, best_elevators = filtered, elevators
 										end
 									end
 								end
@@ -507,7 +510,7 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 							f_stop = refueler.entity_stop,
 
 							all_same_surface = t_surface == best_f_surface and t_surface == d_surface,
-							surface_connections = best_surface_connections,
+							surface_connections = best_surface_connections, refuel_elevators = best_elevators,
 						}
 
 						if add_refueler_schedule(map_data, data) then

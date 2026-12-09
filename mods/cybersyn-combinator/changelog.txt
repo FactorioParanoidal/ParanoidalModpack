@@ -2,6 +2,7 @@
 Version: 2.8.3
 Date: 2026-06-28
   Bugfixes:
+    - Read ghost captions from the same native field as the editor. Retire only the legacy description tag, keeping unrelated tags and existing nonempty native text.
     - Sorting keeps weighted, disabled and shared configurations intact and only consumes signals accepted in the destination.
     - The editor keeps shared filters intact, updates Cybersyn settings by signal identity and refuses edits targeting replaced sections.
     - Fixed stale signal icons, weighted request totals, group selection and deletion, repeated mask confirmations and role cleanup on death and settings paste.

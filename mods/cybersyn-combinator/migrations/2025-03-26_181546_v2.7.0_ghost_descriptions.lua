@@ -7,9 +7,11 @@ local filter = {
 for _, surface in pairs(game.surfaces) do
   local entities = surface.find_entities_filtered(filter)
   for _, entity in pairs(entities) do
-    if entity.valid and entity.tags and type(entity.tags.description) == "string" then
-      entity.combinator_description = entity.tags.description --[[@as string]]
-      entity.tags.description = nil
+    local tags = entity.valid and entity.tags
+    if tags and type(tags.description) == "string" then
+      if entity.combinator_description == "" then entity.combinator_description = tags.description end
+      tags.description = nil
+      entity.tags = tags
     end
   end
 end

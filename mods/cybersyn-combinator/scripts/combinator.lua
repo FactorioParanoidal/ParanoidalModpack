@@ -115,6 +115,13 @@ end
 --- @param description string
 function CC:set_description(description)
   self.entity.combinator_description = description
+  if self:is_ghost() then
+    local tags = self.entity.tags
+    if tags and type(tags.description) == "string" then
+      tags.description = nil
+      self.entity.tags = tags
+    end
+  end
 end
 
 ---@param control LuaConstantCombinatorControlBehavior?

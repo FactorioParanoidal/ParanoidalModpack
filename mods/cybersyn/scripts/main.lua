@@ -1099,7 +1099,7 @@ local function main()
 
 	script.on_init(function()
 		ElevatorTravel.setup_se_compat()
-		picker_dollies_compat.setup_picker_dollies_compat()
+		picker_dollies_compat.setup_picker_dollies_compat(true)
 		init_global()
 		if analytics.is_enabled() then
 			analytics.init(storage)
@@ -1109,6 +1109,7 @@ local function main()
 	end)
 
 	script.on_configuration_changed(function(e)
+		picker_dollies_compat.setup_picker_dollies_compat(true)
 		on_config_changed(e)
 		manager.on_migration()
 		refresh_derived_state()
