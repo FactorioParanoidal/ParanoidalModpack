@@ -53,9 +53,11 @@ local function get_migration_map()
     return recipe_map
 end
 
+migration.prepare = get_migration_map
+
 ---@param player_table PlayerTable
-function migration.player_table(player_table)
-    local recipe_map = get_migration_map()
+function migration.player_table(player_table, _, recipe_map)
+    recipe_map = recipe_map or get_migration_map()
 
     ---@param floor Floor
     local function migrate_floor(floor)
@@ -79,8 +81,8 @@ function migration.player_table(player_table)
 end
 
 ---@param packed_factory PackedFactory
-function migration.packed_factory(packed_factory)
-    local recipe_map = get_migration_map()
+function migration.packed_factory(packed_factory, _, recipe_map)
+    recipe_map = recipe_map or get_migration_map()
 
     ---@param floor PackedFloor
     local function migrate_floor(floor)

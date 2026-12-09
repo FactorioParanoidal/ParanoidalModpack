@@ -3,6 +3,7 @@ Version: 2.1.21
 Date: 23. 10. 2026
   Changes:
     - Migrate shared productivity bonuses once per plan and precision change. Preserve legacy beacon counts without a machine count until the player sets a build ratio or discards the old count.
+    - Share migration lookups within one export or player batch. Skip boilers without a numerical old target key.
   Optimizations:
     - When generating planner prototypes, distinguish empty module-category filters without counting every allowed category.
   Locale:

@@ -10,7 +10,8 @@ local function get_migration_map()
     local boiler_filter = {{filter="type", type="boiler"}, {filter="hidden", invert=true, mode="and"}}
     for _, proto in pairs(prototypes.get_entity_filtered(boiler_filter)) do
         local target = proto.target_temperature
-        if target == 0 then goto next_boiler end
+        -- The old boiler-target key encoded a number; an unbounded boiler had no such key.
+        if target == nil or target == 0 then goto next_boiler end
 
         local input, output
         for _, fluid_box in pairs(proto.fluidbox_prototypes) do
@@ -95,9 +96,13 @@ local function migrate_recipe(recipe, migration_map, temperature_map)
 end
 
 
-function migration.player_table(player_table)
-    local migration_map = get_migration_map()
-    local temperature_map = get_temperature_map()
+function migration.prepare()
+    return {recipes = get_migration_map(), temperatures = get_temperature_map()}
+end
+
+function migration.player_table(player_table, _, maps)
+    maps = maps or migration.prepare()
+    local migration_map, temperature_map = maps.recipes, maps.temperatures
 
     local function iterate_floor(floor)
         for line_object in floor:iterator() do
@@ -124,9 +129,9 @@ function migration.player_table(player_table)
     end
 end
 
-function migration.packed_factory(packed_factory)
-    local migration_map = get_migration_map()
-    local temperature_map = get_temperature_map()
+function migration.packed_factory(packed_factory, _, maps)
+    maps = maps or migration.prepare()
+    local migration_map, temperature_map = maps.recipes, maps.temperatures
 
     local function iterate_floor(floor)
         for _, line_object in pairs(floor.lines) do

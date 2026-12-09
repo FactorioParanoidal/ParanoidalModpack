@@ -55,12 +55,17 @@ local migration_masterlist = {
 ---@param function_name string
 ---@param object MigrationObject?
 ---@param player LuaPlayer?
-local function apply_migrations(migrations, function_name, object, player)
+local function apply_migrations(migrations, function_name, object, player, batch)
     for _, migration in ipairs(migrations) do
         local migration_function = migration[function_name]
 
         if migration_function ~= nil then
-            migration_function(object, player)
+            local maps
+            if migration.prepare and batch then
+                maps = batch[migration]
+                if not maps then maps = migration.prepare(); batch[migration] = maps end
+            end
+            migration_function(object, player, maps)
         end
     end
 end
@@ -96,9 +101,10 @@ end
 
 ---@param migrations Migration[]
 function migrator.migrate_player_tables(migrations)
+    local batch = {}  -- prototype lookups are shared only within this synchronous migration
     for _, player in pairs(game.players) do
         local player_table = lib.globals.player_table(player)
-        apply_migrations(migrations, "player_table", player_table, player)
+        apply_migrations(migrations, "player_table", player_table, player, batch)
     end
 end
 
@@ -109,8 +115,9 @@ function migrator.migrate_export_table(export_table)
     local export_version = export_table.export_modset["factoryplanner"]
     local migrations = migrator.determine_migrations(export_version)  ---@cast migrations -nil
 
+    local batch = {}
     for _, packed_factory in pairs(export_table.factories) do
-        apply_migrations(migrations, "packed_factory", packed_factory, nil)
+        apply_migrations(migrations, "packed_factory", packed_factory, nil, batch)
     end
 end
 
