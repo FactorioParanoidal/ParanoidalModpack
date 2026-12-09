@@ -194,9 +194,7 @@ function _tiers.get_belt_tint(tier)
 	local tint
 	if tier == 0 and is_using_basic_belt_override then
 		tint = util.copy(basic_belt_color_override)
-	end
-
-	if is_using_custom_tier_colors then
+	elseif is_using_custom_tier_colors then
 		tint = util.copy(custom_tier_colors[tier])
 	elseif is_using_angels_belt_tier_colors then
 		tint = util.copy(angels_tier_colors[tier])

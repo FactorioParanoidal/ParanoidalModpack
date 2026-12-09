@@ -624,10 +624,14 @@ function _icons.store_icon_for_deferred_assigment_in_stage(deferred_icons, stage
 	assert(deferrable_icon.name and deferrable_icon.name ~= "", "Недопустимая операция: 'deferrable_icon.name' не должен быть nil или пустой строкой.")
 	assert(deferrable_icon.type_name and deferrable_icon.type_name ~= "", "Недопустимая операция: 'deferrable_icon.type_name' не должен быть nil или пустой строкой.")
 	assert(deferrable_icon.icon_data or deferrable_icon.icon_datum, "Недопустимая операция: требуется 'deferrable_icon.icon_data' или `deferrable_icon.icon_datum`.")
-	assert(deferrable_icon.icon_data and deferrable_icon.icon_data[1], "Недопустимая операция: 'deferrable_icon.icon_data' не должен быть пустым массивом.")
 
 	-- Validate the icon data and add missing defaults.
-	deferrable_icon.icon_data = _icons.add_missing_icons_defaults(deferrable_icon.icon_data, deferrable_icon.type_name == "technology")
+	if deferrable_icon.icon_datum then
+		deferrable_icon.icon_datum = _icons.add_missing_icon_defaults(deferrable_icon.icon_datum, deferrable_icon.type_name == "technology")
+	else
+		assert(deferrable_icon.icon_data and deferrable_icon.icon_data[1], "Недопустимая операция: 'deferrable_icon.icon_data' не должен быть пустым массивом.")
+		deferrable_icon.icon_data = _icons.add_missing_icons_defaults(deferrable_icon.icon_data, deferrable_icon.type_name == "technology")
+	end
 
 	if not deferred_icons[stage] then
 		deferred_icons[stage] = {}
@@ -876,8 +880,9 @@ function _icons.add_icons_from_prototype_to_icons_by_reference(icon_data, protot
 		return icon_data_copy
 	end
 
-	for _, icon_datum in pairs(sourced_icon_data) do
-		table.insert(icon_data_copy, _icons.transform_icon(icon_datum, scale, shift, tint, prototype.type == "technology"))
+	local transformed = _icons.transform_icon(sourced_icon_data, scale, shift, tint, prototype.type == "technology")
+	for _, layer in ipairs(transformed) do
+		table.insert(icon_data_copy, layer)
 	end
 
 	return icon_data_copy

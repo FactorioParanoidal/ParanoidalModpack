@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
+  Bugfixes:
+    - Preserve flat layers and single deferred icons, use blank layers for missing named sources, and follow all declared dying explosions.
   Locale:
     - Russian hardcoded player-facing text: 43 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-07

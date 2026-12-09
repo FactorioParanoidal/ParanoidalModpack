@@ -417,7 +417,9 @@ function _icons.get_icon_from_named_prototype(name, type_name)
 	assert(name and name ~= "", "Недопустимый параметр: 'name' не должен быть nil или пустой строкой.")
 	assert(type_name and type_name ~= "", "Недопустимый параметр: 'type_name' не должен быть nil или пустой строкой.")
 
-	return _icons.get_icon_from_prototype(data.raw[type_name][name])
+	local group = data.raw[type_name]
+	local prototype = group and group[name]
+	if prototype then return _icons.get_icon_from_prototype(prototype) end
 end
 
 ---
@@ -667,22 +669,22 @@ function _icons.assign_icons_to_prototype_and_related_prototypes(name, type_name
 
 		-- Try to grab the explosion name from the prototype directly, to ensure it is picked up in the
 		-- event it does not follow the expected pattern.
-		local dying_explosion_name
-		if prototype.dying_explosion then
-			if prototype.dying_explosion.name then
-				dying_explosion_name = prototype.dying_explosion
-			elseif prototype.dying_explosion[1] and prototype.dying_explosion[1].name then
-				dying_explosion_name = prototype.dying_explosion[1].name
-			end
-		end
-
 		local explosion_names = {
 			[name .. "-explosion"] = true,
 			["ar-" .. name .. "-explosion"] = true,
 		}
-
-		if dying_explosion_name then
-			explosion_names[dying_explosion_name] = true
+		local dying = prototype.dying_explosion
+		if type(dying) == "string" then
+			explosion_names[dying] = true
+		elseif type(dying) == "table" then
+			if dying.name then
+				explosion_names[dying.name] = true
+			else
+				for _, entry in ipairs(dying) do
+					local id = type(entry) == "string" and entry or entry.name
+					if id then explosion_names[id] = true end
+				end
+			end
 		end
 
 		for explosion_name, _ in pairs(explosion_names) do
@@ -828,11 +830,15 @@ function _icons.store_icon_for_deferred_assignment_in_stage(deferred_icon_store,
 	assert(deferrable_icon.name and deferrable_icon.name ~= "", "Недопустимая операция: 'deferrable_icon.name' не должен быть nil или пустой строкой.")
 	assert(deferrable_icon.type_name and deferrable_icon.type_name ~= "", "Недопустимая операция: 'deferrable_icon.type_name' не должен быть nil или пустой строкой.")
 	assert(deferrable_icon.icon_data or deferrable_icon.icon_datum, "Недопустимая операция: требуются 'deferrable_icon.icon_data' или `deferrable_icon.icon_datum`.")
-	assert(deferrable_icon.icon_data and deferrable_icon.icon_data[1], "Недопустимая операция: 'deferrable_icon.icon_data' не должен быть пустым массивом.")
 	-- stylua: ignore end
 
 	-- Validate the icon data and add missing defaults.
-	deferrable_icon.icon_data = _icons.add_missing_icons_defaults(deferrable_icon.icon_data, deferrable_icon.type_name)
+	if deferrable_icon.icon_datum then
+		deferrable_icon.icon_datum = _icons.add_missing_icon_defaults(deferrable_icon.icon_datum, deferrable_icon.type_name)
+	else
+		assert(deferrable_icon.icon_data and deferrable_icon.icon_data[1], "Недопустимая операция: 'deferrable_icon.icon_data' не должен быть пустым массивом.")
+		deferrable_icon.icon_data = _icons.add_missing_icons_defaults(deferrable_icon.icon_data, deferrable_icon.type_name)
+	end
 
 	if not deferred_icon_store[stage] then
 		deferred_icon_store[stage] = {}
@@ -972,8 +978,9 @@ function _icons.add_icons_from_prototype_to_icons(icon_data, prototype, scale, s
 		return icon_data_copy
 	end
 
-	for _, icon_datum in pairs(sourced_icon_data) do
-		table.insert(icon_data_copy, _icons.transform_icon(icon_datum, scale, shift, tint, prototype.type))
+	local transformed = _icons.transform_icon(sourced_icon_data, scale, shift, tint, prototype.type)
+	for _, layer in ipairs(transformed) do
+		table.insert(icon_data_copy, layer)
 	end
 
 	return icon_data_copy

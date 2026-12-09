@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.3.8
 Date: 2026-06-01
+  Bugfixes:
+    - Use the five bob-shot sprites in the shot directory for ground variations.
   Graphics:
     - Paranoidal: defer the running sheet of Bob belts to Prismatic when both integrations are active; keep the other Reskins graphics.
     - Paranoidal: Omit the empty fourth top-remnant tier mask for big poles and trim its unused sheet row; keep the other three variants.

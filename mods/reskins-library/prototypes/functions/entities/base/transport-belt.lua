@@ -70,7 +70,7 @@ function reskins.lib.apply_skin.transport_belt(name, tier, tint, make_tier_label
 	end
 
 	if reskin_vanilla_entity == false then
-		reskins.lib.tiers.add_tier_labels_to_prototype_by_reference(tier, entity)
+		if inputs.tier_labels then reskins.lib.tiers.add_tier_labels_to_prototype_by_reference(tier, entity) end
 		return
 	end
 

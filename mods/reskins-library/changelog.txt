@@ -17,6 +17,8 @@ Date: 2026-01-03
     - Russian hardcoded player-facing text: 61 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Append flat transformed icon layers and accept a single icon datum in the deferred assignment queue.
+    - Honor the separate basic belt color and belt-specific label setting when retaining vanilla graphics.
     - Fixed edge case where a startup error could occur when trying to defer setting an icon
     - Fixed that the missing mod notification was not correctly resolving the pluralization locale string
   Changes:
