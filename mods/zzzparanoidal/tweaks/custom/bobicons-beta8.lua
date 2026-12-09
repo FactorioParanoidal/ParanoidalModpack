@@ -18,6 +18,14 @@ local function current_icon(prototype)
             layer.icon_size = layer.icon_size or prototype.icon_size or 64
             layer.icon_mipmaps = nil
         end
+        if prototype.type == "technology" and prototype.name == "bob-advanced-logistic-science-pack" then
+            -- Reskins' baked mask stores the same tint as a positional RGBA array.
+            local mask = layers[2]
+            local tint = mask and mask.tint
+            if tint and #tint == 4 and table_size(tint) == 4 then
+                mask.tint = {r = tint[1], g = tint[2], b = tint[3], a = tint[4]}
+            end
+        end
         return {icons = layers}
     end
     if prototype.icon then
