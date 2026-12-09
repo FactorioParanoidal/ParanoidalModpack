@@ -299,7 +299,7 @@ local function wind_share(core, names)
   -- The wind itself, before the seasonal multiplier (the turbine buffer also holds the strongest season).
   if has_remote("Wind-Turbines-Reforged", "get_wind") then
     local ok, wind = pcall(remote.call, "Wind-Turbines-Reforged", "get_wind")
-    if ok and type(wind) == "table" and type(wind.share) == "number" then return wind.share end
+    if ok and type(wind) == "table" and type(wind.share) == "number" then return wind.share, wind.full_since end
   end
   local buffer = turbine.electric_buffer_size
   if not buffer or buffer <= 0 then return nil end
@@ -334,13 +334,17 @@ trackers["wind-storm"] = {
     local world = core.world()
     for _, entry in ipairs(entries) do
       local names = entry.params.names
-      local share = any_turbines(core, names) and wind_share(core, names)
-      if share and share >= 0.999 then
-        world.storm_ticks = (world.storm_ticks or 0) + 600
+      local share, owner_since
+      if any_turbines(core, names) then share, owner_since = wind_share(core, names) end
+      local now = game.tick
+      if share and share >= 0.999 and type(owner_since) == "number" then
+        -- One observation is not an interval. A missed poll or a dip starts a new window.
+        local first = world.storm_last == now - 600 and world.storm_first or now
+        world.storm_first, world.storm_last = math.max(first or now, owner_since), now
       else
-        world.storm_ticks = 0
+        world.storm_first, world.storm_last = nil, nil
       end
-      if world.storm_ticks >= entry.amounts[1] * 60 then
+      if world.storm_first and now - world.storm_first >= entry.amounts[1] * 60 then
         for _, force in ipairs(core.player_forces()) do
           if turbine_count(force, names, core) > 0 then core.unlock(force, entry) end
         end

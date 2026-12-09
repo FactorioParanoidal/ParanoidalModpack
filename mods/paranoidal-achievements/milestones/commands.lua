@@ -55,7 +55,7 @@ commands.add_command("milestones-set-milestone-time",
         name = name:match("^%s*(.-)%s*$")
         for i, milestone in ipairs(own.incomplete_milestones) do
             if milestone.name == name then
-                mark_milestone_reached(own, milestone, upper, i, lower)
+                mark_milestone_reached(force.name, own, milestone, upper, i, lower)
                 sort_milestones(own.complete_milestones)
                 reset_milestones_tracker()
                 refresh_gui_for_force(force)

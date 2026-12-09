@@ -142,7 +142,8 @@ end
 -- Other consumers (scripted achievements) add the names they need at the cycle start and get the
 -- totals of their force at the cycle end, after the milestones:
 --   add_statistics_consumer{needs = fn(force_name, tick) -> {[key] = {[name] = true}} or nil,
---                           receive = fn(force_name, totals)}
+--                           receive = fn(force_name, totals, context)}
+-- A consumer can return a plain, saveable second value from needs. It belongs to this cycle only.
 -- Keys: item_in, item_out, fluid_in, fluid_out, kill_in (all qualities summed). Consumers are added
 -- while control.lua loads, always in the same order: storage.tracker keeps their indices.
 
@@ -155,8 +156,9 @@ function add_statistics_consumer(consumer)
 end
 
 local function add_consumer_needs(needed, force_name, tick, requested)
+    local contexts
     for index, consumer in ipairs(statistics_consumers) do
-        local extra = consumer.needs(force_name, tick)
+        local extra, context = consumer.needs(force_name, tick)
         if extra then
             for key, names in pairs(extra) do
                 if next(names) then
@@ -170,20 +172,28 @@ local function add_consumer_needs(needed, force_name, tick, requested)
                 end
             end
             requested[#requested + 1] = index
+            if context then
+                contexts = contexts or {}
+                contexts[index] = context
+            end
         end
     end
-    return needed
+    return needed, contexts
 end
 
 local function start_tracker_cycle(tick, frequency)
     local tasks = {}
     local needed_by_force = {}
     local totals_by_force = {}
-    local consumers_by_force = {}
+    local consumers_by_force, contexts_by_force = {}, nil
     for force_name, storage_force in pairs(storage.forces) do
         totals_by_force[force_name] = {}
         local requested = {}
-        local needed = add_consumer_needs(collect_needed_names(storage_force), force_name, tick, requested)
+        local needed, contexts = add_consumer_needs(collect_needed_names(storage_force), force_name, tick, requested)
+        if contexts then
+            contexts_by_force = contexts_by_force or {}
+            contexts_by_force[force_name] = contexts
+        end
         if #requested > 0 then consumers_by_force[force_name] = requested end
         if needed then
             needed_by_force[force_name] = needed
@@ -201,6 +211,7 @@ local function start_tracker_cycle(tick, frequency)
         needed = needed_by_force,
         totals = totals_by_force,
         consumers = consumers_by_force,
+        consumer_contexts = contexts_by_force,
     }
     return storage.tracker
 end
@@ -231,15 +242,7 @@ local function evaluate_tracker_cycle(tracker)
                 local milestone = incomplete_milestones[i]
                 if milestone.type ~= "technology"
                 and is_production_milestone_reached(milestone, storage_force, totals) then
-                    if milestone.next then
-                        local next_milestone = create_next_milestone(force_name, milestone, true)
-                        if next_milestone then
-                            -- Same name and type: it is evaluated from the same totals later in this loop.
-                            table.insert(incomplete_milestones, next_milestone)
-                            table.insert(storage_force.milestones_by_group[next_milestone.group], next_milestone)
-                        end
-                    end
-                    mark_milestone_reached(storage_force, milestone, game.tick, i)
+                    mark_milestone_reached(force_name, storage_force, milestone, game.tick, i)
                     print_milestone_reached(force, milestone)
                     reached_anything = true
                     completed = completed + 1
@@ -257,9 +260,10 @@ local function evaluate_tracker_cycle(tracker)
     for force_name, requested in pairs(tracker.consumers or {}) do
         local totals = tracker.totals[force_name]
         if totals and game.forces[force_name] then
+            local contexts = tracker.consumer_contexts and tracker.consumer_contexts[force_name]
             for _, index in ipairs(requested) do
                 local consumer = statistics_consumers[index]
-                if consumer then consumer.receive(force_name, totals) end
+                if consumer then consumer.receive(force_name, totals, contexts and contexts[index]) end
             end
         end
     end
@@ -302,14 +306,7 @@ function check_technology_milestone_reached(event)
         end
         local milestone = storage_force.incomplete_milestones[i]
         if is_tech_milestone_reached(milestone, technology_researched) then
-            if milestone.next then
-                local next_milestone = create_next_milestone(force.name, milestone, true)
-                if next_milestone then
-                    table.insert(storage_force.incomplete_milestones, next_milestone)
-                    table.insert(storage_force.milestones_by_group[next_milestone.group], next_milestone)
-                end
-            end
-            mark_milestone_reached(storage_force, milestone, game.tick, i)
+            mark_milestone_reached(force.name, storage_force, milestone, game.tick, i)
             print_milestone_reached(force, milestone)
             completed = completed + 1
         else

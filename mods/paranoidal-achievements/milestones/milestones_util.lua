@@ -73,62 +73,112 @@ local function completion_key(milestone)
         milestone.quality or "", milestone.quantity)
 end
 
-local function find_possible_existing_completion_time(index, milestone)
-    local previous = index[completion_key(milestone)]
-    if previous then return previous.completion_tick, previous.lower_bound_tick, previous.id end
+-- sort_index identifies the originating configured row, also for its generated thresholds.
+-- An open editor retains that row index until its settings revision changes. Imports and preset
+-- replacements have no row handles: consume equal goals in definition order, same group first.
+local function old_chains(own, rows, origins)
+    local chains = {}
+    for _, list in ipairs({own.complete_milestones, own.incomplete_milestones}) do
+        for _, record in ipairs(list) do
+            local index = record.sort_index
+            local chain = chains[index] or {by_quantity={}, records={}}
+            chains[index] = chain
+            if (record.sequence or 0) == 0 then chain.root = record end
+            chain.records[#chain.records+1] = record
+            chain.by_quantity[record.quantity] = record
+        end
+    end
+    local matches, used = {}, {}
+    if origins then
+        for i, index in pairs(origins) do
+            local chain = chains[index]
+            if chain and chain.root and not used[chain] and completion_key(chain.root) == completion_key(rows[i]) then
+                used[chain], matches[i] = true, chain
+            end
+        end
+        return matches
+    end
+    local order = {}
+    for index, chain in pairs(chains) do if chain.root then order[#order+1] = index end end
+    table.sort(order)
+    for pass = 1, 2 do
+        local buckets = {}
+        local function key(row, group)
+            return completion_key(row) .. (pass == 1 and ("\0" .. group) or "")
+        end
+        for _, index in ipairs(order) do
+            local chain = chains[index]
+            if not used[chain] then
+                local signature = key(chain.root, chain.root.group or "Other")
+                local bucket = buckets[signature] or {first=1}
+                buckets[signature] = bucket
+                bucket[#bucket+1] = chain
+            end
+        end
+        local group = "Other"
+        for i, row in ipairs(rows) do
+            if row.type == "group" then group = row.name
+            elseif row.type ~= "alias" and not matches[i] then
+                local bucket = buckets[key(row, group)]
+                local chain = bucket and bucket[bucket.first]
+                if chain then
+                    used[chain], matches[i] = true, chain
+                    bucket.first = bucket.first + 1
+                end
+            end
+        end
+    end
+    return matches
 end
 
-function merge_new_milestones(force_name, new_loaded_milestones)
-    local storage_force = storage.forces[force_name]
-    local new_complete = {}
-    local new_incomplete = {}
-    local new_milestones_by_group = {}
-    local completion_index = {}
-    for _, milestone in ipairs(storage_force.complete_milestones) do
-        local key = completion_key(milestone)
-        local previous = completion_index[key]
-        if not previous or milestone.completion_tick < previous.completion_tick then completion_index[key] = milestone end
+function merge_new_milestones(force_name, rows, origins)
+    local own = storage.forces[force_name]
+    identity.ensure(own)
+    local matches = old_chains(own, rows, origins)
+    local complete, incomplete, groups = {}, {}, {}
+    local group = "Other"
+    local function add(record, old)
+        if old then
+            record.id, record.completion_tick, record.lower_bound_tick = old.id, old.completion_tick, old.lower_bound_tick
+        end
+        local list = record.completion_tick ~= nil and complete or incomplete
+        list[#list+1] = record
+        groups[group][#groups[group]+1] = record
     end
-
-    local current_group = "Other"
-    for i, new_loaded_milestone in pairs(new_loaded_milestones) do
-        if new_loaded_milestone.type == "group" then
-            current_group = new_loaded_milestone.name
-        elseif new_loaded_milestone.type ~= "alias" then
-            local new_milestone = flib_table.deep_copy(new_loaded_milestone)
-            new_milestone.sort_index = i
-            new_milestone.sequence = 0
-            new_milestone.group = current_group
-            new_milestones_by_group[current_group] = new_milestones_by_group[current_group] or {}
-
-            local next_milestone = new_milestone
-            while next_milestone ~= nil do
-                local completion_tick, lower_bound_tick, id = find_possible_existing_completion_time(completion_index, next_milestone)
-                if completion_tick == nil then
-                    table.insert(new_incomplete, next_milestone)
-                    -- Intentionally insert the same reference in both new_milestones_by_group and new_incomplete/new_incomplete
-                    table.insert(new_milestones_by_group[current_group], next_milestone)
-                    next_milestone = nil
+    for i, row in ipairs(rows) do
+        if row.type == "group" then group = row.name
+        elseif row.type ~= "alias" then
+            groups[group] = groups[group] or {}
+            local root = flib_table.deep_copy(row)
+            root.sort_index, root.sequence, root.group = i, 0, group
+            local chain, seen = matches[i], {}
+            local record = root
+            while record do
+                local old = chain and chain.by_quantity[record.quantity]
+                add(record, old)
+                seen[record.quantity] = true
+                if record.completion_tick ~= nil and record.next then
+                    record = create_next_milestone(force_name, record)
                 else
-                    next_milestone.completion_tick = completion_tick
-                    next_milestone.lower_bound_tick = lower_bound_tick
-                    next_milestone.id = id
-                    table.insert(new_complete, next_milestone)
-                    table.insert(new_milestones_by_group[current_group], next_milestone)
-                    if next_milestone.next then
-                        next_milestone = create_next_milestone(force_name, next_milestone)
-                    else
-                        next_milestone = nil
+                    record = nil
+                end
+            end
+            -- Resetting an earlier goal does not erase later, already witnessed thresholds.
+            if chain and chain.root.next == root.next then
+                for _, old in ipairs(chain.records) do
+                    if not seen[old.quantity] then
+                        local copy = flib_table.deep_copy(root)
+                        copy.quantity, copy.sequence, copy.hidden = old.quantity, old.sequence, nil
+                        add(copy, old)
+                        seen[old.quantity] = true
                     end
                 end
             end
         end
     end
-
-    storage_force.complete_milestones = new_complete
-    storage_force.incomplete_milestones = new_incomplete
-    storage_force.milestones_by_group = new_milestones_by_group
-    identity.ensure(storage_force)
+    own.complete_milestones, own.incomplete_milestones, own.milestones_by_group = complete, incomplete, groups
+    own.list_revision = (own.list_revision or 0) + 1
+    identity.ensure(own)
     reset_milestones_tracker()
 end
 
@@ -151,14 +201,23 @@ function initialize_alias_table()
             if alias_type and alias_type ~= "technology" then
                 local alias_milestone = {type=alias_type, name=loaded_milestone.name, quantity=loaded_milestone.quantity, quality=loaded_milestone.quality}
                 -- Paranoidal: upstream had `{} or existing`, which kept only the last alias of each milestone.
-                storage.production_aliases[loaded_milestone.equals] = storage.production_aliases[loaded_milestone.equals] or {}
-                table.insert(storage.production_aliases[loaded_milestone.equals], alias_milestone)
+                if is_valid_milestone(alias_milestone) then
+                    storage.production_aliases[loaded_milestone.equals] = storage.production_aliases[loaded_milestone.equals] or {}
+                    table.insert(storage.production_aliases[loaded_milestone.equals], alias_milestone)
+                end
             end
         end
     end
 end
 
-function mark_milestone_reached(storage_force, milestone, tick, milestone_index, lower_bound_tick) -- lower_bound_tick is optional
+function mark_milestone_reached(force_name, storage_force, milestone, tick, milestone_index, lower_bound_tick)
+    if milestone.next then
+        local successor = create_next_milestone(force_name, milestone, true)
+        if successor then
+            table.insert(storage_force.incomplete_milestones, successor)
+            table.insert(storage_force.milestones_by_group[successor.group], successor)
+        end
+    end
     milestone.completion_tick = tick
     if lower_bound_tick then milestone.lower_bound_tick = lower_bound_tick end
     table.insert(storage_force.complete_milestones, milestone)
@@ -589,14 +648,7 @@ function backfill_completion_times(force)
         if is_valid_milestone(milestone) and is_milestone_reached(milestone, storage_force, technologies, totals) then
             local lower_bound, upper_bound = find_completion_tick_bounds(milestone, storage_force.item_stats, storage_force.fluid_stats, storage_force.kill_stats, storage_force)
             log("Tick bounds for " ..milestone.name.. " : " ..lower_bound.. " - " ..upper_bound)
-            if milestone.next then
-                local next_milestone = create_next_milestone(force.name, milestone, true)
-                if next_milestone then
-                    table.insert(storage_force.incomplete_milestones, next_milestone)
-                    table.insert(storage_force.milestones_by_group[next_milestone.group], next_milestone)
-                end
-            end
-            mark_milestone_reached(storage_force, milestone, upper_bound, i, lower_bound)
+            mark_milestone_reached(force.name, storage_force, milestone, upper_bound, i, lower_bound)
             backfilled_anything = true
             completed = completed + 1
         else

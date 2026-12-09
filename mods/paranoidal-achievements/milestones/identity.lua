@@ -22,6 +22,7 @@ function M.ensure(force_data)
         for _, milestone in ipairs(list) do
             local id = milestone.id
             if type(id) ~= "number" or id < 1 or id % 1 ~= 0 or used[id] then
+                if used[id] then force_data.list_revision = (force_data.list_revision or 0) + 1 end
                 id = M.assign(force_data, milestone)
             end
             used[id] = true

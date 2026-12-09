@@ -1,3 +1,4 @@
+local preset_loader = {}
 local flib_table = require("__flib__.table")
 
 require("milestones.util")
@@ -119,18 +120,7 @@ function load_presets()
 end
 
 function load_preset_addons()
-    local preset_addons_loaded = {}
-    for _, preset_addon_name in ipairs(ordered_names(preset_addons)) do
-        local preset_addon = preset_addons[preset_addon_name]
-        if is_preset_mods_enabled(preset_addon) then
-            table.insert(preset_addons_loaded, preset_addon_name)
-            for _, milestone in pairs(preset_addon.milestones) do
-                table.insert(storage.loaded_milestones, flib_table.deep_copy(milestone))
-            end
-        end
-    end
-    log("Preset addons loaded: " .. serpent.line(preset_addons_loaded))
-
+    storage.loaded_milestones = preset_loader.defaults(storage.current_preset_name)
     storage.default_milestones_snapshot = flib_table.deep_copy(storage.loaded_milestones)
 end
 
@@ -161,13 +151,30 @@ function reload_presets()
 end
 
 -- Paranoidal: the milestones a preset loads in on_init: the preset plus every enabled addon.
-local function get_default_milestones_for_preset(preset_name)
-    local milestones = flib_table.deep_copy(presets[preset_name].milestones)
+function preset_loader.defaults(preset_name)
+    local base = presets[preset_name]
+    if not base then return {} end
+    local milestones = flib_table.deep_copy(base.milestones)
+    -- In the Paranoidal Science group its curated rows own these two thresholds (including
+    -- the hidden flag on 1000). Do not deduplicate user rows or other providers by name.
+    local logistic = "bob-advanced-logistic-science-pack"
+    local owned, group = {}, "Other"
+    for _, row in ipairs(milestones) do
+        if row.type == "group" then group = row.name
+        elseif preset_name == "Paranoidal" and group == "Science" and row.type == "item"
+            and row.name == logistic and not row.quality and not row.tooltip
+            and (row.quantity == 1 or row.quantity == 1000) then owned[row.quantity] = row end
+    end
     for _, name in ipairs(ordered_names(preset_addons)) do
-        local preset_addon = preset_addons[name]
-        if is_preset_mods_enabled(preset_addon) then
-            for _, milestone in pairs(preset_addon.milestones) do
-                table.insert(milestones, flib_table.deep_copy(milestone))
+        local addon = preset_addons[name]
+        if is_preset_mods_enabled(addon) then
+            for _, row in ipairs(addon.milestones) do
+                if row.type == "group" then group = row.name end
+                local base_row = name == "Bob's Tech" and group == "Science" and row.type == "item"
+                    and row.name == logistic and not row.quality and not row.tooltip and owned[row.quantity]
+                if not base_row or row.next ~= base_row.next then
+                    milestones[#milestones + 1] = flib_table.deep_copy(row)
+                end
             end
         end
     end
@@ -175,7 +182,7 @@ local function get_default_milestones_for_preset(preset_name)
 end
 
 local function is_unmodified_preset(current_name)
-    local baseline = storage.default_milestones_snapshot or get_default_milestones_for_preset(current_name)
+    local baseline = storage.default_milestones_snapshot or preset_loader.defaults(current_name)
     local current = validate_milestones(storage.loaded_milestones)
     local expected = validate_milestones(baseline)
     return current ~= nil and expected ~= nil and flib_table.deep_compare(current, expected)
@@ -197,7 +204,7 @@ function upgrade_unmodified_preset(added_presets)
     end
 
     log("Switching unmodified preset " .. current_name .. " to " .. best_name)
-    local new_milestones = get_default_milestones_for_preset(best_name)
+    local new_milestones = preset_loader.defaults(best_name)
     storage.current_preset_name = best_name
     storage.loaded_milestones = flib_table.deep_copy(new_milestones)
     storage.default_milestones_snapshot = flib_table.deep_copy(new_milestones)
@@ -222,3 +229,5 @@ function upgrade_unmodified_preset(added_presets)
         end
     end
 end
+
+return preset_loader

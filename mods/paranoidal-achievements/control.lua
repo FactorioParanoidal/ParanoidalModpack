@@ -99,6 +99,13 @@ events.on(defines.events.on_surface_created, function(event)
     reset_milestones_tracker()
 end)
 
+events.on(defines.events.on_surface_renamed, function(event)
+    if is_ignored_surface_name(event.old_name) ~= is_ignored_surface_name(event.new_name) then
+        remove_ignored_surface_statistics()
+        reset_milestones_tracker()
+    end
+end)
+
 events.on(defines.events.on_surface_deleted, function(event)
     -- We can't check which LuaFlowStatistics belonged to that surface id
     -- Iterating through everything is wasteful, but it shouldn't happen very often so it's fine

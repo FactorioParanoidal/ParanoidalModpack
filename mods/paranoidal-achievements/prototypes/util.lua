@@ -68,10 +68,11 @@ local function build_index()
     for _, result in pairs(results or {}) do
       if type(result) == "table" then
         local name = result.name or result[1]
-        local amount = result.amount or result.amount_max or result[2] or 1
+        local amount = result.amount or math.max(result.amount_min or 0, result.amount_max or result[2] or 1)
+        local positive = amount > 0 or (result.extra_count_fraction or 0) > 0
         local independent = result.independent_probability or result.probability or 1
         local shared = result.shared_probability
-        if name and amount > 0 and independent > 0 and (not shared or shared.max > shared.min) then
+        if name and positive and independent > 0 and (not shared or shared.max > shared.min) then
           producible[name] = true
         end
       end
@@ -311,7 +312,8 @@ function util.quality_badge(quality, shift)
   local source = prototype.icons and prototype.icons[1] or prototype
   if type(source.icon) ~= "string" then return nil end
   local size = source.icon_size or prototype.icon_size or 64
-  return {icon = source.icon, icon_size = size, scale = 12 / size, shift = shift or {0, 26}}
+  return {icon = source.icon, icon_size = size, scale = 12 / size, shift = shift or {0, 26},
+    tint = source.tint and table.deepcopy(source.tint)}
 end
 
 return util

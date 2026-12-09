@@ -41,6 +41,9 @@ local function step(wind)
     local temperature = 14 * (y + 0.8 * wind.z + 3)
     wind.share = math.min(math.max((temperature - 15) / 85, 0), 1)
     -- Display scale: 3 m/s starts the turbine, 12 m/s gives full power.
+    -- Every change of the underlying wind is observed here, including dips between UI polls.
+    if wind.share >= 0.999 then wind.full_since = wind.full_since or game.tick
+    else wind.full_since = nil end
     wind.speed = math.max(0, 3 + (temperature - 15) * 9 / 85)
     wind.multiplier = season_multiplier()
     wind.output = wind.share * wind.multiplier
@@ -313,7 +316,7 @@ remote.add_interface("Wind-Turbines-Reforged", {
     get_wind = function()
         local wind = storage.wind
         if not wind then return nil end
-        return { share = wind.share, multiplier = wind.multiplier or 1, output = output(wind), speed = wind.speed }
+        return { share = wind.share, full_since = wind.full_since, multiplier = wind.multiplier or 1, output = output(wind), speed = wind.speed }
     end,
 })
 

@@ -161,15 +161,48 @@ function M.chronicle(player)
   return rows
 end
 -- Records remain consumers of the existing Milestones cycle: never a second statistics reader.
-local requests, cache, requested_by_force = {}, {}, {}
-function M.request_records(player, rows)
-  local force = display_force(player)
-  requests[player.index] = {force = force.name, force_index = force.index, rows = rows}
+local function record_requests()
+  local atlas = storage.atlas
+  if not atlas then return end
+  if atlas.record_requests then return atlas.record_requests end
+  local requests = {}
+  -- Older saves already contain the drawn page. Read its exact rows, not a pending search or a new page.
+  for index, state in pairs(atlas.players) do
+    local player = game.get_player(index)
+    local frame = player and player.gui.screen.pd_atlas
+    if frame and state.view == 3 and frame.body and frame.scope then
+      local force, scope = display_force(player), frame.scope.caption
+      if type(scope) == "table" and scope[1] == "atlas.scope" and scope[2] == force.name then
+        local rows, complete = {}, true
+        for i = 1, #frame.body.children do
+          local card = frame.body["row" .. i]
+          if not card then break end -- the empty-page label is not a request
+          local id = card.content and card.content.title and card.content.title.tooltip
+          local family, name
+          if type(id) == "string" then family, name = id:match("^([^/]+)/(.+)$") end
+          if family ~= "item" and family ~= "fluid" then complete = false;break end
+          rows[#rows + 1] = {family = family, name = name}
+        end
+        if complete then requests[index] = {force = force.name, force_index = force.index, rows = rows} end
+      end
+    end
+  end
+  atlas.record_requests = requests
+  return requests
 end
-function M.clear_request(player_index) requests[player_index] = nil end
+function M.request_records(player, rows)
+  local force, names = display_force(player), {}
+  for i, row in ipairs(rows) do names[i] = {family = row.family, name = row.name} end
+  record_requests()[player.index] = {force = force.name, force_index = force.index, rows = names}
+end
+function M.clear_request(player_index)
+  local requests = storage.atlas and storage.atlas.record_requests
+  if requests then requests[player_index] = nil end
+end
 function M.record_value(player, row)
   local force = display_force(player)
-  local values = cache[force.index]
+  local cache = storage.atlas and storage.atlas.record_values
+  local values = cache and cache[force.index]
   return values and values[row.id]
 end
 add_statistics_consumer{
@@ -177,7 +210,7 @@ add_statistics_consumer{
     local force = game.forces[force_name]
     if not (force and force.valid) or sandbox.is_force_name(force_name) then return end
     local needed
-    for index, request in pairs(requests) do
+    for index, request in pairs(record_requests() or {}) do
       local player = game.get_player(index)
       if player and player.valid and player.connected and player.gui.screen.pd_atlas and request.force == force_name and request.force_index == force.index then
         needed = needed or {item_in = {}, item_out = {}, fluid_in = {}, fluid_out = {}}
@@ -186,18 +219,19 @@ add_statistics_consumer{
         end
       end
     end
-    requested_by_force[force_name] = needed and {force = force.index, names = needed} or nil
-    return needed
+    if needed then return needed, {force = force.index, item = needed.item_in, fluid = needed.fluid_in} end
   end,
-  receive = function(force_name, totals)
-    local snapshot = requested_by_force[force_name]
+  receive = function(force_name, totals, snapshot)
     local force = game.forces[force_name]
+    -- A cycle started by an old version has no Atlas snapshot; do not infer one from the combined reads.
     if not (snapshot and force and force.valid and force.index == snapshot.force) then return end
-    local own = cache[force.index] or {};cache[force.index] = own
+    local atlas = storage.atlas
+    atlas.record_values = atlas.record_values or {}
+    local own = atlas.record_values[force.index] or {};atlas.record_values[force.index] = own
     for _, family in ipairs({"item", "fluid"}) do
       local produced, consumed = totals[family .. "_in"], totals[family .. "_out"]
       if produced and consumed then
-        for name in pairs(snapshot.names[family .. "_in"]) do
+        for name in pairs(snapshot[family]) do
           -- Completed sparse dictionary reads mean zero, but only for names actually requested.
           own[family .. "/" .. name] = {produced = produced[name] or 0, consumed = consumed[name] or 0, tick = game.tick}
         end

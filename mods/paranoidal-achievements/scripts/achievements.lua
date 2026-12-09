@@ -170,7 +170,7 @@ function core.count_entities(force, names)
 end
 
 local function unlock_player(player, name)
-  if not (player and player.valid and prototypes.achievement[name]) then return end
+  if not (player and player.valid and player.connected and prototypes.achievement[name]) then return end
   local unlocked = storage.mxlr.unlocked.players
   local done = unlocked[player.index]
   if not done then
@@ -179,8 +179,7 @@ local function unlock_player(player, name)
   end
   if done[name] then return end
   player.unlock_achievement(name)
-  -- Only the local player's client unlocks; an offline player gets it again when joining.
-  if player.connected then done[name] = true end
+  done[name] = true
 end
 
 local function is_force(scope)
@@ -197,7 +196,8 @@ function core.is_done(scope, runtime, tier)
     return list ~= nil and list[name] == true
   end
   local list = unlocked.players[scope.index]
-  return list ~= nil and list[name] == true
+  local pending = core.player_data(scope.index).pending_unlocks
+  return (list and list[name] == true) or (pending and pending[name] == true) or false
 end
 
 -- scope: a LuaPlayer, a LuaForce or "world".
@@ -221,7 +221,13 @@ function core.unlock(scope, runtime, tier)
     for _, player in pairs(scope.players) do unlock_player(player, name) end
   else
     if core.player_in_sandbox(scope) then return end
-    unlock_player(scope, name)
+    if scope.connected then
+      unlock_player(scope, name)
+    elseif not core.is_done(scope, runtime, tier) then
+      local data = core.player_data(scope.index)
+      data.pending_unlocks = data.pending_unlocks or {}
+      data.pending_unlocks[name] = true
+    end
   end
 end
 
@@ -236,6 +242,13 @@ end
 local function replay(player)
   if not enabled or not (player and player.valid) then return end
   local unlocked = storage.mxlr.unlocked
+  local data = core.player_data(player.index)
+  if player.connected and data.pending_unlocks and not core.player_in_sandbox(player) then
+    for name in pairs(data.pending_unlocks) do
+      if prototypes.achievement[name] then unlock_player(player, name); data.pending_unlocks[name] = nil end
+    end
+    if not next(data.pending_unlocks) then data.pending_unlocks = nil end
+  end
   for name in pairs(unlocked.world) do unlock_player(player, name) end
   local list = unlocked.forces[player.force.index]
   if list then
@@ -253,6 +266,10 @@ local core_events = {
     replay(game.get_player(event.player_index))
   end,
   on_player_joined_game = function(event) replay(game.get_player(event.player_index)) end,
+  on_player_changed_surface = function(event)
+    local data = storage.mxlr.players[event.player_index]
+    if data and data.pending_unlocks then replay(game.get_player(event.player_index)) end
+  end,
   on_player_changed_force = function(event)
     core.player_data(event.player_index).last_position = nil
     replay(game.get_player(event.player_index))
@@ -557,6 +574,7 @@ end
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting == SETTING then
     read_setting()
+    if not enabled then core.world().storm_first, core.world().storm_last = nil, nil end
     if enabled and registration_ok then
       for _, force in ipairs(core.player_forces()) do run("force-merge", reconcile_force, force) end
       for _, player in pairs(game.connected_players) do replay(player) end

@@ -6,7 +6,6 @@ local M = {}
 local ROOT = "pd_atlas"
 local PAGE = 12
 local VIEWS = {"cards", "chronicle", "records", "archive"}
-local translation_requests, pending, requested_keys = {}, {}, {}
 local upper, lower = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ", "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 local russian = {}
 for i = 1, #upper, 2 do russian[upper:sub(i, i + 1)] = lower:sub(i, i + 1) end
@@ -27,13 +26,14 @@ local function translate(player, rows)
   local s = state(player)
   for _, row in ipairs(rows) do
     local id = row.translation_id or row.id
-    local token = player.index .. ":" .. s.epoch .. ":" .. id
-    if (s.translations[id] == nil or s.translations[id] == true) and not requested_keys[token] then
-      s.translations[id] = true -- unfinished requests are retried after load; failures remain false
+    local old = s.translations[id]
+    if old == nil or old == true or (s.retry_ids and s.retry_ids[old]) then
+      -- true is a legacy pending marker with no recoverable engine ID. false is a completed failure.
       local request = player.request_translation(row.title)
-      translation_requests[request] = {player = player.index, id = id, epoch = s.epoch, token = token}
-      requested_keys[token] = true
-      pending[player.index] = (pending[player.index] or 0) + 1
+      s.translation_ids = s.translation_ids or {}
+      if type(old) == "number" then s.translation_ids[old] = nil;s.retry_ids[old] = nil end
+      s.translation_ids[request] = id
+      s.translations[id] = request
     end
   end
 end
@@ -113,7 +113,7 @@ local function draw(player)
   frame.toolbar.pd_atlas_theme.visible = view == "cards"
   frame.searchbar.pd_atlas_filter.visible = view == "cards" or view == "archive"
   frame.notice.caption = {"atlas.notice-" .. view}
-  frame.pending.caption = (pending[player.index] or 0) > 0 and {"atlas.translating"} or ""
+  frame.pending.caption = s.translation_ids and next(s.translation_ids) and {"atlas.translating"} or ""
   frame.pager.page.caption = {"atlas.page", s.page, pages, #filtered}
   frame.pager.previous.enabled, frame.pager.next.enabled = s.page > 1, s.page < pages
   local scroll, visible, keys = frame.body, {}, {view}
@@ -239,7 +239,7 @@ function M.on_init()
 end
 function M.on_configuration_changed()
   for _, player in pairs(game.players) do
-    local s = state(player);s.translations = {};s.epoch = s.epoch + 1;pending[player.index] = 0
+    local s = state(player);s.translations = {};s.epoch = s.epoch + 1;s.translation_ids, s.retry_ids = nil, nil
     ensure_button(player)
     if frame_of(player) then M.close(player);M.open(player) end
   end
@@ -287,9 +287,14 @@ end)
 events.on(defines.events.on_player_created, function(event) ensure_button(game.get_player(event.player_index)) end)
 events.on(defines.events.on_player_removed, function(event)
   if storage.atlas then storage.atlas.players[event.player_index] = nil end
-  model.clear_request(event.player_index);pending[event.player_index] = nil
-  for id, request in pairs(translation_requests) do
-    if request.player == event.player_index then requested_keys[request.token] = nil;translation_requests[id] = nil end
+  model.clear_request(event.player_index)
+end)
+events.on(defines.events.on_player_joined_game, function(event)
+  -- Only this player's outstanding translations may need resending. Accept a late answer until the next draw.
+  local s = storage.atlas and storage.atlas.players[event.player_index]
+  if s and s.translation_ids and next(s.translation_ids) then
+    s.retry_ids = {}
+    for id in pairs(s.translation_ids) do s.retry_ids[id] = true end
   end
 end)
 events.on(defines.events.on_player_changed_force, function(event)
@@ -307,20 +312,18 @@ events.on(defines.events.on_player_display_resolution_changed, display_changed)
 events.on(defines.events.on_player_display_scale_changed, display_changed)
 events.on(defines.events.on_player_locale_changed, function(event)
   local player = game.get_player(event.player_index);local s = state(player)
-  s.translations = {};s.epoch = s.epoch + 1;pending[player.index] = 0
+  s.translations = {};s.epoch = s.epoch + 1;s.translation_ids, s.retry_ids = nil, nil
   if frame_of(player) then draw(player) end
 end)
 events.on(defines.events.on_string_translated, function(event)
-  local request = translation_requests[event.id]
-  if not request then return end
-  translation_requests[event.id] = nil;requested_keys[request.token] = nil
-  local player = game.get_player(request.player)
-  if not player then return end
-  local s = state(player)
-  if request.epoch ~= s.epoch then return end
-  pending[player.index] = math.max(0, (pending[player.index] or 1) - 1)
-  s.translations[request.id] = event.translated and event.result or false
-  if frame_of(player) then schedule(player) end
+  local s = storage.atlas and storage.atlas.players[event.player_index]
+  local key = s and s.translation_ids and s.translation_ids[event.id]
+  if not key or s.translations[key] ~= event.id then return end
+  s.translation_ids[event.id] = nil
+  if s.retry_ids then s.retry_ids[event.id] = nil end
+  s.translations[key] = event.translated and event.result or false
+  local player = game.get_player(event.player_index)
+  if player and frame_of(player) then schedule(player) end
 end)
 commands.add_command("paranoidal-atlas", {"atlas.command-help"}, function(command)
   local player = command.player_index and game.get_player(command.player_index)

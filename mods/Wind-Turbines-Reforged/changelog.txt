@@ -7,6 +7,7 @@ Date: 2026-10-14
     - Paranoidal: share the sampled output between turbines and skip building turbine status when none are registered, without changing the wind clock or season sampling.
     - Update the output ceiling and season text only when their values change.
   Bugfixes:
+    - Expose the start tick of uninterrupted full wind alongside the unmodified share, including dips between achievement polls.
     - Adopt cloned turbines and their helpers together at the next wind step. Restore a missing foundation independently of the pole, without scanning the map during wind updates.
   Graphics:
     - Paranoidal: Trim the unused final rows of the windmill animation sheets and declare the exact final stripe heights.

@@ -28,6 +28,7 @@ local function add_milestone_label(flow, milestone, compact, estimations, millis
         elseif window < 60 then
             tooltip = {milestone.type == "technology" and "milestones.estimation_tooltip_technology" or "milestones.estimation_tooltip"}
             local middle = ceil_to_nearest_minute((milestone.lower_bound_tick - 1 + milestone.completion_tick) / 2)
+            window = math.ceil(math.max(middle - milestone.lower_bound_tick, milestone.completion_tick - middle) / 3600)
             caption = {"", label, "[font=default-bold]", get_timestamp(middle, milliseconds),
                 "[img=quantity-time][/font] ", {"milestones.plus_minus_minutes", window}}
         else
@@ -45,9 +46,9 @@ local function add_milestone_label(flow, milestone, compact, estimations, millis
     end
 end
 
-local function add_milestone_item(parent, milestone, force_index, milliseconds, compact, estimations, can_edit)
+local function add_milestone_item(parent, milestone, force_index, list_revision, milliseconds, compact, estimations, can_edit)
     local flow = parent.add{type="flow", direction="horizontal", style="milestones_horizontal_flow_big_display",
-        tags={milestone_id=milestone.id, force_index=force_index}}
+        tags={milestone_id=milestone.id, force_index=force_index, list_revision=list_revision}}
     local prototype = get_milestone_prototype(milestone)
     if not prototype or milestone.quality and not prototypes.quality[milestone.quality] then
         flow.add{type="label", caption={"", {"milestones.invalid_entry"}, " ", milestone.name}}
@@ -88,7 +89,8 @@ local function editable_milestone(player_index, element)
     if not (element and element.valid) then return nil end
     local own, force = get_display_storage_force(player.force)
     local flow = element.parent
-    local milestone = own and force.index == flow.tags.force_index and identity.find_complete(own, flow.tags.milestone_id)
+    local milestone = own and force.index == flow.tags.force_index
+        and flow.tags.list_revision == (own.list_revision or 0) and identity.find_complete(own, flow.tags.milestone_id)
     if not milestone then
         storage.players[player_index].editing_milestone_id = nil
         player.print{"milestones.message_stale_view"}
@@ -217,7 +219,7 @@ function build_display_page(player)
             content.add{type="label", caption=group, style="caption_label"}
             empty_cells(content, columns - 1)
         end
-        add_milestone_item(content, record.milestone, force.index, milliseconds, compact, estimations, player.admin)
+        add_milestone_item(content, record.milestone, force.index, own.list_revision or 0, milliseconds, compact, estimations, player.admin)
         count = count + 1
     end
 end

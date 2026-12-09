@@ -8,6 +8,9 @@ Date: 2026-11-01
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod description names the renamed Paranoidal Rampant.
   Bugfixes:
+    - Preserve repeated milestone histories, reject stale time edits, apply typed aliases and sandbox renames before counting, advance manual completions, and compose ordered preset addons consistently.
+    - Count possible fractional products, retain quality badge tint, time full wind from an observed interval and replay an earned personal award for its offline recipient.
+    - Keep Atlas record requests, in-flight statistics and translation responses consistent when a player joins; allow the first row in an empty Milestones editor and update its arrow buttons from one list of rows.
     - Producer checks honor both independent and shared product probability without changing recipes.
     - Jumper counts only completed Teleporters events when the provider is available, including short and cross-surface jumps.
     - Quiet Sky tracks the same network across qualifying samples and resets on crashes or an observation gap.

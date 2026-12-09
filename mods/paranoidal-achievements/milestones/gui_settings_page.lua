@@ -1,10 +1,11 @@
+local preset_loader = require("milestones.presets_loader")
 local events = require("scripts.events")
 local flib_table = require("__flib__.table")
 require("milestones.presets.presets")
 require("milestones.milestones_util")
 
-local function refresh_arrow_buttons(gui_index, settings_flow)
-    local arrows_flow = settings_flow.children[gui_index].milestones_arrows_flow
+local function refresh_arrow_buttons(gui_index, children)
+    local arrows_flow = children[gui_index].milestones_arrows_flow
     arrows_flow.clear()
 
     if gui_index == 1 then
@@ -13,7 +14,7 @@ local function refresh_arrow_buttons(gui_index, settings_flow)
         arrows_flow.add{type="sprite-button", name="milestones_arrow_up", sprite="milestones_arrow_up", style="milestones_small_button",
         tooltip={"milestones.settings_arrow_tooltip"}, tags={action="milestones_swap_setting", direction=-1}}
     end
-    if gui_index == #settings_flow.children then
+    if gui_index == #children then
         arrows_flow.add{type="empty-widget", style="milestones_empty_button"}
     else
         arrows_flow.add{type="sprite-button", name="milestones_arrow_down", sprite="milestones_arrow_down", style="milestones_small_button",
@@ -22,9 +23,10 @@ local function refresh_arrow_buttons(gui_index, settings_flow)
 end
 
 local function refresh_all_arrow_buttons(settings_flow)
-    for i, child in pairs(settings_flow.children) do
+    local children = settings_flow.children
+    for i, child in pairs(children) do
         if child.type == "flow" then
-            refresh_arrow_buttons(i, settings_flow)
+            refresh_arrow_buttons(i, children)
         end
     end
 end
@@ -242,21 +244,29 @@ local function get_milestones_array_element(flow, allow_empty, player_index)
     }
 end
 
-function get_resulting_milestones_array(player_index)
+function get_resulting_milestones_array(player_index, origins)
     local resulting_milestones = {}
     local settings_flow = storage.players[player_index].settings_flow
     for _, child in pairs(settings_flow.children) do
         if child.type == "flow" then
             local milestone = get_milestones_array_element(child, false, player_index)
-            if milestone then table.insert(resulting_milestones, milestone) end
+            if milestone then
+                table.insert(resulting_milestones, milestone)
+                if origins and child.tags.source_index then origins[#resulting_milestones] = child.tags.source_index end
+            end
         end
     end
     return resulting_milestones
 end
 
-function fill_settings_flow(settings_flow, milestones)
-    for i, milestone in pairs(milestones) do
-        add_settings_element_from_json_item(milestone, settings_flow, nil)
+function fill_settings_flow(settings_flow, milestones, retain_origins)
+    for i, milestone in ipairs(milestones) do
+        local child = add_settings_element_from_json_item(milestone, settings_flow, nil)
+        if retain_origins and child and milestone.type ~= "group" and milestone.type ~= "alias" then
+            local tags = child.tags
+            tags.source_index = i
+            child.tags = tags
+        end
         if i < #milestones then
             settings_flow.add{type="line"}
         end
@@ -265,8 +275,18 @@ function fill_settings_flow(settings_flow, milestones)
 end
 
 local function is_preset_modified(current_milestones, preset_name)
-    return presets[preset_name] ~= nil
-        and not flib_table.deep_compare(current_milestones, presets[preset_name].milestones)
+    if not presets[preset_name] then return false end
+    local current, expected = validate_milestones(current_milestones), validate_milestones(preset_loader.defaults(preset_name))
+    return not current or not expected or not flib_table.deep_compare(current, expected)
+end
+
+local function update_buttons_enabled_state(settings_outer_flow, settings_selection_indexes)
+    local is_anything_selected = next(settings_selection_indexes) ~= nil
+    local add_enabled = is_anything_selected or #settings_outer_flow.milestones_settings_scroll.milestones_settings_inner_flow.children == 0
+    for _, button in pairs(settings_outer_flow.milestones_button_flow.children) do
+        button.enabled = add_enabled
+    end
+    settings_outer_flow.milestones_delete_settings_button.enabled = is_anything_selected
 end
 
 function build_settings_page(player)
@@ -311,7 +331,8 @@ function build_settings_page(player)
     storage.players[player.index].settings_revision = storage.milestones_revision or 0
     settings_scroll.style.maximal_height = math.max(120, math.floor(player.display_resolution.height / player.display_scale - 220))
     settings_scroll.style.maximal_width = math.max(200, math.floor(player.display_resolution.width / player.display_scale - 80))
-    fill_settings_flow(settings_flow, storage.loaded_milestones)
+    storage.players[player.index].editing_original_rows = true
+    fill_settings_flow(settings_flow, storage.loaded_milestones, true)
 
     local buttons_flow = settings_outer_flow.add{type="flow", name="milestones_button_flow", direction="horizontal"}
     for _, type in pairs({"group", "item", "fluid", "technology", "kill"}) do
@@ -324,6 +345,7 @@ function build_settings_page(player)
         enabled=false, style="red_button", tooltip={"milestones.settings_delete_tooltip"},
         caption={"", "[img=utility/trash] ", {"gui.delete"}},
         tags={action="milestones_delete_settings"}}
+    update_buttons_enabled_state(settings_outer_flow, storage.players[player.index].settings_selection_indexes)
     get_outer_frame(player.index).force_auto_center()
 end
 
@@ -332,15 +354,6 @@ local function update_checkbox_states(settings_flow, settings_selection_indexes)
     for i = 1, #children, 2 do -- 2, because we skip line separators
         children[i].milestones_settings_checkbox.state = settings_selection_indexes[i] or false
     end
-end
-
-local function update_buttons_enabled_state(settings_outer_flow, settings_selection_indexes)
-    local is_anything_selected = next(settings_selection_indexes) ~= nil
-    local add_enabled = is_anything_selected or #settings_outer_flow.milestones_settings_scroll.milestones_settings_inner_flow.children == 0
-    for _, button in pairs(settings_outer_flow.milestones_button_flow.children) do
-        button.enabled = add_enabled
-    end
-    settings_outer_flow.milestones_delete_settings_button.enabled = is_anything_selected
 end
 
 function select_setting(event)
@@ -404,8 +417,9 @@ function swap_settings(player_index, event)
     local storage_player = storage.players[event.player_index]
     storage_player.settings_selection_indexes[gui_index1], storage_player.settings_selection_indexes[gui_index2] = storage_player.settings_selection_indexes[gui_index2], storage_player.settings_selection_indexes[gui_index1]
 
-    refresh_arrow_buttons(gui_index1, settings_flow)
-    refresh_arrow_buttons(gui_index2, settings_flow)
+    local children = settings_flow.children -- after swapping the rows
+    refresh_arrow_buttons(gui_index1, children)
+    refresh_arrow_buttons(gui_index2, children)
 end
 
 function delete_selected_settings(player_index)
@@ -427,11 +441,12 @@ function delete_selected_settings(player_index)
         end
     end
     -- Update arrows of the potentially new first and last element
-    if #settings_flow.children >= 1 then
-        refresh_arrow_buttons(1, settings_flow)
+    local children = settings_flow.children -- after deleting all selected rows and separators
+    if #children >= 1 then
+        refresh_arrow_buttons(1, children)
     end
-    if #settings_flow.children >= 2 then
-        refresh_arrow_buttons(#settings_flow.children, settings_flow)
+    if #children >= 2 then
+        refresh_arrow_buttons(#children, children)
     end
 
     storage_player.settings_selection_indexes = {}
@@ -483,12 +498,13 @@ function add_setting(player_index, button_element)
         local milestone = {type=milestone_type, quantity=1}
         new_flow = add_milestone_setting(milestone, settings_flow, insert_at_index)
     end
-    refresh_arrow_buttons(insert_at_index, settings_flow)
+    local children = settings_flow.children -- after inserting the row
+    refresh_arrow_buttons(insert_at_index, children)
 
     if only_element then
         update_buttons_enabled_state(settings_flow.parent.parent, storage_player.settings_selection_indexes)
     else
-        refresh_arrow_buttons(last_selected_element_index, settings_flow)
+        refresh_arrow_buttons(last_selected_element_index, children)
     end
 
     local inner_frame = get_inner_frame(player_index)
@@ -521,7 +537,8 @@ function confirm_settings_page(player_index)
         player.print{"milestones.message_settings_conflict"}
         return false
     end
-    local new_loaded_milestones, err = validate_milestones(get_resulting_milestones_array(player_index))
+    local origins = storage.players[player_index].editing_original_rows and {} or nil
+    local new_loaded_milestones, err = validate_milestones(get_resulting_milestones_array(player_index, origins))
     if not new_loaded_milestones then player.print(err); return false end
 
     if not flib_table.deep_compare(storage.loaded_milestones, new_loaded_milestones) then -- If something changed
@@ -533,6 +550,7 @@ function confirm_settings_page(player_index)
             storage.current_preset_name = preset_dropdown.get_item(preset_dropdown.selected_index)
         end
 
+        storage.default_milestones_snapshot = presets[storage.current_preset_name] and preset_loader.defaults(storage.current_preset_name) or nil
         storage.loaded_milestones = flib_table.deep_copy(new_loaded_milestones)
         storage.milestones_revision = (storage.milestones_revision or 0) + 1
         initialize_alias_table()
@@ -542,7 +560,7 @@ function confirm_settings_page(player_index)
         for force_name, force in pairs(game.forces) do
             local storage_force = storage.forces[force_name]
             if storage_force ~= nil then
-                merge_new_milestones(force_name, new_loaded_milestones)
+                merge_new_milestones(force_name, new_loaded_milestones, origins)
                 remove_invalid_milestones_for_force(storage_force)
                 backfilled_anything = backfill_completion_times(force) or backfilled_anything
                 refresh_gui_for_force(force)
@@ -644,26 +662,14 @@ end)
 function preset_dropdown_changed(event)
     event.element.tags = {action="milestones_change_preset", imported=false}
     local selected_preset_name = event.element.get_item(event.element.selected_index)
-    local preset_milestones = {}
-    if presets[selected_preset_name] then
-        preset_milestones = presets[selected_preset_name].milestones
-    end
+    local preset_milestones = preset_loader.defaults(selected_preset_name)
     switch_to_milestones_set(preset_milestones, event.player_index)
 end
 
 function reset_preset(player_index)
     -- Preset
     local chosen_preset_name = get_auto_detected_preset_name()
-    local new_milestones = flib_table.deep_copy(presets[chosen_preset_name].milestones)
-
-    -- Preset addons
-    for _preset_addon_name, preset_addon in pairs(preset_addons) do
-        if is_preset_mods_enabled(preset_addon) then
-            for _, milestone in pairs(preset_addon.milestones) do
-                table.insert(new_milestones, milestone)
-            end
-        end
-    end
+    local new_milestones = preset_loader.defaults(chosen_preset_name)
 
     local preset_dropdown = get_inner_frame(player_index).milestones_settings_outer_flow.milestones_preset_flow.milestones_preset_dropdown
     local current_preset_index = table_get_index(storage.valid_preset_names, chosen_preset_name) or 1
@@ -679,6 +685,7 @@ function reset_preset(player_index)
 end
 
 function switch_to_milestones_set(milestones_set, player_index)
+    storage.players[player_index].editing_original_rows = false
     local storage_player = storage.players[player_index]
     local settings_flow = storage_player.settings_flow
     settings_flow.clear()
