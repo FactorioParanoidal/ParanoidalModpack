@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Locale:
+    - Explain how the random cargo tables differ and when fabricator shuttle repairs require neither bricks nor heat shielding. No recipe changes.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
     - Use the original oil refinery ingredient when Angel's Petrochem buildings are unavailable or disabled by the integration setting.
