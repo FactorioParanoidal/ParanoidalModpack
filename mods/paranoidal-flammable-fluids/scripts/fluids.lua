@@ -57,12 +57,12 @@ end
 ---C.VOLATILE_MIN_FRACTION.
 ---@return {energy: number, amount: number, toxic: number, fluid: string?, fraction: number, damage_type: string, volatile: boolean}?
 -- Factorio 2.1: LuaEntity::fluidbox was removed; fluid storages are read by index (get_fluid, get_fluid_capacity).
--- fluids_count also covers storages without a fluid box (a fluid turret's buffer, a fluid wagon); like 2.0, only the
--- storages of fluid boxes are counted.
+-- The cargo tank of a fluid wagon is a storage without a fluid box prototype. Count it for
+-- cargo hazards without opting fluid turrets or other native buffers into the mechanic.
 local function box_indices(entity)
   local list = {}
   for k = 1, entity.fluids_count do
-    if entity.get_fluid_box_prototype(k) then list[#list + 1] = k end
+    if entity.type == "fluid-wagon" or entity.get_fluid_box_prototype(k) then list[#list + 1] = k end
   end
   return list
 end

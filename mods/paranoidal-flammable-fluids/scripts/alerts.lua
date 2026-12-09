@@ -48,7 +48,8 @@ local function fresh(kind, surface, pos)
   if last and tick - last < C.ALERT_COOLDOWN then return false end
   seen[key] = tick
   seen.n = seen.n + 1
-  if seen.n > 200 then -- drop expired entries
+  if seen.n > 200 and tick >= (storage.alert_next_purge or 0) then
+    storage.alert_next_purge = tick + C.ALERT_COOLDOWN -- no repeated rebuild during a burst
     local fresh_seen = { n = 0 }
     for k, t in pairs(seen) do
       if k ~= "n" and tick - t < C.ALERT_COOLDOWN then

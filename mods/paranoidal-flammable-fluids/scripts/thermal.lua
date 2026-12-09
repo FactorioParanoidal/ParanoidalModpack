@@ -190,7 +190,8 @@ function M.extinguish_area(surface_index, position, radius)
   local count = 0
   for _, rec in ipairs(s.list) do
     local entity = rec.entity
-    if entity.valid and entity.surface_index == surface_index then
+    -- The extinguish operation is a no-op on an unexposed pipe, wherever it is.
+    if rec.exposure ~= 0 and entity.valid and entity.surface_index == surface_index then
       local p = entity.position
       local dx, dy = p.x - position.x, p.y - position.y
       local reach = radius + entity.get_radius()

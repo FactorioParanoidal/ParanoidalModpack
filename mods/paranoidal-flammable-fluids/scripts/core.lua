@@ -64,7 +64,8 @@ function M.check_cooldown(id)
   if last and tick - last < C.CHECK_COOLDOWN then return false end
   if not last then
     local n = (storage.checked_n or 0) + 1
-    if n > C.CHECKED_PURGE then
+    if n > C.CHECKED_PURGE and tick >= (storage.checked_next_purge or 0) then
+      storage.checked_next_purge = tick + C.CHECK_COOLDOWN
       local kept = {}
       n = 1
       for key, t in pairs(checked) do
