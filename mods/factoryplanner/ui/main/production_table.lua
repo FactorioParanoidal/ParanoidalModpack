@@ -287,6 +287,8 @@ function builders.beacon(line, parent_flow, metadata)
             style = "fflib_slot_button_blue"
             table.insert(tooltip, {"", "\n", {"fp.beacon_build_ratio",
                 lib.format.number(beacon.amount_per_machine, 4)}})
+        elseif beacon.legacy_total_amount ~= nil then
+            table.insert(tooltip, {"", "\n", {"fp.beacon_legacy_total", beacon.legacy_total_amount}})
         end
         table.insert(tooltip, format_effects_tooltip(beacon.effects_tooltip))
 

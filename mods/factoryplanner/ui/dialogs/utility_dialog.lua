@@ -5,6 +5,8 @@
 
 ---@alias MissingItem {name: string, quality: string, required_amount: integer, missing_amount: number}
 
+local blueprint_store = require("backend.blueprint_store")
+
 -- ** LOCAL UTIL **
 ---@alias UtilityBoxType "components" | "blueprints" | "notes" | "productivity_boni"
 
@@ -219,6 +221,7 @@ function utility_structures.blueprints(player, modal_data)
         handle_open_item=false, handle_open_mod_item=false}
 
     local factory = lib.context.get(player, "Factory")  ---@as Factory
+    blueprint_store.drain(factory)
     inventory_blueprints.inventory = factory.blueprints_inventory
 
     local button_blueprints = flow_blueprints.add{type="sprite-button", sprite="item/blueprint",
@@ -527,13 +530,14 @@ end
 local function handle_blueprint_inventory_change(player, _, event)
     -- Most actions are disabled, leaving only transfer actions, which are fine
     -- Just need to make sure only blueprints and blueprint books are stored
-    local item = event.element.inventory--[[@cast -nil]][event.slot]  ---@as LuaItemStack
-    if not item.valid_for_read then return end
-
-    if not item.is_blueprint and not item.is_blueprint_book then
+    local inventory = event.element.inventory
+    local item = inventory[event.slot]  ---@as LuaItemStack
+    if item.valid_for_read and not item.is_blueprint and not item.is_blueprint_book then
         player.cursor_stack--[[@cast -nil]].swap_stack(item)
         lib.cursor.create_flying_text(player, {"fp.utility_not_blueprint"})
     end
+    local factory = lib.context.get(player, "Factory")
+    if factory and factory.blueprints_inventory == inventory then blueprint_store.drain(factory) end
 end
 
 

@@ -8,6 +8,7 @@ local ModuleSet = require("backend.data.ModuleSet")
 ---@field quality_proto FPQualityPrototype | FPPackedPrototype
 ---@field amount integer
 ---@field amount_per_machine number?
+---@field legacy_total_amount number? Absolute construction count with no known build ratio
 ---@field module_set ModuleSet
 ---@field total_effects IntegerModuleEffects
 ---@field effects_tooltip LocalisedString
@@ -113,7 +114,8 @@ end
 
 ---@return number?
 function Beacon:get_total_amount()
-    return self.amount_per_machine and self.amount_per_machine * self.parent.machine.amount
+    if self.amount_per_machine == nil then return self.legacy_total_amount end
+    return self.amount_per_machine * self.parent.machine.amount
 end
 
 ---@return double
@@ -180,6 +182,7 @@ end
 ---@field quality_proto FPPackedPrototype
 ---@field amount integer
 ---@field amount_per_machine number?
+---@field legacy_total_amount number?
 ---@field module_set PackedModuleSet
 
 ---@param full boolean
@@ -191,6 +194,7 @@ function Beacon:pack(full)
         quality_proto = prototyper.util.simplify_prototype(self.quality_proto, nil),
         amount = self.amount,
         amount_per_machine = self.amount_per_machine,
+        legacy_total_amount = self.legacy_total_amount,
         module_set = self.module_set:pack(full)
     }
 end
@@ -205,6 +209,7 @@ local function unpack(packed_self, parent)
 
     unpacked_self.amount = packed_self.amount
     unpacked_self.amount_per_machine = packed_self.amount_per_machine
+    if packed_self.amount_per_machine == nil then unpacked_self.legacy_total_amount = packed_self.legacy_total_amount end
     unpacked_self.module_set = ModuleSet.unpack(packed_self.module_set, unpacked_self)
 
     return unpacked_self

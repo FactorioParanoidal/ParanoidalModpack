@@ -1,6 +1,7 @@
 local Object = require("backend.data.Object")
 local Floor = require("backend.data.Floor")
 local FactoryItem = require("backend.data.FactoryItem")
+local blueprint_store = require("backend.blueprint_store")
 
 ---@class Factory: Object, ObjectMethods
 ---@field class "Factory"
@@ -10,6 +11,7 @@ local FactoryItem = require("backend.data.FactoryItem")
 ---@field archived boolean
 ---@field name string
 ---@field blueprints_inventory LuaInventory
+---@field blueprint_reserve LuaInventory? Legacy overflow; never bound to the player's inventory widget.
 ---@field notes string
 ---@field productivity_boni table<string, IntegerEffectValue>
 ---@field first FactoryItem?
@@ -212,6 +214,9 @@ end
 function Factory:destroy_blueprints()
     local inventory = self.blueprints_inventory
     if inventory and inventory.valid then inventory.destroy() end
+    local reserve = self.blueprint_reserve
+    if reserve and reserve.valid then reserve.destroy() end
+    self.blueprint_reserve = nil
 end
 
 
@@ -219,6 +224,7 @@ end
 ---@field class "Factory"
 ---@field name string
 ---@field blueprint_strings table<integer, string> sparse
+---@field blueprint_reserve_strings table<integer, string>? sparse
 ---@field notes string
 ---@field productivity_boni table<string, IntegerEffectValue>
 ---@field items PackedFactoryItem[]
@@ -227,18 +233,11 @@ end
 ---@param full boolean
 ---@return PackedFactory packed_self
 function Factory:pack(full)
-    local blueprint_strings = {}
-    for index = 1, #self.blueprints_inventory do
-        local item = self.blueprints_inventory[index]  ---@as LuaItemStack
-        if item.valid_for_read then
-            blueprint_strings[index] = item.export_stack()
-        end
-    end
-
     return {
         class = self.class,
         name = self.name,
-        blueprint_strings = blueprint_strings,
+        blueprint_strings = blueprint_store.pack(self.blueprints_inventory),
+        blueprint_reserve_strings = blueprint_store.pack(self.blueprint_reserve),
         notes = self.notes,
         productivity_boni = self.productivity_boni,
         items = self:_pack(full),
@@ -258,15 +257,8 @@ local function unpack(packed_self)
     unpacked_self.top_floor = Floor.unpack(packed_self.top_floor)
     unpacked_self.top_floor.parent = unpacked_self
 
-    -- Once the plan itself has been unpacked, allocate its one script inventory.
-    local inventory = game.create_inventory(MAGIC_NUMBERS.blueprint_limit)
-    unpacked_self.blueprints_inventory = inventory
-    local ok, err = pcall(function()
-        for index, blueprint in pairs(packed_self.blueprint_strings) do
-            -- -1 means the blueprint was imported with errors (e.g. unavailable content).
-            assert(inventory[index].import_stack(blueprint) ~= 1, "Failed to import a factory blueprint")
-        end
-    end)
+    -- Allocate inventories only after unpacking the plan; this factory owns both on failure.
+    local ok, err = pcall(blueprint_store.unpack, unpacked_self, packed_self)
     if not ok then
         unpacked_self:destroy_blueprints()
         error(err, 0)

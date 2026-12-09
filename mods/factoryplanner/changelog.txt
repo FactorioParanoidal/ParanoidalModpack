@@ -1,12 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.21
 Date: 23. 10. 2026
+  Changes:
+    - Migrate shared productivity bonuses once per plan and precision change. Preserve legacy beacon counts without a machine count until the player sets a build ratio or discards the old count.
   Optimizations:
     - When generating planner prototypes, distinguish empty module-category filters without counting every allowed category.
   Locale:
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Keep excess blueprints and books from older twelve-slot factories with their plan until a regular slot becomes available; exports and imports retain the reserve.
     - Retire only the removed player's scheduled work and skip callbacks for missing factories.
     - Give copied and imported plans independent productivity bonuses and one owned blueprint inventory; release it when discarded.
     - Include mining liquid for infinite deposits and extra item rolls in productive yield estimates.
