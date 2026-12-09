@@ -214,15 +214,16 @@ function M.plan(g, force, target, done)
     end
   end
   local wave = {}
-  local active = {}
+  local active, finished, cyclic = {}, {}, false
   local function w(n)
     if wave[n] then return wave[n] end
-    if active[n] then return 1 end
+    if active[n] then cyclic = true; return 1 end
     active[n] = true
     local v = 1
     for _, p in ipairs(g.pre[n] or {}) do if set[p] then v = math.max(v, w(p) + 1) end end
     active[n] = nil
     wave[n] = v
+    finished[#finished + 1] = n
     return v
   end
   local plan = { target = target, set = set, count = #order, waves = {}, ready = {},
@@ -243,15 +244,29 @@ function M.plan(g, force, target, done)
     end
   end
   -- Score: how many path technologies depend on this one (transitively).
-  for _, n in ipairs(order) do
-    local seen, count, s = { [n] = true }, 0, { n }
-    while #s > 0 do
-      local c = table.remove(s)
-      for _, child in ipairs(g.post[c] or {}) do
-        if set[child] and not seen[child] then seen[child] = true; count = count + 1; s[#s + 1] = child end
+  for i = #finished, 1, -1 do
+    local n, only, branch = finished[i], nil, cyclic
+    if not branch then
+      for _, child in ipairs(g.post[n] or {}) do
+        if set[child] then
+          if only and only ~= child then branch = true; break end
+          only = child
+        end
       end
     end
-    plan.score[n] = count
+    if not branch then
+      plan.score[n] = only and (1 + plan.score[only]) or 0
+    else
+      -- Distinct children can reach the same descendant; never sum their scores.
+      local seen, count, s = { [n] = true }, 0, { n }
+      while #s > 0 do
+        local c = table.remove(s)
+        for _, child in ipairs(g.post[c] or {}) do
+          if set[child] and not seen[child] then seen[child] = true; count = count + 1; s[#s + 1] = child end
+        end
+      end
+      plan.score[n] = count
+    end
   end
   local function better(a, b)
     if wave[a] ~= wave[b] then return wave[a] < wave[b] end

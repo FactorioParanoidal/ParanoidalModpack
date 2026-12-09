@@ -24,6 +24,7 @@ Version: 0.3.0
     - The "View" menu is replaced by the toolbar buttons and the settings window.
     - Goal messages go only to players who keep "Goal messages in chat" on.
   Optimizations:
+    - Reuse the score of a single successor on acyclic paths; count shared descendants only once at branches.
     - Reuse technology handles, research ingredients and science-pack classifications within a graph build. The background search and graph order are unchanged.
   Bugfixes:
     - Use and name the viewed surface when forecasting the change in enemy evolution.
