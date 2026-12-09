@@ -53,6 +53,10 @@ local function register_landfill(entity)
       start_tick = now,
       next_tick = now + cfg().consume_period_ticks,
     }
+    local due = storage.landfills[unit].next_tick
+    if storage.landfill_next_check and due < storage.landfill_next_check then
+      storage.landfill_next_check = due
+    end
   end
   -- Covers removal without events (destroy() without raise_destroy).
   script.register_on_object_destroyed(entity)
@@ -74,6 +78,7 @@ end
 -- =============== Lifecycle =================
 
 local function init()
+  storage.landfill_next_check = nil
   storage.landfills = storage.landfills or {}
   read_settings()
   repopulate_from_world()
@@ -87,6 +92,7 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(e)
   if e.setting == SETTINGS.per_item or e.setting == SETTINGS.exponent or e.setting == SETTINGS.cap then
     read_settings()
   elseif e.setting == SETTINGS.period then
+    storage.landfill_next_check = nil
     read_settings()
     local now = game.tick
     local new_period = storage.cfg.consume_period_ticks
@@ -156,7 +162,9 @@ script.on_nth_tick(CHECK_INTERVAL, function()
   local landfills = storage.landfills
   if not landfills then return end
   local tick = game.tick
-  local c = cfg()
+  -- A stale lower bound after a removal merely causes one early scan.
+  if storage.landfill_next_check and tick < storage.landfill_next_check then return end
+  local c, earliest = cfg(), nil
 
   for unit, data in pairs(landfills) do
     local ent = data.entity
@@ -169,5 +177,7 @@ script.on_nth_tick(CHECK_INTERVAL, function()
       data.cycle_period = nil
       data.remaining_at_start = nil
     end
+    if ent and ent.valid and (not earliest or data.next_tick < earliest) then earliest = data.next_tick end
   end
+  storage.landfill_next_check = earliest
 end)

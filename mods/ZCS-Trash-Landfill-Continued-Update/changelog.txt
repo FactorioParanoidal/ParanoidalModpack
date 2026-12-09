@@ -47,6 +47,8 @@ Date: 26.08.2025
     - Sin dependencias duras: funciona en vanilla, con Quality, con Space Age, o con ambos.
     - Entidad `container` estándar; `surface.pollute` y eventos 2.0.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
+  Optimizations:
+    - Skip the registry walk while every landfill is waiting for its deadline. Building a landfill or changing the period still wakes the worker in time.
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.6
 Date: 04.04.2025
