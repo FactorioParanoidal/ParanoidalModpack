@@ -98,7 +98,7 @@ local rotated_events = { events.on_player_rotated_entity, events.on_player_flipp
 local registered = { tick = false, selected = false, position = false, watch = false }
 
 local function update_subscriptions()
-  local tick = storage.pending ~= nil or next(storage.active or {}) ~= nil
+  local tick = not storage.paired_lines or storage.pending ~= nil or next(storage.active or {}) ~= nil
   local selected, position, watch = false, false, false
   for _, V in pairs(storage.viewers or {}) do
     if V.mouseover then
@@ -326,7 +326,11 @@ on_rotated = function(e)
     return
   end
   queue_refresh(entity, true)
-  -- Former neighbours lost a connection; they are adjacent to the entity.
+  -- Old underground partners need not be adjacent or still connected after this rotation.
+  for _, V in pairs(storage.viewers) do
+    core.previous_pipe_neighbours(V, entity.unit_number, queue_refresh)
+  end
+  -- Former above-ground neighbours are adjacent to the entity.
   local box = entity.selection_box
   local nearby = entity.surface.find_entities_filtered({
     area = {
@@ -343,6 +347,10 @@ end
 -- Tick ---------------------------------------------------------------------------------------------
 
 on_tick = function(e)
+  if not storage.paired_lines then
+    storage.paired_lines = true
+    for _, V in pairs(storage.viewers) do core.upgrade_line_owners(V) end
+  end
   local pending = storage.pending
   if pending and e.tick >= pending.due then
     storage.pending = nil
@@ -435,7 +443,7 @@ on_position = function(e)
   if not player then
     return
   end
-  if player.surface_index ~= V.overlay.surface then
+  if player.surface_index ~= V.overlay.surface or player.force_index ~= V.overlay.force then
     open_overlay(V, player)
   else
     core.overlay_move(V, player.position)
@@ -599,6 +607,7 @@ end
 
 script.on_init(function()
   core.init()
+  storage.paired_lines = true
   reset_shortcuts()
   update_subscriptions()
 end)
@@ -610,6 +619,7 @@ end)
 script.on_configuration_changed(function()
   -- Drawings of an older version are dropped; per-player toggles and the remote lists stay.
   core.init()
+  storage.paired_lines = true
   protos.invalidate()
   rendering.clear(script.mod_name)
   for index, V in pairs(storage.viewers) do
@@ -636,5 +646,14 @@ script.on_event(events.on_lua_shortcut, on_lua_shortcut)
 script.on_event(events.on_runtime_mod_setting_changed, on_setting_changed)
 script.on_event(events.on_player_display_resolution_changed, on_player_view_changed)
 script.on_event(events.on_player_changed_surface, on_player_view_changed)
+script.on_event(events.on_player_changed_force, on_player_view_changed)
+script.on_event(events.on_forces_merged, function()
+  for index, V in pairs(storage.viewers) do
+    if V.overlay then
+      local player = game.get_player(index)
+      if player and player.force_index ~= V.overlay.force then open_overlay(V, player) end
+    end
+  end
+end)
 script.on_event(events.on_player_removed, on_player_removed)
 script.on_event(events.on_surface_deleted, on_surface_deleted)

@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-10-31
   Bugfixes:
+    - Remove underground lines at either endpoint and rebuild open overlays for the viewer’s current force.
     - Fix the formatting of the historical 2.4.4 entry in the in-game changelog.
   Locale:
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.

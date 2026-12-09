@@ -81,8 +81,8 @@ end
 --- @field map LuaRenderObject?
 --- @field mask integer? Pipe connection mask.
 --- @field segs table<uint, true>? Systems drawn on this entity (systems mode only).
---- @field objs table? Arrows and dashes: per system lists in systems mode, one flat list in the overlay.
---- @field ug table<uint, true>? Partner units this entity drew an underground line to.
+--- @field objs table? Arrows (legacy records may also contain dashes): per system lists in systems mode, one flat list in the overlay.
+--- @field lines table? Underground connections by local fluidbox/port, indexed at both ends.
 --- @field chunk integer? Overlay chunk key.
 
 --- @class PvOverlay
@@ -209,7 +209,17 @@ local function destroy_list(list)
 end
 
 --- @param rec PvRecord
-local function destroy_objects(rec)
+local function destroy_objects(V, rec)
+  for port, line in pairs(rec.lines or {}) do
+    local peer = V.entities[line.peer]
+    if peer and peer.lines then
+      local reverse = peer.lines[line.port]
+      if reverse and reverse.world == line.world then peer.lines[line.port] = nil end
+    end
+    if line.world.valid then line.world.destroy() end
+    if line.map and line.map.valid then line.map.destroy() end
+    rec.lines[port] = nil
+  end
   rec.shape.destroy()
   local map = rec.map
   if map then
@@ -231,7 +241,7 @@ end
 --- @param unit uint
 --- @param rec PvRecord
 local function remove_record(V, unit, rec)
-  destroy_objects(rec)
+  destroy_objects(V, rec)
   local segs = rec.segs
   if segs then
     local systems = V.systems
@@ -280,7 +290,7 @@ function core.clear_all(V)
       rendering.clear(script.mod_name)
     else
       for _, rec in pairs(V.entities) do
-        destroy_objects(rec)
+        destroy_objects(V, rec)
       end
       if O then
         O.background.destroy()
@@ -426,7 +436,7 @@ local function process(V, entity, unit, force, chunk)
   local is_pipe = info.pipe
   local old = rec and rec.segs
   local objs = rec and rec.objs
-  local ug = rec and rec.ug
+  local lines = rec and rec.lines
   local mask = rec and rec.mask or 0
   local surface = overlay and V.overlay.surface or entity.surface_index
   local added = nil
@@ -524,10 +534,13 @@ local function process(V, entity, unit, force, chunk)
                 owner = owner or target
                 local ounit = owner.unit_number
                 local orec = ounit and entities[ounit]
-                if orec and (overlay or orec.segs[s]) and not (orec.ug and orec.ug[unit]) then
+                local port = i .. ":" .. c
+                local other_port = conn.target_fluidbox_index .. ":" .. conn.target_pipe_connection_index
+                if orec and (overlay or orec.segs[s]) and not (lines and lines[port])
+                    and not (orec.lines and orec.lines[other_port]) then
                   local pcs = target.get_fluid_box_pipe_connections(conn.target_fluidbox_index)
                   local pc = pcs and pcs[conn.target_pipe_connection_index]
-                  local q = pc and pc.position
+                  local q = pc and pc.target == entity and pc.position
                   if q then
                     local dx, dy = q.x - px, q.y - py
                     local len = math.sqrt(dx * dx + dy * dy)
@@ -537,15 +550,17 @@ local function process(V, entity, unit, force, chunk)
                       line_from.x, line_from.y = px + ux * UG_INSET, py + uy * UG_INSET
                       line_to.x, line_to.y = q.x - ux * UG_INSET, q.y - uy * UG_INSET
                       line_args.color, line_args.surface, line_args.players = color, surface, players
-                      objs = add_object(objs, overlay, s, rendering.draw_line(line_args))
+                      local world, map = rendering.draw_line(line_args), nil
                       if show_map then
                         map_from.x, map_from.y = px - ux * UG_MAP_OUTSET, py - uy * UG_MAP_OUTSET
                         map_to.x, map_to.y = q.x + ux * UG_MAP_OUTSET, q.y + uy * UG_MAP_OUTSET
                         line_map_args.color, line_map_args.surface, line_map_args.players = color, surface, players
-                        objs = add_object(objs, overlay, s, rendering.draw_line(line_map_args))
+                        map = rendering.draw_line(line_map_args)
                       end
-                      ug = ug or {}
-                      ug[ounit] = true
+                      lines = lines or {}
+                      orec.lines = orec.lines or {}
+                      lines[port] = {peer=ounit, port=other_port, world=world, map=map}
+                      orec.lines[other_port] = {peer=unit, port=port, world=world, map=map}
                     end
                   end
                 end
@@ -654,7 +669,7 @@ local function process(V, entity, unit, force, chunk)
     end
   end
   rec.objs = objs
-  rec.ug = ug
+  rec.lines = lines
 
   if not overlay and added then
     local segs = old or {}
@@ -1131,6 +1146,30 @@ function core.forget(V, unit)
   local rec = V.entities[unit]
   if rec then
     remove_record(V, unit, rec)
+  end
+end
+
+-- Old saves mixed line handles with arrows on only one end. Redraw their owners through the
+-- existing queue so pending scans, selections, and unaffected drawings are not discarded.
+function core.upgrade_line_owners(V)
+  for unit, rec in pairs(V.entities) do
+    if rec.ug then
+      if rec.entity.valid then
+        push_redraw(V, rec.entity, unit, rec.chunk or true)
+      else
+        remove_record(V, unit, rec)
+      end
+    end
+  end
+end
+
+function core.previous_pipe_neighbours(V, unit, enqueue)
+  local rec = V.entities[unit]
+  if rec and rec.lines then
+    for _, line in pairs(rec.lines) do
+      local peer = V.entities[line.peer]
+      if peer and peer.entity.valid then enqueue(peer.entity, false) end
+    end
   end
 end
 
