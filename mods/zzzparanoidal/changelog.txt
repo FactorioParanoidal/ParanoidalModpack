@@ -15,6 +15,7 @@ Version: 8.1.32
   Bugfixes:
     - The optional Bob fluid furnace can output a smelted plate and slag together.
     - Apply the pumpjack head tint and playback speed to both graphics orientations; recolour technology masks without restoring the opacity of a baked layer.
+    - When migrating late gem processing, revisit the four dependent bio-artifact lines for that force after the legacy gem grant, without skipping metal or bio prerequisites.
     - Preserve native stack defaults without the optional pack policy; scale barrel statistics with the batch and keep unrelated sand products separate.
     - Match burner-lab mining returns to the component recipe, scale MK3 train batteries with their capacity setting, and apply the six ore mining times to their mining properties.
     - Preserve the paired Industries research costs and lab prerequisites when the Beta 8 equipment pass would restore replaced packs; do not attach the Bio Industries purple-pack alternative to a disabled technology.
