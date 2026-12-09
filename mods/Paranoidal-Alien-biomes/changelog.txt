@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.8.6
   Bugfixes:
+    - On newly generated terrain, all four flowering bushes incur no auxiliary-climate penalty within 0.20 of their optimum; the penalty rises to its maximum at 0.25.
     - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
     - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
   Optimizations:
