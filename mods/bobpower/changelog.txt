@@ -6,6 +6,7 @@ Date: 01. 06. 2026
   Graphics:
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Bugfixes:
+    - When enabled, adjacent Bob heat sources grant one another their neighbour bonus (25% for solid fuel, 10% for fluid fuel). Nuclear reactors are not part of this group.
     - The two standard-size solar panel upgrades use the base solar panel's collision box, including in standalone 2.1 profiles.
     - Fixed solar panel recipes missing Silicon wafers (with Bob's MCI mod) #591
   Changes:

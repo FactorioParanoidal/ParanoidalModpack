@@ -2,6 +2,11 @@
 local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
 local function assembler2pipepictures() return table.deepcopy(base_assembler_pictures.assembler2pipepictures) end
 if settings.startup["bobmods-power-heatsources"].value == true then
+  -- The four 3x3 heat sources share edge-centre bonus ports, separate from heat transfer.
+  local function bonus_port(x, y, direction)
+    return { location = { position = { x, y }, direction = direction }, category = "bob-heat-source", neighbour_category = { "bob-heat-source" } }
+  end
+
   local function lower_layer_picture(suffix)
     return {
       filename = "__bobpower__/graphics/burner-reactor/reactor-pipes" .. suffix .. ".png",
@@ -98,6 +103,14 @@ if settings.startup["bobmods-power-heatsources"].value == true then
       },
       consumption = "0.6MW",
       neighbour_bonus = 0.25,
+      neighbour_connectable = {
+        connections = {
+          bonus_port(0, -1.5, defines.direction.north),
+          bonus_port(1.5, 0, defines.direction.east),
+          bonus_port(0, 1.5, defines.direction.south),
+          bonus_port(-1.5, 0, defines.direction.west),
+        },
+      },
       scale_energy_usage = false,
       energy_source = {
         type = "burner",
