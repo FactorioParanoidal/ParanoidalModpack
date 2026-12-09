@@ -571,8 +571,7 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
         -- Entity is an inventory entity
         local item_count = entity.get_item_count(target_item_filter)
         if item_count > 0 then
-          SearchResults.add_entity_storage(entity, surface_data.storage, item_count)
-          SearchResults.add_surface_statistics("item_count", item_count, surface_statistics)
+          SearchResults.add_entity_storage(entity, surface_data.storage, item_count, surface_statistics)
         end
       end
     end
@@ -703,7 +702,7 @@ local sort_categories_by = {
   modules = {"module_count"},
   requesters = {"request_count"},
   ground_items = {"count"},
-  entities = {"resource_count", "count"},
+  entities = {"resource_count", "resource_percent", "count"},
   signals = {"count"}
 }
 
@@ -719,6 +718,11 @@ local function sort_surface_data(surface_data, player)
       table.sort(groups, function (k1, k2) return k1.entity_name < k2.entity_name end)
     elseif sort_by == "count" and sort_categories_by[category] then
       table.sort(groups, function (k1, k2)
+        if category == "entities" then
+          local function rank(g) return g.resource_count and 1 or g.resource_percent and 2 or 3 end
+          local a, b = rank(k1), rank(k2)
+          if a ~= b then return a < b end
+        end
         for _, property_name in ipairs(sort_categories_by[category]) do
           if k1[property_name] ~= nil and k2[property_name] ~= nil then
             return k1[property_name] > k2[property_name]
@@ -802,8 +806,8 @@ function Search.blocking_search(force, state, target_item, surface_list, type_li
         for _, entity in pairs(entities) do
           if force.is_chunk_charted(surface, to_chunk_position(entity.position)) then
             if entity.type == "resource" then
-              local amount = SearchResults.add_entity_resource(entity, surface_data.entities)
-              SearchResults.add_surface_statistics("resource_count", amount, surface_statistics)
+              local amount, unit = SearchResults.add_entity_resource(entity, surface_data.entities)
+              if unit then SearchResults.add_surface_statistics(unit, amount, surface_statistics) end
             else
               SearchResults.add_entity(entity, surface_data.entities)
               SearchResults.add_surface_statistics("entity_count", 1, surface_statistics)
@@ -849,6 +853,7 @@ local function reset_scan(search_data, player)
   search_data.statistics = {}
   search_data.result_surfaces = {}
   search_data.current_surface_search_data = nil
+  search_data.stock_version = 1
   search_data.search_complete = false
   search_data.not_started_surfaces = {}
   for i, surface in ipairs(search_data.surfaces) do
@@ -859,7 +864,7 @@ end
 local function advance_search(player, player_data, search_data)
   local refs = player_data.refs
   local force = player.force
-  if not search_data.surfaces or not search_data.force.valid or search_data.force ~= force then
+  if search_data.stock_version ~= 1 or not search_data.surfaces or not search_data.force.valid or search_data.force ~= force then
     SearchGui.invalidate_force_results(player, player_data)
     reset_scan(search_data, player)
   end
@@ -1004,8 +1009,8 @@ local function advance_search(player, player_data, search_data)
         for _, entity in pairs(entities) do
           if owns_position(chunk_area, entity.position) then
             if entity.type == "resource" then
-              local amount = SearchResults.add_entity_resource(entity, surface_data.entities)
-              SearchResults.add_surface_statistics("resource_count", amount, surface_statistics)
+              local amount, unit = SearchResults.add_entity_resource(entity, surface_data.entities)
+              if unit then SearchResults.add_surface_statistics(unit, amount, surface_statistics) end
             else
               SearchResults.add_entity(entity, surface_data.entities)
               SearchResults.add_surface_statistics("entity_count", 1, surface_statistics)

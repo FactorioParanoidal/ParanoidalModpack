@@ -69,6 +69,7 @@ Interop = require "scripts.remote"
 
 ---@class (exact) SearchData
 ---@field blocking boolean
+---@field stock_version? integer
 ---@field tick_triggered GameTick
 ---@field force LuaForce
 ---@field state SearchGuiState
@@ -97,14 +98,17 @@ Interop = require "scripts.remote"
 ---@field module_count? number
 ---@field request_count? number
 ---@field signal_count? number
+---@field linked_stock? table<string,boolean>
+---@field resource_percent? number
 ---@field resource_count? number
 ---@field distance? number
 
 ---@alias SurfaceDataCategoryName "consumers"|"producers"|"storage"|"logistics"|"modules"|"requesters"|"ground_items"|"entities"|"signals"|"map_tags"
 ---@alias SurfaceData table<SurfaceDataCategoryName, EntityGroup[]>
 
----@alias SurfaceStatisticsCategoryName "consumers_count"|"producers_count"|"item_count"|"fluid_count"|"module_count"|"entity_count"|"resource_count"|"ground_count"|"request_count"|"signal_count"|"tag_count"
----@alias SurfaceStatistics table <SurfaceStatisticsCategoryName, number>
+---@alias SurfaceStatisticsCategoryName "consumers_count"|"producers_count"|"item_count"|"fluid_count"|"module_count"|"entity_count"|"resource_count"|"resource_percent"|"ground_count"|"request_count"|"signal_count"|"tag_count"
+---@class SurfaceStatistics: {[SurfaceStatisticsCategoryName]:number}
+---@field linked_stock? table<string,number>
 
 ---@class ResultLocationData
 ---@field position MapPosition

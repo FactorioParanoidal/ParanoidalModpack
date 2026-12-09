@@ -159,8 +159,26 @@ end
 ---@param entity LuaEntity
 ---@param entity_groups EntityGroup[]
 ---@param item_count number
-function SearchResults.add_entity_storage(entity, entity_groups, item_count)
-  local group = add_entity(entity, entity_groups)
+function SearchResults.add_entity_storage(entity, entity_groups, item_count, surface_statistics)
+  local group = add_entity(entity, entity_groups) -- every access point remains clickable
+  if surface_statistics and entity.type == "linked-container" then
+    -- Decimal identities first: even a prototype name containing '/' stays unambiguous.
+    local key = entity.force.index .. "/" .. entity.link_id .. "/" .. entity.name
+    local stocks = surface_statistics.linked_stock or {}
+    surface_statistics.linked_stock = stocks
+    local value = stocks[key]
+    if value == nil then
+      value, stocks[key] = item_count, item_count
+      surface_statistics.item_count = (surface_statistics.item_count or 0) + value
+    end
+    group.linked_stock = group.linked_stock or {}
+    if not group.linked_stock[key] then
+      group.linked_stock[key] = true
+      group.item_count = (group.item_count or 0) + value
+    end
+    return
+  end
+  if surface_statistics then surface_statistics.item_count = (surface_statistics.item_count or 0) + item_count end
   local group_item_count = group.item_count or 0
   group.item_count = group_item_count + item_count
 end
@@ -205,17 +223,17 @@ end
 ---@param entity_groups EntityGroup[]
 ---@return number
 function SearchResults.add_entity_resource(entity, entity_groups)
-  local resource_count
-  if entity.initial_amount then
-    resource_count = entity.amount / 3000  -- Calculate yield from amount
-  else
-    resource_count = entity.amount
-  end
-
   local group = add_entity(entity, entity_groups)
-  local group_resource_count = group.resource_count or 0
-  group.resource_count = group_resource_count + resource_count
-  return resource_count
+  if entity.prototype.infinite_resource then
+    local normal = entity.prototype.normal_resource_amount
+    if not normal or normal <= 0 then return end -- still a location, not a measured yield
+    local percent = 100 * entity.amount / normal
+    group.resource_percent = (group.resource_percent or 0) + percent
+    return percent, "resource_percent"
+  end
+  local amount = entity.amount
+  group.resource_count = (group.resource_count or 0) + amount
+  return amount, "resource_count"
 end
 
 ---@param tag LuaCustomChartTag

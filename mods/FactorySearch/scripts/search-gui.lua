@@ -73,6 +73,9 @@ function SearchGui.build_surface_category_results(surface_index, entity_groups)
     if group.signal_count then
       extra_info = {"", "\n[font=default-semibold][color=255, 230, 192]", {"search-gui.signal-count-tooltip"}, ":[/color][/font] ", util.format_number(math.floor(group.signal_count), true)}
     end
+    if group.resource_percent then
+      extra_info = {"", "\n", {"search-gui.total-resource-percent"}, ": ", util.format_number(math.floor(group.resource_percent), true), "%"}
+    end
     local sprite = "entity/" .. entity_name
     if not helpers.is_valid_sprite_path(sprite) then
       sprite = "item/" .. entity_name
@@ -95,7 +98,7 @@ function SearchGui.build_surface_category_results(surface_index, entity_groups)
         sprite = sprite,
         tooltip = {"", "[font=default-bold]", group.localised_name, "[/font]", distance_info, extra_info, "\n", {"search-gui.result-tooltip"}},
         style = "slot_button",
-        number = group.resource_count or group.count,
+        number = group.resource_count or group.count, -- infinite deposits: locations here, percentage in tooltip
         tags = {position = group.avg_position, surface_index = surface_index, selection_boxes = group.selection_boxes, group_selection_box = group.selection_box},
         handler = {[defines.events.on_gui_click] = SearchGui.open_location_on_map}
       }
@@ -178,6 +181,9 @@ function SearchGui.build_surface_count(surface_statistics, surface_name_included
   if surface_statistics.resource_count then
     table.insert(labels, count_label({"search-gui.total-resources"}, surface_statistics.resource_count))
   end
+  if surface_statistics.resource_percent then
+    table.insert(labels, count_label({"search-gui.total-resource-percent"}, surface_statistics.resource_percent))
+  end
   if surface_statistics.ground_count then
     table.insert(labels, count_label({"search-gui.total-ground"}, surface_statistics.ground_count))
   end
@@ -228,6 +234,23 @@ function SearchGui.build_results(data, statistics, player_data, force, surfaces,
   end
   local include_surface_name = partial or surface_count > 1
 
+  -- Each surface shows stock accessible there. Only published, still-valid surfaces
+  -- contribute to the cross-surface total. For a changing stock use the observation
+  -- on the lowest indexed included surface, never twice the same inventory.
+  if surface_count > 1 then
+    local ids, seen, total, linked = {}, {}, 0, false
+    for id in pairs(published) do if statistics[id] then ids[#ids + 1] = id end end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+      local st = statistics[id]
+      total = total + (st.item_count or 0)
+      for key, amount in pairs(st.linked_stock or {}) do
+        linked = true
+        if seen[key] then total = total - amount else seen[key] = true end
+      end
+    end
+    if linked then gui.add(frame, {count_label({"search-gui.unique-items"}, total)}) end
+  end
   local result_found = false
   for index, surface_data in pairs(data) do
     local surface = published[index]

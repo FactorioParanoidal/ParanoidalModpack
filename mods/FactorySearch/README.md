@@ -30,7 +30,7 @@ Factorio 2.0 has some brilliant built-in search functionality ([Product, Tag, an
     - Entity: Search for built entities of this item, including resource patches
     - Ground: Search for this item on the ground
     - Request: Search for logistic containers that are requesting this item
-    - Signal: Search for entities that are sending this signal
+    - Signal: Search device settings and readings for this signal. A constant combinator matches a nonzero filter in an active section; this does not measure its net output.
     - Tag: Search for tags on the map that have this icon
 - Factory Search will present a list of machines matching the selected search modes, grouped by name and proximity
 - Displays results from all planets/surfaces, so works well with Space Age and Space Exploration
