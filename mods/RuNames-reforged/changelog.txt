@@ -12,4 +12,5 @@ Date: 2026-10-30
     - Ctrl+N gives the building under the cursor a new random name (former Name Lists hotkey).
     - Ctrl+R opens the rename window with random name, reset and icon selector (former Renamer).
   Compatibility:
+    - Keep a name restored by MU replacement, even if it matches a backer name. Ordinary new locomotives still use the configured name sets.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

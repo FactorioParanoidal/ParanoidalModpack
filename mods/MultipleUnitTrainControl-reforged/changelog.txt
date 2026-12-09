@@ -23,6 +23,7 @@ Date: 2026-10-29
     - Blueprints and copies always hold the normal locomotive names.
     - Compatibility code for mods outside the modpack (RET, FARL, SE elevators, train tunnels, fluid trains, Degraine's and other electric trains, FuelTrainStop, Yuoki steam, X-12 tender) is removed.
   Bugfixes:
+    - Mark a restored locomotive name in the replacement build event so name providers can distinguish it from a new locomotive.
     - Balance fuel and burnt results from their actual stacks, keeping wear and quality and accounting for partial slot transfers.
     - Cancelling a locomotive's deconstruction or upgrade wakes its pending stationary train, without requiring the driver to change its mode. All replacement safeguards still apply on the processing tick.
     - Replacing a locomotive no longer leaves two empty script inventories in the save for its fuel and burnt results.
@@ -37,3 +38,5 @@ Date: 2026-10-29
     - Paranoidal: toggling the label setting or a player joining no longer stops the game: when the whole force (or nobody) shows the labels, nil was written as their player list, which Factorio 2.1.24 rejects; an empty list is written instead.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
+  Optimizations:
+    - Index the first opposing unpaired locomotive of each base type without changing pair order or reasons.

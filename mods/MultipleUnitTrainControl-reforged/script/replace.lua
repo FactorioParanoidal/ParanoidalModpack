@@ -215,7 +215,8 @@ local function replace_one(old, name)
   for _, player in ipairs(saved.viewers) do
     if player.valid then player.opened = new end
   end
-  script.raise_script_built({entity = new})
+  -- Notify all usual build listeners, but let name providers distinguish a replacement.
+  script.raise_event(defines.events.script_raised_built, {entity = new, mutc_name_restored = saved.backer_name ~= nil})
   return new
 end
 

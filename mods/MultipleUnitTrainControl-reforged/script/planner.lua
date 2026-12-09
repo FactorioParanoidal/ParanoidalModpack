@@ -36,19 +36,12 @@ local function twins_first(list)
   return sorted
 end
 
-local function reason(single, singles)
-  local other_type = false
-  for _, other in ipairs(singles) do
-    if other.front ~= single.front then
-      if other.std == single.std then
-        if other.key ~= single.key then return "quality" end
-        if other.block ~= single.block then return "apart" end
-      else
-        other_type = true
-      end
-    end
-  end
-  return other_type and "type" or nil
+-- After pairing, a (block, key) bucket has singles on at most one side.
+-- Thus the first opposite single of this base type decides between quality and distance.
+local function reason(single, opposite)
+  local other = opposite[single.std]
+  if other then return other.key ~= single.key and "quality" or "apart" end
+  return next(opposite) and "type" or nil
 end
 
 -- Returns {
@@ -105,9 +98,14 @@ function M.plan(train, mode)
   end
 
   -- A locomotive without a pair is marked only in a train that drives both ways.
-  if faces[true] and faces[false] then
+  if #singles > 0 and faces[true] and faces[false] then
+    local first = {[true] = {}, [false] = {}}
     for _, single in ipairs(singles) do
-      labels[single.entity.unit_number] = {kind = "single", reason = reason(single, singles)}
+      local side = first[single.front]
+      if not side[single.std] then side[single.std] = single end
+    end
+    for _, single in ipairs(singles) do
+      labels[single.entity.unit_number] = {kind = "single", reason = reason(single, first[not single.front])}
     end
   end
   return {replace = replace, labels = labels, linked = linked}

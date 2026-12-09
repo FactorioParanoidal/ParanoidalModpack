@@ -219,6 +219,7 @@ end, built_filters)
 
 -- Сущности, созданные скриптами других модов: движок выдал им имя спонсора.
 script.on_event(defines.events.script_raised_built, function(event)
+  if event.mod_name == "MultipleUnitTrainControl-reforged" and event.mutc_name_restored == true then return end
   auto_name(event.entity, true)
 end, script_filters)
 
