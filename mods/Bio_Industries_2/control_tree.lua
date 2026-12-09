@@ -411,12 +411,13 @@ end
 
 local function schedule(name, data, create_tree)
     if create_tree then
-        local tree = data.surface.create_entity({ name = data.tree_name, position = data.position, force = "neutral" })
+        local tree = data.surface.create_entity({ name = data.tree_name, position = data.position, force = "neutral", quality = data.planted_quality })
         if not tree then
             return
         end
         -- The entry keeps the actual position of the tree (the index and removal use it).
         if data.tree_name == data.final_tree then return end -- terminal species has no young form
+        data.tree = tree
         local p = tree.position
         data.position = { x = p.x, y = p.y }
     end
@@ -523,6 +524,7 @@ local function grow_first_stage(data, tick)
     if not (seed and seed.valid and seed.surface == surface) then return end
     local p = seed.position
     if p.x ~= position.x or p.y ~= position.y then return end
+    local quality = seed.quality.name -- read from the actual plant, before destroying it
     local seedling = seed.name == "seedling" and seed
     local seedling_2 = seed_bomb and seed.name == "seedling-2" and seed
     local seedling_3 = seed_bomb and seed.name == "seedling-3" and seed
@@ -550,6 +552,7 @@ local function grow_first_stage(data, tick)
             schedule("tree_growing_stage_1", {
                 tree_name = stage_name(tree_name, 1),
                 final_tree = tree_name,
+                planted_quality = quality,
                 position = position,
                 time = tick + grow_time,
                 surface = surface,
@@ -567,10 +570,27 @@ local function grow_first_stage(data, tick)
         if fertile and tree_name then
             local new_tree = { name = tree_name, position = position, force = "neutral" }
             if surface.can_place_entity(new_tree) and growth_chance <= value then
+                new_tree.quality = quality
                 surface.create_entity(new_tree)
             end
         end
     end
+end
+
+-- A new deadline belongs to the actual plant, not a later replacement at the same spot.
+-- Older rows had only a name and a position; their current plant supplies the quality.
+local function growing_tree(data)
+    local tree = data.tree
+    if not tree and not data.planted_quality then tree = data.surface.find_entity(data.tree_name, data.position) end
+    if tree and tree.valid and tree.surface == data.surface and tree.name == data.tree_name then
+        local p = tree.position
+        if p.x == data.position.x and p.y == data.position.y then return tree end
+    end
+end
+
+local function growth_quality(data, tree)
+    local q = data.planted_quality
+    return q and prototypes.quality[q] and q or tree.quality.name
 end
 
 local function grow_last_stage(data)
@@ -579,8 +599,9 @@ local function grow_last_stage(data)
         return
     end
     local position = data.position
-    local tree = surface.find_entity(data.tree_name, position)
+    local tree = growing_tree(data)
     if tree then
+        local quality = growth_quality(data, tree)
         tree.destroy()
         -- fertility will be 1 if terrain type not listed above, so very small change to grow.
         local value, fertile = tile_fertility(surface, position)
@@ -588,7 +609,7 @@ local function grow_last_stage(data)
         local growth_chance = math.random(100)
         --- Convert growing tree to fully grown tree
         if fertile or growth_chance <= value then
-            surface.create_entity({ name = data.final_tree, position = position, force = "neutral" })
+            surface.create_entity({ name = data.final_tree, position = position, force = "neutral", quality = quality })
         end
     end
 end
@@ -603,10 +624,11 @@ local function grow_stage(data, stage, tick)
         return
     end
     local position = data.position
-    local tree = surface.find_entity(data.tree_name, position)
+    local tree = growing_tree(data)
     if not tree then
         return
     end
+    local quality = growth_quality(data, tree)
     tree.destroy()
 
     local final_tree = data.final_tree
@@ -617,7 +639,7 @@ local function grow_stage(data, stage, tick)
     if surface.can_place_entity({ name = next_name, position = position, force = "neutral" }) then
         if next_name == final_tree then
             -- Tree reached final stage
-            surface.create_entity({ name = final_tree, position = position, force = "neutral" })
+            surface.create_entity({ name = final_tree, position = position, force = "neutral", quality = quality })
         else
             -- Trees will grow faster on fertile than on barren tiles!
             local s = stage_settings[stage][fertile and "fertilizer" or "default"]
@@ -625,6 +647,7 @@ local function grow_stage(data, stage, tick)
             schedule("tree_growing_stage_" .. next_stage, {
                 tree_name = next_name,
                 final_tree = final_tree,
+                planted_quality = quality,
                 position = position,
                 time = (data.time or tick) + grow_time,
                 surface = surface,
@@ -751,7 +774,7 @@ function M.removed(entity)
         local data = bucket[i]
         local p, surface = data.position, data.surface
         if p.x == x and p.y == y and surface.valid and surface.index == surface_index and
-                (tab_name ~= "tree_growing" or data.seed == entity) then
+                (tab_name ~= "tree_growing" or data.seed == entity) and (not data.planted_quality or data.tree == entity) then
             keys[key] = nil
             table.remove(bucket, i)
             if not bucket[1] then

@@ -126,17 +126,30 @@ local function attach(base, key, entity)
     end
 end
 
-local function create_hidden(base, key, hidden)
+local farm_panel = "bi-bio-farm-hidden-panel" -- shared by all three farm tiers
+
+local function create_hidden(base, key, hidden, replace)
     local entity = base.surface.create_entity({
         name = hidden.name,
         position = hidden_position(base, hidden),
         force = base.force,
+        quality = hidden.name == farm_panel and base.quality or nil,
     })
     if not entity then
         return
     end
     entity.minable_flag = false -- Factorio 2.1: LuaEntity::minable is read-only
     entity.destructible = false
+    -- Farm panels have no collision. Keep the existing generator if the swap cannot commit.
+    if hidden.name == farm_panel and entity.quality.name ~= base.quality.name then
+        entity.destroy()
+        return
+    end
+    if replace and not replace.destroy({ raise_destroy = true }) then
+        entity.destroy()
+        return
+    end
+    if not entity.valid then return end
     attach(base, key, entity)
     -- Other mods learn about the new entity as before (base_entity is extra data).
     script.raise_event(defines.events.script_raised_built, { entity = entity, base_entity = base })
@@ -176,6 +189,21 @@ local function owner_of(tab, entity)
     end
 end
 
+-- A missing panel may be looked up during repair. Never take another live farm's
+-- panel to replace it at a different quality, even for coincident scripted bases.
+local function find_farm_panel(base, hidden, tab)
+    local found
+    for _, entity in ipairs(hidden_at(base, hidden)) do
+        if entity.force == base.force then
+            local _, owner = owner_of(tab, entity)
+            if not (owner and owner.base and owner.base.valid and owner.base ~= base) then
+                if not found then found = entity else entity.destroy({ raise_destroy = true }) end
+            end
+        end
+    end
+    return found
+end
+
 -- A building replaced by a script (fast replace by Nanobots, Blueprint Sandboxes etc.)
 -- disappears without an event and leaves its hidden entities behind. The new building
 -- takes them over; hidden entities of a building that still stands are left alone.
@@ -184,7 +212,7 @@ local function left_over(base, compound, tab)
     for key, hidden in pairs(compound.hidden) do
         for _, entity in ipairs(hidden_at(base, hidden)) do
             local unit_number, entry = owner_of(tab, entity)
-            if not (entry and entry.base and entry.base.valid) then
+            if (hidden.name ~= farm_panel or entity.force == base.force) and not (entry and entry.base and entry.base.valid) then
                 if unit_number then
                     tab[unit_number] = nil
                 end
@@ -242,14 +270,28 @@ function M.register(base, adopt)
     local created, adopted, missing = 0, 0, 0
     for key, hidden in pairs(compound.hidden) do
         local entity = entry[key]
-        if not (entity and entity.valid) then
+        local registered = entity and entity.valid
+        if not registered then
             if type(adopt) == "table" then
                 entity = adopt[key]
+            elseif adopt and hidden.name == farm_panel then
+                entity = find_farm_panel(base, hidden, tab)
             elseif adopt then
                 entity = find_hidden(base, hidden)
             else
                 entity = nil
             end
+        end
+        if entity and entity.valid and hidden.name == farm_panel and entity.quality.name ~= base.quality.name then
+            local replacement = create_hidden(base, key, hidden, entity)
+            if replacement and replacement.valid then
+                entry[key] = replacement
+                created = created + 1
+            else
+                entry[key] = entity.valid and entity or nil
+                missing = missing + 1
+            end
+        elseif not registered then
             local found = entity and entity.valid
             if found then
                 attach(base, key, entity)

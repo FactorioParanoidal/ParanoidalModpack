@@ -9,6 +9,8 @@ Version: 2.0.34
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
   Bugfixes:
+    - Bio farm roof panels follow the farm's quality on construction, adoption and repair; connectors keep their existing reach and wires.
+    - Tree growth keeps the quality of the planted seedling through to the adult tree, including direct growth from an actual bomb-planted seedling. New growth timers do not claim a replacement tree.
     - Match easy garden inputs, keep solar panel ownership independent of map visibility, bind seed deadlines to their plant, stop terminal trees growing again, use the staged particle and light fields, and count only successful hidden-part restorations.
     - Notify other mods when a solar-mat panel is created, so its contribution is tracked without a surface rescan.
     - Paranoidal: preserve better or equal soil when using fertilizers, seed bombs or an arboretum; seed planting still runs in the combined modes.
