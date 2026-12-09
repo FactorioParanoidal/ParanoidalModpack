@@ -10,6 +10,7 @@ Date: 01. 06. 2026
     - The two standard-size solar panel upgrades use the base solar panel's collision box, including in standalone 2.1 profiles.
     - Fixed solar panel recipes missing Silicon wafers (with Bob's MCI mod) #591
   Changes:
+    - Assign the configured item weight to the hydrazine generator itself, matching the other fluid generators.
     - Reduced the time that heat sources take to get up to temperature #529
     - Disallowed certain entities in space #551
     - Set item weights #553
