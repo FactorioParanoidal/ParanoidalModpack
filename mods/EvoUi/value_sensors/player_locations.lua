@@ -97,32 +97,22 @@ function sensor:update_ui(owner)
     local displayed = {}
 
     for _, p in pairs(game.players) do
+        local row = "player-" .. p.index
         local player_name = p.name
         if not player_name or player_name == '' then
-            -- fallback to "Local Player" if this is singleplayer
             if #game.players == 1 then
-                player_name = "sensor.player_locations.local_player"
+                player_name = {"sensor.player_locations.local_player"}
             else
-                if gui_list.error == nil then
-                    gui_list.add{type="label", name="error", caption={"sensor.player_locations.err_no_name"}}
+                local error_row = "missing-name-" .. p.index
+                if not gui_list[error_row] then
+                    gui_list.add{type="label", name=error_row, caption={"sensor.player_locations.err_no_name"}}
                 end
-                displayed.error = true
-                break
+                displayed[error_row] = true
+                goto next_player
             end
         end
-
-        if gui_list.error ~= nil then gui_list.error.destroy() end
-
-        if p.connected == false and not sensor_settings.show_offline then
-            if gui_list[player_name] and gui_list[player_name].valid then
-                gui_list[player_name].destroy()
-            end
-            goto next_player
-        end
-
-        if gui_list[player_name] == nil then
-            gui_list.add{type="label", name=player_name}
-        end
+        if not p.connected and not sensor_settings.show_offline then goto next_player end
+        if not gui_list[row] then gui_list.add{type="label", name=row} end
 
         local direction = '?'
         local current_player = game.players[owner.player_index]
@@ -137,11 +127,7 @@ function sensor:update_ui(owner)
             table.insert(desc, string.format('(%d) ', p.index))
         end
 
-        if player_name == "sensor.player_locations.local_player" then
-            table.insert(desc, {player_name})
-        else
-            table.insert(desc, player_name)
-        end
+        table.insert(desc, player_name)
 
         table.insert(desc, ' ')
         if p.connected then
@@ -169,8 +155,8 @@ function sensor:update_ui(owner)
             table.insert(desc, direction)
         end
 
-        gui_list[player_name].caption = desc
-        displayed[player_name] = true
+        gui_list[row].caption = desc
+        displayed[row] = true
         ::next_player::
     end
 

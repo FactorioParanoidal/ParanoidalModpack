@@ -298,7 +298,7 @@ remote.add_interface("research_evolution_factor", {
 			if tech and not tech.researched and not ignored(tech) then
 				local proto = tech.prototype
 				local first = math.max(tech.level, counted_level(tech) + 1)
-				local last = infinite(proto) and first or proto.max_level
+				local last = infinite(proto) and tech.level or proto.max_level
 				for level = first, last do
 					sum = sum + level_exponent(tech, level)
 				end

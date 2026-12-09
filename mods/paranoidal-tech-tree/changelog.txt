@@ -26,6 +26,7 @@ Version: 0.3.0
   Optimizations:
     - Reuse technology handles, research ingredients and science-pack classifications within a graph build. The background search and graph order are unchanged.
   Bugfixes:
+    - Use and name the viewed surface when forecasting the change in enemy evolution.
     - Retires a removed player's preferences and search state without resetting them on reconnect.
     - Retires goals of merged forces, keeps the destination goal, and prevents inheritance at a reused force index.
     - Refreshes remaining research counters when the researched set changes without changing its size.

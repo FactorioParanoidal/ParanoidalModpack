@@ -60,7 +60,9 @@ local function create_remote_sensor(sensor_data)
 
     local sensor = RemoteSensor.get_by_name(sensor_data.name)
     if not sensor then
-        RemoteSensor.new(sensor_data)
+        -- A provider can register again before the first post-load GUI update.
+        local saved = storage.remote_sensors and storage.remote_sensors[sensor_data.name]
+        RemoteSensor.new(saved and script.active_mods[saved.mod_name] and saved or sensor_data)
     end
 end
 
@@ -82,14 +84,17 @@ local function update_remote_sensor(sensor_name, sensor_text, sensor_color)
     end
 
     local sensor = RemoteSensor.get_by_name(sensor_name)
-    if not sensor then
+    local saved = storage.remote_sensors and storage.remote_sensors[sensor_name]
+    if not (saved and script.active_mods[saved.mod_name]) then
         EvoUi.log({"err_nosensorfound", sensor_name})
         return
     end
 
-    sensor["line"] = sensor_text
-    if sensor_color then
-        sensor["color"] = sensor_color
+    saved.text = sensor_text
+    if sensor_color then saved.color = sensor_color end
+    if sensor then
+        sensor.line = saved.text
+        sensor.color = saved.color
     end
 end
 

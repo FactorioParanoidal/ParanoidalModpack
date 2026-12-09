@@ -114,7 +114,7 @@ local function path_evolution(p, plan)
   local ok, sum = pcall(remote.call, "research_evolution_factor", "path_increment", p.force.name, names)
   if not ok or type(sum) ~= "number" or sum <= 0 then return nil end
   local enemy = game.forces.enemy
-  local now = enemy and enemy.get_evolution_factor() or 0
+  local now = enemy and enemy.get_evolution_factor(p.surface) or 0
   local after = 1 - (1 - now) * math.exp(-sum)
   return after - now, after, now
 end
@@ -827,7 +827,7 @@ function M.panel(p, queue_only)
     if opt(p, "evolution") then gain, after, now = path_evolution(p, plan) end
     if gain then
       costs = costs or body.add{type="table", column_count=5}
-      local tip = {"ptt.path-evolution-tip", percent(gain), percent(now), percent(after)}
+      local tip = {"ptt.path-evolution-tip", percent(gain), percent(now), percent(after), p.surface.localised_name or p.surface.name}
       local cell = costs.add{type="flow", direction="horizontal"}
       cell.style.vertical_align = "center"; cell.style.height = 40; cell.style.horizontal_spacing = 2
       cell.add{type="label", caption="+", style="heading_2_label", tooltip=tip}
