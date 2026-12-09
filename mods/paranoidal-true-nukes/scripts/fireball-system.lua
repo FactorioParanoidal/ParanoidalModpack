@@ -151,7 +151,7 @@ local function fireball_cell(surface, area, cx, cy, fireball_r, crater_edge, pas
       elseif result[1] ~= nil then
         local rnd = math.random()
         surface.destroy_decoratives{position = vp}
-        if rnd <= result[2] then
+        if rnd <= result[2] and prototypes.decorative[result[1]] then
           surface.create_decoratives{decoratives = {{name = result[1], position = vp, amount = 1}}}
         end
       end
@@ -258,7 +258,7 @@ local function partial_fireball(surface_index, chunkLoaderStruct, chunkPosAndAre
       elseif(result[1] ~=nil) then
         local rnd = math.random();
         game.surfaces[surface_index].destroy_decoratives{position = v.position};
-        if(rnd<=result[2]) then
+        if rnd <= result[2] and prototypes.decorative[result[1]] then
           game.surfaces[surface_index].create_decoratives{decoratives={{name=result[1], position=tmpPos, amount=1}}}
         end
       end

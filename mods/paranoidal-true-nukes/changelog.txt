@@ -26,6 +26,7 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Skip a missing replacement decorative after removing its source; keep the same random draw in both decorative conversion paths.
     - Retire deferred wave, chunk and crater work when its surface is deleted or cleared (e.g. a blueprint lab reset), without affecting work on other surfaces.
     - Apply the lowest neighbouring water class in slow crater fill and retire completed columns from fast fill accounting.
     - Transfer test-site records to the surviving force on merge without exposing them to a new force using the same index.
