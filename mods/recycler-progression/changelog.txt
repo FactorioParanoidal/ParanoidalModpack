@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.3
 Date: 12.10.2026
+  Locale:
+    - Clarified expected ingredient returns, self-recycling and scrap in all four machine descriptions.
   Bugfixes:
     - Describe the first recycler's module slot in the Paranoidal preset and its absence in standalone, in English and Russian.
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.
