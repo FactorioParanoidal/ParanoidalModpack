@@ -2,6 +2,7 @@
 Version: 1.1.5
 Date: 2026-10-30
   Optimizations:
+    - Skip the pending-job scan before the earliest due tick; keep insertion order and legacy queues.
     - Before the silo protection deadline, stop at the first nearby fire; at the deadline, restore destructibility without checking for fires.
   Locale:
     - Explains the scale of reliability research and launch hazards without disclosing the default per-level factor or the first failure outcome.

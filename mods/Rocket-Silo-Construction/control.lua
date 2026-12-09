@@ -244,7 +244,7 @@ if progress>=max_progress then
 local visible_to
 if not in_list(storage.automated_forces,entity.force.name) then visible_to = {entity.force} end
 local background = silo_data.bar_back
-  if not background then
+  if not (background and background.valid) then
   
     background = rendering.draw_line
     {
@@ -261,7 +261,7 @@ local background = silo_data.bar_back
   local progress_bar = silo_data.progress_bar
   local prog = (2 * (progress / max_progress)) - 1
 
-  if not progress_bar then
+  if not (progress_bar and progress_bar.valid) then
     progress_bar = rendering.draw_line
     {
       color = {r = 0, g = 1, b = 0},
@@ -273,8 +273,11 @@ local background = silo_data.bar_back
 	  only_in_alt_mode = storage.st_only_in_alt_mode
     }
     silo_data.progress_bar = progress_bar
+    silo_data.bar_fraction = prog
+  elseif silo_data.bar_fraction ~= prog then
+    progress_bar.to = {entity = entity, offset = {prog, 1}}
+    silo_data.bar_fraction = prog
   end
-  silo_data.progress_bar.to = {entity=entity ,offset = {prog, 1}} 
 
 if (entity.is_crafting() and entity.crafting_progress>0 and entity.crafting_progress<1) or (not visible_to)  then 
 if (entity.energy>0 or (not visible_to)) then

@@ -266,8 +266,8 @@ data:extend({
 		energy_required = 5,
 		ingredients =
 		{
-		  {type="item", name="refined-concrete", amount=10*mp},
-		  {type="item", name="electric-engine-unit", amount=5*mp},
+		  {type="item", name="refined-concrete", amount=math.ceil(10*mp)},
+		  {type="item", name="electric-engine-unit", amount=math.ceil(5*mp)},
 		  {type="item", name=CheckItem({"computer-mk3","processing-unit"}), amount=math.ceil(5*mp)},
 		  {type="item", name=CheckItem({"computer-mk2","advanced-circuit"}), amount=math.ceil(10*mp)},
 		  {type="item", name=CheckItem({"computer-mk1","electronic-circuit"}), amount=math.ceil(30*mp)},

@@ -389,6 +389,10 @@ local function register_tick()
 end
 
 local function schedule(job)
+	-- A legacy nonempty queue with no minimum is scanned on its first tick.
+	if #storage.pending == 0 or (storage.next_job_tick and job.tick < storage.next_job_tick) then
+		storage.next_job_tick = job.tick
+	end
 	table.insert(storage.pending, job)
 	register_tick()
 end
@@ -585,15 +589,17 @@ on_tick = function(event)
 		end
 		storage.silo_lifecycle_bound = true
 	end
-	local due, keep = {}, {}
+	if storage.next_job_tick and event.tick < storage.next_job_tick then return end
+	local due, keep, earliest = {}, {}, nil
 	for _, job in ipairs(storage.pending) do
 		if job.tick <= event.tick then
 			due[#due + 1] = job
 		else
 			keep[#keep + 1] = job
+			if not earliest or job.tick < earliest then earliest = job.tick end
 		end
 	end
-	storage.pending = keep
+	storage.pending, storage.next_job_tick = keep, earliest
 	for _, job in ipairs(due) do
 		run(job, event.tick)
 	end

@@ -19,6 +19,7 @@ Date: 26. 09. 2025
     - Paranoidal: at stage 6 the concrete and hazard concrete were placed twice; for the Space Exploration launch pad the second time overwrote the wider border.
     - Paranoidal: the remote upgrade of all sites no longer fails on a site that is already gone.
   Changes:
+    - Update progress line endpoints only on change. Round all stage-six item ingredients up for fractional cost multipliers.
     - Paranoidal: construction sites and the finished silo are never defective (ic-more-qualities defect qualities become normal); positive qualities are kept through all stages.
   Compatibility:
     - Fixed recipe for Space Exploration
