@@ -3,6 +3,7 @@
 NanobotsCommon = {}
 
 local events = require('scripts/events')
+local build_payment = require('scripts/build-payment')
 local paranoidal_debug = require('paranoidal-debug-chat')
 
 -- A prototype box (array or named form) moved to `position`.
@@ -725,9 +726,14 @@ function NanobotActions.build(ghost, player)
     local proto = ghost.ghost_prototype
     local quality = ghost.quality --I guess? they didn't make this clear
     
-    local placing_item
+    local placing_item, payment_box, from_stack, short
     if not player.cheat_mode then
-        placing_item = remove_any_from_player(get_quality_placing_items(proto, quality), player)
+        placing_item, payment_box, from_stack, short = build_payment.take(player.get_main_inventory(),
+            get_quality_placing_items(proto, quality), remove_any_from_inventory)
+        if short then
+            refund_pending({item=placing_item, payment_box=payment_box, player=player}, ghost.surface_index, ghost.position)
+            return false
+        end
         
         if config.DEBUG then
             game.print("Предметы удалены")
@@ -737,7 +743,8 @@ function NanobotActions.build(ghost, player)
     end
     
     if not placing_item then return false end
-    return paid_projectile(ghost, player, {type = 'build', ghost = ghost, item = placing_item}, 'nano-projectile-constructors')
+    return paid_projectile(ghost, player, {type = 'build', ghost = ghost, item = placing_item,
+        payment_box = payment_box, from_stack = from_stack}, 'nano-projectile-constructors')
 end
 
 local function launch_upgrade(target, player, data, prototype, quality)
@@ -1099,7 +1106,13 @@ complete_build_action = function(player, target, surface_index, actor, marker)
     end
 
     local tile_mode = ghost.name == "tile-ghost"
-    local revived, entity = ghost.revive { raise_revive = true }
+    local publish = not tile_mode and data.from_stack
+    if publish and not build_payment.matches(data.payment_box, data.item) then
+        refund_pending(data, surface_index, data.position or target)
+        return false
+    end
+    local tags = publish and ghost.tags or nil
+    local revived, entity = ghost.revive { raise_revive = not publish }
     if not revived then
         if config.DEBUG then
             game.print("Восстановление не удалось")
@@ -1112,8 +1125,19 @@ complete_build_action = function(player, target, surface_index, actor, marker)
         game.print("Призрак восстановлен")
     end
 
+    if publish then
+        if data.payment_box then data.payment_box.destroy() end
+        if entity and entity.valid then
+            if entity.health and entity.health > 0 then
+                entity.health = math.max(1, data.item.health * entity.max_health)
+            end
+            -- As for a normal revival, send the original tags exactly once. A listener
+            -- may sample health, damage the body, or replace it; do not write it again.
+            script.raise_script_revive{entity=entity, tags=tags}
+        end
+    end
     if revived[1] then insert_or_spill_items(actor, revived, game.surfaces[surface_index], target) end
-    if not tile_mode and entity and entity.valid and entity.health and entity.health > 0 then
+    if not publish and not tile_mode and entity and entity.valid and entity.health and entity.health > 0 then
         entity.health = (data.item and data.item.health or 1) * entity.max_health
     end
 end
@@ -1818,7 +1842,7 @@ insert_requested_to_player = function(entity, plans, player, at_least_one)
                     
                     if stack_pointer.count == 0 then
                         table.remove(plan.items.in_inventory, j)
-                        if #plan.items.in_inventory == 0 then
+                        if #plan.items.in_inventory == 0 and (plan.items.grid_count or 0) == 0 then
                             table.remove(plans, i)
                         end
                     end
@@ -1982,11 +2006,16 @@ end
 
 local function deliver_refund(debt, deleting)
     local item, player = debt.item, debt.player
-    if not prototypes.item[item.name] or (item.quality and not prototypes.quality[item.quality]) then return false end
+    local box = debt.payment_box
+    if not box and (not prototypes.item[item.name] or (item.quality and not prototypes.quality[item.quality])) then return false end
     local surface, position = debt.surface, debt.position
     if player and player.valid and player.physical_surface.index ~= deleting then
-        item.count = item.count - player.insert(item)
-        if item.count == 0 then return true end
+        if box then
+            if build_payment.to_player(box, player) then return true end
+        else
+            item.count = item.count - player.insert(item)
+            if item.count == 0 then return true end
+        end
         surface, position = player.physical_surface, player.physical_position
     end
     if not (surface and surface.valid and surface.index ~= deleting and position) then
@@ -2003,6 +2032,7 @@ local function deliver_refund(debt, deleting)
         end
     end
     if surface and surface.valid and surface.index ~= deleting and position then
+        if box then return build_payment.to_ground(box, surface, position) end
         -- Credit only items actually present in the returned ground stacks.
         local drops = surface.spill_item_stack{position = position, stack = item, enable_looted = true,
             allow_belts = false, drop_full_stack = true, use_start_position_on_failure = true}
@@ -2025,8 +2055,9 @@ refund_pending = function(data, surface_index, position, deleting)
     data.item = nil -- claim exactly once before inventory/world calls
     if item.quality and type(item.quality) ~= 'string' then item.quality = item.quality.name end
     local owner = data.player
-    local debt = {item = item, player = owner, force = owner and owner.valid and owner.force or nil,
+    local debt = {item = item, payment_box = data.payment_box, player = owner, force = owner and owner.valid and owner.force or nil,
                   surface = surface_index and game.surfaces[surface_index], position = position}
+    data.payment_box = nil
     -- Persist the receipt before the first engine call. Even a failed adapter call
     -- cannot silently discard the part of the payment that is still outstanding.
     storage.nano_refunds = storage.nano_refunds or {}

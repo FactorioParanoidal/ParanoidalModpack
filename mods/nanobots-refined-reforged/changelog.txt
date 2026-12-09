@@ -7,9 +7,11 @@ Version: 9.0.7
     - Resume the target scan by group and cursor. Count all repair candidates against the same budget rather than collecting a separate damaged-entity list.
     - Filter interface events at registration. Skip roboport area searches when the stock or free-robot budget is already satisfied, and do not assemble equipment lists for unrelated armor gear.
   Bugfixes:
+    - Ghosts paid from a single item or an unambiguous stack use its condition before the revive notification. An interrupted placement refunds that stock with its wear and extra item data.
     - Resume lower-priority target groups even behind an unaffordable blueprint; distinguish targets in different surfaces or sharing a tile where they have separate identities.
     - Return the payment if a construction or paving projectile cannot launch or is interrupted. Do not pave over a tile that changed to land or remove colliding entities at impact.
     - Fulfil equipment grid insertion requests at the matching ghost and quality, including plans without inventory positions.
+    - Keep the equipment removal request for construction robots after a nanobot empties the last requested inventory slot.
     - Recover from a failed roboport queue entry without stranding its siblings. Count and reset the actual personal and interface queues.
     - Read roboport interface commands from its own active combinator sections in Factorio 2.1. Sum signed counts with section multipliers and let tree, fish and ground-item commands queue independently for the same roboport.
     - Poll the first connected player as soon as the round wraps, without skipping a refill or armor-chip slot. Running tasks keep their per-tick cadence.

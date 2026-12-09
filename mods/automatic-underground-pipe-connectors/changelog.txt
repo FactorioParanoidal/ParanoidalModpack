@@ -5,6 +5,7 @@ Version: 2.0.15
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-09-08
   Bugfixes:
+    - A paid connector uses the actual pipe item's health before notifying build listeners. A refused creation leaves that item in its slot.
     - Refresh known recipe-derived pipe mappings on configuration changes while keeping valid remote overrides and legacy mappings with unknown origin.
     - Refund only paid pipe and cover items at their original quality. If the inventory refuses the refund, drop it by the underground; retry an undelivered refund on return to the game or on another connector build.
     - Notify other mods about a melt cover and its new pipe only after both exist. A failed placement restores the old tile before announcing anything.

@@ -317,7 +317,8 @@ local function on_built_entity(event)
     -- so anything that fails has to put back whatever the steps before it managed to place
     ---@type LuaEntity[]
     local placed_tile_ghosts = {}
-    local paid_cover, paid_pipe = false, false
+    local paid_cover = false
+    local pipe_stack
     ---@type UndoState?
     local undo_state_before_melt_tile
 
@@ -337,7 +338,6 @@ local function on_built_entity(event)
             if player.valid then undo.restore_undo_state(player, undo_state_before_melt_tile) end
         end
         if paid_cover then refund(melt_tile_item_name, melt_tile_item_quality) end
-        if paid_pipe then refund(pipe_item_name, pipe_quality) end
     end
 
     if tile_ghost_definition then
@@ -367,8 +367,10 @@ local function on_built_entity(event)
         if not paid_cover then return rollback() end
     end
     if not placing_ghost and not free_build then
-        paid_pipe = inventory.valid and inventory.remove({name=pipe_item_name, quality=pipe_quality, count=1}) == 1
-        if not paid_pipe then return rollback() end
+        pipe_stack = inventory and inventory.valid and inventory.find_item_stack{name=pipe_item_name, quality=pipe_quality}
+        if not pipe_stack then return rollback() end
+        -- Keep the actual item in its slot until creation succeeds; announce only after payment.
+        pipe_entity_definition.raise_built = false
     end
     if melt_tile then
         -- No foreign tile/build handler can intervene between taking the undo snapshot
@@ -379,10 +381,18 @@ local function on_built_entity(event)
     end
     local pipe = underground_surface.create_entity(pipe_entity_definition --[[@as LuaSurface.create_entity_param]])
     if not pipe then return rollback() end
+    if pipe_stack then
+        if not (pipe_stack.valid_for_read and pipe_stack.name == pipe_item_name and pipe_stack.quality.name == pipe_quality) then
+            pipe.destroy()
+            return rollback()
+        end
+        if pipe.health then pipe.health = math.max(1, pipe_stack.health * pipe.max_health) end
+        pipe_stack.count = pipe_stack.count - 1
+    end
     if melt_tile then
         script.raise_script_set_tiles{surface_index = underground_surface.index, tiles = {melt_tile}}
-        if pipe.valid then script.raise_script_built{entity = pipe} end
     end
+    if (melt_tile or pipe_stack) and pipe.valid then script.raise_script_built{entity = pipe} end
 end
 
 --- Do the underground and pipe of a lookup entry still exist and fit together?
