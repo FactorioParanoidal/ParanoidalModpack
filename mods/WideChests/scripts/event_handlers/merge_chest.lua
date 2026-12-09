@@ -33,12 +33,13 @@ end
 --- | { min_index: integer, max_index: integer }
 
 --- @param histogram Histogram
---- @param is_size_allowed fun(width: integer, height: integer): boolean
+--- @param choose_size function
 --- @return integer index, integer width, integer height
-local function find_largest_rectangle_under_histogram(histogram, is_size_allowed)
+local function find_largest_rectangle_under_histogram(histogram, choose_size)
 	local max_index = 0
 	local max_width = 0
 	local max_height = 0
+	local max_exact = false
 
 	local stack = { }
 	local top = 0
@@ -51,10 +52,11 @@ local function find_largest_rectangle_under_histogram(histogram, is_size_allowed
 		local width = histogram[peak + histogram.min_index]
 		local height = top == 0 and index or (index - stack[top] - 1)
 
-		if width * height > max_width * max_height and is_size_allowed(width, height) then
+		if width == 0 or width * height < max_width * max_height then return end
+		local w, h, exact = choose_size(width, height)
+		if w and (w*h > max_width*max_height or w*h == max_width*max_height and exact and not max_exact) then
 			max_index = index + histogram.min_index - height
-			max_width = width
-			max_height = height
+			max_width, max_height, max_exact = w, h, exact
 		end
 	end
 
@@ -72,15 +74,15 @@ local function find_largest_rectangle_under_histogram(histogram, is_size_allowed
 		calculate_area_and_update()
 	end
 
-	return max_index, max_width, max_height
+	return max_index, max_width, max_height, max_exact
 end
 
 --- @param grid Grid
---- @param is_size_allowed fun(width: integer, height: integer): boolean
+--- @param choose_size function
 --- @return BoundingBox | nil
-local function find_largest_rectangle(grid, is_size_allowed)
+local function find_largest_rectangle(grid, choose_size)
 	--- @type BoundingBox | nil
-	local rectangle = nil
+	local rectangle, best_area, best_exact = nil, 0, false
 
 	--- @type Histogram
 	local histogram = {
@@ -96,9 +98,10 @@ local function find_largest_rectangle(grid, is_size_allowed)
 			end
 		end
 
-		local y_start, width, height = find_largest_rectangle_under_histogram(histogram, is_size_allowed)
-
-		if width * height > (rectangle and bounding_box.area(rectangle) or 0) then
+		local y_start, width, height, exact = find_largest_rectangle_under_histogram(histogram, choose_size)
+		local area = width * height
+		if area > best_area or area == best_area and exact and not best_exact then
+			best_area, best_exact = area, exact
 			rectangle = {
 				left_top = {
 					x = x - width + 1,
@@ -122,20 +125,33 @@ end
 local function group_chests(entities, entity_name, is_ghost)
 	local chest_grid = MergingChests.entities_to_grid(entities)
 
+	-- The generated split-tool filters enumerate the actual, possibly non-monotone whitelist.
+	-- Use it only when the full histogram rectangle does not exist. Keep old exact winners on ties.
+	local shapes
+	local function choose_size(w, h)
+		if prototypes.entity[MergingChests.get_merged_chest_name(entity_name, w, h)] then return w, h, true end
+		if not shapes then
+			shapes = {}
+			local tool = prototypes.item[MergingChests.merge_selection_tool_name]
+			for _, proto in ipairs(tool.get_entity_filters(defines.selection_mode.alt_select) or {}) do
+				local base, sw, sh = MergingChests.get_merged_chest_info(proto.name)
+				if base == entity_name and proto.name == MergingChests.get_merged_chest_name(base, sw, sh) then
+					shapes[#shapes+1] = {sw, sh, sw*sh}
+				end
+			end
+			table.sort(shapes, function(a,b) return a[3] > b[3] or a[3] == b[3] and a[1] > b[1] end)
+		end
+		for _, size in ipairs(shapes) do
+			if size[1] <= w and size[2] <= h then return size[1], size[2], false end
+		end
+	end
 	local groups = { }
 	local merged = false
 
 	repeat
 		merged = false
 
-		--- @param width integer
-		--- @param height integer
-		--- @return boolean
-		local function is_size_allowed(width, height)
-			return prototypes.entity[MergingChests.get_merged_chest_name(entity_name, width, height)] ~= nil
-		end
-
-		local rectangle = find_largest_rectangle(chest_grid, is_size_allowed)
+		local rectangle = find_largest_rectangle(chest_grid, choose_size)
 
 		if rectangle and (bounding_box.width(rectangle) > 1 or bounding_box.height(rectangle) > 1) then
 			--- @type ChestGroup
@@ -200,10 +216,16 @@ local function on_player_selected_area(event)
 		for entity_name, group in pairs(entity_groups) do
 			for is_ghost, entities in pairs(group) do
 				for _, chest_group_to_merge in ipairs(group_chests(entities, entity_name, is_ghost)) do
-					if is_ghost or player.mod_settings[MergingChests.setting_names.allow_delete_items].value or MergingChests.can_move_inventories(chest_group_to_merge.entities, chest_group_to_merge.merged_chest_name, bounding_box.area(chest_group_to_merge.bounding_box)) then
+					local allow_loss = player.mod_settings[MergingChests.setting_names.allow_delete_items].value
+					local layout
+					if not is_ghost then layout = MergingChests.filtered_layout(chest_group_to_merge.entities, chest_group_to_merge.merged_chest_name, 1, allow_loss) end
+					if layout == false then
+						MergingChests.filter_refusal(player, chest_group_to_merge.entities[1].position)
+					elseif is_ghost or layout or allow_loss or MergingChests.can_move_inventories(chest_group_to_merge.entities, chest_group_to_merge.merged_chest_name, bounding_box.area(chest_group_to_merge.bounding_box)) then
 						local total_bar = MergingChests.get_total_bar(chest_group_to_merge.entities, is_ghost)
 						local quality = MergingChests.get_minimum_quality(chest_group_to_merge.entities)
 						local first_entity = chest_group_to_merge.entities[1]
+						local original_position = first_entity.position
 
 						local merged_chest = create_merged_chest(
 							first_entity.surface,
@@ -214,10 +236,13 @@ local function on_player_selected_area(event)
 							total_bar,
 							quality
 						)
-						if merged_chest then
+						if layout and (not merged_chest or not MergingChests.apply_filtered(layout, {merged_chest})) then
+							MergingChests.discard_empty_replacements({merged_chest})
+							MergingChests.filter_refusal(player, original_position)
+						elseif merged_chest and merged_chest.valid then
 							if not is_ghost then
 								merged_chest.last_user = player
-								MergingChests.move_inventories(chest_group_to_merge.entities, { merged_chest })
+								if not layout then MergingChests.move_inventories(chest_group_to_merge.entities, { merged_chest }) end
 							end
 							MergingChests.reconnect_circuits(chest_group_to_merge.entities, { merged_chest })
 

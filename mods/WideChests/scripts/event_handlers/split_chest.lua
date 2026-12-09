@@ -44,10 +44,8 @@ local function create_split_chest(merged_chest, split_chest_name, width, height,
 				entity_data.name = split_chest_name
 			end
 			local split_chest = merged_chest.surface.create_entity(entity_data)
-			if not split_chest then
-				for _, created_chest in ipairs(split_chests) do
-					created_chest.destroy({ raise_destroy = true })
-				end
+			if not (split_chest and split_chest.valid) then
+				MergingChests.discard_empty_replacements(split_chests)
 				return nil
 			end
 			if not is_ghost then
@@ -72,16 +70,25 @@ local function on_player_alt_selected_area(event)
 			local merged_chest_name = is_ghost and merged_chest.ghost_name or merged_chest.name
 			local split_chest_name, width, height = MergingChests.get_merged_chest_info(merged_chest_name)
 			if split_chest_name ~= nil and width ~= nil and height ~= nil then
-				if is_ghost or player.mod_settings[MergingChests.setting_names.allow_delete_items].value or MergingChests.can_move_inventories({ merged_chest }, split_chest_name, width * height) then
+				local allow_loss = player.mod_settings[MergingChests.setting_names.allow_delete_items].value
+				local layout
+				if not is_ghost then layout = MergingChests.filtered_layout({merged_chest}, split_chest_name, width * height, allow_loss) end
+				if layout == false then
+					MergingChests.filter_refusal(player, merged_chest.position)
+				elseif is_ghost or layout or allow_loss or MergingChests.can_move_inventories({ merged_chest }, split_chest_name, width * height) then
+					local original_position = merged_chest.position
 					local total_bar = MergingChests.get_total_bar({ merged_chest }, is_ghost)
 					local split_chests = create_split_chest(merged_chest, split_chest_name, width, height, is_ghost, total_bar)
 
-					if split_chests then
+					if split_chests and layout and not MergingChests.apply_filtered(layout, split_chests) then
+						MergingChests.discard_empty_replacements(split_chests)
+						MergingChests.filter_refusal(player, original_position)
+					elseif split_chests then
 						if not is_ghost then
 							for _, split_chest in ipairs(split_chests) do
 								split_chest.last_user = player
 							end
-							MergingChests.move_inventories({ merged_chest }, split_chests)
+							if not layout then MergingChests.move_inventories({ merged_chest }, split_chests) end
 						end
 						MergingChests.reconnect_circuits({ merged_chest }, split_chests)
 

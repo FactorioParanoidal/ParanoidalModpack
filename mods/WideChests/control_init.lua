@@ -75,6 +75,89 @@ function MergingChests.move_inventories(from_entities, to_entities)
 	end
 end
 
+-- nil: use the original unfiltered packing path. false: these filters do not fit. Otherwise
+-- reserve the exact linear slot (across chests in x/y order), even when it contains no item.
+function MergingChests.filtered_layout(sources, target_name, count, allow_loss)
+	local inventories, filtered = {}, false
+	for _, entity in ipairs(sources) do
+		local inv = entity.get_inventory(defines.inventory.chest)
+		if inv then inventories[#inventories+1] = inv; filtered = filtered or inv.is_filtered() end
+	end
+	if not filtered then return nil end
+	local proto = prototypes.entity[target_name]
+	local size = proto.get_inventory_size(defines.inventory.chest, MergingChests.get_minimum_quality(sources)) or 0
+	if size == 0 or (proto.inventory_type ~= "with_filters" and proto.inventory_type ~= "with_filters_and_bar") then return false end
+	local layout = {size=size, sources=sources, target_name=target_name, count=count, allow_loss=allow_loss}
+	local occupied, overflow = {}, {}
+	local offset, capacity = 0, size * count
+	for _, inv in ipairs(inventories) do
+		local has_filters = inv.is_filtered()
+		for i=1,#inv do
+			local slot, item = offset+i, inv[i]
+			local filter = has_filters and inv.get_filter(i) or nil
+			if filter and slot > capacity then return false end
+			if filter or item.valid_for_read then
+				local row = {slot=slot, filter=filter, item=item.valid_for_read and item or nil}
+				if slot <= capacity then layout[#layout+1] = row; occupied[slot] = true
+				else overflow[#overflow+1] = row end
+			end
+		end
+		offset = offset + #inv
+	end
+	local slot = 1
+	for _, row in ipairs(overflow) do
+		while occupied[slot] do slot = slot + 1 end
+		if slot > capacity then return allow_loss and layout or false end
+		row.slot = slot; layout[#layout+1] = row; slot = slot + 1
+	end
+	return layout
+end
+
+function MergingChests.apply_filtered(layout, targets)
+	-- Built-event subscribers ran during creation. Re-read all the source slots and filters
+	-- before touching anything; a subscriber may have mined a chest or inserted an item.
+	for _, source in ipairs(layout.sources) do if not source.valid then return false end end
+	layout = MergingChests.filtered_layout(layout.sources, layout.target_name, layout.count, layout.allow_loss)
+	if not layout then return false end
+	local inventories = {}
+	for i, entity in ipairs(targets) do
+		local inv = entity.valid and entity.get_inventory(defines.inventory.chest)
+		if not inv or #inv ~= layout.size or not inv.supports_filters() or not inv.is_empty() or inv.is_filtered() then return false end
+		inventories[i] = inv
+	end
+	for _, row in ipairs(layout) do
+		local index = row.slot-1
+		local inv = inventories[math.floor(index/layout.size)+1]
+		local slot = index % layout.size+1
+		if not inv or (row.filter and not inv.set_filter(slot, row.filter)) then return false end
+		row.target = inv[slot]
+	end
+	-- This path alone must preserve physical stacks (including books); no callback between swaps.
+	for i,row in ipairs(layout) do
+		if row.item and not row.target.swap_stack(row.item) then
+			for j=i-1,1,-1 do
+				local prev = layout[j]
+				if prev.item then assert(prev.item.swap_stack(prev.target)) end
+			end
+			return false
+		end
+	end
+	return true
+end
+
+function MergingChests.discard_empty_replacements(entities)
+	for _, entity in ipairs(entities) do
+		if entity.valid then
+			local inv = entity.name ~= 'entity-ghost' and entity.get_inventory(defines.inventory.chest)
+			if not inv or inv.is_empty() then entity.destroy({raise_destroy=true}) end
+		end
+	end
+end
+
+function MergingChests.filter_refusal(player, position)
+	player.create_local_flying_text{text={'flying-text.'..MergingChests.prefix_with_modname('slot-filters-do-not-fit')}, position=position}
+end
+
 ---@param entity LuaEntity
 ---@param blueprint_entities BlueprintEntity[]
 ---@return integer | nil
