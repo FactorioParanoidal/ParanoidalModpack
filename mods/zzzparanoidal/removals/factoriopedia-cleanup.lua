@@ -1101,7 +1101,6 @@ local hide = {
 	},
 	["electric-energy-interface"] = {
 		"hidden-electric-resistance",
-		"wind-turbine-2",
 	},
 	["electric-pole"] = {
 		"crystal-drain-pole-rampant",
@@ -1397,7 +1396,6 @@ local hide = {
 		"space-factory-2",
 		"space-factory-3",
 		"used-up-RITEG-1",
-		"wind-turbine-2",
 	},
 	["lamp"] = {
 		"lighted-bi-large-substation-lamp",
@@ -2077,7 +2075,6 @@ local hide = {
 		"space-factory-1",
 		"space-factory-2",
 		"space-factory-3",
-		"wind-turbine-2",
 	},
 	["selection-tool"] = {
 		"PI_inserter_selector",

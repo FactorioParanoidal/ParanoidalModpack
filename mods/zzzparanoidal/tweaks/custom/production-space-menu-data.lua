@@ -132,7 +132,6 @@ return { rows = {
         {["name"] = "texugo-wind-turbine", ["order"] = "01"},
         {["name"] = "texugo-wind-turbine2", ["order"] = "02"},
         {["name"] = "texugo-wind-turbine3", ["order"] = "03"},
-        {["name"] = "wind-turbine-2", ["order"] = "04"},
     }},
     {group = "production", subgroup = "paranoidal-organized-production-solar-1", order = "a-21", recipes = {
         {["name"] = "bob-solar-panel-small", ["order"] = "01"},

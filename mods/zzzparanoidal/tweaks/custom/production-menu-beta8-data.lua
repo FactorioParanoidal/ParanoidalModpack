@@ -18,7 +18,6 @@ return {
             {["name"] = "texugo-wind-turbine", ["order"] = "04", ["icon"] = {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/8704f13832460755f1e5.png", ["icon_size"] = 64}},
             {["name"] = "texugo-wind-turbine2", ["order"] = "05", ["icon"] = {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/ddadc2c63ea663dafe01.png", ["icon_size"] = 64}},
             {["name"] = "texugo-wind-turbine3", ["order"] = "06", ["icon"] = {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/f5cc12c945f894faf7fc.png", ["icon_size"] = 64}},
-            {["name"] = "wind-turbine-2", ["order"] = "07"},
             {["name"] = "petroleum-generator", ["order"] = "08", ["icon"] = {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/65551a7b6ed522cdb93a.png", ["icon_size"] = 64}},
             {["name"] = "big-burner-generator", ["order"] = "09"},
             {["name"] = "torch", ["order"] = "11"},

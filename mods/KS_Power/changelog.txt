@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Changes:
+    - Paranoidal: remove the obsolete wind-turbine-2 item, recipe, entity and their dedicated graphics. The boilers and other generators remain.
   Locale:
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2024-11-03

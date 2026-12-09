@@ -18,5 +18,3 @@ if entity then
   entity.energy_production = power
   entity.production = power
 end
-
-paralib.bobmods.lib.recipe.enabled("wind-turbine-2", false)

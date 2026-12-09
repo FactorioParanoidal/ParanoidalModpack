@@ -65,8 +65,7 @@ M.exempt_groups = {
         "bob-module-circuit-board"}},
     {name = "equipment", equipment = true},
     {name = "reactors", entity_types = {"reactor"}},
-    {name = "wind turbines", items = {"texugo-wind-turbine", "texugo-wind-turbine2", "texugo-wind-turbine3",
-        "wind-turbine-2"}},
+    {name = "wind turbines", items = {"texugo-wind-turbine", "texugo-wind-turbine2", "texugo-wind-turbine3"}},
     {name = "vehicles", entity_types = {"car", "locomotive", "spider-vehicle"}},
     {name = "roboports", entity_types = {"roboport"}},
 }
