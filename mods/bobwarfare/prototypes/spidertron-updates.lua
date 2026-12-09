@@ -137,15 +137,15 @@ end
 
 local function add_logistic_spidertron_power_supply()
   if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.add_ingredient("bob-heavy-spidertron", { type = "item", name = "bob-rtg", amount = 2 })
+    bobmods.lib.recipe.add_ingredient("bob-logistic-spidertron", { type = "item", name = "bob-rtg", amount = 2 })
   elseif data.raw.item["bob-vehicle-fission-reactor-equipment-1"] then
     bobmods.lib.recipe.add_ingredient(
-      "bob-heavy-spidertron",
+      "bob-logistic-spidertron",
       { type = "item", name = "bob-vehicle-fission-reactor-equipment-1", amount = 2 }
     )
   else
     bobmods.lib.recipe.add_ingredient(
-      "bob-heavy-spidertron",
+      "bob-logistic-spidertron",
       { type = "item", name = "fission-reactor-equipment", amount = 2 }
     )
   end

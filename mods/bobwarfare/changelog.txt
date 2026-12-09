@@ -7,6 +7,7 @@ Date: 01. 06. 2026
     - Paranoidal: Recompress the laser turret glow sheet losslessly.
     - Paranoidal build: removed four duplicate images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Bugfixes:
+    - Charged the logistic spidertron for its own power supply in fuel-free mode.
     - Paranoidal: power armor MK3-MK5 keep their inventory slot bonuses and their inventory movement sound.
     - Fixed Scatter cannnon shells missing rock, trees, etc. #561
     - Fixed Biters / Spitters deliberately targeting walls and gates. #562

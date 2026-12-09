@@ -89,9 +89,10 @@ if settings.startup["bobmods-mining-steamminingdrills"].value == true then
   }
 
   --Change all the animation speeds from 0.5 to 4 (mining speed increases from 0.25 to 2)
-  for i, direction in pairs(data.raw["mining-drill"]["bob-steam-mining-drill"].graphics_set.animation) do
-    for j, layer in pairs(direction.layers) do
-      layer.animation_speed = 4
+  local drill = data.raw["mining-drill"]["bob-steam-mining-drill"]
+  for _, set in pairs({drill.graphics_set, drill.graphics_set_flipped}) do
+    for _, direction in pairs(set.animation) do
+      for _, layer in pairs(direction.layers) do layer.animation_speed = 4 end
     end
   end
 

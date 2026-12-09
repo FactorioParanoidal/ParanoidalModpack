@@ -2,6 +2,8 @@ require("__zzzparanoidal__.paralib")
 -- подкрутка печек чтобы использовать рецепт со шлаком
 data.raw["furnace"]["stone-furnace"].result_inventory_size = 2
 data.raw["furnace"]["steel-furnace"].result_inventory_size = 2
+local fluid_furnace = data.raw.furnace["bob-fluid-furnace"]
+if fluid_furnace then fluid_furnace.result_inventory_size = math.max(fluid_furnace.result_inventory_size, 2) end
 data.raw["furnace"]["electric-furnace"].result_inventory_size = 2
 data.raw["furnace"]["bob-electric-furnace-2"].result_inventory_size = 2
 data.raw["furnace"]["bob-electric-furnace-3"].result_inventory_size = 2

@@ -34,6 +34,10 @@ if mods["bobrevamp"] then
 
   OV.converter_fluid("bob-dinitrogen-tetroxide", "angels-gas-dinitrogen-tetroxide")
   OV.converter_fluid("bob-hydrazine", "angels-gas-hydrazine")
+  local generator = data.raw.generator["bob-hydrazine-generator"]
+  if generator and generator.fluid_box.filter == "bob-hydrazine" and data.raw.fluid["angels-gas-hydrazine"] then
+    generator.fluid_box.filter = "angels-gas-hydrazine"
+  end
   OV.global_replace_technology("bob-hydrazine", "angels-nitrogen-processing-3")
 
   OV.disable_recipe({
