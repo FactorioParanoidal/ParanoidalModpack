@@ -14,6 +14,9 @@ Date: 2026. 10. 14
     - Paranoidal packaging: moved standalone regression fixtures and their mocks out of the distributed mod into the local test collection.
     - Clarified precise production-mode tooltips: the mode prevents new defects but does not repair defective ingredients; the refinement workshop does that.
   Bugfixes:
+    - QueueToFrontLimited can move a craft to the front with defects switched off; a conflicting active accounting transaction still refuses the reorder.
+    - A negative dynamic upgrade bonus can reduce a tier's chance to zero, but never below zero; the first-roll multiplier is unchanged.
+    - Respect the individual minimum yield when draining infinite tiles. Read fluid-powered drill emissions for the existing defect pollution surcharge.
     - Ordinary crafting cancellations apply defects to the actual return before the engine merges or spills it. When a return splits into several grades, the extra stacks are delivered from a private receipt; no same-name stock is searched. Queue re-admission retains its separate surplus accounting.
     - Control posts keep a blocked quality roll for the next attempt. A full input can pay for its own same-grade result; refused writes no longer consume candidates or material.
     - Public get_refinement_completed_event reports a completed successful improvement from a defect quality, with item, source/target quality, amount, force and surface. Furnace and partly-used-item paths report only committed results, never pass/reset/failure or an unfinished roll; native mining/death flush a finished furnace attempt before removal. Existing repair costs, outcomes and timing are unchanged.

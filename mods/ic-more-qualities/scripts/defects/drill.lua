@@ -41,6 +41,7 @@ local function read_energy(prototype) return prototype.energy_usage end
 local function read_drain(prototype) return prototype.resource_drain_rate_percent or 100 end
 local function read_emissions(prototype)
     local source = prototype.electric_energy_source_prototype or prototype.burner_prototype
+        or prototype.fluid_energy_source_prototype
     return source and source.emissions_per_joule
 end
 
@@ -71,6 +72,10 @@ function M.remove(target, units, ctx, keep_last)
     local amount = target.amount
     if prototype.infinite_resource then
         local minimum = prototype.minimum_resource_amount or 0
+        local initial, normal = target.initial_amount, prototype.normal_resource_amount
+        if not (initial and normal and normal > 0) then return "not-drained" end
+        -- Keep at least the existing lower bound and the individual minimum yield.
+        minimum = math.max(minimum, math.ceil(initial * minimum / normal))
         if amount <= minimum then return "not-drained" end
         target.amount = math.max(minimum, amount - whole * (prototype.infinite_depletion_resource_amount or 1))
         return "drained"

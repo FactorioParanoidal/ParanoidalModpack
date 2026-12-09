@@ -7,7 +7,7 @@ ic = {
 }
 
 function ic.get_chance()
-    local chance = math.min(ic.chance.value + ic.chance.next, 1)
+    local chance = math.max(0, math.min(ic.chance.value + ic.chance.next, 1))
     ic.chance.next = ic.chance.next + ic.chance.dynamic_bonus
     return chance
 end

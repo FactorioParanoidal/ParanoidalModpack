@@ -408,15 +408,23 @@ events.on(defines.events.on_tick, function(event)
 end)
 
 -- Quality counters for CodexRPG; synchronous queue-reordering accounting for crafting helpers.
+-- A reorder with defects disabled needs no accounting. Keep the boolean handshake:
+-- success is a no-op in that mode, while a refused active transaction still returns false.
+local function queue_reorder(operation, player_index)
+    local player = game.get_player(player_index)
+    if not enabled() then return player ~= nil and player.character ~= nil end
+    return operation(player)
+end
+
 remote.add_interface("ic-more-qualities", {
     get_refinement_completed_event = workshop.get_refinement_completed_event,
     get_order_completed_event = post.get_order_completed_event,
     get_counters = function(force_index) return stats.get(force_index) end,
     begin_queue_reorder = function(player_index)
-        return enabled() and cancel.begin_queue_reorder(game.get_player(player_index))
+        return queue_reorder(cancel.begin_queue_reorder, player_index)
     end,
     end_queue_reorder = function(player_index)
-        return cancel.end_queue_reorder(game.get_player(player_index))
+        return queue_reorder(cancel.end_queue_reorder, player_index)
     end,
 })
 
