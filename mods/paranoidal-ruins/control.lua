@@ -27,7 +27,7 @@ local tags = {}
 ---@type table<string, integer> size -> number of distinct ruins in the current set
 local totals = {}
 local totals_without_enemy_bases = {}
-local enemy_only = {}
+local enemy_only, in_set = {}, {}
 
 local function setting(name)
   local s = settings.global[name]
@@ -69,6 +69,7 @@ end
 local function build_set()
   local set = { small = {}, medium = {}, large = {} }
   tags, totals, totals_without_enemy_bases, enemy_only = {}, {}, {}, {}
+  in_set = {}
   if setting("pd-ruins-include-base") then
     for size, ruins in pairs(base) do
       for _, ruin in ipairs(ruins) do set[size][#set[size] + 1] = ruin end
@@ -82,6 +83,7 @@ local function build_set()
     local restricted = 0
     for _, ruin in pairs(ruins) do
       local key = size .. "/" .. (ruin.name or "?")
+      in_set[key] = true
       tags[key] = ruin.pd_tag or (has_hostile(ruin) and "danger" or nil)
       if ruin.requires_enemy_bases then
         enemy_only[key] = true
@@ -133,7 +135,7 @@ end
 local function count_found(found_force, size, without_enemy_bases)
   local n = 0
   for key in pairs(found_force) do
-    if not (without_enemy_bases and enemy_only[key]) then
+    if in_set[key] and not (without_enemy_bases and enemy_only[key]) then
       if size == nil then
         if key:sub(1, 10) ~= "legendary/" then n = n + 1 end
       elseif key:sub(1, #size + 1) == size .. "/" then
@@ -433,6 +435,10 @@ script.on_event(defines.events.on_pre_surface_deleted, function(event)
   if surface and storage.excluded then storage.excluded[surface.name] = nil end
 end)
 
+script.on_event(defines.events.on_pre_surface_cleared, function(event)
+  spawner.discard_queued(event.surface_index)
+end)
+
 -- Clearing removes the ruins too, so their journal entries and signals go with them.
 script.on_event({ defines.events.on_surface_deleted, defines.events.on_surface_cleared }, function(event)
   legendary.on_surface_removed(event.surface_index)
@@ -475,14 +481,51 @@ script.on_event(defines.events.on_player_changed_position, legendary.on_player_c
 script.on_event(defines.events.on_pre_player_died, legendary.on_pre_player_died)
 script.on_event(defines.events.on_player_respawned, legendary.on_player_respawned)
 script.on_event(defines.events.on_chunk_deleted, function(event)
+  spawner.discard_queued(event.surface_index, event.positions)
   retire_chunk_ruins(event)
   legendary.on_chunk_deleted(event)
 end)
-script.on_event(defines.events.on_forces_merged, legendary.on_forces_merged)
+script.on_event(defines.events.on_forces_merged, function(event)
+  local a, b, force = event.source_index, event.destination.index, event.destination
+  local found = storage.found
+  if found and found[a] then
+    local dest = found[b] or {}
+    for key, n in pairs(found[a]) do dest[key] = (dest[key] or 0) + n end
+    found[a], found[b] = nil, dest
+  end
+  local first = storage.first_found
+  if first and first[a] then first[b], first[a] = math.min(first[a], first[b] or first[a]), nil end
+  -- A pending signal is a set membership; keep one owned tag, not two copies.
+  local waits = storage.signal_wait or {}
+  storage.signal_wait = waits
+  waits[a] = nil
+  for key, bucket in pairs(storage.pending or {}) do
+    for _, ruin in ipairs(bucket) do
+      local sig = ruin.signals
+      if sig and sig[a] then
+        local old, dest = sig[a], sig[b]
+        sig[a] = nil
+        if old ~= true and old.valid and old.force == force and (not dest or dest == true or not dest.valid) then
+          sig[b] = old
+        elseif old ~= true and old.valid and old ~= dest then old.destroy() end
+        if not sig[b] or sig[b] == true or not sig[b].valid then
+          sig[b] = true
+          local surface = game.get_surface(ruin.surface)
+          if not (surface and force.is_chunk_charted(surface, {math.floor(ruin.x/32), math.floor(ruin.y/32)}) and place_signal(force, ruin)) then
+            waits[b] = waits[b] or {}; waits[b][key] = true
+          end
+        end
+      end
+    end
+  end
+  legendary.on_forces_merged(event)
+end)
 do
   -- relics that die in battle (not mined) are gone: fact "relic-died"
   local filters = {}
   for _, name in ipairs(legendary.relic_prototypes()) do filters[#filters + 1] = { filter = "name", name = name } end
+  -- A revived relic follows its normal admission path; unrelated scripted revivals are unchanged.
+  if #filters > 0 then script.on_event(defines.events.script_raised_revive, legendary.on_built, filters) end
   filters[#filters + 1] = { filter = "name", name = infected_ship.NAME }
   script.on_event(defines.events.on_entity_died, function(event)
     infected_ship.on_entity_died(event)

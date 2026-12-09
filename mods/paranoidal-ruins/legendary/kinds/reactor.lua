@@ -80,8 +80,9 @@ function KIND.tick(site, ctx, K)
           site.lists = site.lists or {}
           site.lists.guardian = site.lists.guardian or {}
           table.insert(site.lists.guardian, unit)
-          local target = ctx.players[math.random(#ctx.players)]
-          if target then K.attack(unit, target.char) end
+          if #ctx.players > 0 then
+            K.attack(unit, ctx.players[math.random(#ctx.players)].char)
+          end
         end
       end
     end

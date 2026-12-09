@@ -54,6 +54,18 @@ local function nearest(ctx, pos, radius)
   return best
 end
 
+local function brood_list(site, K)
+  local list, seen, n = K.list(site, "brood"), {}, 0
+  for _, entity in ipairs(list) do
+    local id = entity.unit_number
+    if not seen[id] then n = n + 1; list[n], seen[id] = entity, true end
+  end
+  for i = #list, n + 1, -1 do list[i] = nil end
+  site.lists = site.lists or {}
+  site.lists.brood = list
+  return list
+end
+
 function KIND.tick(site, ctx, K)
   local d = site.data
   local queen = K.get(site, "queen")
@@ -70,16 +82,13 @@ function KIND.tick(site, ctx, K)
   d.next_brood = d.next_brood or 0
   if ctx.tick >= d.next_brood then
     d.next_brood = ctx.tick + K.ticks(15)
-    local brood = K.list(site, "brood")
+    local brood = brood_list(site, K)
     for _, egg in ipairs(eggs) do
       local target = nearest(ctx, egg.position, 70)
       if target and #brood < 40 then
-        for _ = 1, 2 do
+        for _ = 1, math.min(2, 40 - #brood) do
           local unit = K.spawn(site, BROOD[math.random(#BROOD)], egg.position, C.boss_tier(2))
           if unit then
-            site.lists = site.lists or {}
-            site.lists.brood = site.lists.brood or {}
-            table.insert(site.lists.brood, unit)
             K.attack(unit, target.char)
             brood[#brood + 1] = unit
           end
@@ -114,7 +123,7 @@ end
 function KIND.destroyed(site, tag, _, K)
   if tag ~= "queen" then return end
   for _, list in ipairs({ "egg", "worm", "nest", "brood" }) do
-    for _, e in ipairs(K.list(site, list)) do
+    for _, e in ipairs(list == "brood" and brood_list(site, K) or K.list(site, list)) do
       -- Death handlers may have removed other members since K.list took its snapshot.
       if e.valid then e.die() end
     end

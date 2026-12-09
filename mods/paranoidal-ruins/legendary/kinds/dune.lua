@@ -135,6 +135,9 @@ end
 -- After the victory the sietch floor becomes an endless vein; the sanctuary rules are gone, so an
 -- outpost can be built around it.
 function KIND.solved(site, K)
+  local d = site.data
+  for _, row in ipairs(d.worms or {}) do if row.entity.valid then row.entity.destroy() end end
+  d.worms, d.strikes = nil, nil
   local surface = K.surface(site)
   if not surface then return end
   local k = 0

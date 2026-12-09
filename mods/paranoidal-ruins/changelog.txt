@@ -30,6 +30,9 @@ Date: 2026-11-01
     - Locales: English and Russian only (the core's German, Finnish, Korean and Polish files covered only its own settings).
     - Saves: the storage of the three old mods cannot move to a new mod name and is lost (agreed): the discovery journal, the radar ruin signals, the legendary sites, relics and their facts, the anti-repeat cycles and surfaces excluded by other mods (the default list stays). Ruins already standing in the world, their buildings and both forces stay; legendary sites of an old save are no longer protected or played.
   Bugfixes:
+    - Project discoveries onto enabled types; merge force histories, protect successive player pavement layers, release unfinished reservations once and correct Themis, Hive, Dune, Labyrinth, Oilfield and Mirrors encounter edge cases. Synchronized the normal ruin catalogue.
+    - Queued ruins no longer clear an occupied or replaced chunk. Reactor guardians still spawn after the last character leaves, without selecting a missing target.
+    - Revived relics now work like placed ones. A sanctuary refusal takes effect before a telescope reveals sites or a relic reports its build; the same body is only handled once.
     - Losing a legendary site cancels its pending map tags. A retry no longer reveals the lost site again, and stale tags from older saves are cleared.
     - Scales of Themis only charge and report delivered conversions. Minelayers use the chosen quality and only pay for planted mines.
     - Refused sanctuary paving returns the original quality and spills any uninserted remainder.

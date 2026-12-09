@@ -37,14 +37,23 @@ local function state()
   return L
 end
 
-function R.on_built(entity)
-  if not (entity and entity.valid and R.SCRIPTED[entity.name]) then return end
+-- A destruction registration is stable for the body's lifetime. False marks a handled
+-- body with no ticking relic (including a refused body still waiting for a robot).
+function R.claim_build(entity)
   local L = state()
+  local reg = script.register_on_object_destroyed(entity)
+  if L.relic_reg[reg] ~= nil then return end
+  L.relic_reg[reg] = false
+  return reg
+end
+
+function R.on_built(entity, reg)
+  if not R.SCRIPTED[entity.name] then return end
+  local L = storage.legend
   local id = entity.unit_number
   L.relics[id] = { entity = entity, name = entity.name, born = game.tick }
   -- the first supply pod 30 minutes after placing too: rebuilding the beacon gives no early pod
   if entity.name == "pd-relic-rescue-beacon" then L.relics[id].next_drop = game.tick + RESCUE_EVERY end
-  local reg = script.register_on_object_destroyed(entity)
   L.relic_reg[reg] = id
   if entity.name == "pd-relic-star-telescope" then R.telescope(entity, true) end
 end
@@ -63,10 +72,9 @@ end
 function R.on_object_destroyed(event)
   local L = storage.legend
   local id = L and L.relic_reg and L.relic_reg[event.registration_number]
-  if not id then return false end
+  if id == nil then return end
   L.relic_reg[event.registration_number] = nil
-  L.relics[id] = nil
-  return true
+  if id then L.relics[id] = nil end
 end
 
 local function of_force(name, force_index, surface_index)
@@ -135,10 +143,10 @@ local function matches(stack, content)
   return stack.valid_for_read and stack.name == content.name and stack.quality.name == content.quality
 end
 
-local function spend(inv, content, count)
+local function spend(inv, content, count, last)
   -- The synchronous exchange has counted these exact inputs, and a standard output
   -- cannot merge into them. Do not copy or reconstruct a partially retained stack.
-  for i = 1, #inv do
+  for i = 1, last do
     if count == 0 then break end
     local stack = inv[i]
     if matches(stack, content) then
@@ -149,6 +157,52 @@ local function spend(inv, content, count)
   end
 end
 
+-- A stack setter alone does not establish that the slot filter admits a new
+-- normal output. Have the engine evaluate its ItemFilter, including equal-level
+-- defect qualities; never empty an actual input just to probe the destination.
+local function accepts(inv, i, trial)
+  local filter = inv.supports_filters() and inv.get_filter(i)
+  return not filter or trial.get_item_count_filtered(filter) > 0
+end
+
+local function offer_normal(inv, last, name, wanted)
+  if wanted <= 0 then return 0 end
+  if last == #inv and not (inv.supports_filters() and inv.is_filtered()) then
+    return inv.insert({name = name, quality = "normal", count = wanted})
+  end
+  local trial = game.create_inventory(1)
+  local cap, made = prototypes.item[name].stack_size, 0
+  -- First compatible existing piles, then empty accessible slots only.
+  for pass = 1, 2 do
+    for i = 1, last do
+      if made == wanted then break end
+      local dst = inv[i]
+      if (pass == 2 and not dst.valid_for_read) or (pass == 1 and dst.valid_for_read and
+          dst.name == name and dst.quality.name == "normal" and dst.count < cap) then
+        local n = math.min(cap, wanted - made)
+        if trial[1].set_stack({name = name, quality = "normal", count = n}) and accepts(inv, i, trial) then
+          dst.transfer_stack(trial[1], n)
+          made = made + n - (trial[1].valid_for_read and trial[1].count or 0)
+        end
+      end
+    end
+  end
+  trial.destroy()
+  return made
+end
+
+local function replace_with_normal(inv, i, output)
+  local slot = inv[i]
+  if not slot.can_set_stack(output) then return false end
+  if inv.supports_filters() and inv.get_filter(i) then
+    local probe = game.create_inventory(1)
+    local ok = probe[1].set_stack({name = output.name, quality = "normal", count = 1}) and accepts(inv, i, probe)
+    probe.destroy()
+    if not ok then return false end
+  end
+  return slot.set_stack(output)
+end
+
 -- Scales of Themis: k+1 items of defect grade -k become one standard item.
 local function scales(r)
   local inv = r.entity.get_inventory(defines.inventory.chest)
@@ -157,13 +211,14 @@ local function scales(r)
     local grade = tonumber((content.quality or ""):match("^ic%-defect%-([1-5])$"))
     if grade then
       local need = grade + 1
-      local count = inv.get_item_count({ name = content.name, quality = content.quality })
+      local last = inv.supports_bar() and inv.get_bar() - 1 or #inv
+      local count = 0
+      for i = 1, last do if matches(inv[i], content) then count = count + inv[i].count end end
       local batches = math.floor(count / need)
-      local made = batches > 0 and inv.insert({ name = content.name, count = batches }) or 0
-      if made > 0 then
-        spend(inv, content, made * need)
+      local made = offer_normal(inv, last, content.name, batches)
+      if batches > 0 then
+        spend(inv, content, made * need, last)
         local left = batches - made
-        local last = inv.supports_bar() and inv.get_bar() - 1 or #inv
         -- A complete exchange can also make room by consuming an entire input slot.
         -- Replace that slot atomically; never debit a partial stack speculatively.
         for i = 1, last do
@@ -172,19 +227,20 @@ local function scales(r)
           if matches(stack, content) then
             local count = stack.count
             local trade = math.ceil(count / need)
-            if trade <= left and stack.set_stack({ name = content.name, count = trade }) then
-              spend(inv, content, trade * need - count)
+            local output = { name = content.name, quality = "normal", count = trade }
+            if trade <= left and replace_with_normal(inv, i, output) then
+              spend(inv, content, trade * need - count, last)
               made, left = made + trade, left - trade
             end
           end
         end
         -- A debit can also have opened ordinary room in another slot.
         if left > 0 then
-          local extra = inv.insert({ name = content.name, count = left })
-          spend(inv, content, extra * need)
+          local extra = offer_normal(inv, last, content.name, left)
+          spend(inv, content, extra * need, last)
           made = made + extra
         end
-        F.force(r.entity.force, "themis", { member = r.name, amount = made * need })
+        if made > 0 then F.force(r.entity.force, "themis", { member = r.name, amount = made * need }) end
       end
     end
   end

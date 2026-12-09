@@ -1327,10 +1327,10 @@ script.on_event(defines.events.on_entity_died, On_Remove, filters)
 
 
 function On_Built(event)
-local entity = event.created_entity or event.entity 
+local entity = event.entity
 if entity and entity.valid and entity.type~='entity-ghost' then
+	if in_list(storage.rocket_silos, entity) then return end
 	local surface = entity.surface
---	local name=entity.name 
 	table.insert (storage.rocket_silos,entity)
 	if storage.enable_silo_attack and not bm_peaceful_skip(surface) and bm_target_allowed(surface, entity.force) then CallFrenzyAttack(surface,entity,nil,1.5) end
 	end
@@ -1338,7 +1338,8 @@ end
 local filters = {{filter = "name", name = "rsc-silo-stage1"}, {filter = "name", name = "rsc-silo-stage1-serlp"}, {filter = "name", name = "rocket-silo"}}
 script.on_event(defines.events.on_built_entity, On_Built, filters) 
 script.on_event(defines.events.on_robot_built_entity, On_Built, filters) 
-script.on_event(defines.events.script_raised_built, On_Built, filters) 
+script.on_event(defines.events.script_raised_built, On_Built, filters)
+script.on_event(defines.events.script_raised_revive, On_Built, filters)
 
 
 

@@ -38,11 +38,14 @@ function M.on_chunk_generated(event, deleted_before) S.on_chunk_generated(event,
 function M.on_built(event)
   local entity = event.entity
   if not (entity and entity.valid) then return end
-  if entity.name:sub(1, #R.PREFIX) == R.PREFIX then
-    R.on_built(entity)
-    R.count_built(entity)
+  if entity.name:sub(1, #R.PREFIX) ~= R.PREFIX then
+    S.on_built(event)
+    return
   end
-  S.on_built(event)
+  local reg = R.claim_build(entity)
+  if not reg or not S.on_built(event) then return end
+  R.on_built(entity, reg)
+  R.count_built(entity)
 end
 
 function M.on_built_tile(event) S.on_built_tile(event) end
@@ -54,7 +57,8 @@ function M.on_mined(event) S.on_mined(event) end
 function M.on_marked_for_deconstruction(event) S.on_marked_for_deconstruction(event) end
 
 function M.on_object_destroyed(event)
-  if not R.on_object_destroyed(event) then S.on_object_destroyed(event) end
+  R.on_object_destroyed(event)
+  S.on_object_destroyed(event)
 end
 
 function M.on_player_changed_position(event)
@@ -87,7 +91,10 @@ function M.on_surface_removed(surface_index) S.on_surface_removed(surface_index)
 
 function M.on_force_created() if storage.legend then S.setup_force() end end
 
-M.on_forces_merged = R.on_forces_merged
+function M.on_forces_merged(event)
+  R.on_forces_merged(event)
+  S.merge_discovery(event.source_index, event.destination)
+end
 
 function M.on_setting_changed(name)
   if name == "pd-legendary-ferocity" then S.setup_force() end

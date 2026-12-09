@@ -107,32 +107,23 @@ function update_pipe_neighbours(entity)
   end
 end
 
--- Player built entity, does it resolve an orphan?
-script.on_event(defines.events.on_built_entity, function(event)
-  if event.entity.type == "underground-belt" then
-    update_belt_neighbour(event.entity)
-  elseif event.entity.type == "pipe-to-ground" then
-    update_pipe_neighbours(event.entity)
+-- A real second end resolves the same orphan, whoever completed the ghost.
+local function on_built(event)
+  local entity = event.entity
+  if not (entity and entity.valid) then return end
+  if entity.type == "underground-belt" then
+    update_belt_neighbour(entity)
+  elseif entity.type == "pipe-to-ground" then
+    update_pipe_neighbours(entity)
   end
-end)
-script.set_event_filter(defines.events.on_built_entity,
-{
+end
+local build_filters = {
   {filter = "type", type = "underground-belt"},
   {filter = "type", type = "pipe-to-ground"}
-})
--- Robot built entity, does it resolve an orphan?
-script.on_event(defines.events.on_robot_built_entity, function(event)
-  if event.entity.type == "underground-belt" then
-    update_belt_neighbour(event.entity)
-  elseif event.entity.type == "pipe-to-ground" then
-    update_pipe_neighbours(event.entity)
-  end
-end)
-script.set_event_filter(defines.events.on_robot_built_entity,
-{
-  {filter = "type", type = "underground-belt"},
-  {filter = "type", type = "pipe-to-ground"}
-})
+}
+script.on_event(defines.events.on_built_entity, on_built, build_filters)
+script.on_event(defines.events.on_robot_built_entity, on_built, build_filters)
+script.on_event(defines.events.script_raised_revive, on_built, build_filters)
 
 -- Player rotated pipe, does this connect it to another?
 script.on_event(defines.events.on_player_rotated_entity, function(event)

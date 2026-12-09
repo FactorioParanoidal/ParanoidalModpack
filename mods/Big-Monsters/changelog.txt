@@ -28,6 +28,7 @@ Version: 2.1.2
     - Paranoidal fork: spidertron, demolisher and ultimate boss events have their own alert messages
     - Paranoidal fork: Russian locale for the peaceful setting and the new alert messages
   Bugfixes:
+    - Track revived silo sites with the same name filter as ordinary builds, without counting or triggering the same placement twice.
     - Select random events and ordinary soldier tiers using the target surface, including silo and tree events.
     - Prune invalid silos even without an attack and dispatch supported spidertron and ultimate boss silo events.
     - Service the earliest due swarm wave without increasing the per-tick wave budget.

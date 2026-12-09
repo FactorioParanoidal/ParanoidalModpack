@@ -65,8 +65,9 @@ local function try_init()
   storage.retired_rtgs = storage.retired_rtgs or {}
 end
 
+local threshold_setting = mod_name .. "autodeconstruct-health-threshold"
 local function update_settings()
-  storage.threshold = settings.global[mod_name .. "autodeconstruct-health-threshold"].value
+  storage.threshold = settings.global[threshold_setting].value
 end
 
 local function update_ritegs()
@@ -166,6 +167,10 @@ end
 
 local function onBuildHandler(event)
   local entity = event.entity
+  if not (entity and entity.valid) or (storage.retired_rtgs and storage.retired_rtgs[entity.unit_number]) then return end
+  for _, rtg in ipairs(storage.rtgs) do
+    if rtg.entity == entity then return end
+  end
   table.insert(storage.rtgs, make_rtg_prototype { name = entity.name, tick = game.tick, entity = entity })
   storage.total_rtgs = storage.total_rtgs + 1
   if storage.total_rtgs == 1 then update_tick_listener() end
@@ -207,7 +212,8 @@ end)
 
 script.on_load(update_tick_listener)
 
-script.on_event(defines.events.on_runtime_mod_setting_changed, function()
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+  if event.setting ~= threshold_setting then return end
   update_settings()
   update_ritegs()
 end)
@@ -219,6 +225,7 @@ end
 
 script.on_event(defines.events.on_built_entity, onBuildHandler, build_filter)
 script.on_event(defines.events.on_robot_built_entity, onBuildHandler, build_filter)
+script.on_event(defines.events.script_raised_revive, onBuildHandler, build_filter)
 if defines.events.on_space_platform_built_entity then
   script.on_event(defines.events.on_space_platform_built_entity, onBuildHandler, build_filter)
 end

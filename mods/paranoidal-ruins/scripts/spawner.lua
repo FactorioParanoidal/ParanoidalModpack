@@ -220,13 +220,24 @@ local function spawn_tiles(ruin_tiles, center, surface)
 end
 
 ---@return boolean whether the area is free of water and impassable tiles (and was cleared)
-local function clear_area(half, center, surface)
+local function clear_area(half, center, surface, queued)
   local area = area_of(half, center)
   if surface.count_tiles_filtered({ area = area, limit = 1, collision_mask = { item = true, object = true, water_tile = true } }) == 1 then
     return false
   end
   local tree_chance = half / 14
-  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
+  local entities = surface.find_entities_filtered({ area = area, type = "resource", invert = true })
+  if queued then
+    -- A queued position is not a reservation. Inspect the entire set before the first destroy.
+    for _, entity in pairs(entities) do
+      local kind, force = entity.type, entity.force.name
+      local natural = force == "neutral" and (kind == "tree" or kind == "cliff" or kind == "fish"
+        or kind == "simple-entity" and (entity.prototype.count_as_rock_for_filtered_deconstruction or entity.prototype.autoplace_specification))
+        or force == "enemy" and enemy_mode.is_fauna(entity.prototype)
+      if not natural then return false end
+    end
+  end
+  for _, entity in pairs(entities) do
     -- an earlier destroy (cliff correction) may have removed it already
     if entity.valid and (entity.type ~= "tree" or math.random() < tree_chance) then
       entity.destroy({ do_cliff_correction = true, raise_destroy = true })
@@ -237,8 +248,8 @@ end
 
 ---Clears the area and builds the ruin. Returns false when the area holds water or impassable tiles.
 ---@return boolean
-local function build(ruin, half, center, surface)
-  if not clear_area(half, center, surface) then return false end
+local function build(ruin, half, center, surface, queued)
+  if not clear_area(half, center, surface, queued) then return false end
   local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables) or {}
   local with_fauna = enemy_mode.enabled(surface)
   for _, info in pairs(ruin.entities or {}) do
@@ -362,15 +373,35 @@ on_spawn_tick = function()
   if cfg.enabled then
     for _, item in ipairs(queue) do
       local surface = item.surface
-      if surface.valid then
+      if M.surface_allowed(surface) and surface.is_chunk_generated({ math.floor(item.center.x / 32), math.floor(item.center.y / 32) }) then
         local ruin = choose(item.size, surface, item.center)
-        if ruin and build(ruin, M.HALF[item.size], item.center, surface) then
+        if ruin and build(ruin, M.HALF[item.size], item.center, surface, true) then
           spawned(ruin, item.size, item.center, surface)
         end
       end
     end
   end
   sync_tick()
+end
+
+-- A regenerated chunk at the same coordinates is not the chunk for which this job was queued.
+function M.discard_queued(index, positions)
+  local q = storage.queue
+  if not (q and q[1]) then return end
+  local deleted = {}
+  for _, p in ipairs(positions or {}) do
+    deleted[p.x] = deleted[p.x] or {}
+    deleted[p.x][p.y] = true
+  end
+  local write = 1
+  for _, job in ipairs(q) do
+    local row = positions and deleted[math.floor(job.center.x / 32)]
+    if job.surface.valid and (job.surface.index ~= index or positions and not (row and row[math.floor(job.center.y / 32)])) then
+      q[write] = job; write = write + 1
+    end
+  end
+  for i = #q, write, -1 do q[i] = nil end
+  if not q[1] then sync_tick() end
 end
 
 ---A new spawn interval: move the handler.

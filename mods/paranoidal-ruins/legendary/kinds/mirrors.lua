@@ -120,6 +120,16 @@ function KIND.layout(plan, site)
     local k = i .. "," .. j
     if not path[k] and not d.mirrors[k] then d.blocks[k] = true end
   end
+  -- Decoys also reflect. If the finished board already hits, give it a known miss:
+  -- first turn south, then always west or south. The stored solution still works.
+  local _, hit = trace(d)
+  if hit then
+    for _, mirror in pairs(d.mirrors) do mirror.kind = "/" end
+    for i = 0, N - 1 do
+      local first = d.mirrors[i .. "," .. d.row]
+      if first then first.kind = "\\"; break end
+    end
+  end
   for k, m in pairs(d.mirrors) do
     local cx, cy = center(m.i, m.j)
     plan:lever("m:" .. k, math.floor(cx), math.floor(cy))

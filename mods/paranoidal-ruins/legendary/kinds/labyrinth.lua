@@ -310,7 +310,8 @@ local function set_edge(site, K, edge, opened)
 end
 
 -- Path of edges between two cells avoiding one edge (BFS with parents).
-local function path_edges(open, a, b, skip)
+local door1, door2 = MZ.edge(14, 16, 14, 17), MZ.edge(15, 16, 15, 17)
+local function path_edges(open, a, b, skip, door_open)
   local start, goal = a[1] * N + a[2], b[1] * N + b[2]
   local parent = { [start] = false }
   local queue, head = { a }, 1
@@ -322,7 +323,7 @@ local function path_edges(open, a, b, skip)
     for _, nb in ipairs(MZ.neighbours(N, c[1], c[2])) do
       local k = nb[1] * N + nb[2]
       local e = MZ.edge(c[1], c[2], nb[1], nb[2])
-      if parent[k] == nil and e ~= skip and open[e] then
+      if parent[k] == nil and e ~= skip and open[e] and (door_open or (e ~= door1 and e ~= door2)) then
         parent[k] = c
         queue[#queue + 1] = nb
       end
@@ -356,7 +357,7 @@ local function shift(site, K)
     local e = math.random() < 0.5 and MZ.edge(i, j, i + 1, j) or MZ.edge(i, j, i, j + 1)
     local a, b = movable(e)
     if a and not d.open[e] and not occupied(site, K, edge_tiles(e)) then
-      local path = path_edges(d.open, a, b, e)
+      local path = path_edges(d.open, a, b, e, d.door_open)
       if path and #path > 1 then
         -- close one edge of the cycle that the new passage creates
         local candidates = {}

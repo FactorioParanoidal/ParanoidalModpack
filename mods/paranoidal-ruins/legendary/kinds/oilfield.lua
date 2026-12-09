@@ -127,9 +127,10 @@ end
 
 local function spread(site, K)
   local d = site.data
-  local front, grew = {}, false
+  local front, queued, grew = {}, {}, false
   for key in pairs(d.burning) do
     local a, b = key:match("^(%d+):(%d+)$")
+    queued[key] = true
     front[#front + 1] = { tonumber(a), tonumber(b) }
   end
   local head = 1
@@ -140,11 +141,13 @@ local function spread(site, K)
       local a, b = n[1] + dlt[1], n[2] + dlt[2]
       local k = ekey(n[1], n[2], a, b)
       local e = d.edges[k]
-      if e and not d.closed[k] and not d.burning[a .. ":" .. b] then
-        ignite(site, K, a, b, n)
-        grew = true
-        -- a gas line passes the fire on in the same moment
-        if e.gas then front[#front + 1] = { a, b } end
+      if e and not d.closed[k] then
+        local id = a .. ":" .. b
+        if not d.burning[id] then ignite(site, K, a, b, n); grew = true end
+        if e.gas and not queued[id] then
+          queued[id] = true
+          front[#front + 1] = { a, b }
+        end
       end
     end
   end
