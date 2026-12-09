@@ -158,25 +158,13 @@ function MergingChests.filter_refusal(player, position)
 	player.create_local_flying_text{text={'flying-text.'..MergingChests.prefix_with_modname('slot-filters-do-not-fit')}, position=position}
 end
 
----@param entity LuaEntity
----@param blueprint_entities BlueprintEntity[]
----@return integer | nil
-local function get_blueprint_entities_bar(entity, blueprint_entities)
-	for _, blueprint_entity in ipairs(blueprint_entities) do
-		if entity.ghost_name == blueprint_entity.name and math.abs(entity.position.x - blueprint_entity.position.x) < 1e-6 and math.abs(entity.position.y - blueprint_entity.position.y) < 1e-6 then
-			return blueprint_entity.bar
-		end
-	end
-	return nil
-end
-
 --- Number of usable slots of a ghost chest, `nil` when the ghost has no bar
 ---@param entity LuaEntity
 ---@return integer | nil
 local function get_ghost_bar(entity)
 	local inventory = game.create_inventory(1)
 	inventory.insert({name = "blueprint"})
-	inventory[1].create_blueprint{
+	local sources = inventory[1].create_blueprint{
 	  surface = entity.surface,
 	  force = entity.force,
 	  area = {
@@ -186,7 +174,13 @@ local function get_ghost_bar(entity)
 	}
 
 	local blueprint_entities = inventory[1].get_blueprint_entities() or {}
-	local bar = get_blueprint_entities_bar(entity, blueprint_entities)
+	local bar
+	for _, record in ipairs(blueprint_entities) do
+		if sources[record.entity_number] == entity then
+			bar = record.bar
+			break
+		end
+	end
 
 	inventory.destroy()
 	return bar

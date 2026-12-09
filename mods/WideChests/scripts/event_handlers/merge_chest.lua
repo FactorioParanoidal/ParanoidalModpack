@@ -80,7 +80,7 @@ end
 --- @param grid Grid
 --- @param choose_size function
 --- @return BoundingBox | nil
-local function find_largest_rectangle(grid, choose_size)
+local function find_largest_rectangle(grid, choose_size, occupied_x)
 	--- @type BoundingBox | nil
 	local rectangle, best_area, best_exact = nil, 0, false
 
@@ -89,10 +89,15 @@ local function find_largest_rectangle(grid, choose_size)
 		min_index = grid.min_y,
 		max_index = grid.max_y
 	}
-	for x = grid.min_x, grid.max_x do
+	local previous
+	for col = 1, occupied_x and #occupied_x or (grid.max_x - grid.min_x + 1) do
+		local x = occupied_x and occupied_x[col] or grid.min_x + col - 1
+		local contiguous = previous and x == previous + 1
+		previous = x
+		local column = grid[x]
 		for y = grid.min_y, grid.max_y do
-			if grid[x] and grid[x][y] then
-				histogram[y] = (histogram[y] or 0) + 1
+			if column and column[y] then
+				histogram[y] = ((contiguous and histogram[y]) or 0) + 1
 			else
 				histogram[y] = 0
 			end
@@ -125,6 +130,15 @@ end
 local function group_chests(entities, entity_name, is_ghost)
 	local chest_grid = MergingChests.entities_to_grid(entities)
 
+	-- An empty column breaks every rectangle. Keep signed x order and reset widths across gaps.
+	local occupied_x
+	if chest_grid.max_x - chest_grid.min_x + 1 > #entities * 2 then
+		occupied_x = {}
+		for x in pairs(chest_grid) do
+			if type(x) == 'number' then occupied_x[#occupied_x + 1] = x end
+		end
+		table.sort(occupied_x)
+	end
 	-- The generated split-tool filters enumerate the actual, possibly non-monotone whitelist.
 	-- Use it only when the full histogram rectangle does not exist. Keep old exact winners on ties.
 	local shapes
@@ -151,7 +165,7 @@ local function group_chests(entities, entity_name, is_ghost)
 	repeat
 		merged = false
 
-		local rectangle = find_largest_rectangle(chest_grid, choose_size)
+		local rectangle = find_largest_rectangle(chest_grid, choose_size, occupied_x)
 
 		if rectangle and (bounding_box.width(rectangle) > 1 or bounding_box.height(rectangle) > 1) then
 			--- @type ChestGroup
