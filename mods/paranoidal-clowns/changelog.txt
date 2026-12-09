@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
+  Optimizations:
+    - Select the effective alumina item when defining thorium fuel reprocessing instead of relying on a later alias substitution.
 Date: 2026-11-01
   Locale:
     - Named the white-phosphorus route to phosphoric acid after its actual product.

@@ -284,7 +284,7 @@ return {
             {["name"] = "angels-molten-copper-tungsten-smelting-1", ["order"] = "03"},
         }},
         {group = "angels-casting", subgroup = "paranoidal-casting-magnesium-remelting", order = "a-32", recipes = {
-            {["name"] = "molten-magnesium-remelting", ["order"] = "01", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/bc46d656afd3ba81492e.png", ["icon_size"] = 32}, {["icon"] = "__angelsextended-remelting-fixed__/graphics/icons/remelting.png", ["tint"] = {["r"] = 0.8, ["g"] = 0.8, ["b"] = 0.8, ["a"] = 0.5}, ["scale"] = 0.32, ["shift"] = {-12, -12}, ["icon_size"] = 32}}}},
+            {["name"] = "molten-magnesium-remelting", ["order"] = "01"},
         }},
         {group = "angels-casting", subgroup = "paranoidal-casting-insulated-wire", order = "a-33", recipes = {
             {["name"] = "angels-wire-coil-insulated-casting", ["order"] = "01", ["icon"] = {["icons"] = {{["icon"] = "__zzzparanoidal__/graphics/icons/wire-coil-insulated.png", ["icon_size"] = 64}, {["icon"] = "__zzzparanoidal__/graphics/production-menu-beta8/8c71576173568d58ad30.png", ["icon_size"] = 64, ["tint"] = {["r"] = 0, ["g"] = 0, ["b"] = 0, ["a"] = 1}, ["scale"] = 0.5, ["shift"] = {0, 0}}, {["icon"] = "__angelsrefininggraphics__/graphics/icons/numerals/num-1.png", ["icon_size"] = 64, ["tint"] = {["r"] = 1, ["g"] = 0.8, ["b"] = 0, ["a"] = 1}, ["scale"] = 0.5, ["shift"] = {0, 0}}}}},

@@ -43,10 +43,11 @@ if data.raw.item["bob-zinc-ore"] and data.raw.item["bob-gold-ore"] then
 		{ type = "item", name = "bob-gold-ore",                  amount = 1 },
 	}
 elseif data.raw.item["angels-zinc-ore"] then
+	local get_ore_name = angelsmods.functions.get_ore_name
 	data.raw.recipe["catalyst-metal-cyan"].ingredients = {
 		{ type = "item", name = "angels-catalyst-metal-carrier", amount = 10 },
-		{ type = "item", name = "angels-zinc-ore",               amount = 1 },
-		{ type = "item", name = "angels-bauxite-ore",            amount = 1 },
+		{ type = "item", name = get_ore_name("angels-zinc-ore"),    amount = 1 },
+		{ type = "item", name = get_ore_name("angels-bauxite-ore"), amount = 1 },
 	}
 else --only petrochem
 	data.raw.recipe["catalyst-metal-cyan"].ingredients = {

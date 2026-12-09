@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Retire three empty ore-sorting routes, ERP's locked thorium recipe and the superseded Bob thorium cells. Keep the uranium generator recipe and the active Angels fuel cycle.
+    - Retire named unused crafting categories and empty disabled research only when nothing still needs them. Apply wood-resin crafting changes only to retained recipes.
+    - Remove the custom icon of the closed magnesium remelting route; the original art and casting recipes remain in their owners.
+    - Remove closed fish-processing routes, Bob's superseded furnaces and distillery, Angel's retired sintering ovens and ground-water pump, and the disabled AAI area drill and fuel processor. Keep surviving fish, mining and fuel integrations; do not generate quality modes or Beast variants for the retired machines.
+    - Remove closed plate-remelting, chemical and metallurgical recipes, seed bombs and their projectiles, and retired Bob water containers and aluminium pipes. Preserve the recycling times and tints of surviving products and the circuit recipe ID required by the Base campaigns.
+    - Retire obsolete fluid aliases, container pairs, Bob pump and electrolysis branches and duplicate valves before quality and Beast generate dependent prototypes. Keep the active Angels chemistry and Valves outputs and retain branches when another consumer references them.
+    - Remove obsolete material aliases and closed, disabled crafting branches before regenerating recycler recipes. Preserve active recipes with the same IDs, keep the old branches where another integration still needs them, and retain the established circuit recycling time without the stone-tablet recipe.
     - Distinguish the seven recipe signals that use the same icon as their product without disabling recipe selection by circuit network.
   Compatibility:
     - Standard Paranoidal no longer ships Angel's Industries or its graphics pack. Kept the used menu rows, platinum component icons, the existing inserter recipe chain and the blue-deuterium palette.

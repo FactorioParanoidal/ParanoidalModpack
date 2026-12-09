@@ -8,6 +8,9 @@
 --   * Сырьё, плавка, литьё, сплавы, химия, переработка руды, фермы, побочные продукты, скрытые
 --     предметы, предметы из рецептов с продуктивностью — самопереработка Quality: 25% того же предмета.
 -- Все прежние рецепты переработки удаляются; старые исключения не сохраняются.
+-- Retire closed branches even without Recycler. Keep metadata used by self-recycling below.
+local retired_recycling_source = require("removals.legacy-materials")
+require("tweaks.recipe.resin-balance") -- only recipes retained by the retirement pass
 if not mods["recycler"] then return end
 
 local recycling = require("__recycler__.recycling")
@@ -309,7 +312,15 @@ for _, name in ipairs(sorted_keys(items)) do
 		else
 			recipes[key] = nil
 			recycling.generate_self_recycling_recipe(item)
-			restore_time_2_0(key, recipes[name])
+			local original = recipes[name]
+			local retired = not original and retired_recycling_source[name]
+			if retired then
+				local result = recipes[key]
+				result.crafting_machine_tint = retired.crafting_machine_tint or result.crafting_machine_tint
+				-- If the 2.0 time is invalid, keep the same native 2.1 minimum.
+				if (retired.energy_required or 0.5) / 16 <= 0.001 then result.energy_required = 0.0011 end
+			end
+			restore_time_2_0(key, original or retired)
 			self_made = self_made + 1
 		end
 		if recipes[key] then recipes[key].localised_name = {"recipe-name.recycling", display_name(item)} end

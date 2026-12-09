@@ -153,9 +153,6 @@ require("tweaks.recipe.belt-tier-cost")
 -- Oberhaul petrochem-port (petrochemchange, 1.1)
 require("tweaks.recipe.oberhaul-petrochem-port")
 
--- Баланс стоимости резины из дерева (resin/bob-resin)
-require("tweaks.recipe.resin-balance")
-
 -- Oberhaul gems-port (gems2 огранка + gems ликвефакция, 1.1)
 require("tweaks.recipe.oberhaul-gems-port")
 
@@ -428,7 +425,7 @@ require("tweaks.custom.anti-exploit")
 require("removals.nuclear-duplicates")
 require("tweaks.technology.true-nukes")
 require("tweaks.item.true-nukes-carriers") -- Носители мода: ускорение ракет, артснаряды и мины как у исходных после Beta 8.
--- После всех правок рецептов: полная пересборка переработки Quality (один рецепт на предмет, без мусора).
+-- После всех правок рецептов: удалить закрытые ветки и пересобрать переработку Quality.
 require("tweaks.custom.quality-recycling-refresh")
 -- Генерация рыбы: только Луч Санты, в 5 раз реже.
 require("tweaks.custom.fish-santa-only")

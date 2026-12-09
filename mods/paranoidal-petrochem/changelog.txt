@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
+  Optimizations:
+    - Resolve the fallback cyan-catalyst ore ingredients before writing its recipe.
 Date: 2026-11-01
   Major Features:
     - One mod instead of PCPRedux 1.1.0 (PetrochemPlus by Pezzawinkle) and more-petrochem-hell2 0.18.2 (More Petrochem Hell by Claviduck). Item, fluid, recipe, technology, entity and locale key names are unchanged, so buildings, items and research of existing saves stay.

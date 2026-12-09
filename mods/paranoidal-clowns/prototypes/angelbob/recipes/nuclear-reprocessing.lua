@@ -1,3 +1,9 @@
+local smelting = angelsmods.trigger.smelting_products
+local aluminium = smelting.aluminium
+-- Angel's Smelting enables ingots for plate and powder production in data-updates.
+local alumina = mods["bobplates"] and (smelting["enable-all"] or aluminium.ingot or aluminium.plate or aluminium.powder)
+	and "bob-alumina" or "angels-solid-aluminium-oxide"
+
 data:extend(
 {
 	{
@@ -91,7 +97,7 @@ data:extend(
 		{ -- A direct copy of bobs recipe, it is better balanced
 			{type="item", name="angels-thorium-232", amount=3},
 			{type="item", name="angels-plutonium-239", amount=1},
-			{type="item", name="angels-solid-aluminium-oxide", amount = 5, ignored_by_productivity = 5},
+			{type="item", name=alumina, amount = 5, ignored_by_productivity = 5},
 			{type="item", name="angels-thorium-232", amount=1, independent_probability=0.05},
 			{type="item", name="angels-plutonium-239", amount=1, independent_probability=0.1},
 		},
