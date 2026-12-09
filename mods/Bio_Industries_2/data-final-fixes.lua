@@ -417,13 +417,12 @@ end
 BioInd.BI_add_icons()
 
 
----TESTING!
-
-
-for k, v in pairs(data.raw) do
-    for t, p in pairs(v) do
-        if p.se_allow_in_space then
-            BioInd.writeDebug("%s (%s) can be built in space!", { p.name, t })
+if BioInd.is_debug then
+    for _, group in pairs(data.raw) do
+        for t, p in pairs(group) do
+            if p.se_allow_in_space then
+                BioInd.writeDebug("%s (%s) can be built in space!", { p.name, t })
+            end
         end
     end
 end

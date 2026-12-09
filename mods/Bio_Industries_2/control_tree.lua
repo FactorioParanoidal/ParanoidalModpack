@@ -409,7 +409,7 @@ local function index_drop(bi, name, data, tick)
     end
 end
 
-local function schedule(name, data, create_tree)
+local function schedule(name, data, create_tree, note_deadline)
     if create_tree then
         local tree = data.surface.create_entity({ name = data.tree_name, position = data.position, force = "neutral", quality = data.planted_quality })
         if not tree then
@@ -428,6 +428,7 @@ local function schedule(name, data, create_tree)
         bucket[#bucket + 1] = data
     else
         tab[data.time] = { data }
+        if note_deadline then note_deadline(data.time) end
     end
     local by_surface = get_index(bi)[name]
     local surface_index = data.surface.index
@@ -512,7 +513,7 @@ end
 ------------------------------------------------------------------------------------
 -- Grow stages
 ------------------------------------------------------------------------------------
-local function grow_first_stage(data, tick)
+local function grow_first_stage(data, tick, note_deadline)
     local surface = data.surface
     if not surface.valid then
         return
@@ -556,7 +557,7 @@ local function grow_first_stage(data, tick)
                 position = position,
                 time = tick + grow_time,
                 surface = surface,
-            }, true)
+            }, true, note_deadline)
         end
     end
 
@@ -614,7 +615,7 @@ local function grow_last_stage(data)
     end
 end
 
-local function grow_stage(data, stage, tick)
+local function grow_stage(data, stage, tick, note_deadline)
     if data.tree_name == data.final_tree then return end -- old pending terminal entry
     if stage == 4 then
         return grow_last_stage(data)
@@ -651,7 +652,7 @@ local function grow_stage(data, stage, tick)
                 position = position,
                 time = (data.time or tick) + grow_time,
                 surface = surface,
-            }, true)
+            }, true, note_deadline)
         end
     end
 end
@@ -662,13 +663,13 @@ end
 ------------------------------------------------------------------------------------
 -- New entries are always due later than the entry that created them, so processing
 -- the ticks in ascending order handles every entry exactly once.
-local function process_tick(bi, tick)
+local function process_tick(bi, tick, note_deadline)
     local bucket = bi.tree_growing[tick]
     if bucket then
         bi.tree_growing[tick] = nil
         for _, data in pairs(bucket) do
             index_drop(bi, "tree_growing", data, tick)
-            grow_first_stage(data, tick)
+            grow_first_stage(data, tick, note_deadline)
         end
     end
     for stage = 1, 4 do
@@ -679,29 +680,45 @@ local function process_tick(bi, tick)
             tab[tick] = nil
             for _, data in pairs(bucket) do
                 index_drop(bi, name, data, tick)
-                grow_stage(data, stage, tick)
+                grow_stage(data, stage, tick, note_deadline)
             end
         end
     end
 end
 
--- All due ticks up to "now", ascending
-local function due_ticks(bi, now)
-    local ticks, seen = {}, {}
-    local function collect(tab)
-        for tick in pairs(tab) do
-            if tick <= now and not seen[tick] then
-                seen[tick] = true
-                ticks[#ticks + 1] = tick
-            end
+-- Only the sparse catch-up path needs a heap. A stage can schedule a new deadline
+-- between two already queued ticks; drain it before the later tree draws from the RNG.
+local function catch_up(bi, now)
+    local heap, queued = {}, {}
+    local function add(tick)
+        if tick > now or queued[tick] then return end
+        queued[tick] = true
+        local i = #heap + 1
+        while i > 1 do
+            local parent = math.floor(i / 2)
+            if heap[parent] <= tick then break end
+            heap[i], i = heap[parent], parent
         end
+        heap[i] = tick
     end
-    collect(bi.tree_growing)
-    for stage = 1, 4 do
-        collect(bi["tree_growing_stage_" .. stage])
+    for _, name in ipairs(TABLES) do
+        for tick in pairs(bi[name]) do add(tick) end
     end
-    table.sort(ticks)
-    return ticks
+    while heap[1] do
+        local tick, tail = heap[1], table.remove(heap)
+        if heap[1] then
+            local i, size = 1, #heap
+            while 2 * i <= size do
+                local child = 2 * i
+                if child < size and heap[child + 1] < heap[child] then child = child + 1 end
+                if tail <= heap[child] then break end
+                heap[i], i = heap[child], child
+            end
+            heap[i] = tail
+        end
+        queued[tick] = nil
+        process_tick(bi, tick, add)
+    end
 end
 
 function M.process(now)
@@ -723,14 +740,7 @@ function M.process(now)
             process_tick(bi, tick)
         end
     else
-        -- Entries created while processing may be due already: repeat until none are.
-        local ticks = due_ticks(bi, now)
-        while ticks[1] do
-            for _, tick in ipairs(ticks) do
-                process_tick(bi, tick)
-            end
-            ticks = due_ticks(bi, now)
-        end
+        catch_up(bi, now)
     end
 end
 

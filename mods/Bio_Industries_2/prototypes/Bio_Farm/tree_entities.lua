@@ -50,7 +50,8 @@ for i = 1, TREE_LEVELS do
 end
 
 
-local tree, stump
+local tree
+local stage_stumps = {} -- keyed by source corpse, then by growth stage, within this data pass
 for id, prototype in pairs(data.raw.tree) do
   if prototype.variations and not ignore_trees[id] then
     for i = 1, TREE_LEVELS do
@@ -154,25 +155,26 @@ for id, prototype in pairs(data.raw.tree) do
       end
 
 
-      stump = table.deepcopy(data.raw.corpse[tree.remains_when_mined])
-
-      if stump then
-        stump.name = "bio-tree-" .. stump.name .. "-" .. i
-        stump.time_before_removed = 60 * 5      -- 5 secs
-
-        tree.remains_when_mined = stump.name
-        tree.corpse = stump.name
+      local source = data.raw.corpse[tree.remains_when_mined]
+      if source then
+        local stages = stage_stumps[source]
+        if not stages then stages = {}; stage_stumps[source] = stages end
+        local name = "bio-tree-" .. source.name .. "-" .. i
+        tree.remains_when_mined = name
+        tree.corpse = name
         table.insert(extend, tree)
-
-        for _, variation in pairs(stump.animation) do
-          variation.scale = (variation.scale or 1) * i / TREE_LEVELS
-          variation.shift[1] = variation.shift[1]/TREE_LEVELS*i
-          variation.shift[2] = variation.shift[2]/TREE_LEVELS*i
-
+        if not stages[i] then
+          local stump = table.deepcopy(source)
+          stump.name = name
+          stump.time_before_removed = 60 * 5
+          for _, variation in pairs(stump.animation) do
+            variation.scale = (variation.scale or 1) * i / TREE_LEVELS
+            variation.shift[1] = variation.shift[1]/TREE_LEVELS*i
+            variation.shift[2] = variation.shift[2]/TREE_LEVELS*i
+          end
+          table.insert(extend, stump)
+          stages[i] = true
         end
-
-        table.insert(extend, stump)
-
       end
     end
   end
