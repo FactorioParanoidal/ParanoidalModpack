@@ -175,7 +175,7 @@ data:extend({
     },
     results = {
       { type = "item", name = "angels-roll-tin", amount = 4 },
-      { type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 300 },
+      { type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 200 },
     },
     main_product = "angels-roll-tin",
     icons = angelsmods.functions.add_number_icon_layer(

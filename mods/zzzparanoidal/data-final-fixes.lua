@@ -484,6 +484,7 @@ end
 -- Копируем уже настроенный и перекрашенный бак, оставляя старый прототип для сохранений.
 require("features.gas-reservoir.data")
 if mods["paranoidal-sound"] then require("tweaks.custom.vehicle-impacts") end
+require("tweaks.custom.ambient-fluid-temperatures") -- After the fluid and barrel recipe overrides.
 require("tweaks.custom.production-tooltips") -- Descriptions use the final recipes.
 -- Этот require ВСЕГДА ПОСЛЕДНИЙ: не переносить и не добавлять код ниже.
 -- Все новые правки размещать выше: здесь фиксируются иконка и последнее место эффекта эволюции.

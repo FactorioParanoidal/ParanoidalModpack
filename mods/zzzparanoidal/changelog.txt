@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Standardize ordinary fluid and gas outputs at 15 °C, including diesel from the refinery and barrels. Keep phase-specific temperatures, steam and coolant cycles.
     - Retire KS Power's wind-turbine-2 from the editor, recipe lists and generated variants. Keep all three Wind Turbines Reforged tiers and their research.
     - Retire three empty ore-sorting routes, ERP's locked thorium recipe and the superseded Bob thorium cells. Keep the uranium generator recipe and the active Angels fuel cycle.
     - Retire named unused crafting categories and empty disabled research only when nothing still needs them. Apply wood-resin crafting changes only to retained recipes.

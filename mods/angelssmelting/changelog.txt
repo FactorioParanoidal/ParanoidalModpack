@@ -4,6 +4,7 @@ Date: 04.06.2026
   Optimizations:
     - Skip the empty data-updates override flush after recycling is updated.
   Bugfixes:
+    - Paranoidal: emit used coolant at 100 °C from solder roll casting and 200 °C from tin roll casting, using the existing cooling recipes.
     - Change smelting-machine quickbar filters in the legacy migration only when the old prototype is actually hidden.
     - Resolve the shipped split induction furnace and pellet press sheets without Paranoidal, including late reskins and copied mixer graphics.
     - Correct historical changelog continuations and consolidate the duplicate 0.4.2 section.
