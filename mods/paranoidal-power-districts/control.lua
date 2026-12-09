@@ -24,8 +24,8 @@ ui_dsp.set_hub({ open_transformer = function(player, m) ui_tr.open(player, m) en
 ---------------------------------------------------------------- tick registration
 
 -- a window error must not stop the game: log it once and close that window
-local function safe_refresh(ui, player)
-  local ok, err = pcall(ui.refresh, player)
+local function safe_refresh(ui, player, ...)
+  local ok, err = pcall(ui.refresh, player, ...)
   if not ok then
     log("ppd UI error: " .. tostring(err))
     pcall(ui.close, player)
@@ -62,10 +62,14 @@ local function on_tick(e)
   end
   if t % 60 == 15 and next(storage.meters) then meter.tick() end
   if t % 30 == 0 then
+    local consumer_samples
     for _, player in pairs(game.connected_players) do
       local pd = storage.players[player.index]
       if pd then
-        if pd.tr then safe_refresh(ui_tr, player) end
+        if pd.tr then
+          consumer_samples = consumer_samples or {}
+          safe_refresh(ui_tr, player, consumer_samples)
+        end
         if pd.lb then safe_refresh(ui_lb, player) end
         if pd.meter then safe_refresh(meter, player) end
         if pd.dsp and t % 60 == 0 then safe_refresh(ui_dsp, player) end

@@ -277,7 +277,15 @@ local function hist_of(lead, h)
   return lead.h5 or {}
 end
 
-function W.refresh(player)
+-- Share only within a single periodic GUI pass and only for the identical transformer.
+local function top_three(m, samples)
+  if samples and samples[m] then return samples[m] end
+  local result = advisor.top_consumers(m, 3)
+  if samples then samples[m] = result end
+  return result
+end
+
+function W.refresh(player, consumer_samples)
   local pd = state.player(player.index)
   local t = pd.tr
   if not t then return end
@@ -381,7 +389,7 @@ function W.refresh(player)
   end
   for _, it in ipairs(advisor.district(ds)) do items[#items + 1] = it end
   if #items == 0 then items[1] = { level = "warn", msg = { "ppd-status-tip." .. m.status } } end
-  local top = advisor.top_consumers(m, 3)
+  local top = top_three(m, consumer_samples)
   if #top > 0 then
     local line = { "" }
     for i, x in ipairs(top) do

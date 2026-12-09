@@ -431,6 +431,7 @@ function M.relocate_poles(m)
           saved[k][#saved[k] + 1] = c.target
         end
       end
+      if storage.bush then storage.bush[p.unit_number] = nil end
       p.destroy()
     end
     m[k] = nil
