@@ -1,6 +1,5 @@
 -- Графика покрытий и облаков (Beta 8: мод SingleColorTerrain и блок micro-final-fix zzzparanoidal).
--- hr-картинки совпадают по раскладке с текстурами base 2.0: подменяются только картинки,
--- маски и переходы остаются базовыми.
+-- Белый бетон использует собственные маски для стыка с бордюром; переходы к воде остаются базовыми.
 
 local path = "__zzzparanoidal__/graphics/terrain/"
 local transition_files =
@@ -12,15 +11,20 @@ local transition_files =
   o_transition = "o"
 }
 
-local function set_overlay(tile, prefix)
-  local layout = tile.variants.transition and tile.variants.transition.overlay_layout
+local function set_overlay(tile, prefix, use_custom_masks)
+  local transition = tile.variants.transition
+  local layout = transition and transition.overlay_layout
   if not layout then
     log("zzzparanoidal: tile " .. tile.name .. " has no transition.overlay_layout, overlay left unchanged")
     return
   end
+  local masks = use_custom_masks and transition.mask_layout
   for kind, file in pairs(transition_files) do
     if layout[kind] then
       layout[kind].spritesheet = prefix .. file .. ".png"
+    end
+    if masks and masks[kind] then
+      masks[kind].spritesheet = prefix .. file .. "-mask.png"
     end
   end
 end
@@ -41,7 +45,7 @@ end
 -- Белый бетон.
 local concrete = data.raw.tile["concrete"]
 if settings.startup["white-concrete"].value and concrete then
-  set_overlay(concrete, path .. "concrete/hr-concrete-")
+  set_overlay(concrete, path .. "concrete/hr-concrete-", true)
   if concrete.variants.material_background then
     concrete.variants.material_background.picture = path .. "concrete/hr-concrete.png"
   end
