@@ -1,7 +1,7 @@
 -- Зенитные турели 1–3 (решение пользователя 2026-10-27): копии снайперских турелей Bob после всех правок
 -- сборки (характеристики, открытия, бонусы урона), отличия только:
---  * своя дальность и минимальный радиус (RANGES) и свой рецепт из снайперки того же тира (RECIPES),
---    решение пользователя 2026-10-29;
+--  * своя дальность и минимальный радиус (RANGES); в рецептах (RECIPES) МК1 из снайперской МК1,
+--    а МК2 и МК3 — из двух зенитных предыдущего тира;
 --  * стреляют втрое чаще (cooldown / 3), один выстрел = один патрон и одно попадание;
 --  * целятся только в летающих врагов: тип цели "pd-air-unit" есть только у летающих юнитов
 --    (Paranoidal-Rampant flyers, включая чемпионов, и любые юниты со слоем отрисовки air-object);
@@ -22,8 +22,8 @@ local function item(name, amount)
 end
 local RECIPES = {
 	{item(SNIPER .. 1, 1), item("bob-steel-bearing", 10), item("steel-plate", 10)},
-	{item(SNIPER .. 2, 1), item("bob-cobalt-steel-bearing", 10), item("bob-invar-alloy", 10)},
-	{item(SNIPER .. 3, 1), item("bob-titanium-bearing", 10), item("bob-titanium-plate", 10)},
+	{item(NAME .. 1, 2), item("bob-cobalt-steel-bearing", 10), item("bob-invar-alloy", 10)},
+	{item(NAME .. 2, 2), item("bob-titanium-bearing", 10), item("bob-titanium-plate", 10)},
 }
 
 for tier = 1, TIERS do

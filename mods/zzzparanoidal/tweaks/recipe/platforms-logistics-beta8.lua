@@ -53,15 +53,15 @@ local ingredients = {
 		item("bob-turbo-bulk-inserter", 10), item("turbo-transport-belt", 10), item("processing-unit", 25), item("lab", 2),
 	},
 	["bob-gun-turret-3"] = {
-		item("bob-gun-turret-2", 1), item("bob-steel-bearing", 10), item("bob-invar-alloy", 20), item("bob-brass-gear-wheel", 10),
+		item("bob-gun-turret-2", 2), item("bob-steel-bearing", 10), item("bob-invar-alloy", 20), item("bob-brass-gear-wheel", 10),
 	},
-	-- Снайперские МК2–3: решение пользователя 2026-10-29 (МК1 — tweaks/entity/warfare.lua).
+	-- Материалы снайперских МК2–3 — решение от 2026-10-29 (МК1 — tweaks/entity/warfare.lua).
 	["bob-sniper-turret-2"] = {
-		item("bob-sniper-turret-1", 1), item("bob-cobalt-steel-gear-wheel", 10), item("bob-glass", 10),
+		item("bob-sniper-turret-1", 2), item("bob-cobalt-steel-gear-wheel", 10), item("bob-glass", 10),
 		item("bob-cobalt-steel-bearing", 10), item("bob-invar-alloy", 10),
 	},
 	["bob-sniper-turret-3"] = {
-		item("bob-sniper-turret-2", 1), item("bob-titanium-gear-wheel", 20), item("bob-glass", 20),
+		item("bob-sniper-turret-2", 2), item("bob-titanium-gear-wheel", 20), item("bob-glass", 20),
 		item("bob-titanium-bearing", 20), item("bob-titanium-plate", 20),
 	},
 	["bob-robot-brain-combat"] = {
@@ -96,6 +96,27 @@ for name, list in pairs(ingredients) do
 		recipe.ingredients = list
 	end
 end
+
+-- Здесь цены Bob остаются в силе, кроме количества турелей предыдущего тира.
+local turret_predecessors = {
+	["bob-gun-turret-2"] = "gun-turret",
+	["bob-gun-turret-4"] = "bob-gun-turret-3",
+	["bob-gun-turret-5"] = "bob-gun-turret-4",
+	["bob-artillery-turret-2"] = "artillery-turret",
+	["bob-artillery-turret-3"] = "bob-artillery-turret-2",
+}
+for name, predecessor in pairs(turret_predecessors) do
+	local recipe = data.raw.recipe[name]
+	if recipe then
+		for _, ingredient in ipairs(recipe.ingredients) do
+			if ingredient.type == "item" and ingredient.name == predecessor then
+				ingredient.amount = 2
+				break
+			end
+		end
+	end
+end
+
 for _, name in ipairs({ "bob-basic-loader", "loader", "fast-loader", "express-loader", "bob-turbo-loader", "bob-ultimate-loader" }) do
 	if data.raw.recipe[name] then data.raw.recipe[name].energy_required = 1 end
 end
