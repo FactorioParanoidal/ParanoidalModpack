@@ -37,7 +37,7 @@ end
 local index -- built lazily: everything is final in data-final-fixes
 
 local function build_index()
-  index = {item = {}, entity = {}, achievement = {}, producible = {}}
+  index = {item = {}, entity = {}, achievement = {}, producible = {item = {}, fluid = {}}}
   for _, type_name in ipairs(type_list("item", FALLBACK_ITEM_TYPES)) do
     for name, prototype in pairs(data.raw[type_name] or {}) do
       index.item[name] = index.item[name] or prototype
@@ -72,8 +72,9 @@ local function build_index()
         local positive = amount > 0 or (result.extra_count_fraction or 0) > 0
         local independent = result.independent_probability or result.probability or 1
         local shared = result.shared_probability
-        if name and positive and independent > 0 and (not shared or shared.max > shared.min) then
-          producible[name] = true
+        local family = producible[result.type or "item"]
+        if family and name and positive and independent > 0 and (not shared or shared.max > shared.min) then
+          family[name] = true
         end
       end
     end
@@ -93,27 +94,27 @@ local function build_index()
     -- Hidden fixed/service recipes are kept; merely disabled legacy recipes are not evidence.
     if recipe.enabled ~= false or unlocked[name] or fixed[name] then
       add_results(recipe.results)
-      if recipe.result then producible[recipe.result] = true end
+      if recipe.result then producible.item[recipe.result] = true end
     end
   end
   for _, prototype in pairs(index.entity) do
     local minable = prototype.minable
     if minable then
-      if minable.result then producible[minable.result] = true end
+      if minable.result then producible.item[minable.result] = true end
       add_results(minable.results)
     end
     if prototype.type == "boiler" then
       local box = prototype.output_fluid_box
-      if box and box.filter then producible[box.filter] = true end
+      if box and box.filter then producible.fluid[box.filter] = true end
     end
   end
   for _, prototype in pairs(index.item) do
-    if prototype.burnt_result then producible[prototype.burnt_result] = true end
-    if prototype.spoil_result then producible[prototype.spoil_result] = true end
+    if prototype.burnt_result then producible.item[prototype.burnt_result] = true end
+    if prototype.spoil_result then producible.item[prototype.spoil_result] = true end
     add_results(prototype.rocket_launch_products)
   end
   for _, tile in pairs(data.raw.tile or {}) do
-    if tile.fluid then producible[tile.fluid] = true end
+    if tile.fluid then producible.fluid[tile.fluid] = true end
   end
 
   -- Entities that a player can place: some item places them.
@@ -156,8 +157,9 @@ function util.available(prototype)
   return prototype ~= nil and not prototype.hidden
 end
 
-function util.producible(name)
-  return lookup("producible", name) == true
+function util.producible(name, family)
+  if not index then build_index() end
+  return index.producible[family][name] == true
 end
 
 function util.placeable(name)
@@ -210,7 +212,7 @@ function util.first(candidates, find, need_producible, quality)
   if type(candidates) ~= "table" then candidates = {candidates} end
   for _, name in ipairs(candidates) do
     local prototype = find(name)
-    if util.available(prototype) and (not need_producible or util.producible(name))
+    if util.available(prototype) and (not need_producible or util.producible(name, prototype.type == "fluid" and "fluid" or "item"))
       and util.product_quality_available(prototype, quality) then
       return prototype
     end
