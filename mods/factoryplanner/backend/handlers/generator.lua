@@ -390,7 +390,8 @@ function generator.recipes.generate(context)
                 context.rocket_parts[parts_product.name] = true
 
                 -- Add rocket launch product recipes
-                if not proto.launch_to_space_platforms then
+                -- MIRV2 builds its missile in the silo but cannot load a launch payload.
+                if not proto.launch_to_space_platforms and proto.name ~= "ballistic-missile-silo" then
                     for item_name, products in pairs(launch_products) do
                         local name = "impostor-launch-" .. item_name .. suffix
                         local launch_recipe = silo_recipes[name]

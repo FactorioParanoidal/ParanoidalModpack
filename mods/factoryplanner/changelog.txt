@@ -10,6 +10,7 @@ Date: 23. 10. 2026
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Exclude the MIRV2 ballistic missile silo from cargo launch recipes; refresh the recipe catalog in existing saves.
     - Keep excess blueprints and books from older twelve-slot factories with their plan until a regular slot becomes available; exports and imports retain the reserve.
     - Retire only the removed player's scheduled work and skip callbacks for missing factories.
     - Give copied and imported plans independent productivity bonuses and one owned blueprint inventory; release it when discarded.
