@@ -98,9 +98,8 @@ local function CalculateChunkRadiusFromZoom(player)
     local resolution = player.display_resolution
     local visibleTilesWidth = resolution.width / player.zoom / 32
     local visibleTilesHeight = resolution.height / player.zoom / 32
-    local chunksWidth = math.ceil(visibleTilesWidth / 32)
-    local chunksHeight = math.ceil(visibleTilesHeight / 32)
-    return math.min(8, math.max(chunksWidth, chunksHeight) / 2)
+    -- The API takes an integer radius, from the chunk containing the view center.
+    return math.min(8, math.ceil(math.max(visibleTilesWidth, visibleTilesHeight) / 64))
 end
 
 -- Charts and generates chunks for all players in sandboxes

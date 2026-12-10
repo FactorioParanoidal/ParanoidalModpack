@@ -21,6 +21,7 @@ Date: 2025-11-25
   Bugfixes:
     - Keep private lab and return forces consistent through moves and merges, reject unsupported arrivals and stale property dialogs, validate equipment blueprints before replacing them, and preserve initial research queues and distinct view windows. Correct the equipment tooltip and stop the finished building tip.
     - Do not overwrite an occupied cursor when a sandbox craft finishes, or when the previous item cannot be put away for a selection planner.
+    - Request chart generation with an integer radius that covers the sandbox view, while keeping the existing cap and separate view windows.
     - Keep unreturned pre-sandbox items in a separate per-player backup until they fit in the real inventory; move whole stacks with their instance data and restore fitting slots in place.
     - Keep both sandbox charting and queued building active when their intervals coincide. After reload, unregister the actual previous request interval on setting changes even if the historical saved value is missing or stale.
     - Restricted lab reset and surface settings to the registered lab and checked force-reset permission on use.
