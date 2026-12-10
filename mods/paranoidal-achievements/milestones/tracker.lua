@@ -32,19 +32,22 @@ end
 -- Each line is JSON and looks like this:
 -- {"force":"player","name":"iron-ore","quantity":10,"type"="item","completion_tick":5279,"completion_time":"1:27"}
 local function write_milestone_to_file(force, milestone, human_timestamp)
-    local file_name = string.format("milestones-%s.txt", game.default_map_gen_settings.seed)
-    local table = {
-        force = force.name,
-        name = milestone.name,
-        quantity = milestone.quantity,
-        type = milestone.type,
-        quality = milestone.quality,
-        completion_tick = milestone.completion_tick,
-        completion_time = human_timestamp,
-    }
-    local json = helpers.table_to_json(table) .. "\n"
+    local file_name, json
     for _, player in pairs(force.players) do
         if settings.get_player_settings(player)["milestones_write_file"].value then
+            if not json then
+                file_name = string.format("milestones-%s.txt", game.default_map_gen_settings.seed)
+                local record = {
+                    force = force.name,
+                    name = milestone.name,
+                    quantity = milestone.quantity,
+                    type = milestone.type,
+                    quality = milestone.quality,
+                    completion_tick = milestone.completion_tick,
+                    completion_time = human_timestamp,
+                }
+                json = helpers.table_to_json(record) .. "\n"
+            end
             helpers.write_file(file_name, json, true, player.index)
         end
     end
