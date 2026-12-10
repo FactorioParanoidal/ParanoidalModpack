@@ -24,7 +24,7 @@ function M.build(source, is_pack)
     local technology = technologies[name]
     local list = {}
     for pname in pairs(technology.prerequisites) do list[#list + 1] = pname end
-    table.sort(list)
+    if #list > 1 then table.sort(list) end
     g.pre[name] = list
     for _, pname in ipairs(list) do
       if g.post[pname] then table.insert(g.post[pname], name) end
@@ -36,6 +36,7 @@ function M.build(source, is_pack)
       g.nodes[name] = { name = name, parents = {}, children = {} }
     end
   end
+  -- Each parent's children are appended in g.names order, a sorted subsequence of all.
   for _, name in ipairs(g.names) do
     local n = g.nodes[name]
     for _, pname in ipairs(g.pre[name]) do
@@ -62,19 +63,20 @@ function M.build(source, is_pack)
     g.max_depth = math.max(d, g.max_depth)
     g.layers[d] = g.layers[d] or {}
     table.insert(g.layers[d], name)
-    table.sort(g.nodes[name].children)
   end
   -- Stable ordering minimizes avoidable shuffling without pretending edges don't cross.
   local rank = {}
   for d = 1, g.max_depth do
     local list = g.layers[d] or {}
-    local scores = {}
-    for i, name in ipairs(list) do
-      local sum, count = 0, 0
-      for _, p in ipairs(g.nodes[name].parents) do sum = sum + (rank[p] or 0); count = count + 1 end
-      scores[name] = count > 0 and sum / count or i
+    if #list > 1 then
+      local scores = {}
+      for i, name in ipairs(list) do
+        local sum, count = 0, 0
+        for _, p in ipairs(g.nodes[name].parents) do sum = sum + (rank[p] or 0); count = count + 1 end
+        scores[name] = count > 0 and sum / count or i
+      end
+      table.sort(list, function(a,b) return scores[a] == scores[b] and a < b or scores[a] < scores[b] end)
     end
-    table.sort(list, function(a,b) return scores[a] == scores[b] and a < b or scores[a] < scores[b] end)
     for i,name in ipairs(list) do rank[name] = i; g.nodes[name].rank = i end
   end
   -- Science-pack eras. A pack ranks by the earliest dependency layer that uses it;

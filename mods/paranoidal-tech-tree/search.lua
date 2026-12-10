@@ -14,38 +14,66 @@ local SCAN = 256  -- technologies looked at per call, requests or not
 -- One translation request per technology. Every name is wrapped in {"?", name, ""}: a name without a locale
 -- entry becomes empty instead of failing the whole string. A LocalisedString has at most 20 parameters, so
 -- the names are grouped by 20 (two levels: up to 400 names). nil when the technology unlocks nothing.
-local function add_name(list, seen, key, localised_name)
-  if seen[key] then return end
-  seen[key] = true
-  list[#list + 1] = {"", {"?", localised_name, ""}, "\n"}
+-- Append directly to the final two-level string; after the 400th name the remaining
+-- products and effects cannot change its prefix. A nil return means it is full.
+local function add_name(groups, group, localised_name)
+  if not group or #group > 20 then
+    group = {""}
+    groups[#groups + 1] = group
+  end
+  group[#group + 1] = {"", {"?", localised_name, ""}, "\n"}
+  if #groups > 20 and #group > 20 then return nil end
+  return group
 end
-function M.unlock_string(t)
-  local list, seen = {}, {}
+local function unlock_string(t, recipes, items, fluids)
+  local groups, seen, group = {""}, {}, nil
   for _, effect in ipairs(t.prototype.effects or {}) do
     if effect.type == "unlock-recipe" then
-      local recipe = prototypes.recipe[effect.recipe]
-      if recipe then
-        add_name(list, seen, "recipe/" .. recipe.name, recipe.localised_name)
+      recipes = recipes or prototypes.recipe
+      local recipe = recipes[effect.recipe]
+      local key = recipe and "recipe/" .. recipe.name
+      if key and not seen[key] then
+        seen[key] = true
+        group = add_name(groups, group, recipe.localised_name)
+        if not group then return groups, recipes, items, fluids end
         for _, product in ipairs(recipe.products or {}) do
-          local proto
-          if product.type == "fluid" then proto = prototypes.fluid[product.name] else proto = prototypes.item[product.name] end
-          if proto then add_name(list, seen, product.type .. "/" .. product.name, proto.localised_name) end
+          local product_key = product.type .. "/" .. product.name
+          if not seen[product_key] then
+            local proto
+            if product.type == "fluid" then
+              fluids = fluids or prototypes.fluid
+              proto = fluids[product.name]
+            else
+              items = items or prototypes.item
+              proto = items[product.name]
+            end
+            if proto then
+              seen[product_key] = true
+              group = add_name(groups, group, proto.localised_name)
+              if not group then return groups, recipes, items, fluids end
+            end
+          end
         end
       end
     elseif effect.type == "give-item" then
-      local item = prototypes.item[effect.item]
-      if item then add_name(list, seen, "item/" .. effect.item, item.localised_name) end
+      local key = "item/" .. effect.item
+      if not seen[key] then
+        items = items or prototypes.item
+        local item = items[effect.item]
+        if item then
+          seen[key] = true
+          group = add_name(groups, group, item.localised_name)
+          if not group then return groups, recipes, items, fluids end
+        end
+      end
     end
   end
-  if #list == 0 then return nil end
-  local groups = {""}
-  for i = 1, #list, 20 do
-    if #groups > 20 then break end
-    local group = {""}
-    for j = i, math.min(#list, i + 19) do group[#group + 1] = list[j] end
-    groups[#groups + 1] = group
-  end
-  return groups
+  return group and groups or nil, recipes, items, fluids
+end
+
+function M.unlock_string(t)
+  local ls = unlock_string(t)
+  return ls
 end
 
 local function fields(s)
@@ -69,7 +97,9 @@ end
 -- what is already known.
 function M.step(p, s)
   fields(s)
-  local g = Goal.graph(p.force)
+  local force = p.force
+  local g = Goal.graph(force)
+  local technologies
   local names = g.names
   if s.names_serial ~= g.serial then
     s.names_serial = g.serial; s.request_index = 1; s.unlock_index = 1
@@ -81,17 +111,22 @@ function M.step(p, s)
     s.request_index = s.request_index + 1; scan = scan - 1
     if not s.translations[n] then
       budget = budget - 1
-      local id = p.request_translation(p.force.technologies[n].localised_name)
+      technologies = technologies or force.technologies
+      local id = p.request_translation(technologies[n].localised_name)
       if id then s.pending[id] = n end
     end
   end
   if names[s.request_index] then return end
+  -- Reuse read-only prototype views only inside this unlock batch. Nothing escapes the step.
+  local recipes, items, fluids
   while budget > 0 and scan > 0 do
     local n = names[s.unlock_index]
     if not n then break end
     s.unlock_index = s.unlock_index + 1; scan = scan - 1
     if not s.unlock_texts[n] then
-      local ls = M.unlock_string(p.force.technologies[n])
+      technologies = technologies or force.technologies
+      local ls
+      ls, recipes, items, fluids = unlock_string(technologies[n], recipes, items, fluids)
       if ls then
         budget = budget - 1
         local id = p.request_translation(ls)

@@ -33,17 +33,19 @@ end
 -- Shared graph cache; built lazily per force, rebuilt when the visible set changes.
 function M.graph(force)
   storage.native_graphs = storage.native_graphs or {}
-  local g = storage.native_graphs[force.index]
+  local index = force.index
+  local g = storage.native_graphs[index]
   if not g or g.force ~= force then
     g = G.build(force.technologies, function(item)
       local proto = prototypes.item[item]
-      return proto and proto.subgroup and proto.subgroup.name == "science-pack" or false
+      local subgroup = proto and proto.subgroup
+      return subgroup and subgroup.name == "science-pack" or false
     end)
     -- Serial of this build: background translation restarts its walk when the graph is replaced.
     storage.ptt_graph_serial = (storage.ptt_graph_serial or 0) + 1
     g.serial = storage.ptt_graph_serial
     g.force = force
-    storage.native_graphs[force.index] = g
+    storage.native_graphs[index] = g
   end
   return g
 end
