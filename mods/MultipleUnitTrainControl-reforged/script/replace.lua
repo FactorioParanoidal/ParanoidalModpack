@@ -175,12 +175,32 @@ local function replace_one(old, name)
     if player.opened == old then saved.viewers[#saved.viewers + 1] = player end
   end
 
-  old.destroy({raise_destroy = true})
-  local new = surface.create_entity({
-    name = name, position = position, orientation = saved.orientation, force = force, quality = quality,
-    snap_to_train_stop = false, create_build_effect_smoke = false,
-  })
+  local original_name = old.name
+  if not old.destroy({raise_destroy = true}) then
+    -- Stashing took the contents out of the surviving inventories, not the equipment out of the grid.
+    restore_burner(saved.burner, old.burner, surface, position)
+    local grid = old.grid
+    for _, entry in ipairs(saved.grid or {}) do
+      local equipment = grid and grid.get(entry.position)
+      restore_burner(entry.burner, equipment and equipment.burner, surface, position)
+    end
+    return old
+  end
 
+  local function rebuild(prototype)
+    local entity = surface.create_entity({
+      name = prototype, position = position, orientation = saved.orientation, force = force, quality = quality,
+      snap_to_train_stop = false, create_build_effect_smoke = false,
+    })
+    return entity and entity.valid and entity or nil
+  end
+
+  local new = rebuild(name)
+  if not new and name ~= original_name then
+    -- A rejected variant need not prevent rebuilding the original. This also keeps
+    -- the burning fraction instead of manufacturing a fresh charged fuel item.
+    new = rebuild(original_name)
+  end
   if not new then
     if saved.item then
       surface.spill_item_stack({position = position, allow_belts = false,

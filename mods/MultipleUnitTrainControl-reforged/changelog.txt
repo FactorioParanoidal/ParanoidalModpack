@@ -24,6 +24,7 @@ Date: 2026-10-29
     - Compatibility code for mods outside the modpack (RET, FARL, SE elevators, train tunnels, fluid trains, Degraine's and other electric trains, FuelTrainStop, Yuoki steam, X-12 tender) is removed.
   Bugfixes:
     - Mark a restored locomotive name in the replacement build event so name providers can distinguish it from a new locomotive.
+    - Put fuel back into a locomotive and its equipment if removal fails. If the requested variant cannot be placed, try to rebuild the original before dropping its contents.
     - Balance fuel and burnt results from their actual stacks, keeping wear and quality and accounting for partial slot transfers.
     - Cancelling a locomotive's deconstruction or upgrade wakes its pending stationary train, without requiring the driver to change its mode. All replacement safeguards still apply on the processing tick.
     - Replacing a locomotive no longer leaves two empty script inventories in the save for its fuel and burnt results.
