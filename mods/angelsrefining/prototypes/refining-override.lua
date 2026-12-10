@@ -81,8 +81,7 @@ for _, fluid_n in pairs(data.raw.fluid) do
     if mods["bobplates"] then
       if string.sub(fluid_n.name, 1, 10) == "angels-gas" then
         OV.barrel_overrides(fluid_n.name, "gas")
-      elseif not string.find(fluid_n.name, "acid") == nil or string.sub(fluid_n.name, -4) == "acid" then
-        local acid = string.find(fluid_n.name, "acid")
+      elseif string.sub(fluid_n.name, -4) == "acid" then
         OV.barrel_overrides(fluid_n.name, "acid")
       end
       --insert custom barrel replacements

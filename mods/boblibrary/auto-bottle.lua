@@ -261,7 +261,7 @@ function bobmods.lib.create_gas_bottle(fluid)
       empty_recipe.icons = generate_empty_gas_bottle_icons(fluid)
 
       bobmods.lib.recipe.remove_result(empty_recipe.name, "barrel")
-      bobmods.lib.recipe.set_result(empty_recipe.name, { type = "item", name = "bob-gas-canister", amount = 1 })
+      bobmods.lib.recipe.set_result(empty_recipe.name, { type = "item", name = "bob-gas-canister", amount = 1, ignored_by_stats = 1 })
       bobmods.lib.tech.remove_recipe_unlock("fluid-handling", empty_recipe.name)
       bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", empty_recipe.name)
       if mods["quality"] then
@@ -323,7 +323,7 @@ function bobmods.lib.create_fluid_canister(fluid)
       empty_recipe.icons = generate_empty_fluid_canister_icons(fluid)
 
       bobmods.lib.recipe.remove_result(empty_recipe.name, "barrel")
-      bobmods.lib.recipe.set_result(empty_recipe.name, { type = "item", name = "bob-empty-canister", amount = 1 })
+      bobmods.lib.recipe.set_result(empty_recipe.name, { type = "item", name = "bob-empty-canister", amount = 1, ignored_by_stats = 1 })
       bobmods.lib.tech.remove_recipe_unlock("fluid-handling", empty_recipe.name)
       bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", empty_recipe.name)
     else

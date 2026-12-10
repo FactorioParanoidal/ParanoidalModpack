@@ -602,6 +602,7 @@ ov_functions.barrel_overrides = function(fluid, style) --Bottling override funct
       F_Fill = data.raw.recipe[fluid_s.name .. "-barrel"] --define F_Fill
       F_Empty = data.raw.recipe["empty-" .. fluid_s.name .. "-barrel"] --define F_Empty
       fluid_i = data.raw.item[fluid .. "-barrel"] --define barrel name
+      if not (F_Empty and fluid_i) then return end
       --set common properties
       F_Fill.icons = generate_fill_barrel_icons(fluid_s, style)
       F_Empty.icons = generate_empty_barrel_icons(fluid_s, style)
@@ -615,18 +616,19 @@ ov_functions.barrel_overrides = function(fluid, style) --Bottling override funct
         { type = "item", name = fluid_s.name .. "-barrel", amount = 1 },
       }
 
+      -- Decanting must not count the same liquid or reusable empty container again.
+      -- The filled package retains its separate consumption/production statistics.
+      local empty = style == "gas" and "bob-gas-canister" or style == "acid" and "bob-empty-canister" or "barrel"
+      F_Fill.ingredients = {
+        { type = "fluid", name = fluid_s.name, amount = 50, ignored_by_stats = 50 },
+        { type = "item", name = empty, amount = 1, ignored_by_stats = 1 },
+      }
+      F_Empty.results = util.table.deepcopy(F_Fill.ingredients)
+
       if style == "gas" then -- Gas Bottles
         F_Fill.localised_name = {
           "recipe-name.fill-gas-canister",
           fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        F_Fill.ingredients = {
-          { type = "fluid", name = fluid_s.name, amount = 50 },
-          { type = "item", name = "bob-gas-canister", amount = 1 },
-        }
-        F_Empty.results = {
-          { type = "fluid", name = fluid_s.name, amount = 50 },
-          { type = "item", name = "bob-gas-canister", amount = 1 },
         }
         F_Empty.localised_name = {
           "recipe-name.empty-filled-gas-canister",
@@ -645,14 +647,6 @@ ov_functions.barrel_overrides = function(fluid, style) --Bottling override funct
           "recipe-name.fill-canister",
           fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
         }
-        F_Fill.ingredients = {
-          { type = "fluid", name = fluid_s.name, amount = 50 },
-          { type = "item", name = "bob-empty-canister", amount = 1 },
-        }
-        F_Empty.results = {
-          { type = "fluid", name = fluid_s.name, amount = 50 },
-          { type = "item", name = "bob-empty-canister", amount = 1 },
-        }
         F_Empty.localised_name = {
           "recipe-name.empty-filled-canister",
           fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
@@ -669,14 +663,6 @@ ov_functions.barrel_overrides = function(fluid, style) --Bottling override funct
         F_Fill.localised_name = {
           "recipe-name.fill-barrel",
           fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        F_Fill.ingredients = {
-          { type = "fluid", name = fluid_s.name, amount = 50 },
-          { type = "item", name = "barrel", amount = 1 },
-        }
-        F_Empty.results = {
-          { type = "fluid", name = fluid_s.name, amount = 50 },
-          { type = "item", name = "barrel", amount = 1 },
         }
         F_Empty.localised_name = {
           "recipe-name.empty-filled-barrel",
