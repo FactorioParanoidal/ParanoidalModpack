@@ -4,7 +4,11 @@ This repository houses the [Assembler Pipe Passthrough](https://mods.factorio.co
 
 ## Mod Description
 
-Adds more pipe connections to allow assemblers (chem plants, refineries, pumpjacks and modded miners (all toggled by settings)) to pass through fluids.
+Replaces fluid ports on compatible assembling machines, including chemical plants and oil refineries, with pairs of pass-through ports. It does not modify mining drills or pumpjacks.
+
+The three startup settings apply only to the corresponding vanilla machines. Modded machines are considered independently. Blacklisted machines, incompatible layouts and machines with special or already bidirectional connections are left unchanged.
+
+Adjacent machines can pass fluid along a row when their recipes use the aligned ports.
 
 ## Help Wanted
 Translators needed: if you can translate the locale strings into your native language, please let me know, or submit a pull request on github.

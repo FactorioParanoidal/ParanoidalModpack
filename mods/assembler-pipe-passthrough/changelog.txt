@@ -3,6 +3,7 @@ Version: 2025.09.15
 Date: 2025-09-15
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
+    - Corrected the documented machine types and the scope of the startup switches, including the German, French, Polish and Paranoidal Russian text.
   Compatibility:
     - Paranoidal: the Factorissimo check follows the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
@@ -27,6 +28,12 @@ Date: 2025-09-15
     - Machines with fluid boxes other than input/output, connections other than normal, no collision
       box or an off-centre collision box are skipped instead of crashing or getting misplaced pipes
     - An enabled setting no longer removes a blacklist entry added by another mod
+    - Accept collision boxes using named corners or coordinates and skip machines whose explicit tile dimensions do not match the layout.
+    - Leave special normal pipe connections intact instead of dropping their categories, orientation-specific geometry or visual settings. Explicit default alternate positions and directions remain eligible.
+    - Preserve the original layout if a generated socket would conflict with a fluid fuel port, if a recipe chamber has no external ports, or if the collision box is rotated.
+    - Centre the pass-through ports on 1x1 machines instead of nudging them outside small collision boxes.
+  Optimizations:
+    - Reuse calculated face offsets and count inputs and outputs without allocating temporary index lists.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
 ---------------------------------------------------------------------------------------------------

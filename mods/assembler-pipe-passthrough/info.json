@@ -8,6 +8,6 @@
     "base >= 2.0.7",
     "!omnimatter_fluid >= 3.0.0"
   ],
-  "description": "Adds more pipe connections to allow assemblers, chemical plants and refineries to pass through fluids, like electric miners do.",
+  "description": "Adds pass-through ports to compatible assembling machines, chemical plants and oil refineries. The three startup switches affect vanilla machines only.",
   "factorio_version": "2.1"
 }
