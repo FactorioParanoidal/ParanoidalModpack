@@ -8,6 +8,7 @@ Version: 2.0.4
     - Russian hardcoded player-facing text: 3 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 04.06.2026
   Bugfixes:
+    - Make the crystal rock elevation weight taper symmetrically with one clamped expression; preserve its plateau and left slope.
     - Exclude recirculated fluids and empty containers from statistics for Angels' bottling overrides. Leave incomplete barrel pairs untouched and keep the existing acid suffix rule.
     - Migrate quickbar item filters across the actual player row width without dropping their quality or comparator.
     - Resolve recipe ingredient fallbacks on 2.1 even when no mod defines tool items.
