@@ -88,4 +88,25 @@ function ValueSensor.get_by_name(sensor_name)
     return nil
 end
 
+-- The bundled providers register these two read-only endpoints at control load.
+-- Keep only their metadata, and only for one synchronous update_gui pass.
+local bundled_status
+do
+    local active = script.active_mods
+    bundled_status = active["Paranoidal-Rampant"] and active["ToxicPollution2-reforged"]
+end
+
+function ValueSensor.status_interface(name, samples)
+    if not (bundled_status and samples) or (name ~= "rampantFixed" and name ~= "toxic_pollution") then
+        return remote.interfaces[name]
+    end
+    local interfaces = samples.status_interfaces
+    if not interfaces then
+        local all = remote.interfaces
+        interfaces = {rampantFixed = all.rampantFixed, toxic_pollution = all.toxic_pollution}
+        samples.status_interfaces = interfaces
+    end
+    return interfaces[name]
+end
+
 return ValueSensor

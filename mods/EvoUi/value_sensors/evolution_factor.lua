@@ -3,8 +3,8 @@ require "template"
 local sensor = ValueSensor.new("evolution_factor")
 sensor.extra_precision = sensor:make_on_click_checkbox_handler("extra_precision")
 
-local function read_evolution(surface, surface_index)
-    local iface = remote.interfaces["rampantFixed"]
+local function read_evolution(surface, surface_index, samples)
+    local iface = ValueSensor.status_interface("rampantFixed", samples)
     local info = iface and iface.getTruceInfo and remote.call("rampantFixed", "getTruceInfo", {
         surfaceIndex = surface_index, includeEvolution = true
     })
@@ -17,7 +17,7 @@ function sensor:get_line(player, evolution_by_surface)
     local surface_index = surface.index
     local snapshot = evolution_by_surface and evolution_by_surface[surface_index]
     if not snapshot then
-        snapshot = read_evolution(surface, surface_index)
+        snapshot = read_evolution(surface, surface_index, evolution_by_surface)
         if evolution_by_surface then evolution_by_surface[surface_index] = snapshot end
     end
     local percent_evo_factor = snapshot.evolution * 100
