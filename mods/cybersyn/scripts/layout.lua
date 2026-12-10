@@ -2,6 +2,7 @@
 local area = require("__flib__.bounding-box")
 local stats = require("scripts.stats")
 local cleanup = require("scripts.train-cleanup")
+local rail_layout = require("scripts.rail-layout-invalidation")
 local abs = math.abs
 local floor = math.floor
 local ceil = math.ceil
@@ -11,7 +12,10 @@ local bit_extract = bit32.extract
 local defines_front = defines.rail_direction.front
 local defines_back = defines.rail_direction.back
 local defines_straight = defines.rail_connection_direction.straight
-local search_type = { "straight-rail", "curved-rail" }
+-- A device's XY reach is on the ground, not on the elevated track above it.
+local ground_track_types = {
+	"straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
+}
 
 ---Whether a stop position can load a wagon of this kind. Locomotives are never loaded.
 ---@param p StopWagonSupport
@@ -750,11 +754,10 @@ function update_stop_if_auto(map_data, stop, is_station_or_refueler, forbidden_e
 end
 
 ---@param map_data MapData
----@param entity LuaEntity
+---@param id uint
 ---@param forbidden_entity LuaEntity?
 ---@param force boolean?
-local function resolve_update_stop_from_rail(map_data, entity, forbidden_entity, force)
-	local id = entity.unit_number --[[@as uint]]
+local function refresh_rail_layout_stop(map_data, id, forbidden_entity, force)
 	local is_station = true
 	---@type Station|Refueler
 	local stop = map_data.stations[id]
@@ -775,15 +778,16 @@ end
 ---@param forbidden_entity LuaEntity?
 ---@param force boolean?
 function update_stop_from_rail(map_data, rail, forbidden_entity, force)
-	--NOTE: is this a correct way to figure out the direction?
-	---@type LuaEntity?
-	local stop = rail.get_rail_segment_stop(defines_front)
-	if not stop then
-		stop = rail.get_rail_segment_stop(defines_back)
-	end
-	if stop then
-		resolve_update_stop_from_rail(map_data, stop, forbidden_entity, force)
-	end
+	local stops = {}
+	rail_layout.collect_stops(rail, stops)
+	for id in pairs(stops) do refresh_rail_layout_stop(map_data, id, forbidden_entity, force) end
+end
+
+local function collect_ground_stops(surface, filter, stops)
+	filter.type = ground_track_types
+	local rails = surface.find_entities_filtered(filter)
+	for _, rail in ipairs(rails) do rail_layout.collect_stops(rail, stops) end
+	return rails[1] ~= nil
 end
 
 ---@param map_data MapData
@@ -817,47 +821,19 @@ function update_stop_from_inserter(map_data, inserter, forbidden_entity)
 	local pos0 = inserter.position
 	local pos1 = inserter.pickup_position
 	local pos2 = inserter.drop_position
-	local has_found = false
-
-	local rails = surface.find_entities_filtered({
-		type = search_type,
-		position = pos1,
-	})
-	if rails[1] then
-		update_stop_from_rail(map_data, rails[1], forbidden_entity)
-		has_found = true
+	local stops = {}
+	local pickup = collect_ground_stops(surface, {position = pos1}, stops)
+	local drop = collect_ground_stops(surface, {position = pos2}, stops)
+	if not pickup and not drop then
+		-- Miniloaders may not align with the hitbox of a rail at the primary positions.
+		pos1.x = pos1.x + 0.2 * (pos1.x - pos0.x)
+		pos1.y = pos1.y + 0.2 * (pos1.y - pos0.y)
+		pos2.x = pos2.x + 0.2 * (pos2.x - pos0.x)
+		pos2.y = pos2.y + 0.2 * (pos2.y - pos0.y)
+		collect_ground_stops(surface, {position = pos1}, stops)
+		collect_ground_stops(surface, {position = pos2}, stops)
 	end
-	rails = surface.find_entities_filtered({
-		type = search_type,
-		position = pos2,
-	})
-	if rails[1] then
-		update_stop_from_rail(map_data, rails[1], forbidden_entity)
-		has_found = true
-	end
-	if has_found then
-		return
-	end
-	-- We need to check secondary positions because of weird modded inserters.
-	-- Mostly because of miniloaders not aligning with the hitbox of a rail by default.
-	pos1.x = pos1.x + 0.2 * (pos1.x - pos0.x)
-	pos1.y = pos1.y + 0.2 * (pos1.y - pos0.y)
-	pos2.x = pos2.x + 0.2 * (pos2.x - pos0.x)
-	pos2.y = pos2.y + 0.2 * (pos2.y - pos0.y)
-	rails = surface.find_entities_filtered({
-		type = search_type,
-		position = pos1,
-	})
-	if rails[1] then
-		update_stop_from_rail(map_data, rails[1], forbidden_entity)
-	end
-	rails = surface.find_entities_filtered({
-		type = search_type,
-		position = pos2,
-	})
-	if rails[1] then
-		update_stop_from_rail(map_data, rails[1], forbidden_entity)
-	end
+	for id in pairs(stops) do refresh_rail_layout_stop(map_data, id, forbidden_entity) end
 end
 ---@param map_data MapData
 ---@param loader LuaEntity
@@ -881,13 +857,12 @@ function update_stop_from_loader(map_data, loader, forbidden_entity)
 		area.right_bottom.y = area.right_bottom.y + 1
 	end
 
-	local rails = surface.find_entities_filtered({
-		type = search_type,
-		area = area,
-	})
-	if rails[1] then
-		update_stop_from_rail(map_data, rails[1], forbidden_entity)
-	end
+	local stops = {}
+	collect_ground_stops(surface, {area = area}, stops)
+	for id in pairs(stops) do refresh_rail_layout_stop(map_data, id, forbidden_entity) end
 end
 
-return { cargo_caps = cargo_caps, cargo_space = cargo_space, manifest_reserve = manifest_reserve }
+return {
+	cargo_caps = cargo_caps, cargo_space = cargo_space, manifest_reserve = manifest_reserve,
+	refresh_rail_stop = refresh_rail_layout_stop,
+}

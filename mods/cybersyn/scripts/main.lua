@@ -8,6 +8,8 @@ local diag = require("scripts.diag")
 local stats = require("scripts.stats")
 local lint = require("scripts.lint")
 local network_status = require("scripts.network-status")
+local rail_layout = require("scripts.rail-layout-invalidation")
+local refresh_rail_stop = require("scripts.layout").refresh_rail_stop
 
 -- Ticks between chunks of the Refresh allow-lists job and confirm-button expiry checks, whatever the manager's
 -- update rate (updates at 0 too).
@@ -821,6 +823,8 @@ local function on_built(event)
 
 	if entity.name == network_status.name then
 		network_status.on_built(entity, event.tags, event.source)
+	elseif rail_layout.is_rail(entity) then
+		rail_layout.built(storage, entity, event.tick)
 	elseif event.name == defines.events.on_entity_cloned then
 		return -- The other build handlers take entity, not destination.
 	elseif entity.name == "train-stop" then
@@ -837,8 +841,6 @@ local function on_built(event)
 		update_stop_from_loader(storage, entity)
 	elseif entity.type == "pump" then
 		update_stop_from_pump(storage, entity)
-	elseif entity.type == "straight-rail" or entity.type == "curved-rail" then
-		update_stop_from_rail(storage, entity)
 	end
 end
 local function on_broken(event)
@@ -858,8 +860,8 @@ local function on_broken(event)
 		update_stop_from_loader(storage, entity, entity)
 	elseif entity.type == "pump" then
 		update_stop_from_pump(storage, entity, entity)
-	elseif entity.type == "straight-rail" or entity.type == "curved-rail" then
-		update_stop_from_rail(storage, entity, nil)
+	elseif rail_layout.is_rail(entity) then
+		rail_layout.removing(storage, entity, event.tick)
 	elseif entity.train then
 		local train_id = entity.train.id
 		local train = storage.trains[train_id]
@@ -966,8 +968,15 @@ local function register_tick()
 		end
 		list[#list + 1] = fn
 	end
+	local function flush_rail_layouts()
+		if storage.rail_layout_changes then
+			rail_layout.flush(storage, game.tick, refresh_rail_stop)
+		end
+	end
 	if mod_settings.tps > DELTA then
 		add(ceil(60 / mod_settings.tps) --[[@as uint]], function()
+			-- A different nth handler can run later on this tick; use the current layout for dispatch.
+			flush_rail_layouts()
 			tick(storage, mod_settings)
 		end)
 	end
@@ -985,6 +994,8 @@ local function register_tick()
 	add(network_status.update_interval, network_status.tick)
 	-- The opt-in HUD line refreshes on its own cadence; a no-op loop over the players when nobody has it on.
 	add(manager.HUD_TICKS, manager.hud_tick)
+	-- Drain even with the planner disabled. This never changes the cadence of dispatch or the manager.
+	add(1, flush_rail_layouts)
 	-- The manager's opening boost and kept-snapshot release run every tick whatever the settings; the
 	-- handler reads only storage, so a joining client registers the same one. Added last: on an nth shared with the
 	-- planner or the manager update it runs after them.
@@ -1020,8 +1031,7 @@ local filter_built = {
 	{ filter = "ghost_name", name = COMBINATOR_NAME },
 	{ filter = "type", type = "inserter" },
 	{ filter = "type", type = "pump" },
-	{ filter = "type", type = "straight-rail" },
-	{ filter = "type", type = "curved-rail" },
+	{ filter = "rail" },
 	{ filter = "type", type = "loader-1x1" },
 }
 ---@type LuaPlayerMinedEntityEventFilter[]
@@ -1031,8 +1041,7 @@ local filter_broken = {
 	{ filter = "ghost_name", name = COMBINATOR_NAME },
 	{ filter = "type", type = "inserter" },
 	{ filter = "type", type = "pump" },
-	{ filter = "type", type = "straight-rail" },
-	{ filter = "type", type = "curved-rail" },
+	{ filter = "rail" },
 	{ filter = "type", type = "loader-1x1" },
 	{ filter = "rolling-stock" },
 }
