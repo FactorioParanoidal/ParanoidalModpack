@@ -72,9 +72,7 @@ end
 -- @param damagedItem the item to be repaired
 -- @param time the number of ticks to simulate
 -- @return whether a repair was actually carried out
-local function repair_item(repairPack, damagedItem, time)
-	local place_result = damagedItem.prototype.place_result
-	if not place_result then return false end
+local function repair_item(repairPack, damagedItem, place_result, time)
 	local maxHealth = place_result.get_max_health(damagedItem.quality)
 	local currHealth = damagedItem.health * maxHealth
 	local speed = repairPack.prototype.speed * place_result.repair_speed_modifier / damagedItem.count
@@ -103,8 +101,11 @@ end
 local function find_damaged_item(inventory)
 	for i=1,#inventory do
 		local stack = inventory[i]
-		if stack.valid_for_read and stack.health < 1.0 and stack.prototype.place_result then
-			return stack
+		if stack.valid_for_read and stack.health < 1.0 then
+			local place_result = stack.prototype.place_result
+			if place_result and (place_result.repair_speed_modifier or 0) > 0 then
+				return stack, place_result
+			end
 		end
 	end
 	return nil
@@ -138,7 +139,7 @@ local function check_inventory_for_repairs(player, time)
 			end
 		end
 		if not first then return false end
-		local damagedItem = find_damaged_item(playerInventory)
+		local damagedItem, place_result = find_damaged_item(playerInventory)
 		if not damagedItem then return false end
 		local repairPack = playerInventory.find_item_stack(storage.repair_tools[first])
 		if not repairPack then
@@ -151,7 +152,7 @@ local function check_inventory_for_repairs(player, time)
 			end
 		end
 		if repairPack then
-			if repair_item(repairPack, damagedItem, time) then
+			if repair_item(repairPack, damagedItem, place_result, time) then
 				if damagedItem.health == 1 and player.auto_sort_main_inventory then -- inventory doesn't automatically re-sort, so sort it for them
 					playerInventory.sort_and_merge()
 				end

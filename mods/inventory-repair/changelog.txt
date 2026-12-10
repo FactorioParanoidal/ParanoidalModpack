@@ -3,6 +3,7 @@ Version: 20.0.3
 Date: 2025-05-02
   Bugfixes:
     - Paranoidal: cap repaired item health at full health after rounding durability consumption, keeping the whole-point repair cost.
+    - Skip unrepairable placeable items so they do not prevent repairs of later inventory slots.
     - Paranoidal: order defect qualities by their grade rather than their shared zero level; retain infinite-tool priority and use a deterministic tie-break for equal ranks.
     - Fixed an error when a player was deleted from the game.
   Optimizations:
