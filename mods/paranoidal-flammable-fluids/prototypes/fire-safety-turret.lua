@@ -34,7 +34,7 @@ local TIERS = {
 		-- Уровень огнемётной турели; всё открыто до «Транспортировки и хранения жидкостей 2».
 		energy_required = 15,
 		ingredients = {
-			{type = "item", name = "pd-fire-safety-turret", amount = 1},
+			{type = "item", name = "pd-fire-safety-turret", amount = 2},
 			{type = "item", name = "steel-plate", amount = 25},
 			{type = "item", name = "bob-steel-gear-wheel", amount = 15},
 			{type = "item", name = "bob-steel-pipe", amount = 15},

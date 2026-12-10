@@ -1,5 +1,5 @@
 -- Beta 8 normal: обычные боевые платформы, лаборатория II и шесть тиров miniloader → погрузчики.
--- После ПР-033 обе старые цены каждого loader-тиpa совпадают; отдельной наценки здесь нет.
+-- Сохраняем объединённые погрузчики по ПР-033; в старших тирах — по два погрузчика предыдущего тира.
 -- После Bob/Angels/OV.execute. Категории, свойства и оформление остаются 2.0.
 local function item(name, amount)
 	return { type = "item", name = name, amount = amount }
@@ -34,19 +34,19 @@ local ingredients = {
 		item("bob-basic-underground-belt", 1), item("burner-inserter", 12),
 	},
 	["loader"] = {
-		item("bob-basic-loader", 1), item("underground-belt", 1), item("steel-plate", 8), item("inserter", 8),
+		item("bob-basic-loader", 2), item("underground-belt", 1), item("steel-plate", 8), item("inserter", 8),
 	},
 	["fast-loader"] = {
-		item("loader", 1), item("fast-underground-belt", 1), item("long-handed-inserter", 8),
+		item("loader", 2), item("fast-underground-belt", 1), item("long-handed-inserter", 8),
 	},
 	["express-loader"] = {
-		item("fast-loader", 1), item("express-underground-belt", 1), item("fast-inserter", 6),
+		item("fast-loader", 2), item("express-underground-belt", 1), item("fast-inserter", 6),
 	},
 	["bob-turbo-loader"] = {
-		item("express-loader", 1), item("turbo-underground-belt", 1), item("bob-turbo-inserter", 6),
+		item("express-loader", 2), item("turbo-underground-belt", 1), item("bob-turbo-inserter", 6),
 	},
 	["bob-ultimate-loader"] = {
-		item("bob-turbo-loader", 1), item("bob-ultimate-underground-belt", 1), item("bob-express-inserter", 6),
+		item("bob-turbo-loader", 2), item("bob-ultimate-underground-belt", 1), item("bob-express-inserter", 6),
 	},
 	["bob-lab-2"] = {
 		-- Финальная цена Oberhaul/scienceoberhaul, не ранняя цена Bob.
