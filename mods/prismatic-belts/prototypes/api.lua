@@ -644,7 +644,7 @@ end
 ---Tint and speed are required to differentiate belt animation sets that are reused either as
 ---colored sprite sets or for multiple belt speeds.
 ---
----Paranoidal: the key itself is compared instead of its djb2 hash, so distinct sets cannot collide.
+---The key is a preliminary match. The source rectangle and layout are checked separately.
 ---@param entity data.TransportBeltConnectablePrototype
 ---@return string? # The key, if an animation set exists; otherwise, `nil`.
 local function get_animation_set_identity(entity)
@@ -666,6 +666,45 @@ local function get_animation_set_identity(entity)
 		end
 		return table.concat(parts, "|")
 	end
+end
+
+local function frame_origin(layer)
+	local x, y = layer.x or 0, layer.y or 0
+	if x == 0 and y == 0 and layer.position then return layer.position[1], layer.position[2] end
+	return x, y
+end
+
+local function frame_size(layer)
+	if type(layer.size) == "table" then return layer.size[1], layer.size[2] end
+	if layer.size then return layer.size, layer.size end
+	return layer.width, layer.height
+end
+
+local function same_optional_list(a, b)
+	return a == b or (a and b and table.compare(a, b))
+end
+
+local function same_sheet_region(a, b)
+	if a == b then return true end
+	if not (a and b) then return false end
+	local la, lb = a.layers, b.layers
+	if la or lb then
+		if not (la and lb) or #la ~= #lb then return false end
+		for i = 1, #la do
+			if not same_sheet_region(la[i], lb[i]) then return false end
+		end
+		return true
+	end
+	local ax, ay = frame_origin(a)
+	local bx, by = frame_origin(b)
+	local aw, ah = frame_size(a)
+	local bw, bh = frame_size(b)
+	return ax == bx and ay == by and aw == bw and ah == bh
+		and a.filename == b.filename and (a.line_length or 0) == (b.line_length or 0)
+		and (a.frame_count or 1) == (b.frame_count or 1) and (a.direction_count or 1) == (b.direction_count or 1)
+		and a.slice == b.slice and a.lines_per_file == b.lines_per_file
+		and same_optional_list(a.frame_sequence, b.frame_sequence)
+		and same_optional_list(a.filenames, b.filenames) and same_optional_list(a.stripes, b.stripes)
 end
 
 local supported_types = {
@@ -693,15 +732,16 @@ function api.apply_belt_animation_set_and_update_related_connectables(transport_
 		error("Не удалось определить идентификатор набора анимации конвейера для конвейера '" .. transport_belt.name .. "'.")
 	end
 
-	-- Replace the animation set after we have the identity.
+	-- Retain the old layout for the match before changing any descriptor.
+	local old_animation = transport_belt.belt_animation_set.animation_set
 	transport_belt.belt_animation_set = animation_set
 
 	-- Find all entities sharing the old animation set and update the animation set.
 	for _, type_name in pairs(supported_types) do
-		for _, entity in pairs(data.raw[type_name]) do
+		for _, entity in pairs(data.raw[type_name] or {}) do
 			---@cast entity data.TransportBeltConnectablePrototype
 			local entity_set_id = get_animation_set_identity(entity)
-			if entity_set_id ~= set_id_to_replace then
+			if entity_set_id ~= set_id_to_replace or not same_sheet_region(old_animation, entity.belt_animation_set.animation_set) then
 				goto continue
 			end
 
