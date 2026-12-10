@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 1.4.1
+Date: 2026-12-10
+  Bugfixes:
+    - Restored status indicators on flipped mining drills, including wet mining graphics (upstream #24).
+---------------------------------------------------------------------------------------------------
 Version: 1.3.4
 Date: 2025-06-06
   Changes:

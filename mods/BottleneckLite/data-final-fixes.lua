@@ -115,7 +115,9 @@ for name, drill in pairs(data.raw["mining-drill"]) do
       drill.bottleneck_ignore = nil --- @diagnostic disable-line:inject-field
     else
       add_indicator(drill, drill.graphics_set)
+      add_indicator(drill, drill.graphics_set_flipped)
       add_indicator(drill, drill.wet_mining_graphics_set)
+      add_indicator(drill, drill.wet_mining_graphics_set_flipped)
     end
   end
 end
