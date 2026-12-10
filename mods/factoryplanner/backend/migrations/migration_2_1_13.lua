@@ -5,6 +5,16 @@ local migration = {}
 ---@return table<string, string>
 local function get_migration_map()
     local recipe_map = {}
+    local function remember(old_name, new_name)
+        local existing = recipe_map[old_name]
+        if existing == nil then
+            recipe_map[old_name] = new_name
+        elseif existing ~= new_name then
+            -- No historical product is encoded in an ambiguous old key.
+            -- Keep it unresolved instead of picking today's last match.
+            recipe_map[old_name] = false
+        end
+    end
     for _, entity in pairs(prototypes.entity) do
         if entity.fixed_recipe then
             recipe_map[entity.fixed_recipe.name .. "-for-" .. entity.name] = entity.fixed_recipe.name
@@ -40,11 +50,10 @@ local function get_migration_map()
                 -- Old names carried a disambiguator when the silo had several parts recipes
                 for _, old_suffix in pairs({"", "-using-" .. recipe.name}) do
                     for _, item_name in pairs(launch_items) do
-                        recipe_map["impostor-launch-" .. item_name .. "-from-" .. silo.name .. old_suffix]
-                            = "impostor-launch-" .. item_name .. suffix
+                        remember("impostor-launch-" .. item_name .. "-from-" .. silo.name .. old_suffix,
+                            "impostor-launch-" .. item_name .. suffix)
                     end
-                    recipe_map["impostor-" .. silo.name .. "-rocket" .. old_suffix]
-                        = "impostor-rocket" .. suffix
+                    remember("impostor-" .. silo.name .. "-rocket" .. old_suffix, "impostor-rocket" .. suffix)
                 end
             end
         end

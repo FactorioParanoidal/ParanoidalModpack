@@ -264,6 +264,7 @@ local function close_import_dialog(player, action)
                 local factory = modal_data.factories[factory_id]
                 if not factory.valid then factory.last_valid_modset = modal_data.export_modset end
                 district:insert(factory)
+                factory:index()
 
                 solver.update(player, factory)
                 first_factory = first_factory or factory

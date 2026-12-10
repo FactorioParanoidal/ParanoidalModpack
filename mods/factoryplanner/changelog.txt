@@ -13,6 +13,8 @@ Date: 23. 10. 2026
     - Keep excess blueprints and books from older twelve-slot factories with their plan until a regular slot becomes available; exports and imports retain the reserve.
     - Retire only the removed player's scheduled work and skip callbacks for missing factories.
     - Give copied and imported plans independent productivity bonuses and one owned blueprint inventory; release it when discarded.
+    - Register imported plan objects only after accepting the plan into a district, not during preview or failed unpacking.
+    - Leave ambiguous old rocket recipe keys unresolved rather than selecting whichever modern parts recipe is encountered last.
     - Include mining liquid for infinite deposits and extra item rolls in productive yield estimates.
     - Skip disabled lines for exact machine targets, invalidate affected solver bases after productivity changes, and keep qualified priorities on unchanged temperatures.
     - Paranoidal: notify GUI Unifier after changing main window visibility so the toolbar reflects it even while the game is paused.

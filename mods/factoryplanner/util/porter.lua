@@ -1,6 +1,7 @@
 if helpers.stage ~= "runtime" then return {} end
 
 local migrator = require("backend.migrations.migrator")
+local Object = require("backend.data.Object")
 local Factory = require("backend.data.Factory")
 
 local _porter = {}
@@ -64,7 +65,7 @@ function _porter.process_export_string(player, export_string)
     -- Include the modset at export time to be displayed to the user if a factory is invalid
     local import_table = {export_modset = export_table.export_modset, factories = {}}  ---@type ImportTable
 
-    if not pcall(function()  -- Unpacking and validating could be pcall-ed separately, but that's too many slow pcalls
+    if not Object.try_without_index(function()
         for _, packed_factory in pairs(export_table.factories) do
             local unpacked_factory = Factory.unpack(packed_factory)
             table.insert(import_table.factories, unpacked_factory)
@@ -168,6 +169,7 @@ function _porter.add_factories(player, export_string)
 
     for _, factory in pairs(import_table.factories) do
         district:insert(factory)
+        factory:index()
         if not factory.valid then factory:repair(player) end
         solver.update(player, factory)
         first_factory = first_factory or factory

@@ -15,6 +15,17 @@
 local methods = {}
 
 local Object = {}  -- class annotation purposefully not attached
+local defer_index = false
+
+-- A preview owns its objects until it is inserted into a district. Keep the existing
+-- index readable to the callback, but do not publish partial or abandoned objects.
+function Object.try_without_index(callback)
+    local previous = defer_index
+    defer_index = true
+    local ok, err = pcall(callback)
+    defer_index = previous
+    return ok, err
+end
 
 ---@param data table
 ---@param class string
@@ -35,7 +46,7 @@ function Object.init(data, class, metatable)
     storage.next_object_ID = storage.next_object_ID + 1
 
     -- If the index doesn't exist yet, it will be filled in later
-    if OBJECT_INDEX then OBJECT_INDEX[object.id] = object end
+    if OBJECT_INDEX and not defer_index then OBJECT_INDEX[object.id] = object end
 
     return object  ---@as Object
 end
