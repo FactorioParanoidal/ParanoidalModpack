@@ -1,16 +1,17 @@
 local chunkQueue = {}
 
-function chunkQueue.isLive(map, chunk)
+local function is_live(map, chunk)
     if type(chunk) ~= "table" then
         return false
     end
     local column = map[chunk.x]
     return column and column[chunk.y] == chunk
 end
+chunkQueue.isLive = is_live
 
 function chunkQueue.get(map, index)
     local chunk = map.processQueue[index]
-    if chunkQueue.isLive(map, chunk) then
+    if is_live(map, chunk) then
         local repair = map.chunkQueueRebuild
         local mapped = repair and repair.slots[chunk]
         if not mapped or repair.indices[mapped] == index then return chunk end
@@ -85,12 +86,13 @@ function chunkQueue.maintain(map, discard)
     local last = math.min(n, rebuild.next + 255)
     for i = rebuild.next, last do
         local chunk = old[i]
-        if chunkQueue.isLive(map, chunk) and not rebuild.slots[chunk] then
+        local live = is_live(map, chunk)
+        if live and not rebuild.slots[chunk] then
             local slot = #rebuild.queue + 1
             rebuild.queue[slot] = chunk
             rebuild.indices[slot] = i
             rebuild.slots[chunk] = slot
-        elseif discard and type(chunk) == "table" and not chunkQueue.isLive(map, chunk) then
+        elseif discard and type(chunk) == "table" and not live then
             discard(map, chunk)
             old[i] = false
         end
