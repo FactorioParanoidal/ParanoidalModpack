@@ -147,6 +147,19 @@ local function inside_factory(surface)
 	return api and api.is_factorissimo_surface and remote.call("factorissimo", "is_factorissimo_surface", surface)
 end
 
+local function create_replacement_stage(surface, name, position, force, quality, previous_unit, keep_indestructible)
+	local entity = surface.create_entity{name = name, position = position, force = force, quality = quality}
+	if not (entity and entity.valid) then return nil end
+	if keep_indestructible then entity.destructible = false end
+	local re2 = remote.interfaces["RocketExplosions2"]
+	if previous_unit and re2 and re2.transfer_stage_protection then
+		local transferred, keep = remote.call("RocketExplosions2", "transfer_stage_protection", previous_unit, entity)
+		if transferred and keep then keep_indestructible = true end
+	end
+	script.raise_script_built{entity = entity}
+	if entity.valid then return entity, keep_indestructible end
+end
+
 function upgrade_construction_site(silo_data)
 if silo_data.unpaid or silo_data.transfer then return end -- also applies to remote upgrades
 
@@ -203,23 +216,27 @@ if stage==6 then upgrade_to=final_building
 	end
 
 
-silo.destroy()
-local new_stage = surface.create_entity{name = upgrade_to, position = position, force=force, raise_built=true,quality=quality}
+local previous_unit = silo.unit_number
+local keep_indestructible = silo_data.keep_indestructible and not silo.destructible
+if not silo.destroy() then return silo end
+local new_stage, inherited_indestructible = create_replacement_stage(surface, upgrade_to, position, force, quality, previous_unit, keep_indestructible)
+if not new_stage then return nil end
 
-if new_stage and new_stage.valid then 
-	if math.random(0,1)==0 then CallFrenzyAttack(new_stage.surface,new_stage) end
-	if last_user then new_stage.last_user = last_user end
-	if  upgrade_to~=final_building then 
-		local silo_data = {silo=new_stage,bar_back=nil,progress_bar=nil,work_value=work,final_building=final_building, stage=stage}
-		table.insert (storage.rsc_silo_under_construction,silo_data)
-		check_construction_site(silo_data)
-		if storage.st_not_removable_site then new_stage.minable_flag=false end -- Factorio 2.1: LuaEntity::minable is read-only
-		else
-		if storage.st_not_removable_silo then new_stage.minable_flag=false end
-		end
-		
-	script.raise_event(on_silo_stage_finished, {created_entity = new_stage})
-	end
+if math.random(0,1)==0 then CallFrenzyAttack(new_stage.surface,new_stage) end
+if not new_stage.valid then return nil end
+if last_user then new_stage.last_user = last_user end
+local successor = new_stage
+if upgrade_to ~= final_building then
+	local next_record = {silo=new_stage,bar_back=nil,progress_bar=nil,work_value=work,final_building=final_building,
+		stage=stage,keep_indestructible=inherited_indestructible}
+	table.insert(storage.rsc_silo_under_construction, next_record)
+	successor = check_construction_site(next_record)
+	if new_stage.valid and storage.st_not_removable_site then new_stage.minable_flag=false end
+elseif storage.st_not_removable_silo then
+	new_stage.minable_flag=false
+end
+if new_stage.valid then script.raise_event(on_silo_stage_finished, {created_entity = new_stage}) end
+if successor and successor.valid then return successor end
 end
 end
 
@@ -227,7 +244,7 @@ end
 
 
 function check_construction_site(silo_data)
-if site_copies.on_hold(silo_data) then return end
+if site_copies.on_hold(silo_data) then return silo_data.silo end
 local entity=silo_data.silo
 local progress=entity.products_finished 
 local max_progress=silo_data.work_value
@@ -235,8 +252,7 @@ local max_progress=silo_data.work_value
 if progress>=max_progress then 
 	entity.disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
 	if entity.get_output_inventory().get_item_count()<1 or in_list(storage.automated_forces,entity.force.name) then
-		upgrade_construction_site(silo_data) 
-		return 
+		return upgrade_construction_site(silo_data)
 		end
 		
 	end
@@ -292,6 +308,7 @@ if (entity.energy>0 or (not visible_to)) then
 		end
 	end
 	end
+return entity
 end
 
 -- Paranoidal: walks the list backwards, so removing an invalid site does not skip the next one
@@ -545,7 +562,9 @@ end
 -- rocket silo thrown back to stage 4 by a launch failure (RocketExplosions2). Nothing may stand there.
 -- args: surface (LuaSurface), position, force, stage, quality (name or prototype; a defect becomes
 -- normal), final_building (default 'rocket-silo'), last_user (LuaPlayer, optional).
--- Returns the new site entity, or nil when it cannot be created.
+-- protection_predecessor: the unit number of the retired silo, only for an exact rollback.
+-- keep_indestructible: inherit a non-temporary restriction through an immediate stage change.
+-- Returns the surviving site/stage, or nil when none could be created.
 function interface.create_site(args)
 local stage = args.stage
 if type(stage) ~= 'number' or stage < 2 or stage > 6 then return nil end
@@ -557,16 +576,18 @@ local name = 'rsc-silo-stage' .. stage .. sufix
 if not prototypes.entity[name] then return nil end
 local surface = args.surface
 if not (surface and surface.valid) or inside_factory(surface) then return nil end
-local ent = surface.create_entity{name = name, position = args.position, force = args.force, raise_built = true, quality = site_quality(args.quality)}
-if not (ent and ent.valid) then return nil end
+local ent, inherited_indestructible = create_replacement_stage(surface, name, args.position, args.force, site_quality(args.quality),
+	args.protection_predecessor, args.keep_indestructible)
+if not ent then return nil end
 if args.last_user and args.last_user.valid then ent.last_user = args.last_user end
 local work_value = storage.st_insert_material_work
 if stage == 3 then work_value = storage.st_remove_stone_work end
-local silo_data = {silo = ent, bar_back = nil, progress_bar = nil, work_value = work_value, final_building = final_building, stage = stage}
+local silo_data = {silo = ent, bar_back = nil, progress_bar = nil, work_value = work_value, final_building = final_building,
+	stage = stage, keep_indestructible = inherited_indestructible}
 table.insert (storage.rsc_silo_under_construction, silo_data)
-check_construction_site(silo_data)
-if storage.st_not_removable_site then ent.minable_flag = false end
-return ent
+local successor = check_construction_site(silo_data)
+if ent.valid and storage.st_not_removable_site then ent.minable_flag = false end
+return successor
 end
 		-- Returns :
 		-- event.created_entity = The new entity created (next stage building)

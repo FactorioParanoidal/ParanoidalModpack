@@ -378,6 +378,7 @@ end
 -- Scheduler
 
 local on_tick
+local running_jobs
 local bind_saved_labels = false
 
 local function register_tick()
@@ -417,8 +418,33 @@ end
 
 local function protect(entity, fraction, tick)
 	entity.health = entity.max_health * fraction
+	local unit = entity.unit_number
+	storage.silo_protections = storage.silo_protections or {}
+	local protections = storage.silo_protections
+	local record = protections[unit]
+	if not record then
+		record = {entity = entity, unit = unit, restore = entity.destructible, count = 0}
+		protections[unit] = record
+	end
+	record.count = record.count + 1
 	entity.destructible = false
-	schedule({tick = tick + PROTECT_TICKS, action = "unprotect", entity = entity, until_tick = tick + PROTECT_MAX_TICKS})
+	schedule({tick = tick + PROTECT_TICKS, action = "unprotect", protection = record, until_tick = tick + PROTECT_MAX_TICKS})
+end
+
+-- All deadlines, including ones already removed into the tick's due list,
+-- follow the same record. Only a producer that retired the exact stage calls this.
+local function transfer_stage_protection(previous_unit, successor)
+	local protections = storage.silo_protections
+	local record = protections and protections[previous_unit]
+	if not record or record.entity.valid or not (successor and successor.valid) then return false end
+	local unit = successor.unit_number
+	if not unit or protections[unit] then return false end
+	protections[previous_unit] = nil
+	record.restore = record.restore and successor.destructible
+	record.entity, record.unit = successor, unit
+	protections[unit] = record
+	successor.destructible = false
+	return true, not record.restore
 end
 
 local function alert(force, entity, kind, tick)
@@ -458,12 +484,24 @@ local function spill_modules(surface, position, force, modules)
 	return count
 end
 
+local function has_legacy_protection(entity)
+	local function contains(jobs)
+		for _, job in pairs(jobs or {}) do
+			if job.action == "unprotect" and not job.protection and job.entity == entity then return true end
+		end
+	end
+	return contains(storage.pending) or contains(running_jobs)
+end
+
 -- Replaces the silo by a stage 4 construction site (or, without Rocket-Silo-Construction, a new silo).
 -- The modules of the silo are thrown out on the ground around the site (put back into a new silo).
 -- Returns the new entity, whether it is a construction site, and the number of modules thrown out.
 local function throw_back(silo)
 	local surface, position, force = silo.surface, silo.position, silo.force
 	local name, quality, last_user = silo.name, silo.quality.name, silo.last_user
+	local previous_unit = silo.unit_number
+	local owned = storage.silo_protections and storage.silo_protections[previous_unit]
+	local keep_indestructible = not silo.destructible and not owned and not has_legacy_protection(silo)
 	if string.sub(quality, 1, 10) == "ic-defect-" then
 		quality = "normal"
 	end
@@ -474,13 +512,19 @@ local function throw_back(silo)
 	if remote.interfaces[RSC] and remote.interfaces[RSC].create_site then
 		site = remote.call(RSC, "create_site", {
 			surface = surface, position = position, force = force, stage = 4,
-			quality = quality, final_building = name, last_user = last_user,
+			quality = quality, final_building = name, last_user = last_user, protection_predecessor = previous_unit,
+			keep_indestructible = keep_indestructible,
 		})
 	end
 	if site and site.valid then
 		return site, true, spill_modules(surface, position, force, modules)
 	end
-	site = surface.create_entity({name = name, position = position, force = force, quality = quality, raise_built = true})
+	site = surface.create_entity({name = name, position = position, force = force, quality = quality})
+	if site and site.valid then
+		if keep_indestructible then site.destructible = false end
+		transfer_stage_protection(previous_unit, site)
+		script.raise_script_built{entity = site}
+	end
 	if site and site.valid then
 		if last_user then
 			site.last_user = last_user
@@ -556,14 +600,24 @@ local function run(job, tick)
 	if job.action == "fail" then
 		carry_out_failure(job, tick)
 	elseif job.action == "unprotect" then
-		local entity = job.entity
-		if entity and entity.valid then
-			if tick < (job.until_tick or 0) and entity.surface.count_entities_filtered({type = "fire", position = entity.position, radius = FIRE_RADIUS, limit = 1}) > 0 then
-				job.tick = tick + FIRE_CHECK_TICKS
-				schedule(job)
-			else
-				entity.destructible = true
+		local record = job.protection
+		local entity = record and record.entity or job.entity
+		local valid = entity and entity.valid
+		if valid and tick < (job.until_tick or 0) and entity.surface.count_entities_filtered({type = "fire", position = entity.position, radius = FIRE_RADIUS, limit = 1}) > 0 then
+			job.tick = math.min(tick + FIRE_CHECK_TICKS, job.until_tick)
+			schedule(job)
+			return
+		end
+		if record then
+			record.count = record.count - 1
+			if record.count == 0 then
+				storage.silo_protections[record.unit] = nil
+				if valid and record.restore then entity.destructible = true end
 			end
+		elseif valid and not (storage.silo_protections and storage.silo_protections[entity.unit_number]) then
+			-- A pre-existing job has no original flag. Keep its saved release on
+			-- the same entity, but do not infer ownership for a different stage.
+			entity.destructible = true
 		end
 	elseif job.action == "refresh_launch_count" then
 		if job.force and job.force.valid then refresh(job.force) end
@@ -600,9 +654,11 @@ on_tick = function(event)
 		end
 	end
 	storage.pending, storage.next_job_tick = keep, earliest
+	running_jobs = due
 	for _, job in ipairs(due) do
 		run(job, event.tick)
 	end
+	running_jobs = nil
 	register_tick()
 end
 
@@ -787,6 +843,7 @@ end)
 -- Remote interface
 
 remote.add_interface("RocketExplosions2", {
+	transfer_stage_protection = transfer_stage_protection,
 	-- Table of the success chance parts for a rocket silo (see reliability()).
 	get_reliability = function(silo)
 		if silo and silo.valid and silo.type == "rocket-silo" and not exempt(silo) then

@@ -14,6 +14,7 @@ Date: 26. 09. 2025
     - Update both existing progress lines when Alt visibility changes, use the fixed recipes’ statistics flag, and label the scope of the material total without charging a repair for the initial site.
     - Preserve legacy construction stages inside Factorissimo instead of removing them when the next stage is prohibited. Reject new scripted sites there before creation.
     - Restore excavation recipe availability for every force, including sparse force indices.
+    - Hand temporary accident protection to the actual replacement before build handlers run. Keep the old stage if destruction fails and return the surviving stage after an immediate upgrade.
     - The total construction cost includes fluids and excludes skipped stages. The same stage breakdown is available in the player window, server stdout and RCON.
     - Paranoidal: removing a lost construction site no longer skips the next site in the list for a second (the list is walked backwards).
     - Paranoidal: at stage 6 the concrete and hazard concrete were placed twice; for the Space Exploration launch pad the second time overwrote the wider border.

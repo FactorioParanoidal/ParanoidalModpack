@@ -26,6 +26,7 @@ Date: 2026-10-30
   Bugfixes:
     - Announce a silo reaching full reliability after experience or research changes as well as a launch order. Remove only the matching accident alert for its original recipients.
     - Report a failed replacement separately from the health of a real silo or construction site.
+    - Track overlapping new protection deadlines independently and pass them to the precise replacement stage. Do not remove pre-existing indestructibility on a tracked silo.
     - Remove reliability labels from the ledger when their silos are destroyed.
     - Fix the indentation of the 1.1.3 and 1.1.4 changelog entries.
     - The researched level was one too high from level 6 on (a level counted before it was researched, the infinite level 7 counted as researched one level early).
