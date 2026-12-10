@@ -211,7 +211,7 @@ local function step()
 	if n == 0 then return end
 	local count = math.ceil(n * STEP / INTERVAL)
 	local pos = s.pos
-	local dropped = {}
+	local dropped
 	for _ = 1, count do
 		if pos > n then pos = 1 end
 		local rec = list[pos]
@@ -223,12 +223,15 @@ local function step()
 			list[pos] = list[n]
 			list[n] = nil
 			n = n - 1
+			dropped = dropped or {}
 			dropped[#dropped + 1] = rec
 			if n == 0 then break end
 		end
 	end
 	s.pos = pos
-	for _, rec in ipairs(dropped) do replaced(rec) end
+	if dropped then
+		for _, rec in ipairs(dropped) do replaced(rec) end
+	end
 end
 
 -- Keep the earlier zzz handlers of the shared events, as the neighbouring modules do.
