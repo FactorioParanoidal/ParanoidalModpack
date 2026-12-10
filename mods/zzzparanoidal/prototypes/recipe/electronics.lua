@@ -368,7 +368,7 @@ data:extend({
 	{
 		type = "recipe",
 		name = "angels-iron-gear-wheel-stack-casting-fast",
-		categories = {"angels-strand-casting"},
+		categories = {"angels-strand-casting-2"},
 		subgroup = "angels-iron-casting",
 		enabled = false,
 		energy_required = 2,
@@ -429,7 +429,7 @@ data:extend({
 	{
 		type = "recipe",
 		name = "angels-steel-gear-wheel-stack-casting-fast",
-		categories = {"angels-strand-casting"},
+		categories = {"angels-strand-casting-2"},
 		subgroup = "angels-steel-casting",
 		enabled = false,
 		energy_required = 2,

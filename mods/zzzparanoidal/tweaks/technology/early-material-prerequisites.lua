@@ -39,6 +39,7 @@ local prerequisites = {
     { "angels-advanced-chemistry-3", "mercury-processing-1" },
     { "offshore-mk3-pump", "bob-titanium-processing" },
     { "processing-unit", "angels-rubber" },
+    { "processing-unit", "automation-3" }, -- Процессор и продвинутый интерфейс не помещаются в МК2.
     { "bob-boiler-4", "angels-tungsten-smelting-1" },
     { "texugo-wind-turbine3", "electric-energy-distribution-2" },
     { "angels-coolant-2", "angels-steel-smelting-3" },
@@ -75,6 +76,11 @@ local prerequisites = {
     { "life-support-systems", "advanced-osmium-smelting" },
     { "life-support-systems", "bob-productivity-module-8" },
     { "space-thrusters", "advanced-osmium-smelting" },
+    -- Рецепты с жидкостями в сборочном автомате и зависимые от них цепочки.
+    { "electric-engine", "automation-2" },
+    { "angels-ore-powderizer", "automation-2" },
+    { "angels-plastic-1", "automation-2" },
+    { "angels-stone-smelting-2", "automation-2" },
     -- Машины и материалы для открываемых рецептов (аудит свежего дампа).
     { "angels-bio-paper-1", "angels-basic-chemistry" },
     { "angels-bio-wood-processing", "angels-bio-farm-1" },
@@ -133,6 +139,11 @@ local prerequisites = {
     { "pickup-tower-1", "radar" },
     { "roboport-interface", "radar" },
 }
+-- Затравка для фрагментов требует порошок скорлупы из измельчителя МК2.
+local flotation = data.raw.technology["angels-ore-advanced-floatation"]
+if flotation and flotation.enabled ~= false and not flotation.hidden then
+    prerequisites[#prerequisites + 1] = { "angels-bio-processing-crystal-shard-1", flotation.name }
+end
 for _, pair in ipairs(prerequisites) do
     if data.raw.technology[pair[1]] and data.raw.technology[pair[2]] then
         paralib.bobmods.lib.tech.add_prerequisite(pair[1], pair[2])

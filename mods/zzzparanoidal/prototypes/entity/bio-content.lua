@@ -924,7 +924,7 @@ data:extend({ -- ###############################################################
 		crafting_categories = { "biofarm-mod-bioreactor", "biofarm-mod-bioreactor-2", "biofarm-mod-bioreactor-3" },
 		ingredient_count = 3,
 		crafting_speed = 2,
-		energy_usage = "300W",
+		energy_usage = "300kW",
 		module_specification = {
 			module_slots = 3,
 		},
