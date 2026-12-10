@@ -9,6 +9,8 @@ Version: 9.1.3
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).
+  Bugfixes:
+    - Declare the magnesium icon sizes on the layers so standalone loading does not depend on the pack's icon fallback.
 ---------------------------------------------------------------------------------------------------
 Version: 0.17.10
 Date: 29.09.2019

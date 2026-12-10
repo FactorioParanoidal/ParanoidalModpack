@@ -37,6 +37,8 @@ for _, metal in ipairs(metals) do
 		recipe.hidden = nil
 
 		remove_unlock(data.raw.technology[metal.old], recipe_name)
+		-- The non-smooth branch already declares the same recipe on tier 2.
+		remove_unlock(data.raw.technology["remelting-tier-2"], recipe_name)
 		remove_unlock(technology, recipe_name)
 		technology.effects = technology.effects or {}
 		table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe_name })
