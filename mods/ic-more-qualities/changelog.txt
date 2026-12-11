@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.5
+  Optimizations:
+    - Rebuild defect silhouettes in one search per surface instead of one per grade, retaining grade and smoke order.
   Locale:
     - Each quality-control technology lists its own change to random defects and distinguishes them from defects inherited from ingredients.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

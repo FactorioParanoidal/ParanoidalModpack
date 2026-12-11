@@ -184,10 +184,18 @@ function M.redraw_all()
     M.clear_all()
     if not rendering then return end -- test mocks
     for _, surface in pairs(game.surfaces) do
-        for grade = 1, 5 do
-            for _, entity in pairs(surface.find_entities_filtered({type = rules.types, quality = "ic-defect-" .. grade})) do
-                M.draw(entity)
+        -- Defect grades share a quality level. Group by exact name, retaining the
+        -- grade order (and the search order within each grade) of the smoke list.
+        local by_grade = {{}, {}, {}, {}, {}}
+        for _, entity in ipairs(surface.find_entities_filtered({type = rules.types})) do
+            local grade = GRADE[entity.quality.name]
+            if grade then
+                local group = by_grade[grade]
+                group[#group + 1] = entity
             end
+        end
+        for grade = 1, 5 do
+            for _, entity in ipairs(by_grade[grade]) do M.draw(entity) end
         end
     end
 end
