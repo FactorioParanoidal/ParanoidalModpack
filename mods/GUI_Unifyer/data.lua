@@ -94,7 +94,6 @@ local sprites = {
     -- DORMANT | "solarcalc_button",
     -- DORMANT | "somezoom_in_button",
     -- DORMANT | "somezoom_out_button",
-    -- DORMANT | "spacemod_button",
     -- DORMANT | "teamcoop_button2",
     -- DORMANT | "teleportation_button",
     -- DORMANT | "thefatcontroller_button",

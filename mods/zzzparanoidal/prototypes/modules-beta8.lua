@@ -31,13 +31,6 @@ if not settings.startup["bobmods-assembly-electronicmachines"].value then
     for _, name in ipairs({"bob-electronics-machine-1", "bob-electronics-machine-2", "bob-electronics-machine-3",
         "electronics-machine-4", "electronics-machine-5"}) do excluded[name] = true end
 end
--- SpaceX ship research and components exist only with SpaceX.
-if not mods["SpaceModFeorasFork"] then
-    for _, name in ipairs({
-        "ftl-propulsion", "space-assembly", "spaceship-command", "assembly-robot", "astrometrics", "command",
-        "ftl-drive", "life-support", "protection-field-goopless", "space-thruster",
-    }) do excluded[name] = true end
-end
 local function present(entries)
     local result = {}
     for _, entry in ipairs(entries) do

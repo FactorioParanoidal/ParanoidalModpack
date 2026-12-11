@@ -10,7 +10,6 @@ local rail_support_power = require("controls.rail-support-power")
 rail_support_power.install() -- Кабель в опорах эстакадных рельсов (только с elevated-rails).
 require("controls.battery-locomotive-return").install() -- Аккумулятор BET при разборке MU-и hiend-локомотивов.
 require("controls.torch-no-loot") -- Разобранный факел пропадает целиком.
-require("controls.spacex-button-force") -- Кнопка SpaceX не остаётся после выхода из Песочницы.
 local turret_deploy = require("controls.turret-deploy")
 turret_deploy.install() -- Построенная турель включается через несколько секунд (настройки карты).
 local turret_priority_groups = require("controls.turret-priority-groups")

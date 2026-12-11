@@ -14,15 +14,6 @@ local function add_delivery(name, material)
   data:extend({ delivery })
 end
 
-local function add_science_ingredient(tech_name, pack)
-  local tech = technology[tech_name]
-  if not (tech and tech.unit and tech.unit.ingredients) then return end
-  for _, ingredient in pairs(tech.unit.ingredients) do
-    if (ingredient.name or ingredient[1]) == pack then return end
-  end
-  table.insert(tech.unit.ingredients, { pack, 1 })
-end
-
 recipe["advanced-assembler"].ingredients = {
   { type = "item", name = "bob-assembling-machine-6", amount = 50 },
   { type = "item", name = "bob-advanced-processing-unit", amount = 200 },
@@ -321,54 +312,4 @@ if mods["Kux-OrbitalIonCannon"] and technology["orbital-ion-cannon"] then
   bobmods.lib.tech.remove_prerequisite("orbital-ion-cannon", "rocket-silo")
   technology["auto-targeting"].unit.count = 25000
   technology["orbital-ion-cannon"].unit.count = 20000
-end
-
-if mods["SpaceModFeorasFork"] and settings.startup["ERPCTbaAB2-integrate-spacex"].value then
-  bobmods.lib.tech.add_prerequisite("fusion-reactor", "orbital-assembler-power-problem")
-  bobmods.lib.tech.add_prerequisite("orbital-ai-core", "ftl-propulsion")
-  bobmods.lib.tech.add_prerequisite("orbital-autonomous-fabricators", "space-station-assembly")
-  bobmods.lib.tech.add_prerequisite("space-assembly", "space-assembler-theory")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "astrometrics")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "fuel-cells")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "fusion-reactor")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "habitation")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "life-support-systems")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "protection-fields")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "space-casings")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "space-thrusters")
-  bobmods.lib.tech.add_prerequisite("space-station-assembly", "spaceship-command")
-  bobmods.lib.tech.add_prerequisite("spy-shuttle", "space-telescope")
-
-  bobmods.lib.tech.remove_prerequisite("space-assembly", "rocket-silo")
-  bobmods.lib.tech.remove_prerequisite("space-station-assembly", "extremely-advanced-rocket-payloads")
-
-  add_science_ingredient("space-assembly", "space-science-pack")
-  add_science_ingredient("space-assembly", "utility-science-pack")
-  add_science_ingredient("space-casings", "space-science-pack")
-  add_science_ingredient("space-casings", "utility-science-pack")
-  add_science_ingredient("space-construction", "space-science-pack")
-  add_science_ingredient("space-construction", "utility-science-pack")
-  add_science_ingredient("protection-fields", "space-science-pack")
-  add_science_ingredient("fusion-reactor", "space-science-pack")
-  add_science_ingredient("space-thrusters", "space-science-pack")
-  add_science_ingredient("space-thrusters", "utility-science-pack")
-  add_science_ingredient("fuel-cells", "space-science-pack")
-  add_science_ingredient("habitation", "space-science-pack")
-  add_science_ingredient("life-support-systems", "space-science-pack")
-  add_science_ingredient("spaceship-command", "space-science-pack")
-
-  if mods["angelsbioprocessing"] and recipe["life-support"] and recipe["life-support"].ingredients then
-    table.insert(recipe["life-support"].ingredients, { type = "item", name = "angels-desert-5-seed", amount = 50 })
-    table.insert(recipe["life-support"].ingredients, { type = "item", name = "angels-swamp-5-seed", amount = 50 })
-    table.insert(recipe["life-support"].ingredients, { type = "item", name = "angels-temperate-5-seed", amount = 50 })
-  end
-
-  if mods["bobrevamp"] and settings.startup["ERPCTbaAB2-use-heat-shield-tile"].value and recipe["hull-component"] then
-    local production_setting = settings.startup["SpaceX-production"]
-    local production_cost = production_setting and production_setting.value or 1
-    recipe["hull-component"].ingredients = {
-      { type = "item", name = "low-density-structure", amount = 250 * production_cost },
-      { type = "item", name = "bob-heat-shield-tile", amount = 100 * production_cost },
-    }
-  end
 end

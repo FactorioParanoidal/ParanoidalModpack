@@ -9,6 +9,7 @@ Date: 2026-11-01
   Major Features:
     - One mod instead of Clowns-Processing 2.0.14 (MadClown01's Processing), Clowns-Nuclear 2.0.08 (MadClown01's Vanilla Nuclear) and Clowns-AngelBob-Nuclear 2.0.13 (MadClown01's AngelBob Nuclear) by MadClown01 and Pezzawinkle. Item, fluid, recipe, technology, entity, subgroup and locale key names are unchanged, so buildings, items and research of existing saves stay.
   Changes:
+    - Remove the unused subgroup for the old SpaceX ship.
     - Each stage runs the former mods in their old order (Nuclear, Processing, AngelBob). The mod loads after paranoidal-petrochem, so the nuclear part now comes after Angel's Smelting, Bioprocessing and Industries instead of right after Angel's Petrochem.
     - Removed the startup settings MCP_enable_centrifuges (always switched off with Bob's Assembly), fluid-cleanup (its Bob's fluid group does not exist in Bob's 2.x) and artillery-shells (on in the build): the nuclear and thermonuclear artillery shells are always there; the Clowns centrifuges mk2/mk3 and their technologies are gone with their setting.
     - Removed: the empty control.lua of Clowns-Nuclear, the Clowns-Processing 1.3.19 migration (an old 1.1 reset that would run again under the new name), the Industrial Revolution 3, Early Nuclear Power, pyrawores, SpaceMod and Bob's bullet branches (mods not in the build), the branches for builds without Angel's Petrochem, commented-out code, todo files, unused and duplicate graphics (the AngelBob part shared 31 pictures byte for byte with the nuclear part) and the German locales.

@@ -3,8 +3,8 @@
 -- данных остаются как источник науки для их исследований; орбитальный солнечный коллектор остаётся и
 -- открывается «Проблемой потребляемой мощности орбитальных сборщиков» вместо своего исследования.
 -- Обсерватории, зонды, картографический шаттл, сборка станции, AI-ядро и бесконечные бонусы скрыты;
--- прототипы остаются для ссылок стороннего кода. При SpaceX файл ничего не делает.
-if mods["SpaceModFeorasFork"] or not mods["expanded-rocket-payloads-continued"] then return end
+-- прототипы остаются для ссылок стороннего кода.
+if not mods["expanded-rocket-payloads-continued"] then return end
 
 local technologies = {
 	"ground-telescope", "space-telescope", "spy-shuttle", "advanced-probe", "orbital-solar-collector",

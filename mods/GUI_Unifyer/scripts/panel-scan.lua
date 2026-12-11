@@ -6,7 +6,6 @@ local order = {
     "paranoidal_autofill_button", "WideChests_merge-chest-button", "ptt_toolbar_toggle",
     "bpsb-toggle-gui-sb-toggle-shortcut", "btcharxp", "module_inserter_config_button",
     "fp_button_toggle_interface", "helmod_planner-command",
-    -- DORMANT | "space_toggle_button", -- SpaceMod / SpaceModFeorasFork (SpaceX)
     "factorissimo_dispatch_button", "my-droids-button", "bnl_journal_button", "creative-mod_main-menu-open-button",
 }
 local rank = {}

@@ -3,11 +3,9 @@
 require("__zzzparanoidal__.paralib")
 
 -- Без открывающей технологии рецепт только засоряет меню и Factoriopedia: скрываем.
--- spacex-combinator-stage — открывается только при SpaceX-split-combinator;
 -- *-dropship-unboxing — ERPCTbaAB2 заменяет их на random-dropship-unboxing;
 -- angels-gas-nitrogen-monoxide-2 — в Beta 8 намеренно не открывался (oberhaul-petrochem-port.lua).
 local hide_candidates = {
-	"spacex-combinator-stage",
 	"copper-dropship-unboxing",
 	"iron-dropship-unboxing",
 	"angels-gas-nitrogen-monoxide-2",

@@ -41,26 +41,24 @@ return function(branch)
         end
     end
 
-    if not mods["SpaceModFeorasFork"] then
-        -- ERP's thorium alternative lost its unlock; keep the uranium recipe and the generator.
-        local rtg, thorium = "radioisotope-thermoelectric-generator", "radioisotope-thermoelectric-generator-thorium"
-        local recipe, alternate = data.raw.recipe[rtg], data.raw.recipe[thorium]
-        local function produces_generator(definition)
-            local results = definition and definition.results
-            return results and #results == 1 and results[1].type == "item" and results[1].name == rtg
-        end
-        if recipe and not recipe.hidden and produces_generator(recipe) and produces_generator(alternate) then
-            branch({}, {thorium}, rtg, nil, {locked_recipe = thorium})
-        end
-
-        -- Keep the Angels fuel and spent cell. Surviving Bob-cell consumers retain the old loop.
-        if data.raw.item["angels-depleted-thorium-fuel-cell"] then
-            branch({"bob-thorium-fuel-cell", "bob-thorium-plutonium-fuel-cell", "bob-depleted-thorium-fuel-cell"},
-                {"bob-thorium-fuel-cell", "bob-thorium-plutonium-fuel-cell", "bob-thorium-fuel-reprocessing"},
-                "angels-thorium-fuel-cell")
-        end
-        branch({}, {"bob-thorium-processing"}, "bob-thorium-232")
+    -- ERP's thorium alternative lost its unlock; keep the uranium recipe and the generator.
+    local rtg, thorium = "radioisotope-thermoelectric-generator", "radioisotope-thermoelectric-generator-thorium"
+    local recipe, alternate = data.raw.recipe[rtg], data.raw.recipe[thorium]
+    local function produces_generator(definition)
+        local results = definition and definition.results
+        return results and #results == 1 and results[1].type == "item" and results[1].name == rtg
     end
+    if recipe and not recipe.hidden and produces_generator(recipe) and produces_generator(alternate) then
+        branch({}, {thorium}, rtg, nil, {locked_recipe = thorium})
+    end
+
+    -- Keep the Angels fuel and spent cell. Surviving Bob-cell consumers retain the old loop.
+    if data.raw.item["angels-depleted-thorium-fuel-cell"] then
+        branch({"bob-thorium-fuel-cell", "bob-thorium-plutonium-fuel-cell", "bob-depleted-thorium-fuel-cell"},
+            {"bob-thorium-fuel-cell", "bob-thorium-plutonium-fuel-cell", "bob-thorium-fuel-reprocessing"},
+            "angels-thorium-fuel-cell")
+    end
+    branch({}, {"bob-thorium-processing"}, "bob-thorium-232")
 
     -- These plate-to-melt loops are disabled by anti-exploit. Chrome and manganese
     -- use the similar IDs for a working primary smelt; do not include them here.

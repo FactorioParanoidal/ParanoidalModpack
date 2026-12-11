@@ -2,6 +2,7 @@
 Version: 9.1.0
 Date: 2026-11-22
   Changes:
+    - Remove the retired SpaceX button registry and labels.
     - Paranoidal: style and highlight the owner-created Droid Menu button; the mod owns all clicks.
     - Paranoidal: park integrations absent from both builds and stop registering their dedicated GUI sprites and styles. Keep the source blocks and assets for restoration, with Space Age and Space Exploration compatibility intact.
   Bugfixes:

@@ -4,13 +4,6 @@ data:extend(
 		type = "recipe-category",
 		name = "sluicing"
 	},
-	--Most intermediates (raw material subgroup) seem to be like aa or something similar
-	{
-		type = "item-subgroup",
-		name = "spacex",
-		group = "intermediate-products",
-		order = "b-c",
-	},
 	{
 		type = "item-group",
 		name = "equipment",
