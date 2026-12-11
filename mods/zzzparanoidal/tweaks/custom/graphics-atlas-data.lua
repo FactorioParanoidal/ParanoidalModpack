@@ -3,7 +3,7 @@
 -- прототипа, hidden, число кадров, путь|размер иконки), неподходящие пропускаются.
 local D = {}
 
--- Пиксельно одинаковые файлы: копия -> канонический файл (мод канонического файла).
+-- Пути к каноническим файлам (обычно пиксельные дубли); намеренные замены отмечены.
 -- Factorio 2.1: убраны две пары, у которых файл __base__ в 2.1.24 перерисован и уже не совпадает с копией (иконка
 -- основы нефтезавода Reskins и иконка signal-science-pack; проверка test-runs/_port21-work/s5/atlas_check21.py).
 D.file_remap = {
@@ -44,13 +44,6 @@ D.file_remap = {
 	["__Paranoidal-Rampant__/graphics/acid-projectile-purple/acid-projectile-purple-shadow.png"] = { "__base__/graphics/entity/acid-projectile/projectile-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/area-mining-drill/area-mining-drill-radius-visualization.png"] = { "__base__/graphics/entity/pumpjack/pumpjack-radius-visualization.png", "base" },
 	-- Same visible black pixels and alpha; the stock shadows serve every wall and gate tier.
-	["__aai-industry__/graphics/entity/steel-gate/gate-horizontal-shadow.png"] = { "__base__/graphics/entity/gate/gate-horizontal-shadow.png", "base" },
-	["__aai-industry__/graphics/entity/steel-gate/gate-rail-horizontal-shadow-left.png"] = { "__base__/graphics/entity/gate/gate-rail-horizontal-shadow-left.png", "base" },
-	["__aai-industry__/graphics/entity/steel-gate/gate-rail-horizontal-shadow-right.png"] = { "__base__/graphics/entity/gate/gate-rail-horizontal-shadow-right.png", "base" },
-	["__aai-industry__/graphics/entity/steel-gate/gate-rail-vertical-shadow-left.png"] = { "__base__/graphics/entity/gate/gate-rail-vertical-shadow-left.png", "base" },
-	["__aai-industry__/graphics/entity/steel-gate/gate-rail-vertical-shadow-right.png"] = { "__base__/graphics/entity/gate/gate-rail-vertical-shadow-right.png", "base" },
-	["__aai-industry__/graphics/entity/steel-gate/gate-vertical-shadow.png"] = { "__base__/graphics/entity/gate/gate-vertical-shadow.png", "base" },
-	["__aai-industry__/graphics/entity/steel-gate/gate-wall-patch-shadow.png"] = { "__base__/graphics/entity/gate/gate-wall-patch-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/steel-wall/wall-corner-left-shadow.png"] = { "__base__/graphics/entity/wall/wall-corner-left-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/steel-wall/wall-corner-right-shadow.png"] = { "__base__/graphics/entity/wall/wall-corner-right-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/steel-wall/wall-ending-left-shadow.png"] = { "__base__/graphics/entity/wall/wall-ending-left-shadow.png", "base" },
@@ -62,8 +55,9 @@ D.file_remap = {
 	["__aai-industry__/graphics/entity/steel-wall/wall-t-shadow.png"] = { "__base__/graphics/entity/wall/wall-t-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/steel-wall/wall-vertical-shadow.png"] = { "__base__/graphics/entity/wall/wall-vertical-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/concrete-gate/gate-horizontal-shadow.png"] = { "__base__/graphics/entity/gate/gate-horizontal-shadow.png", "base" },
-	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-base-horizontal.png"] = { "__aai-industry__/graphics/entity/steel-gate/gate-rail-base-horizontal.png", "aai-industry" },
-	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-base-vertical.png"] = { "__aai-industry__/graphics/entity/steel-gate/gate-rail-base-vertical.png", "aai-industry" },
+	-- Use the vanilla rail bases shared with steel gates (intentional visual change).
+	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-base-horizontal.png"] = { "__base__/graphics/entity/gate/gate-rail-base-horizontal.png", "base" },
+	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-base-vertical.png"] = { "__base__/graphics/entity/gate/gate-rail-base-vertical.png", "base" },
 	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-horizontal-shadow-left.png"] = { "__base__/graphics/entity/gate/gate-rail-horizontal-shadow-left.png", "base" },
 	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-horizontal-shadow-right.png"] = { "__base__/graphics/entity/gate/gate-rail-horizontal-shadow-right.png", "base" },
 	["__aai-industry__/graphics/entity/concrete-gate/gate-rail-vertical-shadow-left.png"] = { "__base__/graphics/entity/gate/gate-rail-vertical-shadow-left.png", "base" },
@@ -81,8 +75,9 @@ D.file_remap = {
 	["__aai-industry__/graphics/entity/concrete-wall/wall-t-shadow.png"] = { "__base__/graphics/entity/wall/wall-t-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/concrete-wall/wall-vertical-shadow.png"] = { "__base__/graphics/entity/wall/wall-vertical-shadow.png", "base" },
 	["__aai-industry__/graphics/entity/stone-gate/gate-horizontal-shadow.png"] = { "__base__/graphics/entity/gate/gate-horizontal-shadow.png", "base" },
-	["__aai-industry__/graphics/entity/stone-gate/gate-rail-base-horizontal.png"] = { "__aai-industry__/graphics/entity/steel-gate/gate-rail-base-horizontal.png", "aai-industry" },
-	["__aai-industry__/graphics/entity/stone-gate/gate-rail-base-vertical.png"] = { "__aai-industry__/graphics/entity/steel-gate/gate-rail-base-vertical.png", "aai-industry" },
+	-- Use the vanilla rail bases shared with steel gates (intentional visual change).
+	["__aai-industry__/graphics/entity/stone-gate/gate-rail-base-horizontal.png"] = { "__base__/graphics/entity/gate/gate-rail-base-horizontal.png", "base" },
+	["__aai-industry__/graphics/entity/stone-gate/gate-rail-base-vertical.png"] = { "__base__/graphics/entity/gate/gate-rail-base-vertical.png", "base" },
 	["__aai-industry__/graphics/entity/stone-gate/gate-rail-horizontal-shadow-left.png"] = { "__base__/graphics/entity/gate/gate-rail-horizontal-shadow-left.png", "base" },
 	["__aai-industry__/graphics/entity/stone-gate/gate-rail-horizontal-shadow-right.png"] = { "__base__/graphics/entity/gate/gate-rail-horizontal-shadow-right.png", "base" },
 	["__aai-industry__/graphics/entity/stone-gate/gate-rail-vertical-shadow-left.png"] = { "__base__/graphics/entity/gate/gate-rail-vertical-shadow-left.png", "base" },

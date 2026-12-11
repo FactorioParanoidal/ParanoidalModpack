@@ -27,8 +27,8 @@ concrete.resistances = data.raw.wall["concrete-wall"].resistances
 local steel = table.deepcopy(concrete)
 steel.name = "steel-gate"
 steel.minable.result = "steel-gate"
-steel.icon = "__aai-industry__/graphics/icons/steel-gate.png"
-util.replace_filenames_recursive(steel, "concrete-gate", "steel-gate")
+steel.icon = "__base__/graphics/icons/gate.png"
+util.replace_filenames_recursive(steel, "__aai-industry__/graphics/entity/concrete-gate/", "__base__/graphics/entity/gate/")
 
 steel.max_health = data.raw.wall["steel-wall"].max_health
 steel.next_upgrade = nil

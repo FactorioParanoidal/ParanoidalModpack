@@ -153,7 +153,7 @@ data:extend({
   {
     type = "item",
     name = "steel-gate",
-    icon = "__aai-industry__/graphics/icons/steel-gate.png",
+    icon = "__base__/graphics/icons/gate.png",
     order = "c[steel-wall]b[steel-gate]",
     place_result = "steel-gate",
     stack_size = 50,
