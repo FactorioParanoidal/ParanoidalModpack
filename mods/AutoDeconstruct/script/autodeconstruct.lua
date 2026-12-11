@@ -13,13 +13,10 @@ local BELT_INACTIVITY_TIME = 180
 local BELT_TIMEOUT = 1800
 
 
-local function map_to_string(t)
-  local s = "{"
-  for k,_ in pairs(t) do
-    s = s..tostring(k)..","
-  end
-  s = s.."}"
-  return s
+local cancelling_pipe_order
+
+local function describe(entity)
+  return {name=entity.name, position=entity.position, surface={name=entity.surface.name}}
 end
 
 local function find_all_entities(entity_type)
@@ -279,7 +276,7 @@ function autodeconstruct.on_resource_depleted(event)
 end
 
 function autodeconstruct.on_cancelled_deconstruction(event)
-  if event.player_index ~= nil then return end  -- Don't override player commands to cancel deconstruction
+  if event.player_index ~= nil or event.entity == cancelling_pipe_order then return end
 
   if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(event.entity.position) .. " — время ожидания сноса истекло, повторная проверка"}) end
   -- If another mod cancelled deconstruction of a miner, check this miner again
@@ -287,16 +284,18 @@ function autodeconstruct.on_cancelled_deconstruction(event)
 end
 
 
-local function deconstruct_tiles(entity)
-  if settings.global["autodeconstruct-remove-tiles"].value then
-    entity.surface.deconstruct_area{area=entity.bounding_box, force=entity.force, super_forced=true}
+local function deconstruct_tiles(entity, pipe_plan)
+  if entity.valid and settings.global["autodeconstruct-remove-tiles"].value then
+    local area = entity.bounding_box
+    if not pipe_plan or not pipeutil.plan_uses_area(pipe_plan, area) then
+      entity.surface.deconstruct_area{area=area, force=entity.force, super_forced=true}
+    end
   end
 end
 
 
-local function deconstruct_beacons(drill)
-  local beacons = drill.get_beacons()
-  if beacons == nil then return end   -- Drills that don't accept beacons return nil intead of empty list
+local function deconstruct_beacons(beacons, drill, pipe_plan)
+  if not beacons then return end
   for _,beacon in pairs(beacons) do
     if beacon.valid and not beacon.to_be_deconstructed() and not storage.blacklist[beacon.name] then
       local beacon_busy = false
@@ -310,9 +309,9 @@ local function deconstruct_beacons(drill)
         end
       end
       if not beacon_busy then
-        local ent_dat = {name=beacon.name, position=beacon.position}
+        local ent_dat = describe(beacon)
         if beacon.order_deconstruction(beacon.force) then
-          deconstruct_tiles(beacon)
+          deconstruct_tiles(beacon, pipe_plan)
           if beacon and beacon.valid then
             debug_message_with_position(beacon, "помечено для сноса")
           else
@@ -372,13 +371,12 @@ local function log_belts(belts, label)
   log(label..":\n"..serpent.block(log_list))
 end
 
-local function deconstruct_belts(drill)
+local function deconstruct_belts(target, drill)
   local to_deconstruct_list = {}
   local to_deconstruct_map = {}
   local deconstruct_wired = settings.global["autodeconstruct-remove-wired-belts"].value
-  
-  -- 1. Check if the target of this drill is a belt
-  local target = find_target(drill)
+
+  -- Check if the saved target of this drill is a belt.
   if not target or not target.valid or not (target.type == "transport-belt" or target.type == "underground-belt" or target.type == "splitter") then
     return
   end
@@ -529,10 +527,8 @@ local function deconstruct_belts(drill)
 end
   
 
-local function deconstruct_target(drill)
-  local target = find_target(drill)
-
-  if target ~= nil and target.minable and target.prototype.selectable_in_game and not storage.blacklist[target.name] then
+local function deconstruct_target(target, drill, pipe_plan)
+  if target and target.valid and target.minable and target.prototype.selectable_in_game and not storage.blacklist[target.name] then
     if target.type == "logistic-container" or target.type == "container" or target.type == "linked-container" then
       local targeting = find_targeting(target, {'mining-drill', 'inserter', 'assembling-machine', 'furnace', 'loader', 'loader-1x1'})
 
@@ -547,12 +543,12 @@ local function deconstruct_target(drill)
 
         if chest_is_idle then
           -- we are the only one targeting
+          local ent_dat = describe(target)
           if target.to_be_deconstructed() then
             target.cancel_deconstruction(target.force)
           end
-          local ent_dat = {name=target.name, position=target.position}
-          if target.order_deconstruction(target.force) then
-            deconstruct_tiles(target)
+          if target.valid and target.order_deconstruction(target.force) then
+            deconstruct_tiles(target, pipe_plan)
             if target and target.valid then
               debug_message_with_position(target, "помечено для сноса")
             else
@@ -589,28 +585,13 @@ local function order_deconstruction(drill)
   end
   
   
-  local has_fluid = false
-  local pipeType = nil
-  local pipesToBuild = nil
-  if drill.fluids_count > 0 then -- Factorio 2.1: LuaEntity::fluidbox removed
-    has_fluid = true
-    if not settings.global['autodeconstruct-remove-fluid-drills'].value then
-      debug_message_with_position(drill, "содержит жидкость, снос таких буров выключен, пропуск")
-      return
-    end
-    -- Select the pipe to use for replacements, based on connection categories, collision masks, and available logistics inventory
-    pipesToBuild = pipeutil.find_pipes_to_build(drill)
-    --pipeType = settings.global['autodeconstruct-pipe-name'].value
-    pipeType = pipeutil.choose_pipe(drill, pipesToBuild)
-    
-    if #pipesToBuild > 0 and not pipeType then
-      debug_message_with_position(drill, "требуются трубы, но их тип не задан, пропуск")
-      return
-    end
+  local has_fluid = drill.fluids_count > 0
+  if has_fluid and not settings.global['autodeconstruct-remove-fluid-drills'].value then
+    debug_message_with_position(drill, "есть жидкостное хранилище, снос таких буров выключен, пропуск")
+    return
   end
 
-  
-  
+
   if not settings.global['autodeconstruct-remove-wired'].value then
     if drill.get_circuit_network(defines.wire_connector_id.circuit_red) or drill.get_circuit_network(defines.wire_connector_id.circuit_green) then
       debug_message_with_position(drill, "подключено к логической сети, снос таких объектов выключен, пропуск")
@@ -638,53 +619,67 @@ local function order_deconstruction(drill)
     return
   end
 
-  -- end guards
-
-  if settings.global['autodeconstruct-remove-target'].value then
-    deconstruct_target(drill)
-  end
-  
-  if settings.global['autodeconstruct-remove-beacons'].value then
-    deconstruct_beacons(drill)
-  end
-
-  if settings.global['autodeconstruct-remove-belts'].value then
-    deconstruct_belts(drill)
-  end
-  
-  local ent_dat = {name=drill.name, position=drill.position}
-  
-  local pipe_ghosts = {}
+  local ent_dat = describe(drill)
+  local pipe_plan
   if has_fluid and settings.global['autodeconstruct-build-pipes'].value then
-    debug_message_with_position(drill, "попытка разместить призраки труб")
-    pipe_ghosts = pipeutil.build_pipes(drill, pipeType, pipesToBuild)
-  end
-  
-  if drill.order_deconstruction(drill.force) then
-    -- tile deconstruction order would also destroy pipe ghosts, so skip fluid drills
-    if #pipe_ghosts == 0 then
-      deconstruct_tiles(drill)
-    end
-    
-    if drill and drill.valid then
-      debug_message_with_position(drill, "помечено для сноса")
-      -- Check for inserters providing fuel to this miner
-      if drill.valid and drill.burner then
-        local targeting = find_targeting(drill, {'inserter'})
-        for _,e in pairs(targeting) do
-          e.order_deconstruction(e.force)
-          deconstruct_tiles(e)
-        end
+    local connections = pipeutil.find_pipes_to_build(drill)
+    if #connections >= 2 then
+      local pipe = pipeutil.choose_pipe(drill, connections)
+      if not pipe then return end
+      pipe_plan = pipeutil.build_pipes(drill, pipe, connections)
+      if not pipe_plan then
+        debug_message_with_position(ent_dat, "не удалось соединить все точки планом труб, бур оставлен")
+        return
       end
-    else
-      if storage.debug then msg_all({"autodeconstruct-err-specific", util.positiontostr(ent_dat.position) .. " " .. ent_dat.name .. " — снесено немедленно, дополнительных действий нет" }) end
+      if not drill.valid or drill.to_be_deconstructed(drill.force) then return end
+      local mining_target = drill.mining_target
+      if drill.status ~= defines.entity_status.no_minable_resources or (mining_target and mining_target.valid and mining_target.amount > 0) then
+        pipeutil.discard_plan(pipe_plan)
+        return
+      end
     end
-  else
-    -- If deconstruction fails, delete our preemptive pipe ghosts
-    for _,g in pairs(pipe_ghosts) do
-      if g.valid then g.destroy() end
+  end
+
+  -- Marking the drill can remove its drop target or the drill itself. Only read these now;
+  -- do not issue auxiliary orders until the drill order has been accepted.
+  local remove_target = settings.global['autodeconstruct-remove-target'].value
+  local remove_belts = settings.global['autodeconstruct-remove-belts'].value
+  local drop = (remove_target or remove_belts) and find_target(drill)
+  local beacons = settings.global['autodeconstruct-remove-beacons'].value and drill.get_beacons()
+  local force = drill.force
+  if not drill.order_deconstruction(force) or (drill.valid and not drill.to_be_deconstructed(force)) then
+    if pipe_plan then pipeutil.discard_plan(pipe_plan) end
+    msg_all({"autodeconstruct-err-specific", util.positiontostr(ent_dat.position) .. " " .. ent_dat.name .. " — не удалось пометить для сноса" })
+    return
+  end
+
+  if pipe_plan and not pipeutil.plan_is_connected(pipe_plan) then
+    -- A synchronous listener can disturb even an accepted plan during marking.
+    if drill.valid then
+      cancelling_pipe_order = drill
+      drill.cancel_deconstruction(force)
+      cancelling_pipe_order = nil
+      if drill.valid and not drill.to_be_deconstructed(force) then pipeutil.discard_plan(pipe_plan) end
     end
-    msg_all({"autodeconstruct-err-specific", util.positiontostr(drill.position) .. " " .. drill.name .. " — не удалось пометить для сноса" })
+    debug_message_with_position(ent_dat, "план труб нарушен при заказе на снос, дополнительные заказы не выданы")
+    return
+  end
+
+  if remove_target then deconstruct_target(drop, drill.valid and drill or nil, pipe_plan) end
+  deconstruct_beacons(beacons, drill.valid and drill or nil, pipe_plan)
+  if remove_belts then deconstruct_belts(drop, drill.valid and drill or nil) end
+
+  if not drill.valid then
+    debug_message_with_position(ent_dat, "бур снесён немедленно")
+    return
+  end
+  if not pipe_plan then deconstruct_tiles(drill) end
+  if not drill.valid then return end
+  debug_message_with_position(drill, "помечено для сноса")
+  if drill.burner then
+    for _,e in pairs(find_targeting(drill, {'inserter'})) do
+      if e.valid and e.order_deconstruction(e.force) then deconstruct_tiles(e, pipe_plan) end
+    end
   end
 end
 

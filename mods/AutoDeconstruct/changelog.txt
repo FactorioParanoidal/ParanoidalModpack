@@ -12,6 +12,8 @@ Date: 2026-07-29
   Changes:
     - Moved the autodeconstruct surface blacklist to a mod-data entry so other mods can add to it. (thanks to PizzaPlanner)
   Bugfixes:
+    - When pipe replacement is enabled, require one connected ghost plan at junctions before ordering a drill removed. Do not select pipes when replacement is disabled or there are fewer than two endpoints.
+    - Delay related removal orders until the drill order succeeds. Failed attempts discard only their own ghosts and leave pre-existing plans intact.
     - Recheck drill depletion and belt eligibility before deferred removal; use the saved logistics point while waiting for pickups.
     - Consider each beacon independently and use Factorio 2 direction encoding for belt side loading.
     - Match replacement pipe stock by quality and report only links in the accepted ghost plan, including failed placements.

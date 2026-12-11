@@ -5,9 +5,14 @@ local vectorSub = math2d.position.subtract
 
 pipeutil = {}
 
+local function position_key(x, y)
+  return x .. ':' .. y
+end
+
 local function build_arm(place, offset, origin)
   local x, y = offset.x or offset[1], offset.y or offset[2]
-  local endpoint = place(origin.x + x, origin.y + y)
+  local endpoint = position_key(origin.x + x, origin.y + y)
+  place(origin.x + x, origin.y + y)
   -- Walk in X first, then Y; stop short if the drill center is off-grid.
   while math.abs(x) >= 0.75 do
     x = x + (x > 0 and -1 or 1)
@@ -22,42 +27,57 @@ end
 
 local steps = {{1,0}, {-1,0}, {0,1}, {0,-1}}
 
-local function position_key(x, y)
-  return x .. ':' .. y
+local function ghost_position(plan, key, ghost)
+  if ghost and ghost.valid and ghost.type == "entity-ghost" and ghost.ghost_name == plan.name and ghost.force == plan.force then
+    local pos = ghost.position
+    if position_key(pos.x, pos.y) == key then return pos end
+  end
 end
 
--- Count endpoints that reach another endpoint in the accepted plan, not just
--- the proposed arms. Refusal of a central tile can break all the links.
-local function count_connected_endpoints(pipes, endpoints)
-  local accepted, seen = {}, {}
-  for _,ghost in ipairs(pipes) do
-    if ghost.valid then
-      local pos = ghost.position
-      accepted[position_key(pos.x, pos.y)] = ghost
+-- All endpoints must join the same component, not several separate pairs.
+local function count_connected_endpoints(plan)
+  local first = plan.endpoints[1]
+  local origin = ghost_position(plan, first, plan.nodes[first])
+  if not origin then return 0 end
+  local seen, queue, i = {[first] = true}, {origin}, 1
+  while queue[i] do
+    local pos = queue[i]
+    for _,step in ipairs(steps) do
+      local key = position_key(pos.x + step[1], pos.y + step[2])
+      if not seen[key] then
+        local neighbor = ghost_position(plan, key, plan.nodes[key])
+        if neighbor then
+          seen[key] = true
+          queue[#queue+1] = neighbor
+        end
+      end
     end
+    i = i + 1
   end
   local connected = 0
-  for _,first in ipairs(pipes) do
-    if first.valid and not seen[first] then
-      local component, i, count = {first}, 1, 0
-      seen[first] = true
-      while component[i] do
-        local ghost = component[i]
-        if endpoints[ghost] then count = count + endpoints[ghost] end
-        local pos = ghost.position
-        for _,step in ipairs(steps) do
-          local neighbor = accepted[position_key(pos.x + step[1], pos.y + step[2])]
-          if neighbor and not seen[neighbor] then
-            seen[neighbor] = true
-            component[#component+1] = neighbor
-          end
-        end
-        i = i + 1
-      end
-      if count >= 2 then connected = connected + count end
-    end
+  for _,key in ipairs(plan.endpoints) do
+    if seen[key] then connected = connected + 1 end
   end
   return connected
+end
+
+function pipeutil.plan_is_connected(plan)
+  return count_connected_endpoints(plan) == #plan.endpoints
+end
+
+function pipeutil.discard_plan(plan)
+  for _,ghost in ipairs(plan.created) do
+    if ghost.valid then ghost.destroy() end
+  end
+end
+
+function pipeutil.plan_uses_area(plan, box)
+  for _,key in ipairs(plan.order) do
+    local p = ghost_position(plan, key, plan.nodes[key])
+    if p and p.x + 0.5 > box.left_top.x and p.x - 0.5 < box.right_bottom.x
+      and p.y + 0.5 > box.left_top.y and p.y - 0.5 < box.right_bottom.y then return true end
+  end
+  return false
 end
 
 -- Round selection box to nearest integer coordinates
@@ -71,61 +91,64 @@ end
 
 
 function pipeutil.build_pipes(drill, pipeType, pipesToBuild)
-  if #pipesToBuild < 2 then
-    debug_message_with_position(drill, "Для замены труб нужно не менее двух соединений")
-    return {}
-  end
+  if #pipesToBuild < 2 then return end
 
-  local pipes, proposed, endpoints = {}, {}, {}
   local origin, surface, force = drill.position, drill.surface, drill.force
+  local context = {name=drill.name, position=origin, surface={name=surface.name}}
   local box = snap_box_to_grid(drill.selection_box)
+  local plan = {name=pipeType.name, force=force, nodes={}, order={}, endpoints={}, created={}}
   local function place(x, y)
     local key = position_key(x, y)
-    if proposed[key] == nil then
-      local ghost = surface.create_entity{
-        name="entity-ghost", position={x=x,y=y}, force=force,
+    if plan.nodes[key] ~= nil then return end
+    local position = {x=x, y=y}
+    -- Do not overwrite another plan; compatible ghosts can be used but are not ours to destroy.
+    local existing = surface.find_entities_filtered{position=position, type="entity-ghost"}
+    local ghost
+    if #existing == 0 then
+      ghost = surface.create_entity{
+        name="entity-ghost", position=position, force=force,
         inner_name=pipeType.name, quality=pipeType.quality, raise_built=true,
       }
-      if ghost and ghost.valid then
-        proposed[key] = ghost
-        pipes[#pipes+1] = ghost
-      else
-        proposed[key] = false
-      end
+      if ghost and ghost.valid then plan.created[#plan.created+1] = ghost end
+    elseif #existing == 1 then
+      ghost = existing[1]
     end
-    return proposed[key]
+    if ghost_position(plan, key, ghost) then
+      plan.nodes[key] = ghost
+      plan.order[#plan.order+1] = key
+    else
+      plan.nodes[key] = false
+    end
   end
 
-  for _,target in ipairs(pipesToBuild) do
-    local endpoint = build_arm(place, target.offset, origin)
-    if endpoint then endpoints[endpoint] = (endpoints[endpoint] or 0) + 1 end
+  for i,target in ipairs(pipesToBuild) do
+    plan.endpoints[i] = build_arm(place, target.offset, origin)
   end
 
   -- Preserve the diagonal join for the two central ghosts of even-sized drills.
   if (box.right_bottom.x - box.left_top.x) % 2 == 0 and
      (box.right_bottom.y - box.left_top.y) % 2 == 0 then
     local center = {}
-    for _,ghost in ipairs(pipes) do
-      if ghost.valid then
-        local p = ghost.position
-        if (p.x-origin.x)^2 + (p.y-origin.y)^2 <= 1.1^2 then center[#center+1] = p end
-      end
+    for _,key in ipairs(plan.order) do
+      local p = ghost_position(plan, key, plan.nodes[key])
+      if p and (p.x-origin.x)^2 + (p.y-origin.y)^2 <= 1.1^2 then center[#center+1] = p end
     end
     if #center == 2 and center[1].x ~= center[2].x and center[1].y ~= center[2].y then
       place(center[1].x, center[2].y)
     end
   end
 
-  -- Raised build events can invalidate a ghost or toggle diagnostics during placement.
+  -- Recheck after all synchronous build handlers. This is a connected blueprint, not built pipes.
+  local connected = count_connected_endpoints(plan)
   if storage.debug then
-    local connected = count_connected_endpoints(pipes, endpoints)
     local refused = 0
-    for _,ghost in pairs(proposed) do
-      if not ghost or not ghost.valid then refused = refused + 1 end
+    for key,ghost in pairs(plan.nodes) do
+      if not ghost_position(plan, key, ghost) then refused = refused + 1 end
     end
-    debug_message_with_position(drill, ("План труб: соединено точек %d из %d, отклонено позиций: %d"):format(connected, #pipesToBuild, refused))
+    debug_message_with_position(context, ("План труб: в общем контуре %d из %d, отклонено позиций: %d"):format(connected, #pipesToBuild, refused))
   end
-  return pipes
+  if connected == #plan.endpoints then return plan end
+  pipeutil.discard_plan(plan)
 end
 
 -- Cache available pipe prototypes
