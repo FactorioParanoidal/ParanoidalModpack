@@ -484,10 +484,60 @@ local function batch_bounds(chunks, first, last)
     return {x1 = x1, x2 = x2, y1 = y1, y2 = y2}
 end
 
+local radar_names, radar_snapshot
+
+local function scan_radars(surface, owned)
+    return surface.find_entities_filtered{type = "radar", force = owned}
+end
+
+local function live_radars(surface, owned)
+    if not radar_names then
+        radar_names = {}
+        for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "radar"}}) do
+            radar_names[#radar_names + 1] = name
+        end
+    end
+    if #radar_names == 0 then return scan_radars(surface, owned) end
+    local total, forces = 0, {}
+    for _, name in ipairs(owned) do
+        local force = game.forces[name]
+        forces[force.index] = true
+        for _, radar in ipairs(radar_names) do total = total + force.get_entity_count(radar) end
+    end
+
+    -- These are global engine counts, including other surfaces and unraised builds. A set of
+    -- distinct, live, matching radar references of the same size must be the whole set.
+    local snapshot = radar_snapshot
+    if snapshot and snapshot.surface == surface and #snapshot.radars == total then
+        local complete = true
+        for i, radar in ipairs(snapshot.radars) do
+            if not (radar.valid and radar.type == "radar" and radar.surface == surface
+                and forces[radar.force_index] and radar.unit_number == snapshot.units[i]) then
+                complete = false
+                break
+            end
+        end
+        if complete then return snapshot.radars end
+    end
+
+    radar_snapshot = nil
+    local found = scan_radars(surface, owned)
+    if #found == total then
+        local units, seen = {}, {}
+        for i, radar in ipairs(found) do
+            local unit = radar.unit_number
+            if not unit or seen[unit] then return found end
+            units[i], seen[unit] = unit, true
+        end
+        radar_snapshot = {surface = surface, radars = found, units = units}
+    end
+    return found
+end
+
 local function live_radar_coverage(surface, owned, bounds)
     if not bounds or #owned == 0 then return end
-    local radars = surface.find_entities_filtered{type = "radar", force = owned}
-    -- One live query per deletion batch, with no index entries for radars outside the batch.
+    local radars = live_radars(surface, owned)
+    -- Positions and quality are live, even when the complete membership proved unchanged.
     local index
     for _, radar in pairs(radars) do
         local p, r = radar.position, radar_radius(radar)
@@ -631,6 +681,7 @@ function update_tick_handler()
             if job.state ~= "preview" then busy = true break end
         end
     end
+    if not busy then radar_snapshot = nil end
     if busy ~= ticking then
         script.on_event(defines.events.on_tick, busy and on_tick or nil)
         ticking = busy
@@ -701,6 +752,7 @@ local function confirm(player)
     close_dialog(player)
     if not (job and job.state == "preview") then return end
     if not is_admin(player) then return cancel_job(player.index) end
+    if job.mode == "trim" then radar_snapshot = nil end
     job.state = "delete"
     job.i, job.deleted, job.skipped = 1, 0, 0
     job.forces = force_sets()
@@ -836,6 +888,7 @@ end)
 
 script.on_configuration_changed(function()
     radar_ranges = {}
+    radar_names, radar_snapshot = nil, nil
     init_storage()
     update_tick_handler()
 end)

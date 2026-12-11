@@ -15,6 +15,7 @@ Date: 2026-10-31
   Graphics:
     - The icon is renamed to graphics/chunk-eraser.png; it and thumbnail.png are recompressed (pingo -s4 -quality=45, lossy, same dimensions): 59.9 -> 33.5 KB, worst PSNR 34.4 dB.
   Optimizations:
+    - Reuse the radar list during trim when live force counts and references prove it complete; still read current positions and quality, and fall back to a full search otherwise.
     - Merge equal adjacent rows of map-trim highlights into taller rectangles; coverage stays complete and the confirmed chunk order is unchanged.
     - Reuse trim candidate coordinates in the deletion list and preview, and register the tick handler only when work starts or stops. The full preview and deletion order are unchanged.
     - Chunks are checked by entity counts with a limit instead of building entity lists; classification and deletion run a batch per tick (128 checked, 64 deleted), so large areas do not freeze the game; on_tick is registered only while a job runs.
