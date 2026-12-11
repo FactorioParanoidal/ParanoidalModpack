@@ -84,13 +84,16 @@ end
 local valve_names = {}
 for name in pairs(valves) do valve_names[#valve_names + 1] = name end
 
----@param force ForceID
+---@param force LuaForce
+---@param presence table<uint32, table<uint32, boolean>>?
 ---@return LuaEntity[]
-local function find_bad_valves(force)
+local function find_bad_valves(force, presence)
     local bad = {}
     for _, surface in pairs(game.surfaces) do
-        for _, valve in pairs(surface.find_entities_filtered{ name = valve_names, force = force }) do
-            if valve_is_bad(valve) then bad[#bad + 1] = valve end
+        if not presence or presence[surface.index][force.index] then
+            for _, valve in pairs(surface.find_entities_filtered{ name = valve_names, force = force }) do
+                if valve_is_bad(valve) then bad[#bad + 1] = valve end
+            end
         end
     end
     return bad
@@ -253,8 +256,18 @@ script.on_configuration_changed(function(data)
     storage.labels = {}
     update_label_listener()
 
+    -- Most forces have no valves. Keep the original filtered search (and warning order)
+    -- on surfaces where that force actually has one.
+    local presence = {}
+    for _, surface in pairs(game.surfaces) do
+        local forces = {}
+        presence[surface.index] = forces
+        for _, valve in pairs(surface.find_entities_filtered{ name = valve_names }) do
+            forces[valve.force_index] = true
+        end
+    end
     for _, force in pairs(game.forces) do
-        local bad = find_bad_valves(force)
+        local bad = find_bad_valves(force, presence)
         if #bad > 0 then
             force.print{ "valves.warn-all-found-extended", #bad }
             print_bad(force, bad)
