@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.3.8
 Date: 2026-06-01
+  Changes:
+    - Remove the unused hidden alien lab decoration setting and its translations. Lab sprites are unchanged.
   Bugfixes:
     - Use the five bob-shot sprites in the shot directory for ground variations.
   Graphics:

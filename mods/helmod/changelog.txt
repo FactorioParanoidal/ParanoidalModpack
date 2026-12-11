@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
   Changes:
+    - Remove the obsolete beacon list filter checkbox and its labels; the selector uses fixed rules. The separate beacon module filter is unchanged.
     - Remove migrations for saves from before the Factorio 2.1 port.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

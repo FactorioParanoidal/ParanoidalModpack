@@ -5,6 +5,7 @@ Version: 1.26.0
   Bugfixes:
     - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:
+    - Update the Orphan Finder hotkey description and remove labels for obsolete Helmod and Bob's Reskins settings.
     - Renamed the hot thorium fluid to «Ториевый солевой расплав» in Russian.
     - Distinguished natural gas liquids from liquefied natural gas in the Russian fluid name.
     - Clarified the Russian laser turret setting: the pack keeps its idle drain for the base and Bob laser turrets.
