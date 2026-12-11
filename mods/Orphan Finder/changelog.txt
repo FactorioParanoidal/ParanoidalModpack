@@ -4,6 +4,7 @@ Date: 25. 01. 2025
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
+    - Use Control+Shift+O by default so searching for orphans does not change a Bob's inserter drop range.
     - Rewrote control script to better support modded underground pipes with multiple connections
   Bugfixes:
     - A second underground belt or pipe end completed by a script now clears resolved markers just like a robot build.

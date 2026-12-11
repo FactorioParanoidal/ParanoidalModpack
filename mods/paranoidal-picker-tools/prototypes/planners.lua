@@ -10,7 +10,7 @@ data:extend{{
 data:extend{{
     type = 'custom-input',
     name = 'picker-next-planner',
-    key_sequence = 'ALT + Q',
+    key_sequence = 'ALT + P',
     consuming = 'none'
 }}
 
