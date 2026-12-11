@@ -26,8 +26,8 @@ local ENERGY = require("shared").energy
 local function rebuild_all()
 	shield.init_storage()
 	shield.compute_levels()
-	repair.rebuild()
-	shield.full_rescan()
+	local towers = repair.rebuild()
+	shield.full_rescan(towers)
 	for _, player in pairs(game.connected_players) do
 		repair.on_placement_context{player_index = player.index}
 	end

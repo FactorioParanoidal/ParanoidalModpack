@@ -1250,8 +1250,8 @@ function S.compute_levels()
 	end
 end
 
--- Rebuild everything from the map: towers, buffers (also removes ownerless ones), coverage.
-function S.full_rescan()
+-- Rebuild buffers (including removal of ownerless ones) and coverage for the ordered repair snapshot.
+function S.full_rescan(tower_groups)
 	local tick = game.tick
 	for unit, entry in pairs(disabled) do
 		if not entry.turret.valid then
@@ -1280,11 +1280,10 @@ function S.full_rescan()
 			found[i].destroy()
 		end
 	end
-	for _, surface in pairs(game.surfaces) do
-		local found = surface.find_entities_filtered({name = TOWER})
+	for _, found in ipairs(tower_groups) do
 		for i = 1, #found do
 			local e = found[i]
-			add_gen(e, energy_of[e.unit_number] or 0, tick)
+			if e.valid then add_gen(e, energy_of[e.unit_number] or 0, tick) end
 		end
 	end
 end

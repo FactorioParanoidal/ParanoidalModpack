@@ -760,11 +760,15 @@ function R.rebuild()
       eei.destroy()
     end
   end
+  local towers = {}
   for _, surface in pairs(game.surfaces) do
-    for _, entity in pairs(surface.find_entities_filtered{name = TURRET}) do
+    local found = surface.find_entities_filtered{name = TURRET}
+    if found[1] then towers[#towers + 1] = found end
+    for _, entity in pairs(found) do
       add_turret(entity)
     end
   end
+  return towers
 end
 
 function R.on_load()
