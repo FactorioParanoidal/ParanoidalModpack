@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.5
   Optimizations:
+    - Skip mode twin and beacon surface searches when no such entities exist; still migrate and rebuild the scheduler on configuration changes.
     - Rebuild defect silhouettes in one search per surface instead of one per grade, retaining grade and smoke order.
   Locale:
     - Each quality-control technology lists its own change to random defects and distinguishes them from defects inherited from ingredients.

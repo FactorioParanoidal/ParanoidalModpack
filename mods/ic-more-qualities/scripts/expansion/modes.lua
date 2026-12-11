@@ -451,6 +451,17 @@ function M.revert(record)
     return new
 end
 
+-- Entity counts cover all forces and surfaces. A positive count keeps the original per-surface searches.
+local function has_mode_entities(wanted)
+    for _, force in pairs(game.forces) do
+        for _, name in ipairs(wanted) do
+            if force.get_entity_count(name) > 0 then return true end
+        end
+    end
+    return false
+end
+
+
 -- Configuration change with defects on. Layout 1 (until 2026-11-02: the machine slowed by script with a hidden
 -- power interface) becomes twins; twins that lost their modes go back to the original; every twin on the map
 -- gets a record; beacons of no record (a cloned area, a lost record) go.
@@ -494,8 +505,8 @@ function M.rescan()
     local wanted = {names.mode_beacon}
     for _, name in ipairs(twins) do wanted[#wanted + 1] = name end
     local beacons = {}
-    for _, surface in pairs(game.surfaces) do
-        if #twins > 0 then
+    if #twins > 0 and has_mode_entities(wanted) then
+        for _, surface in pairs(game.surfaces) do
             for _, entity in pairs(surface.find_entities_filtered({name = wanted})) do
                 if entity.name == names.mode_beacon then
                     beacons[#beacons + 1] = entity
