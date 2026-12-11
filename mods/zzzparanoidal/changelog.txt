@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - The Beta 8 module lab and both super-labs use the installed base lab sound at their existing volumes; remove the two bundled copies.
     - Retire old SpaceX ship hooks and menu rows. Preserve the space tab, ERP and the Space Age reactor layout.
     - Remove retired drill Factoriopedia aliases, stale artillery layout and the closed alternate tungsten-carbide recipe.
     - Retire three hidden Bob fluids with only drain recipes, three closed alternate routes and unused machine category assignments in the main profile.

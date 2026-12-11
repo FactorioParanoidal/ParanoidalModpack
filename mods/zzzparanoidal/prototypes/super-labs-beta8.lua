@@ -80,7 +80,7 @@ for _, spec in ipairs(definitions) do
         collision_box = spec.collision, selection_box = spec.selection,
         on_animation = {layers = {on_animation}}, off_animation = {layers = {animation}},
         working_sound = {
-            sound = {filename = graphics .. "sound/lab.ogg", volume = spec.volume},
+            sound = {filename = "__base__/sound/lab.ogg", volume = spec.volume},
         },
         -- 2.0 replaces vehicle_impact_sound with impact categories.
         impact_category = "metal",

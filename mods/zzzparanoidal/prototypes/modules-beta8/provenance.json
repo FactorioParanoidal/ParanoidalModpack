@@ -1068,11 +1068,6 @@
       "source_mod": "KaoExtended",
       "source_file": "graphics/lab/lab-module-base.png",
       "sha256": "3a429d29be58dcdf4939017de04d6bd7ad4a269bad8438a7c01fbe15e2bb2dd7"
-    },
-    "__base__/sound/lab.ogg": {
-      "source_mod": "base",
-      "source_file": "sound/lab.ogg",
-      "sha256": "af9a442313064c41ad0d1f01e00c2b9fafff50ba85a837bbd2e29e269fee3804"
     }
   }
 }
