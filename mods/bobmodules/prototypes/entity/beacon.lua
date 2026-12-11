@@ -21,7 +21,8 @@ for _, name in pairs(beacons) do
       animation = {
         layers = {
           {
-            filename = "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-bottom.png",
+            filename = image_index == 1 and "__base__/graphics/entity/beacon/beacon-bottom.png"
+              or "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-bottom.png",
             width = 212,
             height = 192,
             scale = 0.5,
@@ -42,7 +43,8 @@ for _, name in pairs(beacons) do
       render_layer = "object",
       always_draw = true,
       animation = {
-        filename = "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-top.png",
+        filename = image_index == 1 and "__base__/graphics/entity/beacon/beacon-top.png"
+          or "__bobmodules__/graphics/entity/beacon/beacon-" .. image_index .. "-top.png",
         width = 96,
         height = 140,
         scale = 0.5,

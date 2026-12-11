@@ -145,6 +145,11 @@ function _sprites.create_sprite_from_icon(icon_datum, scale)
 	return convert_icon_layer_to_sprite_layer(icon_datum, scale)
 end
 
+local stock_item_lights = {
+	fuel = "__base__/graphics/icons/nuclear-fuel-light.png",
+	rocket = "__base__/graphics/icons/atomic-bomb-light.png",
+}
+
 ---@alias LightSpriteNames
 --- | "atomic-artillery-shell" The name of the sprite for a a radioactive atomic artillery shell.
 --- | "aura-bullet"            The name of the sprite for a bullet with a glowing aura.
@@ -184,7 +189,7 @@ function _sprites.get_sprite_light_layer(light_name, tint)
 	local sprite = {
 		flags = { "light", "icon" },
 		draw_as_light = true,
-		filename = "__reskins-library__/graphics/icons/lights/" .. light_name .. "-light.png",
+		filename = stock_item_lights[light_name] or "__reskins-library__/graphics/icons/lights/" .. light_name .. "-light.png",
 		size = 64,
 		mipmap_count = 4,
 		scale = 0.5,

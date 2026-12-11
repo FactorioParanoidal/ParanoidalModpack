@@ -15,14 +15,16 @@ local art = {
     armory = {picture = {370, 374, 0.2, -15.0}, shadow = {398, 402, 18.8, -19.0}, ground = {438, 458, -1.8, -20.0}},
     hydroponics = {picture = {396, 322, 0.0, -12.6}, shadow = {474, 290, 10.5, 12.4}, ground = {490, 290, 0.0, 19.9}},
     engineering = {picture = {346, 330, 0.2, -13.2}, shadow = {426, 352, 10.2, -6.7}},
-    pod = {picture = {200, 152, 0.2, -5.8}, shadow = {212, 128, 34.2, 1.2}},
+    -- The stock pod shadow has a tighter canvas; compensate by one pixel at scale 0.5.
+    pod = {picture = {200, 152, 0.2, -5.8}, shadow = {196, 114, 34.2, 0.2,
+        filename = "__base__/graphics/entity/crash-site-spaceship/spaceship-wreck-medium-2-shadow.png"}},
     safe = {picture = {184, 144, 0.2, -5.5}, shadow = {294, 164, 2.8, -3.5}},
 }
 
 local function sprite(key, kind)
     local a = art[key][kind]
     return {
-        filename = gfx .. key .. "-" .. kind .. ".png",
+        filename = a.filename or gfx .. key .. "-" .. kind .. ".png",
         priority = "very-low",
         width = a[1],
         height = a[2],

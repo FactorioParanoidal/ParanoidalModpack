@@ -87,6 +87,7 @@ Date: 2026.10.25
     - Storage schema 3: a save with older data of this mod starts the mod state over (droids and buildings on the map are picked up again, their ranks with them; kill counters start at 0).
     - The droid counter outputs every droid type as the item signal of its droid (all ranks of a kind together, flying units and Bob's drones included) plus "Droids alive"; the five per-type virtual signals and their icons are removed.
   Graphics:
+    - Тень контейнера добычи использует штатный спрайт железного сундука; параметры отрисовки не изменены.
     - Droid counter activity LED uses the 2.0 sprite size; the loot chest has a 2.0 circuit connector.
     - Symmetric selection boxes of the ground droids.
     - Deploy recipes show the droid icon.
