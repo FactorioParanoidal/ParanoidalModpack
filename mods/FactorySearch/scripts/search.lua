@@ -461,18 +461,21 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
           SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
         end
       elseif target_is_fluid then
-        if entity_type == "generator" or entity_type == "thruster" then
-          local fluid_count = entity.get_fluid_count(target_name)
-          if fluid_count > 0 then
-            SearchResults.add_entity(entity, surface_data.consumers)
-            SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
+        local consumes_fluid = false
+        if entity_type == "generator" or entity_type == "thruster" or fluid_ammo_ingredient_entities[entity_type] then
+          consumes_fluid = entity.get_fluid_count(target_name) > 0
+        elseif ingredient_entities[entity_type] then
+          -- The shared entity query also includes producers, storage and logistics.
+          for _, box in pairs(entity.prototype.fluidbox_prototypes) do
+            if box.production_type ~= "output" and box.filter and box.filter.name == target_name then
+              consumes_fluid = true
+              break
+            end
           end
-        else
-          local input_fluidbox = entity.prototype.fluidbox_prototypes[1]  -- TODO check assumption
-          if input_fluidbox and input_fluidbox.filter and input_fluidbox.filter.name == target_name then
-            SearchResults.add_entity(entity, surface_data.consumers)
-            SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
-          end
+        end
+        if consumes_fluid then
+          SearchResults.add_entity(entity, surface_data.consumers)
+          SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
         end
       end
 
@@ -489,12 +492,6 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
       if target_is_item and (entity_type == "artillery-turret" or entity_type == "artillery-wagon" or entity_type == "ammo-turret") then
         local item_count = entity.get_item_count(target_item_filter)
         if item_count > 0 then
-          SearchResults.add_entity(entity, surface_data.consumers)
-          SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
-        end
-      elseif target_is_fluid and entity_type == "fluid-turret" then
-        local fluid_count = entity.get_fluid_count(target_name)
-        if fluid_count > 0 then
           SearchResults.add_entity(entity, surface_data.consumers)
           SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
         end

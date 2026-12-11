@@ -8,6 +8,7 @@ Date: 8 June 2026
     - Paranoidal packaging: moved the upstream publication workflow out of the distributed mod into the local development workspace.
   Bugfixes:
     - Keep every linked storage location but count its stock once per group, surface and displayed cross-surface total. Separate infinite yield percentages from finite units and clarify configured constant signals.
+    - Fluid outputs no longer count as consumers. Fluid turrets are counted once, based on their actual contents.
     - Concurrent ready searches take turns without raising the shared chunk budget. A short search no longer waits for a large search on another player's surface to finish.
     - Queued searches retire with the player, restart with the current force and no longer wait for another player's debounce. Player removal also clears recent selections.
     - Search results use the viewed position for distance and cannot navigate to a replacement surface or expose results from a former force.
