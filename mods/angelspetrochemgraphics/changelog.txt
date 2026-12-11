@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
+  Changes:
+    - Удалены локальные копии ресурсов, совпадающие со штатными ресурсами Factorio 2.1.24.
   Graphics:
     - Paranoidal: Recompress the three centrifuge light sheets losslessly without changing their frame layout.
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.

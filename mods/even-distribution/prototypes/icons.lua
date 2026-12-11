@@ -11,7 +11,7 @@ data:extend{
 	{
 		type = "sprite",
 		name = "ed_trash",
-		filename = "__even-distribution__/graphics/trash.png",
+		filename = "__core__/graphics/icons/mip/trash.png",
 		priority = "extra-high-no-scale",
 		size = 32,
 		flags = {"gui-icon"},

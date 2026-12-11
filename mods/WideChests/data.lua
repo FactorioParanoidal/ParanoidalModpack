@@ -25,7 +25,7 @@ MergingChests.steel_chest_segments = {
             scale = 0.5
         },
         shadow = {
-            filename = '__WideChests__/graphics/entity/'..MergingChests.chest_names.steel..'/wide-chest/wide-chest-shadow.png',
+            filename = '__base__/graphics/entity/steel-chest/steel-chest-shadow.png',
             top_right = { x = 60, y = 0, shift = { x = 30 } },
 
             widths = { left = 0, middle = 0, right = 50 },

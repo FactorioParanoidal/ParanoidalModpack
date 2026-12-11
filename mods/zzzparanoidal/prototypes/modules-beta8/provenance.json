@@ -139,11 +139,6 @@
       "source_file": "graphics/entity/modules/beacon/slots/5-lights/1/hr-beacon-module-lights-1.png",
       "sha256": "03eeebdafc58cc0c41f6348a60a51522bec6161819204eeed03ed34108721350"
     },
-    "__base__/graphics/entity/beacon/beacon-radius-visualization.png": {
-      "source_mod": "base",
-      "source_file": "graphics/entity/beacon/beacon-radius-visualization.png",
-      "sha256": "737b45b504fa84f2baafd58dc36d03164792ead93031ad268e3487220fc0e618"
-    },
     "__reskins-library__/graphics/icons/tiers/rounded-rectangle/2.png": {
       "source_mod": "reskins-library",
       "source_file": "graphics/icons/tiers/rounded-rectangle/2.png",

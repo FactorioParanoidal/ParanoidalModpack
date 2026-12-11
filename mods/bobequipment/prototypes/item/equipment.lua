@@ -407,7 +407,7 @@ data:extend({
   {
     type = "item",
     name = "bob-personal-laser-defense-equipment-2",
-    icon = "__bobequipment__/graphics/icons/technology/personal-laser-defense-equipment-2.png",
+    icon = "__base__/graphics/equipment/personal-laser-defense-equipment.png",
     icon_size = 128,
     place_as_equipment_result = "bob-personal-laser-defense-equipment-2",
     subgroup = "military-equipment",

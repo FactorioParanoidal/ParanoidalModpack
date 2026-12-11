@@ -1066,7 +1066,7 @@ data:extend({
     type = "technology",
     name = "bob-personal-roboport-modular-equipment-1",
     icons = bobmods.lib.tech.technology_icon_constant({
-      icon = "__bobequipment__/graphics/icons/technology/personal-roboport-equipment.png",
+      icon = "__base__/graphics/equipment/personal-roboport-equipment.png",
       icon_size = 128,
     }, "__core__/graphics/icons/technology/constants/constant-equipment.png"),
     effects = {
@@ -1098,7 +1098,7 @@ data:extend({
     type = "technology",
     name = "bob-personal-roboport-modular-equipment-2",
     icons = bobmods.lib.tech.technology_icon_constant({
-      icon = "__bobequipment__/graphics/icons/technology/personal-roboport-equipment.png",
+      icon = "__base__/graphics/equipment/personal-roboport-equipment.png",
       icon_size = 128,
     }, "__core__/graphics/icons/technology/constants/constant-equipment.png"),
     effects = {
@@ -1130,7 +1130,7 @@ data:extend({
     type = "technology",
     name = "bob-personal-roboport-modular-equipment-3",
     icons = bobmods.lib.tech.technology_icon_constant({
-      icon = "__bobequipment__/graphics/icons/technology/personal-roboport-equipment.png",
+      icon = "__base__/graphics/equipment/personal-roboport-equipment.png",
       icon_size = 128,
     }, "__core__/graphics/icons/technology/constants/constant-equipment.png"),
     effects = {
@@ -1163,7 +1163,7 @@ data:extend({
     type = "technology",
     name = "bob-personal-roboport-modular-equipment-4",
     icons = bobmods.lib.tech.technology_icon_constant({
-      icon = "__bobequipment__/graphics/icons/technology/personal-roboport-equipment.png",
+      icon = "__base__/graphics/equipment/personal-roboport-equipment.png",
       icon_size = 128,
     }, "__core__/graphics/icons/technology/constants/constant-equipment.png"),
     effects = {
@@ -1210,15 +1210,15 @@ if combined_roboports == true then
   }, "__core__/graphics/icons/technology/constants/constant-equipment.png")
 
   data.raw.item["personal-roboport-mk2-equipment"].icon =
-    "__bobequipment__/graphics/icons/technology/personal-roboport-mk2-equipment.png"
+    "__base__/graphics/equipment/personal-roboport-mk2-equipment.png"
   data.raw.item["personal-roboport-mk2-equipment"].icon_size = 128
   data.raw.item["personal-roboport-mk2-equipment"].weight = 100000
   data.raw["roboport-equipment"]["personal-roboport-mk2-equipment"].sprite.filename =
-    "__bobequipment__/graphics/icons/technology/personal-roboport-mk2-equipment.png"
+    "__base__/graphics/equipment/personal-roboport-mk2-equipment.png"
   data.raw["roboport-equipment"]["personal-roboport-mk2-equipment"].sprite.width = 128
   data.raw["roboport-equipment"]["personal-roboport-mk2-equipment"].sprite.height = 128
   data.raw.technology["personal-roboport-mk2-equipment"].icons = bobmods.lib.tech.technology_icon_constant({
-    icon = "__bobequipment__/graphics/icons/technology/personal-roboport-mk2-equipment.png",
+    icon = "__base__/graphics/equipment/personal-roboport-mk2-equipment.png",
     icon_size = 128,
   }, "__core__/graphics/icons/technology/constants/constant-equipment.png")
 

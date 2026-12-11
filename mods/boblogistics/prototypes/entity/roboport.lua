@@ -15,7 +15,7 @@ data.raw.roboport["roboport"].base = {
       scale = 0.5,
     },
     {
-      filename = "__boblogistics__/graphics/entity/roboport/roboport-shadow.png",
+      filename = "__base__/graphics/entity/roboport/roboport-shadow.png",
       width = 294,
       height = 201,
       draw_as_shadow = true,
@@ -93,7 +93,7 @@ if settings.startup["bobmods-logistics-disableroboports"].value == false then
             scale = 0.5,
           },
           {
-            filename = "__boblogistics__/graphics/entity/roboport/roboport-shadow.png",
+            filename = "__base__/graphics/entity/roboport/roboport-shadow.png",
             width = 294,
             height = 201,
             draw_as_shadow = true,
@@ -222,7 +222,7 @@ if settings.startup["bobmods-logistics-disableroboports"].value == false then
             scale = 0.5,
           },
           {
-            filename = "__boblogistics__/graphics/entity/roboport/roboport-shadow.png",
+            filename = "__base__/graphics/entity/roboport/roboport-shadow.png",
             width = 294,
             height = 201,
             draw_as_shadow = true,
@@ -351,7 +351,7 @@ if settings.startup["bobmods-logistics-disableroboports"].value == false then
             scale = 0.5,
           },
           {
-            filename = "__boblogistics__/graphics/entity/roboport/roboport-shadow.png",
+            filename = "__base__/graphics/entity/roboport/roboport-shadow.png",
             width = 294,
             height = 201,
             draw_as_shadow = true,

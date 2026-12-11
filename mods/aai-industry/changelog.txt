@@ -11,6 +11,7 @@ Date: 27. 02. 2026
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 39 duplicate radius/shadow images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Changes:
+    - Тени стальных ворот, стен и малого железного столба используют штатные спрайты Factorio 2.1.24; слои и размеры сохранены.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: the on_tick handler (starting science on tick 1) is registered only until tick 1 has run; the done flag is saved so every peer derives the same registration on load.
     - Renamed the big mining drill to area mining drill to match the internal prototype name.

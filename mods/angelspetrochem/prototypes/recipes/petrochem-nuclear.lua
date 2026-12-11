@@ -268,7 +268,7 @@ data:extend({
         scale = 32 / 64,
       },
       {
-        icon = "__angelspetrochemgraphics__/graphics/icons/used-up-uranium-fuel-cell.png",
+        icon = "__base__/graphics/icons/depleted-uranium-fuel-cell.png",
         icon_size = 64,
         scale = 32 / 64 * 45 / 64,
         shift = { -7, -5 },

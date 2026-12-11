@@ -58,7 +58,7 @@ local STOP_LIGHTS = {
 
 function M.train_stops()
   local green = startup["ritnmods-bl-02"].value
-  local folder = green and "green" or "yellow"
+  local lamp_path = green and G .. "green/" or "__base__/graphics/entity/train-stop/"
   local tint = green and {0, 1, 0, 0.5} or {1, 1, 0, 0.5}
   local glow_scale = startup["ritnmods-bl-03"].value / 2
 
@@ -73,7 +73,7 @@ function M.train_stops()
             shift = util.by_pixel(d[6], d[7]), scale = glow_scale},
         }}
       end
-      picture[direction] = lamp(G .. folder .. "/" .. file, tint)
+      picture[direction] = lamp(lamp_path .. file, tint)
       red_picture[direction] = lamp("__base__/graphics/entity/train-stop/" .. file:gsub("%-light%-", "-red-light-"), {1, 0, 0, 0.5})
     end
     return {light = {intensity = 0.5, size = 3, color = {r = 1.0, g = 1.0, b = 1.0}}, picture = picture, red_picture = red_picture}

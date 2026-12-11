@@ -27,7 +27,7 @@ small_iron_electric_pole.pictures = {
     {
       direction_count = 4,
       draw_as_shadow = true,
-      filename = "__aai-industry__/graphics/entity/small-iron-electric-pole/small-iron-electric-pole-shadow.png",
+      filename = "__base__/graphics/entity/small-electric-pole/small-electric-pole-shadow.png",
       height = 52,
       priority = "extra-high",
       scale = 0.5,
