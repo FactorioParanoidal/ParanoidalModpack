@@ -129,10 +129,12 @@ script.on_init(function() --наш любимый init, запрещаем дв�
 	automatic_cursed_fmd.sync()
 	rocket_victory.sync()
 	fluid_output_wake.sync()
+	fluid_output_wake.register_dolly()
 	gas_reservoir.sync()
 end)
 
 script.on_load(function() --без дропа эволюции потому что game недоступен
+	fluid_output_wake.register_dolly()
 	-- configure_picker_dollies()
 end)
 
@@ -161,6 +163,7 @@ script.on_configuration_changed(function() --фикс эволюции при з
 	automatic_cursed_fmd.sync()
 	rocket_victory.sync()
 	fluid_output_wake.sync()
+	fluid_output_wake.register_dolly()
 	gas_reservoir.sync()
 	lab_productivity.sync()
 end)

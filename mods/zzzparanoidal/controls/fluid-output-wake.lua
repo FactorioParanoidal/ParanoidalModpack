@@ -243,6 +243,33 @@ local function on(event, handler)
 	end)
 end
 
+-- Dolly can move a tracked machine and IC can replace it before the next check.
+-- Keep the replacement locator current without polling positions on the hot path.
+local function moved(event)
+    local e = event.moved_entity
+    if not (e and e.valid and eligible[e.name]) then return end
+    local s = storage.paranoidal_fluid_output_wake
+    local id = e.unit_number
+    if not (s and id and s.set[id]) then return end
+    for _, rec in ipairs(s.list) do
+        if rec.u == id and rec.e == e then
+            rec.s, rec.p = e.surface.index, e.position
+            return
+        end
+    end
+end
+
+local dolly_event
+function M.register_dolly()
+    local iface = remote.interfaces["PickerDollies"]
+    if not (iface and iface.dolly_moved_entity_id) then return end
+    local event = remote.call("PickerDollies", "dolly_moved_entity_id")
+    if event and event ~= dolly_event then
+        on(event, moved)
+        dolly_event = event
+    end
+end
+
 function M.install()
 	for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity,
 		defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_entity_cloned }) do
