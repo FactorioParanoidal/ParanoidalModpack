@@ -389,16 +389,30 @@ end
 function M.discard_queued(index, positions)
   local q = storage.queue
   if not (q and q[1]) then return end
-  local deleted = {}
-  for _, p in ipairs(positions or {}) do
-    deleted[p.x] = deleted[p.x] or {}
-    deleted[p.x][p.y] = true
+  local only = positions and #positions == 1 and positions[1]
+  local deleted
+  if positions and not only then
+    deleted = {}
+    for _, p in ipairs(positions) do
+      deleted[p.x] = deleted[p.x] or {}
+      deleted[p.x][p.y] = true
+    end
   end
   local write = 1
   for _, job in ipairs(q) do
-    local row = positions and deleted[math.floor(job.center.x / 32)]
-    if job.surface.valid and (job.surface.index ~= index or positions and not (row and row[math.floor(job.center.y / 32)])) then
-      q[write] = job; write = write + 1
+    local surface = job.surface
+    if surface.valid then
+      local keep = surface.index ~= index
+      if not keep and positions then
+        local x = math.floor(job.center.x / 32)
+        if only then
+          keep = x ~= only.x or math.floor(job.center.y / 32) ~= only.y
+        else
+          local row = deleted[x]
+          keep = not (row and row[math.floor(job.center.y / 32)])
+        end
+      end
+      if keep then q[write] = job; write = write + 1 end
     end
   end
   for i = #q, write, -1 do q[i] = nil end

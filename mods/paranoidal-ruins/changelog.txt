@@ -8,6 +8,7 @@ Date: 2026-11-01
   Major Features:
     - One mod instead of AbandonedRuins_updated_fork 1.5.7 (Abandoned Ruins - Updated, Paranoidal fork of the core by roland77, Keysivi, Gangsir, Bilka), AbandonedRuins-base 0.1.8 (its vanilla "base" ruin set) and AbandonedRuins-paranoidal 9.1.0 (the Paranoidal ruin set, discovery journal and legendary ruins). Ruins, item, entity, force, setting, command and locale key names are unchanged; the remote interfaces "AbandonedRuins" and "AbandonedRuins-paranoidal" keep their names for the other mods.
   Optimizations:
+    - Remove queued ruins from a single deleted chunk without building a coordinate index, and skip coordinate checks for jobs on other surfaces. Queue order and spawn timing are unchanged.
     - Skip waiting-site sweeps when nothing is waiting. Keep gate ring order without sorting on movement. Reuse entity-type lists per build and compute forge hits by cell.
     - Skip the per-tick legendary construction scan when no site is building. Construction still advances at the same pace and order away from players and resumes on older saves.
     - The relic minelayer stops its population check at 24; inventory priority, quality, paid placement and random draws are unchanged.
