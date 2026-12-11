@@ -484,8 +484,22 @@ local function wrap(machine)
     return r
 end
 
+-- A zero count across both prototype sets and all forces proves that both surface scans would be empty.
+local function has_loaders()
+    for _, force in pairs(game.forces) do
+        for _, name in ipairs(shell_names) do
+            if force.get_entity_count(name) > 0 then return true end
+        end
+        for _, name in ipairs(machine_names) do
+            if force.get_entity_count(name) > 0 then return true end
+        end
+    end
+    return false
+end
+
 function M.init()
     state()
+    if not has_loaders() then return end
     -- Reconcile only this feature's native 1x2 loaders.
     -- Existing native machines are wrapped in place: contents, energy and filters survive.
     for _, surface in pairs(game.surfaces) do
