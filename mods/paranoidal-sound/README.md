@@ -12,7 +12,7 @@ Three sound packs integrated for Factorio 2.1.24, without changing combat statis
 
 The original Immersive audio credits and redistribution notice are retained verbatim in **SOUND-CREDITS.txt**. They credit Jack Martisson / Epic Thunder, Gaijin Entertainment / War Thunder, Crowbar Collective / Black Mesa, New World Interactive / Day of Infamy, Saber Interactive / Snowrunner, Wolfire Games / Receiver 2, and Wube Software / Factorio. These assets are not claimed as original Paranoidal work or relicensed by this integration.
 
-All **476 audio files** from the three installed sources are retained, including unused alternatives. The three `gun-turret-start` and three `switch-gun` files were restored byte-for-byte from the last intact Git revision before the 2022 recompression; they are not new encodings. The new Lua integration and rewrite are maintained by Paranoidal.
+The initial merge included all 476 audio files from the three sources. The mod now keeps **461 audio files**, including non-duplicate unused alternatives. Six rail footsteps and two train doors reuse sample-identical Factorio 2.1.24 files without changing variations or gains. Seven unused ore footsteps were also exact copies of samples already available in the base game. The three `gun-turret-start` and three `switch-gun` files were restored byte-for-byte from the last intact Git revision before the 2022 recompression; they are not new encodings. The new Lua integration and rewrite are maintained by Paranoidal.
 
 ## Settings
 
@@ -29,8 +29,8 @@ Changing the grenade does not change every medium explosion sharing its Sound wr
 
 ## Rewrite and corrections
 
-- Private sound libraries replace leaked data-stage globals. Compact variation constructors preserve filenames, gains and ordering.
-- All original prototype sound applications, nine runtime sound prototypes, twelve linked custom-input IDs and the inert `tracks-noise` projectile are retained. Previously unused audio is retained as resources, not indiscriminately attached to new events.
+- Private sound libraries replace leaked data-stage globals. Compact variation constructors preserve gains and ordering.
+- All original prototype sound applications, nine runtime sound prototypes, twelve linked custom-input IDs and the inert `tracks-noise` projectile are retained. Previously unused non-duplicate audio is retained as resources, not indiscriminately attached to new events.
 - One event dispatcher replaces twelve repetitive handlers. It reads the actual character/vehicle inventory with `is_empty()`, guards absent/invalid players, characters, vehicles and burners, and plays spatial sound at the entity. No tick handler, polling, persistent state, timers or inventory counting.
 - Car/tank engine loops, starts/stops, fire loops, flamethrower phases and train shutdown variations are now inside the correct Sound fields rather than ignored numeric siblings. Immersive wheel clatter uses `drive_over_tie_trigger.sound`, not the unused `drive_over_tie` field. The ignored `max_sounds_per_type` field is removed without introducing a new audio concurrency limit.
 - Nuclear sounds are selected by `play-sound` effects rather than hard-coded array slots. This preserves the camera effect that the old code accidentally overwrote, and puts the explosion and aftershock samples in their proper events. Damage/cliff/tile effects are untouched.

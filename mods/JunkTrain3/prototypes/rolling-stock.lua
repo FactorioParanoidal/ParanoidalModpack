@@ -1,5 +1,23 @@
+local stock_sound_files = {
+  ["car-crash"] = "car-crash.ogg",
+  ["car-metal-impact-2"] = "car-metal-impact-2.ogg",
+  ["car-metal-impact-4"] = "car-metal-impact-4.ogg",
+  ["car-metal-impact-5"] = "car-metal-impact-5.ogg",
+  ["car-metal-impact-6"] = "car-metal-impact-1.ogg",
+  ["train-brake-screech"] = "train-brake-screech-2.ogg",
+  ["train-brake-screech-1"] = "train-brake-screech-1.ogg",
+  ["train-door-close"] = "train-door-close.ogg",
+  ["train-door-open"] = "train-door-open.ogg",
+  ["train-tie-1"] = "train-tie-1.ogg",
+  ["train-tie-2"] = "train-tie-2.ogg",
+  ["train-tie-5"] = "train-tie-5.ogg",
+  ["train-tie-6"] = "train-tie-6.ogg",
+}
+
 local function sound(name, volume)
-  return {filename = "__JunkTrain3__/sound/" .. name .. ".ogg", volume = volume}
+  local stock_file = stock_sound_files[name]
+  local filename = stock_file and "__base__/sound/" .. stock_file or "__JunkTrain3__/sound/" .. name .. ".ogg"
+  return {filename = filename, volume = volume}
 end
 
 local impact_sounds = {}
@@ -21,7 +39,7 @@ local transparent_wheels = {
     width = 1,
     height = 1,
     direction_count = 1,
-    filename = "__JunkTrain3__/graphics/nothing.png",
+    filename = "__core__/graphics/empty.png",
   },
 }
 

@@ -14,7 +14,6 @@ D.file_remap = {
 	["__Bio_Industries_2__/graphics/icons/biomass_1.png"] = { "__Bio_Industries_2__/graphics/icons/biomass.png", "Bio_Industries_2" },
 	["__Bio_Industries_2__/graphics/technology/bi-tech-coal-processing-2.png"] = { "__Bio_Industries_2__/graphics/technology/bi-tech-coal-processing-1.png", "Bio_Industries_2" },
 	["__Bio_Industries_2__/graphics/technology/bi-tech-coal-processing-3.png"] = { "__Bio_Industries_2__/graphics/technology/bi-tech-coal-processing-1.png", "Bio_Industries_2" },
-	["__JunkTrain3__/graphics/nothing.png"] = { "__core__/graphics/empty.png", "core" },
 	["__paranoidal-achievements__/graphics/Elec-Furn-3.png"] = { "__paranoidal-achievements__/graphics/Elec-Furn-2.png", "paranoidal-achievements" },
 	["__paranoidal-achievements__/graphics/Red-Under-2.png"] = { "__paranoidal-achievements__/graphics/Red-Under-1.png", "paranoidal-achievements" },
 	["__paranoidal-achievements__/graphics/Red-Under-3.png"] = { "__paranoidal-achievements__/graphics/Red-Under-1.png", "paranoidal-achievements" },

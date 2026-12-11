@@ -7,6 +7,10 @@ local function numbered(prefix, first, volume)
     return variations
 end
 local metal, stone = "__base__/sound/car-metal-impact", "__base__/sound/car-stone-impact"
+local junk = numbered(metal, 2, 0.5)
+-- Match the five samples declared by JunkTrain3, in its original variation order.
+junk[2].filename = "__JunkTrain3__/sound/car-metal-impact-3.ogg"
+junk[5].filename = metal .. "-1.ogg"
 local function single(prefix, volume) return {filename = prefix .. ".ogg", volume = volume} end
 -- ID, accepted original materials, old descriptor, replacement variations (if different).
 local profiles = {
@@ -17,7 +21,7 @@ local profiles = {
     {"metal-alt-50", {default=true}, numbered(metal, 2, 0.5)},
     {"metal-alt-65", {default=true}, numbered(metal, 2, 0.65)},
     {"wood-65", {default=true}, numbered("__base__/sound/car-wood-impact", 1, 0.65)},
-    {"junk-50", {["metal-large"]=true}, numbered("__JunkTrain3__/sound/car-metal-impact", 2, 0.5)},
+    {"junk-50", {["metal-large"]=true}, junk},
 }
 local categories = {}
 for kind in pairs(defines.prototypes.entity) do
