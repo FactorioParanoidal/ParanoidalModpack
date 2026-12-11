@@ -5,6 +5,7 @@ Date: 2026-11-01
     - The two droid goals also activate with paranoidal-my-droids. Their IDs and owner-fact requirements are unchanged.
     - The four Factorissimo achievements (tardis, factory-in-factory, no-emissions, factory-24-7) and the Milestones preset require Paranoidal-factorissimo-4, the renamed factorissimo-2-notnotmelon.
   Locale:
+    - Clarify that Guard Breaker counts cleared sites, using the existing 56-tile radius around the deposit center.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod description names the renamed Paranoidal Rampant.
   Bugfixes:
