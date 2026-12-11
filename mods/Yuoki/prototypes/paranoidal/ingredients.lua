@@ -65,18 +65,20 @@ local R = {
 	["y-electric-air-heater"] = { { "angels-air-filter-3", 2 }, { "y-heat-pipe", 4 }, { "y-basic-t1-mf", 2 },
 		{ "copper-cable", 7 } },
 
-	-- Yuoki components: one late product of the build each
+	-- Yuoki components: one late product of the build each.
+	-- The insulated coil is added by zzzparanoidal when its prototype is registered,
+	-- after Yuoki derives the technology tree.
 	y_chip_plate = { { "y-refined-yres2", 1 }, { "y-richdust", 3 }, { "bob-fibreglass-board", 1 } },
 	["y-chip-1"] = { { "y_chip_plate", 2 }, { "y-orange-stuff", 4 }, { "processing-unit", 1 } },
 	["y-chip-2"] = { { "y_chip_plate", 2 }, { "y_dotzetron", 2 }, { "y-orange-stuff", 4 },
 		{ "bob-advanced-processing-unit", 1 } },
 	["y-conductive-wire-1"] = { { "y-orange-stuff", 1 }, { "bob-gilded-copper-cable", 2 } },
-	["y-conductive-coil-1"] = { { "y-orange-stuff", 4 }, { "y-refined-yres2", 2 }, { "angels-wire-coil-insulated", 1 } },
+	["y-conductive-coil-1"] = { { "y-orange-stuff", 4 }, { "y-refined-yres2", 2 } },
 	y_structure_element = { { "bob-titanium-plate", 2 }, { "y-unicomp-raw", 2 } },
 	y_structure_vessel = { { "bob-nitinol-alloy", 1 }, { "steel-plate", 1 }, { "y-unicomp-raw", 1 } },
 	["y-bluegear"] = { { "bob-titanium-gear-wheel", 1 }, { "y-refined-yres1", 1 } },
 	["y-heat-pipe"] = { { "bob-heat-pipe-3", 1 }, { "copper-plate", 4 } },
-	yi_magnetron = { { "y-pure-copper", 2 }, { "y-heat-pipe", 1 }, { "y-richdust", 3 }, { "angels-wire-coil-insulated", 1 } },
+	yi_magnetron = { { "y-pure-copper", 2 }, { "y-heat-pipe", 1 }, { "y-richdust", 3 } },
 	["y-basic-t1-mf"] = { { "y-conductive-wire-1", 3 }, { "y-bluegear", 3 }, { "y_structure_element", 2 },
 		{ "electric-engine-unit", 1 }, { "bob-titanium-bearing", 2 } },
 	["y-basic-t2-mf"] = { { "y-conductive-coil-1", 2 }, { "y_structure_electric", 3 }, { "y-bluegear", 4 },
