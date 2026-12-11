@@ -3,6 +3,7 @@ Version: 0.9.9
 Date: 09 May 2025
   Changes:
     - Remove migrations for saves from before the Factorio 2.1 port.
+    - Remove the six unused Bob compatibility files; the active indicator and Krastorio compatibility stay unchanged.
     - Paranoidal packaging: moved the release shell script out of the distributed mod into the local development workspace.
     - Paranoidal: added red display readouts to the fluid level indicator technology and both standard icons.
   Locale:

@@ -31,17 +31,6 @@
 			}
 		}
 
-	--recipe
-		local mySelRecipe=
-		{
-				type = "recipe", 
-				name = "PI_inserter_selector", 
-				energy_required = 0.1,
-				enabled = false,
-				ingredients = {}, 
-				results = {{type="item", name="PI_inserter_selector", amount=1}} -- ab V2.0
-		}
-		
 	--hotkey
 		local mySelHotkey=
 		{
@@ -73,5 +62,5 @@
 				disabled_small_icon_size = 56,
 		}
 	
-	data:extend({mySelItem, mySelRecipe, mySelHotkey, mySelShortcut})
+	data:extend({mySelItem, mySelHotkey, mySelShortcut})
 

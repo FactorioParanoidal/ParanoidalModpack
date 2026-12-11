@@ -552,7 +552,6 @@ local local_create_turret = function(turret,rank,rank_string,mod,custom_buff_mod
         local localised_desc = get_name_for(turret.item,""," "..rank_string)
         local item_name = "hero-turret-"..rank.."-for-"..turret.item.name
         local entity_name = "hero-turret-"..rank.."-for-"..turret.entity.name
-        local recipe_name = "hero-turret-"..rank.."-for-"..turret.recipe.name
         log("Creating "..entity_name)
         local name_with_tags = item_name.."-with-tags"
         
@@ -603,32 +602,6 @@ local local_create_turret = function(turret,rank,rank_string,mod,custom_buff_mod
         }
         
         
-        local recipe = nil
-        --if turret.recipe ~= nil  then
-            recipe = {
-                type = "recipe",
-                name = recipe_name,
-                localised_name = localised_name,
-                localised_description = localised_desc,
-                icon = false,
-                icons = new_icon,
-                icon_size = 64,
-                enabled = false,
-                energy = turret.recipe.energy,
-                categories = table.deepcopy(turret.recipe.categories or {"crafting"}),  -- Factorio 2.1: categories of the base recipe
-                subgroup = turret.recipe.subgroup,
-                hide_from_player_crafting = true,
-                hidden_in_factoriopedia = true,
-                ingredients =
-                {   
-                    {type = "item", name = turret.item.name, amount = 1}, -- ✅ Corrected format
-                },
-                results = {
-                    {type = "item", name = turret.item.name, amount = 1}
-                }
-            }
-       -- end
-
          --- get any custom modifiers
         local max_health_custom_mod = mod
         if get_health_buffs_for_Rank(rank) ~= nil then max_health_custom_mod = 1 + (get_health_buffs_for_Rank(rank) * custom_buff_modifier_percent) end
@@ -951,7 +924,7 @@ local local_create_turret = function(turret,rank,rank_string,mod,custom_buff_mod
         if entity.type == "ammo-turret" then update_ammo_turret_tech(turret.entity, entity_name, rank) end
         if entity.type == "fluid-turret" then update_fluid_turret_tech(turret.entity, entity_name, rank) end
 
-		local to_extend = {recipe,entity}
+		local to_extend = {entity}
 		if not data.raw[item.type][item.name] then table.insert(to_extend, item) end
         if settings.startup["heroturrets-kill-counter"].value == "Exact" then   
             entity.minable.result = mine_name_with_tags

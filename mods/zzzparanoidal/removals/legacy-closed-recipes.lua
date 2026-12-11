@@ -23,12 +23,21 @@ return function(branch)
         "bob-brass-alloy", "bob-bronze-alloy", "bob-cobalt-steel-alloy", "bob-copper-tungsten-alloy",
         "bob-gunmetal-alloy", "bob-invar-alloy", "bob-nitinol-alloy", "bob-solder", "bob-solder-alloy",
         "bob-solder-alloy-lead", "bob-tinned-copper-cable", "bob-gilded-copper-cable", "bob-fibreglass-board",
-        "tungsten-carbide", "bob-tungsten-carbide-2x", "bobingabout-enrichment-process", "bob-plutonium-nucleosynthesis",
+        "tungsten-carbide", "bobingabout-enrichment-process", "bob-plutonium-nucleosynthesis",
         -- Disabled BI alternatives. The arboretum recipes are read by its control script.
         "bi-liquid-air", "bi-nitrogen", "bi-resin-wood", "bi-stone-brick", "bi-sulfur",
         "angels-solid-sodium-hypochlorite-decomposition", "angels-thermal-water-purification",
     }) do
         branch({}, {name})
+    end
+
+    for _, name in ipairs({"bi-acid", "angels-gas-nitrogen-monoxide-2"}) do
+        branch({}, {name}, nil, nil, {locked_recipe = name})
+    end
+    local oil = data.raw.technology["advanced-oil-processing"]
+    if oil and oil.enabled == false then
+        local name = "oil-processing-heavy"
+        branch({}, {name}, nil, nil, {locked_recipe = name})
     end
 
     -- Unassigned sorting slots have no ore output. Keep any slot reused by another integration.

@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.4
+  Changes:
+    - Remove the unused selector recipe. The selection tool, key binding and shortcut stay available.
 Date: 31.01.2026
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

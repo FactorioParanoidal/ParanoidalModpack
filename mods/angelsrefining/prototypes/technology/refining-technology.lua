@@ -767,12 +767,8 @@ data:extend({
     name = "angels-ore-refining",
     icon = "__angelsrefininggraphics__/graphics/technology/thermal-refining.png",
     icon_size = 256,
-    prerequisites = {
-      "angels-ore-leaching",
-      "angels-advanced-ore-refining-3",
-      "processing-unit",
-      "production-science-pack",
-    },
+    -- Ore leaching and slag processing 3 already provide the direct and science prerequisites.
+    prerequisites = { "angels-advanced-ore-refining-3" },
     effects = {
       {
         type = "unlock-recipe",

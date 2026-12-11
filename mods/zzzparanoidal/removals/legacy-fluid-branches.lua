@@ -14,6 +14,12 @@ return function(branch)
     end
     branch({"angels-paste-silver"}, {"angels-paste-silver"})
 
+    -- Old Bob copies with only an Angels drain. Keep any copy a live branch still uses.
+    for _, fluid in ipairs({"bob-brine", "bob-heavy-water", "bob-tungstic-acid"}) do
+        local drain = "angels-water-void-" .. fluid
+        branch({}, {drain}, nil, nil, {fluids = {fluid}, orphan_void = {[drain] = fluid}})
+    end
+
     -- Old water fluids no longer made by the Bob pumps. Keep the fluid if a
     -- different producer still uses it (e.g. a configured lithia resource).
     branch({"bob-pure-water-barrel"}, {

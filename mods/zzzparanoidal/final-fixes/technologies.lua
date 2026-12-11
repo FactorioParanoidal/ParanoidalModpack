@@ -131,8 +131,6 @@ paralib.bobmods.lib.tech.add_prerequisite("bob-steam-turbine-1", "nuclear-power"
 
 paralib.bobmods.lib.tech.add_prerequisite("bob-radar-2", "radar") --Добавим радар1 к радару2
 
-paralib.bobmods.lib.recipe.hide("bob-tungsten-carbide-2x")
-
 --фикс недоступности исследования артиллерии
 paralib.bobmods.lib.tech.remove_prerequisite("artillery", "radar")
 

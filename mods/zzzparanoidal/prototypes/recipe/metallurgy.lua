@@ -86,23 +86,6 @@ data:extend({
 
 	{
 		type = "recipe",
-		name = "bob-tungsten-carbide-2x",
-		enabled = false,
-		hidden = false,
-		categories = {"bob-mixing-furnace"},
-		energy_required = 25.6,
-		ingredients = {
-			{ type = "item", name = "carbon", amount = 1 },
-			{ type = "item", name = "bob-powdered-tungsten", amount = 1 },
-		},
-		results = {
-			{ type = "item", name = "tungsten-carbide", amount = 1 },
-		},
-		allow_decomposition = false,
-	},
-
-	{
-		type = "recipe",
 		name = "gunmetal-alloy-x",
 		enabled = false,
 		hidden = false,

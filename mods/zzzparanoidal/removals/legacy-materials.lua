@@ -264,6 +264,7 @@ for kind, prototypes in pairs(raw) do
             check_entries(prototype.minable.results, group, name)
             check(fluid_owner, prototype.minable.required_fluid, group, name)
         end
+        check(fluid_owner, prototype.fluid, group, name)
         check_box(prototype.fluid_box, group, name)
         check_box(prototype.input_fluid_box, group, name)
         check_box(prototype.output_fluid_box, group, name)
@@ -345,6 +346,24 @@ for name, technology in pairs(raw.technology) do
         if effect.type == "unlock-recipe" and (deleted_recipes[effect.recipe] or stale_circuit) then table.remove(effects, i) end
     end
 end
+local empty_categories = {
+    ["angels-sintering-2"] = true, ["angels-sintering-3"] = true, ["angels-sintering-5"] = true,
+    ["bob-distillery"] = true, ["bob-chemical-furnace"] = true,
+}
+for _, recipe in pairs(recipes) do
+    for _, category in ipairs(recipe.categories or {}) do empty_categories[category] = nil end
+end
+for _, kind in ipairs({"assembling-machine", "furnace", "rocket-silo"}) do
+    for _, machine in pairs(raw[kind] or {}) do
+        local categories = machine.crafting_categories
+        local kept = {}
+        for _, name in ipairs(categories or {}) do
+            if not empty_categories[name] then kept[#kept + 1] = name end
+        end
+        if #kept > 0 and #kept < #categories then machine.crafting_categories = kept end
+    end
+end
+
 table.sort(deleted_items)
 log("[legacy-materials] removed " .. recipe_count .. " recipes and " .. #deleted_items .. " items: " .. table.concat(deleted_items, ", "))
 return recycling_source
