@@ -26,9 +26,6 @@ function M.build(source, is_pack)
     for pname in pairs(technology.prerequisites) do list[#list + 1] = pname end
     if #list > 1 then table.sort(list) end
     g.pre[name] = list
-    for _, pname in ipairs(list) do
-      if g.post[pname] then table.insert(g.post[pname], name) end
-    end
     local proto = technology.prototype
     if proto.research_trigger then g.trigger[name] = true end
     if visible(technology, proto) then
@@ -36,13 +33,19 @@ function M.build(source, is_pack)
       g.nodes[name] = { name = name, parents = {}, children = {} }
     end
   end
-  -- Each parent's children are appended in g.names order, a sorted subsequence of all.
-  for _, name in ipairs(g.names) do
+  -- Fill both indexes in one walk over sorted technology names. Hidden technologies
+  -- still enter the full index; visible children keep the same sorted subsequence.
+  for _, name in ipairs(all) do
     local n = g.nodes[name]
     for _, pname in ipairs(g.pre[name]) do
-      if g.nodes[pname] then
-        n.parents[#n.parents + 1] = pname
-        table.insert(g.nodes[pname].children, name)
+      local post = g.post[pname]
+      if post then post[#post + 1] = name end
+      if n then
+        local parent = g.nodes[pname]
+        if parent then
+          n.parents[#n.parents + 1] = pname
+          parent.children[#parent.children + 1] = name
+        end
       end
     end
   end

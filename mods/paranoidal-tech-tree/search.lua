@@ -30,9 +30,9 @@ local function unlock_string(t, recipes, items, fluids)
   for _, effect in ipairs(t.prototype.effects or {}) do
     if effect.type == "unlock-recipe" then
       recipes = recipes or prototypes.recipe
-      local recipe = recipes[effect.recipe]
-      local key = recipe and "recipe/" .. recipe.name
-      if key and not seen[key] then
+      local key = "recipe/" .. effect.recipe
+      local recipe = not seen[key] and recipes[effect.recipe]
+      if recipe then
         seen[key] = true
         group = add_name(groups, group, recipe.localised_name)
         if not group then return groups, recipes, items, fluids end

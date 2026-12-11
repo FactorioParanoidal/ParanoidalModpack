@@ -46,6 +46,7 @@ Date: 2026-11-01
     - Adds six distinct owner-confirmed goals: forecast discovery, a measured working energy district, a useful M-O service cycle, NAN-E memory confirmation, normalization of a defective item and a delivered control-post order. Old IDs and earned maps remain; no retrospective unknown counters are invented.
     - One mod instead of MxlChievements-Reforged 9.1.0 (achievements: MxlChievements by Mxlppxl, More Achievements by LuziferSenpai and the Paranoidal content) and Milestones 9.4.8 (Paranoidal fork of Milestones 1.4.7 by Wiwiweb). Achievement, setting, hotkey, shortcut, sprite, style, command and locale key names are unchanged; the remote interface "milestones" keeps its name.
   Optimizations:
+    - Reuse overlapping entity counts and lab surface classification within one force's count-achievement poll, dropping the snapshot before a possible unlock. Poll order and lab exclusions are unchanged.
     - Build the milestone file name and JSON only when a recipient has enabled file logging.
     - Build milestone row wrappers only for the displayed page. The Atlas reuses unfiltered rows and normalizes a search term once per draw; translations still cover the whole result set.
     - Filter entity type before matching declaration patterns.

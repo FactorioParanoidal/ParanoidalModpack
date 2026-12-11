@@ -250,12 +250,19 @@ trackers["count"] = {
     end
     if #names == 0 then return false end
     runtime.entity_names = names
+    local first_unlock = math.huge
+    for _, amount in ipairs(runtime.amounts) do first_unlock = math.min(first_unlock, amount) end
+    runtime.count_first_unlock = first_unlock
   end,
   poll = {every = MINUTE, run = function(entries, core)
     for _, force in ipairs(core.player_forces()) do
+      local sample
       for _, entry in ipairs(entries) do
         if not core.is_done(force, entry, #entry.amounts) then
-          local total = core.count_entities(force, entry.entity_names)
+          sample = sample or {counts = {}}
+          local total = core.count_entities(force, entry.entity_names, sample)
+          -- A possible achievement unlock can call into the engine. Do not reuse reads across it.
+          if total >= entry.count_first_unlock then sample = nil end
           core.progress(force, entry, total)
         end
       end

@@ -74,12 +74,14 @@ local function clear_fire(entity)
   }) do fire.destroy() end
 end
 
-local function sample(rec, tick)
-  local entity = rec.entity
-  local elapsed = math.max(0, tick - rec.last)
+local function sample(rec, entity, tick)
+  local last = rec.last
   rec.last = tick
   local fluid = hot_contents(entity)
   local before = rec.exposure
+  -- A fully cold pipe still advances its sample timestamp, but has nothing to cool or clear.
+  if not fluid and before == 0 and rec.hot == nil and rec.warned == nil then return end
+  local elapsed = math.max(0, tick - last)
   if not fluid then
     rec.hot = nil
     rec.exposure = math.max(0, before - elapsed / C.PIPE_COOL_TIME)
@@ -118,18 +120,23 @@ function M.update(event)
   if not storage.thermal or storage.thermal.schema ~= REGISTRY_SCHEMA then M.sync() end
   local s = storage.thermal
   local list = s.list
-  local count = math.min(#list, C.PIPE_CHECK_BUDGET, math.max(1, math.ceil(#list * FO.safety.STEP / C.PIPE_CHECK_PERIOD)))
+  local length = #list
+  if length == 0 then return end
+  local count = math.min(length, C.PIPE_CHECK_BUDGET, math.max(1, math.ceil(length * FO.safety.STEP / C.PIPE_CHECK_PERIOD)))
   for _ = 1, count do
-    if #list == 0 then break end
-    if s.cursor > #list then s.cursor = 1 end
+    -- Sampling can cause synchronous damage and death; read the current registry length each turn.
+    length = #list
+    if length == 0 then break end
+    if s.cursor > length then s.cursor = 1 end
     local rec = list[s.cursor]
-    if rec.entity.valid then
-      sample(rec, event.tick)
+    local entity = rec.entity
+    if entity.valid then
+      sample(rec, entity, event.tick)
       s.cursor = s.cursor + 1
     else
       s.by_id[rec.id] = nil
-      list[s.cursor] = list[#list]
-      list[#list] = nil
+      list[s.cursor] = list[length]
+      list[length] = nil
     end
   end
 end

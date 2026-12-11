@@ -155,14 +155,41 @@ function core.player_forces()
 end
 
 -- Aggregate counts must exclude lab surfaces even when sandbox isolation is "none".
-function core.count_entities(force, names)
+-- A snapshot is optional and belongs to one force in the count poll, up to the next possible unlock.
+function core.count_entities(force, names, sample)
   if #names == 0 then return 0 end
   local total = 0
-  for _, name in ipairs(names) do total = total + force.get_entity_count(name) end
+  if sample then
+    local counts = sample.counts
+    for _, name in ipairs(names) do
+      local count = counts[name]
+      if count == nil then
+        count = force.get_entity_count(name)
+        counts[name] = count
+      end
+      total = total + count
+    end
+  else
+    for _, name in ipairs(names) do total = total + force.get_entity_count(name) end
+  end
   if total > 0 and sandboxes then
-    for _, surface in pairs(game.surfaces) do
-      if core.is_sandbox_surface(surface) then
+    if sample then
+      local labs = sample.labs
+      if not labs then
+        labs = {}
+        for _, surface in pairs(game.surfaces) do
+          if core.is_sandbox_surface(surface) then labs[#labs + 1] = surface end
+        end
+        sample.labs = labs
+      end
+      for _, surface in ipairs(labs) do
         total = total - surface.count_entities_filtered{force=force, name=names}
+      end
+    else
+      for _, surface in pairs(game.surfaces) do
+        if core.is_sandbox_surface(surface) then
+          total = total - surface.count_entities_filtered{force=force, name=names}
+        end
       end
     end
   end
