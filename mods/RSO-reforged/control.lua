@@ -445,18 +445,19 @@ end
 -- surface data: map seed, starting areas, resource configs (new veins), cached cell size
 local function updateSurfaceConfig(surface)
 	local old = storage.surfaces[surface.index] or {}
+	local map_gen = surface.map_gen_settings
 	local startingAreas = old.startingAreas
 	if not startingAreas then
 		startingAreas = {}
-		for _, startingPoint in pairs(surface.map_gen_settings.starting_points or {}) do
+		for _, startingPoint in pairs(map_gen.starting_points or {}) do
 			table.insert(startingAreas, {x = startingPoint.x, y = startingPoint.y})
 		end
 	end
 	local planet = surface.planet
 	storage.surfaces[surface.index] = {
-		seed = surface.map_gen_settings.seed,
+		seed = map_gen.seed,
 		startingAreas = startingAreas,
-		starting_area_size = C.starting_area_size * (surface.map_gen_settings.starting_area or 1),
+		starting_area_size = C.starting_area_size * (map_gen.starting_area or 1),
 		config = planet and loadResourceConfig(CONFIG_ENV)[planet.name] or {},
 	}
 end
@@ -567,8 +568,16 @@ end
 
 script.on_configuration_changed(function()
 	updateConfig()
-	-- Drop identifiable legacy orphans; don't reset an existing live force's history.
-	retire_forces(function(index) return not game.forces[index] end)
+	-- One existence lookup per force key across the synchronous cleanup of old records.
+	local forces, missing = game.forces, {}
+	retire_forces(function(index)
+		local gone = missing[index]
+		if gone == nil then
+			gone = not forces[index]
+			missing[index] = gone
+		end
+		return gone
+	end)
 end)
 
 local function amount_text(amount)
