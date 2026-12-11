@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
+  Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
 Date: 06. 06. 2026
   Graphics:
     - Paranoidal: Trim the unused rows of the plasma projectile texture atlas without moving its source rectangles.

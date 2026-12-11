@@ -4,6 +4,7 @@ Date: 01. 06. 2026
   Bugfixes:
     - Paranoidal: power armor MK3-MK5 keep their inventory slot bonuses and their inventory movement sound.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Set item weights #553
     - Reduced personal batteries from 6 tiers down to 5 #572
     - Prevented duplicate Personal battery MK3 with Space Age mod #572

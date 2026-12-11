@@ -1,11 +1,9 @@
 local gui = require("__flib__.gui")
-local migration = require("__ModuleInserterEx__.scripts.flib-migration")
 local flib_table = require("__flib__.table")
 
 local mi_gui = require("scripts.gui")
 local types = require("scripts.types")
 local util = require("scripts.util")
-local migrations = require("scripts.migrations")
 
 --- @type GlobalData
 storage = {} ---@diagnostic disable-line: missing-fields
@@ -427,45 +425,10 @@ local function normalize_all_presets()
     end
 end
 
-local function migrate_to_v_7()
-    -- Major update breaking compatibility - remove all storage and existing gui
-    for _, player in pairs(game.players) do
-        -- player.gui.top.mod_gui_top_frame.mod_gui_inner_frame.module_inserter_config_button
-        local pdata = storage._pdata[player.index]
-        if player.gui.top and player.gui.top.mod_gui_top_frame and player.gui.top.mod_gui_top_frame.mod_gui_inner_frame then
-            local frame = player.gui.top.mod_gui_top_frame.mod_gui_inner_frame
-            if frame.module_inserter_config_button and frame.module_inserter_config_button.valid then
-                frame.module_inserter_config_button.destroy()
-            end
-        end
-        if pdata.gui then
-            if pdata.gui.main.window and pdata.gui.main.window.valid then
-                pdata.gui.main.window.destroy()
-            end
-            if pdata.gui.import and pdata.gui.import.window and pdata.gui.import.window.valid then
-                pdata.gui.import.window.destroy()
-            end
-        end
-    end
-    storage = {}
-    create_lookup_tables()
-    init_global()
-    init_players()
-end
-
-script.on_configuration_changed(function(e)
+script.on_configuration_changed(function()
     target_keys = {}
-    -- Special handling to do the major migration to v 7 first (nukes all player data)
-    local changes = e.mod_changes[script.mod_name]
-    local old_version = changes and changes.old_version
-    if old_version and migration.is_newer_version(old_version, "7.0.0") then
-        migrate_to_v_7()
-    else
-        create_lookup_tables()
-    end
-
+    create_lookup_tables()
     remove_invalid_items()
-    migration.on_config_changed(e, migrations)
     normalize_all_presets()
     -- Always remove/rebuild guis
     for pi, pdata in pairs(storage._pdata) do

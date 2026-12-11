@@ -1,5 +1,3 @@
-local version = 000312 -- 0.3.12
-
 local enable_tech_list = {"burner-mechanics", "basic-logistics", "radar", "electricity", "basic-fluid-handling", "steam-power", "electric-lab", "electric-mining-drill"}
 
 
@@ -34,13 +32,9 @@ function default_researched_techs()
   end
 end
 
-local function on_configuration_changed(data)
-    storage.version = storage.version or 0
-
+local function on_configuration_changed()
     enable_techs()
     default_researched_techs()
-
-    storage.version = version
 end
 script.on_configuration_changed(on_configuration_changed)
 
@@ -94,7 +88,6 @@ local function add_starting_items()
 end
 
 local function on_init()
-  storage.version = version
   storage.tick_tasks = {}
   storage.tick_tasks_next_id = 1
 

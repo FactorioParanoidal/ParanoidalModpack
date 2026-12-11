@@ -4,6 +4,7 @@ Version: 1.0.38
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 03/11/2026
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: the rank recipes are hidden from the signal selection window only when the zzzparanoidal setting "Show recipes in signal selection" is off (on by default).
     - Paranoidal: the research bonuses of the turret ranks (physical projectile damage, refined flammables) are hidden; the technologies show only the base turrets, the rank bonuses still apply.
     - Paranoidal: ranks with built-in ammo (electric and fluid turrets: laser, flamethrower) are hidden prototypes, so the laser and refined flammables research tooltips list only the base turrets; the ammo category bonuses still apply. Item-fed ranks stay visible.

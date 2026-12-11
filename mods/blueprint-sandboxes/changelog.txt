@@ -6,6 +6,7 @@ Date: 2025-11-25
   Compatibility:
     - Paranoidal: the optional dependency and the Factorissimo tip check follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Paranoidal: rewrote the EN/RU automated-building tip for beginners; retained robot-free building, upgrades, deconstruction and adjustable processing speed, without Lua/tick details or obsolete engine-version history.
     - Paranoidal: the animation of the automated-building tip sets its camera (zoom 3 on the belt loop); without it the loop took a sixth of the tips window.
     - Paranoidal: Tips and tricks get six schemes (graphics/tips) for "Isolation level", "Cleanup", "Linked Force", "Sandbox Recipes", "God-mode" and "Factories in Sandboxes": icons, colours and arrows instead of text-only pages. The "Cleanup" scheme replaces the screenshot reset-sandbox.png, which showed an outdated tooltip and is removed.

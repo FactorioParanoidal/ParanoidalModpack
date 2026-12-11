@@ -11,6 +11,7 @@ Date: 2024-12-17
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Changed default item group scroll hotkeys to shift + alt + scroll to fix conflict with quality cycling.
     - Reverted change to quick-crafting introduced in v2.2.1. (#32)
     - If hovering a resource entity, the item in cursor will take precedence for quick-crafting. (#28)

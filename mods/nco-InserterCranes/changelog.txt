@@ -19,6 +19,7 @@ Date: 2026-09-11
     - Recipe unlock sync on configuration change looks only at crane technologies, collected once from prototypes
     - Removed the redundant on_force_created handler: a new force has nothing researched
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Cranes are no longer blacklisted in Bob's Adjustable Inserters: pickup/drop range and near/far offset are set with the same grid as inserters
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

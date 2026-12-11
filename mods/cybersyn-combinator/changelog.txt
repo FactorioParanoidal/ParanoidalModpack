@@ -8,6 +8,7 @@ Date: 2026-06-28
     - Fixed stale signal icons, weighted request totals, group selection and deletion, repeated mask confirmations and role cleanup on death and settings paste.
     - Remote opening follows actual red and green wire connections in 2.1; commands requiring a selected entity or player window give a console response instead of looking up a nil player.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Update to support Factorio 2.1.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

@@ -5,6 +5,7 @@ Version: 0.2.24
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-02-20
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: the per-tick GUI refresh walks connected players only, not every player ever seen.
     - Added option to not show fuel items unless in inputs, for mods with many fuel items
     - Added option to not show result item qualities beyond unlocked qualities

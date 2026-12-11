@@ -18,6 +18,7 @@ Date: 24.02.2026
     - Paranoidal: use the target translation diagnostics API, preserve all fertilizer fluid tints, and connect the three wooden chest sizes in every direction.
     - Paranoidal: retain ingredient constraints, remove all adjacent matching recipe rows, and correct recycling yield encoding, per-output time and malformed-row diagnostics.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: hand crafting can make the big wooden pole as an intermediate for its lighted and huge variants.
     - Paranoidal: reduced the large bio accumulator input/output limits from 25MW to 2.5MW; its 300MJ capacity and recipe are unchanged.
     - Paranoidal packaging: moved the wood-production spreadsheet to the local source-assets collection; game resources are unchanged.

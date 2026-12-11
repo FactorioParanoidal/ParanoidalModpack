@@ -1,2 +1,0 @@
--- Retired merge room: older releases also used an existing surface with this name
--- and kept no creation record. Leave it intact, even when it is currently empty.

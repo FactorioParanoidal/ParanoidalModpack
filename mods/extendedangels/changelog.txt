@@ -7,6 +7,8 @@ Date: 2026-06-14
   Locale:
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Support for Bob's Mods 2.1+
     - Tier 4 warehouses now require titanium bearings, instead of the now-removed ceramic bearings
     - Clowns-Processing is now part of paranoidal-clowns: the optional dependency and the integration checks (data stage and the recipe re-enabling in control.lua) look for paranoidal-clowns; the white phosphorus icon path follows the mod.

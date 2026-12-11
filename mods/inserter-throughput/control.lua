@@ -2,7 +2,6 @@ local mod_gui = require('mod-gui')
 local get_mod_button_flow = mod_gui.get_button_flow
 local mod_button_style = mod_gui.button_style
 
-local migrations = require('migrations')
 
 local calc = require('calc')
 local lib = require('lib')
@@ -441,23 +440,6 @@ update_tick_handler = function()
     end
 end
 
-local function on_configuration_changed(event)
-    -- event.old_version            old map version
-    -- event.new_version            new map version
-    -- event.mod_changes[mod_name]  only the ones that changed
-    --      .old_version            old version of the mod
-    --      .new_version            new version of the mod
-    -- event.mod_startup_settings_changed
-    -- event.migration_applied      if mod prototype migration was executed
-    local versions = event.mod_changes['inserter-throughput']
-    if versions and versions.old_version then
-        local env = {
-            init_toggle_button = init_toggle_button,
-        }
-        migrations(env, versions.old_version)
-    end
-end
-
 script.on_event(defines.events.on_player_joined_game, on_player_joined_game)
 script.on_event(defines.events.on_player_removed, on_player_removed)
 script.on_event(defines.events.on_player_rotated_entity, on_entity_rotated)
@@ -475,4 +457,3 @@ script.on_event(defines.events.on_gui_click, on_gui_clicked)
 script.on_event('inserter-throughput-toggle', on_toggle)
 script.on_init(init)
 script.on_load(update_tick_handler)
-script.on_configuration_changed(on_configuration_changed)

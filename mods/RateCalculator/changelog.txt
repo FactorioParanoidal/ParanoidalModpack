@@ -2,6 +2,7 @@
 Version: 3.4.2
 Date: 2026-10-15
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Updated minimum Factorio version to 2.1.22.
     - Paranoidal: pesticide.json, a debugger configuration left in the 1.1 sandbox copy, is not kept; it is not part of the upstream package.
   Bugfixes:

@@ -2,6 +2,7 @@
 Version: 2.1.1
 Date: 06. 06. 2026
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: the wood stack-size override moved to paranoidal-stack-sizes; item weight is unchanged.
     - Updated Korean locale #524
   Bugfixes:

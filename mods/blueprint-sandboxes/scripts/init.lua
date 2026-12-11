@@ -24,7 +24,6 @@ end
 
 -- Reset all Mod data
 function Init.FirstTimeInit()
-    storage.version = Migrate.version
     storage.forces = {}
     storage.players = {}
     storage.labSurfaces = {}

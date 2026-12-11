@@ -20,7 +20,6 @@ Force = require("scripts.force")
 God = require("scripts.god")
 Inventory = require("scripts.inventory")
 Lab = require("scripts.lab")
-Migrate = require("scripts.migrate")
 Research = require("scripts.research")
 SelectionPlanner = require("scripts.selection-planner")
 Teleport = require("scripts.teleport")
@@ -103,9 +102,12 @@ end)
 -- Important Game Events
 
 script.on_configuration_changed(function(event)
-    Migrate.Run()
     Lab.TryRetired()
-    Migrate.RecreateGuis()
+    for _, player in pairs(game.players) do
+        ToggleGUI.Destroy(player)
+        ToggleGUI.Init(player)
+        SurfacePropsGUI.Destroy(player)
+    end
     Research.SyncAllForces()
     for _, force in pairs(game.forces) do
         if Sandbox.IsSandboxForce(force) then

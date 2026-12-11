@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
+  Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Caught GUI errors show a short Russian failure notice instead of a raw Lua error. Original details remain in the log and are sent only to the affected player when paranoidal-debug-chat is enabled.

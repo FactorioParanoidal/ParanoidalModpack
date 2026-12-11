@@ -10,6 +10,8 @@ Date: 2026-10-29
     - Apply the dispatcher's stable station poll order once per cycle instead of copying every station id per dispatch. Skip unchanged station display writes and repeated depot-bypass availability notifications. Read requester wagon contents once, grouped by item and quality.
     - Station polling checks primary and secondary request membership directly when clearing wait timers, without copying the primary request keys. Dispatch, quality thresholds and diagnostics are unchanged.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Train warnings retire their exact map marker when resolved or replaced, and repeated send/refresh calls do not repeat sounds or force chat. Delivery timeouts and cargo warnings survive unrelated state changes; restored base schedules clear their warning, including legacy saved records. Schedule-error warnings refresh with their group name. Cargo text distinguishes the loading location from the train's current marker. Dispatch and diagnostic events are unchanged.
     - Unexpected-cargo alerts retain the loading stop name and GPS when periodically refreshed or reloaded, even if the stop was removed; existing context-free saved alerts still work. The existing force chat report, sound, settings and dispatch are unchanged. The EN/RU stuck-train text describes the actual delivery timeout, not a proven physical blockage.
     - Missing internal combinator data and economy migration diagnostics are logged and shown in chat only with paranoidal-debug-chat enabled. Delivery-cancellation text is Russian; delivery handling is unchanged.

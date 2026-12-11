@@ -37,6 +37,7 @@ Date: 04.06.2026
     - Paranoidal: skip inactive recipe, upgrade and mining walks in shared OV batches; keep technology normalization, item alias rules and patch order.
     - Index fluids by their declared names for barrel icons, retaining all matching layers in order.
   Changes:
+    - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: pavement stack-size tuning and configurable initial defaults moved to paranoidal-stack-sizes; override_item_conditions remains a compatibility API and registers minimums without early prototype writes.
     - Prevented resources being removed from planets other than Nauvis (1289)
   Compatibility:

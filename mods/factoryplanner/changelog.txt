@@ -2,6 +2,7 @@
 Version: 2.1.21
 Date: 23. 10. 2026
   Changes:
+    - Remove storage-only migrations older than the Factorio 2.1 port, without dropping the older factory-string import formats.
     - Migrate shared productivity bonuses once per plan and precision change. Preserve legacy beacon counts without a machine count until the player sets a build ratio or discards the old count.
     - Share migration lookups within one export or player batch. Skip boilers without a numerical old target key.
   Optimizations:

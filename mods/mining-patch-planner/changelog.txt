@@ -14,6 +14,7 @@ Date: 2026-06-02
     - Limited the completion sound to finished layouts that placed drill ghosts.
     - Accepted mixed qualities of a single drill type and preserved saved tags when placing loader shell ghosts.
   Changes:
+    - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Throughput overlay now automatically accounts for mining drills that stack output items.
     - Minimum required Factorio version bumped up to 2.0.77 due to Lua API requirement for above change.
   Translation:

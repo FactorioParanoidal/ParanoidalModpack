@@ -35,52 +35,6 @@ script.on_configuration_changed(function(config_changed_data)
 	storage.version = current_version
 	local game_players = game.players
 	
-	if version < 010700 then -- do a clean slate before 1.7
-		rendering.clear("mining-patch-planner")
-		
-		if storage.players then
-			for player_index, data in pairs(storage.players) do
-				local mpp_root = game_players[player_index].gui.screen.mpp_settings_frame
-				if mpp_root and mpp_root.valid then
-					mpp_root.destroy()
-				end
-				
-				---@cast data PlayerData
-				data.last_state = nil
-				local bp_inventory = data.blueprint_items
-				if bp_inventory and bp_inventory.valid then
-					bp_inventory.destroy()
-				end
-			end
-		end
-		
-		local scr_inv = storage.script_inventory
-		if scr_inv and scr_inv.valid then
-			scr_inv.destroy()
-		end
-		
-		local t = List()
-		for k, _ in pairs(storage) do
-			t:push(k)
-		end
-		for _, key in ipairs(t) do
-			storage[key] = nil
-		end
-		
-		conf.initialize_storage()
-	end
-	
-	if version < 010706 then
-		if storage.tasks and #storage.tasks > 1 then
-			for k, state in pairs(storage.tasks) do
-				if state._preview_rectangle and state._preview_rectangle.valid then
-					state._preview_rectangle.destroy()
-				end
-			end
-			storage.tasks = {}
-		end
-	end
-	
 	if config_changed_data.mod_changes["mining-patch-planner"] and version < current_version then
 		storage.tasks = storage.tasks or {}
 		conf.initialize_deconstruction_filter()

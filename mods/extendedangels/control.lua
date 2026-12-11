@@ -1,6 +1,4 @@
-local migration = require("__extendedangels__.flib-migration")
-
-script.on_configuration_changed(function(config)
+script.on_configuration_changed(function()
   -- Check recipe and technology states and make corrections as needed
   for _, force in pairs(game.forces) do
     local technologies = force.technologies
@@ -76,24 +74,4 @@ script.on_configuration_changed(function(config)
     end
   end
 
-  -- Notify about inventory change if migrating from a version prior to the change
-  if
-    config.mod_changes
-    and config.mod_changes["extendedangels"]
-    and config.mod_changes["extendedangels"].old_version
-  then
-    -- 0.4.3 update
-    if not migration.is_newer_version("0.4.2", config.mod_changes["extendedangels"].old_version) then
-      game.print({
-        "",
-        "[",
-        { "mod-name.extendedangels" },
-        "] ",
-        {
-          "extendedangels-notifications.legacy-inventory-sizes",
-          { "mod-setting-name.extangels-legacy-inventory-sizes" },
-        },
-      })
-    end
-  end
 end)
