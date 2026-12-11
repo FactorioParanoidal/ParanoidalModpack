@@ -150,6 +150,7 @@ local COLORS = {
     forced = {r = 0.55, g = 0.3, b = 0, a = 0.4},
     kept = {r = 0.5, g = 0, b = 0, a = 0.35},
 }
+local RENDER_MODES = {"game", "chart"}
 
 local function clear_preview(job)
     for _, object in pairs(job.renders or {}) do
@@ -167,26 +168,57 @@ local function draw_preview(job, list)
         if a.y ~= b.y then return a.y < b.y end
         return a.x < b.x
     end)
-    local renders = job.renders
+    local renders, players = job.renders, {player}
     local function draw(run)
-        for _, mode in ipairs({"game", "chart"}) do
+        for _, mode in ipairs(RENDER_MODES) do
             renders[#renders + 1] = rendering.draw_rectangle{
                 color = COLORS[run.color], filled = true, draw_on_ground = true, render_mode = mode,
-                left_top = {run.x1 * 32, run.y * 32}, right_bottom = {run.x2 * 32 + 32, run.y * 32 + 32},
-                surface = job.surface_index, players = {player},
+                left_top = {run.x1 * 32, run.y * 32}, right_bottom = {run.x2 * 32 + 32, (run.y2 or run.y) * 32 + 32},
+                surface = job.surface_index, players = players,
             }
+        end
+    end
+    local emit = draw
+    local previous, current, row
+    local function flush(bands)
+        for left, band in pairs(bands) do
+            draw(band)
+            bands[left] = nil
+        end
+    end
+    if job.mode == "trim" then
+        -- Identical neighbouring horizontal runs form one rectangle, with no gaps or extra area.
+        -- Keep only two rows of unfinished rectangles rather than buffering the whole preview again.
+        previous, current = {}, {}
+        emit = function(run)
+            if row ~= run.y then
+                flush(previous)
+                previous, current = current, previous
+                if row and row + 1 ~= run.y then flush(previous) end
+                row = run.y
+            end
+            local band = previous[run.x1]
+            if band and band.x2 == run.x2 and band.color == run.color then
+                band.y2 = run.y
+                previous[run.x1] = nil
+                current[run.x1] = band
+            else
+                current[run.x1] = run
+            end
         end
     end
     local run
     for _, c in ipairs(list) do
-        if run and run.y == c.y and run.x2 == c.x - 1 and run.color == c.color then
+        local color = c.color or "free" -- Trim shares coordinates with the ordered deletion list.
+        if run and run.y == c.y and run.x2 == c.x - 1 and run.color == color then
             run.x2 = c.x
         else
-            if run then draw(run) end
-            run = {x1 = c.x, x2 = c.x, y = c.y, color = c.color}
+            if run then emit(run) end
+            run = {x1 = c.x, x2 = c.x, y = c.y, color = color}
         end
     end
-    if run then draw(run) end
+    if run then emit(run) end
+    if previous then flush(previous); flush(current) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -250,6 +282,7 @@ end
 -- Jobs
 
 local update_tick_handler
+local ticking = false
 
 local function cancel_job(player_index)
     local job = storage.jobs[player_index]
@@ -377,28 +410,32 @@ local function trim_keeps(job, surface, c)
     return is_visible(job.visible, surface, c)
 end
 
+local radar_ranges = {}
+
+local function radar_radius(radar)
+    local name, quality = radar.name, radar.quality
+    local by_quality = radar_ranges[name]
+    if not by_quality then by_quality = {}; radar_ranges[name] = by_quality end
+    local grade = quality.name
+    local radius = by_quality[grade]
+    if not radius then
+        local proto = radar.prototype
+        radius = math.max(proto.get_max_distance_of_sector_revealed(quality) or 0,
+            proto.get_max_distance_of_nearby_sector_revealed(quality) or 0) + 1
+        by_quality[grade] = radius
+    end
+    return radius
+end
+
 local function start_filter(job, surface)
     job.state, job.i = "cover", 1
     job.todo, job.chunks, job.coverage = job.chunks, {}, {}
-    -- Freeze the same positions and ranges as the old trim filter. Only index construction
-    -- is deferred: removing or moving a radar during this job cannot shrink its snapshot.
+    -- Removing or moving a radar during this job cannot shrink the original keep area.
     local found = #job.forces.owned > 0 and surface.find_entities_filtered{type = "radar", force = job.forces.owned} or {}
     job.radars = {}
-    local ranges = {}
     for _, radar in pairs(found) do
-        local name, quality = radar.name, radar.quality
-        local by_quality = ranges[name]
-        if not by_quality then by_quality = {}; ranges[name] = by_quality end
-        local grade = quality.name
-        local radius = by_quality[grade]
-        if not radius then
-            local proto = radar.prototype
-            radius = math.max(proto.get_max_distance_of_sector_revealed(quality) or 0,
-                proto.get_max_distance_of_nearby_sector_revealed(quality) or 0) + 1
-            by_quality[grade] = radius
-        end
         local p = radar.position
-        job.radars[#job.radars + 1] = {floor(p.x / 32), floor(p.y / 32), radius}
+        job.radars[#job.radars + 1] = {floor(p.x / 32), floor(p.y / 32), radar_radius(radar)}
     end
     job.visible = force_viewers(job.forces)
 end
@@ -435,9 +472,59 @@ local function live_keep_margin(job, surface, c)
         or surface.count_entities_filtered{area=area, type="character", limit=1} > 0
 end
 
-local function delete_one(job, surface, c)
+local function batch_bounds(chunks, first, last)
+    if first > last then return end
+    local c = chunks[first]
+    local x1, x2, y1, y2 = c.x, c.x, c.y, c.y
+    for i = first + 1, last do
+        c = chunks[i]
+        x1, x2 = math.min(x1, c.x), math.max(x2, c.x)
+        y1, y2 = math.min(y1, c.y), math.max(y2, c.y)
+    end
+    return {x1 = x1, x2 = x2, y1 = y1, y2 = y2}
+end
+
+local function live_radar_coverage(surface, owned, bounds)
+    if not bounds or #owned == 0 then return end
+    local radars = surface.find_entities_filtered{type = "radar", force = owned}
+    -- One live query per deletion batch, with no index entries for radars outside the batch.
+    local index
+    for _, radar in pairs(radars) do
+        local p, r = radar.position, radar_radius(radar)
+        local x, y = floor(p.x / 32), floor(p.y / 32)
+        if x + r >= bounds.x1 and x - r <= bounds.x2 and y + r >= bounds.y1 and y - r <= bounds.y2 then
+            index = index or {}
+            cover_square(index, x, y, r)
+        end
+    end
+    return index
+end
+
+local function live_chart_tags(surface, bounds)
+    if not bounds then return end
+    local area = {{bounds.x1 * 32, bounds.y1 * 32}, {(bounds.x2 + 1) * 32, (bounds.y2 + 1) * 32}}
+    local tagged
+    -- Deletion uncharts all forces. Tags are not entities, and can be added or moved after preview.
+    for _, force in pairs(game.forces) do
+        for _, tag in pairs(force.find_chart_tags(surface, area)) do
+            if tag.valid then
+                local p = tag.position
+                local x, y = floor(p.x / 32), floor(p.y / 32)
+                if x >= bounds.x1 and x <= bounds.x2 and y >= bounds.y1 and y <= bounds.y2 then
+                    tagged = tagged or {}
+                    tagged[key(x, y)] = true
+                end
+            end
+        end
+    end
+    return tagged
+end
+
+local function delete_one(job, surface, c, radar_coverage, tagged)
     if not surface.is_chunk_generated(c) then return false end
-    if job.mode == "trim" and is_visible(job.visible, surface, c) then return false end
+    if job.mode == "trim" and ((tagged and tagged[key(c.x, c.y)])
+        or (radar_coverage and covered(radar_coverage, c.x, c.y))
+        or is_visible(job.visible, surface, c)) then return false end
     local reason = classify(surface, c.x, c.y, job.forces, job.rects)
     if not allowed(job.mode, reason) then return false end
     if job.mode == "trim" then
@@ -494,22 +581,25 @@ local function process_job(job)
         for i = job.i, last do
             local c = todo[i]
             if not trim_keeps(job, surface, c) then
-                job.chunks[#job.chunks + 1] = {x = c.x, y = c.y}
-                job.preview[#job.preview + 1] = {x = c.x, y = c.y, color = "free"}
+                job.chunks[#job.chunks + 1] = c
+                job.preview[#job.preview + 1] = c
             end
         end
         job.i = last + 1
         if job.i > #todo then finish_scan(job) end
     elseif job.state == "delete" then
-        -- The original scan remains a keep floor. New forces/buildings and
-        -- characters can only remove candidates from this deletion batch.
+        -- The original scan remains a keep floor; live protection only removes candidates.
+        local chunks, last = job.chunks, math.min(job.i + DELETE_PER_TICK - 1, #job.chunks)
+        local radar_coverage, tagged
         if job.mode == "trim" then
             job.forces = force_sets()
             job.visible = force_viewers(job.forces)
+            local bounds = batch_bounds(chunks, job.i, last)
+            radar_coverage = live_radar_coverage(surface, job.forces.owned, bounds)
+            tagged = live_chart_tags(surface, bounds)
         end
-        local chunks, last = job.chunks, math.min(job.i + DELETE_PER_TICK - 1, #job.chunks)
         for i = job.i, last do
-            if delete_one(job, surface, chunks[i]) then job.deleted = job.deleted + 1 else job.skipped = job.skipped + 1 end
+            if delete_one(job, surface, chunks[i], radar_coverage, tagged) then job.deleted = job.deleted + 1 else job.skipped = job.skipped + 1 end
         end
         job.i = last + 1
         if job.i > #chunks then finish_delete(job) end
@@ -541,7 +631,10 @@ function update_tick_handler()
             if job.state ~= "preview" then busy = true break end
         end
     end
-    script.on_event(defines.events.on_tick, busy and on_tick or nil)
+    if busy ~= ticking then
+        script.on_event(defines.events.on_tick, busy and on_tick or nil)
+        ticking = busy
+    end
 end
 
 -- Starts a job and runs its first batch at once: small selections are shown in the same tick.
@@ -742,22 +835,12 @@ script.on_init(function()
 end)
 
 script.on_configuration_changed(function()
+    radar_ranges = {}
     init_storage()
     update_tick_handler()
 end)
 
-script.on_load(function()
-    if storage.trimmed_until then
-        script.on_event(defines.events.on_tick, on_tick)
-        return
-    end
-    for _, job in pairs(storage.jobs or {}) do
-        if job.state ~= "preview" then
-            script.on_event(defines.events.on_tick, on_tick)
-            return
-        end
-    end
-end)
+script.on_load(update_tick_handler)
 
 script.on_event(defines.events.on_player_selected_area, function(event) on_selected_area(event, "tool") end)
 script.on_event(defines.events.on_player_alt_selected_area, function(event) on_selected_area(event, "force") end)
