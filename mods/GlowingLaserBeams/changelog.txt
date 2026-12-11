@@ -8,6 +8,7 @@ Version: 0.0.5
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
   Graphics:
+    - Paranoidal: Drop the overwritten beam-body light image and assignments. Keep the final head, body and tail layers and all color settings.
     - Paranoidal: Remove the unused transparent32.png sprite sheet.
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.4

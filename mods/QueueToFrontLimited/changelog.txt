@@ -4,6 +4,8 @@ Version: 2.0.3
     - The explicit crafting_queue_list command uses Russian queue labels and insertion modes instead of default/front.
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2023.11.24
+  Changes:
+    - Remove the empty, unreferenced globals.lua file.
   Bugfixes:
     - Clears the insertion preference on permanent removal or creation, not when a player reconnects.
     - Reorders current uint32 craft counts without dropping a cancelled suffix; restores admitted work and reports any refused remainder.

@@ -1,12 +1,9 @@
-local laser_beam_blend_mode = "additive"
 local r = 1
 local g = 0
 local b = 0
 local glow_r = 0.5
 local glow_g = 0.05
 local glow_b = 0.05
-local path = ""
-local glow_blend_mode = nil
 local graphics_location = "__GlowingLaserBeams__/graphics/"
 local laserBeam = "laser-beam"
 
@@ -37,7 +34,6 @@ end
 	data.raw.beam[laserBeam].graphics_set.beam.head = table.deepcopy(data.raw.beam[laserBeam].graphics_set.beam.head)
 	data.raw.beam[laserBeam].graphics_set.beam.head.layers[1].filename = graphics_location .. "beam-body-color.png"
 	data.raw.beam[laserBeam].graphics_set.beam.head.layers[1].tint = {r=r,g=g,b=b}
-	data.raw.beam[laserBeam].graphics_set.beam.head.layers[2].filename = graphics_location .. "beam-body-light.png"
 	
 	data.raw.beam[laserBeam].graphics_set.beam.tail = table.deepcopy(data.raw.beam[laserBeam].graphics_set.beam.tail)
 
@@ -49,7 +45,6 @@ end
 
 	data.raw.beam[laserBeam].graphics_set.beam.body[1].layers[1].filename = graphics_location .. "beam-body-color.png"
 	data.raw.beam[laserBeam].graphics_set.beam.body[1].layers[1].tint = {r=r,g=g,b=b}
-	data.raw.beam[laserBeam].graphics_set.beam.body[1].layers[2].filename = graphics_location .. "beam-body-light.png"
 
 	if settings.startup["laserfix-doubletint"].value then
 		data.raw.beam[laserBeam].graphics_set.beam.head.layers[2].tint = {r=r,g=g,b=b}
