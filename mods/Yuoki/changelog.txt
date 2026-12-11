@@ -14,6 +14,7 @@ Date: 2026-10-24
     - Crystallization grows crystal seeds instead of chunks: rich dust seeds the washing emulsion; seeds from crystal dust, from crystal dust and ancient data fragments, or from crystal dust and Angels crystal dust.
     - The C1, Y2 and P3 factories are the only machines that fabricate Yuoki components (categories yuoki-fabrication and yuoki-fabrication-advanced); they no longer craft other recipes.
   Changes:
+    - Keep chunk ingredients in their owning recipes.
     - Add the insulated coil to the two Yuoki recipes after Paranoidal registers the item.
     - Paranoidal: fuel examples in EN/RU engine tips and the fluid-transmutation setting description use residual fuel oil / Mazut and fuel oil, matching the accepted build names; mechanics are unchanged.
     - Paranoidal: repair-tool stack-size tuning moved to paranoidal-stack-sizes; speed, durability and recipes are unchanged.

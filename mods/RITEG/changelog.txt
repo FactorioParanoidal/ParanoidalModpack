@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
+  Changes:
+    - Remove the global missing-ingredient scrubber; leave other mods’ recipes to their owners.
 Date: 2026-09-10
   Bugfixes:
     - Reviving a generator starts its normal decay service; repeated notifications keep its age, power and existing light.
