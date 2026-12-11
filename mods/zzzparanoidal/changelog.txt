@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Радиус маяков Beta 8 использует штатный спрайт; атлас направляет совпадающие тени AAI в base. Удалены два неиспользуемых звука старых поездов, устаревшие перенаправления и лишний путь к единому листу полосатой анимации большого артиллерийского взрыва.
     - The Beta 8 module lab and both super-labs use the installed base lab sound at their existing volumes; remove the two bundled copies.
     - Retire old SpaceX ship hooks and menu rows. Preserve the space tab, ERP and the Space Age reactor layout.
     - Remove retired drill Factoriopedia aliases, stale artillery layout and the closed alternate tungsten-carbide recipe.

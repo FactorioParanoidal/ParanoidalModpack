@@ -12,6 +12,18 @@ local EMPTY = "__core__/graphics/empty.png" -- 64x64, полностью про�
 local ROLLING_STOCK = { "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "infinity-cargo-wagon" }
 local stats = {}
 
+-- Factorio 2.1.24 uses two stripes here and still declares an obsolete single sheet.
+local artillery = data.raw.explosion and data.raw.explosion["big-artillery-explosion"]
+for _, animation in ipairs(artillery and artillery.animations or {}) do
+	local stripes = animation.stripes
+	if animation.filename == "__base__/graphics/entity/bigass-explosion/hr-bigass-explosion-36f.png"
+		and stripes and #stripes == 2
+		and stripes[1].filename == "__base__/graphics/entity/bigass-explosion/bigass-explosion-36f-1.png"
+		and stripes[2].filename == "__base__/graphics/entity/bigass-explosion/bigass-explosion-36f-2.png" then
+		animation.filename = nil
+	end
+end
+
 local function inc(key, n)
 	stats[key] = (stats[key] or 0) + (n or 1)
 end
