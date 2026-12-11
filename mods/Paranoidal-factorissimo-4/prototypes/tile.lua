@@ -9,6 +9,9 @@ local concrete_driving_sound = table.deepcopy(data.raw["tile"]["concrete"].drivi
 local concrete_tile_build_sounds = table.deepcopy(data.raw["tile"]["concrete"].build_sound)
 
 local F = "__Paranoidal-factorissimo-4__"
+local out_of_map_sheet = mods["space-age"]
+    and "__space-age__/graphics/terrain/out-of-map-transition/volcanic-out-of-map-transition.png"
+    or F .. "/graphics/tile/out-of-map-transition.png"
 local no_tile_transitions = settings.startup["Factorissimo2-disable-new-tile-effects"].value
 
 data:extend {{
@@ -29,7 +32,7 @@ local function tile_transitions(tile_variants)
             background_layer_group = "zero",
             offset_background_layer_by_tile_layer = true,
 
-            spritesheet = "__Paranoidal-factorissimo-4__/graphics/tile/out-of-map-transition.png",
+            spritesheet = out_of_map_sheet,
             layout = tile_spritesheet_layout.transition_4_4_8_1_1,
             overlay_enabled = false
         }

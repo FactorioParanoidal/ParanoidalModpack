@@ -27,6 +27,7 @@ Date: 2026-11-02
     - Connection point for lightning attractors of other mods: mod-data "paranoidal-rain-attractors" (range, priority, mode attract/absorb, self_damage, energy_share for the planned rod tiers) and the event on_lightning_strike (remote get_events).
     - Splashes by ground: water ripples, light splashes on paved tiles, small dark splashes on soil; the ground is read from a 10x6 grid of the view refreshed every 1.5 s, not per drop.
   Graphics:
+    - Графика вспышки и четырёх разрядов молнии берётся из Space Age, когда DLC доступен в mods; без него сохранены местные листы. Звуки и игровая логика не меняются.
     - New thumbnail "RAIN · PARANOIDAL" and the icon of the weather forecast technology, made from the base game radar and drawn storm clouds.
   Changes:
     - A missing-radar forecast is announced once per force and surface until a working radar permits a normal forecast again; the message names the surface. The outage memo survives reload. No extra radar scans, recovery chat, weather changes or forecast-reliability changes.

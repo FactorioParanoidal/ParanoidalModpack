@@ -3,10 +3,11 @@
 -- [2.0] The engine lightning (LightningPrototype, LuaSurface::execute_lightning) is marked "Space Age" in the 2.0
 -- prototype API and needs the space_travel feature flag, which would change the whole game. So in 2.0 a strike is
 -- drawn and applied by scripts/lightning.lua with the prototypes below: a bolt beam from the sky, the Space Age
--- impact flash and ground streamers (graphics and sounds copied from __space-age__, owned by every player of the
--- build), a light and a camera shake. The Dynamic Rain engine variant for 2.1 is kept commented out in
+-- impact flash and ground streamers (stock graphics when Space Age is visible, bundled copies otherwise),
+-- a light and a camera shake. The Dynamic Rain engine variant for 2.1 is kept commented out in
 -- scripts/lightning.lua and data-final-fixes.lua.
 local MOD = "__paranoidal-rain__"
+local LIGHTNING_GRAPHICS = mods["space-age"] and "__space-age__/graphics/entity/lightning/" or MOD .. "/graphics/lightning/"
 local EMPTY = "__core__/graphics/empty.png"
 
 local function by_pixel(x, y) return { x / 32, y / 32 } end
@@ -38,7 +39,7 @@ local function glow_explosion(name, file, width, height, shift, line_length, ext
     selectable_in_game = false,
     animations = {
       {
-        filename = MOD .. "/graphics/lightning/" .. file,
+        filename = LIGHTNING_GRAPHICS .. file,
         width = width,
         height = height,
         shift = shift,

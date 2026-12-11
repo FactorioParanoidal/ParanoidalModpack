@@ -83,6 +83,7 @@ Date: 2026-11-16
     - The hidden optional dependency (?) factorissimo-2-notnotmelon >= 9.20.0 refuses to load this mod next to the full old Factorissimo.
     - The migrations of factorissimo-2-notnotmelon are not part of this mod: they are already applied to old saves under the old name, and as migrations of a mod new to the save they would run again over the transferred state (2.0.0.json would turn every unpacked factory item into a packed one without data; the permission fix would undo a deliberate server setting).
   Graphics:
+    - Переход плиток к пустоте использует вулканический лист Space Age, когда DLC доступен в mods. Сохранены местный переход и резервная анимация платформы для профиля без DLC.
     - Paranoidal: Use the Core empty image for invisible linked-belt structures.
 ---------------------------------------------------------------------------------------------------
 Version: 9.12.0
