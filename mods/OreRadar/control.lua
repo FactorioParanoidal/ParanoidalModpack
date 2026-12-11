@@ -4,6 +4,7 @@
 -- the map the nearest field the force has not charted yet. The last two fall back to ore.
 local WORK_PER_TICK = 8
 local SCANS_PER_TICK = 4
+local MAX_DELETIONS_PER_JOB = 64
 -- Random picks per ore scan: depleted chunks are dropped, chunks unknown to the force are preferred.
 local PICKS_PER_SCAN = 8
 local RUINS = "AbandonedRuins-paranoidal"
@@ -55,10 +56,13 @@ local function remove_chunk(index, position)
   local k = key(position)
   local i = index.lookup[k]
   if not i then return end
-  local last = index.chunks[#index.chunks]
-  index.chunks[i] = last
-  index.lookup[key(last)] = i
-  index.chunks[#index.chunks] = nil
+  local n = #index.chunks
+  if i ~= n then
+    local last = index.chunks[n]
+    index.chunks[i] = last
+    index.lookup[key(last)] = i
+  end
+  index.chunks[n] = nil
   index.lookup[k] = nil
 end
 
@@ -407,8 +411,18 @@ script.on_event(defines.events.on_player_setup_blueprint, function(event)
 end)
 
 script.on_event(defines.events.on_chunk_deleted, function(event)
-  if #event.positions == 0 then return end
-  push(storage.work, {surface_index = event.surface_index, positions = event.positions, cursor = 1})
+  local count = #event.positions
+  if count == 0 then return end
+  local work = storage.work
+  local tail = work[work.last]
+  local positions = tail and tail.positions
+  local size = positions and #positions or 0
+  -- Only adjacent deletes on this surface. Index/generation jobs keep their exact places.
+  if positions and tail.surface_index == event.surface_index and size + count <= MAX_DELETIONS_PER_JOB then
+    for i = 1, count do positions[size + i] = event.positions[i] end
+  else
+    push(work, {surface_index = event.surface_index, positions = event.positions, cursor = 1})
+  end
   set_ticking(true)
 end)
 

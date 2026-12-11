@@ -18,6 +18,8 @@ Date: 2026-10-14
     - The ore index is rebuilt only when Ore Radar itself changes, not on every configuration change.
     - The item is sorted after the standard radars.
   Optimizations:
+    - Coalesce adjacent chunk removal jobs for the same surface, keeping FIFO order and the per-tick work budget.
+    - Dropping the last indexed ore chunk no longer swaps it with itself or looks up its coordinates twice.
     - Change the tick subscription only when the queues start or stop. Scan probes waiting for an index no longer use up its work slots; paid scans stay queued in order.
   Bugfixes:
     - Retire disconnected or removed radar viewers before refreshing other players' panels.
