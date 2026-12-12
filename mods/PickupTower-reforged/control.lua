@@ -382,13 +382,13 @@ local function positive_request(allow)
   return false
 end
 
-local function pickup_page(rec, x, y, r)
+local function pickup_page(rec, surface, x, y, r)
   local chest, sweep = rec.chest, rec.pickup_sweep
-  local surface = chest.surface
   if sweep and (sweep.x ~= x or sweep.y ~= y or sweep.surface ~= surface.index) then
     rec.pickup_sweep, sweep = nil, nil
   end
   local allow
+  local fresh = not sweep
   if sweep then
     allow = allowance(chest)
     if not allow then rec.pickup_sweep, sweep = nil, nil -- disconnected: full square this scan
@@ -401,7 +401,7 @@ local function pickup_page(rec, x, y, r)
     local box = sweep and table.remove(sweep.todo) or {x-r,y-r,x+r,y+r}
     items = surface.find_entities_filtered{area={{box[1],box[2]},{box[3],box[4]}}, type="item-entity",
       limit=not box[5] and MAX_ITEMS or nil}
-    if not sweep and items[1] then allow = allowance(chest) end
+    if fresh and items[1] then allow = allowance(chest) end
     if not box[5] and #items == MAX_ITEMS and allow and positive_request(allow) then
       if sweep then subdivide(sweep.todo, box) else saturated_root = box end
     elseif #items > MAX_ITEMS then
@@ -433,7 +433,8 @@ local function pickup(rec)
   if inv.is_full() then return end
   follow_chest(rec)
   local x, y, r = rec.x, rec.y, rec.radius
-  local items, first, last, allow, cached, saturated_root = pickup_page(rec, x, y, r)
+  local surface = chest.surface
+  local items, first, last, allow, cached, saturated_root = pickup_page(rec, surface, x, y, r)
   if not items or first > last then return end
 
   local bar = inv.supports_bar() and inv.get_bar() or #inv + 1
@@ -443,7 +444,7 @@ local function pickup(rec)
 
   for i = first, last do
     local ent = items[i]
-    if cached and (not ent.valid or not still_in_range(ent, chest.surface, x, y, r)) then goto next_item end
+    if cached and (not ent.valid or not still_in_range(ent, surface, x, y, r)) then goto next_item end
     local stack = ent.stack
     if stack.valid_for_read then
       local name = stack.name
@@ -501,8 +502,13 @@ local function pickup(rec)
     end
     ::next_item::
   end
+  -- The cursor already advanced past the whole slice, even on a full chest.
+  -- Drop its handles but keep the dense length expected by saved page cursors.
+  if rec.pickup_sweep and rec.pickup_sweep.page then
+    for i = first, last do items[i] = false end
+  end
   if saturated_root and retired < MAX_ITEMS then
-    local sweep = {x=x, y=y, surface=chest.surface.index, todo={}}
+    local sweep = {x=x, y=y, surface=surface.index, todo={}}
     rec.pickup_sweep = sweep
     subdivide(sweep.todo, saturated_root)
   end
