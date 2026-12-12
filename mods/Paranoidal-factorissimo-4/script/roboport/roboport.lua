@@ -269,9 +269,20 @@ local function eject_unneeded_items(factory, keep)
     end
     if proxy and proxy.valid then proxy.destroy() end
     upgrade.ejection_proxy, upgrade.return_ejection = nil, nil
-    if stock.is_empty() then return end
+    -- The shortage calculation needs these counts anyway. If everything is
+    -- reserved or a repair tool, skip both the route lookup and the slot walk.
+    local contents = stock.get_contents()
+    local surplus = false
+    for _, item in ipairs(contents) do
+        local grades = keep[item.name]
+        if not (grades and grades[item.quality]) and prototypes.item[item.name].type ~= "repair-tool" then
+            surplus = true
+            break
+        end
+    end
+    if not surplus then return contents end
     local networks = ejector.surface.find_logistic_networks_by_construction_area(ejector.position, factory.force)
-    if #networks == 0 then return end
+    if #networks == 0 then return contents end
     for i = 1, #stock do
         local stack = stock[i]
         if stack.valid_for_read and not needed_inside(keep, stack) and stack.prototype.type ~= "repair-tool" then
@@ -294,10 +305,11 @@ local function eject_unneeded_items(factory, keep)
                     stock.transfer_from_stack(slot)
                     upgrade.return_ejection = slot.valid_for_read or nil
                 end
-                return
+                return -- Stock changed; recalculate after the transfer or rollback.
             end
         end
     end
+    return contents
 end
 
 -- ensure we are actually in a factory floor. prevent contraband construction robots from being created
@@ -333,13 +345,12 @@ local function ensure_target_number_of_robots(factory)
     if not roboport_upgrade then return end
     local hidden_roboport = roboport_upgrade.hidden_roboport
     if not hidden_roboport or not hidden_roboport.valid then return end
-    local robot_inventory = hidden_roboport.get_inventory(defines.inventory.roboport_robot)
     local network = hidden_roboport.logistic_network
-    if not (robot_inventory and network) then return end
-
-    local all_construction_robots = network.all_construction_robots
-    local missing = TARGET_NUMBER_OF_ROBOTS_IN_NETWORK - all_construction_robots
+    if not network then return end
+    local missing = TARGET_NUMBER_OF_ROBOTS_IN_NETWORK - network.all_construction_robots
     if missing == 0 then return end
+    local robot_inventory = hidden_roboport.get_inventory(defines.inventory.roboport_robot)
+    if not robot_inventory then return end
 
     if missing > 0 then
         robot_inventory.insert {name = FACTORY_HIDDEN_CONSTRUCTION_ROBOT, count = missing}
@@ -598,11 +609,13 @@ end
 -- Older marks without a fresh queue probe: include networks covering the actual
 -- targets, even if they don't cover the centre. Inspect each network once per job.
 local function assigned_upgrades(factory, entries, first, last)
-    local assigned, seen = {}, {}
+    local assigned, seen, in_room = {}, {}, {}
     local surface, force = factory.inside_surface, factory.force
-    local find_networks = surface.find_logistic_networks_by_construction_area
+    local index, find_networks = surface.index, surface.find_logistic_networks_by_construction_area
+    local previous
     local function scan(network)
-        if not (network and network.valid) then return end
+        if network == previous or not (network and network.valid) then return end
+        previous = network
         local id = network.network_id
         if seen[id] then return end
         seen[id] = true
@@ -610,9 +623,8 @@ local function assigned_upgrades(factory, entries, first, last)
             for _, order in ipairs(robot.robot_order_queue) do
                 if order.type == defines.robot_order_type.upgrade then
                     local entity, item = order.target, order.item_to_place
-                    if entity and entity.valid and entity.unit_number and item then
-                        assigned[entity.unit_number] = item
-                    end
+                    local unit = item and entity and entity.valid and entity.unit_number
+                    if unit then assigned[unit] = item end
                 end
             end
         end
@@ -621,10 +633,15 @@ local function assigned_upgrades(factory, entries, first, last)
     for i = first, last do
         local e = entries[i].entity
         if e and e.valid and e.surface == surface and e.force == force then
-            for _, network in ipairs(find_networks(e.position, force)) do scan(network) end
+            local position = e.position
+            -- Even a moved mark can reveal a network serving another target.
+            for _, network in ipairs(find_networks(position, force)) do scan(network) end
+            in_room[i] = remote_api.find_surrounding_factory_by_surface_index(index, position) == factory
+        else
+            in_room[i] = false
         end
     end
-    return assigned
+    return assigned, in_room
 end
 
 local function carries_placement(carried, item, quality)
@@ -634,15 +651,20 @@ local function carries_placement(carried, item, quality)
     return item.name == carried.name and quality == carried.quality and (item.count or 1) <= carried.count
 end
 
-local function publish_requests(factory, upgrades, retain, assigned)
+local function publish_requests(factory, upgrades, retain, assigned, in_room)
     retain = retain or {}
     local requests = get_construction_requests(factory, retain)
     local surface, force = factory.inside_surface, factory.force
-    -- Orders may have been cancelled, retargeted or moved while the queue was being sampled.
-    for _, entry in ipairs(upgrades) do
+    -- Only reuse this publication's position checks. No world writes or callbacks
+    -- intervene; the order, upgrade target and quality still have to match now.
+    for i, entry in ipairs(upgrades) do
         local entity = entry.entity
-        if entity and entity.valid and entity.force == force and entity.surface == surface
-            and remote_api.find_surrounding_factory(surface, entity.position) == factory then
+        local here = in_room and in_room[i]
+        if here == nil then
+            here = entity and entity.valid and entity.force == force and entity.surface == surface
+                and remote_api.find_surrounding_factory(surface, entity.position) == factory
+        end
+        if here then
             local target, quality = entity.get_upgrade_target()
             if target and quality then
                 local name, grade = target.name, quality.name
@@ -656,8 +678,8 @@ local function publish_requests(factory, upgrades, retain, assigned)
             end
         end
     end
-    eject_unneeded_items(factory, retain)
-    create_or_remove_item_request_proxies(factory, requests)
+    local stock = eject_unneeded_items(factory, retain)
+    create_or_remove_item_request_proxies(factory, requests, stock)
 end
 
 -- is_registered_for_upgrade is O(the force's upgrade queue), not an O(1) flag.
@@ -731,7 +753,10 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                     elseif queue.head > queue.tail then
                         recheck = remaining
                     end
-                    local assigned = earlier > recheck and assigned_upgrades(factory, job.waiting, recheck + 1, earlier) or nil
+                    local assigned, in_room
+                    if earlier > recheck then
+                        assigned, in_room = assigned_upgrades(factory, job.waiting, recheck + 1, earlier)
+                    end
                     for i = 1, recheck do
                         local entry = job.waiting[i]
                         local e = entry.entity
@@ -742,7 +767,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                             and e.is_registered_for_upgrade())
                     end
                     upgrade.request_job = nil
-                    publish_requests(factory, job.waiting, nil, assigned)
+                    publish_requests(factory, job.waiting, nil, assigned, in_room)
                 else
                     enqueue(queue, job)
                 end
@@ -785,7 +810,18 @@ factorissimo.on_nth_tick(64, function(event)
     for _, factory in members(group) do update_construction_requests(factory) end
 end)
 
-create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
+local function subtract_stock(requests, contents)
+    for _, item in pairs(contents) do
+        local grades = requests[item.name]
+        local count = grades and grades[item.quality]
+        if count then
+            local missing = count - item.count
+            grades[item.quality] = missing > 0 and missing or nil
+        end
+    end
+end
+
+create_or_remove_item_request_proxies = function(factory, requests_by_itemname, stock)
     local roboport_upgrade = factory.roboport_upgrade
     if not roboport_upgrade then return end
     roboport_upgrade.item_request_proxies = roboport_upgrade.item_request_proxies or {}
@@ -797,20 +833,8 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
     local storage = roboport_upgrade.storage
     if not (storage and storage.valid) then return end
 
-    -- subtract off all the items we already have in storage
-    for _, chest in pairs {requester, storage} do
-        for _, already_has in pairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
-            local name, quality, count = already_has.name, already_has.quality, already_has.count
-            if requests_by_itemname[name] and requests_by_itemname[name][quality] then
-                local new_count = requests_by_itemname[name][quality] - count
-                if new_count > 0 then
-                    requests_by_itemname[name][quality] = new_count
-                else
-                    requests_by_itemname[name][quality] = nil
-                end
-            end
-        end
-    end
+    subtract_stock(requests_by_itemname, requester_inventory.get_contents())
+    subtract_stock(requests_by_itemname, stock or storage.get_inventory(defines.inventory.chest).get_contents())
 
     -- forget delivered proxies, destroy the ones that are no longer needed, remember the slots of the rest
     local already_occupied_inventory_indexes = {}
@@ -896,11 +920,7 @@ factorissimo.on_nth_tick(43, function()
         local roboport_upgrade = factory.roboport_upgrade
         if not can_request(factory) then factorissimo.stop_factory_requests(factory); goto continue end
         local requester = roboport_upgrade.requester
-        if not requester or not requester.valid then goto continue end
         local storage = roboport_upgrade.storage
-        local roboport = roboport_upgrade.roboport
-        if not (storage and storage.valid and roboport and roboport.valid) then goto continue end
-
         local requester_inventory = requester.get_inventory(defines.inventory.chest)
         if requester_inventory.is_empty() then goto continue end
         local storage_inventory = storage.get_inventory(defines.inventory.chest)

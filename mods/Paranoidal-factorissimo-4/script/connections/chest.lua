@@ -123,9 +123,9 @@ Chest.adjust = function(conn, positive)
     end
 end
 
-local function get_contents_by_quality(inventory)
+local function get_contents_by_quality(contents)
     local count_by_quality = {}
-    for _, item_data in pairs(inventory.get_contents()) do
+    for _, item_data in pairs(contents) do
         local item = item_data.name
         local by_quality = count_by_quality[item]
         if not by_quality then
@@ -145,7 +145,8 @@ local function balance_items(item, quality, count, input_inv, output_inv)
         local stack = find(id)
         if not stack then break end
 
-        if stack.count > count then
+        local available = stack.count
+        if available > count then
             if -- this method will wipe data for the following item types. We instead swap full stacks.
                 stack.is_blueprint or
                 stack.is_blueprint_book or
@@ -160,6 +161,7 @@ local function balance_items(item, quality, count, input_inv, output_inv)
                 return
             end
 
+            local tagged = stack.is_item_with_tags
             local amount_moved = output_inv.insert {
                 name = item,
                 count = count,
@@ -167,20 +169,20 @@ local function balance_items(item, quality, count, input_inv, output_inv)
                 health = stack.health,
                 durability = stack.is_tool and stack.durability or nil,
                 ammo = stack.is_ammo and stack.ammo or nil,
-                tags = stack.is_item_with_tags and stack.tags or nil,
-                custom_description = stack.is_item_with_tags and stack.custom_description or nil,
+                tags = tagged and stack.tags or nil,
+                custom_description = tagged and stack.custom_description or nil,
                 spoil_percent = stack.spoil_percent,
             }
-            stack.count = stack.count - amount_moved
+            stack.count = available - amount_moved
             break
         else
             local amount_moved = output_inv.insert(stack)
-            if amount_moved == stack.count then
+            if amount_moved == available then
                 stack.clear()
             elseif amount_moved == 0 then
                 break
             else
-                stack.count = stack.count - amount_moved
+                stack.count = available - amount_moved
             end
             count = count - amount_moved
         end
@@ -192,8 +194,23 @@ local EMPTY = {}
 local function balance_chests(outside_inv, inside_inv)
     local outside_empty, inside_empty = outside_inv.is_empty(), inside_inv.is_empty()
     if outside_empty and inside_empty then return end
-    local outside_contents = outside_empty and EMPTY or get_contents_by_quality(outside_inv)
-    local inside_contents = inside_empty and EMPTY or get_contents_by_quality(inside_inv)
+    local outside = outside_empty and EMPTY or outside_inv.get_contents()
+    local inside = inside_empty and EMPTY or inside_inv.get_contents()
+    -- One item/grade on the link: no grouping maps or second traversal needed.
+    if not outside[2] and not inside[2] then
+        local a, b = outside[1], inside[1]
+        if not a or not b or (a.name == b.name and a.quality == b.quality) then
+            local diff = (a and a.count or 0) - (b and b.count or 0)
+            if diff > 1 then
+                balance_items(a.name, a.quality, floor(diff / 2), outside_inv, inside_inv)
+            elseif diff < -1 then
+                balance_items(b.name, b.quality, floor(-diff / 2), inside_inv, outside_inv)
+            end
+            return
+        end
+    end
+    local outside_contents = outside_empty and EMPTY or get_contents_by_quality(outside)
+    local inside_contents = inside_empty and EMPTY or get_contents_by_quality(inside)
 
     for item, by_quality in pairs(outside_contents) do
         local inside_by_quality = inside_contents[item]
@@ -251,13 +268,15 @@ Chest.tick = function(conn)
         local inside_inv = inside.get_inventory(defines.inventory.chest)
         if not (outside_inv and inside_inv) then return false end
         local mode = conn._settings.mode or 0
-        local native_transfer = outside.type ~= "linked-container" and inside.type ~= "linked-container"
         if mode == 0 then
             balance_chests(outside_inv, inside_inv)
-        elseif mode == 1 then
-            move_items(outside_inv, inside_inv, native_transfer)
         else
-            move_items(inside_inv, outside_inv, native_transfer)
+            local native_transfer = outside.type ~= "linked-container" and inside.type ~= "linked-container"
+            if mode == 1 then
+                move_items(outside_inv, inside_inv, native_transfer)
+            else
+                move_items(inside_inv, outside_inv, native_transfer)
+            end
         end
         return conn._settings.delay or DEFAULT_DELAY
     else

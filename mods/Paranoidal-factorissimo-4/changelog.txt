@@ -63,6 +63,8 @@ Date: 2026-11-16
     - Kept workshop inspection highlights without dimming the floor while the power station panel is shown.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
+    - Reuse target checks within one robot request publication. Skip exterior route and slot searches when stock contains only reserved items or repair tools.
+    - Balance single-item chest links without building quality maps. Preserve slot order, quality and metadata handling.
     - Reuse the first placement item per entity or tile prototype across construction requests. Keep live quality and robot order checks, and avoid storing empty proxy groups.
     - Skip sorting empty and single-group workshop lists and rebuilding already empty bonus sets.
     - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.
