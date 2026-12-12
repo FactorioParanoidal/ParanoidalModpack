@@ -47,7 +47,7 @@ aiBrain.heavy = heavyTactics
 ----------------------------------------------------------------------------------------------------------------------
 -- infrastructure outside turret cover (from chunkUtils.scorePlayerBuildings)
 
--- rails, lamps and big poles are left out: Paranoidal makes them indestructible by default
+-- Rails and lamps are not candidates. Poles still count here; protection is a separate setting.
 local INFRA_TYPES = {"electric-pole", "pipe", "pipe-to-ground", "transport-belt", "underground-belt", "splitter",
                      "pump", "offshore-pump"}
 local infraQuery

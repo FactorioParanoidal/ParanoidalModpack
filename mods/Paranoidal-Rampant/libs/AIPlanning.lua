@@ -120,8 +120,9 @@ local STATE_BANDS = {
 			{chain = ONLY_AGGRESSIVE}}},
 	{upTo = nil,	-- 0.95 and above
 		migration = {
-			{lt = 0.3, req = "arnLow", chain = ONLY_MIGRATING},
+            -- The growth slice must be reachable even below 1000 raid nests.
 			{lt = 0.10, req = "grow", chain = ONLY_GROWING},
+			{lt = 0.3, req = "arnLow", chain = ONLY_MIGRATING},
 			{lt = 0.3, chain = SIEGE_RAID_ONSLAUGHT},
 			{lt = 0.65, chain = RAID_SIEGE_ONSLAUGHT},
 			{lt = 0.85, chain = ONLY_ONSLAUGHT},
@@ -420,16 +421,16 @@ local function planningMap(map, tick)
 	if not mapStateChanged then
 		if (map.stateTick <= tick) then
 			--
-			local basesToGrowCnt = table_size(map.basesToGrow)			
+			local canGrow = next(map.basesToGrow) ~= nil
 			--
 			local roll = mRandom()
-			if (evo < constants.highEvo) and (basesToGrowCnt > 0) and (mRandom() < 0.13) and (tick>36000) then	-- dont use "roll" variable here
+			if (evo < constants.highEvo) and canGrow and (mRandom() < 0.13) and (tick>36000) then	-- dont use "roll" variable here
 				map.state = AI_STATE_GROWING
 			else
 				local ctx = stateRuleContext
 				ctx.siege = siegeAIToggle
 				ctx.raid = universe.raidAIToggle
-				ctx.grow = (basesToGrowCnt > 0)
+				ctx.grow = canGrow
 				ctx.migr = enabledMigration
 				ctx.arnLow = (activeRaidNests < 1000)
 				ctx.strong = (activeNests > 70) or (map.retribution >= 1)

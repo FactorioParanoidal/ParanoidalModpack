@@ -12,21 +12,21 @@ local mCeil = math.ceil
 
 -- configurations
 
+-- Validate saved overrides as well as new remote calls. A mean may be fractional,
+-- but a request for a specific number of group members must be integral.
+function config.waveSizeValue(value)
+    if type(value) == "number" and value >= 1 and value <= 1000 then return value end
+end
+
 function config.getAttackWaveMaxSize(universe)
-	if universe.allowExternalControl and universe.externalControlValues.attackWaveMaxSize then
-		return universe.externalControlValues.attackWaveMaxSize
-	else
-		return universe.attackWaveMaxSize
-	end
+    local overrides = universe.allowExternalControl and universe.externalControlValues
+    return (overrides and config.waveSizeValue(overrides.attackWaveMaxSize)) or universe.attackWaveMaxSize
 end
 
 function config.getAttackWaveSize(map)
-	local universe = map.universe
-	if universe.allowExternalControl and universe.externalControlValues.attackWaveSize then
-		return universe.externalControlValues.attackWaveSize
-	else
-		return map.attackWaveSize
-	end
+    local universe = map.universe
+    local overrides = universe.allowExternalControl and universe.externalControlValues
+    return (overrides and (config.waveSizeValue(map.externalWaveSize) or config.waveSizeValue(overrides.attackWaveSize))) or map.attackWaveSize
 end
 
 --[[

@@ -105,9 +105,7 @@ local function waveMap(universe, surfaceIndex)
     if id and not next(universe.maps, id) then return map end
 end
 
-local function waveSizeValue(value)
-    return type(value) == "number" and value > 0 and value <= 1000 and value or nil
-end
+local waveSizeValue = config.waveSizeValue
 
 remote.add_interface("rampantFixed", {
 	--------------------
@@ -139,7 +137,8 @@ remote.add_interface("rampantFixed", {
 	,
 	--------------------
 	-- set and freeze wave size. Canceled if no value is passed, or a value outside the allowed range
-	-- parameters: {attackWaveSize = number, surfaceIndex = optional number}
+	-- parameters: {attackWaveSize = mean in [1,1000], surfaceIndex = optional number}
+	-- With an index, override only that map. Resetting it restores the global default.
 	-- return: number
 	-- note: its average wave size, including all modifiers.  When forming attacking squads, this value is taken 
 	-- note: starting from 50% of the maximum size, the cost of the squad increases
@@ -149,7 +148,12 @@ remote.add_interface("rampantFixed", {
         local surfaceIndex = parameters and parameters.surfaceIndex
         local map = waveMap(universe, surfaceIndex)
         if surfaceIndex ~= nil and not map then return nil end
-        universe.externalControlValues.attackWaveSize = waveSizeValue(parameters and parameters.attackWaveSize)
+        local value = waveSizeValue(parameters and parameters.attackWaveSize)
+        if surfaceIndex ~= nil then
+            map.externalWaveSize = value
+        else
+            universe.externalControlValues.attackWaveSize = value
+        end
         aiPlanning.planningUniverse(universe, game.tick)
         return map and config.getAttackWaveSize(map)
 	end
@@ -195,7 +199,11 @@ remote.add_interface("rampantFixed", {
 		local map = universe.maps[parameters.surfaceIndex]
 		if not map then return nil end
 		local remoteInterfaceParameters = {ignoreSquadLimit = parameters.ignoreSquadLimit}
-		if type(parameters.size) == "number" then remoteInterfaceParameters.size = parameters.size end
+		if parameters.size ~= nil then
+			local size = waveSizeValue(parameters.size)
+			if not size or size ~= math.floor(size) then return nil end
+			remoteInterfaceParameters.size = size
+		end
 		
 		for i = 1, 10 do
 			remoteInterfaceParameters.i = i

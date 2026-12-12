@@ -167,7 +167,7 @@ function aiAttackWave.rallyUnits(chunk, map, tick)
         local vengenceQueue = map.vengenceQueue
         for x=startX, endX, stepX do
             for y=startY, endY, stepY do
-                if (x ~= cX) and (y ~= cY) then
+                if (x ~= cX) or (y ~= cY) then
                     local rallyChunk = getChunkByXY(map, x, y)
                     if (rallyChunk ~= -1) and (getNestCount(map, rallyChunk) > 0) then
                         local count = vengenceQueue[rallyChunk]
@@ -205,7 +205,9 @@ end
 local function fillSquad(map, squad, unitCount)
     local universe = map.universe
     universe.formGroupCommand.group = squad.group
-    universe.formCommand.unit_count = unitCount
+    -- Scaling vengeance waves can produce a fractional count. The API takes uint32.
+    if unitCount < 1 then return 0 end
+    universe.formCommand.unit_count = mFloor(unitCount)
     return map.surface.set_multi_command(universe.formCommand)
 end
 
@@ -236,7 +238,7 @@ function aiAttackWave.formSettlers(map, chunk)
 		local neighborChunks = getNeighborChunks(map, chunk.x, chunk.y) 
 		-- single nests have priority
 		local FreeNeighborChunks = getFreeNeighborChunks(neighborChunks, map)		-- number of non-settled chunks
-		local settleRoll= 1/(mMax(9-FreeNeighborChunks, 1)) -- 8 = 1, 7 - 50%, 6 - 25%, 5 = 12% ...
+		local settleRoll= 1/(mMax(9-FreeNeighborChunks, 1)) -- 8 = 1, 7 = 1/2, 6 = 1/3, 5 = 1/4 ...
 		local settlerType = "Settler"
 		
 		if (map.state == AI_STATE_SIEGE) or (universe.siegeAIToggle and (mRandom() <= 0.1)) then
@@ -421,26 +423,27 @@ end
 local spiderUnitWeight = 4
 
 -- squads that found too few units take nearby spider units (each counts as spiderUnitWeight units)
-local function addSpiders(map, squad, scaledWaveSize, foundUnits)
-	if (scaledWaveSize - foundUnits) > spiderUnitWeight then
-		local placesLeft = scaledWaveSize - foundUnits
+local function addSpiders(map, squad, unitCount, foundUnits)
+    local placesLeft = unitCount - foundUnits
+    if placesLeft >= spiderUnitWeight then
 		local foundSpiders = map.surface.find_entities_filtered({
 			force  = squad.group.force,
 			position = map.universe.position,
 			radius = 64,
 			type = "spider-unit"
 			})
-		for _, spiderUnit in pairs(foundSpiders) do
-			squad.group.add_member(spiderUnit)
-			foundUnits = foundUnits + 1
-			placesLeft = placesLeft - spiderUnitWeight
-			if placesLeft <= 0 then
-				break
-			end
-		end
-		if #foundSpiders > 0 then
-			squad.hasSpiders = true
-		end
+        for _, spiderUnit in pairs(foundSpiders) do
+            local cmd = spiderUnit.valid and spiderUnit.commandable
+            if cmd and not cmd.parent_group and not isForeign(spiderUnit.name) then
+                squad.group.add_member(spiderUnit)
+                if cmd.valid and cmd.parent_group == squad.group then
+                    squad.hasSpiders = true
+                    foundUnits = foundUnits + 1
+                    placesLeft = placesLeft - spiderUnitWeight
+                    if placesLeft < spiderUnitWeight then break end
+                end
+            end
+        end
 	end
 	return foundUnits
 end
@@ -592,7 +595,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 				end
 
                 local foundUnits = fillSquad(map, squad, unitCount)
-				foundUnits = addSpiders(map, squad, scaledWaveSize, foundUnits)
+				foundUnits = addSpiders(map, squad, unitCount, foundUnits)
 				-- an ordered attack does not send a few units on a long march: below minUnits the squad is dropped
 				local minUnits = (external and remoteInterfaceParameters.minUnits) or 1
                 if (foundUnits >= minUnits) then

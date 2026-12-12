@@ -2,6 +2,8 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - Surface-specific wave overrides are local to that map. The global default still applies where there is no local override. Invalid sizes and fractional group counts are rejected.
+    - Reinforcements include axial neighbours. Growing bases are sampled without replacement; high temperament no longer masks the growth roll with migration.
     - Settlers use a smaller footprint near player buildings but no longer destroy rail infrastructure or poles to test a site. Each confirmed build costs one builder; repeated orders share the same mission limit.
     - Safety settings protect the original structure on construction and lethal enemy damage. Rampant no longer deletes an already dying structure to rebuild an incomplete copy; direct scripted deaths are not reversed.
     - Super-hives rotate healing targets within the existing work budget. Five seconds is the minimum pulse interval; overdue hives wait their turn.
