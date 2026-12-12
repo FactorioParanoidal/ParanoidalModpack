@@ -516,20 +516,22 @@ on_tick = function(event)
             else
                 cache_belt_line(data, max_highlights)
                 local next_entities = data.next_entities
+                local next_index = data.next_index
+                local next_data = next_entities[next_index]
                 local c = 0
-                while c < max_highlights do
-                    local next_index = data.next_index
-                    local next_data = next_entities[next_index]
-                    if not next_data then break end
+                while next_data and c < max_highlights do
                     local entity = next_data.entity
                     if entity.valid then
                         highlight_entity[get_belt_type(entity)](data, entity, next_data.lanes, next_data.path)
                         c = c + 1
                     end
                     next_entities[next_index] = nil
-                    data.next_index = next_index + 1
+                    next_index = next_index + 1
+                    -- Highlighting may have appended more work to this same queue.
+                    next_data = next_entities[next_index]
                 end
-                if not next_entities[data.next_index] then finish(data) end
+                data.next_index = next_index
+                if not next_data then finish(data) end
             end
         end
     end

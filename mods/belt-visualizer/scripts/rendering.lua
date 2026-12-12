@@ -8,6 +8,23 @@ local arc_radius = const.arc_radius
 local radius = const.radius
 local draw = {}
 
+-- Module tables are recreated on load, including when a peer joins mid-traversal.
+-- Use the constant's path, not its coordinates: different slots can have equal geometry.
+local slot = {}
+local function index_slots(group, prefix)
+    for key, value in pairs(group) do
+        local path = prefix .. "/" .. key
+        if value.left_top or type(value[1]) == "number" then
+            slot[value] = path
+        else
+            index_slots(value, path)
+        end
+    end
+end
+for _, family in ipairs{"straight", "underground", "dash", "splitter", "lane_splitter", "loader", "loader_1x1", "linked_belt"} do
+    index_slots(const[family], family)
+end
+
 -- Render objects are kept in an array so they can be destroyed from the end in O(1)
 local function store(data, render)
     local n = (data.render_n or 0) + 1
@@ -25,7 +42,8 @@ local function get_players(data)
 end
 
 -- Returns true if the shape identified by key was already drawn on this entity
-local function already_drawn(data, unit_number, key)
+local function already_drawn(data, unit_number, shape)
+    local key = slot[shape]
     local shapes = data.drawn_shapes
     if not shapes then
         shapes = {}
@@ -55,9 +73,10 @@ function draw.line(data, entity, from_offset, to_offset)
         drawn = {}
         drawn_offsets[unit_number] = drawn
     end
-    if drawn[from_offset] and drawn[to_offset] then return end
-    drawn[from_offset] = true
-    drawn[to_offset] = true
+    local first, last = slot[from_offset], slot[to_offset]
+    if drawn[first] and drawn[last] then return end
+    drawn[first] = true
+    drawn[last] = true
     store(data, rendering.draw_line{
         color = color,
         width = width,
