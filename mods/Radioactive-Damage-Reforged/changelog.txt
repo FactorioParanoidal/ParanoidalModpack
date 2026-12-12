@@ -16,6 +16,8 @@ Date: 2026. 10. 15
     - Several sources add up (one hit per source); standing near a uranium ore deposit no longer cancels the inventory check.
     - Geiger counter: clicks once a second while the character takes radiation, at three rates by the dose (synthesized sounds); per-player setting, on by default.
     - Remote interface "radioactive_damage", set_source(entity, dps, radius, hear_radius, key): other mods register radiating entities; characters within the radius take uranium damage per second, the Geiger counter clicks up to hear_radius. A source goes away with its entity or with dps 0; an optional key gives one entity several sources.
+  Optimizations:
+    - Check for empty logistic trash once when several radioactive item kinds exist. Avoid allocating an empty table when no area sources are registered.
   Bugfixes:
     - Register the Hazmat suit unlock before recycling recipes are generated. A full suit recycles into 25 plastic bars and 25 lead plates; crafting it still requires Plastics.
     - A connected player without a character (god mode, editor, waiting for respawn) no longer stops the check for all other players.

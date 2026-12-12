@@ -50,12 +50,14 @@ end
 local function count_sources(player, character)
 	local main = character.get_inventory(MAIN)
 	local trash = character.get_inventory(TRASH)
+	-- One empty check instead of a separate filtered query for every missing kind.
+	if trash and #items > 1 and trash.is_empty() then trash = nil end
 	local cursor = player.cursor_stack
 	local held = cursor and cursor.valid_for_read and cursor.name or nil
 	local sources = 0
 	for index = 1, #items do
 		local filter = filters[index]
-		if held == items[index] or carries(main, filter) or carries(trash, filter) then
+		if held == items[index] or carries(main, filter) or (trash and carries(trash, filter)) then
 			sources = sources + 1
 		end
 	end
@@ -75,10 +77,6 @@ end
 
 -- Area sources: registration number -> {entity, dps, radius, hear_radius}. Dropped when the
 -- entity is gone or set to zero.
-local function area_sources()
-	return storage.sources
-end
-
 local function set_source(entity, dps, radius, hear_radius, key)
 	if not (entity and entity.valid) then return end
 	local id = script.register_on_object_destroyed(entity)
@@ -132,8 +130,8 @@ end
 
 local function irradiate(event)
 	if not items then resolve() end
-	local sources = area_sources()
-	if next(sources or {}) == nil then sources = nil end
+	local sources = storage.sources
+	if sources and next(sources) == nil then sources = nil end
 	if #items == 0 and not ores and not sources then return end
 	local click = event.tick % GEIGER_PERIOD == 0
 	for _, player in pairs(game.connected_players) do
