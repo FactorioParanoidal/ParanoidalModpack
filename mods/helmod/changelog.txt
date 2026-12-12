@@ -13,6 +13,7 @@ Date: 2026-06-19
   Bugfixes:
     - Keep migrated rules in ordered array slots and repair empty legacy plans during recalculation. A failed plan is logged by ID and no longer skips the remaining plans.
     - Isolated planner close order and selector translation caches by player, classifier and locale.
+    - Paranoidal: dispatch delayed GUI actions and tips in queue order without erasing replacements made by handlers. Reuse the current player's parameters while waiting; keep the original delays.
     - Corrected hidden-product tooltip labels and omitted row counts.
     - Filtered ordinary recipe hosts by fixed recipe and compatible fluid port roles and counts.
     - Kept fluid temperature constraints distinct and tested compatibility in producer-to-input order in both solvers.

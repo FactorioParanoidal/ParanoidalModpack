@@ -263,6 +263,12 @@ function Controller:bindController(player)
   end
 end
 
+local function parameters_for(player)
+  local users = storage.users
+  local user = users and users[player.name]
+  return user and user.parameter
+end
+
 -------------------------------------------------------------------------------
 ---On tick
 ---
@@ -272,15 +278,17 @@ function Controller:onTick(event)
   ---Paranoidal: the queued work is per user and lives in storage, so every peer must walk the same
   ---players. The former "current player" was a module-local set by the last GUI event handled on
   ---this peer: a client that never opened Helmod skipped the queue (multiplayer desync risk).
-  local users = storage["users"]
+  local users = storage.users
   if users == nil then return end
   local previous = Player.native()
   for _, lua_player in pairs(game.connected_players) do
     local user = users[lua_player.name]
-    local parameter = user and user["parameter"]
+    local parameter = user and user.parameter
     if parameter ~= nil and (parameter["next_event"] ~= nil or parameter["event_queue"] ~= nil) then
       Player.set(lua_player)
-      Controller:onTickPlayer(event)
+      Controller:onTickPlayer(event, parameter)
+      users = storage.users
+      if users == nil then break end
     end
   end
   Player.set(previous)
@@ -290,12 +298,12 @@ end
 ---On tick for the player currently set in Player
 ---
 ---@param event table
+---@param parameter? table
 ---
-function Controller:onTickPlayer(event)
+function Controller:onTickPlayer(event, parameter)
   local lua_player = Player.native()
   if lua_player ~= nil and lua_player.valid then
-    ---runs every tick: read the user parameters once
-    local parameter = User.getParameter()
+    parameter = parameter or User.getParameter()
     local next_event = parameter["next_event"]
     if next_event ~= nil then
       if (next_event.event.iteration or 0) < 1000 then
@@ -306,31 +314,41 @@ function Controller:onTickPlayer(event)
         event.message = {"", {"helmod_error.excessive-event-iteration"}, " (>1000)"}
         Dispatcher:send("on_gui_error", event, next_event.classname)
       end
-      ---handlers may replace the user data, read it again
-      parameter = User.getParameter()
+      -- A dispatched action can replace the user data or switch player context.
+      Player.set(lua_player)
+      parameter = parameters_for(lua_player)
     end
 
-    local event_queue = parameter["event_queue"]
-    if event_queue ~= nil then
-      local current_tick = game.tick
-      for _,event in pairs(event_queue) do
-        if event.is_tips == true then
-          if current_tick - event.tick > User.delay_tips then
-            Dispatcher:send("on_gui_tips", event, Controller.classname)
-            event_queue[event.classname] = nil
-          end
-        else  
-          if current_tick - event.tick > 60 then
-            event.is_queue = true
-            Dispatcher:send("on_gui_action", event, Controller.classname)
-            event_queue[event.element.name] = nil
-          end
-        end
-      end
-      if table.size(event_queue) == 0 then
-        User.setParameter("event_queue", nil)
+    local queue = parameter and parameter.event_queue
+    if not queue then return end
+    -- Form updates can enqueue tips. Finish iterating before calling any handlers;
+    -- snapshot only due entries, in the original order, with no allocation while waiting.
+    local now, due = game.tick, nil
+    for key, queued in pairs(queue) do
+      local delay = queued.is_tips == true and User.delay_tips or 60
+      if now - queued.tick > delay then
+        due = due or {}
+        due[#due + 1] = key
+        due[#due + 1] = queued
       end
     end
+    if due then
+      for i = 1, #due, 2 do
+        local key, queued = due[i], due[i + 1]
+        if queue[key] == queued then
+          if queued.is_tips == true then
+            Dispatcher:send("on_gui_tips", queued, Controller.classname)
+          else
+            queued.is_queue = true
+            Dispatcher:send("on_gui_action", queued, Controller.classname)
+          end
+          Player.set(lua_player)
+          if parameters_for(lua_player) ~= parameter or parameter.event_queue ~= queue then return end
+          if queue[key] == queued then queue[key] = nil end
+        end
+      end
+    end
+    if not next(queue) then User.setParameter("event_queue", nil) end
   end
 end
 
