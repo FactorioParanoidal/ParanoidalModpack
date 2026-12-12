@@ -33,6 +33,9 @@ factorissimo.on_event(defines.events.on_player_left_game, function(event) Visits
 factorissimo.on_event(defines.events.on_player_joined_game, function(event) Visits.player_joined(event.player_index) end)
 factorissimo.on_event(defines.events.on_pre_player_removed, function(event) Visits.player_removed(event.player_index) end)
 factorissimo.on_event(defines.events.on_player_died, function(event) Visits.player_lost(event.player_index) end)
+factorissimo.on_event(defines.events.on_entity_died, function(event)
+    if event.entity.valid and event.entity.type == "character" then Visits.body_died(event.entity) end
+end, {{filter = "type", type = "character"}})
 factorissimo.on_event(defines.events.on_pre_permission_group_deleted, Visits.before_group_deleted)
 factorissimo.on_event({defines.events.on_permission_group_edited, defines.events.on_permission_group_deleted,
     defines.events.on_permission_string_imported}, Visits.permissions_changed)

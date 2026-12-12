@@ -42,9 +42,13 @@ Registry.work = work
 
 function Registry.set_visit(index, visit)
     local s = state()
-    local sets = work(s).visitors
+    local w = work(s)
+    local sets = w.visitors
     local old = s.visits[index]
-    if old then exclude(sets, old.binding_id, index) end
+    if old then
+        exclude(sets, old.binding_id, index)
+        if w.cleanup[old.binding_id] and not sets[old.binding_id] then w.cleanup_due = nil end
+    end
     s.visits[index] = visit
     if visit then include(sets, visit.binding_id, index) end
 end
@@ -301,7 +305,10 @@ function Registry.close_doors(binding)
     local w = work(state())
     if not binding.entry_locked then index_binding(binding, false); exclude(w.by_surface, binding.surface_index, binding.id) end
     binding.entry_locked = true
-    w.cleanup[binding.id] = true
+    if not w.cleanup[binding.id] then
+        w.cleanup[binding.id] = true
+        w.cleanup_due = nil -- wake only for new work, not a repeated quarantine
+    end
 end
 
 local function binding_live(binding, kind)

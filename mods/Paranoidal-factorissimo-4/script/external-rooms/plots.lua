@@ -161,9 +161,28 @@ function Plots.room(binding)
 end
 
 function Plots.retain_incident(binding, visit)
-    binding.unresolved_bodies = binding.unresolved_bodies or {}
+    if not binding.unresolved_bodies then
+        binding.incident_holds_cleanup = not binding.cleanup_permanent
+        binding.unresolved_bodies = {}
+    end
     binding.unresolved_bodies[visit.id] = {player_index = visit.player_index, body = visit.body, unit = visit.body_unit}
+    local s = Registry.state()
+    s.incident_bindings = s.incident_bindings or {}
+    s.incident_bindings[binding.id] = true
     return quarantine(binding, Plots.room(binding), "body-unconfirmed", true)
+end
+
+function Plots.resolve_incident(binding, id)
+    binding.unresolved_bodies[id] = nil
+    if next(binding.unresolved_bodies) then return end
+    binding.unresolved_bodies = nil
+    local s = Registry.state()
+    s.incident_bindings[binding.id] = nil
+    if not binding.incident_holds_cleanup then return end -- never override another permanent quarantine
+    binding.incident_holds_cleanup, binding.cleanup_permanent = nil, nil
+    local room = Plots.room(binding)
+    if room then room.retry_tick = nil end
+    Registry.close_doors(binding) -- requeue normal manifest and vacancy checks, not a free slot
 end
 
 function Plots.room_at(surface_index, position)
@@ -260,6 +279,9 @@ end
 function Plots.try_clear(binding)
     local s = Registry.state()
     local room, kind = Plots.room(binding), s.kinds[binding.kind_key]
+    if binding.unresolved_bodies and next(binding.unresolved_bodies) then
+        return quarantine(binding, room, "body-unconfirmed", true)
+    end
     if not binding.entry_locked or Registry.work(s).visitors[binding.id] then return false, "cleanup-blocked" end
     if not kind then return quarantine(binding, room, "provider-unavailable", true) end
     if binding.room_id and not assigned(s, binding, room) then return quarantine(binding, room, "room-unavailable", true) end
@@ -276,11 +298,20 @@ function Plots.try_clear(binding)
     -- A provider bug (bad LuaObject, sparse manifest, etc.) must quarantine only its slot.
     local checked, entities = pcall(normalize_manifest, room, context, manifest)
     if not checked or not entities then return quarantine(binding, room, "cleanup-blocked") end
+    -- The inspection callback may have re-entered the bridge.
+    if Registry.work(s).visitors[binding.id] or (binding.unresolved_bodies and next(binding.unresolved_bodies)) then
+        return false, "cleanup-blocked"
+    end
     context.entities = entities -- exactly the handles approved above, not a new provider scan
     local cleared, result = callback(kind, "clear_room", context)
     if not cleared then return quarantine(binding, room, result.code or "cleanup-blocked") end
     if not assigned(s, binding, room) then return quarantine(binding, room, "room-unavailable", true) end
-    if not vacant(room.surface, slot_bounds(room.x, room.y)) then return quarantine(binding, room, "cleanup-blocked") end
+    if binding.unresolved_bodies and next(binding.unresolved_bodies) then
+        return quarantine(binding, room, "body-unconfirmed", true)
+    end
+    if Registry.work(s).visitors[binding.id] or not vacant(room.surface, slot_bounds(room.x, room.y)) then
+        return quarantine(binding, room, "cleanup-blocked")
+    end
     room.state, binding.state = "cleared", "cleared"
     room.revision, binding.revision = room.revision + 1, binding.revision + 1
     Registry.state().rooms_by_plot[room.plot] = nil

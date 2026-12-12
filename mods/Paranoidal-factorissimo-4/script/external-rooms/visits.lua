@@ -30,6 +30,12 @@ local function body_inside(visit, room)
         and Registry.contains({{room.x - 64, room.y - 64}, {room.x + 64, room.y + 64}}, visit.body.position)
 end
 
+local function already_outside(visit, room)
+    local body = visit.body
+    return valid(body) and not body_inside(visit, room) and body.surface.name ~= "factory-travel-surface"
+        and not Registry.removing(body.surface)
+end
+
 local function host_state(binding)
     if not binding then return nil end
     local reservations, occupants, viewers = 0, 0, 0
@@ -229,7 +235,19 @@ local function release_visit(player, visit, event_name, code)
         if code then binding.last_error = code end
         binding.revision = binding.revision + 1
     end
-    if valid(player) then button(player, false); restore_group(player, visit) end
+    local returns = storage.factory_travel_returns
+    if returns and returns[index] and returns[index].visit_id == visit.id then returns[index] = nil end
+    if valid(player) then
+        button(player, false)
+        local room = room_of(binding)
+        if room and valid(room.surface) and player.physical_surface == room.surface
+            and (code == "body-unconfirmed" or current_body(player) ~= visit.body) and valid(visit.restricted) and player.permission_group == visit.restricted then
+            local s = state()
+            s.held_groups = s.held_groups or {}
+            s.held_groups[index] = {player = player, surface = room.surface, kind_key = binding.kind_key, original = visit.original,
+                original_lost = visit.original_lost, restricted = visit.restricted}
+        else restore_group(player, visit) end
+    end
     notify(visit, event_name)
     busy[index] = previous
 end
@@ -354,7 +372,8 @@ local function fallback_destination(player, visit, banned_surface)
     if not valid(body) then return nil end
     local force = body.force
     local origin = visit.origin_surface
-    if valid(origin) and origin.index ~= banned_surface and Registry.supported_origin(origin) then
+    if valid(origin) and origin.index ~= banned_surface and Registry.supported_origin(origin)
+        and (not visit.origin_force or force.index == visit.origin_force) then
         local p = origin.find_non_colliding_position(body.name, visit.origin_position, 8, 0.25, true)
         if p and origin.get_tile(p).name ~= "out-of-map" then return origin, p end
     end
@@ -382,6 +401,10 @@ local function fallback_destination(player, visit, banned_surface)
     return refuge, clear_position(refuge, body, {{x = 0, y = 0}, {x = 3, y = 0}, {x = -3, y = 0}})
 end
 
+function Visits.emergency_landing(body, banned)
+    if valid(body) then return fallback_destination(nil, {body = body}, banned) end
+end
+
 local function arrived(body, surface, landing)
     if not valid(body) or body.surface ~= surface then return false end
     local p = body.position
@@ -401,6 +424,12 @@ local function leave(player, visit, door_id, transport, emergency, banned_surfac
     local binding = Registry.binding(visit.binding_id)
     local kind = kind_of(binding)
     local room = room_of(binding)
+    -- A failed second hop may leave no transit return at all. The ordinary
+    -- recovery path must respect an already completed external redirection too.
+    if emergency and already_outside(visit, room) then
+        release_visit(player, visit, "left")
+        return true, "left"
+    end
     if not emergency and not visit_room_valid(player, visit, room) then return false, "invalid-visit" end
     local surface, landing, door
     if not emergency and door_id then
@@ -444,7 +473,9 @@ function Visits.request_enter(request)
     local binding = Registry.binding(request.binding_id)
     local kind = kind_of(binding)
     if not (valid(player) and binding and kind) then return {ok = false, code = "invalid-host", state = "rejected"} end
-    if busy[player.index] then return {ok = false, code = "busy", state = "rejected"} end
+    if busy[player.index] or (state().held_groups and state().held_groups[player.index]) then
+        return {ok = false, code = "busy", state = "rejected"}
+    end
     if not Registry.binding_live(binding, kind) then
         if not binding.entry_locked then Visits.retire(binding, "invalid-host") end
         return {ok = false, code = "invalid-host", state = binding.state}
@@ -531,6 +562,8 @@ function Visits.process(player, tick, direction, transport)
         return owned
     end
     if not direction then return false end
+    local s0 = storage.external_rooms
+    if s0 and s0.held_groups and s0.held_groups[player.index] then return false end
     local candidates = Registry.outside_candidates(player.physical_surface, player.physical_position, direction)
     if not candidates then return false end
     storage.last_player_teleport[player.index] = tick -- Throttle recognized refusals as well as actual travel.
@@ -583,9 +616,28 @@ end
 function Visits.recover_travel(player, pending)
     local visit = visit_of(player.index)
     if not visit or visit.id ~= pending.visit_id then return true end
-    if player.controller_type ~= defines.controllers.character or current_body(player) ~= visit.body or player.driving then return false end
     local b = Registry.binding(visit.binding_id)
     local room, kind = room_of(b), kind_of(b)
+    local function in_transit()
+        return valid(player) and player.connected and valid(pending.transit) and not Registry.removing(pending.transit)
+            and valid(visit.body) and (not pending.body or pending.body == visit.body) and current_body(player) == visit.body
+            and player.controller_type == defines.controllers.character and not player.driving
+            and player.physical_surface == pending.transit and visit.body.surface == pending.transit
+    end
+    if not in_transit() then
+        -- An instant handler or a later mod already redirected the original body. Never undo that move.
+        if already_outside(visit, room) and visit.body.surface ~= pending.transit then
+            if pending.operation == "enter" then abort_entry(player, visit, "teleport-failed", true)
+            else release_visit(player, visit, "left") end
+        elseif pending.door_id and visit_room_valid(player, visit, room) then
+            visit.state, visit.code, visit.leave_requested, visit.leave_door = "inside", "exit-blocked", nil, nil
+            b.revision = b.revision + 1; button(player, true); notify(visit, "resumed")
+        else
+            visit.retire_pending = true
+            mark_recovery(visit) -- hand off to body-aware evacuation, never a replacement controller
+        end
+        return true
+    end
     -- A named exit obstructed during the transit hop is not permission to use
     -- the opposite exterior. Go back inside, unless explicit return/evacuation won.
     if pending.door_id and not visit.retire_pending and not (visit.leave_requested and not visit.leave_door)
@@ -596,7 +648,7 @@ function Visits.recover_travel(player, pending)
         local candidates = door and absolute_landings(room.x, room.y, door.inside.landings) or {}
         table.insert(candidates, 1, pending.position)
         local landing = clear_position(room.surface, visit.body, candidates, Plots.context(b, room).visit_region)
-        if not landing then return false end
+        if not landing or not in_transit() then return false end
         visit.state = "leaving" -- intermediate surface events must not start a second evacuation
         local moved = player.teleport(landing, room.surface)
         if visit_of(visit.player_index) ~= visit then return true end
@@ -606,8 +658,10 @@ function Visits.recover_travel(player, pending)
         end
         visit.state = "recovery-pending"; return false
     end
-    local surface, landing = fallback_destination(player, visit, visit.banned_surface)
-    if not (valid(surface) and landing and player.teleport(landing, surface) and arrived(visit.body, surface, landing)) then return false end
+    local same_force = player.force.index == visit.origin_force and (not pending.force or pending.force == player.force)
+    local surface, landing = fallback_destination(player, same_force and visit or {body = visit.body}, visit.banned_surface)
+    if not (valid(surface) and landing and not Registry.removing(surface) and in_transit() and visit_of(visit.player_index) == visit
+        and player.teleport(landing, surface) and arrived(visit.body, surface, landing)) then return false end
     if visit_of(visit.player_index) ~= visit then return true end
     if pending.operation == "enter" then abort_entry(player, visit, "teleport-failed", true) else release_visit(player, visit, "left") end
     return true
@@ -632,9 +686,9 @@ function Visits.retire_request(request)
 end
 
 local function controlled_body(player, body)
-    if not (valid(player) and player.connected) then return false end
+    if not (valid(player) and player.connected and valid(body)) or (body.player and body.player ~= player) then return false end
     if player.controller_type == defines.controllers.remote and (player.character == body or body.player == player) then player.exit_remote_view() end
-    return valid(player) and player.character == body and player.controller_type == defines.controllers.character
+    return valid(player) and valid(body) and player.character == body and player.controller_type == defines.controllers.character
 end
 
 local function reacquire_body(visit, player)
@@ -655,10 +709,67 @@ local function unresolved_body(player, visit)
     release_visit(player, visit, "left", "body-unconfirmed") -- not a successful rescue
 end
 
+-- Reconcile only the small set of quarantined incidents on character/connection events.
+-- An invalid reference or a replacement body never proves that the original left.
+local function reconcile_incidents(index, dead)
+    local s = storage.external_rooms
+    if not s then return end
+    local held = s.held_groups and s.held_groups[index]
+    if held and (not valid(held.player) or not valid(held.surface) or held.player.physical_surface ~= held.surface) then
+        s.held_groups[index] = nil
+        if valid(held.player) then restore_group(held.player, held) end
+    end
+    if not s.incident_bindings then return end
+    local player = index and game.get_player(index)
+    for id in pairs(s.incident_bindings) do
+        local binding = s.bindings[id]
+        local room = room_of(binding)
+        for key, incident in pairs(binding and binding.unresolved_bodies or EMPTY) do
+            if not valid(incident.body) and incident.player_index == index and player then
+                incident.body_unit = incident.unit
+                reacquire_body(incident, player)
+            end
+            local body = incident.body
+            if (dead and (dead == body or incident.unit and incident.unit == dead.unit_number))
+                or (valid(room and room.surface) and already_outside(incident, room)) then
+                Plots.resolve_incident(binding, key)
+            end
+        end
+    end
+end
+
+function Visits.body_died(body)
+    local s = storage.external_rooms
+    if not s then return end
+    for index, visit in pairs(s.visits) do
+        if visit.body == body or (visit.body_unit and visit.body_unit == body.unit_number) then
+            release_visit(game.get_player(index), visit, "left")
+        end
+    end
+    reconcile_incidents(nil, body)
+end
+
+-- A carrier can survive an interrupted boarding, transfer or dismount. Do not
+-- destroy occupied vehicles, even if a callback substituted a different passenger.
+local function release_carrier(vehicle, body)
+    if not valid(vehicle) then return true end
+    if valid(body) and not body.player and vehicle.get_passenger() == body then vehicle.set_passenger(nil) end
+    if not valid(vehicle) then return true end
+    if vehicle.get_passenger() or vehicle.get_driver() then return false end
+    return vehicle.destroy()
+end
+
 function Visits.maintenance(tick, transport)
     local s = storage.external_rooms
     if not s then return end
     local w = Registry.work(s)
+    if s.carriers and tick % 60 == 0 then
+        for unit, pending in pairs(s.carriers) do
+            local ok, done = pcall(release_carrier, pending.vehicle, pending.body)
+            if ok and done then s.carriers[unit] = nil end
+        end
+        if not next(s.carriers) then s.carriers = nil end
+    end
     for index, visit in pairs(s.visits) do
         local binding = s.bindings[visit.binding_id]
         if binding and not binding.entry_locked and not Registry.binding_live(binding, kind_of(binding)) then Visits.retire(binding, "invalid-host") end
@@ -686,8 +797,16 @@ function Visits.maintenance(tick, transport)
                     else visit.retry_tick = tick + 60; mark_recovery(visit) end
                 else
                     if returns and returns[index] and returns[index].visit_id == visit.id then returns[index] = nil end
-                    release_visit(player, visit, "left", "body-gone")
+                    -- Invalid handle alone does not establish a death (e.g. a cleared surface).
+                    unresolved_body(player, visit)
                 end
+            elseif returns and returns[index] and returns[index].visit_id == visit.id and player and player.connected then
+                -- The transit guard runs after maintenance on this tick. Do not race a redirected character.
+            elseif visit.body.player and visit.body.player ~= player then
+                if body_inside(visit, room_of(binding)) then unresolved_body(player, visit)
+                else release_visit(player, visit, "left") end
+            elseif already_outside(visit, room_of(binding)) then
+                release_visit(player, visit, "left")
             elseif controlled_body(player, visit.body) then
                 if player.driving then player.driving = false end
                 if visit_of(index) == visit and current_body(player) == visit.body and not player.driving and not (returns and returns[index]) then
@@ -720,10 +839,25 @@ function Visits.maintenance(tick, transport)
             end
         end
     end
+    -- Evacuation above is never throttled. Sleep only the disposal pass while
+    -- all remaining plots await a retry or the departure of their last visitor.
+    if w.cleanup_due and tick < w.cleanup_due then return end
+    w.cleanup_due = math.huge
     for id in pairs(w.cleanup) do
         local binding = s.bindings[id]
-        local room = room_of(binding)
-        if not w.visitors[id] and (not room or (room.retry_tick or 0) <= tick) then Plots.try_clear(binding) end
+        if not binding then
+            w.cleanup[id] = nil
+        elseif not w.visitors[id] then
+            local room = room_of(binding)
+            local due = room and room.retry_tick or 0
+            if due <= tick then
+                Plots.try_clear(binding)
+                -- Provider callbacks may have added work or changed the retry time.
+                if w.cleanup[id] then w.cleanup_due = nil end
+            elseif w.cleanup_due then
+                w.cleanup_due = math.min(w.cleanup_due, due)
+            end
+        end
     end
 end
 
@@ -741,6 +875,7 @@ function Visits.force_merged(event)
 end
 
 function Visits.player_changed(player_index)
+    reconcile_incidents(player_index)
     local visit = visit_of(player_index)
     if not visit then return end
     local player = game.get_player(player_index)
@@ -782,6 +917,7 @@ function Visits.player_left(player_index)
 end
 
 function Visits.player_joined(player_index)
+    reconcile_incidents(player_index)
     local visit = visit_of(player_index)
     local player = game.get_player(player_index)
     if not (visit and player) then return end
@@ -794,7 +930,7 @@ function Visits.player_joined(player_index)
         local binding = Registry.binding(visit.binding_id)
         if binding then binding.revision = binding.revision + 1 end
         visit.view_suspended = nil; button(player, true); notify(visit, "resumed")
-    elseif not valid(visit.body) then release_visit(player, visit, "left")
+    elseif not valid(visit.body) then unresolved_body(player, visit)
     else visit.retire_pending = true end
 end
 
@@ -807,13 +943,15 @@ function Visits.player_lost(player_index)
         -- A different controller/character can die. Do not discard a still-live body.
         visit.retire_pending = true
         mark_recovery(visit)
-    else release_visit(player, visit, "left") end
+    else unresolved_body(player, visit) end
 end
 
 -- A detached character is not a supported cross-surface teleport target. Carry
 -- the original LuaEntity as a passenger; never clone it or copy its inventory.
 carry_body = function(body, surface, landing)
-    if body.player and body.player.connected then return false end -- not a detached character
+    if not valid(body) or body.player then return false end -- not a detached character
+    if body.driving then body.driving = false end
+    if not valid(body) or body.player or body.driving then return false end
     local source = body.surface
     if source == surface then return body.teleport(landing) and arrived(body, surface, landing) end
     local boarding = source.find_non_colliding_position("car", body.position, 8, 0.5, true)
@@ -821,20 +959,25 @@ carry_body = function(body, surface, landing)
     if not (boarding and target) then return false end
     local vehicle = source.create_entity {name = "car", position = boarding, force = body.force}
     if not valid(vehicle) then return false end
+    local s, unit = state(), vehicle.unit_number
+    s.carriers = s.carriers or {}
+    s.carriers[unit] = {vehicle = vehicle, body = body}
     vehicle.destructible, vehicle.minable_flag = false, false
-    vehicle.set_passenger(body)
-    if vehicle.get_passenger() == body then vehicle.teleport(target, surface) end
-    vehicle.set_passenger(nil)
-    if vehicle.get_passenger() or vehicle.get_driver() then return false end -- Never destroy an occupied vehicle.
-    vehicle.destroy()
-    if not valid(body) or body.surface ~= surface then return false end
+    local ok = pcall(function()
+        if not valid(body) or body.player then return end
+        vehicle.set_passenger(body)
+        if valid(body) and not body.player and vehicle.get_passenger() == body and not vehicle.get_driver() then vehicle.teleport(target, surface) end
+    end)
+    if not release_carrier(vehicle, body) then return false end
+    s.carriers[unit] = nil
+    if not ok or not valid(body) or body.player or body.surface ~= surface then return false end
     if not arrived(body, surface, landing) then body.teleport(landing) end
     return arrived(body, surface, landing)
 end
 
 local function evacuate_now(index, visit, banned)
     local body, player = visit.body, game.get_player(index)
-    if not valid(body) then return false end
+    if not valid(body) or (body.player and body.player ~= player) then return false end
     local surface, position = fallback_destination(player, visit, banned)
     if not (valid(surface) and position) then return false end
     local moved
@@ -845,14 +988,37 @@ local function evacuate_now(index, visit, banned)
     else
         local ok, carried = pcall(carry_body, body, surface, position); moved = ok and carried
     end
-    if not moved then return false end
+    if not moved or visit_of(index) ~= visit or not arrived(body, surface, position) then return false end
     local returns = storage.factory_travel_returns
     if returns and returns[index] and returns[index].visit_id == visit.id then returns[index] = nil end
     release_visit(player, visit, "left")
     return true
 end
 
+-- Ordinary factory cleanup must not adopt a visitor's body or bypass visit permissions.
+function Visits.evacuate_character(body, banned)
+    if not valid(body) then return false end
+    local player = body.player or body.associated_player
+    local visit = player and visit_of(player.index)
+    if visit and visit.body == body then return evacuate_now(player.index, visit, banned) end
+    local s = storage.external_rooms
+    if s then
+        for _, other in pairs(s.visits) do if other.body == body then return false end end
+    end
+    local surface, position = Visits.emergency_landing(body, banned)
+    if not (valid(surface) and position and valid(body)) then return false end
+    if controlled_body(player, body) then
+        if player.driving then player.driving = false end
+        return valid(player) and current_body(player) == body and not player.driving
+            and player.teleport(position, surface) and arrived(body, surface, position)
+    end
+    local ok, moved = pcall(carry_body, body, surface, position)
+    return ok and moved or false
+end
+
 function Visits.player_removed(index)
+    local s = storage.external_rooms
+    if s and s.held_groups then s.held_groups[index] = nil end
     local v = visit_of(index)
     if not v then return end
     if v.state == "requested" then abort_entry(game.get_player(index), v, "request-cancelled")
@@ -872,17 +1038,15 @@ function Visits.pre_surface(surface_index)
     end
     for index, visit in pairs(s.visits) do
         if valid(visit.origin_surface) and visit.origin_surface.index == surface_index then visit.origin_surface = nil end
+        if not valid(visit.body) then reacquire_body(visit, game.get_player(index)) end
         local body = visit.body
         local room = room_of(s.bindings[visit.binding_id])
-        if visit.logged_out and not valid(body) and room and room.surface == s.removing[surface_index] then
-            visit.retire_pending = true; mark_recovery(visit)
-            log("Factorissimo external rooms: logged-off body unavailable before removing surface for visit " .. visit.id)
+        if not valid(body) and visit.body_unit and room and room.surface == s.removing[surface_index] then
+            unresolved_body(game.get_player(index), visit)
         elseif valid(body) and body.surface.index == surface_index then
             visit.banned_surface = surface_index
-            if not evacuate_now(index, visit, surface_index) then
-                visit.retire_pending = true
-                mark_recovery(visit)
-                log("Factorissimo external rooms: unable to evacuate live body for player " .. index .. " before removing surface " .. surface_index)
+            if not evacuate_now(index, visit, surface_index) and visit_of(index) == visit then
+                unresolved_body(game.get_player(index), visit)
             end
         end
     end
@@ -892,6 +1056,7 @@ function Visits.surface_finished(surface_index)
     local s = storage.external_rooms
     if not (s and s.removing) then return end
     s.removing[surface_index] = nil
+    for index in pairs(s.held_groups or EMPTY) do reconcile_incidents(index) end
     for _, v in pairs(s.visits) do if v.banned_surface == surface_index then v.banned_surface = nil end end
 end
 
@@ -922,6 +1087,23 @@ function Visits.before_group_deleted(event)
     -- A later group can receive the same numeric id. It must not rewrite the
     -- restrictions left on a player whose original group has disappeared.
     for _, kind in pairs(s.kinds) do s.groups[group_key(kind, doomed)] = nil end
+    local function replace_group(player, v, key)
+        local kind = s.kinds[key]
+        if not kind then return end
+        local group = replacements[key]
+        if not group then group = restricted_group(kind, doomed, true); replacements[key] = group end
+        if valid(group) then
+            set_group(player, group)
+            if player.permission_group == group then v.restricted = group end
+        end
+    end
+    for index, held in pairs(s.held_groups or EMPTY) do
+        if held.original == doomed then held.original_lost = true end
+        if held.restricted == doomed and valid(held.player) and held.player.permission_group == doomed then
+            replace_group(held.player, held, held.kind_key)
+            if held.player.permission_group == doomed then log("Factorissimo external rooms: cannot replace held observer rights for player " .. index) end
+        end
+    end
     for index, v in pairs(s.visits) do
         if v.original == doomed or v.restricted == doomed then
             local player = game.get_player(index)
@@ -929,12 +1111,7 @@ function Visits.before_group_deleted(event)
             if v.original == doomed then v.original_lost = true end
             if v.restricted == doomed and player and player.permission_group == doomed then
                 local binding = Registry.binding(v.binding_id)
-                local kind = kind_of(binding)
-                local group = kind and replacements[binding.kind_key]
-                if kind and not group then group = restricted_group(kind, doomed, true); replacements[binding.kind_key] = group end
-                if valid(group) then
-                    set_group(player, group); if player.permission_group == group then v.restricted = group end
-                end
+                replace_group(player, v, binding and binding.kind_key)
                 if player.permission_group == doomed and not evacuate_now(index, v, v.banned_surface) then
                     mark_recovery(v); log("Factorissimo external rooms: cannot replace observer rights or immediately evacuate player " .. index)
                 end
@@ -968,6 +1145,12 @@ end
 function Visits.init()
     allowed_by_kind, busy, editing_permissions = {}, {}, false
     local s = Registry.state()
+    for id, binding in pairs(s.bindings) do
+        if next(binding.unresolved_bodies or EMPTY) then
+            s.incident_bindings = s.incident_bindings or {}
+            s.incident_bindings[id] = true
+        end
+    end
     for index, visit in pairs(s.visits) do
         visit.player_index = index
         local binding = Registry.binding(visit.binding_id)
