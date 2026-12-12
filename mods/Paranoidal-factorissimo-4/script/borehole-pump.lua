@@ -50,9 +50,9 @@ local function update_borehole_smokestacks()
     for unit_number, smokestack_data in pairs(smokestacks) do
         local borehole, smokestack = smokestack_data.borehole, smokestack_data.smokestack
         if not borehole.valid then
-            if smokestack.valid then smokestack.destroy() end
+            if smokestack and smokestack.valid then smokestack.destroy() end
             smokestacks[unit_number] = nil -- assigning nil to the current key is allowed during pairs
-        elseif not smokestack.valid and borehole.energy > 0 and borehole.is_crafting() and borehole.crafting_progress ~= 1 then
+        elseif not (smokestack and smokestack.valid) and borehole.energy > 0 and borehole.is_crafting() and borehole.crafting_progress ~= 1 then
             smokestack_data.smokestack = borehole.surface.create_entity {
                 name = "borehole-pump-smokestack",
                 position = get_borehole_smoke_position(borehole),
@@ -83,13 +83,7 @@ factorissimo.on_event(factorissimo.events.on_built(), function(event)
     borehole.set_recipe("borehole-pump-" .. fixed_recipe)
     borehole.recipe_locked = true
 
-    local smokestack = surface.create_entity {
-        name = "borehole-pump-smokestack",
-        position = get_borehole_smoke_position(borehole),
-        force = borehole.force_index
-    }
-    smokestack.destroy() -- Instantly destroy the first smokestack. This handles the case when the borehole is initally unpowered.
-
+    -- Create smoke only once the pump is actually running.
     storage.borehole_smokestacks = storage.borehole_smokestacks or {}
-    storage.borehole_smokestacks[borehole.unit_number] = {borehole = borehole, smokestack = smokestack}
+    storage.borehole_smokestacks[borehole.unit_number] = {borehole = borehole}
 end, factorissimo.entity_filters({}, {"borehole-pump"}))

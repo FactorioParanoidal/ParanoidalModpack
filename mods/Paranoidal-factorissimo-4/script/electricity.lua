@@ -56,13 +56,18 @@ local function ensure_distribution_pole(factory, monitor)
             force = factory.force,
             quality = "normal", -- factory infrastructure is quality-independent
         }
-        if not pole then return end
+        if not pole then factorissimo.retry_infrastructure(factory); return end
         pole.destructible = false
         pole.minable_flag = false
         factory._distribution_power_pole = pole
     end
-    monitor.get_wire_connector(defines.wire_connector_id.pole_copper, true).connect_to(
-        pole.get_wire_connector(defines.wire_connector_id.pole_copper, true), false, defines.wire_origin.script)
+    local source = monitor.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+    local target = pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+    if not (source and target) then factorissimo.retry_infrastructure(factory); return end
+    local origin = defines.wire_origin.script
+    if not source.is_connected_to(target, origin) and not source.connect_to(target, false, origin) then
+        factorissimo.retry_infrastructure(factory)
+    end
 end
 
 local function get_or_create_inside_power_pole(factory)
@@ -78,6 +83,7 @@ local function get_or_create_inside_power_pole(factory)
         force = factory.force,
         quality = factory.quality
     }
+    if not power_pole then factorissimo.retry_infrastructure(factory); return end
     power_pole.destructible = false
     factory._inside_power_pole = power_pole
 
@@ -92,13 +98,14 @@ local script_wire = defines.wire_origin.script
 
 local function connect_power(factory, outside_power_pole)
     if not factory.built or factory.inactive then return end
-    if not (factory.inside_surface and factory.inside_surface.valid and outside_power_pole.valid) then return end
+    if not (factory.inside_surface and factory.inside_surface.valid and outside_power_pole and outside_power_pole.valid) then return end
     local inside_power_pole = get_or_create_inside_power_pole(factory)
-    if inside_power_pole == outside_power_pole then return end
+    if not inside_power_pole or inside_power_pole == outside_power_pole then return end
     local outside_connector = outside_power_pole.get_wire_connector(copper, true)
     local inside_connector = inside_power_pole.get_wire_connector(copper, true)
-    if not (outside_connector and inside_connector) then return end
-    if inside_connector.connect_to(outside_connector, false, script_wire) then
+    if not (outside_connector and inside_connector) then factorissimo.retry_infrastructure(factory); return end
+    if inside_connector.is_connected_to(outside_connector, script_wire)
+        or inside_connector.connect_to(outside_connector, false, script_wire) then
         local peers = factory.exterior_power_peers
         local current = {}
         if peers then
@@ -111,6 +118,8 @@ local function connect_power(factory, outside_power_pole)
         end
         current[outside_power_pole.unit_number] = true
         factory.exterior_power_peers = current
+    else
+        factorissimo.retry_infrastructure(factory)
     end
 end
 
@@ -280,6 +289,7 @@ factorissimo.on_event(factorissimo.events.on_destroyed(), function(event)
     local factories = get_factories_near_pole(pole) -- geometry only; independent of the wire state
     if not factories[1] then return end
     local wire_connector = pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+    if not wire_connector then return end
     local old_connections = wire_connector.connections
     factorissimo.disconnect_all_copper_connections(pole)
 
@@ -315,8 +325,10 @@ function factorissimo.cleanup_outside_energy_receiver(factory)
     if receiver and receiver.valid then receiver.destroy() end
     if factory.inside_surface and factory.inside_surface.valid then
         local pole = factorissimo.get_or_create_inside_power_pole(factory)
-        factorissimo.disconnect_all_copper_connections(pole)
-        ensure_distribution_pole(factory, pole)
+        if pole then
+            factorissimo.disconnect_all_copper_connections(pole)
+            ensure_distribution_pole(factory, pole)
+        end
     end
 
     local genp = factory.global_electric_network_pole
@@ -344,6 +356,7 @@ end
 
 function factorissimo.disconnect_all_copper_connections(pole)
     local wire_connector = pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+    if not wire_connector then return end
     wire_connector.disconnect_all(defines.wire_origin.player)
     wire_connector.disconnect_all(defines.wire_origin.script)
 end

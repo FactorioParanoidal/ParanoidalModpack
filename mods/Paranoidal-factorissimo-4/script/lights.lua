@@ -70,7 +70,7 @@ function factorissimo.clear_factory_lights(factory)
     factory.ceiling_light_researched = nil
     local surface = factory.inside_surface
     if not (surface and surface.valid) then return end
-    local state = storage.factory_floor_lighting[surface.index]
+    local state = storage.factory_floor_lighting and storage.factory_floor_lighting[surface.index]
     if not state then return end
     adjust_count(state, old, -1)
     queue_floor(surface.index, state)
@@ -101,8 +101,20 @@ function factorissimo.build_lights_upgrade(factory)
     queue_floor(index, state)
 end
 
-local function restore_factory_lights()
+-- Run before the first upgrade pass, including the legacy bridge's on_init.
+-- Never apply a delta relative to a flag that is absent from the floor counts.
+function factorissimo.prepare_floor_lighting()
+    if storage.factory_floor_lighting then return end
     storage.factory_floor_lighting = {}
+    for _, factory in pairs(storage.factories) do
+        clear_room_light(factory)
+        factory.ceiling_light_researched = nil
+    end
+end
+
+local function restore_factory_lights()
+    storage.factory_floor_lighting = nil
+    factorissimo.prepare_floor_lighting()
     for _, factory in pairs(storage.factories) do
         local upgrades = factory.layout and factory.layout.upgrades
         if not upgrades then
@@ -124,8 +136,8 @@ factorissimo.on_event(factorissimo.events.on_load(), function()
     restore_on_tick = not storage.factory_floor_lighting
 end)
 factorissimo.on_event(factorissimo.events.on_init(), function()
+    -- Activation has already counted every enabled room.
     restore_on_tick = false
-    storage.factory_floor_lighting = storage.factory_floor_lighting or {}
 end)
 factorissimo.on_event(defines.events.on_tick, function()
     if not restore_on_tick then return end
