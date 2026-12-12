@@ -11,6 +11,7 @@ local in_debug_list = tests.in_debug_list
 
 local constants = require("libs/Constants")
 local aiPredicates = require("libs/AIPredicates")
+local unitUtils = require("libs/UnitUtils")
 
 local PLANET_AI_FRAME = "rampantFixed_planetAISettings_frame"
 local GUI_ROOTS = {"top", "left", "center", "screen", "goal", "relative"}
@@ -416,7 +417,9 @@ local function replaceNewEnemiesNests()
 					end
 				end
 			end	
-			if entityName then
+            if entityName and unitUtils.replacementBlocked(universe, building) then
+                totalFailed = totalFailed + 1
+            elseif entityName then
 				-- Create first: a rejected placement must not remove the original.
 				local replacement = prototypes.entity[entityName] and surface.create_entity{
 					name = entityName, position = building.position, direction = building.direction,
@@ -425,7 +428,7 @@ local function replaceNewEnemiesNests()
 				if replacement and replacement.valid and building.destroy() then
 					totalReplaced = totalReplaced + 1
 				else
-					if replacement and replacement.valid then replacement.destroy() end
+                    if replacement and replacement.valid then unitUtils.rollbackReplacement(universe, building, replacement) end
 					totalFailed = totalFailed + 1
 				end
 			end

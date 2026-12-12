@@ -850,7 +850,7 @@ function upgrade.attempt(universe)
 		local compressedUnits = universe.compressedUnits
 		for groupNumber, squad in pairs(universe.groupNumberToSquad) do
 			local group = squad.group
-			if group and squad.compressedMembers then
+			if group and group.valid and squad.compressedMembers then
 				if squad.smoothCompressed then
 					local unitNumber
 					for _, entity in pairs(group.members) do
@@ -1099,7 +1099,7 @@ function upgrade.attempt(universe)
 				map.resourceSettleTick = 0
 				
 				for chunk, base in pairs(map.chunkToBase) do
-					base.geneRandomizer = game.create_random_generator(game.default_map_gen_settings.seed + base.id * 5500)
+					base.geneRandomizer = game.create_random_generator((game.default_map_gen_settings.seed + base.id * 5500) % 4294967295)
 				end
 			end
 		end		

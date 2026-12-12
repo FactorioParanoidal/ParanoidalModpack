@@ -214,9 +214,14 @@ end
 
 
 local function hookEvents()
-    if settings.startup["ion-cannon-radius"] ~= nil then
-        script.on_event(remote.call("orbital_ion_cannon", "on_ion_cannon_fired"),
-                        onIonCannonFired)
+    if settings.startup["ion-cannon-radius"] then
+        local interface = remote.interfaces.orbital_ion_cannon
+        if interface and interface.on_ion_cannon_fired then
+            local id = remote.call("orbital_ion_cannon", "on_ion_cannon_fired")
+            if type(id) == "number" and id > 0 and id <= 4294967295 and id % 1 == 0 then
+                script.on_event(id, onIonCannonFired)
+            end
+        end
     end
 end
 
