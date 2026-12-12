@@ -22,21 +22,19 @@ end
 -- Use a prime number interval so we don't regularly collide with any even-numbered events
 local UPDATE_INTERVAL = 17
 
-local function on_nth_tick()
-  autodeconstruct.process_queue()
-  if not next(storage.drill_queue) then
-    script.on_nth_tick(UPDATE_INTERVAL, nil)
-  end
+local ticking, on_nth_tick
+local function update_tick_event()
+  -- Unknown on a fresh load. Thereafter only a change of state needs a registration.
+  local wanted = storage.drill_queue ~= nil and next(storage.drill_queue) ~= nil
+  if wanted == ticking then return end
+  script.on_nth_tick(UPDATE_INTERVAL, wanted and on_nth_tick or nil)
+  ticking = wanted
 end
 
-local function update_tick_event()
-  if storage.drill_queue and next(storage.drill_queue) then
-    -- Make sure event is enabled when queue has entries
-    script.on_nth_tick(UPDATE_INTERVAL, on_nth_tick)
-  else
-    -- Make sure event is disabled when queue is empty
-    script.on_nth_tick(UPDATE_INTERVAL, nil)
-  end
+on_nth_tick = function()
+  autodeconstruct.process_queue()
+  -- An order can synchronously queue more work.
+  update_tick_event()
 end
 
 

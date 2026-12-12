@@ -35,27 +35,22 @@ end
 local function check_drill(drill)
   if storage.blacklist[drill.name] then return end
 
-  if drill.mining_target ~= nil and drill.mining_target.valid and drill.mining_target.amount > 0 then
+  local target = drill.mining_target
+  if target and target.valid and target.amount > 0 then
     return -- this should also filter out pumpjacks and infinite resources
   end
-  
-  if drill.to_be_deconstructed() then
-    return
-  end
-  
-  -- Overlapping searches can enqueue the same drill at the same due tick. Keep
-  -- checks requested on different ticks: their status may no longer be the same.
-  local tick = game.tick
+
+  -- Skip a repeated order probe only for a check already accepted this tick.
+  -- A previously ineligible drill can still become eligible within the tick.
+  local tick, unit = game.tick, drill.unit_number
   local batch = storage.drill_check_batch
+  if unit and batch and batch.tick == tick and batch.units[unit] then return end
+  if drill.to_be_deconstructed() then return end
   if not batch or batch.tick ~= tick then
     batch = {tick = tick, units = {}}
     storage.drill_check_batch = batch
   end
-  local unit = drill.unit_number
-  if unit then
-    if batch.units[unit] then return end
-    batch.units[unit] = true
-  end
+  if unit then batch.units[unit] = true end
   local queue, due = storage.drill_queue, tick + RESOURCE_CHECK_TIME
   local tail = queue[#queue]
   -- Only adjacent checks due together may share a FIFO. Never jump a belt or drill job.
@@ -735,6 +730,9 @@ end
 -- Queue contents:
 -- Drill: {tick=decon_tick, timeout=timeout_tick, drill=drill, target=target, target_lp=lp, target_line=target_line}
 function autodeconstruct.process_queue()
+  local tick = game.tick
+  local batch = storage.drill_check_batch
+  if batch and batch.tick < tick then storage.drill_check_batch = nil end
   if storage.drill_queue and next(storage.drill_queue) then
     for i, entry in pairs(storage.drill_queue) do
       
@@ -743,7 +741,7 @@ function autodeconstruct.process_queue()
         local drill = entry.check_drill or entry.checks[entry.first]
         if not drill.valid then
           if storage.debug then msg_all({"autodeconstruct-debug", "Недействительный бур удалён из очереди проверки"}) end
-        elseif game.tick < entry.tick then
+        elseif tick < entry.tick then
           goto next_entry
         elseif drill.status == defines.entity_status.no_minable_resources then
           if storage.debug then msg_all({"autodeconstruct-debug", util.positiontostr(drill.position) .. " — подходящих ресурсов нет, снос"}) end
@@ -767,11 +765,11 @@ function autodeconstruct.process_queue()
           table.remove(storage.drill_queue, i)
           break
         
-        elseif game.tick >= entry.timeout then
+        elseif tick >= entry.timeout then
           -- When timeout occurs, deconstruct everything
           deconstruct_drill = true
-          
-        elseif game.tick >= entry.tick then
+
+        elseif tick >= entry.tick then
           -- Check conditions to see if we can deconstruct early
           if entry.target then
             if entry.target.valid then
@@ -808,9 +806,9 @@ function autodeconstruct.process_queue()
         if not settings.global['autodeconstruct-remove-belts'].value then
           table.remove(storage.drill_queue, i)
           break
-        elseif game.tick >= entry.tick then
+        elseif tick >= entry.tick then
           local deconstruct_wired = settings.global['autodeconstruct-remove-wired-belts'].value
-          if game.tick >= entry.timeout then
+          if tick >= entry.timeout then
             finish_belt_plan(entry.belt_list, deconstruct_wired)
             table.remove(storage.drill_queue, i)
             break
@@ -821,7 +819,7 @@ function autodeconstruct.process_queue()
               break
             elseif #beltutil.get_belt_inputs(belt) == 0 and beltutil.is_belt_empty(belt) then
               if belt_eligible(belt, deconstruct_wired) and mark_belt(belt) then
-                entry.timeout = math.max(entry.timeout, game.tick + BELT_INACTIVITY_TIME)
+                entry.timeout = math.max(entry.timeout, tick + BELT_INACTIVITY_TIME)
               end
               table.remove(entry.belt_list, k)
               break
