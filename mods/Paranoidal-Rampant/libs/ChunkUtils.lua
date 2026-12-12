@@ -69,7 +69,6 @@ local setHiveCount = chunkPropertyUtils.setHiveCount
 local setTrapCount = chunkPropertyUtils.setTrapCount
 local setTurretCount = chunkPropertyUtils.setTurretCount
 local setUtilityCount = chunkPropertyUtils.setUtilityCount
-local getPlayerBaseGenerator = chunkPropertyUtils.getPlayerBaseGenerator
 local getNestCount = chunkPropertyUtils.getNestCount
 local getHiveCount = chunkPropertyUtils.getHiveCount
 local getTrapCount = chunkPropertyUtils.getTrapCount
@@ -109,55 +108,28 @@ local mRandom = math.random
 
 -- module code
 
--- Prototype data is constant during a session: cache by entity name (not saved, identical on every peer).
-local overlapBoundingBoxes = {}
-
-local function getEntityOverlapChunks(map, entity)
-    local entityName = entity.name
-    local boundingBox = overlapBoundingBoxes[entityName]
-    if boundingBox == nil then
-        local prototype = entity.prototype
-        boundingBox = prototype.collision_box or prototype.selection_box or false
-        overlapBoundingBoxes[entityName] = boundingBox
-    end
-    local overlapArray = map.universe.chunkOverlapArray
-
-    overlapArray[1] = -1 --LeftTop
-    overlapArray[2] = -1 --RightTop
-    overlapArray[3] = -1 --LeftBottom
-    overlapArray[4] = -1 --RightBottom
-
-    if boundingBox then
-        local center = entity.position
-        local topXOffset
-        local topYOffset
-
-        local bottomXOffset
-        local bottomYOffset
-
-        topXOffset = boundingBox.left_top.x
-        topYOffset = boundingBox.left_top.y
-        bottomXOffset = boundingBox.right_bottom.x
-        bottomYOffset = boundingBox.right_bottom.y
-
-        local leftTopChunkX = mFloor((center.x + topXOffset) * CHUNK_SIZE_DIVIDER) * CHUNK_SIZE
-        local leftTopChunkY = mFloor((center.y + topYOffset) * CHUNK_SIZE_DIVIDER) * CHUNK_SIZE
-
-        local rightTopChunkX = mFloor((center.x + bottomXOffset) * CHUNK_SIZE_DIVIDER) * CHUNK_SIZE
-        local leftBottomChunkY = mFloor((center.y + bottomYOffset) * CHUNK_SIZE_DIVIDER) * CHUNK_SIZE
-
-        overlapArray[1] = getChunkByXY(map, leftTopChunkX, leftTopChunkY) -- LeftTop
-        if (leftTopChunkX ~= rightTopChunkX) then
-            overlapArray[2] = getChunkByXY(map, rightTopChunkX, leftTopChunkY) -- RightTop
-        end
-        if (leftTopChunkY ~= leftBottomChunkY) then
-            overlapArray[3] = getChunkByXY(map, leftTopChunkX, leftBottomChunkY) -- LeftBottom
-        end
-        if (leftTopChunkX ~= rightTopChunkX) and (leftTopChunkY ~= leftBottomChunkY) then
-            overlapArray[4] = getChunkByXY(map, rightTopChunkX, leftBottomChunkY) -- RightBottom
+-- World-space box includes rotation. Iterate half-open intervals (including
+-- interior chunks), and use the centre only for ownership, never for coverage.
+local function getEntityOverlapChunks(map, entity, margin)
+    local box = entity.bounding_box
+    local top, bottom = box.left_top, box.right_bottom
+    local x1 = mFloor((top.x - (margin or 0)) * CHUNK_SIZE_DIVIDER)
+    local y1 = mFloor((top.y - (margin or 0)) * CHUNK_SIZE_DIVIDER)
+    local x2 = mMax(x1, math.ceil(bottom.x * CHUNK_SIZE_DIVIDER) - 1)
+    local y2 = mMax(y1, math.ceil(bottom.y * CHUNK_SIZE_DIVIDER) - 1)
+    local result = map.universe.chunkOverlapArray
+    local n = 0
+    for y = y1, y2 do
+        for x = x1, x2 do
+            local chunk = getChunkByXY(map, x * CHUNK_SIZE, y * CHUNK_SIZE)
+            if chunk ~= -1 then
+                n = n + 1
+                result[n] = chunk
+            end
         end
     end
-    return overlapArray
+    for i = #result, n + 1, -1 do result[i] = nil end
+    return result
 end
 
 local function scanPaths(chunk, map, blockingTiles)
@@ -445,17 +417,17 @@ function chunkUtils.chunkPassScan(chunk, map)
     local blockingTiles = surface.count_tiles_filtered(universe.filteredTilesQuery)
     local waterTiles = (1 - blockingTiles * 0.0009765625) * 0.80
 
-    if (waterTiles >= CHUNK_PASS_THRESHOLD) then
-        local neutralObjects = neutral_path_rating(surface, universe)
+    -- The initial scan admits water-heavy chunks only for an enemy structure.
+    -- Do not use a possibly stale nest count: the exception includes turrets.
+    local occupied = waterTiles < CHUNK_PASS_THRESHOLD and surface.count_entities_filtered(universe.filteredEntitiesEnemyStructureQuery) > 0
+    if waterTiles >= CHUNK_PASS_THRESHOLD or occupied then
         local pass = scanPaths(chunk, map, blockingTiles)
-
-        local playerObjects = getPlayerBaseGenerator(map, chunk, BASE_PHEROMONE)
-
-        local nests = getNestCount(map, chunk)
-
-        if ((playerObjects > 0) or (nests > 0)) and (pass == CHUNK_IMPASSABLE) then
+        if pass == CHUNK_IMPASSABLE then
+            if not occupied and surface.count_entities_filtered(universe.filteredEntitiesEnemyStructureQuery) == 0
+                    and scorePlayerBuildings(map, chunk) <= 0 then return -1 end
             pass = CHUNK_ALL_DIRECTIONS
         end
+        local neutralObjects = neutral_path_rating(surface, universe)
 
         setPassable(map, chunk, pass)
         chunk.passRevision = (chunk.passRevision or 0) + 1
@@ -634,14 +606,17 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 end
 
 function chunkUtils.entityForPassScan(map, entity)
-    local overlapArray = getEntityOverlapChunks(map, entity)
+    local overlapArray = getEntityOverlapChunks(map, entity, 1)
 
     for i=1,#overlapArray do
         local chunk = overlapArray[i]
         if (chunk ~= -1) then
-			local chunkData = {chunk.x, chunk.y, map.surface.index, chunk}
-			local chunkIndex = "x"..chunkData[1].."y"..chunkData[2].."m"..chunkData[3]
-            map.universe.chunkToPassScan[chunkIndex] = chunkData
+            local pending = map.universe.chunkToPassScan
+            local index = map.surface.index
+            local key = "x"..chunk.x.."y"..chunk.y.."m"..index
+            if not pending[key] or pending[key][4] ~= chunk then
+                pending[key] = {chunk.x, chunk.y, index, chunk}
+            end
         end
     end
 end
@@ -831,6 +806,23 @@ end
 local pointsToAccount = {BASE_PHEROMONE, BASE_DETECTION_PHEROMONE}
 -- GET_ENTITY_PHEROMONES of a valid entity depends only on its prototype name: cache it (not saved).
 local entityPheromoneValues = {}
+
+-- A rotation can also uncover chunks. Queue the square enclosing both
+-- orientations; the normal player scan rebuilds the exact scores once.
+function chunkUtils.queueRotation(map, entity)
+    if ignoredForce(entity.force.name, map.universe) then return end
+    local box, p = entity.bounding_box, entity.position
+    local radius = mMax(p.x - box.left_top.x, p.y - box.left_top.y,
+        box.right_bottom.x - p.x, box.right_bottom.y - p.y)
+    local dirty = map.playerDirtyChunks or {}
+    map.playerDirtyChunks = dirty
+    for x = mFloor((p.x - radius) / CHUNK_SIZE), mFloor((p.x + radius) / CHUNK_SIZE) do
+        for y = mFloor((p.y - radius) / CHUNK_SIZE), mFloor((p.y + radius) / CHUNK_SIZE) do
+            local chunk = getChunkByXY(map, x * CHUNK_SIZE, y * CHUNK_SIZE)
+            if chunk ~= -1 then dirty[chunk] = true end
+        end
+    end
+end
 
 function chunkUtils.accountPlayerEntity(entity, map, addObject, creditNatives)
 	local forceName = entity.force.name

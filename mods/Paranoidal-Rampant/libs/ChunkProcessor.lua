@@ -16,7 +16,10 @@ local getDynamicRates = baseUtils.getDynamicRates
 
 function chunkProcessor.queueGeneratedChunk(map, x, y)
     local key = "x"..x.."y"..y.."m"..map.surface.index
-    map.universe.pendingChunks[key] = {x = x, y = y, map = map}
+    local pending = map.universe.pendingChunks
+    if not pending[key] or pending[key].map ~= map then
+        pending[key] = {x = x, y = y, map = map}
+    end
 end
 
 function chunkProcessor.cancelGeneratedChunk(map, x, y)
@@ -26,7 +29,10 @@ end
 
 function chunkProcessor.queuePassScan(map, chunk)
     local key = "x"..chunk.x.."y"..chunk.y.."m"..map.surface.index
-    map.universe.chunkToPassScan[key] = {chunk.x, chunk.y, map.surface.index, chunk}
+    local pending = map.universe.chunkToPassScan
+    if not pending[key] or pending[key][4] ~= chunk then
+        pending[key] = {chunk.x, chunk.y, map.surface.index, chunk}
+    end
 end
 
 local function scanGenerated(map, x, y, tick, refresh)

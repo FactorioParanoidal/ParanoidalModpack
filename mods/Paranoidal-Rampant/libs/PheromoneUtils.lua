@@ -70,16 +70,15 @@ end
 function pheromoneUtils.disperseVictoryScent(map)
     local chunk = map.victoryScentIterator
     local chunkToVictory = map.chunkToVictory
-    local pheromone
-    if not chunk then
-        chunk, pheromone = next(chunkToVictory, nil)
-    else
-        pheromone = chunkToVictory[chunk]
-    end
+    -- A saved cursor may refer to a chunk removed before this version.
+    local pheromone = chunk and chunkToVictory[chunk]
+    if not pheromone then chunk, pheromone = next(chunkToVictory) end
     if not chunk then
         map.victoryScentIterator = nil
     else
         map.victoryScentIterator = next(chunkToVictory, chunk)
+        chunkToVictory[chunk] = nil
+        if getChunkByXY(map, chunk.x, chunk.y) ~= chunk then return end
         local chunkX = chunk.x
         local chunkY = chunk.y
         local i = 1
@@ -92,8 +91,6 @@ function pheromoneUtils.disperseVictoryScent(map)
                 i = i + 1
             end
         end
-
-        chunkToVictory[chunk] = nil
     end
 end
 

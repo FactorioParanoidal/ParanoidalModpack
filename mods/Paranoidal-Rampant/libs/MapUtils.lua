@@ -66,6 +66,17 @@ function mapUtils.getChunkListInRange(map, x, y, range)
 	return chunkList
 end
 
+local function removeDrawing(id)
+    local object = rendering.get_object_by_id(id)
+    if object and object.valid then object.destroy() end
+end
+
+function mapUtils.clearChunkDrawings(chunk)
+    if chunk.textId then removeDrawing(chunk.textId); chunk.textId = nil end
+    if chunk.textResourceId then removeDrawing(chunk.textResourceId); chunk.textResourceId = nil end
+    if chunk.rectangleId then removeDrawing(chunk.rectangleId); chunk.rectangleId = nil end
+end
+
 -- Clean state keyed by this chunk object; a replacement at the same coordinates is independent.
 function mapUtils.discardChunkState(map, chunk)
     local universe = map.universe
@@ -96,7 +107,9 @@ function mapUtils.discardChunkState(map, chunk)
     chunkPropertyUtils.setTrapCount(map, chunk, 0)			-- map.chunkToTraps[chunk] = nil
     chunkPropertyUtils.setTurretCount(map, chunk, 0)			-- map.chunkToTurrets[chunk] = nil
     chunkPropertyUtils.setUtilityCount(map, chunk, 0)		-- map.chunkToUtilities[chunk] = nil
+    if map.victoryScentIterator == chunk then map.victoryScentIterator = nil end
     map.chunkToVictory[chunk] = nil
+    mapUtils.clearChunkDrawings(chunk)
 	
 
     if map.processNestIterator == chunk then

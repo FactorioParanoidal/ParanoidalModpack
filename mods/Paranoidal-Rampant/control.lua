@@ -174,7 +174,6 @@ local mRandom = math.random
 
 local tRemove = table.remove
 
-local sFind = string.find
 local sSub = string.sub
 local ShowNewBaseAligments = baseUtils.ShowNewBaseAligments
 local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
@@ -977,27 +976,38 @@ end
 local function onSurfaceTileChange(event)
     local surfaceIndex = event.surface_index or (event.robot and event.robot.surface and event.robot.surface.index)
     local map = universe.maps[surfaceIndex]
-    local common = event.tile and event.tile.name
-    if not map or (common and common ~= "landfill" and not sFind(common, "water")) then return end
-
+    if not map then return end
     local seen = {}
-    local tiles = event.tiles
-    for i = 1, #tiles do
-        local tile = tiles[i]
-        if common or tile.name == "landfill" or sFind(tile.name, "water") then
+    local function dirty(x, y)
+        local column = seen[x]
+        if not column then column = {}; seen[x] = column end
+        if column[y] then return end
+        column[y] = true
+        local chunk = mapUtils.getChunkByXY(map, x, y)
+        if chunk ~= -1 then
+            chunkProcessor.queuePassScan(map, chunk)
+        else
+            chunkProcessor.queueGeneratedChunk(map, x, y)
+        end
+    end
+    local size = constants.CHUNK_SIZE
+    local common = event.tile
+    local blocked = common and common.collision_mask.layers.player
+    local lastOld, changed
+    for _, tile in pairs(event.tiles) do
+        -- Mining and script events have no common replacement prototype.
+        if common and lastOld ~= tile.old_tile then
+            lastOld = tile.old_tile
+            changed = not lastOld or lastOld.collision_mask.layers.player ~= blocked
+        end
+        if not common or changed then
             local p = tile.position
-            local x, y = positionToChunkXY(p.x and p or {x = p[1], y = p[2]})
-            local column = seen[x]
-            if not column then column = {}; seen[x] = column end
-            if not column[y] then
-                column[y] = true
-                local chunk = mapUtils.getChunkByXY(map, x, y)
-                if chunk ~= -1 then
-                    chunkProcessor.queuePassScan(map, chunk)
-                else
-                    chunkProcessor.queueGeneratedChunk(map, x, y)
-                end
-            end
+            local px, py = p.x or p[1], p.y or p[2]
+            local x, y = px - px % size, py - py % size
+            dirty(x, y)
+            -- scanPaths also probes the first column/row beyond a chunk.
+            if px == x then dirty(x - size, y) end
+            if py == y then dirty(x, y - size) end
         end
     end
 end
@@ -2238,7 +2248,16 @@ end)
 script.on_event(defines.events.on_resource_depleted, onResourceDepleted)
 script.on_event({defines.events.on_player_built_tile,
                  defines.events.on_robot_built_tile,
+                 defines.events.on_player_mined_tile,
+                 defines.events.on_robot_mined_tile,
                  defines.events.script_raised_set_tiles}, onSurfaceTileChange)
+script.on_event(defines.events.on_player_rotated_entity, function(event)
+    local entity = event.entity
+    if entity.valid then
+        local map = universe.maps[entity.surface.index]
+        if map then chunkUtils.queueRotation(map, entity) end
+    end
+end)
 
 script.on_event(defines.events.on_player_used_capsule, onUsedCapsule)
 

@@ -95,7 +95,6 @@ local squadDecompress = squadCompression.squadDecompress
 local canAttack = aiPredicates.canAttack
 local canMigrate = aiPredicates.canMigrate
 
-local tableSize = table_size
 
 local mMin = math.min
 local mMax = math.max
@@ -511,11 +510,8 @@ function mapProcessor.processActiveNests(universe, tick)
     local processActiveNest = universe.processActiveNest
     local chunk = universe.processActiveNestIterator
     local chunkPack
-    if not chunk then
-        chunk, chunkPack = next(processActiveNest, nil)
-    else
-        chunkPack = processActiveNest[chunk]
-    end
+    if chunk then chunkPack = processActiveNest[chunk] end
+    if not chunkPack then chunk, chunkPack = next(processActiveNest) end
     if not chunk then
         universe.processActiveNestIterator = nil
     else
@@ -541,19 +537,15 @@ end
 function mapProcessor.processVengence(map)
     local ss = map.vengenceQueue
     local chunk = map.deployVengenceIterator
-    if not chunk then
-        chunk = next(ss, nil)
-    end
+    if not (chunk and ss[chunk]) then chunk = next(ss) end
     if not chunk then
         map.deployVengenceIterator = nil
-        if (tableSize(ss) == 0) then
-            map.vengenceQueue = {}
-        end
-    else
-        map.deployVengenceIterator = next(ss, chunk)
-        if chunkQueue.isLive(map, chunk) then formVengenceSquad(map, chunk) end
-        ss[chunk] = nil
+        return
     end
+    map.deployVengenceIterator = next(ss, chunk)
+    if chunkQueue.isLive(map, chunk) then formVengenceSquad(map, chunk) end
+    ss[chunk] = nil
+    if not map.deployVengenceIterator and not next(ss) then map.vengenceQueue = {} end
 end
 
 function mapProcessor.processNests(map, tick)
