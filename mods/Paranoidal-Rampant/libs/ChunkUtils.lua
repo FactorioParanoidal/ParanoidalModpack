@@ -81,15 +81,10 @@ local processNestActiveness = chunkPropertyUtils.processNestActiveness
 
 local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 
-local evoToTier = baseUtils.evoToTier
 local findNearbyBase = baseUtils.findNearbyBase
 local createBase = baseUtils.createBase
 local upgradeEntity = baseUtils.upgradeEntity
-
-local changeEntityAligment = baseUtils.changeEntityAligment
 local changeEntityLvl = baseUtils.changeEntityLvl
-local getDynamicRates = baseUtils.getDynamicRates
-local changeEntityAndUpdateDynamicRates = baseUtils.changeEntityAndUpdateDynamicRates
 
 local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
 
@@ -130,6 +125,11 @@ local function getEntityOverlapChunks(map, entity, margin)
     end
     for i = #result, n + 1, -1 do result[i] = nil end
     return result
+end
+
+local function ownsCentre(chunk, entity)
+    local x, y = mapUtils.positionToChunkXY(entity.position)
+    return x == chunk.x and y == chunk.y
 end
 
 local function scanPaths(chunk, map, blockingTiles)
@@ -333,6 +333,23 @@ local function neutral_path_rating(surface, universe)
     return mMax(0, mMin(1 - surface.count_entities_filtered(query) * 0.005, 1) * 0.20)
 end
 
+local function recordFactions(base, chunk, counts)
+    local primary = chunkPropertyUtils.primaryCounts(base)
+    chunkPropertyUtils.finishCentreScan(base, chunk)
+    local previous = primary[chunk]
+    if not previous and not counts then return end
+    if previous and counts then
+        local same = true
+        for k, v in pairs(counts) do if previous[k] ~= v then same = false; break end end
+        if same then
+            for k in pairs(previous) do if not counts[k] then same = false; break end end
+        end
+        if same then return end
+    end
+    primary[chunk] = counts
+    base.factionsTotal = nil
+end
+
 function chunkUtils.initialScan(chunk, map, tick)
     local surface = map.surface
     local universe = map.universe
@@ -358,28 +375,35 @@ function chunkUtils.initialScan(chunk, map, tick)
             for i=1,#HIVE_BUILDINGS_TYPES do
                 counts[HIVE_BUILDINGS_TYPES[i]] = 0
             end
-			local unknownNests = 0
-            if (#enemyBuildings > 0) then
-				local thisIsRampantEnemy = false
-				local base
-                if universe.NEW_ENEMIES then
-					base = findNearbyBase(map, chunk, MAXIMUM_BASE_RADIUS, BASE_CHANGING_CHANCE)
-					if base then
-						setChunkBase(map, chunk, base)
-					else
-						base = createBase(map, chunk, tick, (map.hasNonmoddedBiters and thisIsNewEnemyPosition(universe, chunk.x, chunk.y)))
-					end
-					thisIsRampantEnemy = base.thisIsRampantEnemy
-				end
-				
+            local unknownNests = 0
+            if #enemyBuildings > 0 then
+                local base, factions, hasSpawner
                 for i = 1, #enemyBuildings do
                     local building = enemyBuildings[i]
-                    if building.valid and map.hasNonmoddedBiters and thisIsRampantEnemy
+                    local temporary = building.valid and universe.rollbackTargets and universe.rollbackTargets[building.unit_number]
+                    local primary = building.valid and not temporary and not isForeign(building.name) and ownsCentre(chunk, building)
+                    if primary and universe.NEW_ENEMIES and not base then
+                        base = findNearbyBase(map, chunk, MAXIMUM_BASE_RADIUS, BASE_CHANGING_CHANCE)
+                        if base then
+                            setChunkBase(map, chunk, base)
+                        else
+                            base = createBase(map, chunk, tick, map.hasNonmoddedBiters and thisIsNewEnemyPosition(universe, chunk.x, chunk.y))
+                        end
+                    end
+                    if primary and base and base.thisIsRampantEnemy and map.hasNonmoddedBiters
                             and not buildingHiveTypeLookup[building.name] and needReplacement(map, building) then
                         -- The first scan may be a re-index of a populated surface. Keep its live units.
                         building = upgradeEntity(building, base.alignment, map, nil, true, false, true) or building
                     end
-                    if building.valid then
+                    if building.valid and not temporary then
+                        if primary and building.type == "unit-spawner" then
+                            hasSpawner = true
+                            local faction = base and base.thisIsRampantEnemy and universe.enemyAlignmentLookup[building.name]
+                            if faction then
+                                factions = factions or {}
+                                factions[faction] = (factions[faction] or 0) + 1
+                            end
+                        end
                         local hiveType = buildingHiveTypeLookup[building.name] or (building.type == "turret" and "turret")
                         if hiveType then
                             counts[hiveType] = counts[hiveType] + 1
@@ -393,10 +417,12 @@ function chunkUtils.initialScan(chunk, map, tick)
                 setHiveCount(map, chunk, counts["hive"])
                 setTrapCount(map, chunk, counts["trap"])
                 setTurretCount(map, chunk, counts["turret"])
-				if map.suspended then
-					map.suspended = false
-					map.suspendCheckTick = tick
-				end
+                if base and base.thisIsRampantEnemy then recordFactions(base, chunk, factions) end
+                if base and not hasSpawner then chunk.noGrowthSource = true end
+                if map.suspended and hasSpawner then
+                    map.suspended = false
+                    map.suspendCheckTick = tick
+                end
 			end	
 								
             setResourceGenerator(map, chunk, resources)
@@ -458,7 +484,7 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
     local buildings = map.surface.find_entities_filtered(universe.filteredEntitiesEnemyStructureQuery)
     local counts = map.chunkScanCounts
 
-    local FactionCounts = {}
+    local FactionCounts, hasSpawner
 	local enemyAlignmentLookup = universe.enemyAlignmentLookup
 	local base = getChunkBase(map, chunk)
 	local changingEntities = false
@@ -468,7 +494,7 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 	local thisIsRampantEnemy = false
 	if universe.NEW_ENEMIES and base and base.thisIsRampantEnemy then
 		thisIsRampantEnemy = true
-		changingEntities = base.changingEntities
+        changingEntities = base.changingEntities and base.countsByCentre and not base.pendingCentres
 		
 		buildingsLvl = mMax(map.buildingsLvl - mRandom(0, 2), 1)
 	end	
@@ -478,44 +504,33 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
         counts[HIVE_BUILDINGS_TYPES[i]] = 0
     end
 		
-	local mutatesCnt = 0	
-	local maxMutations = 5
-	local tick = game.tick
-	
-	local pendingMutations = universe.pendingMutations
-	local pendingEntities = pendingMutations["entities"]
-	local pendingChunks = pendingMutations["chunks"]
-	local pendingEntitiesCnt = 0
-	local chunkIndex = "x"..chunk.x.."y"..chunk.y.."m"..map.surface.index
-	
-	local buildingsCnt = 0	-- own structures and foreign worms; foreign spawners are left out
+    local tick = game.tick
+    local pendingEntities = universe.pendingMutations.entities
+    local pendingEntitiesCnt, buildingsCnt = 0, 0
+    local retry = chunk.retryLowering and baseUtils.currentLowering(universe, base)
+    local awaitingOwner = chunk.retryLowering and not base
+    chunk.retryLowering = nil
 	
     for i=1,#buildings do
         local building = buildings[i]
         local newBuilding
-		local foreignSpawner = (building.type == "unit-spawner") and isForeign(building.name)
-		-- mutation and upgrade--
-		if thisIsRampantEnemy and (not pendingChunks[chunkIndex]) and building.valid and not foreignSpawner then
-			if changingEntities then
-				-- only structures a mutation can change (changeEntityAndUpdateDynamicRates): a faction of this mod
-				if ((chunk.nextMutationTick  or 0) < tick) and buildingHiveTypeLookup[building.name] and enemyAlignmentLookup[building.name] then
-					-- if mutatesCnt>maxMutations then
-						pendingEntitiesCnt = pendingEntitiesCnt + 1
-						local entityData = {
-							["chunkIndex"] = chunkIndex,
-							["surfaceIndex"] = map.surface.index,
-                            ["chunk"] = chunk,
-							["base"] = base,
-							["entity"] = building
-						}
-						pendingEntities[building.unit_number] = entityData 
-					-- else
-						-- if newBuilding then
-							-- mutatesCnt = mutatesCnt + 1
-							-- building = newBuilding
-						-- end
-					-- end
-				end
+        local foreign = building.valid and isForeign(building.name)
+        local foreignSpawner = foreign and building.type == "unit-spawner"
+        local temporary = building.valid and universe.rollbackTargets and universe.rollbackTargets[building.unit_number]
+        local primary = building.valid and not foreign and not temporary and ownsCentre(chunk, building)
+        if primary and thisIsRampantEnemy then
+            local faction = retry and enemyAlignmentLookup[building.name]
+            if faction and not retry[faction] then
+                local replacement = baseUtils.changeEntityAligment(building, base.alignment, map, false, true)
+                if replacement then building = replacement else chunk.retryLowering = true end
+            elseif changingEntities then
+                if (chunk.nextMutationTick or 0) < tick and buildingHiveTypeLookup[building.name] and enemyAlignmentLookup[building.name] then
+                    local id = building.unit_number
+                    if id and not pendingEntities[id] then
+                        pendingEntitiesCnt = pendingEntitiesCnt + 1
+                        pendingEntities[id] = {surfaceIndex = map.surface.index, chunk = chunk, base = base, entity = building}
+                    end
+                end
 			else
 				local oldLvl = universe.buildingTierLookup[building.name]
 				if oldLvl and (oldLvl<buildingsLvl) and (universe.lvlupTick<=tick) then
@@ -530,32 +545,28 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 		end			
 		
 		-----
-		if building.valid and not foreignSpawner then
-			buildingsCnt = buildingsCnt + 1
+        if building.valid and not foreignSpawner and not temporary then
+            if primary then buildingsCnt = buildingsCnt + 1 end
 			local hiveType = buildingHiveTypeLookup[building.name] or
 				(((building.type == "turret") and "turret") 
 					or ((building.type =="unit-spawner") and "biter-spawner")
 				)	
 			counts[hiveType] = counts[hiveType] + 1
 			
-			if universe.NEW_ENEMIES then
-				if building.type =="unit-spawner" then
-					local faction = enemyAlignmentLookup[building.name]
-					if faction then
-						FactionCounts[faction] = (FactionCounts[faction] or 0) + 1
-					end
-				end	
-			end
+            if primary and building.type == "unit-spawner" then
+                hasSpawner = true
+                local faction = universe.NEW_ENEMIES and enemyAlignmentLookup[building.name]
+                if faction then
+                    FactionCounts = FactionCounts or {}
+                    FactionCounts[faction] = (FactionCounts[faction] or 0) + 1
+                end
+            end
 		end	
     end
 
-	if pendingEntitiesCnt > 0 then
-		pendingChunks[chunkIndex] = pendingEntitiesCnt
-	end
-	
-	if (mutatesCnt > 0) or (pendingEntitiesCnt > 0) then
-		chunk.nextMutationTick = tick + mMin(pendingEntitiesCnt + mutatesCnt, 20)*1800
-	end
+    if pendingEntitiesCnt > 0 then
+        chunk.nextMutationTick = tick + mMin(pendingEntitiesCnt, 20)*1800
+    end
 
 		
 	if universe.NEW_ENEMIES then		
@@ -564,8 +575,7 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 			if base then
 				setChunkBase(map, chunk, base)
 			else
-				local FactionCountsIterator = next(FactionCounts, nil)
-				if FactionCountsIterator then
+				if FactionCounts then
 					base = createBase(map, chunk, game.tick, true)
 				else	
 					base = createBase(map, chunk, game.tick, thisIsNewEnemyPosition(universe, chunk.x, chunk.y))
@@ -577,6 +587,7 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 		end
 		if (buildingsCnt == 0) and base then
 			removeChunkBase(map, chunk, base)
+            base = nil
 		end
 	end	
 
@@ -591,15 +602,14 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 		chunkPropertyUtils.setRaidNestActiveness(map, chunk, 0)
 	end	
 
-	if universe.NEW_ENEMIES and thisIsRampantEnemy then
-		local baseChunkFactions = {}
+    if base and thisIsRampantEnemy then
+        recordFactions(base, chunk, FactionCounts)
+        if awaitingOwner then chunk.retryLowering = true end
+    end
+    if hasSpawner and chunk.noGrowthSource then chunk.growFails = nil end
+    chunk.noGrowthSource = (base and not hasSpawner) or nil
 
-		if base then
-			base.chunkFactions[chunk] = FactionCounts
-		end	
-	end	
-	
-	if map.suspended and (counts["spitter-spawner"] + counts["biter-spawner"] > 0) then
+	if map.suspended and hasSpawner then
 		map.suspended = false
 		map.suspendCheckTick = game.tick
 	end
@@ -717,9 +727,14 @@ function chunkUtils.registerEnemyBaseStructure(map, entity, base)
             local chunk = overlapArray[i]
 			if (chunk ~= -1) then
 				setFunc(map, chunk, getFunc(map, chunk) + 1)
-				if base then
-					setChunkBase(map, chunk, base)
-				end	
+                if ownsCentre(chunk, entity) and not isForeign(entity.name) then
+                    if base then setChunkBase(map, chunk, base) end
+                    if entityType == "unit-spawner" then
+                        chunk.noGrowthSource, chunk.growFails = nil, nil
+                        local faction = universe.NEW_ENEMIES and universe.enemyAlignmentLookup[entity.name]
+                        chunkPropertyUtils.adjustFaction(getChunkBase(map, chunk), chunk, faction, 1)
+                    end
+                end
 				processNestActiveness(map, chunk)
            end
         end
@@ -772,6 +787,11 @@ function chunkUtils.unregisterEnemyBaseStructure(map, entity, damageType)
         for i=1,#overlapArray do
             local chunk = overlapArray[i]
 			if (chunk ~= -1) then
+                if entityType == "unit-spawner" and ownsCentre(chunk, entity) then
+                    local u = map.universe
+                    local faction = u.NEW_ENEMIES and u.enemyAlignmentLookup[entity.name]
+                    chunkPropertyUtils.adjustFaction(getChunkBase(map, chunk), chunk, faction, -1)
+                end
 				local count = getFunc(map, chunk)
 				if count then
 					if (count <= 1) then

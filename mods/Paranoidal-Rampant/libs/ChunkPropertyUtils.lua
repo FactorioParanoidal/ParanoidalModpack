@@ -136,23 +136,78 @@ function chunkPropertyUtils.getChunkBase(map, chunk)
    return map.chunkToBase[chunk]
 end
 
-function chunkPropertyUtils.setChunkBase(map, chunk, base)
-    map.chunkToBase[chunk] = base
-	base.chunks[chunk] = true
+-- A legacy base must finish its ordinary centre scans before its totals
+-- can drive a mutation. A scanned chunk with no spawners is complete too.
+function chunkPropertyUtils.finishCentreScan(base, chunk)
+    local pending = base.pendingCentres
+    if pending and pending[chunk] then
+        pending[chunk] = nil
+        if not next(pending) then base.pendingCentres = nil end
+    end
 end
 
 function chunkPropertyUtils.removeChunkBase(map, chunk, base)
-	if base then
-		base.chunks[chunk] = nil
-		base.chunkFactions[chunk] = nil			-- we know for sure that there is nothing in the chunk
-	else
-		local baseFromChunk = map.chunkToBase[chunk]
-		if baseFromChunk then
-			baseFromChunk.chunks[chunk] = nil
-			baseFromChunk.chunkFactions[chunk] = nil	
-		end
-	end
-    map.chunkToBase[chunk] = nil	
+    local owner = map.chunkToBase[chunk]
+    base = base or owner
+    if not base then return end
+    base.chunks[chunk] = nil
+    chunkPropertyUtils.finishCentreScan(base, chunk)
+    if base.chunkFactions then base.chunkFactions[chunk] = nil end
+    base.factionsTotal = nil
+    if owner == base then map.chunkToBase[chunk] = nil end
+end
+
+function chunkPropertyUtils.setChunkBase(map, chunk, base)
+    local previous = map.chunkToBase[chunk]
+    if previous and previous ~= base then
+        local unknown = not previous.countsByCentre or not previous.thisIsRampantEnemy
+            or (previous.pendingCentres and previous.pendingCentres[chunk])
+        local counts = not unknown and previous.chunkFactions[chunk]
+        chunkPropertyUtils.removeChunkBase(map, chunk, previous)
+        if base.thisIsRampantEnemy then
+            local primary = chunkPropertyUtils.primaryCounts(base)
+            primary[chunk] = counts or nil
+            base.factionsTotal = nil
+            if unknown then
+                base.pendingCentres = base.pendingCentres or {}
+                base.pendingCentres[chunk] = true
+            end
+        end
+        chunk.nextMutationTick = nil
+    end
+    map.chunkToBase[chunk] = base
+    base.chunks[chunk] = true
+end
+
+-- Only centres count for faction statistics. Old intersection counts are derived
+-- data; retire them per base on first use, not in a map-wide migration.
+function chunkPropertyUtils.primaryCounts(base)
+    if not base.countsByCentre then
+        base.chunkFactions, base.factionsTotal = {}, nil
+        if base.thisIsRampantEnemy and next(base.chunks) then
+            local pending = {}
+            for chunk in pairs(base.chunks) do pending[chunk] = true end
+            base.pendingCentres = pending
+        end
+        base.countsByCentre = true
+    end
+    return base.chunkFactions
+end
+
+function chunkPropertyUtils.adjustFaction(base, chunk, faction, amount)
+    if not (base and faction and base.thisIsRampantEnemy and base.chunks[chunk]) then return end
+    local primary = chunkPropertyUtils.primaryCounts(base)
+    if base.pendingCentres and base.pendingCentres[chunk] then return end
+    local counts = primary[chunk]
+    if not counts then
+        if amount < 0 then return end
+        counts = {}
+        primary[chunk] = counts
+    end
+    local count = (counts[faction] or 0) + amount
+    counts[faction] = count > 0 and count or nil
+    if not next(counts) then primary[chunk] = nil end
+    base.factionsTotal = nil
 end
 
 

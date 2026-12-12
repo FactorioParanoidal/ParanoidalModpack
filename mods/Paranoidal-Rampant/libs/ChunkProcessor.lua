@@ -134,64 +134,44 @@ function chunkProcessor.processScanChunks(universe)
 end
 
 function chunkProcessor.processPendingMutations(universe)
-	local pendingChunks = universe.pendingMutations["chunks"]
- 	local pendingEntities = universe.pendingMutations["entities"]
-    local entityId = universe.pendingMutationsIterator
-    local entityData
-    if not entityId then
-        entityId, entityData = next(pendingEntities, nil)
-    else
-        entityData = pendingEntities[entityId]
-    end
-	
-    if not entityId then
+    local queue = universe.pendingMutations
+    local pending = queue.entities
+    local id = universe.pendingMutationsIterator
+    if not (id and pending[id]) then id = next(pending) end
+    if not id then
         universe.pendingMutationsIterator = nil
-		return
-	end	
-	
-	local dynamicRates 
-	local base
-	local map
-	
-	local processedCnt = 0	
-	local mutatesCnt = 0	
-	local maxMutations = 1
-	while entityId and (maxMutations > mutatesCnt) and (processedCnt < 100) do
-		local entityValid
-		local chunkIndex = entityData.chunkIndex
-		map = universe.maps[entityData.surfaceIndex]
-		entityValid = entityData.entity and entityData.entity.valid and entityData.base and map
-            and (not entityData.chunk or chunkQueue.isLive(map, entityData.chunk))
-		if entityValid then
-			if not base or (base ~= entityData.base) then
-				base = entityData.base 
-				dynamicRates = getDynamicRates(base) 	
-			end
-			local newBuilding = changeEntityAndUpdateDynamicRates(entityData.entity, dynamicRates, map, base)
-			if newBuilding then
-				mutatesCnt = mutatesCnt + 1
-			end
-		end
-		processedCnt = processedCnt + 1
-				
-		pendingEntities[entityId] = nil
-		local remaining = (pendingChunks[chunkIndex] or 1) - 1
-        pendingChunks[chunkIndex] = remaining > 0 and remaining or nil
-		
-		entityId, entityData = next(pendingEntities, entityId)
-	end
-	
-	local pendingEntities_left = table_size(pendingEntities)
-	if pendingEntities_left == 0 then
-		universe.pendingMutationsIterator = nil
-
-		universe.pendingMutations = {
-		["chunks"] = {},			
-		["entities"] = {}
-		}
-	else	
-		universe.pendingMutationsIterator = entityId
-	end
+        if queue.chunks and next(queue.chunks) then queue.chunks = {} end -- orphaned legacy counters
+        return
+    end
+    local lastBase, rates
+    for _ = 1, 100 do
+        local job = pending[id]
+        local following = next(pending, id)
+        pending[id] = nil
+        -- Older queues also tracked overlapping chunks. These keys no longer
+        -- gate new work: unit_number uniquely owns a pending mutation.
+        if job.chunkIndex then queue.chunks[job.chunkIndex] = nil end
+        local map, entity, base = universe.maps[job.surfaceIndex], job.entity, job.base
+        local changed
+        if universe.NEW_ENEMIES and map and base and base.thisIsRampantEnemy
+                and base.changingEntities and base.mapGeneration == map.baseGeneration
+                and entity and entity.valid and entity.surface == map.surface and entity.force.name == "enemy" then
+            local chunk = mapUtils.getChunkByPosition(map, entity.position)
+            if chunk ~= -1 and (not job.chunk or job.chunk == chunk) and map.chunkToBase[chunk] == base
+                    and base.chunks[chunk] and base.countsByCentre and not base.pendingCentres then
+                if lastBase ~= base then
+                    lastBase, rates = base, getDynamicRates(base)
+                end
+                changed = changeEntityAndUpdateDynamicRates(entity, rates, map, base)
+            end
+        end
+        id = following
+        if changed or not id then break end
+    end
+    universe.pendingMutationsIterator = id
+    if not id and not next(pending) then
+        universe.pendingMutations = {chunks = {}, entities = {}}
+    end
 end
 
 

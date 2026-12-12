@@ -172,29 +172,22 @@ local function getFactionFromAligment(baseAlignment)
 	if not baseAlignment then
 		return "neutral"
 	end	
-	local factions = {}
-	local factionTotal = 0
-	local ratesTotal = 0
-	for faction, rate in pairs(baseAlignment) do
-		factionTotal = factionTotal + 1
-		factions[factionTotal] = faction
-		ratesTotal = ratesTotal + mMax(rate,0)
-	end
-	if factionTotal == 0 then
-		return "neutral"
-	end	
-	if factionTotal == 1 then
-		return factions[1]
-	end
-	
-    local roll = mRandom()*ratesTotal
-	for faction, rate in pairs(baseAlignment) do
-		roll = roll - mMax(rate,0)
-        if (roll <= 0) then
-			return faction
-		end	
-	end
-	return factions[1]
+    local first = next(baseAlignment)
+    if not first then return "neutral" end
+    if not next(baseAlignment, first) then return first end
+    local total = 0
+    for _, rate in pairs(baseAlignment) do total = total + mMax(rate, 0) end
+    local roll = mRandom() * total
+    local last = first
+    for faction, rate in pairs(baseAlignment) do
+        -- A zero draw must not select an obsolete faction before a positive one.
+        if rate > 0 then
+            last = faction
+            roll = roll - rate
+            if roll <= 0 then return faction end
+        end
+    end
+    return last
 end
 -- - !КДА 2021.11
 
@@ -521,9 +514,9 @@ function baseUtils.recycleBases(universe)
 		return
 	end
     local bases = universe.bases
-	local id = universe.recycleBaseIterator
-    if not id then
-        id = next(bases, nil)
+    local id = universe.recycleBaseIterator
+    if not (id and bases[id]) then
+        id = next(bases)
     end
     if not id then
         universe.recycleBaseIterator = nil
@@ -534,17 +527,15 @@ function baseUtils.recycleBases(universe)
 			local map = universe.maps[base.mapIndex]
             local belongs = map and base.mapGeneration == map.baseGeneration
             if belongs then
+                chunkPropertyUtils.primaryCounts(base)
                 for chunk in pairs(base.chunks) do
                     local owner = getChunkBase(map, chunk)
                     if not chunkQueue.isLive(map, chunk) then
-                        if owner == base then map.chunkToBase[chunk] = nil end
-                        base.chunks[chunk] = nil
-                        if base.chunkFactions then base.chunkFactions[chunk] = nil end
+                        chunkPropertyUtils.removeChunkBase(map, chunk, base)
                     elseif not owner then
                         setChunkBase(map, chunk, base)
                     elseif owner ~= base then
-                        base.chunks[chunk] = nil
-                        if base.chunkFactions then base.chunkFactions[chunk] = nil end
+                        chunkPropertyUtils.removeChunkBase(map, chunk, base)
                         owner.chunks[chunk] = true
                     end
                 end
@@ -580,7 +571,7 @@ local function finishReplacement(entity, newEntity, universe, keepUnits)
     if not (newEntity and newEntity.valid) then return nil end
     local associated = not keepUnits and entity.type == "unit-spawner" and entity.units
     if not entity.destroy() then
-        newEntity.destroy()
+        unitUtils.rollbackReplacement(universe, entity, newEntity)
         return nil
     end
     if associated then deleteAssociatedUnits(associated, universe) end
@@ -591,20 +582,22 @@ end
 -- faction totals account for the source's chunk, so never move its replacement across an edge.
 local function replaceNest(entity, map, name, position, keepUnits)
     local surface, universe = map.surface, map.universe
+    if unitUtils.replacementBlocked(universe, entity) then return nil end
     local force, quality = entity.force, entity.quality
+    local x, y = mapUtils.positionToChunkXY(entity.position)
     if not surface.can_place_entity{name = name, position = position, force = force} then
-        local x, y = mapUtils.positionToChunkXY(entity.position)
         position = surface.find_non_colliding_position_in_box(name, {{x, y}, {x + CHUNK_SIZE, y + CHUNK_SIZE}}, 1, true)
-        if not position or position.x < x or position.y < y or position.x >= x + CHUNK_SIZE
-                or position.y >= y + CHUNK_SIZE then return nil end
     end
+    if not position or position.x < x or position.y < y or position.x >= x + CHUNK_SIZE
+            or position.y >= y + CHUNK_SIZE then return nil end
     local newEntity = surface.create_entity{name = name, position = position, force = force, quality = quality}
     return finishReplacement(entity, newEntity, universe, keepUnits)
 end
 
 local function registerUpgrade(map, entity)
     if not (entity and entity.valid) then return nil end
-    if remote.interfaces["kr-creep"] then
+    local creep = remote.interfaces["kr-creep"]
+    if creep and creep.spawn_creep_at_position then
         remote.call("kr-creep", "spawn_creep_at_position", map.surface, entity.position)
     end
     superHives.register(map.universe, entity)
@@ -654,7 +647,8 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
         or "chunk-scanner-nest-rampant"
     local newPosition = surface.find_non_colliding_position(scanner, position, CHUNK_SIZE, 1, true)
     if not newPosition then return nil end
-    return registerUpgrade(map, surface.create_entity{name = spawnerName, position = newPosition})
+    return registerUpgrade(map, surface.create_entity{name = spawnerName, position = newPosition,
+        force = entity.force, quality = entity.quality})
 end
 
 function baseUtils.evolveEntity(entity, map)
@@ -683,6 +677,7 @@ function baseUtils.evolveEntity(entity, map)
 end
 
 function baseUtils.changeEntityLvl(entity, lvl, map)
+    if unitUtils.replacementBlocked(map.universe, entity) then return nil end
     local surface = map.surface
     local position = entity.position
     local universe = map.universe
@@ -712,6 +707,7 @@ end
 
 -- keepUnits (Paranoidal): the units of a replaced spawner are left alive
 function baseUtils.changeEntityAligment(entity, newAlignments, map, allowTierChanging, keepUnits)
+    if unitUtils.replacementBlocked(map.universe, entity) then return nil end
 	if not entity.valid then
 		return nil	
 	end
@@ -750,8 +746,17 @@ function baseUtils.changeEntityAligment(entity, newAlignments, map, allowTierCha
 		query.move_stuck_players = true
 		query.quality, query.force = entity.quality, entity.force
 
+        local wasSpawner = entity.type == "unit-spawner"
         local replacement = finishReplacement(entity, surface.create_entity(query), universe, keepUnits)
-        if replacement then superHives.register(universe, replacement) end
+        if replacement then
+            local chunk = getChunkByPosition(map, position)
+            local base = chunk ~= -1 and getChunkBase(map, chunk)
+            if wasSpawner then chunkPropertyUtils.adjustFaction(base, chunk, oldFaction, -1) end
+            if replacement.type == "unit-spawner" then
+                chunkPropertyUtils.adjustFaction(base, chunk, universe.enemyAlignmentLookup[replacement.name], 1)
+            end
+            superHives.register(universe, replacement)
+        end
         return replacement
 	end
    return nil
@@ -935,7 +940,7 @@ end
 local function updateBaseFactionsTotal(base)
 	local factionsTotal = {}
 	local totalCount = 0
-	for chunk, counts in pairs(base.chunkFactions) do
+	for chunk, counts in pairs(chunkPropertyUtils.primaryCounts(base)) do
 		for faction,count in pairs(counts) do
 			if count>0 then			
 				factionsTotal[faction] = (factionsTotal[faction] or 0) + count
@@ -985,10 +990,10 @@ end
 -- => dynamicRatesTable["dynamicRate"] = {acid = 8-7=1, troll = 2 - 0 = 2, fire = 0-3 =>0 } , totalDynamicRate = 1+2=3 
 -- => 33% acid, 67% troll, 0% fire  
 function baseUtils.getDynamicRates(base)	
-	local msgSting = "baseUtils.getDynamicRates: ("..tostring(base.x)..","..tostring(base.y)..")" 	-- + !КДА 2021.11
-
-	local aligments
-	aligments = base.alignment
+    if not base.countsByCentre then chunkPropertyUtils.primaryCounts(base) end
+    if base.pendingCentres then return nil end
+    if not base.factionsTotal then updateBaseFactionsTotal(base) end
+    local aligments = base.alignment
 	local totalRate = 0
 	local dynamicRates = {totalRate = 0, totalDynamicRate = 0, changesCnt = 0, obsoleteCnt = 0, dynamicRatesTable={}}
 	local dynamicRatesTable = {rate={}}
@@ -999,12 +1004,7 @@ function baseUtils.getDynamicRates(base)
 	end	
 	if totalRate == 0 then totalRate = 1 end
 	
-	local totalCount
-	if not(base.factionsTotal) or (base.factionsTotal[1]==0) then 
-		totalCount = 0
-	else
-		totalCount = base.factionsTotal[1]
-	end	
+    local totalCount = base.factionsTotal[1]
 	local factionsTotal = base.factionsTotal[2]	
 	for faction,rate in pairs(factionsTotal) do
 		if not fieldRate[faction] then
@@ -1028,7 +1028,6 @@ end
 
 function baseUtils.changeEntityAndUpdateDynamicRates(entity, dynamicRates, map, base)
 	local universe = map.universe
-	local oldCnt = 0
 	local newFaction
 
 	if not universe.buildingHiveTypeLookup[entity.name] then
@@ -1050,40 +1049,14 @@ function baseUtils.changeEntityAndUpdateDynamicRates(entity, dynamicRates, map, 
 	end
 	
 	if entity.type =="unit-spawner" then
-		oldCnt = 1
 		newFaction = getFactionFromAligment(dynamicRates.dynamicRatesTable.dynamicRate)
 		 
 	else	
 		newFaction = getFactionFromAligment(dynamicRates.dynamicRatesTable.rate)
 	end	
-	if oldFaction == newFaction then
-		return nil
-	end
-	
-	local newEntity = baseUtils.changeEntityAligment(entity, newFaction, map, true)
-		
-	if newEntity then
-		if base and base.factionsTotal then 	
-			local factionsTotal = base.factionsTotal[2]	
-			local newCnt = 0
-			if newEntity.type =="unit-spawner" then
-				newCnt = 1
-			end	
-			if oldCnt > 0 then
-				factionsTotal[oldFaction] = (factionsTotal[oldFaction] or 0) - oldCnt
-			end	
-			if newCnt > 0 then
-				local actualFaction = universe.enemyAlignmentLookup[newEntity.name] or newFaction
-				factionsTotal[actualFaction] = (factionsTotal[actualFaction] or 0) + newCnt
-			end	
-			base.factionsTotal[1] = base.factionsTotal[1] + newCnt - oldCnt 
-			if oldCnt>0  or newCnt>0 then
-				calculateDynamicRates(dynamicRates, factionsTotal)
-			end	
-		end	
-		return newEntity
-	end	
-    return nil
+    if not newFaction or oldFaction == newFaction then return nil end
+    -- One success ends this pass. The next consumer rebuilds invalidated totals once.
+    return baseUtils.changeEntityAligment(entity, newFaction, map, true)
 end
 
 local function updateBaseStats(base)
@@ -1093,11 +1066,8 @@ local function updateBaseStats(base)
 		return false
 	end	
 	
-	-- base.factionsTotal = {totalCount, factionsTotal}
-	
-	updateBaseFactionsTotal(base)
-	local dynamicRates = baseUtils.getDynamicRates(base)	-- => {totalRate=N, totalDynamicRate=N, changesCnt=N, obsoleteCnt=N, dynamicRatesTable=Table)
-			
+    local dynamicRates = baseUtils.getDynamicRates(base)
+    if not dynamicRates then return end
 	base.changingEntities = false
 	-- if dynamicRates.obsoleteCnt > 0 then
 		-- base.changingEntities = true
@@ -1158,7 +1128,7 @@ local function convertAlignment(alignment, alignmentAndStep, writeToalignment)
 end
 
 function baseUtils.chunkCanGrow(map, chunk)
-    if not chunkQueue.isLive(map, chunk) then return false end
+    if chunk.noGrowthSource or not chunkQueue.isLive(map, chunk) then return false end
 	if chunk.growFails and (chunk.growFails > 5) then
 		return false
 	end
@@ -1178,7 +1148,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 	if not tick then
         return
     end
-	if not chunk then
+    if not chunk or base.mapGeneration ~= map.baseGeneration or getChunkBase(map, chunk) ~= base then
         return
     end
 	if not base.thisIsRampantEnemy then		
@@ -1226,6 +1196,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 					baseCanGrow = baseCanGrow or baseUtils.chunkCanGrow(map, chunk)
 				end
 				chunksCount = chunksCount + 1
+                if chunksCount > 5 then break end
 			end
 		else
 			for chunk, _ in pairs(base.chunks) do
@@ -1233,6 +1204,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 					activeChunks = activeChunks + 1
 				end
 				chunksCount = chunksCount + 1
+                if chunksCount > 5 then break end
 			end
 			if (activeChunks > 0) and (chunksCount <= 5) then
 				for chunk, _ in pairs(base.chunks) do
@@ -1267,9 +1239,11 @@ function baseUtils.processBase(chunk, map, tick, base)
 		if base.newAlignmentAndSteps[1] == 0 then base.newAlignmentAndSteps = nil end 
 	end
 	if (universe.evolveTick <=tick) and (not base.changingEntities) and (not base.newAlignmentAndSteps) and ((base.evolveTick or 0) <= tick) then
-        local entities = surface.find_entities_filtered(universe.filteredEntitiesPointQueryLimited)
-        if #entities ~= 0 then
-            local entity = entities[1]
+        local query = universe.filteredEntitiesPointQueryLimited
+        query.position.x, query.position.y = chunk.x + CHUNK_SIZE / 2, chunk.y + CHUNK_SIZE / 2
+        local entity = surface.find_entities_filtered(query)[1]
+        if entity and entity.valid and not foreignEnemies.isForeign(entity.name)
+                and getChunkByPosition(map, entity.position) == chunk then
             local cost = universe.costLookup[entity.name]
 			if cost then
 				local newEntity = baseUtils.evolveEntity(entity, map)
@@ -1354,7 +1328,7 @@ function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy)
 		basesToGrow = {},
 		geneRandomizer = game.create_random_generator(geneSeed),
         id = universe.baseId
-		, chunkFactions = {}, factionsTotal = nil, changingEntities = false, tier = tier, tierHandicap = tierHandicap, newAlignmentAndSteps = nil 
+		, chunkFactions = {}, countsByCentre = true, factionsTotal = nil, changingEntities = false, tier = tier, tierHandicap = tierHandicap, newAlignmentAndSteps = nil
     }
     universe.baseId = universe.baseId + 1
 
@@ -1567,6 +1541,16 @@ function baseUtils.setRandomBaseToMutate(universe)
 	base.state = BASE_AI_STATE_MUTATE
 end
 
+function baseUtils.currentLowering(universe, base)
+    if not (tierByEvolutionOnly and universe.NEW_ENEMIES and base and base.thisIsRampantEnemy
+            and base.tier and base.alignment and universe.evolutionTableAlignment) then return nil end
+    -- Rare retry only: even the same tier can have new rules after a configuration change.
+    local allowed = {}
+    for _, row in pairs(universe.evolutionTableAlignment[base.tier] or {}) do allowed[row[2]] = true end
+    for faction in pairs(base.alignment) do if not allowed[faction] then return nil end end
+    return allowed
+end
+
 -- Paranoidal: with "rampantFixed--tierByEvolutionOnly" a base above the tier it would get now without the game time
 -- (by the evolution of its surface and its distance from the map centre) is brought down to it: factions not allowed at
 -- that tier leave its alignment (pending alignment changes are dropped) and its nests, hives and worms of such factions
@@ -1584,7 +1568,7 @@ function baseUtils.lowerTiersToEvolution(universe)
 	local replaced = 0
 	for _, base in pairs(universe.bases) do
 		local map = universe.maps[base.mapIndex]
-		if map and map.surface and map.surface.valid and base.thisIsRampantEnemy and base.alignment and base.tier then
+		if map and base.mapGeneration == map.baseGeneration and map.surface and map.surface.valid and base.thisIsRampantEnemy and base.alignment and base.tier then
 			local surface = map.surface
 			local distanceIndex = mMin(1, euclideanDistancePoints(base.x, base.y, 0, 0) * BASE_DISTANCE_TO_EVO_INDEX)
 			local evo = game.forces.enemy.get_evolution_factor(surface)
@@ -1619,6 +1603,8 @@ function baseUtils.lowerTiersToEvolution(universe)
 					base.state = BASE_AI_STATE_ACTIVE
 				end
 				for chunk in pairs(base.chunks) do
+                    if chunkQueue.isLive(map, chunk) and getChunkBase(map, chunk) == base then
+                    chunk.retryLowering = nil
 					area[1][1] = chunk.x
 					area[1][2] = chunk.y
 					area[2][1] = chunk.x + CHUNK_SIZE
@@ -1627,12 +1613,16 @@ function baseUtils.lowerTiersToEvolution(universe)
 					for i = 1, #entities do
 						local entity = entities[i]
 						local faction = entity.valid and enemyAlignmentLookup[entity.name]
-						if faction and not allowed[faction] then
-							if baseUtils.changeEntityAligment(entity, base.alignment, map, false, true) then
-								replaced = replaced + 1
-							end
-						end
-					end
+                        if faction and not allowed[faction] and getChunkByPosition(map, entity.position) == chunk then
+                            if baseUtils.changeEntityAligment(entity, base.alignment, map, false, true) then
+                                replaced = replaced + 1
+                            else
+                                -- Retry only the failed chunk on its normal background scan.
+                                chunk.retryLowering = true
+                            end
+                        end
+                    end
+                    end
 				end
 			end
 		end

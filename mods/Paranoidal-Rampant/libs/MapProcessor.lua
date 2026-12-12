@@ -794,20 +794,24 @@ local function growChunk(map, base, chunk, growType)
 		local found = map.surface.find_entities_filtered(querySpawners)
 		local entities = {}
 		for i = 1, #found do
-			if not isForeign(found[i].name) then
-				entities[#entities + 1] = found[i]
-			end
+            local spawner = found[i]
+            if not (universe.rollbackTargets and universe.rollbackTargets[spawner.unit_number])
+                    and not isForeign(spawner.name) and mapUtils.getChunkByPosition(map, spawner.position) == chunk then
+                entities[#entities + 1] = spawner
+            end
 		end
 		if #entities == 0 then
+            chunk.noGrowthSource = true
 			return false
 		end
-		local newEntity
+		local newEntity, registered
 		for i = 1, 2 do
 			local entity = entities[mRandom(#entities)]
 			if entity and entity.valid then
 				if sFind(entity.name, "rampant", 1, true) then
 					-- the checked spawner itself (was a second random pick, possibly of another kind)
 					newEntity = baseUtils.upgradeEntity(entity, base.alignment, map, nil, true, true)
+                    registered = newEntity ~= nil
 				else
 					local newPosition = map.surface.find_non_colliding_position(
 						entity.name,
@@ -817,7 +821,7 @@ local function growChunk(map, base, chunk, growType)
 						true
 					)
 					if newPosition then
-						newEntity = map.surface.create_entity({name = entity.name, position = newPosition, force = entity.force, raise_built = false})
+						newEntity = map.surface.create_entity({name = entity.name, position = newPosition, force = entity.force, quality = entity.quality, raise_built = false})
 					end	
 				end
 			end	
@@ -827,11 +831,12 @@ local function growChunk(map, base, chunk, growType)
 				-- game.print(newEntity.name.. " to [gps=" .. newEntity.position.x .. "," .. newEntity.position.y .. "," .. entity.surface.name .."]")	-- debug
 				chunk.growFails = nil
 				registerEnemyBaseStructure(map, newEntity, base)
-				if remote.interfaces["kr-creep"] then
-					remote.call("kr-creep", "spawn_creep_at_position", map.surface, newEntity.position)
-				else
-					newEntity.spawn_decorations()
-				end
+                local creep = remote.interfaces["kr-creep"]
+                if creep and creep.spawn_creep_at_position then
+                    if not registered then remote.call("kr-creep", "spawn_creep_at_position", map.surface, newEntity.position) end
+                else
+                    newEntity.spawn_decorations()
+                end
 				break
 			end
 		end	
@@ -870,7 +875,7 @@ function mapProcessor.processGrowingBases(universe, tick)
         return
 	end	
 	local map = universe.maps[base.mapIndex]
-    if not map then
+    if not map or base.mapGeneration ~= map.baseGeneration then
 		universe.growingBases[baseId] = nil
         universe.growingBasesIterator = nil
         return	
@@ -894,15 +899,19 @@ function mapProcessor.processGrowingBases(universe, tick)
 	local chunksArray = {}
 	for chunk in pairs(base.chunks) do
 		chunksCount = chunksCount + 1
-		if baseUtils.chunkCanGrow(map, chunk) then
+		if map.chunkToBase[chunk] == base and baseUtils.chunkCanGrow(map, chunk) then
 			chunksArray[#chunksArray+1] = chunk
 			-- surface.create_trivial_smoke({name = "growing-dust-nonTriggerCloud-rampant", position = {chunk.x + 16, chunk.y + 16}})
 		end		
 	end
 	
-	if #chunksArray > 0 then
-		growed = growChunk(map, base, chunksArray[mRandom(#chunksArray)], 0)
-	end	
+    if #chunksArray == 0 then
+        universe.growingBases[baseId] = nil
+        universe.growingBasesIterator = nil
+        map.basesToGrow[baseId] = nil
+        return
+    end
+    growed = growChunk(map, base, chunksArray[mRandom(#chunksArray)], 0)
 	if not growed then
 		base.growFails = (base.growFails or 0) + 1
 		if (base.growFails > 10) then
@@ -943,12 +952,10 @@ function mapProcessor.showGrowingCloud(universe)
 		if base then
 			map = universe.maps[base.mapIndex]
 		end	
-		if map then
-			surface = map.surface
-		end
+        if map and map.baseGeneration == base.mapGeneration then surface = map.surface end
 		if surface then
 			for chunk, _ in pairs(base.chunks) do
-				if baseUtils.chunkCanGrow(map, chunk) then
+                if map.chunkToBase[chunk] == base and baseUtils.chunkCanGrow(map, chunk) then
 					surface.create_trivial_smoke({name = "growing-dust-nonTriggerCloud-rampant", position = {chunk.x + 16, chunk.y + 16}})
 				end		
 			end
@@ -957,15 +964,29 @@ function mapProcessor.showGrowingCloud(universe)
 end	
 
 
+-- Cache only prototype names, never a surface or a count of living nests.
+local ownSpawnerQuery
+local function hasSpawner(surface)
+    if not ownSpawnerQuery then
+        local names = {}
+        for name in pairs(prototypes.get_entity_filtered({{filter = "type", type = "unit-spawner"}})) do
+            if not isForeign(name) then names[#names + 1] = name end
+        end
+        ownSpawnerQuery = {force = "enemy", name = names, limit = 1}
+    end
+    return #ownSpawnerQuery.name > 0 and surface.count_entities_filtered(ownSpawnerQuery) > 0
+end
+
 function mapProcessor.suspendClearedMaps(universe, tick)
 	local map
-	if not universe.suspendMapsIterator then
-		universe.suspendMapsIterator, map = next(universe.maps, nil)
+    if not (universe.suspendMapsIterator and universe.maps[universe.suspendMapsIterator]) then
+        universe.suspendMapsIterator, map = next(universe.maps)
 	else
 		map = universe.maps[universe.suspendMapsIterator]
 	end	
-	if (not map) or (not map.surface) then
-		if map and (not map.suspended) then
+    if not map then return end
+    if not map.surface or not map.surface.valid then
+		if not map.suspended then
 			map.suspended = true
 			map.suspendCheckTick = tick	
 		end	
@@ -979,11 +1000,7 @@ function mapProcessor.suspendClearedMaps(universe, tick)
 			local planetAISetting = (universe.planetAISettings[map.surface.name] or universe.planetAISettings["others"])
 			if planetAISetting.AI > 1 then
 				if (map.activeRaidNests < 1) and (tick - (map.suspendCheckTick or 0) > 3600)then
-					local enemiesFound = false
-					local enemySpawners = map.surface.count_entities_filtered({force = "enemy", type = "unit-spawner", limit = 1})
-					if enemySpawners > 0 then
-						enemiesFound  = true 
-					end
+					local enemiesFound = hasSpawner(map.surface)
 				
 					if planetAISetting.AI == 3 then
 						if not enemiesFound then

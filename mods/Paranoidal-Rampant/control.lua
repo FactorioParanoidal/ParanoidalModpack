@@ -621,10 +621,10 @@ local function onDeath(event)
         champions.onDied(universe, event)	-- champions drop one big artifact instead of their loot
         local surface = entity.surface
         local map = universe.maps[surface.index]
-		if not map then
-			return
-		end	
-		local entityForceName = entity.force.name
+        local entityForceName = entity.force.name
+        -- An uncommitted replacement was never counted as a real recruit or nest.
+        if universe.rollbackTargets and entityForceName == "enemy" and universe.rollbackTargets[entity.unit_number] then return end
+        if not map then return end
 		if (entityForceName == "neutral") then
 			if (entity.name == "cliff") then
 				entityForPassScan(map, entity)
@@ -929,7 +929,11 @@ local function onEnemyBaseBuild(event)
 			return
 		end	
 		
-		if map.suspended then
+        if foreignEnemies.isForeign(entity.name) then
+            if entity.type == "turret" then registerEnemyBaseStructure(map, entity) end
+            return
+        end
+		if map.suspended and entity.type == "unit-spawner" then
 			map.suspended = false
 			map.suspendCheckTick = event.tick				
 		end
@@ -1817,6 +1821,7 @@ script.on_nth_tick(60,
 script.on_nth_tick(30, 
 	function()
 		if universe then
+            if universe.pendingRollbacks then unitUtils.retryRollback(universe) end
 			undergroundAttack.processUndergroundSquads(universe)
 			superHives.update(universe, game.tick)	-- super-hives: heart of the nest, dead records
 		end
