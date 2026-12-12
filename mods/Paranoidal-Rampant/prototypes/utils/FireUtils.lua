@@ -249,8 +249,8 @@ function fireUtils.makeFire(attributes)
 				damage_per_tick = {amount = 0, type = "fire"},
 
                 maximum_damage_multiplier = attributes.damageMaxMultipler or 6,
-                damage_multiplier_increase_per_added_fuel = attributes.mutliplerIncrease or 1,
-                damage_multiplier_decrease_per_tick = attributes.mutliplerDecrease or 0.005,
+                damage_multiplier_increase_per_added_fuel = attributes.multiplerIncrease or attributes.mutliplerIncrease or 1,
+                damage_multiplier_decrease_per_tick = attributes.multiplerDecrease or attributes.mutliplerDecrease or 0.005,
 
                 spawn_entity = spawnEntityName,
 

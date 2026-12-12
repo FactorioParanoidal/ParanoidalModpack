@@ -1,6 +1,7 @@
 local biterFunctions = {}
 
 local sounds = require("__base__.prototypes.entity.sounds")
+local enemyAutoplace = require("__base__.prototypes.entity.enemy-autoplace-utils")
 local unitSpawnerUtils = require("UnitSpawnerUtils")
 local unitUtils = require("UnitUtils")
 local wormUtils = require("WormUtils")
@@ -572,7 +573,7 @@ function biterFunctions.makeUnitSpawner(attributes)
 		end
 	end
     if attributes.autoplace then
-        o["autoplace"] = enemy_spawner_autoplace(attributes.autoplace)
+        o.autoplace = enemyAutoplace.enemy_spawner_autoplace(attributes.autoplace)
     end
 
 	local iconName
@@ -718,11 +719,11 @@ function biterFunctions.makeWorm(attributes)
 
 	if attributes.additionalFlags then
 		for i = 1, #attributes.additionalFlags do
-			entity.flags[#entity.flags+1] = attributes.additionalFlags[i]
+			o.flags[#o.flags+1] = attributes.additionalFlags[i]
 		end
 	end
     if attributes.autoplace then
-        o["autoplace"] = enemy_worm_autoplace(attributes.autoplace)
+        o.autoplace = enemyAutoplace.enemy_worm_autoplace(attributes.autoplace)
     end
 	
 	setIcons(o, attributes)
@@ -1141,13 +1142,16 @@ function biterFunctions.makeMeleePoisonCloud(range, tier, animation)
 end
 -- + !КДА 2021.11
 
-function biterFunctions.makeWormAlienLootTable(name)
-    local biterLoot
-
+local function hasArtifacts()
     local a = settings.startup["bobmods-enemies-enableartifacts"]
     local b = settings.startup["NE_Alien_Artifacts"]
     local d = settings.startup["NE_Bio_Ammo_Damage"]
-    local artifacts = (a and a.value) or (b and b.value) or d
+    return data.raw.item["bob-alien-artifact"] and ((a and a.value) or (b and b.value) or (d and d.value))
+end
+
+function biterFunctions.makeWormAlienLootTable(name)
+    local biterLoot
+    local artifacts = hasArtifacts()
     local c = settings.startup["bobmods-enemies-enablenewartifacts"]
     local newArtifacts = c and c.value
 
@@ -1188,10 +1192,7 @@ end
 
 function biterFunctions.makeSpawnerAlienLootTable(name)
     local biterLoot
-    local a = settings.startup["bobmods-enemies-enableartifacts"]
-    local b = settings.startup["NE_Alien_Artifacts"]
-    local d = settings.startup["NE_Bio_Ammo_Damage"]
-    local artifacts = (a and a.value) or (b and b.value) or d
+    local artifacts = hasArtifacts()
     local c = settings.startup["bobmods-enemies-enablenewartifacts"]
     local newArtifacts = c and c.value
 
@@ -1256,7 +1257,7 @@ function biterFunctions.makeUnitAlienLootTable(name)
             [10] = {  type = "item", name = itemname,  amount_min = 3,  amount_max = 7,  independent_probability = 0.75 }
         }
 		end
-    elseif smallArtifacts then
+    elseif smallArtifacts and data.raw.item["bob-small-alien-artifact"] then
 		local itemname = "bob-small-alien-artifact"
         biterLoot = {
             [1] = {  type = "item", name = itemname,  amount_min = 1,  amount_max = 1,  independent_probability = 0.25 },
@@ -1270,7 +1271,7 @@ function biterFunctions.makeUnitAlienLootTable(name)
             [9] = {  type = "item", name = itemname,  amount_min = 3,  amount_max = 7,  independent_probability = 0.75 },
             [10] = {  type = "item", name = itemname,  amount_min = 3,  amount_max = 7,  independent_probability = 0.75 }
         }
-    elseif artifacts then
+    elseif artifacts and data.raw.item["bob-alien-artifact"] then
 		local itemname = "bob-alien-artifact"
         biterLoot = {
             [1] = nil,
@@ -1289,10 +1290,33 @@ function biterFunctions.makeUnitAlienLootTable(name)
     return biterLoot
 end
 
+-- Optional economy mods may omit products or use fractional multipliers.
+-- Item counts are uint16; represent sub-unit drops by chance instead.
+local function checkedLoot(lootTables)
+    for _, tiers in pairs(lootTables) do
+        for _, products in pairs(tiers) do
+            for i = #products, 1, -1 do
+                local p = products[i]
+                if not data.raw.item[p.name] or p.amount_max <= 0 then
+                    table.remove(products, i)
+                else
+                    if p.amount_max < 1 then
+                        p.independent_probability = p.independent_probability * (p.amount_min + p.amount_max) * 0.5
+                    end
+                    p.amount_min = math.max(1, math.min(65535, math.floor(p.amount_min)))
+                    p.amount_max = math.max(p.amount_min, math.min(65535, math.floor(p.amount_max)))
+                end
+            end
+        end
+    end
+    return lootTables
+end
+
 ------- SchallAlienLoot
 function biterFunctions.makeSchallAlienLootTables()
     local lootTables = {}	
-	if not settings.startup["alienloot-artifact-drop"] then
+	if not (settings.startup["alienloot-artifact-drop"] and settings.startup["alienloot-loot-tier-multiplier"]
+            and settings.startup["alienloot-artifact-amount-spawner"] and settings.startup["alienloot-richness"]) then
 		return lootTables
 	end	
 	local artifactDrop = settings.startup["alienloot-artifact-drop"].value
@@ -1328,6 +1352,7 @@ function biterFunctions.makeSchallAlienLootTables()
 	  ["all"]           = {spawner = true,  worm = true,  mover = true },
 	}
 	
+	if not artifact_table[artifactDrop] then return lootTables end
 	if artifact_table[artifactDrop].mover then
         lootTables.biterLoot = {
             [1] = {{ type = "item", name = alienOre1,  amount_min = 1,  amount_max = count_max,  independent_probability = 0.5 }},
@@ -1370,7 +1395,7 @@ function biterFunctions.makeSchallAlienLootTables()
             [10] = {{ type = "item", name = alienArtifact,  amount_min = 1,  amount_max = artifactAmountSpawner * tierMultipliers[4],  independent_probability = 1.00 }}
         }
 	end	
-	return lootTables	
+    return checkedLoot(lootTables)
 end
 -------
 ------- alien-module mod (aka Alien Loot Economy).
@@ -1419,7 +1444,7 @@ function biterFunctions.makeAlienLootEconomyTables()
 		[9] = {{ type = "item", name = alienOre,  amount_min = 10*kf,  amount_max = 12*kf,  independent_probability = 1}},
 		[10] ={{ type = "item", name = alienOre,  amount_min = 12*kf,  amount_max = 15*kf,  independent_probability = 1}},
 	}
-	return lootTables	
+    return checkedLoot(lootTables)
 end
 -------
 function biterFunctions.findRange(entity)
@@ -1798,7 +1823,7 @@ function biterFunctions.makeResistance(name, decrease, percentage)
         obj.decrease = decrease
     end
     if (percentage ~= 0) then
-        obj.percentage = percentage
+        obj.percent = percentage
     end
     return obj
 end

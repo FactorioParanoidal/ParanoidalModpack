@@ -615,12 +615,11 @@ local tierEnd = settings.startup["rampantFixed--tierEnd"].value
 
 local tiers10AsIs = {}	-- + !КДА 2021.11
 local function buildTier(size, tiers, tiersAsIs)	-- + !КДА 2021.11 tiersAsIs
-    local step = (tierEnd - tierStart) / (size - 1)
-    local i = tierStart
-    for _=1,size do
-        tiers[#tiers+1] = roundToNearest(i, 1)
-        tiersAsIs[#tiersAsIs+1] = i
-        i = i + step
+    -- Use integer weights so descending scales end at exactly the requested tier.
+    for i = 1, size do
+        local level = (tierStart * (size - i) + tierEnd * (i - 1)) / (size - 1)
+        tiers[i] = roundToNearest(level, 1)
+        tiersAsIs[i] = level
     end
 end
 
@@ -1504,8 +1503,9 @@ if settings.startup["rampantFixed--suicideEnemy"].value then
                 minorResistances = {"poison"},
                 majorWeaknesses = {"explosion"},
                 acceptRate = {1, 10, 0.4, 0.6},
-                attributes = {},				
-                drops = {"yellowArtifact", "quickSpawning", "lowUnits"},	
+                -- Keep the standard nest cadence/cap. quickSpawning applies to the unit above.
+                attributes = {},
+                drops = {"yellowArtifact"},
                 buildSets = {
                     {"biter", 1, 10}
                 }

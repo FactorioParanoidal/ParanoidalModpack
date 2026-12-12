@@ -183,10 +183,14 @@ for k, unit in pairs(data.raw["unit"]) do
             }
         end
 
-        unit.ai_settings = {
-            destroy_when_commands_fail = false,
-            allow_try_return_to_spawner = true
-        }
+        -- Other mods can opt their units out of attacks or provide extra AI flags.
+        local ai = unit.ai_settings
+        if not ai or ai.destroy_when_commands_fail ~= false or ai.allow_try_return_to_spawner ~= true then
+            ai = ai and table.deepcopy(ai) or {}
+            ai.destroy_when_commands_fail = false
+            ai.allow_try_return_to_spawner = true
+            unit.ai_settings = ai
+        end
     end
 end
 
