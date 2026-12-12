@@ -862,7 +862,7 @@ local function onDeath(event)
 
                 local drained = (entityType == "electric-turret") and map.chunkToDrained[chunk]
                 if cause or (drained and (drained - tick) > 0) then
-                    if ((cause and ENERGY_THIEF_LOOKUP[cause.name]) or (not cause)) then
+                    if not cause or (cause.valid and ENERGY_THIEF_LOOKUP[cause.name]) then
                         local conversion = ENERGY_THIEF_CONVERSION_TABLE[entityType]
                         if conversion then
                             local newEntity = surface.create_entity({

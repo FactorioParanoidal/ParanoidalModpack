@@ -4,6 +4,7 @@ Date: 2026.11.16
   Changes:
     - Settlers use a smaller footprint near player buildings but no longer destroy rail infrastructure or poles to test a site. Each confirmed build costs one builder; repeated orders share the same mission limit.
     - Safety settings protect the original structure on construction and lethal enemy damage. Rampant no longer deletes an already dying structure to rebuild an incomplete copy; direct scripted deaths are not reversed.
+    - Super-hives rotate healing targets within the existing work budget. Five seconds is the minimum pulse interval; overdue hives wait their turn.
     - Удалена невызываемая локальная копия util.sprite_load; штатные вызовы не изменены.
     - Landfill and water tile changes queue each affected chunk once per event, in first-visit order. Known chunks still use the pass scan; unknown chunks use the delayed generated-chunk queue.
     - Share the byte-identical cloud animation with Nanobots in zzzparanoidal; use the base game's smoke sheet when running without the pack.
@@ -61,6 +62,7 @@ Date: 2026.11.16
   Bugfixes:
     - Retire deleted chunks, drawings and stale victory cursors. Count and mutate a structure at its centre only, track ownership changes, retry failed faction downgrades and evolve on the correct chunk. Foreign spawners no longer create bases or wake maps.
     - Disabling AI retires old orders without renewing the truce or losing pending pack releases. Deleted surface indices no longer inherit the previous AI policy. Landfill mining, adjacent path strips and rotated or large buildings update the affected chunks.
+    - Protect carriers during building, transfer and tunnelling; count logical reinforcements, rotate blocked releases and preserve quality and delayed emergence effects. Validate final super-hive locations and suppress empty enrage notices.
     - Keep the two-step command for bridgehead settlers: a brief wander, then build the base.
     - Preserve pending passability scans while converting older save data in the existing v161 migration.
     - RFx keeps a nest or worm if its replacement fails, preserves quality, and reports partial results without turning off new enemies.

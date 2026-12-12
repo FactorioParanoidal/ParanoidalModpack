@@ -16,7 +16,7 @@
 --  * looks: bigger than a hive of its level (prototype), an aura drawn by this script: a soft glow of the faction
 --    colour (constants.superHiveAuraColor) that fades out at the aura radius, no ring; a light of the same colour at
 --    night (prototype) and a blue map colour (prototype);
---  * heart of the nest: every PULSE_TICKS it heals the damaged nests and worms of its force around it; a heal makes
+--  * heart of the nest: after at least PULSE_TICKS it heals nearby damaged nests and worms of its force; a heal makes
 --    the aura flare up and fade;
 --  * the lair of the champions (libs/Champions.lua): an hour boss always, a champion with 50% leaves from a random
 --    super-hive within reach of its target and comes back to it to regenerate; its unit and faction come from a random
@@ -56,7 +56,7 @@ local MIN_START_DISTANCE = 96       -- ...down to this at 100%
 local PLAYER_RADIUS = 96            -- no entity of a force at war with the enemy within
 local LIMIT_BASE = 6                -- super-hives per surface at 0% evolution...
 local LIMIT_EVO = 36                -- ...plus this at 100%
-local PULSE_TICKS = 300             -- heart of the nest: every 5 seconds per super-hive
+local PULSE_TICKS = 300             -- earliest next pulse; a shared saturated queue can delay it
 local HEART_RADIUS = 28
 local HEAL_SHARE = 0.025            -- of the max health of a nest or worm per pulse...
 local HEAL_FLAT = 25                -- ...plus this
@@ -308,7 +308,18 @@ function superHives.rollPlacement(universe, map, position)
     else
         chance = BASE_CHANCE + EVO_CHANCE * evo
     end
-    if mRandom() >= chance then
+    local roll = mRandom()
+    if roll >= chance then return false end
+    return farFromPlayers(surface, position), roll
+end
+
+-- Recheck a displaced candidate before creating it. The original placement
+-- roll still applies at the new resource distance. Evolution has its own roll.
+function superHives.acceptMoved(universe, map, position, roll)
+    local surface = map.surface
+    local evo = game.forces.enemy.get_evolution_factor(surface)
+    if not placeAvailable(universe, map, position, evo) then return false end
+    if roll and roll >= BASE_CHANCE + EVO_CHANCE * evo and not resourceNear(surface, position) then
         return false
     end
     return farFromPlayers(surface, position)
@@ -335,8 +346,13 @@ local healQuery = {position = {x = 0, y = 0}, radius = HEART_RADIUS, force = "en
     limit = HEAL_QUERY_LIMIT + 1}
 local cellQuery = {area = {{0, 0}, {0, 0}}, force = "enemy", type = HEALED_TYPES, limit = CELL_QUERY_LIMIT}
 
-local function healTargets(found, record, healed, x, y, size)
-    for i = 1, #found do
+local function healTargets(found, record, healed, x, y, size, slot)
+    -- Advance independently in each cell, including the unsplit radius query.
+    local first = record.healOffsets and record.healOffsets[slot] or 1
+    if first > #found then first = 1 end
+    for n = 0, #found - 1 do
+        local i = first + n
+        if i > #found then i = i - #found end
         local target = found[i]
         if target.valid and target ~= record.entity and not isForeign(target.name) then
             local eligible = true
@@ -355,7 +371,11 @@ local function healTargets(found, record, healed, x, y, size)
                 if health < maxHealth then
                     target.health = mMin(maxHealth, health + maxHealth * HEAL_SHARE + HEAL_FLAT)
                     healed = healed + 1
-                    if healed >= HEAL_TARGETS then break end
+                    if healed >= HEAL_TARGETS then
+                        record.healOffsets = record.healOffsets or {}
+                        record.healOffsets[slot] = i < #found and i + 1 or 1
+                        break
+                    end
                 end
             end
         end
@@ -371,12 +391,12 @@ local function pulse(universe, record, tick)
     if not record.healCell then
         healQuery.position.x, healQuery.position.y = record.x, record.y
         local found = surface.find_entities_filtered(healQuery)
-        healed = healTargets(found, record, 0)
+        healed = healTargets(found, record, 0, nil, nil, nil, 0)
         if #found > HEAL_QUERY_LIMIT then record.healCell = 0 end
     else
         -- Dense clusters rotate cells; never let the same full-health prefix
         -- starve an entire side of the hive. Recheck density after each sweep.
-        local cell, part = record.healCell, record.healPart
+        local cell, part, subpart = record.healCell, record.healPart, record.healSubpart
         for _ = 1, HEAL_CELLS_PER_PULSE do
             local x = record.x - HEART_RADIUS + (cell % GRID) * CELL_SIZE
             local y = record.y - HEART_RADIUS + math.floor(cell / GRID) * CELL_SIZE
@@ -384,21 +404,34 @@ local function pulse(universe, record, tick)
             if part then
                 size = size * 0.5
                 x, y = x + (part % 2) * size, y + math.floor(part / 2) * size
+                if subpart then
+                    size = size * 0.5
+                    x, y = x + (subpart % 2) * size, y + math.floor(subpart / 2) * size
+                end
             end
             local area = cellQuery.area
             area[1][1], area[1][2] = x, y
             area[2][1], area[2][2] = x + size, y + size
             local found = surface.find_entities_filtered(cellQuery)
-            if not part and #found >= CELL_QUERY_LIMIT then
-                part = 0 -- do not heal the parent and its subcells in the same pulse
+            if #found >= CELL_QUERY_LIMIT and not subpart then
+                -- A 7x7 square can still clip more than 64 small worms.
+                -- Split again within the same three-query budget, never heal a parent twice.
+                if part then subpart = 0 else part = 0 end
             else
                 if #found >= CELL_QUERY_LIMIT then record.saturated = (record.saturated or 0) + 1 end
-                healed = healTargets(found, record, healed, x, y, size)
-                if part and part < 3 then part = part + 1 else cell, part = cell + 1, nil end
+                local slot = subpart and (GRID * GRID * 5 + cell * 16 + part * 4 + subpart + 1)
+                    or (cell * 5 + (part and part + 2 or 1))
+                healed = healTargets(found, record, healed, x, y, size, slot)
+                if subpart and subpart < 3 then
+                    subpart = subpart + 1
+                else
+                    subpart = nil
+                    if part and part < 3 then part = part + 1 else cell, part = cell + 1, nil end
+                end
             end
             if cell >= GRID * GRID or healed >= HEAL_TARGETS then break end
         end
-        record.healCell, record.healPart = cell < GRID * GRID and cell or nil, part
+        record.healCell, record.healPart, record.healSubpart = cell < GRID * GRID and cell or nil, part, subpart
     end
     if healed > 0 then
         local color = auraColor(universe, entity.name)

@@ -471,12 +471,13 @@ local function findEntityUpgrade(faction, originalEntity, map, evolve, entityTyp
 		local makeHive = false
 		-- Paranoidal: a nest (also of the first scan of a chunk, not registered yet) may become a super-hive
 		-- (libs/SuperHives.lua: chance, resources near it, spacing, limit). Worms stay worms
-		if (entityType ~= "turret") and superHives.rollPlacement(universe, map, originalEntity.position) then
-			local superHiveName = superHives.prototypeName(universe, faction, map.buildingsLvl)
-			if superHiveName then
-				return superHiveName
-			end
-		end
+        if entityType ~= "turret" then
+            local accepted, roll = superHives.rollPlacement(universe, map, originalEntity.position)
+            if accepted then
+                local name = superHives.prototypeName(universe, faction, map.buildingsLvl)
+                if name then return name, roll end
+            end
+        end
 		-- Paranoidal: was "not chunk == -1", always false: no hive was ever rolled
 		if (chunk ~= -1) and (entityType ~= "turret") then
 			if getResourceGenerator(map, chunk) > 0 then
@@ -580,7 +581,7 @@ end
 
 -- Do not delete the source to find out if we can place the replacement. Chunk scans and
 -- faction totals account for the source's chunk, so never move its replacement across an edge.
-local function replaceNest(entity, map, name, position, keepUnits)
+local function replaceNest(entity, map, name, position, keepUnits, roll)
     local surface, universe = map.surface, map.universe
     if unitUtils.replacementBlocked(universe, entity) then return nil end
     local force, quality = entity.force, entity.quality
@@ -590,6 +591,8 @@ local function replaceNest(entity, map, name, position, keepUnits)
     end
     if not position or position.x < x or position.y < y or position.x >= x + CHUNK_SIZE
             or position.y >= y + CHUNK_SIZE then return nil end
+    if superHives.isSuperHive(universe, name) and not superHives.isSuperHive(universe, entity.name)
+            and not superHives.acceptMoved(universe, map, position, roll) then return nil end
     local newEntity = surface.create_entity{name = name, position = position, force = force, quality = quality}
     return finishReplacement(entity, newEntity, universe, keepUnits)
 end
@@ -628,7 +631,7 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
 
 	if not faction then return nil end
 
-    local spawnerName = findEntityUpgrade(faction,
+    local spawnerName, placementRoll = findEntityUpgrade(faction,
                                           entity,
                                           map,
                                           evolve,
@@ -639,7 +642,7 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
     if not spawnerName or (not addEntity and spawnerName == entity.name) then return nil end
     position = disPos or position
     if not addEntity then
-        return registerUpgrade(map, replaceNest(entity, map, spawnerName, position, keepUnits))
+        return registerUpgrade(map, replaceNest(entity, map, spawnerName, position, keepUnits, placementRoll))
     end
     local name = universe.buildingSpaceLookup[spawnerName] or spawnerName
     local kind = universe.buildingHiveTypeLookup[name]
@@ -647,6 +650,8 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
         or "chunk-scanner-nest-rampant"
     local newPosition = surface.find_non_colliding_position(scanner, position, CHUNK_SIZE, 1, true)
     if not newPosition then return nil end
+    if superHives.isSuperHive(universe, spawnerName)
+            and not superHives.acceptMoved(universe, map, newPosition, placementRoll) then return nil end
     return registerUpgrade(map, surface.create_entity{name = spawnerName, position = newPosition,
         force = entity.force, quality = entity.quality})
 end

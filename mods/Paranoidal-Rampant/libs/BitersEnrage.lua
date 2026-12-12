@@ -107,8 +107,32 @@ function bitersEnrage.enrageBitersInRange(map, position, chunk, tick)
 	bitersInRange_Query.position = position
 	local entities = surface.find_entities_filtered(bitersInRange_Query) 
 
-	chunk.enrageTick = tick + 600
-	if #entities > 60 then
+    if #entities <= 60 then return false end
+    local data = map.universe.champions
+    local champions = data and data.units
+    local eligible = 0
+    for i = 1, #entities do
+        local entity = entities[i]
+        if entity.valid and not entity.has_flag("not-in-kill-statistics")
+                and not (champions and champions[entity.unit_number]) and not isForeign(entity.name) then
+            eligible = eligible + 1
+            entities[eligible] = entity
+        end
+    end
+    if eligible <= 60 then return false end
+    local applied = false
+    for i = 1, eligible do
+        local entity = entities[i]
+        local level
+        local stickers = entity.stickers
+        if stickers then
+            for _, sticker in pairs(stickers) do level = enrageSequence[sticker.name] or level end
+        end
+        local sticker = surface.create_entity{name = level or enrageSequence.none, position = position, target = entity}
+        if sticker and sticker.valid then applied = true end
+    end
+    if applied then
+        chunk.enrageTick = tick + 600
 		local neighbors = getNeighborChunksArray(map, chunk.x, chunk.y)
 		for i, neighborChunk in pairs(neighbors) do
 			if neighborChunk ~= -1 then
@@ -123,27 +147,8 @@ function bitersEnrage.enrageBitersInRange(map, position, chunk, tick)
 				end	
 			end	
 		end
-		-- champions keep the speed they were given (libs/Champions.lua; this file is also loaded at the data stage,
-		-- so libs/UnitUtils.championUnits is not required here); Big Monsters enemies are not enraged either
-		local championData = map.universe.champions
-		local champions = championData and next(championData.units) and championData.units
-		for i, entity in pairs(entities) do
-			if entity.valid and (not entity.has_flag("not-in-kill-statistics"))
-				and not (champions and champions[entity.unit_number]) and not isForeign(entity.name) then
-				-- per unit: the next level after its own enrage sticker (was shared, so one unit's level leaked to the rest)
-				local enrageStickerName
-				if entity.stickers then
-					for ii, sticker in pairs(entity.stickers) do
-						if enrageSequence[sticker.name] then
-							enrageStickerName = enrageSequence[sticker.name]
-						end
-					end
-				end	
-				enrageStickerName = (enrageStickerName or enrageSequence["none"])
-				surface.create_entity({name= enrageStickerName, position = position, target = entity})
-			end	
-		 end
-	end
+    end
+    return applied
 end
 
 
