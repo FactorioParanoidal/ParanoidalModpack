@@ -19,8 +19,9 @@ local damage_budget = 64
 
 local function enqueue_rail(queue, rail, damage)
   local id = rail.unit_number
-  if queue.entries[id] then
-    queue.entries[id].damage = queue.entries[id].damage + damage
+  local entry = queue.entries[id]
+  if entry then
+    entry.damage = entry.damage + damage
     return
   end
   queue.entries[id] = {rail = rail, damage = damage}
@@ -35,24 +36,27 @@ end
 
 local function damage_released_rails(queue)
   -- A blocked segment goes to the back, so stopped trains cannot starve other entries.
+  local entries = queue.entries
   for _ = 1, math.min(queue.size, damage_budget) do
     local id = queue.first
-    local entry = queue.entries[id]
-    queue.first = entry.next
-    queue.entries[id] = nil
-    queue.size = queue.size - 1
-    if not queue.first then
-      queue.last = nil
-    end
-
+    local entry = entries[id]
     local rail = entry.rail
-    if rail.valid and primitive_rails[rail.name] then
-      -- Wait until no train occupies the segment, including slow or stopped trains.
-      if rail.can_be_destroyed() then
-        rail.damage(entry.damage, "neutral", "impact")
-      else
-        enqueue_rail(queue, rail, entry.damage)
+    local primitive = rail.valid and primitive_rails[rail.name]
+    if primitive and not rail.can_be_destroyed() then
+      -- Keep the entry and accumulated damage. A lone blocked rail is already last.
+      if entry.next then
+        queue.first = entry.next
+        entry.next = nil
+        entries[queue.last].next = id
+        queue.last = id
       end
+    else
+      -- Unlink before damage, which can raise events immediately.
+      queue.first = entry.next
+      entries[id] = nil
+      queue.size = queue.size - 1
+      if not queue.first then queue.last = nil end
+      if primitive then rail.damage(entry.damage, "neutral", "impact") end
     end
   end
 end
