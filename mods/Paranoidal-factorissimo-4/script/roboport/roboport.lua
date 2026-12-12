@@ -508,10 +508,18 @@ local function add_item(requests_by_itemname, item, default_quality)
     requests_by_quality[quality] = (requests_by_quality[quality] or 0) + (item.count or 1)
 end
 
-local function add_placement_item(requests, prototype, quality)
-    -- Construction robots choose the first placement item; the list is not a bill of materials.
-    local choices = prototype.items_to_place_this
-    if choices then add_item(requests, choices[1], quality) end
+-- Only the first placement item is used by construction robots. Cache immutable
+-- prototype data for this Lua state, never the grade or assignment of a live target.
+-- A tile and an entity can share a name; false means there is no placement item.
+local entity_items, tile_items = {}, {}
+local function placement_item(cache, prototype, name)
+    local item = cache[name]
+    if item == nil then
+        local choices = prototype.items_to_place_this
+        item = choices and choices[1] or false
+        cache[name] = item
+    end
+    return item
 end
 
 --- Return both shortages to serve and grades to retain. A robot dispatched to a job may not have
@@ -524,14 +532,17 @@ local function get_construction_requests(factory, retain)
 
     for _, target in pairs(surface.find_entities_filtered {area = area, type = CONSTRUCTION_TARGET_TYPES, force = force}) do
         local waiting = target.is_registered_for_construction()
-        if target.type == "item-request-proxy" then
+        local kind = target.type
+        if kind == "item-request-proxy" then
             for _, item in pairs(target.item_requests) do
                 if waiting then add_item(requests_by_itemname, item, "normal") end
                 if retain then add_item(retain, item, "normal") end
             end
-        else
-            if waiting then add_placement_item(requests_by_itemname, target.ghost_prototype, target.quality.name) end
-            if retain then add_placement_item(retain, target.ghost_prototype, target.quality.name) end
+        elseif waiting or retain then
+            local prototype, quality = target.ghost_prototype, target.quality.name
+            local item = placement_item(kind == "tile-ghost" and tile_items or entity_items, prototype, prototype.name)
+            if waiting then add_item(requests_by_itemname, item, quality) end
+            if retain then add_item(retain, item, quality) end
         end
     end
 
@@ -588,9 +599,13 @@ end
 -- targets, even if they don't cover the centre. Inspect each network once per job.
 local function assigned_upgrades(factory, entries, first, last)
     local assigned, seen = {}, {}
+    local surface, force = factory.inside_surface, factory.force
+    local find_networks = surface.find_logistic_networks_by_construction_area
     local function scan(network)
-        if not network or not network.valid or seen[network.network_id] then return end
-        seen[network.network_id] = true
+        if not (network and network.valid) then return end
+        local id = network.network_id
+        if seen[id] then return end
+        seen[id] = true
         for _, robot in ipairs(network.construction_robots) do
             for _, order in ipairs(robot.robot_order_queue) do
                 if order.type == defines.robot_order_type.upgrade then
@@ -605,16 +620,14 @@ local function assigned_upgrades(factory, entries, first, last)
     scan(factory.roboport_upgrade.hidden_roboport.logistic_network)
     for i = first, last do
         local e = entries[i].entity
-        if e and e.valid and e.surface == factory.inside_surface and e.force == factory.force then
-            for _, network in ipairs(e.surface.find_logistic_networks_by_construction_area(e.position, factory.force)) do scan(network) end
+        if e and e.valid and e.surface == surface and e.force == force then
+            for _, network in ipairs(find_networks(e.position, force)) do scan(network) end
         end
     end
     return assigned
 end
 
-local function carries_placement(carried, target, quality)
-    local choices = target.items_to_place_this
-    local item = choices and choices[1]
+local function carries_placement(carried, item, quality)
     if not item then return false end
     quality = item.quality or quality
     if type(quality) ~= "string" then quality = quality.name end
@@ -624,18 +637,21 @@ end
 local function publish_requests(factory, upgrades, retain, assigned)
     retain = retain or {}
     local requests = get_construction_requests(factory, retain)
+    local surface, force = factory.inside_surface, factory.force
     -- Orders may have been cancelled, retargeted or moved while the queue was being sampled.
     for _, entry in ipairs(upgrades) do
         local entity = entry.entity
-        if entity and entity.valid and entity.force == factory.force and entity.surface == factory.inside_surface
-            and remote_api.find_surrounding_factory(entity.surface, entity.position) == factory then
+        if entity and entity.valid and entity.force == force and entity.surface == surface
+            and remote_api.find_surrounding_factory(surface, entity.position) == factory then
             local target, quality = entity.get_upgrade_target()
-            local order = assigned and assigned[entity.unit_number]
             if target and quality then
-                add_placement_item(retain, target, quality.name)
-                if not entry.dispatched and target.name == entry.name and quality.name == entry.quality
-                    and not (order and carries_placement(order, target, entry.quality)) then
-                    add_placement_item(requests, target, entry.quality)
+                local name, grade = target.name, quality.name
+                local item = placement_item(entity_items, target, name)
+                add_item(retain, item, grade)
+                local order = assigned and assigned[entity.unit_number]
+                if not entry.dispatched and name == entry.name and grade == entry.quality
+                    and not (order and carries_placement(order, item, grade)) then
+                    add_item(requests, item, grade)
                 end
             end
         end
@@ -829,10 +845,11 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
 
     local cursor, size = 1, #requester_inventory
     for item_name, requests_by_quality in pairs(requests_by_itemname) do
-        item_request_proxies[item_name] = item_request_proxies[item_name] or {}
+        local grades = item_request_proxies[item_name]
         for quality, count in pairs(requests_by_quality) do
-            local proxy = item_request_proxies[item_name][quality]
-            local next_available_inventory_slot = proxy and proxy.valid and proxy_slots[item_name .. "/" .. quality]
+            local proxy = grades and grades[quality]
+            local key = proxy and proxy.valid and (item_name .. "/" .. quality)
+            local next_available_inventory_slot = key and proxy_slots[key]
             while not next_available_inventory_slot and cursor <= size do
                 if not already_occupied_inventory_indexes[cursor] and not requester_inventory[cursor].valid_for_read then
                     next_available_inventory_slot = cursor
@@ -842,7 +859,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
             if not next_available_inventory_slot then goto next_request end
 
             count = math.min(count, prototypes.item[item_name].stack_size * STACK_SIZE_MULTIPLIER)
-            if proxy and proxy.valid and proxy_counts[item_name .. "/" .. quality] == count then goto next_request end
+            if key and proxy_counts[key] == count then goto next_request end
             local insert_plan = {{
                 id = {
                     name = item_name,
@@ -853,16 +870,20 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname)
                 }
             }}
 
-            if proxy and proxy.valid then
+            if key then
                 proxy.insert_plan = insert_plan
             else
-                item_request_proxies[item_name][quality] = requester.surface.create_entity {
+                local created = requester.surface.create_entity {
                     name = "item-request-proxy",
                     position = requester.position,
                     target = requester,
                     modules = insert_plan,
                     force = requester.force_index
                 }
+                if created then
+                    if not grades then grades = {}; item_request_proxies[item_name] = grades end
+                    grades[quality] = created
+                end
             end
             ::next_request::
         end

@@ -19,8 +19,8 @@ local function eligible(factory)
     return tech and tech.researched
 end
 
-local function change_effect(entity, entry, speed, consumption)
-    local effect = entity.local_effect
+local function change_effect(entity, entry, speed, consumption, effect)
+    effect = effect or entity.local_effect
     if not effect then return end
     local changed = false
     for i, channel in ipairs(CHANNELS) do
@@ -48,6 +48,15 @@ local function change_effect(entity, entry, speed, consumption)
             if entry[channel] then entry[channel].written = actual[channel] or 0 end
         end
     end
+end
+
+-- A prototype may advertise local effects while the actual entity has no receiver.
+-- Keep workshop membership separate from ownership of a live effect.
+local function forget_unavailable(unit, entry)
+    local owner = storage.factories[entry.factory_id]
+    local state = owner and owner.specialization
+    if state then state.units[unit] = nil end
+    storage.factory_specialization_effects[unit] = nil
 end
 
 local function release(unit, entry)
@@ -119,14 +128,16 @@ local function add_group(groups, key, model, recipe)
     return group
 end
 
+local function precedes(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    if a.model ~= b.model then return a.model < b.model end
+    return (a.recipe or "") < (b.recipe or "")
+end
+
 local function descending(groups)
     local list = {}
     for _, group in pairs(groups) do list[#list + 1] = group end
-    table.sort(list, function(a, b)
-        if a.count ~= b.count then return a.count > b.count end
-        if a.model ~= b.model then return a.model < b.model end
-        return (a.recipe or "") < (b.recipe or "")
-    end)
+    if list[2] then table.sort(list, precedes) end
     return list
 end
 
@@ -189,16 +200,23 @@ local function snapshot(factory, viewed)
 end
 
 local function apply(state, factory_id, machines, speed, efficiency)
+    local enabled = speed > 0 or efficiency > 0
+    if not enabled and not next(state.units) then return end
     local applied = storage.factory_specialization_effects
     local units = {}
-    if speed > 0 or efficiency > 0 then
+    if enabled then
         for _, machine in ipairs(machines) do
-            local unit = machine.unit_number
-            local entry = applied[unit] or {entity = machine}
-            entry.factory_id = factory_id
-            change_effect(machine, entry, speed * 0.05, -efficiency * 0.05)
-            applied[unit] = entry
-            units[unit] = true
+            local unit, effect = machine.unit_number, machine.local_effect
+            local entry = applied[unit]
+            if effect then
+                entry = entry or {entity = machine}
+                entry.factory_id = factory_id
+                change_effect(machine, entry, speed * 0.05, -efficiency * 0.05, effect)
+                applied[unit] = entry
+                units[unit] = true
+            elseif entry then
+                forget_unavailable(unit, entry)
+            end
         end
     end
     for unit in pairs(state.units) do
@@ -318,5 +336,7 @@ factorissimo.on_event(defines.events.on_entity_cloned, function(event)
     local entry = effects[source.unit_number]
     -- If the clone carries local effects, strip only the source's owned contribution. The next
     -- snapshot can give the destination the bonus of its own floor, if any.
-    if entry then change_effect(destination, {speed = entry.speed, consumption = entry.consumption}, 0, 0) end
+    if not entry then return end
+    if not source.local_effect then forget_unavailable(source.unit_number, entry); return end
+    change_effect(destination, {speed = entry.speed, consumption = entry.consumption}, 0, 0)
 end)
