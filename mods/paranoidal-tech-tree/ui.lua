@@ -1010,6 +1010,10 @@ function M.close(p, keep_popups)
   s.view_all = nil; s.view_chain = nil; s.pin_button = nil; s.grid_button = nil; s.list_button = nil
   s.search_status = nil; s.search_field = nil; s.summary = nil; s.panel_title = nil
   s.filters_button = nil; s.filter_row = nil; s.status_dd = nil; s.pack_dd = nil
+  -- Rebuilt from the filters, expansion choices and translations on every open.
+  s.era_labels = nil; s.shown_eras = nil; s.open_now = nil; s.reasons = nil; s.pack_keys = nil
+  s.nav_buttons = nil; s.nav_bars = nil; s.panel_buttons = nil; s.panel_add = nil
+  s.panel_research = nil; s.panel_status = nil; s.panel_notice = nil
 end
 
 local function filter_row(p, parent, g)
@@ -1507,8 +1511,9 @@ end
 function M.translated(e)
   local s = storage.native_players and storage.native_players[e.player_index]
   if not s then return end
-  local found = Search.translated(s, e)
-  if not found or s.query == "" or s.search_due or not s.open then return end
+  local skip_match = not s.open or s.query == "" or s.search_due
+  local found = Search.translated(s, e, skip_match)
+  if skip_match or not found then return end
   if string.find(found, G.lower(s.query), 1, true) then s.search_due = game.tick + 30 end
 end
 

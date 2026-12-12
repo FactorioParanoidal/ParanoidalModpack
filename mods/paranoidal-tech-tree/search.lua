@@ -166,15 +166,15 @@ function M.match(s, n, query)
   return line ~= "" and line or true
 end
 
--- on_string_translated. Returns the new search text when it matches the current query (the caller
--- schedules a refresh), nil otherwise.
-function M.translated(s, e)
+-- Always consume the answer. Names only need folding here if the caller can schedule a refresh;
+-- unlock texts also need their folded form for future searches.
+function M.translated(s, e, skip_match)
   local name = s.pending and s.pending[e.id]
   if name then
     s.pending[e.id] = nil
     if e.translated then
       s.translations[name] = e.result
-      return G.lower(e.result)
+      if not skip_match then return G.lower(e.result) end
     end
     return nil
   end

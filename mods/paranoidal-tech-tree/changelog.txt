@@ -19,6 +19,7 @@ Version: 0.3.0
     - Per-player mod setting "Tech tree button on the panel".
     - Remote interface "paranoidal-tech-tree": open (optionally at a technology), close, is_open, search, show (settings, help, filters, chain, all, none), set_option, set_filter, set_goal.
   Changes:
+    - Release temporary result lists and era controls when the window closes. Background translations still finish, but no longer fold names for a search refresh that cannot be scheduled.
     - Selecting a technology no longer switches the full tree to the chain view and no longer rebuilds the tree; cards update in place. Toggling an era rebuilds only that era.
     - "Start / add to queue" is now "Add to queue"; prerequisites and next technologies are always titled, with a line when there are none.
     - The "View" menu is replaced by the toolbar buttons and the settings window.
