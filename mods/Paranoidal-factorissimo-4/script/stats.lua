@@ -117,26 +117,33 @@ end
 local function nested_power(factory, child_ids)
     if not child_ids[1] then return 0, 0, 0 end
     local use, gen, max_use = 0, 0, 0
-    local seen = {[factory.id] = true}
-    local pending = {factory}
-    local i = 1
-    while pending[i] do
-        local parent = pending[i]
-        for _, id in ipairs(i == 1 and child_ids or parent.child_factory_ids) do
-            local child = storage.factories[id]
-            if child and not seen[id] and child.built and child.layout
-                and child.building and child.building.valid
-                and child.outside_surface == parent.inside_surface and child.outside_surface.valid
-                and remote_api.find_surrounding_factory(child.outside_surface, child.building.position) == parent then
-                seen[id] = true
-                use = use + (child.own_power_use or 0)
-                gen = gen + (child.own_power_gen or 0)
-                -- Old or not-yet-sampled children do not have a known peak demand.
-                max_use = max_use and child.own_power_use_max and max_use + child.own_power_use_max
-                local ids = child.child_factory_ids
-                if ids and ids[1] then pending[#pending + 1] = child end
+    local factories, seen = storage.factories, {[factory.id] = true}
+    local parent, pending, i = factory, nil, 1
+    while parent do
+        local surface = parent.inside_surface
+        if surface and surface.valid then
+            local index = surface.index
+            for _, id in ipairs(i == 1 and child_ids or parent.child_factory_ids) do
+                local child = factories[id]
+                local hull = child and child.building
+                if child and not seen[id] and child.built and child.layout and hull and hull.valid
+                    and child.outside_surface == surface
+                    and remote_api.find_surrounding_factory_by_surface_index(index, hull.position) == parent then
+                    seen[id] = true
+                    use = use + (child.own_power_use or 0)
+                    gen = gen + (child.own_power_gen or 0)
+                    -- Old or not-yet-sampled children do not have a known peak demand.
+                    max_use = max_use and child.own_power_use_max and max_use + child.own_power_use_max
+                    local ids = child.child_factory_ids
+                    if ids and ids[1] then
+                        -- Allocate a queue only for deeper trees. Keep breadth-first addition order.
+                        pending = pending or {}
+                        pending[#pending + 1] = child
+                    end
+                end
             end
         end
+        parent = pending and pending[i]
         i = i + 1
     end
     return use, gen, max_use
@@ -288,7 +295,7 @@ end
 
 local function sample_power(factory, tick)
     local sensor = factory.outside_energy_receiver
-    if sensor and sensor.valid and not factory.sensor_checked then sensor = renew_sensor(factory, sensor) end
+    if not factory.sensor_checked and sensor and sensor.valid then sensor = renew_sensor(factory, sensor) end
     if not (sensor and sensor.valid) then
         factory.power_ratio, factory.power_tick = nil, nil
         return
@@ -399,11 +406,12 @@ end
 local function witnessed(factory, tick)
     if factory.active_tick == tick then return true end
     local entity = factory.activity_witness
-    if not (entity and entity.valid and entity.surface == factory.inside_surface and WORKING[entity.status]) then return false end
-    if remote_api.find_surrounding_factory(entity.surface, entity.position) ~= factory then return false end
+    if not (entity and entity.valid and entity.surface == factory.inside_surface) then return false end
+    local status = entity.status
+    if not WORKING[status] or remote_api.find_surrounding_factory(factory.inside_surface, entity.position) ~= factory then return false end
     local kind = entity.type
     if kind == "generator" then return entity.active and entity.energy_generated_last_tick > 0 end
-    if kind == "burner-generator" then return entity.active and entity.status == defines.entity_status.working end
+    if kind == "burner-generator" then return entity.active and status == defines.entity_status.working end
     return MACHINE_TYPES[kind] == true
 end
 

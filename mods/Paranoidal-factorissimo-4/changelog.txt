@@ -67,6 +67,7 @@ Date: 2026-11-16
     - Group workshop machines directly into the panel lists. Inspection alone no longer sorts groups or checks steam station eligibility.
     - Share workshop and station scan bounds and keep them only for live energy or air-cleaner checks. Reduce repeated equipment and filter effect reads.
     - Balance single-item chest links without building quality maps. Preserve slot order, quality and metadata handling.
+    - Reuse floor methods within each pollution pass and skip the traversal queue for shallow nested power estimates. Keep chunk order and live measurements.
     - Reuse the first placement item per entity or tile prototype across construction requests. Keep live quality and robot order checks, and avoid storing empty proxy groups.
     - Skip sorting empty and single-group workshop lists and rebuilding already empty bonus sets.
     - Reject mixed workshops before reading steam connections and build each flow network from its own component's edges. Flat rooms skip the nested power walk.
