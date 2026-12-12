@@ -136,6 +136,8 @@ local unlink_teleporter = function(player)
     end
   end
   close_gui(get_teleporter_frame(player))
+  script_data.teleporter_frames[index] = nil
+  if script_data.search_boxes then script_data.search_boxes[index] = nil end
 end
 
 local clear_teleporter_data = function(teleporter_data)
@@ -473,10 +475,10 @@ local gui_actions =
 
   search_text_changed = function(event, param)
     local box = event.element
-    local search = box.text
+    local search = box.text:lower()
     local parent = param.parent
     for k, child in pairs (parent.children) do
-      child.visible = child.name:lower():find(search:lower(), 1, true) ~= nil
+      child.visible = child.name:lower():find(search, 1, true) ~= nil
     end
   end,
   search_button = function(event, param)
@@ -609,10 +611,18 @@ local on_gui_closed = function(event)
 
 end
 
-local on_player_removed = function(event)
-  local player = game.get_player(event.player_index)
+local function end_session(event)
+  local index = event.player_index
+  local player = game.get_player(index)
   close_gui(get_rename_frame(player))
+  script_data.rename_frames[index] = nil
   unlink_teleporter(player)
+  -- Only permanent deletion retires the name and the reusable player index.
+  if event.name == defines.events.on_pre_player_removed then
+    if script_data.recent then script_data.recent[player.name] = nil end
+    script_data.button_actions[index] = nil
+    if script_data.linked_characters then script_data.linked_characters[index] = nil end
+  end
 end
 
 local function reindex_teleporters()
@@ -847,9 +857,10 @@ teleporters.events =
   [defines.events.on_player_display_resolution_changed] = on_player_display_resolution_changed,
   [defines.events.on_player_display_scale_changed] = on_player_display_scale_changed,
 
-  [defines.events.on_player_died] = on_player_removed,
-  [defines.events.on_player_left_game] = on_player_removed,
-  [defines.events.on_player_changed_force] = on_player_removed,
+  [defines.events.on_player_died] = end_session,
+  [defines.events.on_player_left_game] = end_session,
+  [defines.events.on_player_changed_force] = end_session,
+  [defines.events.on_pre_player_removed] = end_session,
   [defines.events.on_forces_merged] = reindex_teleporters,
 
   [defines.events.on_chart_tag_modified] = on_chart_tag_modified,
