@@ -60,10 +60,11 @@ local function print_bad(receiver, bad)
 end
 
 ---@param entity LuaEntity
----@param player LuaPlayer?
-local function check_connection(entity, player)
+---@param player_index uint?
+local function check_connection(entity, player_index)
     local check = bad_connection_check[real_name(entity)]
     if not (check and check(entity)) then return end
+    local player = player_index and game.get_player(player_index)
     if player then
         player.play_sound{ path = "utility/cannot_build" }
         player.create_local_flying_text{
@@ -123,7 +124,7 @@ end)
 local function on_built_or_rotated(event)
     local entity = event.entity
     if entity and entity.valid then
-        check_connection(entity, event.player_index and game.get_player(event.player_index))
+        check_connection(entity, event.player_index)
     end
 end
 
@@ -167,19 +168,22 @@ end
 local function remove_label(player_index)
     local labels = storage.labels
     local label = labels and labels[player_index]
-    if not label then return end
+    if not label then return false end
     label.object.destroy() -- safe on invalid objects
     labels[player_index] = nil
-    update_label_listener()
+    return true
 end
 
 script.on_event(defines.events.on_selected_entity_changed, function(event)
-    remove_label(event.player_index)
+    -- Replacing the last label does not require stopping and restarting the listener.
+    local removed = remove_label(event.player_index)
     local player = game.get_player(event.player_index)
     local entity = player and player.selected
-    if not (entity and entity.valid) then return end
-    local default = valves[real_name(entity)]
-    if not default then return end
+    local default = entity and entity.valid and valves[real_name(entity)]
+    if not default then
+        if removed then update_label_listener() end
+        return
+    end
 
     local percent = rounded_percent(entity.valve_threshold_override or default)
     storage.labels[event.player_index] = {
@@ -197,13 +201,16 @@ script.on_event(defines.events.on_selected_entity_changed, function(event)
             players = { player },
         },
     }
-    update_label_listener()
+    if not removed then update_label_listener() end
 end)
 
-script.on_event(defines.events.on_player_removed, function(event) remove_label(event.player_index) end)
+script.on_event(defines.events.on_player_removed, function(event)
+    if remove_label(event.player_index) then update_label_listener() end
+end)
 
 -- Poll for changes from other scripts, but do not rewrite an unchanged percentage.
 on_label_tick = function()
+    local removed = false
     for player_index, label in pairs(storage.labels) do
         if label.object.valid and label.valve.valid then
             local percent = rounded_percent(label.valve.valve_threshold_override or label.default)
@@ -213,8 +220,10 @@ on_label_tick = function()
             end
         else
             remove_label(player_index)
+            removed = true
         end
     end
+    if removed then update_label_listener() end
 end
 
 ---@param event EventData.CustomInputEvent
