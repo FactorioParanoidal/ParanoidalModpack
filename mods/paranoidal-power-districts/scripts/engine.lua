@@ -448,6 +448,7 @@ local function rebuild(t, conv_nets)
   -- unify district settings, ids, transit and loops per group
   local used_did = {}
   local groups_of_in = {}
+  st.trunks = {}
   st.out2did = {}
   for _, g in ipairs(list) do
     if not g.bypass then
@@ -485,6 +486,7 @@ local function rebuild(t, conv_nets)
         if m.loop then g.loop = true end
       end
       g.transit = by_in[g.key]
+      if g.transit then st.trunks[#st.trunks + 1] = g end
       g.conv = conv_nets[g.key] or false
       st.out2did[g.key] = lead.did
       for inn in pairs(g.ins) do
@@ -518,19 +520,53 @@ local function rebuild(t, conv_nets)
   mark("4-sort")
 end
 
+-- Freeze the last complete pass before any district runs again. A parallel pair feeding
+-- one output network is one child, regardless of lead order or the number of inputs.
+local function sample_children(g, t)
+  local st = storage
+  local tr = st.tr
+  local lead = tr[g.lead]
+  if not (lead and state.force(lead.force).cascade) or g.loop or g.conv then return 0, 0 end
+  local tier = lead.tier
+  for _, u in ipairs(g.units) do
+    local m = tr[u]
+    if not m or m.force ~= lead.force or m.load_net ~= g.key then return 0, 0 end
+    tier = min(tier, m.tier)
+  end
+  local count, green = 0, 0
+  local seen = {}
+  for _, u in ipairs(g.transit) do
+    local x = tr[u]
+    -- Transit is a single metered pool: do not subsidise an equal/higher tier or a loop
+    -- by attaching two smaller transformers to the same bus.
+    if not x or x.feed_net ~= g.key or x.force ~= lead.force or x.tier >= tier or x.loop then return 0, 0 end
+    local child = st.dist[x.did]
+    if child and (child.conv or child.loop) then return 0, 0 end
+    if child and child.out_net == x.load_net and child.force == lead.force and child.t and child.t >= t - st.period
+      and not seen[child.out_net] and not child.off and not x.off and not x.shed and not x.cond_off
+      and x._active and not x.noin and x.win and x.wout and (x.draw or 0) > 0 and (child.output or 0) > 0 then
+      seen[child.out_net] = true
+      count = count + 1
+      if child.status == "zone" and child.zone and child.bonus > 0 then green = green + 1 end
+    end
+  end
+  return count, green
+end
+
 function M.plan(t)
   if M.prof then M.prof.cur.reset() end
   local st = storage
   st.next_plan = t + st.period
   local conv_nets = converter_nets()
   -- the districts are rebuilt only when a network id, a transformer or a converter changed
-  if st.topo_dirty or not st.by_in or not st.parent_keys then
+  if st.topo_dirty or not st.by_in or not st.parent_keys or not st.trunks then
     st.topo_dirty = false
     rebuild(t, conv_nets)
     st.rebuilds = (st.rebuilds or 0) + 1
   end
   mark("5-rebuild")
   automation(t, st.by_in, st.groups_of_in)
+  for _, g in ipairs(st.trunks) do g.children, g.green = sample_children(g, t) end
   load_banks()
   -- forces: saved power of the last period
   for _, f in pairs(st.forces) do
@@ -765,7 +801,7 @@ local function bypass_group(g, t)
     m.ein.energy = ie
     m.eout.energy = 0
   end
-  m.ie_last, m.draw = ie, 0
+  m.ie_last, m.draw, m.total_avg = ie, 0, nil
   m.lo, m.take, m.saved, m.lt, m.avg, m.ld, m.b = 0, 0, 0, t, 0, 0, 0
   build.set_rate(m, min((m.cap - ie) / storage.period, M.charge_allowance(m, nil)))
   if set_status(m, "bypass") then
@@ -822,10 +858,15 @@ function M.process(g, t)
     drate = drate + dr / dt
   end
   local trate = 0
+  local cascade = f.cascade and (g.children or 0) >= 2 and #members == #g.units
   if g.transit then
     for _, u in ipairs(g.transit) do
       local x = tr[u]
       if x then trate = trate + (x.draw or 0) end
+      if cascade then
+        local child = x and st.dist[x.did]
+        if not child or x.feed_net ~= g.key or x.load_net ~= child.out_net then cascade = false end
+      end
     end
   end
   local fr = 1
@@ -853,22 +894,38 @@ function M.process(g, t)
   end
 
   -- averages and nominal
-  local N, L, Lnow = 0, 0, 0
+  local N, L, Lnow, total = 0, 0, 0, 0
   for _, m in ipairs(members) do
     local active = (not (m.reserve and has_auto)) or engaged
     m._active = active
-    local x = (m._dr / m._dt) * fr
-    m.avg = (m.avg or 0) + (x - (m.avg or 0)) * (1 - exp(-m._dt / S.TAU))
+    local rate = m._dr / m._dt
+    local x = rate * fr
+    local alpha = 1 - exp(-m._dt / S.TAU)
+    if g.transit then
+      local prev = m.total_avg or m.avg or 0
+      m.total_avg = prev + (rate - prev) * alpha
+      total = total + m.total_avg
+      if m.load_net ~= g.key or not g.ins[m.feed_net] then cascade = false end
+    else
+      m.total_avg = nil
+    end
+    m.avg = (m.avg or 0) + (x - (m.avg or 0)) * alpha
     m.ld = x
     L = L + m.avg
     Lnow = Lnow + x
     if active then N = N + m.nominal end
   end
+  -- The trunk gauge, tap changer, history and signals follow total output. The regular
+  -- efficiency bonus still requires the direct load alone to qualify.
+  local direct_avg, direct_now = L, Lnow
+  if cascade then L, Lnow = total, drate end
   local r = N > 0 and L / N or 0
   local rnow = N > 0 and Lnow / N or 0
   local hw = state.half_width(f)
   local lo, hi = 1 - hw, 1 + hw
-  local zone = (not off) and (not g.loop) and (not g.conv) and N > 0 and r >= lo and r <= hi
+  local enabled = not off and not g.loop and not g.conv and N > 0
+  local zone = enabled and r >= lo and r <= hi
+  local direct_zone = enabled and direct_avg / N >= lo and direct_avg / N <= hi
   local mult = state.bonus_mult(f)
 
   -- what the district asks (read only when needed: boost research, or a district buffer that ran dry)
@@ -946,6 +1003,8 @@ function M.process(g, t)
   -- period's energy evenly (0.1.0 refilled the input at its full limit in 2-3 ticks: a spike on the main grid)
   local P = st.period
   local saved_sum, take_sum, bonus_w, saved_j = 0, 0, 0, 0
+  local transit_factor = cascade and zone and status == "zone" and f.transit_mult * g.green / g.children or 0
+  local supplied, cost, transit_cost, transit_saved = 0, 0, 0, 0
   for _, m in ipairs(members) do
     local ein, eout = m.ein, m.eout
     local dt = m._dt
@@ -969,9 +1028,11 @@ function M.process(g, t)
       m.lo, m.take, m.saved, m.b, m.noin = 0, 0, 0, 0, false
       build.set_rate(m, min((m.cap - ie) / P, charge))
     else
-      local B = zone and S.TIERS[m.tier].bonus * mult or 0
-      m.b = B
-      local unit_cost = fr / (1 + B) + (1 - fr)
+      local tier = S.TIERS[m.tier]
+      local B = direct_zone and tier.bonus * mult or 0
+      local H = (tier.transit_bonus or 0) * transit_factor
+      local unit_cost = fr / (1 + B) + (1 - fr) / (1 + H)
+      m.b = cascade and (1 / unit_cost - 1) or B
       local ie = ie0
       local idle = m.idle * dt
       local want = m.cap - m._oe
@@ -990,7 +1051,14 @@ function M.process(g, t)
       eout.energy = newo
       m.lo = newo
       m.take = need / dt
-      m.saved = (want * fr * B / (1 + B) - idle) / dt
+      local extra = want * (1 - fr) * H / (1 + H)
+      m.saved = (want * fr * B / (1 + B) + extra - idle) / dt
+      if cascade then
+        supplied = supplied + want
+        cost = cost + want * unit_cost
+        transit_cost = transit_cost + want * (1 - fr) / (1 + H)
+        transit_saved = transit_saved + extra
+      end
       -- no input: the grid gave clearly less than allowed, the transfer ran short and the district buffer is low
       m.noin = starved and drew < (m.rate or 0) * dt * 0.9 and newo < m.cap * 0.25
       -- next period: what the district uses (measured, or asked when its buffer ran dry) plus a gentle charge,
@@ -1014,14 +1082,22 @@ function M.process(g, t)
   end
   f.saved = f.saved + saved_j
   f.saved_acc = (f.saved_acc or 0) + saved_sum
-  achievement_facts.sample(lead, members, g, t, status, off == nil, N, fr, drate, saved_j, st.period)
+  -- The managed-district achievement still requires direct load and direct net savings.
+  achievement_facts.sample(lead, members, g, t, status, direct_zone, N, fr, drate, saved_j - transit_saved, st.period)
 
   -- district summary for the windows, the advisor and the load banks
   local prev = ds.status
   ds.did, ds.lead, ds.force, ds.units = lead.did, lead.unit, lead.force, g.units
   ds.N, ds.L, ds.Lnow, ds.r, ds.rnow, ds.lo, ds.hi = N, L, Lnow, r, rnow, lo, hi
   ds.status, ds.zone, ds.off = status, zone, off ~= nil
-  ds.bonus = L > 0 and bonus_w / L or 0
+  ds.direct_avg, ds.direct_now = direct_avg, direct_now
+  ds.cascade, ds.children, ds.green_children = cascade or false, g.children or 0, g.green or 0
+  ds.transit_bonus = transit_cost > 0 and transit_saved / transit_cost or 0
+  if cascade then
+    ds.bonus = cost > 0 and max(0, supplied / cost - 1) or 0
+  else
+    ds.bonus = L > 0 and bonus_w / L or 0
+  end
   ds.take, ds.saved, ds.engaged, ds.t = take_sum, saved_sum, engaged, t
   -- Meter all bank inputs on this output network, not the next command in watts.
   -- Deltas use the same end ticks as the single transformer output sample. Refuse
@@ -1043,7 +1119,8 @@ function M.process(g, t)
       end
     end
   end
-  ds.transit = trate
+  -- Downstream inputs can also draw from local generation. Keep the measured output for the window.
+  ds.output, ds.transit = drate, trate
   ds.loop, ds.conv = g.loop, g.conv
   ds.ins = g.ins
   ds.out_net = g.key

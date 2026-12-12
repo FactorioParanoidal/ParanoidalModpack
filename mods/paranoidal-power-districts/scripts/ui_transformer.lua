@@ -70,7 +70,7 @@ local function build_main(parent, refs, m)
   } }, refs)
   local c = G.add(parent, { type = "flow", direction = "vertical", style_mods = { padding = 12, vertical_spacing = 8 } })
   G.add(c, { type = "flow", direction = "horizontal", style_mods = { vertical_align = "center", horizontal_spacing = 8 }, children = {
-    { type = "label", style = "caption_label", caption = { "ppd-gui.load" } },
+    { type = "label", style = "caption_label", ref = "load_kind", caption = { "ppd-gui.load" } },
     { type = "empty-widget", style_mods = { horizontally_stretchable = true } },
     { type = "label", ref = "pct", style_mods = { font = "heading-2" } },
     { type = "label", ref = "loadtxt", style_mods = { font_color = { 0.7, 0.7, 0.7 } } },
@@ -88,7 +88,11 @@ local function build_main(parent, refs, m)
     { type = "label", caption = { "ppd-gui.bonus" } }, { type = "label", ref = "v_bonus", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
     { type = "label", caption = { "ppd-gui.to-district" } }, { type = "label", ref = "v_out", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
     { type = "label", caption = { "ppd-gui.saving" } }, { type = "label", ref = "v_saved", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
+    { type = "label", caption = { "ppd-gui.direct-load" } }, { type = "label", ref = "v_direct", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
+    { type = "label", caption = { "ppd-gui.transit-load" } }, { type = "label", ref = "v_transit", style_mods = { font = "default-semibold", minimal_width = 90, horizontal_align = "right" } },
   } }, refs)
+  G.add(c, { type = "label", ref = "transit_note", caption = { "ppd-gui.transit-note" },
+    style_mods = { font = "default-small", font_color = { 0.7, 0.7, 0.7 }, single_line = false, maximal_width = GAUGE_W } }, refs)
   G.add(c, { type = "flow", direction = "horizontal", style_mods = { vertical_align = "center", horizontal_spacing = 4 }, children = {
     { type = "label", style = "caption_label", caption = { "ppd-gui.history" }, style_mods = { right_margin = 8 } },
     { type = "button", caption = { "ppd-gui.h5" }, ref = "h1", tags = { ppd = "tr-hist", h = 1 }, style_mods = { minimal_width = 0, height = 24, padding = { 0, 6 } } },
@@ -356,7 +360,27 @@ function W.refresh(player, consumer_samples)
   r.scale.caption = { "ppd-gui.scale", math.floor(lo * 100 + 0.5), math.floor(hi * 100 + 0.5),
     U.power(group_n * lo), U.power(group_n * hi), U.power(group_n * S.LIMIT) }
   r.v_take.caption = U.tpower(ds and ds.take or 0)
-  r.v_out.caption = U.tpower(ds and (ds.Lnow + (ds.transit or 0)) or 0)
+  local direct = ds and (ds.direct_now or ds.Lnow) or 0
+  local transit = ds and ds.transit or 0
+  local output = ds and ds.output or (direct + transit)
+  r.v_out.caption = U.tpower(output)
+  if r.v_direct then -- windows saved before the breakdown keep their old layout until reopened
+    r.v_direct.caption = U.tpower(direct)
+    r.v_transit.caption = U.tpower(math.min(transit, output))
+  end
+  if r.transit_note then
+    local trunk = ds and ds.cascade
+    r.load_kind.caption = { trunk and "ppd-gui.trunk-load" or "ppd-gui.load" }
+    r.transit_note.visible = trunk or transit > 0
+    if trunk then
+      r.transit_note.caption = { "ppd-gui.trunk-summary", ds.green_children, ds.children,
+        U.signed_pct(ds.transit_bonus), U.tpower(ds.direct_avg) }
+    elseif not f.cascade then
+      r.transit_note.caption = { "ppd-gui.transit-locked", { "technology-name.ppd-cascade" } }
+    else
+      r.transit_note.caption = { "ppd-gui.transit-note" }
+    end
+  end
   r.v_bonus.caption = (ds and ds.bonus and ds.bonus > 0) and U.signed_pct(ds.bonus) or { "ppd-gui.none" }
   r.v_saved.caption = U.tpower(ds and ds.saved or 0)
   -- history

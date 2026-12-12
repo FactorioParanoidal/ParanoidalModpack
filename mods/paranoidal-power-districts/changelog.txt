@@ -2,6 +2,8 @@
 Version: 0.2.1
 Date: 2026-11-12
   Features:
+    - The transformer window splits measured output into direct load and transit, and shows the green child count and transit bonus for a working trunk.
+    - Research Cascade power transmission after T-80 to supply two or more separate lower-tier districts. Trunks in the total-load green zone earn up to 3/4/5 % on transit based on the share of green districts earning a bonus. Direct load still qualifies separately.
     - Publishes get_managed_interval_event after 3600 consecutive controller-measured ticks in a working green-zone district with positive non-transit consumption and net saving. Invalid samples, bypasses, loops and discontinuities reset the interval; energy formulas are unchanged.
   Optimizations:
     - Share the top-consumer reading between viewers of the same transformer during one refresh. The bypass tooltip explains when the controller stops feeding the district after rewiring.

@@ -582,6 +582,8 @@ remote.add_interface("ppd", {
     if not ds then return nil end
     return { status = ds.status, N = ds.N, L = ds.L, Lnow = ds.Lnow, r = ds.r, zone = ds.zone, bonus = ds.bonus,
       take = ds.take, saved = ds.saved, transit = ds.transit, loop = ds.loop, conv = ds.conv, engaged = ds.engaged,
+      output = ds.output, direct_avg = ds.direct_avg, direct_now = ds.direct_now, cascade = ds.cascade,
+      children = ds.children, green_children = ds.green_children, transit_bonus = ds.transit_bonus,
       units = ds.units, lead = ds.lead, dem = ds.dem, boosting = ds.boosting, tap = ds.tap }
   end,
   set = function(unit, key, value)
@@ -617,7 +619,8 @@ remote.add_interface("ppd", {
   force = function(index)
     local f = state.force(index)
     return { saved = f.saved, saved_now = f.saved_now, eff = f.eff, reg = f.reg, has_auto = f.has_auto, has_bank = f.has_bank,
-      jn = f.jn, auto = f.auto, taps = f.taps, auto_taps = f.auto_taps, amorphous = f.amorphous, boost = f.boost }
+      jn = f.jn, auto = f.auto, taps = f.taps, auto_taps = f.auto_taps, amorphous = f.amorphous, boost = f.boost,
+      cascade = f.cascade }
   end,
   journal = function(index, n) return journal.list(index, "all", n or 20) end,
   refresh_research = function(index)

@@ -79,6 +79,9 @@ function M.refresh_research(index)
     return x and x.researched or false
   end
   f.has_auto = done(S.TECH.automation)
+  -- Efficiency research improves direct supply only; the global multiplier applies to both.
+  f.cascade = done(S.TECH.cascade)
+  f.transit_mult = f.cascade and BONUS_MULT or 0
   f.has_bank = done(S.TECH.load_bank)
   local taps = 0
   for i = 1, S.TAP_LEVELS do

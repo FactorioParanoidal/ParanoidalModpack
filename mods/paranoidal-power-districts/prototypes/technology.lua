@@ -42,6 +42,10 @@ local list = {
   tech { name = S.TECH.load_bank, prereq = { S.TECH.t80, "electric-energy-accumulators" }, count = 100, packs = 2,
     icons = { { icon = "__base__/graphics/technology/electric-energy-acumulators.png", icon_size = 256, tint = { r = 1, g = 0.6, b = 0.4, a = 1 } } },
     effects = { { type = "unlock-recipe", recipe = S.LOAD_BANK } } },
+  tech { name = S.TECH.cascade, prereq = { S.TECH.t80 }, count = 150, packs = 2,
+    icons = { { icon = icon("80"), icon_size = 256 },
+      { icon = icon("40"), icon_size = 256, scale = 0.25, shift = { 40, 40 }, floating = true } },
+    note = { "ppd-tech.cascade" } },
   tech { name = S.TECH.automation, prereq = { S.TECH.t80, "circuit-network" }, count = 150, packs = 2,
     icons = overlay("equipment", "160"), note = { "ppd-tech.automation" } },
 }

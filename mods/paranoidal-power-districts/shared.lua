@@ -7,9 +7,9 @@ S.GFX = S.MOD .. "/graphics/"
 -- nominal in W; bonus is the base bonus in the green zone
 S.TIERS = {
   { key = "40", name = "ppd-transformer-40", nominal = 40e6, bonus = 0.06, color = { r = 0.96, g = 0.77, b = 0.25 } },
-  { key = "80", name = "ppd-transformer-80", nominal = 80e6, bonus = 0.08, color = { r = 0.91, g = 0.33, b = 0.24 } },
-  { key = "160", name = "ppd-transformer-160", nominal = 160e6, bonus = 0.10, color = { r = 0.31, g = 0.65, b = 0.93 } },
-  { key = "320", name = "ppd-transformer-320", nominal = 320e6, bonus = 0.12, color = { r = 0.44, g = 0.84, b = 0.36 } },
+  { key = "80", name = "ppd-transformer-80", nominal = 80e6, bonus = 0.08, transit_bonus = 0.03, color = { r = 0.91, g = 0.33, b = 0.24 } },
+  { key = "160", name = "ppd-transformer-160", nominal = 160e6, bonus = 0.10, transit_bonus = 0.04, color = { r = 0.31, g = 0.65, b = 0.93 } },
+  { key = "320", name = "ppd-transformer-320", nominal = 320e6, bonus = 0.12, transit_bonus = 0.05, color = { r = 0.44, g = 0.84, b = 0.36 } },
 }
 S.TIER_BY_NAME = {}
 for i, t in ipairs(S.TIERS) do
@@ -50,7 +50,7 @@ S.TECH = {
   efficiency = "ppd-efficiency-", regulation = "ppd-regulation-",
   -- 0.2.0
   taps = "ppd-taps-", auto_taps = "ppd-auto-taps", amorphous = "ppd-amorphous-cores", boost = "ppd-overload",
-  metering = "ppd-metering",
+  metering = "ppd-metering", cascade = "ppd-cascade",
 }
 S.TAP_LEVELS = 2          -- "Отпайки 1-2": +-10 % and +-20 % of the nominal
 S.TAP_STEP = 0.10
