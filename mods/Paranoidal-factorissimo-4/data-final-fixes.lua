@@ -1,10 +1,18 @@
 require "prototypes.quality-tooltips"
 
--- Paranoidal: factories are immune to quality and defects. Their recipes never make quality buildings
--- (quality modules have no effect, ingredients must be standard). Defects: ic-more-qualities exempt list.
+-- A disabled roll alone does not prevent inheritance from a selected recipe grade.
+-- Clamp only newly manufactured hulls, not items packed by the player.
 for _, name in pairs {"factory-1", "factory-2", "factory-3", "factory-4", "space-factory-1", "space-factory-2", "space-factory-3"} do
     local recipe = data.raw.recipe[name]
-    if recipe then recipe.allow_quality = false end
+    if recipe then
+        recipe.allow_quality = false
+        for _, product in ipairs(recipe.results or {}) do
+            if product.name == name and product.type ~= "fluid" then
+                product.quality_min, product.quality_max = "normal", "normal"
+                product.affected_by_quality = false
+            end
+        end
+    end
 end
 require "compat.gregtorio"
 require "prototypes.hull-icons"

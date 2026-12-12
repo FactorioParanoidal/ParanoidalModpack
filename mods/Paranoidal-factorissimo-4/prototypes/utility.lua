@@ -32,7 +32,7 @@ data:extend {{
         layers = {
             {
                 direction_count = 1,
-                filename = F .. "/graphics/entity/factory-circuit-connector.png",
+                filename = F .. "/graphics/icon/factory-circuit-connector.png",
                 width = 64,
                 height = 64,
                 scale = 0.51,

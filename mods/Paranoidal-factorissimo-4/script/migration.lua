@@ -9,9 +9,8 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
         end
 
         -- Fix issues when quality prototypes are removed. Factories are immune to quality (Paranoidal).
-        if not factory.quality or not factory.quality.valid then
-            factory.quality = prototypes.quality.normal
-        end
+        -- This is the grade of newly created helpers, not the hull or its saved layout.
+        factory.quality = prototypes.quality.normal
 
         -- Clean deprecated data.
         factory.original_planet = nil

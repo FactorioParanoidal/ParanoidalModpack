@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Factory MK2 now requires two empty MK1 hulls, following the MK3 and MK4 progression. Packed factories are not ingredients.
+    - Limit recovered factory hulls to normal quality without lowering other recycling products. Keep inactive space-hull recycling recipes disabled.
     - Радиус маяков Beta 8 использует штатный спрайт; атлас направляет совпадающие тени AAI в base. Удалены два неиспользуемых звука старых поездов, устаревшие перенаправления и лишний путь к единому листу полосатой анимации большого артиллерийского взрыва.
     - The Beta 8 module lab and both super-labs use the installed base lab sound at their existing volumes; remove the two bundled copies.
     - Retire old SpaceX ship hooks and menu rows. Preserve the space tab, ERP and the Space Age reactor layout.

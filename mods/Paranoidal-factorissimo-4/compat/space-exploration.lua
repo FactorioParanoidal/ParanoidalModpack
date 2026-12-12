@@ -37,9 +37,10 @@ end
 function EntitySwap.swap_structure(entity, prototype_name)
     if storage.remove_placement_restrictions then return end
     local surface = entity.surface
-    local recipe
+    if not entity.can_be_destroyed() then return end
+    local recipe, recipe_quality
     if entity.type == "assembling-machine" then
-        recipe = entity.get_recipe()
+        recipe, recipe_quality = entity.get_recipe()
     end
     local clone = surface.create_entity {
         name = prototype_name,
@@ -47,9 +48,22 @@ function EntitySwap.swap_structure(entity, prototype_name)
         force = entity.force,
         direction = entity.direction,
         recipe = recipe and recipe.name,
+        recipe_quality = recipe_quality and recipe_quality.name,
         quality = entity.quality,
     }
     if not (clone and clone.valid) then return end
+    if recipe then
+        local assigned, quality = clone.get_recipe()
+        if assigned ~= recipe or quality ~= recipe_quality then clone.destroy(); return end
+    end
+    -- Prove all fluid slots fit before any original inventory is cleared.
+    for i = 1, entity.fluids_count do
+        local fluid = entity.get_fluid(i)
+        if fluid and (i > clone.fluids_count or clone.set_fluid(i, fluid) ~= fluid.amount) then
+            clone.destroy()
+            return
+        end
+    end
     local crafting_progress = recipe and entity.crafting_progress
     clone.operable = entity.operable
     clone.disabled_by_script = not entity.active -- Factorio 2.1: LuaEntity::active is read-only (2.0 wrote disabled_by_script)
@@ -59,9 +73,6 @@ function EntitySwap.swap_structure(entity, prototype_name)
     for _, inv_type in pairs {
         defines.inventory.fuel,
         defines.inventory.burnt_result,
-        defines.inventory.crafter_input,
-        defines.inventory.crafter_output,
-        defines.inventory.crafter_modules,
         defines.inventory.crafter_input,
         defines.inventory.crafter_output,
         defines.inventory.crafter_modules
@@ -83,29 +94,20 @@ function EntitySwap.swap_structure(entity, prototype_name)
         end
     end
     scratch.destroy()
-    if crafting_progress then entity.crafting_progress = 0 end
-    for _, inv in pairs(checked) do inv.clear() end
-    -- Factorio 2.1: LuaEntity::fluidbox was removed, fluids are read and written on the entity
-    for i = 1, math.min(entity.fluids_count, clone.fluids_count) do
-        local fluid = entity.get_fluid(i)
-        if fluid then clone.set_fluid(i, fluid) else clone.clear_fluid(i) end
-    end
-    if crafting_progress then
-        clone.crafting_progress = crafting_progress
-    end
     local proxy = surface.find_entity("item-request-proxy", entity.position)
-    if proxy and next(proxy.item_requests) then
-        surface.create_entity {
+    if proxy and proxy.proxy_target == entity and (next(proxy.insert_plan) or next(proxy.removal_plan)) then
+        local replacement = surface.create_entity {
             name = "item-request-proxy",
             position = entity.position,
             force = entity.force,
             target = clone,
-            --modules = util.deep_copy(proxy.item_requests)
-            modules = util.deep_copy(proxy.insert_plan),
-            removal_plan = util.deep_copy(proxy.removal_plan)
+            modules = table.deepcopy(proxy.insert_plan),
+            removal_plan = table.deepcopy(proxy.removal_plan)
         }
+        if not replacement then clone.destroy(); return end
     end
-    entity.destroy()
+    if crafting_progress then clone.crafting_progress = crafting_progress end
+    if not entity.destroy() then clone.destroy(); return end
     clone.teleport(clone.position) -- reconnect pipes
     return clone
 end

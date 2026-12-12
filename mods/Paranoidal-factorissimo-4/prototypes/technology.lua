@@ -108,7 +108,8 @@ data:extend {{
     order = pf .. "a-c-4",
 }}
 
-if (mods["space-exploration"] or mods["space-age"]) and settings.startup["Factorissimo2-space-architecture"].value then
+if (mods["space-exploration"] or (mods["space-age"] and not mods["space-is-fake"]))
+    and settings.startup["Factorissimo2-space-architecture"].value then
     local unit
     local prerequisites = {"factory-architecture-t3", "production-science-pack", "utility-science-pack"}
     if mods["space-exploration"] then
@@ -150,7 +151,7 @@ if (mods["space-exploration"] or mods["space-age"]) and settings.startup["Factor
         prerequisites[#prerequisites + 1] = "promethium-science-pack"
         prerequisites[#prerequisites + 1] = "factory-upgrade-greenhouse"
         prerequisites[#prerequisites + 1] = "factory-connection-type-heat"
-        prerequisites[#prerequisites + 1] = "factory-upgrade-borehole-pump"
+        if not mods.pypetroleumhandling then prerequisites[#prerequisites + 1] = "factory-upgrade-borehole-pump" end
         prerequisites[#prerequisites + 1] = "solar-energy"
     else
         error("unreachable")

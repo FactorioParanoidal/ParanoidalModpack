@@ -144,6 +144,7 @@ local definitions = {
 			{ type = "item", name = "steel-plate", amount = 250 },
 			{ type = "item", name = "big-electric-pole", amount = 50 },
 			{ type = "item", name = "basic-structure-components", amount = 50 },
+			{ type = "item", name = "factory-1", amount = 2 },
 		},
 	},
 	["bob-electronics-machine-2"] = {

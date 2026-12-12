@@ -293,11 +293,24 @@ local function display_name(item)
 	return names
 end
 
+-- Keep old recycling IDs for dormant space hulls. Use the normal Recycler generator,
+-- but do not enable these recipes or add technology unlocks outside the integrations.
+local dormant = {}
+if mods["Paranoidal-factorissimo-4"] then
+	for tier = 1, 3 do
+		local name = "space-factory-" .. tier
+		local source = recipes[name]
+		if source and source.hidden and source.enabled == false and source.auto_recycle == false
+			and items[name] and items[name].auto_recycle == false then
+			dormant[name .. "-recycling"] = true
+		end
+	end
+end
 local decomposed, self_made, skipped = 0, 0, 0
 for _, name in ipairs(sorted_keys(items)) do
 	local item = items[name]
 	local key = name .. "-recycling"
-	if excluded[name] or item.parameter or item.auto_recycle == false or string.find(name, "creative-mod", 1, true)
+	if excluded[name] or item.parameter or (item.auto_recycle == false and not dormant[key]) or string.find(name, "creative-mod", 1, true)
 		or (item.hidden and not obtainable[name]) then
 		-- Скрытые предметы, которых нет ни в одном доступном рецепте, не перерабатываются вовсе.
 		skipped = skipped + 1
@@ -332,9 +345,22 @@ end
 -- рецепты переработки) убраны из всех исследований.
 local unlocks_dropped = 0
 local recycling_names = {}
+-- Clamp just the recovered hull after regeneration. Other materials keep their native quality rolls.
+local factory_hulls = mods["Paranoidal-factorissimo-4"] and {
+	["factory-1"] = true, ["factory-2"] = true, ["factory-3"] = true, ["factory-4"] = true,
+	["space-factory-1"] = true, ["space-factory-2"] = true, ["space-factory-3"] = true,
+}
 for name, recipe in pairs(recipes) do
 	if is_recycling(recipe) then
-		recipe.enabled = true
+		if factory_hulls then
+			for _, product in ipairs(recipe.results or {}) do
+				if product.type ~= "fluid" and factory_hulls[product.name] then
+					product.quality_min, product.quality_max = "normal", "normal"
+					product.affected_by_quality = false
+				end
+			end
+		end
+		recipe.enabled = not dormant[name]
 		recycling_names[name] = true
 	end
 end

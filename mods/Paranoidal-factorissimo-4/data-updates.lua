@@ -15,6 +15,14 @@ local function blank()
     }
 end
 
+-- Register before IC compiles its production/handcraft policy in final fixes.
+local normal = data.raw["mod-data"] and data.raw["mod-data"]["ic-normal-result"]
+if normal then
+    for _, name in ipairs {"factory-1", "factory-2", "factory-3", "factory-4", "space-factory-1", "space-factory-2", "space-factory-3"} do
+        if data.raw.recipe[name] then normal.data.recipes[name] = true end
+    end
+end
+
 local linked_belts = {}
 for _, type in ipairs {"linked-belt", "transport-belt", "underground-belt", "loader-1x1", "loader", "splitter", "lane-splitter"} do
     for _, belt in pairs(data.raw[type]) do
