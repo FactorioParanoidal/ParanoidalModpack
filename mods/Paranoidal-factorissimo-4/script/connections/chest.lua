@@ -138,8 +138,11 @@ local function get_contents_by_quality(inventory)
 end
 
 local function balance_items(item, quality, count, input_inv, output_inv)
+    if count <= 0 then return end
+    local id = {name = item, quality = quality}
+    local find = input_inv.find_item_stack
     while count > 0 do
-        local stack = input_inv.find_item_stack {name = item, quality = quality}
+        local stack = find(id)
         if not stack then break end
 
         if stack.count > count then
@@ -185,16 +188,18 @@ local function balance_items(item, quality, count, input_inv, output_inv)
 end
 
 local floor = math.floor
+local EMPTY = {}
 local function balance_chests(outside_inv, inside_inv)
     local outside_empty, inside_empty = outside_inv.is_empty(), inside_inv.is_empty()
     if outside_empty and inside_empty then return end
-    local outside_contents = outside_empty and {} or get_contents_by_quality(outside_inv)
-    local inside_contents = inside_empty and {} or get_contents_by_quality(inside_inv)
+    local outside_contents = outside_empty and EMPTY or get_contents_by_quality(outside_inv)
+    local inside_contents = inside_empty and EMPTY or get_contents_by_quality(inside_inv)
 
     for item, by_quality in pairs(outside_contents) do
         local inside_by_quality = inside_contents[item]
         for quality, count in pairs(by_quality) do
             local count2 = (inside_by_quality and inside_by_quality[quality]) or 0
+            if count2 > 0 then inside_by_quality[quality] = nil end -- already handled in outside order
             local diff = count - count2
             if diff > 1 then
                 balance_items(item, quality, floor(diff / 2), outside_inv, inside_inv)
@@ -204,12 +209,8 @@ local function balance_chests(outside_inv, inside_inv)
         end
     end
     for item, by_quality in pairs(inside_contents) do
-        local outside_by_quality = outside_contents[item]
         for quality, count in pairs(by_quality) do
-            local count2 = (outside_by_quality and outside_by_quality[quality]) or 0
-            if count2 == 0 then
-                balance_items(item, quality, floor(count / 2), inside_inv, outside_inv)
-            end
+            if count > 1 then balance_items(item, quality, floor(count / 2), inside_inv, outside_inv) end
         end
     end
 end
@@ -248,6 +249,7 @@ Chest.tick = function(conn)
         if is_same_inventory(outside, inside) then return conn._settings.delay or DEFAULT_DELAY end
         local outside_inv = outside.get_inventory(defines.inventory.chest)
         local inside_inv = inside.get_inventory(defines.inventory.chest)
+        if not (outside_inv and inside_inv) then return false end
         local mode = conn._settings.mode or 0
         local native_transfer = outside.type ~= "linked-container" and inside.type ~= "linked-container"
         if mode == 0 then

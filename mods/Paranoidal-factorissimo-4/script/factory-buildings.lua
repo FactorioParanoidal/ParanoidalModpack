@@ -224,6 +224,7 @@ local function set_factory_active_or_inactive(factory, announce)
         factorissimo.create_flying_text {position = building.position, text = msg}
     end
 
+    factorissimo.stop_factory_requests(factory)
     factorissimo.disconnect_factory_connections(factory)
     Passages.remove(factory)
     factorissimo.disconnect_exterior_power(factory)
