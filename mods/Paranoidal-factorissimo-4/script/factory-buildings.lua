@@ -859,6 +859,8 @@ local function forget_factory(factory, context)
     end
     if id then
         factory_groups[id % 4 + 1][id], custom_upgrades[id] = nil, nil
+        factorissimo.revoke_factory_views(id)
+        factorissimo.dispatch_forget(id)
     end
     factorissimo.index_roboport_factory(factory, true)
     if context then
@@ -1420,7 +1422,8 @@ function factorissimo.rebind_sandbox_labs(plans)
         end
     end
     if next(batch.seen) then
-        factorissimo.dispatch_changed()
+        factorissimo.dispatch_ownership_changed()
+        factorissimo.refresh_view_permissions()
     end
     return true
 end

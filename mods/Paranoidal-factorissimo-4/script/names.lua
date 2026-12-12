@@ -92,6 +92,7 @@ function factorissimo.update_name_labels(factory)
     local inside_surface = factory.inside_surface
     if inside_surface and inside_surface.valid and factory.inside_door_x then
         local pole = factorissimo.get_or_create_inside_power_pole(factory)
+        if not pole then factory.name_labels = ids; return end
         ids[#ids + 1] = rendering.draw_text {
             text = name,
             surface = inside_surface,
@@ -121,6 +122,6 @@ function factorissimo.set_factory_name(factory, name)
     factory.name = name
     factorissimo.update_name_labels(factory)
     Passages.rename_destination(factory)
-    factorissimo.dispatch_changed()
+    factorissimo.dispatch_changed(factory, "name")
     return name
 end

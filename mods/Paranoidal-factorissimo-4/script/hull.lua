@@ -51,9 +51,16 @@ end)
 -- ALARM --
 
 local function play_alarm(player_indices)
-    for _, index in pairs(player_indices) do
-        local player = game.get_player(index)
-        if player and player.connected then player.play_sound {path = "factorissimo-alarm"} end
+    for _, listener in pairs(player_indices) do
+        -- Pending sounds from older saves contain just the player index.
+        local player = game.get_player(type(listener) == "table" and listener.player or listener)
+        if player and player.connected then
+            local room = remote_api.find_surrounding_factory(player.physical_surface, player.physical_position)
+            if room and room.force == player.force and (room.alarm_until or 0) > game.tick
+                and (type(listener) ~= "table" or room.id == listener.room) then
+                player.play_sound {path = "factorissimo-alarm"}
+            end
+        end
     end
 end
 factorissimo.register_delayed_function("factory_alarm_sound", play_alarm)
@@ -158,7 +165,7 @@ local function raise_alarm(factory)
                 if not heard[player.index] and player.physical_surface.index == surface_index
                     and inside(player.physical_position, affected.inside_x, affected.inside_y, D) then
                     heard[player.index] = true
-                    listeners[#listeners + 1] = player.index
+                    listeners[#listeners + 1] = {player = player.index, room = affected.id}
                 end
             end
         end

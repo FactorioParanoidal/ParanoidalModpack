@@ -13,6 +13,7 @@ local function build_display_upgrade(factory)
         force = factory.force,
         quality = factory.quality
     }
+    if not controller then factorissimo.retry_infrastructure(factory); return end
     controller.minable_flag = false -- Factorio 2.1: LuaEntity::minable is read-only
     controller.destructible = false
     controller.rotatable = false
@@ -172,7 +173,7 @@ local function update_overlay(factory, draw_onto)
     clear_overlay(factory)
     if icons and icons[1] then draw_overlay_icons(factory, icons, building, factory.outside_overlay_displays) end
     factory.overlay_signature = signature
-    factorissimo.dispatch_changed() -- the factory list shows these icons
+    factorissimo.dispatch_changed(factory, "icons")
 end
 factorissimo.update_overlay = update_overlay
 
@@ -214,6 +215,25 @@ end
 
 factorissimo.on_event(defines.events.on_gui_closed, function(event)
     update_overlay_of_controller(event.entity)
+end)
+
+factorissimo.on_event(defines.events.on_entity_logistic_slot_changed, function(event)
+    local entity, section = event.entity, event.section
+    if not (entity and entity.valid) then return end
+    update_overlay_of_controller(entity)
+    if not (section and section.valid and section.group ~= "") then return end
+    -- Another combinator can edit a shared section. Visit only members of that
+    -- group on the same force, not every factory or every controller on the map.
+    local group = entity.force.get_logistic_group(section.group, defines.logistic_group_type.with_trash)
+    if not group then return end
+    local seen = {}
+    for _, member in ipairs(group.members) do
+        local owner = member.valid and member.owner
+        if owner and owner.valid and owner ~= entity and owner.name == "factory-overlay-controller" and not seen[owner.unit_number] then
+            seen[owner.unit_number] = true
+            update_overlay_of_controller(owner)
+        end
+    end
 end)
 
 factorissimo.on_event(defines.events.on_entity_settings_pasted, function(event)

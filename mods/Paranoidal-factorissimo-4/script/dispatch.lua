@@ -51,13 +51,17 @@ local function player_state(player)
     return state
 end
 
---- Invalidates structure, names and overlay presentation, not the gameplay statistics.
-function factorissimo.dispatch_changed()
+function factorissimo.dispatch_forget(id)
     local dispatch = storage.dispatch
-    if dispatch and next(dispatch.open) then
-        dispatch.revision = (dispatch.revision or 0) + 1
-        dispatch.dirty = true
+    if not dispatch then return end
+    for _, state in pairs(dispatch.players) do
+        if state.drafts then state.drafts[id] = nil end
+        if state.rename_bases then state.rename_bases[id] = nil end
+        if state.expanded then state.expanded[id] = nil end
+        if state.rename_id == id then state.rename_id = nil end
+        if state.reveal == id then state.reveal = nil end
     end
+    factorissimo.dispatch_changed()
 end
 
 -- HELPERS --
@@ -92,6 +96,34 @@ local function utf8_lower(text)
     text = text:gsub("\208([\160-\175])", function(c) return "\209" .. string.char(c:byte() - 32) end) -- Р..Я
     text = text:gsub("\208\129", "\209\145") -- Ё
     return text
+end
+
+-- A presentation edit does not change the tree. Rebuild the catalog only for
+-- structural changes or when its in-flight snapshot cannot be patched safely.
+function factorissimo.dispatch_changed(factory, field)
+    local dispatch = storage.dispatch
+    if not (dispatch and next(dispatch.open)) then return end
+    local catalog = dispatch.catalog
+    local node = factory and catalog and catalog.nodes[factory.id]
+    local force = node and catalog.forces[node.force]
+    if force and not dispatch.catalog_job and catalog.revision == dispatch.revision
+        and factory.force and factory.force.valid and factory.force.index == node.force then
+        if field == "name" then
+            node.name = factory.name and utf8_lower(factory.name)
+            force.name_revision = (force.name_revision or 0) + 1
+        else
+            node.icon = nil
+            force.icon_revision = (force.icon_revision or 0) + 1
+        end
+        node.presentation = (node.presentation or 0) + 1
+        for index in pairs(dispatch.open) do
+            local player, state = game.get_player(index), dispatch.players[index]
+            if state and player and player.force.index == node.force then state.ready = true end
+        end
+        return
+    end
+    dispatch.revision = (dispatch.revision or 0) + 1
+    dispatch.dirty = true
 end
 
 local function is_standing(factory, force_index)
@@ -298,6 +330,17 @@ function factorissimo.dispatch_sampled(factory, tick)
     end
 end
 
+-- A name or an icon can change in place without replacing the catalog. Sampled
+-- power/problem revisions instead trigger a follow-up view, not perpetual restarts.
+local function obsolete(dispatch, job)
+    local revision = dispatch.revision or 0
+    if job.kind == "catalog" then return job.revision ~= revision end
+    if job.catalog ~= dispatch.catalog or job.catalog.revision ~= revision then return true end
+    local names = job.search or job.sort == "name" or job.sort == "icon"
+    return (names and (job.name_revision or 0) ~= (job.force.name_revision or 0))
+        or (job.sort == "icon" and (job.icon_revision or 0) ~= (job.force.icon_revision or 0))
+end
+
 factorissimo.register_delayed_function("dispatch-work", function()
     local dispatch = storage.dispatch
     local queue = dispatch and dispatch.jobs
@@ -315,6 +358,16 @@ factorissimo.register_delayed_function("dispatch-work", function()
             local state = dispatch.players[index]
             if state and state.job == job and dispatch.open[index] then valid = true; break end
         end
+        if valid and obsolete(dispatch, job) then
+            valid = false
+            if dispatch.catalog_job == job then dispatch.catalog_job = nil; dispatch.dirty = true end
+            for index in pairs(job.users or {}) do
+                local state = dispatch.players[index]
+                if state and state.job == job then state.job, state.ready = nil, true end
+            end
+            local shared = dispatch.shared and dispatch.shared[job.force_index]
+            if shared and shared.job == job then dispatch.shared[job.force_index] = nil end
+        end
         if not valid then job.cancelled = true end
         if valid then
             local done
@@ -326,17 +379,17 @@ factorissimo.register_delayed_function("dispatch-work", function()
             if done then
                 if job.kind == "catalog" then
                     dispatch.catalog = job; dispatch.catalog_job = nil
+                    dispatch.ready = true
                 else
                     local result = {rows = job.rows, positions = job.positions, counts = job.force.counts,
                         total = job.force.total, matched = #job.matches, key = job.key, revision = job.catalog.revision, tree = job.tree}
                     for index in pairs(job.users) do
                         local state = dispatch.players[index]
-                        if state and state.job == job then state.result = result; state.job = nil end
+                        if state and state.job == job then state.result, state.job, state.ready = result, nil, true end
                     end
                     local shared = dispatch.shared and dispatch.shared[job.force_index]
                     if shared and shared.job == job then shared.result = result; shared.job = nil end
                 end
-                dispatch.ready = true
             else
                 queue.tail = queue.tail + 1; queue.entries[queue.tail] = job
             end
@@ -354,14 +407,17 @@ end
 local function collect(player, state)
     request_catalog()
     local catalog = storage.dispatch.catalog
-    if catalog and (not state.search_due or game.tick >= state.search_due) then
+    if catalog and catalog.revision == (storage.dispatch.revision or 0) and (not state.search_due or game.tick >= state.search_due) then
         state.search_due = nil
         local force = catalog.forces[player.force.index]
         local key = table.concat({catalog.revision, player.force.index, state.view, state.sort, tostring(state.problems),
+            (state.search ~= "" or state.sort == "name" or state.sort == "icon") and force and force.name_revision or 0,
+            state.sort == "icon" and force and force.icon_revision or 0,
             state.sort == "power" and force and force.power_revision or 0,
             state.problems and force and force.problem_revision or 0,
             state.view == "tree" and player.index or 0, state.view == "tree" and (state.query_revision or 0) or 0,
             #(state.tier or ""), state.tier or "", #state.search, state.search}, ":")
+        if state.job and state.job.catalog ~= catalog then state.job = nil end
         if not state.job and (not state.result or state.result.key ~= key) then
             local dispatch = storage.dispatch
             dispatch.shared = dispatch.shared or {}
@@ -374,6 +430,7 @@ local function collect(player, state)
             else
                 local job = model.view(catalog, player.force.index, state, key, state.search ~= "" and utf8_lower(state.search) or nil)
                 job.users = {[player.index] = true}; job.force_index = player.force.index
+                job.name_revision, job.icon_revision = job.force.name_revision, job.force.icon_revision
                 state.job = job
                 if state.view == "list" then dispatch.shared[player.force.index] = {key = key, job = job} end
                 enqueue(job)
@@ -463,7 +520,11 @@ local function add_row(list_flow, factory, selected, entry, slot, revision)
     local id = factory.id
     local container = list_flow[tostring(slot)]
     if not container then container = list_flow.add {type = "flow", name = tostring(slot), direction = "vertical"} end
-    local signature = table.concat({id, revision, entry.depth, entry.children, tostring(entry.tree),
+    local catalog = storage.dispatch.catalog
+    local node = catalog and catalog.nodes[id]
+    local parent = node and catalog.nodes[node.parent]
+    local signature = table.concat({id, revision, node and node.presentation or 0, parent and parent.presentation or 0,
+        entry.depth, entry.children, tostring(entry.tree),
         tostring(entry.filtered), tostring(entry.context), tostring(entry.packed)}, ":")
     if container.tags.signature == signature then
         local row = container.row
@@ -636,7 +697,7 @@ local function build_list(frame, player, state)
         local entry = list[i]
         local factory = storage.factories[entry.id]
         if factory and factory.layout and factory.force == player.force
-            and (entry.packed or is_standing(factory, player.force.index)) then
+            and (entry.packed and not factory.built or not entry.packed and is_standing(factory, player.force.index)) then
             slots = slots + 1
             entry.tree = result.tree
             add_row(list_flow, factory, factory.id == state.selected, entry, slots, result.revision)
@@ -809,7 +870,9 @@ end
 
 local function update_path(details, factory)
     local path = details.path
-    local revision = storage.dispatch.revision or 0
+    local catalog = storage.dispatch.catalog
+    local force = catalog and catalog.forces[factory.force.index]
+    local revision = (storage.dispatch.revision or 0) .. ":" .. (force and force.name_revision or 0)
     if path.tags.revision == revision then return end
     path.clear(); path.tags = {revision = revision}
     local items, ids, seen = {location_caption(factory)}, {}, {[factory.id] = true}
@@ -856,6 +919,10 @@ local function build_details(frame, player, state)
         fill_info(details.info, factory, details.summary, compact)
         update_path(details, factory)
         details.rename.visible = state.rename_id == factory.id
+        if not details.rename.visible and not (state.drafts and state.drafts[factory.id]) then
+            local field = details.rename[P .. "name"]
+            if field.text ~= (factory.name or "") then field.text = factory.name or "" end
+        end
         local titles = details.header.titles
         update_bonus_strip(titles.bonus_icons, factory)
         local caption = factorissimo.factory_caption(factory)
@@ -1115,6 +1182,11 @@ factorissimo.on_event({defines.events.on_research_finished, defines.events.on_re
     for _, player in pairs(research.force.players) do update_button(player) end
 end)
 
+factorissimo.on_event(defines.events.on_force_reset, function(event)
+    if not storage.dispatch then return end
+    for _, player in pairs(event.force.players) do update_button(player) end
+end)
+
 factorissimo.on_event(defines.events.on_player_removed, function(event)
     if not storage.dispatch then return end
     storage.dispatch.players[event.player_index] = nil
@@ -1133,34 +1205,38 @@ factorissimo.on_nth_tick(30, function(event)
     local dispatch = storage.dispatch
     if not (dispatch and next(dispatch.open)) then return end
     dispatch.watching = {}
-    local searching = false
-    for index in pairs(dispatch.open) do
-        local player = game.get_player(index)
-        local state = dispatch.players[index]
-        if player and player.connected and state then
-            if state.problems then dispatch.watching[player.force.index] = true end
-            if state.search_due and state.search_due <= event.tick then searching = true end
-        end
-    end
-    local dirty = dispatch.dirty
-    local light = event.tick % LIGHT_REFRESH == 0
-    if not (dirty or light or dispatch.ready or searching) then return end
+    local all = dispatch.dirty or dispatch.ready or event.tick % LIGHT_REFRESH == 0
     dispatch.dirty, dispatch.ready = nil, nil
     for player_index in pairs(dispatch.open) do
         local player = game.get_player(player_index)
-        if player and player.connected and get_frame(player) then
-            refresh(player)
+        local state = dispatch.players[player_index]
+        if player and player.connected and state and get_frame(player) then
+            if state.problems then dispatch.watching[player.force.index] = true end
+            if all or state.ready or (state.search_due and state.search_due <= event.tick) then
+                state.ready = nil
+                refresh(player)
+            end
         else
             dispatch.open[player_index] = nil
-            local state = dispatch.players[player_index]
             if state then state.job, state.result = nil, nil end
         end
     end
     release_idle_cache(dispatch)
 end)
 
-factorissimo.on_event(defines.events.on_forces_merged, function() factorissimo.dispatch_changed() end)
-factorissimo.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, function(event)
+function factorissimo.dispatch_ownership_changed()
+    factorissimo.dispatch_changed()
+    local dispatch = storage.dispatch
+    if not dispatch then return end
+    for index in pairs(dispatch.open) do
+        local state, player = dispatch.players[index], game.get_player(index)
+        local selected = state and state.selected and storage.factories[state.selected]
+        if player and state and state.selected and not (selected and is_standing(selected, player.force.index)) then close(player) end
+    end
+end
+factorissimo.on_event(defines.events.on_forces_merged, function() factorissimo.dispatch_ownership_changed() end)
+factorissimo.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed,
+    defines.events.on_player_display_density_scale_changed}, function(event)
     local player = game.get_player(event.player_index)
     local frame = player and get_frame(player)
     if frame then open(player, frame.tags.compact) end
@@ -1220,10 +1296,24 @@ factorissimo.on_event(defines.events.on_gui_opened, function(event)
 end)
 
 local function rename(player, factory, field)
+    local state = player_state(player)
+    if state.rename_id ~= factory.id then return end
+    local current = factory.name or ""
+    local bases = state.rename_bases or {}
+    state.rename_bases = bases
+    if bases[factory.id] ~= current and field.text ~= current then
+        -- Preserve an actual draft. The first confirm on a conflicting edit only
+        -- shows the current title; applying the draft requires a second confirm.
+        bases[factory.id] = current
+        if not (state.drafts and state.drafts[factory.id]) then field.text = current end
+        player.print({"", "[img=utility/warning_icon] ", factorissimo.factory_caption(factory)})
+        refresh(player)
+        if field.valid then field.focus(); field.select_all() end
+        return
+    end
     factorissimo.set_factory_name(factory, field.text)
     field.text = factory.name or ""
-    local state = player_state(player)
-    state.rename_id = nil
+    state.rename_id, bases[factory.id] = nil, nil
     if state.drafts then state.drafts[factory.id] = nil end
     local frame = get_frame(player)
     if frame then refresh(player) end
@@ -1271,6 +1361,7 @@ local click_actions = {
         local state = player_state(player)
         state.rename_id = nil
         if state.drafts then state.drafts[element.tags.id] = nil end
+        if state.rename_bases then state.rename_bases[element.tags.id] = nil end
         local factory = factory_of(element, player)
         if factory then element.parent[P .. "name"].text = factory.name or "" end
         element.parent.visible = false
@@ -1289,12 +1380,17 @@ local click_actions = {
     rename = function(player, element)
         local factory = factory_of(element, player)
         if not factory then return end
-        player_state(player).rename_id = factory.id
+        local state = player_state(player)
+        state.rename_id = factory.id
+        local draft = state.drafts and state.drafts[factory.id]
+        state.rename_bases = state.rename_bases or {}
+        if not draft then state.rename_bases[factory.id] = factory.name or "" end
         select_factory(player, factory.id)
         local frame = get_frame(player)
         local rename_flow = frame and frame.body.details.scroll.content.rename
         local field = rename_flow and rename_flow[P .. "name"]
         if field then
+            field.text = draft or factory.name or ""
             field.focus()
             field.select_all()
         end
@@ -1384,7 +1480,7 @@ gui_events[defines.events.on_gui_checked_state_changed]["^" .. P] = function(eve
     state.problems = element.state
     state.page = 1
     query_changed(state)
-    factorissimo.dispatch_changed() -- populate problem flags when enabling this filter
+    if state.problems then factorissimo.dispatch_changed() end -- populate problem flags only when enabling
     refresh(player)
 end
 
