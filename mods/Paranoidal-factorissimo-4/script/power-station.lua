@@ -40,11 +40,12 @@ function M.workshop_blocker(entity)
     return kind == "furnace" or (kind == "assembling-machine" and not air_filter(entity.name))
 end
 
-local function model(entity)
-    local key = entity.name .. "\0" .. entity.quality.name
+local function model(entity, name, t)
+    local quality = entity.quality
+    local key = name .. "\0" .. quality.name
     local cached = models[key]
     if cached ~= nil then return cached end
-    local p, t = entity.prototype, entity.type
+    local p = entity.prototype
     local info = false
     if t == "boiler" and p.boiler_mode == "output-to-separate-pipe" then
         local source = p.burner_prototype or p.fluid_energy_source_prototype
@@ -55,22 +56,22 @@ local function model(entity)
         end
         if source and steam and water and p.target_temperature and p.target_temperature > water.default_temperature then
             info = {kind = "boiler", box = steam, temperature = p.target_temperature,
-                rate = p.get_max_energy_usage(entity.quality) * 60
+                rate = p.get_max_energy_usage(quality) * 60
                     / ((p.target_temperature - water.default_temperature) * p.fluidbox_prototypes[steam].filter.heat_capacity),
                 pollution = math.max(0, rated_pollution(entity, source))}
         end
     elseif t == "generator" and not p.burns_fluid then
         for i, box in ipairs(p.fluidbox_prototypes) do
             if box.filter and box.filter.name == "steam" then
-                info = {kind = "engine", box = i, rate = (p.get_fluid_usage_per_tick(entity.quality) or 0) * 60,
+                info = {kind = "engine", box = i, rate = (p.get_fluid_usage_per_tick(quality) or 0) * 60,
                     minimum = p.minimum_input_temperature or box.filter.default_temperature,
                     maximum = p.maximum_input_temperature or math.huge,
                     useful_temperature = p.maximum_temperature, default_temperature = box.filter.default_temperature,
-                    output = p.get_max_energy_production(entity.quality)}
+                    output = p.get_max_energy_production(quality)}
                 break
             end
         end
-    elseif t == "assembling-machine" and air_filter(entity.name) then
+    elseif t == "assembling-machine" and air_filter(name) then
         local source = p.electric_energy_source_prototype or p.burner_prototype or p.fluid_energy_source_prototype
         local receiver = p.effect_receiver
         info = {kind = "filter", cleaning = math.max(0, -rated_pollution(entity, source)),
@@ -94,18 +95,20 @@ local function filter_ready(entity)
     return true
 end
 
-local function in_room(entity, left, right)
-    if not entity.unit_number or entity.type == "entity-ghost" then return false end
+local function kind_in_room(entity, left, right)
+    if not entity.unit_number then return end
+    local kind = entity.type
+    if kind == "entity-ghost" then return end
     local p = entity.position
-    return p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2]
+    if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then return kind end
 end
 
 -- nil: disqualifying equipment; false: ordinary equipment that is not a terminal or cleaner.
 local function classify(entity, kind)
-    if blocked[kind] or has_layout(entity.name) or (kind == "electric-energy-interface" and entity.power_production > 0) then
-        return nil
-    end
-    if kind == "boiler" or kind == "generator" or kind == "assembling-machine" then return model(entity) or nil end
+    if blocked[kind] then return nil end
+    local name = entity.name
+    if has_layout(name) or (kind == "electric-energy-interface" and entity.power_production > 0) then return nil end
+    if kind == "boiler" or kind == "generator" or kind == "assembling-machine" then return model(entity, name, kind) or nil end
     return false
 end
 
@@ -120,13 +123,14 @@ local function snapshot(factory, area, previous, workshop_blocker)
     local left, right = area[1], area[2]
     -- This witness came from the workshop's native query earlier in this callback.
     if workshop_blocker and workshop_blocker.valid and workshop_blocker.force == force and workshop_blocker.surface == surface
-        and in_room(workshop_blocker, left, right) and M.workshop_blocker(workshop_blocker) then
+        and kind_in_room(workshop_blocker, left, right) and M.workshop_blocker(workshop_blocker) then
         return nil, workshop_blocker.name
     end
     if previous and previous.blocker then
         -- Confirm one blocker with the same native area/force query, not cached geometry or state.
         local candidate = surface.find_entities_filtered {area = area, force = force, name = previous.blocker, limit = 1}[1]
-        if candidate and in_room(candidate, left, right) and classify(candidate, candidate.type) == nil then
+        local kind = candidate and kind_in_room(candidate, left, right)
+        if kind and classify(candidate, kind) == nil then
             return nil, previous.blocker
         end
     end
@@ -134,8 +138,9 @@ local function snapshot(factory, area, previous, workshop_blocker)
     -- Keep the native query order for node IDs, ties and generator summation.
     local classified, boiler, engine = {}, false, false
     for index, entity in ipairs(entities) do
-        if in_room(entity, left, right) then
-            local info = classify(entity, entity.type)
+        local kind = kind_in_room(entity, left, right)
+        if kind then
+            local info = classify(entity, kind)
             if info == nil then return nil, entity.name end
             classified[index] = info
             if info then
@@ -305,9 +310,9 @@ function M.clear(factory, inspection_follows)
     if queue and queue.links then unlink(queue, factory.id) end
 end
 
-function M.refresh(factory, workshop_blocker, inspection_follows)
+function M.refresh(factory, workshop_blocker, inspection_follows, area)
     if not allowed(factory) then M.clear(factory, inspection_follows); return end
-    local area = factorissimo.factory_interior_area(factory)
+    area = area or factorissimo.factory_interior_area(factory)
     local previous = graph_cache[factory.id]
     local sample, blocker = snapshot(factory, area, previous, workshop_blocker)
     local tiers, ecology_limit = evaluate(factory, sample, previous, blocker)
@@ -315,10 +320,15 @@ function M.refresh(factory, workshop_blocker, inspection_follows)
     factory.power_station = state
     state.fuel, state.power = tiers and tiers.fuel or 0, tiers and tiers.power or 0
     state.ecology = sample and rules.ecology_tier(ecology_limit, sample.pollution, sample.cleaning) or 0
-    state.generators = tiers and tiers.generators or {}
+    if tiers then
+        state.generators = tiers.generators
+    elseif not state.generators or next(state.generators) then
+        state.generators = {}
+    end
     state.multiplier = credit.multiplier(state.fuel, state.power)
     state.dirty = false
-    state.bounds = area
+    -- Only the live credit and cleaner checks need persisted bounds between samples.
+    state.bounds = (state.multiplier > 1 or state.ecology > 0) and area or nil
     state.capacity = math.max(1, (sample and sample.output or 0) * (state.multiplier - 1) * 2)
     state.last_output = 0
     if state.ecology > 0 or (state.filter_units and next(state.filter_units)) then
@@ -392,8 +402,9 @@ local function filter_live(factory, entity)
     local state = factory.power_station
     if not (state and state.ecology > 0 and not state.dirty) then return false end
     if checked_factory ~= factory then
-        if not allowed(factory) then return false end
-        checked_factory, checked_force, checked_surface = factory, factory.force.index, factory.inside_surface.index
+        local permitted, index = allowed(factory)
+        if not permitted then return false end
+        checked_factory, checked_force, checked_surface = factory, index, factory.inside_surface.index
     end
     if entity.force_index ~= checked_force or entity.surface_index ~= checked_surface then return false end
     local p, a = entity.position, state.bounds
@@ -449,6 +460,7 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
     restore_on_tick = false
 end)
 
+local WORKING, LOW_POWER = defines.entity_status.working, defines.entity_status.low_power
 factorissimo.on_event(defines.events.on_tick, function(event)
     if restore_on_tick then restore_pending(); restore_on_tick = false end
     checked_factory = nil
@@ -483,17 +495,18 @@ factorissimo.on_event(defines.events.on_tick, function(event)
             if network then
                 local surface_index = factory.inside_surface.index
                 local left, right = state.bounds[1], state.bounds[2]
+                local x1, x2, y1, y2 = left[1], right[1], left[2], right[2]
                 for _, generator in ipairs(state.generators) do
                     if generator.valid and generator.active then
                         local generated = generator.energy_generated_last_tick
                         if generated ~= 0 then
                             -- Disabled/sleeping generators can retain their last nonzero production value.
                             local status = generator.status
-                            if (status == defines.entity_status.working or status == defines.entity_status.low_power)
+                            if (status == WORKING or status == LOW_POWER)
                                 and generator.force_index == force_index and generator.surface_index == surface_index
                                 and generator.electric_network_id == network then
                                 local p = generator.position
-                                if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then
+                                if p.x >= x1 and p.x < x2 and p.y >= y1 and p.y < y2 then
                                     produced = produced + generated
                                 end
                             end

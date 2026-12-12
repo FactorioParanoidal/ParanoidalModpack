@@ -118,13 +118,15 @@ local function model_of(entity)
     return model
 end
 
-local function add_group(groups, key, model, recipe)
+-- A snapshot is local to this scan. String keys index the same records as
+-- the dense prefix used by sort, indicators and tier selection.
+local function group_for(groups, key, model, recipe)
     local group = groups[key]
     if not group then
         group = {model = model, recipe = recipe, count = 0}
         groups[key] = group
+        groups[#groups + 1] = group
     end
-    group.count = group.count + 1
     return group
 end
 
@@ -132,13 +134,6 @@ local function precedes(a, b)
     if a.count ~= b.count then return a.count > b.count end
     if a.model ~= b.model then return a.model < b.model end
     return (a.recipe or "") < (b.recipe or "")
-end
-
-local function descending(groups)
-    local list = {}
-    for _, group in pairs(groups) do list[#list + 1] = group end
-    if list[2] then table.sort(list, precedes) end
-    return list
 end
 
 local function tier_for(groups, total)
@@ -154,17 +149,20 @@ local function tier_for(groups, total)
     return 0
 end
 
-local function snapshot(factory, viewed)
+local function snapshot(factory, viewed, inspect_only)
     local machines, series, park = {}, {}, {}
     local machine_series, machine_models = viewed and {}, viewed and {}
-    local station_blocker
+    local station_blocker, family, batch
+    local best_series, best_model = 0, 0
     local area = factorissimo.factory_interior_area(factory)
     local left, right = area[1], area[2]
     for _, machine in ipairs(factory.inside_surface.find_entities_filtered {area = area, type = TYPES, force = factory.force}) do
         local p = machine.position
         -- The engine's area query uses bounding boxes; the machine's centre determines its floor.
         if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then
-            if not station_blocker and machine.unit_number and station.workshop_blocker(machine) then station_blocker = machine end
+            if not inspect_only and not station_blocker and machine.unit_number and station.workshop_blocker(machine) then
+                station_blocker = machine
+            end
             local model = model_of(machine)
             if model then
                 local recipe = machine.get_recipe()
@@ -177,26 +175,32 @@ local function snapshot(factory, viewed)
                 name = name or ""
                 local i = #machines + 1
                 machines[i] = machine
-                local family = add_group(park, model, model)
-                local batch = add_group(series, model .. "\0" .. name, model, name)
-                if viewed then machine_models[i], machine_series[i] = family, batch end
+                if not family or family.model ~= model then family = group_for(park, model, model) end
+                if not batch or batch.model ~= model or batch.recipe ~= name then
+                    batch = group_for(series, model .. "\0" .. name, model, name)
+                end
+                family.count, batch.count = family.count + 1, batch.count + 1
+                if viewed then
+                    machine_models[i], machine_series[i] = family, batch
+                    if name ~= "" and batch.count > best_series then best_series = batch.count end
+                    if family.count > best_model then best_model = family.count end
+                end
             end
         end
     end
-    series, park = descending(series), descending(park)
-    if not viewed then return machines, series, park, nil, station_blocker end
-    -- Tied candidates share the highlight; an unconfigured machine can never lead a speed series.
-    local best_series = 0
-    for _, group in ipairs(series) do
-        if group.recipe ~= "" then best_series = group.count; break end
+    -- A hover needs only the maxima. The scheduled panels still get the full sorted lists.
+    if not inspect_only then
+        if series[2] then table.sort(series, precedes) end
+        if park[2] then table.sort(park, precedes) end
     end
-    local best_model = park[1] and park[1].count or 0
+    if not viewed then return machines, series, park, nil, station_blocker, area end
+    -- Tied candidates share the highlight; an unconfigured machine can never lead a speed series.
     local matches = machine_series
     for i, group in ipairs(machine_series) do
         matches[i] = (group.recipe ~= "" and group.count == best_series and 1 or 0)
             + (machine_models[i].count == best_model and 2 or 0)
     end
-    return machines, series, park, matches, station_blocker
+    return machines, series, park, matches, station_blocker, area
 end
 
 local function apply(state, factory_id, machines, speed, efficiency)
@@ -205,13 +209,14 @@ local function apply(state, factory_id, machines, speed, efficiency)
     local applied = storage.factory_specialization_effects
     local units = {}
     if enabled then
+        local speed_delta, consumption_delta = speed * 0.05, -efficiency * 0.05
         for _, machine in ipairs(machines) do
             local unit, effect = machine.unit_number, machine.local_effect
             local entry = applied[unit]
             if effect then
                 entry = entry or {entity = machine}
                 entry.factory_id = factory_id
-                change_effect(machine, entry, speed * 0.05, -efficiency * 0.05, effect)
+                change_effect(machine, entry, speed_delta, consumption_delta, effect)
                 applied[unit] = entry
                 units[unit] = true
             elseif entry then
@@ -230,7 +235,7 @@ end
 local function inspect(factory, player)
     local state = factory and factory.specialization
     if state and inspection.viewed(factory) and not inspection.has_snapshot(factory) and eligible(factory) then
-        local machines, _, _, matches = snapshot(factory, true)
+        local machines, _, _, matches = snapshot(factory, true, true)
         inspection.update(factory, machines, matches, state.speed_tier or 0, state.efficiency_tier or 0)
     else
         inspection.redraw(player)
@@ -242,12 +247,12 @@ local function refresh(factory, tick)
     local state = factory.specialization
     if not state then return end
     local viewed = inspection.viewed(factory)
-    local machines, series, park, matches, station_blocker = snapshot(factory, viewed)
+    local machines, series, park, matches, station_blocker, area = snapshot(factory, viewed)
     local speed, efficiency = tier_for(series, #machines), tier_for(park, #machines)
     apply(state, factory.id, machines, speed, efficiency)
     state.speed_tier, state.efficiency_tier = speed, efficiency
     indicators.update(factory, state, series, park, #machines, speed, efficiency, THRESHOLDS)
-    station.refresh(factory, station_blocker, true)
+    station.refresh(factory, station_blocker, true, area)
     state.tick = tick
     inspection.update(factory, machines, matches, speed, efficiency)
     return true

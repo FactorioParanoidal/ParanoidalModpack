@@ -4,12 +4,16 @@ local rates = {0, 0.025, 0.05, 0.10}
 local function quantize(value)
     return math.min(1000, math.max(-1000, math.floor(value * 10000 + 0.5) / 10000))
 end
-local function write(entity, value)
-    local effect = entity.local_effect
+local function write(entity, value, effect)
+    effect = effect or entity.local_effect
     if not effect then return end
     effect.pollution = value
     entity.local_effect = effect
-    return entity.local_effect.pollution or 0
+    return true
+end
+local function write_and_read(entity, value)
+    -- Only calibration and the final ownership record need the engine's rounded value.
+    if write(entity, value) then return entity.local_effect.pollution or 0 end
 end
 local function forget(unit, entry)
     local factory = storage.factories and storage.factories[entry.factory_id]
@@ -24,15 +28,15 @@ local function release(unit, owner)
     if entry.entity.valid then
         local effect = entry.entity.local_effect
         -- A different value is an external replacement, not permission to subtract our old delta.
-        if effect and (effect.pollution or 0) == entry.written then write(entry.entity, entry.base) end
+        if effect and (effect.pollution or 0) == entry.written then write(entry.entity, entry.base, effect) end
     end
     forget(unit, entry)
 end
 
 -- Get the un-clamped offset only when needed. Native effects expose already-clamped totals.
 -- All temporary writes happen in this one Lua callback, with no intervening native simulation.
-local function boosted_value(entity, base, rate)
-    write(entity, base)
+local function boosted_value(entity, base, rate, effect)
+    write(entity, base, effect)
     local current = entity.pollution_bonus
     local limits = entity.prototype.effect_receiver.pollution_limits
     local target = math.min(limits.high, (1 + current) * (1 + rate) - 1)
@@ -48,7 +52,7 @@ local function boosted_value(entity, base, rate)
     if upper > limits.low and upper < limits.high then return quantize(right + target - upper) end
     for _ = 1, 24 do
         local middle = (left + right) / 2
-        local actual = write(entity, quantize(middle))
+        local actual = write_and_read(entity, quantize(middle))
         local observed = entity.pollution_bonus
         if observed > limits.low and observed < limits.high then
             return quantize(actual + target - observed)
@@ -83,8 +87,8 @@ function M.apply(factory, entities, rate)
             if effect then
                 local current = effect.pollution or 0
                 local base = entry and current == entry.written and entry.base or current
-                local value = boosted_value(entity, base, rate)
-                local actual = write(entity, value)
+                local value = boosted_value(entity, base, rate, effect)
+                local actual = write_and_read(entity, value)
                 if actual ~= base then
                     registry[unit] = {entity = entity, factory_id = factory.id, base = base, written = actual,
                         total = entity.pollution_bonus}
@@ -130,7 +134,7 @@ factorissimo.on_event(defines.events.on_entity_cloned, function(event)
     if not (entry and destination.valid) then return end
     local a, b = source.local_effect, destination.local_effect
     if a and b and (a.pollution or 0) == entry.written and (b.pollution or 0) == entry.written then
-        write(destination, entry.base)
+        write(destination, entry.base, b)
     end
 end)
 
