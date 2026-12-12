@@ -89,6 +89,15 @@ function util.distribute(entities, totalItems, func)
 	end
 end
 
+-- A drag only needs the first target to check vehicle compatibility. Preserve epairs order.
+function util.firstEntity(tbl)
+	local ids = rawget(tbl, "id")
+	if ids then
+		for _, entity in pairs(ids) do return entity end
+	end
+	return util.epairs(tbl)() -- position-only targets, including sparse legacy tables
+end
+
 function util.epairs(tbl) -- iterator for tables with entity based indices
 	-- Paranoidal: iterate a snapshot. The old hand-written walker reused the x key of the previous
 	-- surface and failed on the empty sub-tables that removals leave behind.

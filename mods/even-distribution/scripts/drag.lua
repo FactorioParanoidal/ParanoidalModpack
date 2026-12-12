@@ -22,6 +22,7 @@ local REMOVAL_EVENTS = {
 	defines.events.script_raised_destroy,
 }
 local registered = nil
+local nextDue -- lower bound from the last sweep, never saved
 local DRAG_SLOTS = { output = false }
 
 local function sameContext(player, entity)
@@ -37,6 +38,8 @@ local function hasPendingEvents()
 end
 
 function this.updateRegistration()
+	-- Scheduling, cancellation and lifecycle callbacks invalidate even an unchanged subscription.
+	nextDue = nil
 	local active = hasPendingEvents()
 	if active == registered then return end
 	registered = active
@@ -71,6 +74,7 @@ function this.handleTick(event) -- handles distribution events
 	local tick = event.tick
 
 	local due = distrEvents[tick]
+	if not due and nextDue and tick < nextDue then return end
 	if due then
 		distrEvents[tick] = nil
 		for player_index, cache in pairs(due) do
@@ -96,15 +100,19 @@ function this.handleTick(event) -- handles distribution events
 		end
 	end
 
-	-- drop stale/empty buckets (e.g. left by player death or old saves) so the handler can stop
+	-- Keep due work before legacy cleanup, including after a missed tick.
+	local earliest
 	for eventTick, bucket in pairs(distrEvents) do
 		if eventTick < tick or next(bucket) == nil then
 			for __,cache in pairs(bucket) do this.resetCache(unwrap(cache)) end
 			distrEvents[eventTick] = nil
+		elseif not earliest or eventTick < earliest then
+			earliest = eventTick
 		end
 	end
 
 	this.updateRegistration()
+	nextDue = earliest
 end
 
 function this.distributeItems(player, cache)
@@ -304,7 +312,7 @@ function this.onStackTransferred(entity, player, cache) -- handle vanilla drag s
 	local distributionMode = player:setting("distributionMode")
 	local item = cache.item
 	local quality = cache.quality or "normal"
-	local first = #cache.entities > 0 and util.epairs(cache.entities)() or nil
+	local first = #cache.entities > 0 and util.firstEntity(cache.entities) or nil
 
 	if _(entity):is("valid") and not _(entity):isIgnored(player) and this.isEntityEligible(entity, item, quality) and
 	   (_(first):isnot("valid") or ((first.type == "car" or  first.type == "spider-vehicle") and (entity.type == "car" or  entity.type == "spider-vehicle"))

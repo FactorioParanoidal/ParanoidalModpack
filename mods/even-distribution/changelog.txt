@@ -8,6 +8,8 @@ Date: 2026-10-21
     - Спрайт корзины использует штатный ресурс core вместо копии.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal fork of 2.0.2 (version 9.x marks the local fork).
+  Optimizations:
+    - Skip repeated scans of pending distributions while waiting for the next due tick. Check the first numbered drag target without copying the entire selection.
   Bugfixes:
     - Drag refunds keep the part that did not fit in the main inventory: return it using the normal overflow path and include any spilled stacks when restoring durability or rounds.
     - Leave tagged and other instance-bearing items to native inventory transfers.
