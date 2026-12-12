@@ -23,7 +23,7 @@ function todo.get_player_list(current_player)
         lookup[name] = count + 1
     end
 
-    todo.log("Created Assignee list: " .. serpent.block(items))
+    todo.log(items, "Created Assignee list: ")
     todo.log("Players in the game : " .. count)
 
     return items, lookup, count, names

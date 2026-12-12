@@ -6,12 +6,16 @@ function todo.on_clean_confirm(player)
     local completed_checkbox, in_progress_checkbox = todo.get_clean_checkboxes(player)
 
     if completed_checkbox and in_progress_checkbox then
-        if completed_checkbox.state then
-            storage.todo.done = {}
+        local removed = {}
+        local function clear(list)
+            for _, task in pairs(storage.todo[list]) do
+                if task.id then removed[task.id] = true end
+            end
+            storage.todo[list] = {}
         end
-        if in_progress_checkbox.state then
-            storage.todo.open = {}
-        end
+        if completed_checkbox.state then clear("done") end
+        if in_progress_checkbox.state then clear("open") end
+        todo.forget_task_details(removed)
     end
 
     todo.destroy_clean_confirm_dialog(player)

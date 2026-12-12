@@ -32,7 +32,7 @@ function todo.get_task_from_add_dialog(dialog)
 
     local task = { ["title"] = title, ["task"] = text, ["assignee"] = assignee }
 
-    todo.log("Reading task: " .. serpent.block(task))
+    todo.log(task, "Reading task: ")
     if should_add_to_top then
         todo.log("Adding it at the top.")
     end
@@ -61,7 +61,7 @@ function todo.next_task_id()
 end
 
 function todo.save_task_to_open_list(task, should_add_to_top)
-    todo.log("Saving task: " .. serpent.block(task))
+    todo.log(task, "Saving task: ")
 
     local add_index = 1
     if not should_add_to_top then

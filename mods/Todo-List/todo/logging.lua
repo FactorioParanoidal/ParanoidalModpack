@@ -1,18 +1,22 @@
--- TODO: String format support missing
-function todo.log(message)
+local function format_message(message, block_prefix)
+    if block_prefix then return block_prefix .. serpent.block(message) end
     if type(message) == 'table' then
-        message = serpent.dump(message) .. ' [' .. #message .. ']'
+        return serpent.dump(message) .. ' [' .. #message .. ']'
     end
-    message = "" .. message or '<nil>'
+    return "" .. message
+end
 
-    if game then
-        for _, p in pairs(game.players) do
-            if (todo.show_log(p)) then
-                p.print(message)
-            end
+-- A prefix (including "") requests a block dump, once for all interested players.
+function todo.log(message, block_prefix)
+    if not game then
+        error(serpent.dump(format_message(message, block_prefix), { compact = false, nocode = true, indent = ' ' }))
+    end
+    local text
+    for _, p in pairs(game.players) do
+        if todo.show_log(p) then
+            text = text or format_message(message, block_prefix)
+            p.print(text)
         end
-    else
-        error(serpent.dump(message, { compact = false, nocode = true, indent = ' ' }))
     end
 end
 

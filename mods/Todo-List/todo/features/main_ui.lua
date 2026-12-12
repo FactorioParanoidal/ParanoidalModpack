@@ -80,6 +80,18 @@ function todo.update_main_task_list_for_everyone()
     end
 end
 
+local function matching_tasks(tasks, search_term)
+    -- Rendering only reads the list. An empty search needs no copy.
+    if search_term == "" then return tasks end
+    local filtered = {}
+    for _, task in ipairs(tasks) do
+        if todo.task_matches_search(task, search_term) then
+            filtered[#filtered + 1] = task
+        end
+    end
+    return filtered
+end
+
 function todo.refresh_task_table(player, search_term)
     local main_frame = todo.get_main_frame(player)
 
@@ -112,27 +124,16 @@ function todo.refresh_task_table(player, search_term)
     end
 
     -- Filter and display open tasks
-    local filtered_open = {}
-    for _, task in ipairs(storage.todo.open) do
-        if not search_term or search_term == "" or todo.task_matches_search(task, search_term) then
-            table.insert(filtered_open, task)
-        end
-    end
+    local filtered_open = matching_tasks(storage.todo.open, search_term)
     
-    local open_length = #filtered_open
     for i, task in ipairs(filtered_open) do
         local expanded = todo.should_show_task_details(player, task.id)
-        todo.add_task_to_table(player, task_table, task, false, i == 1, i == open_length, expanded)
+        todo.add_task_to_table(player, task_table, task, false, i == 1, filtered_open[i + 1] == nil, expanded)
     end
 
     -- Filter and display completed tasks if enabled
     if (todo.show_completed_tasks(player)) then
-        local filtered_done = {}
-        for _, task in ipairs(storage.todo.done) do
-            if not search_term or search_term == "" or todo.task_matches_search(task, search_term) then
-                table.insert(filtered_done, task)
-            end
-        end
+        local filtered_done = matching_tasks(storage.todo.done, search_term)
         
         for _, task in ipairs(filtered_done) do
             -- we don't want ordering for completed tasks
@@ -165,21 +166,17 @@ function todo.refresh_task_table(player, search_term)
 end
 
 function todo.update_current_task_label(player)
-    if not todo.get_maximize_button(player) then
-        return
-    end
+    local button = todo.get_maximize_button(player)
+    if not button then return end
+    local name = player.name
 
     -- we may update the button label
     todo.log("updating button label")
     local count = 0
     for _, task in pairs(storage.todo.open) do
-        if task.assignee == player.name then
-            todo.log(serpent.block(task))
-            todo.get_maximize_button(player).caption = { "",
-                                                         { todo.translate(player, "todo_list") },
-                                                         ": ",
-                                                         task.title
-            }
+        if task.assignee == name then
+            todo.log(task, "")
+            button.caption = { "", { todo.translate(player, "todo_list") }, ": ", task.title }
             return
         end
 
@@ -190,9 +187,9 @@ function todo.update_current_task_label(player)
     end
 
     if (count == 0) then
-        todo.get_maximize_button(player).caption = { todo.translate(player, "todo_list") }
+        button.caption = { todo.translate(player, "todo_list") }
     else
-        todo.get_maximize_button(player).caption = { "", { todo.translate(player, "todo_list") }, ": ", { todo.translate(player, "tasks_available"), count } }
+        button.caption = { "", { todo.translate(player, "todo_list") }, ": ", { todo.translate(player, "tasks_available"), count } }
     end
 end
 

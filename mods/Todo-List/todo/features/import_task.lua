@@ -81,7 +81,7 @@ function todo.import_tasks(encoded, player)
     end
 
     todo.log("Импорт задач:")
-    todo.log(serpent.block(tasks))
+    todo.log(tasks, "")
 
     if (type(tasks) ~= "table") then
         import_error(encoded, "Ожидалась таблица, получено: " .. tostring(tasks))
@@ -111,7 +111,7 @@ function todo.import_tasks(encoded, player)
             task.subtasks = subtasks
         end
 
-        todo.log(serpent.block(task))
+        todo.log(task, "")
         todo.save_task_to_open_list(task)
         count = count + 1
     end

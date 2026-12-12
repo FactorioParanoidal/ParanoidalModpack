@@ -19,6 +19,7 @@ function todo.delete_task(id)
     for i, task in pairs(storage.todo.open) do
         if (task.id == id) then
             table.remove(storage.todo.open, i)
+            todo.forget_task_details({[id] = true})
             return
         end
     end
@@ -26,6 +27,7 @@ function todo.delete_task(id)
     for i, task in pairs(storage.todo.done) do
         if (task.id == id) then
             table.remove(storage.todo.done, i)
+            todo.forget_task_details({[id] = true})
             return
         end
     end
