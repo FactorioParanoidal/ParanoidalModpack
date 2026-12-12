@@ -21,6 +21,8 @@ Date: 2025-11-25
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Validate factory ownership across all affected labs before applying isolation or force changes. Keep refused transfers pending and leave linked containers alone.
+    - Coordinate lab resets and god-mode deconstruction with Factorissimo before clearing inventories, inserters or belts.
     - Keep private lab and return forces consistent through moves and merges, reject unsupported arrivals and stale property dialogs, validate equipment blueprints before replacing them, and preserve initial research queues and distinct view windows. Correct the equipment tooltip and stop the finished building tip.
     - Do not overwrite an occupied cursor when a sandbox craft finishes, or when the previous item cannot be put away for a selection planner.
     - Request chart generation with an integer radius that covers the sandbox view, while keeping the existing cap and separate view windows.

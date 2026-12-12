@@ -18,7 +18,7 @@ end
 
 -- Ensure the value from the settings is globally available
 function Isolation.StoreCurrentLevel()
-    Isolation.level = settings.global[Settings.isolationLevel].value
+    Isolation.level = storage.effectiveIsolation or settings.global[Settings.isolationLevel].value
     log("Detected isolation level: " .. Isolation.level)
 end
 
@@ -26,8 +26,10 @@ local function KickAllPlayersFromSandboxes()
     for _, player in pairs(game.players) do
         if Sandbox.IsPlayerInsideSandbox(player) then
             Sandbox.Exit(player)
+            if Sandbox.IsPlayerInsideSandbox(player) then return false end
         end
     end
+    return true
 end
 
 -- Make adjustments if the isolation level changes
@@ -37,35 +39,30 @@ function Isolation.OnLevelChanged(event)
     if Isolation.level ~= newLevel then
         log("Changing isolation level: " .. Isolation.level .. " -> " .. newLevel)
 
-        KickAllPlayersFromSandboxes()
-
-        -- These operations depend on the new/old value
-        for _, surface in pairs(game.surfaces) do
-            if Sandbox.IsSandbox(surface) then
-                local surfaceData = storage.labSurfaces[surface.name]
-                if surfaceData and not surfaceData.retired then
-                    local sandboxForceName = surfaceData.sandboxForceName
-                    local sandboxForceData = storage.sandboxForces[sandboxForceName]
-                    local mainForceName = sandboxForceData.forceName
-                    local mainForce = game.forces[mainForceName]
-                    if newLevel == Isolation.none then
-                        Lab.AssignEntitiesToForce(surface, mainForce)
-                    elseif newLevel == Isolation.full then
-                        local sandboxForce = Force.GetOrCreateSandboxForce(mainForce)
-                        Lab.AssignEntitiesToForce(surface, sandboxForce)
-                    end
-                end
+        -- The setting has already changed. Keep using the old mode (also after reload)
+        -- until every registered lab can move; retry on configuration or next entrance.
+        storage.effectiveIsolation = Isolation.level
+        if storage.pendingLabMerges or not KickAllPlayersFromSandboxes() then return false end
+        local plans = {}
+        for name, data in pairs(storage.labSurfaces) do
+            if not data.retired then
+                local surface = game.surfaces[name]
+                local sandbox = storage.sandboxForces[data.sandboxForceName]
+                local main = game.forces[data.forceName]
+                if not (surface and main and sandbox and sandbox.forceName == main.name and storage.forces[main.name]
+                    and storage.forces[main.name].sandboxForceName == data.sandboxForceName) then return false end
+                local target = newLevel == Isolation.full and Force.GetOrCreateSandboxForce(main) or main
+                if not Lab.PlanTransfer(plans, surface, target) then return false end
             end
         end
-
-        -- TODO: Cleanup permissions?
-        -- TODO: Cleanup forces?
-
+        if not Lab.CommitTransfers(plans) then return false end
         Isolation.level = newLevel
 
         -- These react to the current isolation level
         RemoteView.SyncSurfaceVisibility()
     end
+    storage.effectiveIsolation = nil
+    return true
 end
 
 return Isolation

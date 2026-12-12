@@ -71,22 +71,29 @@ function Force.Merge(oldForceName, newForce)
     local oldSandboxForceData = storage.sandboxForces[sandboxForceName]
     local oldSandboxForce = game.forces[sandboxForceName]
 
-    -- Walk the stable player array, not the force.players array being reassigned.
+    -- on_forces_merged runs after the main force is gone. Keep old records and
+    -- the sandbox force until every affected private lab has been accepted.
+    local plans, moves = {}, {}
     for _, player in pairs(game.players) do
         local data = storage.players[player.index]
         local wasSandbox = oldSandboxForce ~= nil and player.force == oldSandboxForce
         if data and (data.forceName == oldForceName or data.preSandboxForceName == oldForceName or wasSandbox) then
             local main = Sandbox.IsSandboxForce(player.force) and newForce or player.force
             Force.Init(main, true)
-            if data.forceName == oldForceName or wasSandbox then
-                Sandbox.RecordMainForce(player, main)
-            elseif data.preSandboxForceName == oldForceName then
-                data.preSandboxForceName = main.name
-            end
-            if wasSandbox then player.force = main end
-            if data.insideSandbox and (wasSandbox or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
-                Sandbox.Exit(player)
-            end
+            local rebind = data.forceName == oldForceName or wasSandbox
+            if rebind and not Lab.RebindPrivate(data.labName, main, Sandbox.NameFromForce(main), plans) then return false end
+            moves[#moves + 1] = {player = player, main = main, rebind = rebind, wasSandbox = wasSandbox}
+        end
+    end
+    if not Lab.CommitTransfers(plans) then return false end
+    for _, move in ipairs(moves) do
+        local player, main = move.player, move.main
+        local data = storage.players[player.index]
+        if move.rebind then Sandbox.RecordMainForce(player, main, true)
+        else data.preSandboxForceName = main.name end
+        if move.wasSandbox then player.force = main end
+        if data.insideSandbox and (move.wasSandbox or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
+            Sandbox.Exit(player)
         end
     end
     if oldSandboxForceData then Lab.RetireMerged(oldSandboxForceData.labName, oldForceName, sandboxForceName) end
@@ -99,6 +106,37 @@ function Force.Merge(oldForceName, newForce)
     -- Delete the old Force's data
     storage.forces[oldForceName] = nil
     storage.sandboxForces[sandboxForceName] = nil
+    return true
+end
+
+function Force.BeginLabMerge(event)
+    -- A refused A -> B transfer can still be waiting when B itself merges into C.
+    -- Follow the live force object before it is invalidated, not a recycled name.
+    local pending = storage.pendingLabMerges
+    if pending then
+        for name, destination in pairs(pending) do
+            if destination == event.source then pending[name] = event.destination end
+        end
+    end
+    if storage.forces[event.source.name] then
+        storage.pendingLabMerges = pending or {}
+        storage.pendingLabMerges[event.source.name] = event.destination
+    elseif not pending then return end
+    -- Never try to return a player to a force about to be invalidated.
+    for _, data in pairs(storage.players) do
+        if data.preSandboxForceName == event.source.name then data.preSandboxForceName = event.destination.name end
+    end
+end
+
+function Force.RetryLabMerges()
+    local pending = storage.pendingLabMerges
+    if not pending then return true end
+    for name, destination in pairs(pending) do
+        if not game.forces[name] and destination.valid and Force.Merge(name, destination) then pending[name] = nil end
+    end
+    if next(pending) then return false end
+    storage.pendingLabMerges = nil
+    return true
 end
 
 local function ApplySandboxModifiers(force, sandboxForce)

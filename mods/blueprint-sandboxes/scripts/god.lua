@@ -43,6 +43,25 @@ function God.Destroy(entity)
             and entity.to_be_deconstructed()
     then
 
+        -- Factorissimo must see the real inventories, held stack and lines before clearing.
+        local interface = remote.interfaces[Factorissimo.name]
+        if interface and interface.prepare_sandbox_removal then
+            local ready = remote.call(Factorissimo.name, "prepare_sandbox_removal", entity.surface, entity)
+            if not entity.valid then return end -- coordinated hull/carrier destruction
+            if not ready then
+                -- A ground stack can be neutral; the cancellation needs the ordering force.
+                local name, force = entity.name, entity.force
+                if not entity.is_registered_for_deconstruction(force) then
+                    for _, candidate in pairs(game.forces) do
+                        if candidate ~= force and entity.is_registered_for_deconstruction(candidate) then force = candidate; break end
+                    end
+                end
+                entity.cancel_deconstruction(force) -- an instant handler may invalidate the entity
+                log("Blueprint Sandboxes: factory cleanup refused for " .. name)
+                return
+            end
+        end
+
         -- If the Entity has Transport Lines, also delete any Items on it
         if entity.prototype.belt_speed ~= nil then
             for i = 1, entity.get_max_transport_line_index() do

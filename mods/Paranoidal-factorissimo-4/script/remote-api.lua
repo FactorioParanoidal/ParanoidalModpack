@@ -277,4 +277,17 @@ remote_api.milestones_preset_addons = function()
     }
 end
 
+-- Blueprint Sandboxes supplies an actual registered lab, not a factory floor.
+remote_api.rebind_sandbox_lab = function(surface, owners, destination)
+    return factorissimo.rebind_sandbox_lab(surface, owners, destination)
+end
+
+remote_api.rebind_sandbox_labs = function(plans)
+    return factorissimo.rebind_sandbox_labs(plans)
+end
+
+remote_api.prepare_sandbox_removal = function(surface, carrier)
+    return factorissimo.prepare_sandbox_removal(surface, carrier)
+end
+
 remote.add_interface("factorissimo", remote_api)

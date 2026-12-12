@@ -57,10 +57,12 @@ function Lab.GetOrCreateSurface(labName, forceName, sandboxForceName)
 
     if surface then
         if storage.labSurfaces[labName] then
-            if storage.labSurfaces[labName].retired then return end
+            local data = storage.labSurfaces[labName]
+            if data.retired or data.forceName ~= forceName or data.sandboxForceName ~= sandboxForceName then return end
             return surface
         end
-        log("Found a Lab Surface, but not the Data; recreating it for safety")
+        log("Refusing an existing lab without ownership data: " .. labName)
+        return
     end
 
     log("Creating Lab: " .. labName)
@@ -79,25 +81,66 @@ function Lab.GetOrCreateSurface(labName, forceName, sandboxForceName)
     return surface
 end
 
-function Lab.RebindPrivate(name, main, sandboxName)
-    local surface, data = game.surfaces[name], storage.labSurfaces[name]
-    if not (surface and Lab.IsLab(surface) and data) or data.retired then return end
-    if data.forceName == main.name and data.sandboxForceName == sandboxName then return end
-    for _, shared in pairs(storage.sandboxForces) do if shared.labName == name then return end end
+-- Keep lab metadata local; only the exact old owners can supply entities for a plan.
+function Lab.PlanTransfer(plans, surface, target, main, sandboxName)
+    local data = storage.labSurfaces[surface.name]
+    if not (data and not data.retired and Lab.IsLab(surface) and target and target.valid) then return false end
+    -- The player's current force need not be the one that inherited the lab entities.
+    local inherited = storage.pendingLabMerges and storage.pendingLabMerges[data.forceName]
     local oldMain = game.forces[data.forceName]
+    if inherited and oldMain then return false end -- merge unfinished or source name reused
+    oldMain = oldMain or inherited
     local oldSandbox = game.forces[data.sandboxForceName]
-    local target = Isolation.IsFull() and Force.GetOrCreateSandboxForce(main) or main
-    data.forceName, data.sandboxForceName = main.name, sandboxName
-    local function transfer(old)
-        if not old or old == target then return end
-        for _, entity in pairs(surface.find_entities_filtered{force=old}) do
-            if entity.valid and entity.type ~= "character" then entity.force = target end
+    if not (oldMain and oldMain.valid) then return false end
+    local owners = {[oldMain.index] = true}
+    if oldSandbox then owners[oldSandbox.index] = true end
+    plans[#plans + 1] = {surface = surface, owners = owners, destination = target,
+        mainName = main and main.name, sandboxName = sandboxName}
+    return true
+end
+
+function Lab.CommitTransfers(plans)
+    if not plans[1] then return true end
+    local interface = remote.interfaces[Factorissimo.name]
+    if interface then
+        -- A legacy single-lab API cannot safely commit a multi-lab transition.
+        if not interface.rebind_sandbox_labs or not remote.call(Factorissimo.name, "rebind_sandbox_labs", plans) then
+            log("Blueprint Sandboxes: refusing inconsistent or unsupported factory transfer")
+            return false
+        end
+    else
+        for _, plan in ipairs(plans) do
+            for _, entity in pairs(plan.surface.find_entities_filtered {}) do
+                if entity.valid and entity.type ~= "character" and entity.type ~= "linked-container"
+                    and plan.owners[entity.force_index] and entity.force ~= plan.destination then entity.force = plan.destination end
+            end
         end
     end
-    transfer(oldMain); transfer(oldSandbox)
-    -- A real force merge may already have moved the old main-force entities.
-    if not oldMain then transfer(main) end
-    RemoteView.DetermineVisibilityForEveryone(surface)
+    for _, plan in ipairs(plans) do
+        if plan.mainName then
+            local data = storage.labSurfaces[plan.surface.name]
+            data.forceName, data.sandboxForceName = plan.mainName, plan.sandboxName
+            RemoteView.DetermineVisibilityForEveryone(plan.surface)
+        end
+    end
+    return true
+end
+
+function Lab.RebindPrivate(name, main, sandboxName, batch)
+    local surface, data = game.surfaces[name], storage.labSurfaces[name]
+    if not surface and not data then return true end -- no private lab yet
+    if not (surface and Lab.IsLab(surface) and data) or data.retired then return false end
+    for _, shared in pairs(storage.sandboxForces) do if shared.labName == name then return false end end
+    if data.forceName == main.name and data.sandboxForceName == sandboxName then return true end
+    local target = Isolation.IsFull() and Force.GetOrCreateSandboxForce(main) or main
+    local plans = batch or {}
+    if not Lab.PlanTransfer(plans, surface, target, main, sandboxName) then return false end
+    return batch ~= nil or Lab.CommitTransfers(plans)
+end
+
+local function prepareRemoval(surface)
+    local interface = remote.interfaces[Factorissimo.name]
+    return not interface or (interface.prepare_sandbox_removal and remote.call(Factorissimo.name, "prepare_sandbox_removal", surface))
 end
 
 -- Never delete a shared lab underneath a viewer/physical body. A refusal keeps its
@@ -132,7 +175,7 @@ end
 -- The pre-deletion event owns disposal: delete_surface may refuse or defer the request.
 function Lab.DeleteLab(surfaceName)
     local surface = game.surfaces[surfaceName]
-    if not surface or not storage.labSurfaces[surfaceName] then return false end
+    if not surface or not storage.labSurfaces[surfaceName] or not prepareRemoval(surface) then return false end
     log("Deleting Lab: " .. surfaceName)
     return game.delete_surface(surface)
 end
@@ -170,7 +213,9 @@ function Lab.GetActorRole(player, surface)
         return
     end
     local actor = storage.players[player.index]
-    if actor and actor.labName == surface.name then return Sandbox.player end
+    if actor and actor.labName == surface.name and not actor.pendingMainForce
+            and actor.forceName == data.forceName and actor.sandboxForceName == data.sandboxForceName
+            and not (storage.pendingLabMerges and storage.pendingLabMerges[data.forceName]) then return Sandbox.player end
 end
 
 function Lab.CanReset(player, surface)
@@ -213,8 +258,9 @@ function Lab.Reset(player)
     if not Lab.CanReset(player, surface) then return false end
     log("Resetting Lab: " .. surface.name)
     Teleport.ToCenterOfSurface(player)
-    if player.surface ~= surface or not Lab.CanReset(player, surface) then return false end
-    surface.clear(false)
+    if player.surface ~= surface or not Lab.CanReset(player, surface) or not prepareRemoval(surface) then return false end
+    if not surface.valid or player.surface ~= surface or not Lab.CanReset(player, surface) then return false end
+    surface.clear(true) -- do not erase associated characters during a delayed clear
     return true
 end
 
@@ -278,21 +324,8 @@ end
 ---@param surface LuaSurface
 ---@param force LuaForce
 function Lab.AssignEntitiesToForce(surface, force)
-    if not Lab.IsLab(surface) then
-        log("Not a Lab, won't Reassign: " .. surface.name)
-        return false
-    end
-
-    log("Reassigning Lab to: " .. surface.name .. " -> " .. force.name)
-
-    for _, entity in pairs(surface.find_entities_filtered {
-        force = force,
-        invert = true,
-    }) do
-        if entity.valid then entity.force = force end
-    end
-
-    return true
+    local plans = {}
+    return Lab.PlanTransfer(plans, surface, force) and Lab.CommitTransfers(plans)
 end
 
 return Lab

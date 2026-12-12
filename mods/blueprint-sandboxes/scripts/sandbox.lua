@@ -59,15 +59,26 @@ end
 ---@return LuaSurface | nil
 function Sandbox.GetOrCreateSandboxSurface(player)
     local playerData = storage.players[player.index]
+    local pending = storage.pendingLabMerges
+    if pending and (pending[playerData.forceName] or storage.effectiveIsolation) then
+        Force.RetryLabMerges()
+        if pending[playerData.forceName] then return end
+    end
+    if storage.effectiveIsolation and not Isolation.OnLevelChanged() then return end
+    if playerData.pendingMainForce then
+        local main = player.force
+        if Sandbox.IsSandboxForce(main) or not Sandbox.RecordMainForce(player, main) then return end
+    end
 
     if playerData.selectedSandbox == Sandbox.player
     then
         local main = game.forces[playerData.forceName]
-        if main then Lab.RebindPrivate(playerData.labName, main, playerData.sandboxForceName) end
+        if not main or not Lab.RebindPrivate(playerData.labName, main, playerData.sandboxForceName) then return end
         return Lab.GetOrCreateSurface(playerData.labName, playerData.forceName, playerData.sandboxForceName)
     elseif playerData.selectedSandbox == Sandbox.force
     then
         local sandboxForceData = storage.sandboxForces[playerData.sandboxForceName]
+        if not sandboxForceData or sandboxForceData.forceName ~= playerData.forceName then return end
         return Lab.GetOrCreateSurface(sandboxForceData.labName, playerData.forceName, playerData.sandboxForceName)
     else
         log("Impossible Choice for Sandbox: " .. playerData.selectedSandbox)
@@ -283,12 +294,17 @@ function Sandbox.Transfer(player)
 end
 
 -- Change only the player's registered private lab. A shared lab belongs to its force.
-function Sandbox.RecordMainForce(player, force)
+function Sandbox.RecordMainForce(player, force, committed)
     local data = storage.players[player.index]
     local sandboxName = Sandbox.NameFromForce(force)
+    if not committed and not Lab.RebindPrivate(data.labName, force, sandboxName) then
+        data.pendingMainForce = true
+        return false
+    end
+    data.pendingMainForce = nil
     if data.preSandboxForceName or data.insideSandbox then data.preSandboxForceName = force.name end
     data.forceName, data.sandboxForceName = force.name, sandboxName
-    Lab.RebindPrivate(data.labName, force, sandboxName)
+    return true
 end
 
 function Sandbox.OnPlayerForceChanged(player)
@@ -296,9 +312,13 @@ function Sandbox.OnPlayerForceChanged(player)
     local force = player.force
     -- An entry to the sandbox force is not a new owner. Reattaching the old body on
     -- exit may momentarily report its force; the saved return target wins that handoff.
-    if not data or restoringInventory[player.index] or Sandbox.IsSandboxForce(force) or data.forceName == force.name then return end
-    Sandbox.RecordMainForce(player, force)
-    if data.insideSandbox and (Isolation.IsFull() or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
+    if not data or restoringInventory[player.index] or Sandbox.IsSandboxForce(force) then return end
+    if storage.pendingLabMerges and storage.pendingLabMerges[data.forceName] then return end
+    if data.forceName == force.name then data.pendingMainForce = nil; return end
+    local moved = Sandbox.RecordMainForce(player, force)
+    -- The physical return target follows the actual player, even if the private lab is blocked.
+    if not moved and data.insideSandbox then data.preSandboxForceName = force.name end
+    if data.insideSandbox and (not moved or Isolation.IsFull() or not Sandbox.GetSandboxChoiceFor(player, player.surface)) then
         player.print{"messages.sandbox-force-changed-while-in-sandbox"}
         Sandbox.Exit(player)
     end
@@ -309,6 +329,7 @@ end
 ---@param surface LuaSurface
 function Sandbox.GetSandboxChoiceFor(player, surface)
     local playerData = storage.players[player.index]
+    if playerData.pendingMainForce or (storage.pendingLabMerges and storage.pendingLabMerges[playerData.forceName]) then return end
     if playerData.labName and surface.name == playerData.labName then
         return Sandbox.player
     end

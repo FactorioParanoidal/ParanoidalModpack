@@ -102,6 +102,8 @@ end)
 -- Important Game Events
 
 script.on_configuration_changed(function(event)
+    Force.RetryLabMerges()
+    if storage.effectiveIsolation then Isolation.OnLevelChanged() end
     Lab.TryRetired()
     for _, player in pairs(game.players) do
         ToggleGUI.Destroy(player)
@@ -129,9 +131,10 @@ script.on_event(defines.events.on_player_changed_force, function(event)
     BaseAlerts.Refresh(player)
 end)
 
+script.on_event(defines.events.on_forces_merging, Force.BeginLabMerge)
 script.on_event(defines.events.on_forces_merged, function(event)
     Force.Init(event.destination)
-    Force.Merge(event.source_name, event.destination)
+    if not Force.RetryLabMerges() then log("Blueprint Sandboxes: lab ownership transfer pending") end
     BaseAlerts.RefreshAll()
 end)
 

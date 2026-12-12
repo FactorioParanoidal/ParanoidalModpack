@@ -12,6 +12,7 @@ Date: 2026-11-16
     - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
+    - Validate entire sandbox ownership transfers and check local packed items before removing carriers or nested rooms. Keep refused exterior chest returns for retry.
     - Do not undo external travel redirections or take control of another player's character during evacuation. Keep unconfirmed room occupants quarantined.
     - Base greenhouse solar power on the parent value before rain, not the weather when the greenhouse was built. Repair existing floors once.
     - Preserve configured displays, including disabled signals, on ordinary pickup. Packed previews and space-platform hub selection reject obsolete and competing stacks just like placement.

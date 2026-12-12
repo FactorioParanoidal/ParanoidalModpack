@@ -1329,6 +1329,106 @@ local function room_tree(roots, context, packed, scan)
     return list
 end
 
+-- Never infer a transfer from an arbitrary hull.force write. Only the two owners
+-- of this lab and live, locally bound packed tokens participate. A room on the
+-- same floor or a packed room whose old hull stood here is not evidence.
+local function lab_roots(surface, scan)
+    if not (surface and surface.valid and is_sandbox_surface(surface) and not storage.surface_factories[surface.index]) then return end
+    local roots = {}
+    for _, hull in pairs(surface.find_entities_filtered {type = BUILDING_TYPE}) do
+        if has_layout(hull.name) then
+            local room = storage.factories_by_entity[hull.unit_number]
+            if not (room and room.built and room.building == hull) then return end
+            roots[#roots + 1] = room
+        end
+    end
+    for id in pairs(packed_factory_ids(surface, nil, scan)) do roots[#roots + 1] = storage.saved_factories[id] end
+    return roots
+end
+
+local function plan_lab(plan, batch)
+    local surface, owners, destination = plan.surface, plan.owners, plan.destination
+    if not (destination and destination.valid and type(owners) == "table") then return false end
+    local roots = lab_roots(surface, batch)
+    if not roots or batch.surfaces[surface.index] then return false end
+    batch.surfaces[surface.index] = true
+    if roots[1] and not batch.context then batch.context = removal_context() end
+    local rooms = room_tree(roots, batch.context, true, batch)
+    if batch.conflict then return false end
+    local selected, entities = {}, {}
+    for _, room in ipairs(rooms) do
+        local owner, hull = room.force, room.building
+        if not (owner and owner.valid and (owners[owner.index] or owner == destination)
+            and room.inside_surface and room.inside_surface.valid and not room.removing and not batch.seen[room]) then return false end
+        batch.seen[room] = true
+        if room.built and not (hull and hull.valid and (hull.force == owner or hull.force == destination)
+            and storage.factories_by_entity[hull.unit_number] == room and hull.surface == room.outside_surface) then return false end
+        selected[room] = true
+    end
+    local function collect(source, area)
+        for _, entity in pairs(source.find_entities_filtered {area = area}) do
+            if entity.type == BUILDING_TYPE and has_layout(entity.name) and not selected[storage.factories_by_entity[entity.unit_number]] then
+                return false
+            end
+            if owners[entity.force_index] and entity.force ~= destination and entity.type ~= "character"
+                and entity.type ~= "linked-container" then entities[#entities + 1] = entity end
+        end
+        return true
+    end
+    if not collect(surface) then return false end
+    for _, room in ipairs(rooms) do
+        if not collect(room.inside_surface, interior_area(room)) then return false end
+    end
+    plan.rooms, plan.entities = rooms, entities
+    return true
+end
+
+-- All participating labs are resolved in a single synchronous call. In particular no
+-- custom upgrade callback can run between validating lab A and validating lab B.
+function factorissimo.rebind_sandbox_labs(plans)
+    if not (storage.factories and storage.surface_factories and storage.saved_factories and storage.factories_by_entity) then return false end
+    local batch = {transfer = true, seen = {}, surfaces = {}, items = {}}
+    for _, plan in ipairs(plans) do if not plan_lab(plan, batch) then return false end end
+    for _, plan in ipairs(plans) do
+        for _, room in ipairs(plan.rooms) do
+            factorissimo.stop_factory_requests(room)
+            factorissimo.clear_factory_specialization(room)
+            Passages.remove(room)
+            factorissimo.disconnect_exterior_power(room)
+        end
+    end
+    for _, plan in ipairs(plans) do
+        for _, entity in ipairs(plan.entities) do
+            if entity.valid and plan.owners[entity.force_index] then entity.force = plan.destination end
+        end
+        for _, room in ipairs(plan.rooms) do
+            room.force = plan.destination
+            if not room.built then room.item = batch.items[room.id] end
+        end
+    end
+    for _, plan in ipairs(plans) do
+        for _, room in ipairs(plan.rooms) do
+            set_factory_active_or_inactive(room)
+            build_factory_upgrades(room)
+            if room.built then
+                factorissimo.recheck_factory_connections(room, nil, nil, true)
+                Passages.add(room)
+                factorissimo.update_power_connection(room)
+                factorissimo.reset_factory_stats(room)
+                factorissimo.update_name_labels(room)
+            end
+        end
+    end
+    if next(batch.seen) then
+        factorissimo.dispatch_changed()
+    end
+    return true
+end
+
+function factorissimo.rebind_sandbox_lab(surface, owners, destination)
+    return factorissimo.rebind_sandbox_labs {{surface = surface, owners = owners, destination = destination}}
+end
+
 local function evacuate_room(room, banned, context)
     local surface = room.inside_surface
     if not (surface and surface.valid) then return true end
@@ -1456,6 +1556,39 @@ function destroy_factory_with_interior(factory, purge_packed, context)
     if factory.removing or not factory.layout then return false end
     if not context then context = removal_context(); context.destroying = factory.building end
     return dispose({factory}, context, purge_packed, {items = {}})
+end
+
+-- Queued surface deletion can still be refused by the engine: only preflight here.
+-- For individual god-mode orders own the destructive step as well, before belt clearing.
+function factorissimo.prepare_sandbox_removal(surface, carrier)
+    if not (surface and surface.valid and storage.factories and storage.saved_factories) then return false end
+    local scan, roots = {items = {}}, {}
+    if carrier then
+        if not (carrier.valid and carrier.surface == surface and is_inside_sandbox(surface, carrier.position)) then return false end
+        if carrier.type == "linked-container" then return true end
+        if has_layout(carrier.name) then
+            local room = storage.factories_by_entity[carrier.unit_number]
+            if not (room and room.built and room.building == carrier) then return false end
+            roots[1] = room
+        elseif next(storage.saved_factories) then
+            for _, kind in ipairs(LOCAL_STORAGE_TYPES) do
+                if kind == carrier.type then
+                    scan.source = surface
+                    for id in pairs(packed_factory_ids(surface, nil, scan, carrier)) do roots[#roots + 1] = storage.saved_factories[id] end
+                    break
+                end
+            end
+        end
+    else
+        scan.source = surface
+        roots = lab_roots(surface, scan)
+        if not roots or surface.count_entities_filtered {type = "character", limit = 1} ~= 0 then return false end
+    end
+    if scan.conflict then return false end
+    if not roots[1] then return true end
+    local context = removal_context()
+    if not carrier then context.banned = surface.index end
+    return dispose(roots, context, true, scan, carrier, not carrier)
 end
 
 --- Called before `surface` is cleared or deleted.
