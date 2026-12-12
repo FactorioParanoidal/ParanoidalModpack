@@ -8,15 +8,21 @@ function create_arrow(entity, player_index)
   }
 end
 
+local function has_markers()
+  return storage.arrows and next(storage.arrows) ~= nil
+end
+
 -- Remove markers for this target from every owner's set.
 function delete_arrow(entity)
+  if not has_markers() then return false end
   local found = false
   local unit_number = entity.unit_number
-  for _, arrows in pairs(storage.arrows or {}) do
+  for owner, arrows in pairs(storage.arrows) do
     local arrow = arrows[unit_number]
     if arrow then
       if arrow.valid then arrow.destroy() end
       arrows[unit_number] = nil
+      if not next(arrows) then storage.arrows[owner] = nil end
       found = true
     end
   end
@@ -25,10 +31,10 @@ end
 
 -- Remove all markers belonging to provided player and return true if any were removed
 function clear_arrows(player_index)
-  storage.arrows = storage.arrows or {}
-  storage.arrows[player_index] = storage.arrows[player_index] or {}
+  local arrows = storage.arrows and storage.arrows[player_index]
+  if not arrows then return false end
   local destroyed = false
-  for _,arrow in pairs(storage.arrows[player_index]) do
+  for _,arrow in pairs(arrows) do
     if arrow.valid then
       arrow.destroy()
       destroyed = true
@@ -109,6 +115,7 @@ end
 
 -- A real second end resolves the same orphan, whoever completed the ghost.
 local function on_built(event)
+  if not has_markers() then return end
   local entity = event.entity
   if not (entity and entity.valid) then return end
   if entity.type == "underground-belt" then
@@ -124,10 +131,12 @@ local build_filters = {
 script.on_event(defines.events.on_built_entity, on_built, build_filters)
 script.on_event(defines.events.on_robot_built_entity, on_built, build_filters)
 script.on_event(defines.events.script_raised_revive, on_built, build_filters)
+script.on_event(defines.events.script_raised_built, on_built, build_filters)
+script.on_event(defines.events.on_space_platform_built_entity, on_built, build_filters)
 
 -- Player rotated pipe, does this connect it to another?
 script.on_event(defines.events.on_player_rotated_entity, function(event)
-  if event.entity.type == "pipe-to-ground" then
+  if has_markers() and event.entity.type == "pipe-to-ground" then
     update_pipe_neighbours(event.entity)
     if not pipe_is_orphan(event.entity) then
       delete_arrow(event.entity)
@@ -136,34 +145,29 @@ script.on_event(defines.events.on_player_rotated_entity, function(event)
 end)
 
 -- Remove a marker only after mining succeeds; a failed attempt leaves the target.
-script.on_event(defines.events.on_player_mined_entity, function(event)
+local function on_removed(event)
   if event.entity.valid then delete_arrow(event.entity) end
-end)
-script.set_event_filter(defines.events.on_player_mined_entity,
-{
-  {filter = "type", type = "underground-belt"},
-  {filter = "type", type = "pipe-to-ground"}
-})
-script.on_event(defines.events.on_robot_mined_entity, function(event)
-  if event.entity.valid then delete_arrow(event.entity) end
-end)
-script.set_event_filter(defines.events.on_robot_mined_entity,
-{
-  {filter = "type", type = "underground-belt"},
-  {filter = "type", type = "pipe-to-ground"}
-})
--- Entity died, remove possible marker
-script.on_event(defines.events.on_entity_died, function(event)
-  delete_arrow(event.entity)
-end)
-script.set_event_filter(defines.events.on_entity_died,
-{
-  {filter = "type", type = "underground-belt"},
-  {filter = "type", type = "pipe-to-ground"}
-})
+end
+script.on_event(defines.events.on_player_mined_entity, on_removed, build_filters)
+script.on_event(defines.events.on_robot_mined_entity, on_removed, build_filters)
+script.on_event(defines.events.on_space_platform_mined_entity, on_removed, build_filters)
+script.on_event(defines.events.on_entity_died, on_removed, build_filters)
+script.on_event(defines.events.script_raised_destroy, on_removed, build_filters)
 
--- Player left, remove all their markers
-script.on_event(defines.events.on_player_left_game, function(event)
+-- Surface cleanup can invalidate markers without individual mining or death events.
+local function prune_markers()
+  if not has_markers() then return end
+  for owner, arrows in pairs(storage.arrows) do
+    for unit, arrow in pairs(arrows) do
+      if not arrow.valid then arrows[unit] = nil end
+    end
+    if not next(arrows) then storage.arrows[owner] = nil end
+  end
+end
+script.on_event(defines.events.on_surface_cleared, prune_markers)
+script.on_event(defines.events.on_surface_deleted, prune_markers)
+
+script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, function(event)
   clear_arrows(event.player_index)
 end)
 
