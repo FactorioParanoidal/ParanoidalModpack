@@ -48,9 +48,8 @@ local function get_inserter_prototype(inserter)
     return inserter.type == 'entity-ghost' and inserter.ghost_prototype or inserter.prototype
 end
 
-local function get_throughput(inserter, hand_size)
+local function get_throughput(inserter, prototype, hand_size)
     local inserter_position = inserter.position
-    local prototype = get_inserter_prototype(inserter)
     hand_size = hand_size or get_stack_size(inserter, prototype)
     
     local pickup_position = inserter.pickup_position
@@ -135,40 +134,29 @@ local function update_label(data, precision)
     end
 end
 
-local function on_entity_selected(event)
-    local player_index = event.player_index
-    local player_settings = settings.get_player_settings(player_index)
+local function refresh_selection(player_index, player)
+    local player_settings = player and player.mod_settings or settings.get_player_settings(player_index)
     if not player_settings['inserter-throughput-enabled'].value then
         return
     end
-    local player = game.get_player(player_index)
+    player = player or game.get_player(player_index)
     if not (player and player.valid) then return end
     local current_entity = player.selected
     local global_player_data = storage.player_data
     local data = global_player_data[player_index]
     local text_object = data and data.text_object
-    if current_entity and current_entity.valid then
-        local entity_type = current_entity.type
-        local entity_name = nil
-        if entity_type == 'entity-ghost' then
-            entity_type = current_entity.ghost_type
-            entity_name = current_entity.ghost_name
-        else
-            entity_name = current_entity.name
-        end
-        if entity_type ~= 'inserter' or name_blacklist[entity_name] then
-            current_entity = nil
-        end
-    else
-        current_entity = nil
-    end
-    if not current_entity then return clear_overlay(data) end
+    if not (current_entity and current_entity.valid) then return clear_overlay(data) end
+    local kind = current_entity.type
+    local ghost = kind == 'entity-ghost'
+    if (ghost and current_entity.ghost_type or kind) ~= 'inserter' then return clear_overlay(data) end
+    if name_blacklist[ghost and current_entity.ghost_name or current_entity.name] then return clear_overlay(data) end
+    local prototype = ghost and current_entity.ghost_prototype or current_entity.prototype
     if not data then
         data = {}
         global_player_data[player_index] = data
     end
     local precision = player_settings['inserter-throughput-rounding-precision'].value
-    data.value, data.hand_size = get_throughput(current_entity)
+    data.value, data.hand_size = get_throughput(current_entity, prototype)
     if text_object and text_object.valid and data.entity == current_entity and text_object.surface == current_entity.surface then
         update_label(data, precision)
         if text_object.scale ~= player.display_scale then text_object.scale = player.display_scale end
@@ -190,6 +178,18 @@ local function on_entity_selected(event)
     }
 end
 
+local function on_entity_selected(event)
+    refresh_selection(event.player_index)
+end
+
+local function on_scale_changed(event)
+    local data = storage.player_data[event.player_index]
+    local text = data and data.text_object
+    if not (text and text.valid) then return end
+    local player = game.get_player(event.player_index)
+    if player and player.valid then text.scale = player.display_scale end
+end
+
 local function on_setting_changed(event)
     local name, index = event.setting, event.player_index
     if not index or (name ~= 'inserter-throughput-show-toggle' and name ~= 'inserter-throughput-enabled'
@@ -203,7 +203,7 @@ local function on_setting_changed(event)
         if data and data.text_object and data.text_object.valid and data.entity == player.selected and data.value then
             update_label(data, player.mod_settings[name].value)
         else
-            on_entity_selected(event)
+            refresh_selection(index, player)
         end
         return
     end
@@ -217,7 +217,7 @@ local function on_setting_changed(event)
         button.toggled = enabled
     end
     if name == 'inserter-throughput-enabled' then
-        if enabled then on_entity_selected(event) else clear_overlay(data) end
+        if enabled then refresh_selection(index, player) else clear_overlay(data) end
     end
 end
 
@@ -347,7 +347,7 @@ local function refresh_entity(entity)
         if text_object and text_object.valid then
             local player = game.get_player(player_index)
             if player and player.selected == entity then
-                on_entity_selected({player_index = player_index})
+                refresh_selection(player_index, player)
             end
         end
     end
@@ -362,10 +362,11 @@ local function refresh_force(force)
             local entity = player and player.selected
             if entity and entity.valid and entity.force == force
                 and (entity.type == 'inserter' or (entity.type == 'entity-ghost' and entity.ghost_type == 'inserter')) then
-                local hand_size = get_stack_size(entity, get_inserter_prototype(entity))
+                local prototype = get_inserter_prototype(entity)
+                local hand_size = get_stack_size(entity, prototype)
                 if hand_size ~= data.hand_size then
                     local precision = player.mod_settings['inserter-throughput-rounding-precision'].value
-                    data.value, data.hand_size = get_throughput(entity, hand_size)
+                    data.value, data.hand_size = get_throughput(entity, prototype, hand_size)
                     update_label(data, precision)
                 end
             end
@@ -452,6 +453,7 @@ if defines.events.on_bobs_inserter_adjusted then
     script.on_event(defines.events.on_bobs_inserter_adjusted, on_entity_rotated)
 end
 script.on_event(defines.events.on_selected_entity_changed, on_entity_selected)
+script.on_event(defines.events.on_player_display_scale_changed, on_scale_changed)
 script.on_event(defines.events.on_runtime_mod_setting_changed, on_setting_changed)
 script.on_event(defines.events.on_gui_click, on_gui_clicked)
 script.on_event('inserter-throughput-toggle', on_toggle)

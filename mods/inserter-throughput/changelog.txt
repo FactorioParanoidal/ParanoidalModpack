@@ -13,7 +13,9 @@ Date: 21. 10. 2024
     - Paranoidal: on_tick is registered only while an /it-stopwatch measurement runs; before, it ran every tick for nothing.
     - Paranoidal: calculate the idealized belt spacing delay in constant time and pass pickup/drop coordinates without allocating temporary vectors.
     - Reuse the world text for the same selected inserter and update rounding without reading its geometry or belts again.
+    - Paranoidal: skip name lookups for other entity types and reuse resolved players and inserter prototypes when refreshing the estimate.
   Bugfixes:
+    - Paranoidal: apply a player's new UI scale to their existing throughput text without waiting for another selection or recalculating the estimate.
     - Show the estimate immediately when enabled on an already selected inserter. Apply precision changes in place, round across digit carries and cap the precision to the Lua formatter's range.
     - Paranoidal: revise estimated travel time against Factorio 2.1 results and cap the hand size at its actual capacity when a higher limit is configured.
     - Extends the stopwatch deadline when the measured inserter is making progress.
