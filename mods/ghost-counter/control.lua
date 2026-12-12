@@ -1,7 +1,7 @@
 mod_prefix = "ghost-counter-"
 NAME = require("shared/constants")
 
-require("scripts/core")
+local stop_unused_monitoring = require("scripts/core")
 local sync_ghost_monitoring = require("scripts/events")
 require("scripts/gui")
 
@@ -81,8 +81,7 @@ script.on_event(defines.events.on_player_joined_game, on_player_joined_game)
 ---Re-evaluates whether event handlers should continue to be bound.
 ---@param event EventData.on_player_left_game Event able
 function on_player_left_game(event)
-    if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
-    if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
+    stop_unused_monitoring()
 end
 script.on_event(defines.events.on_player_left_game, on_player_left_game)
 
@@ -92,8 +91,7 @@ function on_player_removed(event)
     storage.playerdata[event.player_index] = nil
     sync_ghost_monitoring(event.player_index)
 
-    if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
-    if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
+    stop_unused_monitoring()
 end
 script.on_event(defines.events.on_player_removed, on_player_removed)
 

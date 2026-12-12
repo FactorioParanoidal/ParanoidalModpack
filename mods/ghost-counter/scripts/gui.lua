@@ -1,4 +1,5 @@
 local Requests = require("scripts.requests")
+local stop_unused_monitoring = require("scripts/core")
 local sync_ghost_monitoring = require("scripts/events")
 Gui = {}
 
@@ -34,9 +35,7 @@ function Gui.toggle(player_index, state)
             playerdata.gui = {last_location=last_location}
         end
 
-        -- Unbind event hooks if no no longer needed
-        if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
-        if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
+        stop_unused_monitoring()
     end
 end
 

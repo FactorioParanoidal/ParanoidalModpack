@@ -1,4 +1,5 @@
 local Requests = require("scripts.requests")
+local stop_unused_monitoring = require("scripts/core")
 
 -- Derived from the saved job maps, not saved separately. Counts allow overlapping selections.
 local watched, watched_jobs = {}, {}
@@ -267,8 +268,7 @@ function on_nth_tick(event)
     if not pending and event.tick - storage.last_event > storage.settings.min_update_interval then
         register_nth_tick_handler(false)
     end
-    if not is_inventory_monitoring_needed() then register_inventory_monitoring(false) end
-    if not is_logistics_monitoring_needed() then register_logistics_monitoring(false) end
+    stop_unused_monitoring()
 end
 
 return sync_ghost_monitoring

@@ -383,18 +383,23 @@ function get_yield_per_craft(item_name, recipe)
     return yield
 end
 
+local function crafting_recipes_for(item_name)
+    return prototypes.get_recipe_filtered{
+        {filter="has-product-item", elem_filters={{filter="name", name=item_name}}},
+        {filter="hidden-from-player-crafting", invert=true, mode="and"}
+    }
+end
+
 ---Returns the number of times an item is set to be produced by a given character, taking into
 ---account their crafting queue contents.
 ---@param character LuaEntity Character entity
 ---@param item_name string Name of item to craft
 ---@return uint item_count
+---@return LuaCustomTable<string, LuaRecipePrototype>? recipes
 function get_item_count_from_character_crafting_queue(character, item_name)
     if character.crafting_queue_size == 0 then return 0 end
 
-    local relevant_recipes = prototypes.get_recipe_filtered{
-        {filter="has-product-item", elem_filters={{filter="name", name=item_name}}},
-        {filter="hidden-from-player-crafting", invert=true, mode="and"}
-    }
+    local relevant_recipes = crafting_recipes_for(item_name)
     local unique_recipes = {} --[[@as table<string, uint>]]
     local item_count = 0
 
@@ -412,7 +417,7 @@ function get_item_count_from_character_crafting_queue(character, item_name)
         item_count = item_count + math.floor(yield_per_craft * n_crafts)
     end
 
-    return item_count --[[@as uint]]
+    return item_count --[[@as uint]], relevant_recipes
 end
 
 ---Crafts a given item; amount to craft based on the corresponding request for that item.
@@ -433,15 +438,12 @@ function craft_request(player_index, request)
     if prototypes.quality[request.quality].level ~= 0 then return "cannot-craft-quality" end
 
     -- Calculate item need; abort if 0 (or less)
-    local crafting_yield = get_item_count_from_character_crafting_queue(character, request.name)
+    local crafting_yield, crafting_recipes = get_item_count_from_character_crafting_queue(character, request.name)
     local item_need = request.count - request.inventory - crafting_yield
     local original_need = item_need
     if item_need <= 0 then return "no-crafts-needed" end
 
-    local crafting_recipes = prototypes.get_recipe_filtered{
-        {filter="has-product-item", elem_filters={{filter="name", name=request.name}}},
-        {filter="hidden-from-player-crafting", invert=true, mode="and"}
-    }
+    crafting_recipes = crafting_recipes or crafting_recipes_for(request.name)
 
     for recipe_name, recipe in pairs(crafting_recipes) do
         local yield_per_craft = get_yield_per_craft(request.name, recipe)
@@ -517,24 +519,15 @@ function register_logistics_monitoring(state)
     end
 end
 
----Iterates over global playerdata table and determines whether any connected players have their
----mod GUI open.
----@return boolean
-function is_inventory_monitoring_needed()
+-- Both listeners have the same users, but older saves can have different subscription flags.
+local function stop_unused_monitoring()
+    if not (storage.events.inventory or storage.events.logistics) then return end
     for _, playerdata in pairs(storage.playerdata) do
         if (playerdata.is_active or next(playerdata.logistic_requests)) and
-            playerdata.luaplayer.connected then return true end
+            playerdata.luaplayer.connected then return end
     end
-    return false
+    register_inventory_monitoring(false)
+    register_logistics_monitoring(false)
 end
 
----Iterates over the global playerdata table and checks to see if any one-time logistic requests
----are still unfulfilled.
----@return boolean
-function is_logistics_monitoring_needed()
-    for _, playerdata in pairs(storage.playerdata) do
-        if (playerdata.is_active or next(playerdata.logistic_requests)) and
-            playerdata.luaplayer.connected then return true end
-    end
-    return false
-end
+return stop_unused_monitoring
