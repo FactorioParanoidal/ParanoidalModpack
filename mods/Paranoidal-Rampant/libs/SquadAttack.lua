@@ -1051,22 +1051,19 @@ local function regroupSquad(map, squad)
 		local members = group.members
 		local partnerGroup = partner.group
 		local record = (partner.colonySlot or partner.colonyMission) and field.colony.orders.regroupRecord(map, partner, game.tick)
-		local moved, joined = 0, 0
-		for i = 1, #members do
-			local member = members[i]
-			if member.valid then
-				partnerGroup.add_member(member)
-				moved = moved + 1
-				if record then
-					local cmd = member.valid and member.commandable
-					if cmd and cmd.parent_group == partnerGroup then
-						local pack = universe.compressedUnits[member.unit_number]
-						joined = joined + (pack and pack.count or 1)
-					end
-				end
-			end
-		end
-		if joined > 0 then colonyOutcome.reinforce(record, squad, joined) end
+        local moved = 0
+        for i = 1, #members do
+            local member = members[i]
+            if member.valid and partnerGroup.valid then
+                partnerGroup.add_member(member)
+                local cmd = member.valid and member.commandable
+                if cmd and cmd.parent_group == partnerGroup then
+                    local pack = universe.compressedUnits[member.unit_number]
+                    moved = moved + (pack and pack.count or 1)
+                end
+            end
+        end
+        if record and moved > 0 then colonyOutcome.reinforce(record, squad, moved) end
 		if partner.startSize then
 			partner.startSize = partner.startSize + moved
 		end

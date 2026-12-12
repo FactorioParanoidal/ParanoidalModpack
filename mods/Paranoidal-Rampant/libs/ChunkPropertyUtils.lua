@@ -394,6 +394,7 @@ end
 function chunkPropertyUtils.removeSquadFromChunk(map, squad)
     local chunkToSquad = map.chunkToSquad
     local chunk = squad.chunk
+    squad.chunk = nil
     local squads = chunkToSquad[chunk]
     if squads then
         squads[squad.groupNumber] = nil

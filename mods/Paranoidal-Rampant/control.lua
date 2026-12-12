@@ -632,6 +632,12 @@ local function onDeath(event)
         local entityForceName = entity.force.name
         -- An uncommitted replacement was never counted as a real recruit or nest.
         if universe.rollbackTargets and entityForceName == "enemy" and universe.rollbackTargets[entity.unit_number] then return end
+        -- A pack belongs to its carrier, not to the AI or kill statistics.
+        -- The normal enemy path below handles dig-in before handing it off.
+        if entity.type == "unit" and universe.compressedUnits[entity.unit_number]
+                and (not map or entityForceName ~= "enemy" or getDeathPrototypeInfo(entity).notInKillStatistics) then
+            squadCompression.onUnitKilled(universe, surface, entity, event.force, event.cause)
+        end
         if not map then return end
 		if (entityForceName == "neutral") then
 			if (entity.name == "cliff") then
@@ -650,7 +656,7 @@ local function onDeath(event)
         local entityType = prototypeInfo.type
         if (entityForceName == "enemy") then
 
-            local artilleryBlast = (cause and
+            local artilleryBlast = (cause and cause.valid and
                                     ((cause.type == "artillery-wagon") or (cause.type == "artillery-turret")))
 
 			if prototypeInfo.foreign then
@@ -1160,8 +1166,9 @@ local function onGroupFinishedGathering(event)
 		engineGroupHelpers.release(universe, map, group)
 		local nonRampantSquad = createSquad(group.position, map, group, false)
 		nonRampantSquad.nonRampantSquad = true
-		if (#group.members > 70) then
-			processCompression(map, nonRampantSquad, getChunkByPosition(map, group.position), false)
+        local members = group.members
+		if (#members > 70) then
+			processCompression(map, nonRampantSquad, getChunkByPosition(map, group.position), false, nil, members)
 		end	
 		if nonRampantSquad.compressed then
 			universe.nonRampantCompressedSquads[group.unique_id] = nonRampantSquad
@@ -2203,6 +2210,7 @@ local function onConfigChanged()
     end
 
     -- Paranoidal: bases above the tier by evolution (and distance) are brought down to it (rampantFixed--tierByEvolutionOnly)
+    squadCompression.restoreMissingPrototypes(universe)
     baseUtils.lowerTiersToEvolution(universe)
 
     -- Paranoidal: safe big poles and lamps placed before the neighbour rule follow it (once per save)
@@ -2329,10 +2337,11 @@ end
 
 
 script.on_event(defines.events.on_rocket_launched, onRocketLaunch)
--- onDeath ignores neutral entities except the named cliff. Do not exclude trees
+-- Neutral cliffs and captured unit carriers still need death processing. Do not exclude trees
 -- by type: a non-neutral tree can still affect artillery/victory accounting.
 script.on_event(defines.events.on_entity_died, onDeath, {
     {filter = "force", force = "neutral", invert = true},
+    {filter = "type", type = "unit"}, -- a captured carrier may now be neutral
     {filter = "name", name = "cliff"},
 })
 -- script_raised_destroy has no force filter in Factorio 2.0; retain its Lua guard.

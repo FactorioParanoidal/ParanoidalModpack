@@ -9,6 +9,7 @@ local mathUtils = require("libs/MathUtils")
 local scoreChunks = require("ScoreChunks")
 local unitGroupUtils = require("libs/UnitGroupUtils")
 local unitUtils = require("UnitUtils")
+local squadCompression = require("SquadCompression")
 local canCreateUnitOnSurface = require("AIPredicates").canCreateUnitOnSurface
 local foreignEnemies = require("ForeignEnemies")
 local peacefulMap = require("PeacefulMap")
@@ -212,18 +213,20 @@ local function digOut(undergroundSquad, targetPosition)
 	
 		for member, quality_count in pairs (members) do
 			local entityName = sGsub(member, "nuclear", "suicide")	-- nuclear biters --> suicide biters
-			if prototypes.entity[entityName] then	-- once per unit name (was a prototype query per unit)
+            if not prototypes.entity[entityName] then entityName = member end
+            if prototypes.entity[entityName] then
 				local allowed = canCreateUnitOnSurface(entityName, surface)
 				for quality, count in pairs (quality_count) do
 					-- quality names; saves made before 9.02.14 may hold prototype objects or false here
 					local qualityName
-					if type(quality) == "string" then
-						qualityName = quality
-					elseif quality and quality.valid then
-						qualityName = quality.name
-					end
-					local left = count
-					while allowed and (left > 0) and (attempts < DIG_OUT_AT_ONCE) do
+                    if type(quality) == "string" then
+                        qualityName = quality
+                    elseif quality and quality.valid then
+                        qualityName = quality.name
+                    end
+                    local left = count
+                    local ready = allowed and (not qualityName or prototypes.quality[qualityName])
+                    while ready and left > 0 and attempts < DIG_OUT_AT_ONCE do
 						if unitsInTile > 5 then
 							unitsInTile = 0
 							digOutIndex, digOutPosition = next(digOutPositions, digOutIndex)
@@ -263,7 +266,8 @@ local function digOut(undergroundSquad, targetPosition)
 						local releasePosition = digOutPosition or digOutPositions[1]
 						queuedMembers[#queuedMembers + 1] = {
 							count = left,
-                            surfaceIndex = surface.index,
+                            surfaceIndex = surface.index, surface = surface,
+                            healthRate = releasePosition.healthRate, slowdown = releasePosition.slowdown,
 							name = entityName,
 							position = {x = releasePosition.x, y = releasePosition.y},
 							quality = qualityName,
@@ -272,7 +276,17 @@ local function digOut(undergroundSquad, targetPosition)
 						decomressLater = true
 					end
 				end
-			end
+            else
+                universe.unplacedDecompression = universe.unplacedDecompression or {}
+                for quality, count in pairs(quality_count) do
+                    local lost = universe.unplacedDecompression
+                    local q = type(quality) == "string" and quality or (quality and quality.valid and quality.name or nil)
+                    local releasePosition = digOutPosition or digOutPositions[1]
+                    lost[#lost + 1] = {surface = surface, surfaceIndex = surface.index, count = count,
+                        healthRate = releasePosition.healthRate, slowdown = releasePosition.slowdown,
+                        spawn = {name = member, quality = q, position = {x = releasePosition.x, y = releasePosition.y}, force = "enemy"}}
+                end
+            end
 		end
 				
 		if undergroundTotal > 0 then
@@ -368,48 +382,45 @@ function undergroundAttack.createUndergroudAttack(map, squad, deadEntity)
     local surface = map.surface
 	local squadMembers = {total = 0, members = {}}
 	local members = squadMembers.members
-	local dustCloudPositions = {}
-	local diggers = {}
-	for _, entity in pairs(group.members) do
-		if entity.valid and (entity.type == "unit") then
-			local unitNumber = entity.unit_number
-			if not (champions and champions[unitNumber]) and not isForeign(entity.name) then
-				local compressedUnit = compressedUnits[unitNumber]
-				local count = (compressedUnit and compressedUnit.count) or 1
-				if entity == deadEntity then
-					count = count - 1
-				else
-					diggers[#diggers + 1] = entity
-				end
-				if compressedUnit then
-					compressedUnits[unitNumber] = nil
-				end
-				if count > 0 then
-					local entityIndex = entity.name
-					local quality = entity.quality.name
-					local byQuality = members[entityIndex]
-					if not byQuality then
-						byQuality = {}
-						members[entityIndex] = byQuality
-					end
-					byQuality[quality] = (byQuality[quality] or 0) + count
-					squadMembers.total = squadMembers.total + count
-				end
-			end
-		end
-	end
-	if squadMembers.total == 0 then
-		return nil
-	end
-	for i = 1, #diggers do
-		local entity = diggers[i]
-		local position = entity.position
-		dustCloudPositions["x" .. math.ceil(position.x) .. "y" .. math.ceil(position.y)] = position
-		entity.destroy()
-	end
-	
-    local undergroundSquad = createSquad(group.position, map, group, false)
-	undergroundSquad.position = {x = group.position.x, y = group.position.y}
+    if not universe.undergroundAttack or universe.heavyAI == false or squad.map ~= map
+            or universe.maps[surface.index] ~= map then return nil end
+    local snapshot = group.members
+    local dyingPack = deadEntity and compressedUnits[deadEntity.unit_number]
+    local foundDying = not dyingPack
+    for _, entity in pairs(snapshot) do
+        if entity == deadEntity then foundDying = true end
+        local pack = entity.valid and compressedUnits[entity.unit_number]
+        if (pack and pack.decompressing) or unitUtils.replacementBlocked(universe, entity) then return nil end
+    end
+    if not foundDying then return nil end
+    local dustCloudPositions = {}
+    -- Snapshot group identity before removing the last member.
+    local origin = group.position
+    local undergroundSquad = createSquad(origin, map, group, false)
+    undergroundSquad.position = {x = origin.x, y = origin.y}
+    for _, entity in pairs(snapshot) do
+        if entity.valid and entity.type == "unit" and not isForeign(entity.name) then
+            local id = entity.unit_number
+            if not (champions and champions[id]) then
+                local pack = compressedUnits[id]
+                local count = (pack and pack.count or 1) - (entity == deadEntity and 1 or 0)
+                local name, quality, position = entity.name, entity.quality.name, entity.position
+                if entity == deadEntity or entity.destroy() then
+                    if pack then compressedUnits[id] = nil end
+                    if count > 0 then
+                        local byQuality = members[name] or {}
+                        members[name] = byQuality
+                        byQuality[quality] = (byQuality[quality] or 0) + count
+                        squadMembers.total = squadMembers.total + count
+                        dustCloudPositions["x" .. math.ceil(position.x) .. "y" .. math.ceil(position.y)] = position
+                    end
+                elseif pack then
+                    squadCompression.decompressUnit(universe, surface, entity)
+                end
+            end
+        end
+    end
+    if squadMembers.total == 0 then return nil end
 	undergroundSquad.nextTick = game.tick + processingInterval
 	undergroundSquad.squadMembers = squadMembers
 	if squad.undergoundAttack == "randomTarget" then
@@ -433,7 +444,7 @@ function undergroundAttack.createUndergroudAttack(map, squad, deadEntity)
 	map.universe.undergroundSquads[undergroundSquad.groupNumber] = undergroundSquad 
 	-- game.print(undergroundSquad.groupNumber..": undergroundAttack.nextTick = "..undergroundSquad.nextTick.."[gps=" .. squad.group.position.x .. "," .. squad.group.position.y .."]")	-- debug
 
-	group.destroy()
+    if group.valid then group.destroy() end
 	-- squad will be deleted in squadAttack.processSquads
 	return undergroundSquad
 end
@@ -574,24 +585,32 @@ end
 
 local maxSquadsPerProcessing = 10
 function undergroundAttack.processUndergroundSquads(universe)
-	if not universe.undergroundAttack then
-		return
-	end
-	local squadsProcessed = 0
-	for i, undergroundSquad in pairs(universe.undergroundSquads) do
-		local map = undergroundSquad.map
-		if map and map.surface and map.surface.valid then
-			if undergroundSquad.nextTick <= game.tick then
-				processUndergroundSquad(map, undergroundSquad)
-				squadsProcessed = squadsProcessed + 1
-				if squadsProcessed >= maxSquadsPerProcessing then
-					break
-				end
-			end	
-		else	
-			universe.undergroundSquads[i] = nil
-		end
-	end
+    local squads = universe.undergroundSquads
+    if not squads or not next(squads) then return end
+    local processed = 0
+    for id, squad in pairs(squads) do
+        local map = squad.map
+        local surface = map and map.surface
+        if not (surface and surface.valid) then
+            squads[id] = nil
+        elseif not universe.undergroundAttack or universe.heavyAI == false or universe.maps[surface.index] ~= map then
+            -- Cancel the attack, not the army. Release on its actual surface
+            -- without a new command, terrain changes or a reference to the old map.
+            for name, qualities in pairs(squad.squadMembers.members) do
+                for quality, count in pairs(qualities) do
+                    local q = type(quality) == "string" and quality or (quality and quality.valid and quality.name or nil)
+                    squadCompression.releaseDetached(universe, surface,
+                        {name = name, quality = q, position = squad.position, force = "enemy"}, count)
+                end
+            end
+            squads[id] = nil
+            processed = processed + 1
+        elseif squad.nextTick <= game.tick then
+            processUndergroundSquad(map, squad)
+            processed = processed + 1
+        end
+        if processed >= maxSquadsPerProcessing then break end
+    end
 end
 
 
