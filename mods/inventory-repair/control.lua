@@ -128,14 +128,14 @@ local function check_inventory_for_repairs(player, time)
 				by_quality[tool.quality] = rank
 			end
 		end
-		local first, present
-		for _, entry in pairs(playerInventory.get_contents()) do
+		local contents = playerInventory.get_contents()
+		local first
+		for _, entry in pairs(contents) do
 			local by_quality = tool_ranks[entry.name]
 			local rank = by_quality and by_quality[entry.quality]
-			if rank then
-				present = present or {}
-				present[rank] = true
-				if not first or rank < first then first = rank end
+			if rank and (not first or rank < first) then
+				first = rank
+				if first == 1 then break end
 			end
 		end
 		if not first then return false end
@@ -143,7 +143,13 @@ local function check_inventory_for_repairs(player, time)
 		if not damagedItem then return false end
 		local repairPack = playerInventory.find_item_stack(storage.repair_tools[first])
 		if not repairPack then
-			-- If the inventory no longer agrees with its snapshot, try the next present tool.
+			-- Build the fallback set only on a miss, from the same contents snapshot.
+			local present = {}
+			for _, entry in pairs(contents) do
+				local by_quality = tool_ranks[entry.name]
+				local rank = by_quality and by_quality[entry.quality]
+				if rank then present[rank] = true end
+			end
 			for rank = first + 1, #storage.repair_tools do
 				if present[rank] then
 					repairPack = playerInventory.find_item_stack(storage.repair_tools[rank])
