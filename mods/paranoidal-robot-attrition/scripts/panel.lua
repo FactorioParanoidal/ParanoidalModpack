@@ -62,13 +62,21 @@ end
 function M.refresh(player_index)
   local panel = storage.panels[player_index]
   if not panel then return end
-  if not (panel.entity.valid and panel.frame.valid) then
+  local body = panel.body
+  if not (panel.entity.valid and panel.frame.valid and body and body.valid) then
     M.close(player_index)
     return
   end
-  local body = panel.body
+  local lines = lines_for(panel.entity)
+  -- Only these labels and the fixed footer live in this private frame. Keep the
+  -- layout while the network state has the same row count; never cache the values.
+  local children = body.children
+  if #children == #lines + 1 then
+    for i, line in ipairs(lines) do children[i].caption = line end
+    return
+  end
   body.clear()
-  for _, line in ipairs(lines_for(panel.entity)) do
+  for _, line in ipairs(lines) do
     local label = body.add{type = "label", caption = line}
     label.style.single_line = false
     label.style.maximal_width = 300
