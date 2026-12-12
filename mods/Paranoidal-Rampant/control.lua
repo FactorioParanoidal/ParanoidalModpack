@@ -158,7 +158,6 @@ local retreatUnits = squadDefense.retreatUnits
 local accountPlayerEntity = chunkUtils.accountPlayerEntity
 local unregisterEnemyBaseStructure = chunkUtils.unregisterEnemyBaseStructure
 local registerEnemyBaseStructure = chunkUtils.registerEnemyBaseStructure
-local makeImmortalEntity = chunkUtils.makeImmortalEntity
 
 local registerResource = chunkUtils.registerResource
 local unregisterResource = chunkUtils.unregisterResource
@@ -908,9 +907,8 @@ local function onDeath(event)
                 end
             end
             if creditNatives and universe.activePlayerForceSet and universe.activePlayerForceSet[entityForceName] then
-                if universe.safeBuildings and entityIsImmortal(entity) and makeImmortalEntity(surface, entity) then
-                    return  -- a replacement is not a meaningful victory for the attacker
-                end
+                -- Protection is applied at build time or before lethal damage.
+                -- Never destroy a dying player entity to rebuild a partial copy.
                 accountPlayerEntity(entity, map, false, creditNatives)
 				local causeCommandable = (entityType ~= "wall") and cause and cause.valid and (cause.type == "unit") and cause.commandable
 				local causeGroup = causeCommandable and causeCommandable.parent_group
@@ -1314,6 +1312,8 @@ local function onBuilderArrived(event)
     elseif (builder.force.name ~= "enemy") then
         return
     end
+    local map = universe.maps[builder.surface.index]
+    if not map then return end
     local targetPosition = universe.position
     targetPosition.x = builder.position.x
     targetPosition.y = builder.position.y
@@ -1322,7 +1322,6 @@ local function onBuilderArrived(event)
         game.print("Размещено: [gps=" .. targetPosition.x .. "," .. targetPosition.y .. "," .. builder.surface.name .."]")
     end
     builder.surface.create_entity(universe.createBuildCloudQuery)
-	local map = universe.maps[builder.surface.index]
 	if map then
 		local chunk = mapUtils.getChunkByPosition(map, builder.position)
 		if chunk and (chunk~=-1) then
@@ -1337,6 +1336,7 @@ local function onBuilderArrived(event)
 				end
 			end
 			if #members > 0 then
+				members.mapGeneration = map.baseGeneration
 				universe.nonRampantBuilders[group] = members
 			end	
 		end

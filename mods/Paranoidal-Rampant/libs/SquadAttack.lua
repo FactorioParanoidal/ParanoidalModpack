@@ -140,7 +140,11 @@ local function settleHere(map, group, squad, dontDistract)
 	
 	-- AI bug. if some non-default units ignore build_base command. Also, this destroy group after some failed commands
 	-- also, group cam cancel building after 1st builded nest. so, lets build by replacing unit by nest/worm
-	universe.builderSquads[squad] = {builded = 0, nextTick = game.tick + 5*60}
+    -- A repeated stop command is not another building mission. Adopt saved
+    -- counters and cooldowns, including those of engine-created settlers.
+    local mission = squad.builderMission or universe.builderSquads[squad] or {builded = 0, nextTick = game.tick + 300}
+    squad.builderMission = mission
+    if mission.builded < 20 then universe.builderSquads[squad] = mission end
 	
 	group.set_command(cmd)
 	squad.onTheWay = true
@@ -353,15 +357,12 @@ local function partiallySettleHere(map, group, squad, numSettlers)
 	if not map.hasNonmoddedBiters then
 		return
 	end
-	local members = group.members
-	if #members == 0 then
-		return
-	end
-	local surface = map.surface
-	local universe = map.universe
-	if squad.compressed then
-		squadCompression.squadDecompress(universe, surface, squad, group)
-	end	
+    local surface, universe = map.surface, map.universe
+    if squad.compressed then
+        squadCompression.squadDecompress(universe, surface, squad, group)
+    end
+    local members = group.members
+    if #members == 0 then return end
 
 	local newGroup = surface.create_unit_group({position=group.position, force = group.force})
 	local evo = group.force.get_evolution_factor(surface)
@@ -379,8 +380,7 @@ local function partiallySettleHere(map, group, squad, numSettlers)
     local targetPosition = universe.position
 	targetPosition.x = group.position.x
 	targetPosition.y = group.position.y
-	local members = group.members
-	-- decompression is gradual: units still held in packs count as members, and settlers are taken from packs first
+	-- The new group is initially empty. Use the same candidate snapshot; validate each transfer.
 	local membersTotal = #members + squadCompression.countPackedUnits(universe, members)
 	if numSettlers >= membersTotal then
 		numSettlers = membersTotal - 1
@@ -392,6 +392,8 @@ local function partiallySettleHere(map, group, squad, numSettlers)
 		end
 		-- champions and Big Monsters enemies are not turned into settlers
 		while (numSettlers > 0) and entity.valid and (entity.type == "unit")
+            and not unitUtils.replacementBlocked(universe, entity)
+            and entity.commandable and entity.commandable.parent_group == group
 			and not (champions and champions[entity.unit_number]) and not isForeign(entity.name) do
 			 local newEntity = surface.create_entity({
 				name = newEntityName,
@@ -403,20 +405,26 @@ local function partiallySettleHere(map, group, squad, numSettlers)
 			if not (newEntity and newEntity.valid) then
 				break
 			end
-			newGroup.add_member(newEntity)
-			surface.create_trivial_smoke({name = "digIn-dust-nonTriggerCloud-rampant", position = entity.position})
-			numSettlers = numSettlers - 1
-			if not squadCompression.takeUnitFromPack(universe, entity) then
-				entity.destroy()
-			end
+            newGroup.add_member(newEntity)
+            local position = entity.position
+            if not (newEntity.commandable and newEntity.commandable.parent_group == newGroup)
+                    or not (squadCompression.takeUnitFromPack(universe, entity) or entity.destroy()) then
+                unitUtils.rollbackReplacement(universe, entity, newEntity)
+                break
+            end
+            surface.create_trivial_smoke({name = "digIn-dust-nonTriggerCloud-rampant", position = position})
+            numSettlers = numSettlers - 1
 		end
 	end
 	
-	if #newGroup.members > 0 then
-		universe.settleCommand.distraction = DEFINES_DISTRACTION_BY_ENEMY
-		local cmd = universe.compoundSettleCommand
-		newGroup.set_command(cmd)	
-	end
+    if newGroup.valid then
+        if #newGroup.members > 0 then
+            universe.settleCommand.distraction = DEFINES_DISTRACTION_BY_ENEMY
+            newGroup.set_command(universe.compoundSettleCommand)
+        else
+            newGroup.destroy()
+        end
+    end
 end
 
 ----------------------------------------------------------------------------------------------------------------------
@@ -1038,6 +1046,7 @@ local function disbandSquad(universe, squads, groupId)
 		clearDebugLines(squad)	-- DEBUG
 		clearComresseData(universe, squad)
 	end	
+    universe.builderSquads[squad] = nil
 	squads[groupId] = nil
 	compactedSquads = nil
 end

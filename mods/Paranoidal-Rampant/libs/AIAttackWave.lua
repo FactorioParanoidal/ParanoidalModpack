@@ -17,6 +17,7 @@ local scoreChunks = require("ScoreChunks")
 local aiBrain = require("AIBrain")
 local field = aiBrain.field
 local unitUtils = require("UnitUtils")
+local squadCompression = require("SquadCompression")
 local isForeign = require("ForeignEnemies").isForeign
 
 local TACTICS = aiBrain.TACTICS
@@ -755,26 +756,28 @@ end
 ---- emulation of base building
 function aiAttackWave.processNonRampantBuilders(universe, tick)
 	for group, members in pairs (universe.nonRampantBuilders) do
-		if not group.valid then
-			local surface
-			local map
-			local validMembers = 0
-			local newGroup
-			for _, entity in pairs (members) do			
-				if entity.valid and (entity.type == "unit") then
-					if validMembers == 0 then
-						surface = entity.surface
-						map = universe.maps[surface.index]
-						if map then
-							newGroup = surface.create_unit_group({position=entity.position, force = entity.force})
-						end	
-					end
-					if map then
-						newGroup.add_member(entity)
-					end	
-					validMembers = validMembers + 1
-				end
-			end
+        if group.valid then
+            local map = universe.maps[group.surface.index]
+            if not map or (members.mapGeneration and members.mapGeneration ~= map.baseGeneration) then
+                universe.nonRampantBuilders[group] = nil
+            end
+        else
+            local map, newGroup
+            local champions = unitUtils.championUnits(universe)
+            for i = 1, #members do
+                local entity = members[i]
+                local cmd = entity.valid and entity.type == "unit" and entity.commandable
+                if cmd and not cmd.parent_group and entity.force.name == "enemy" and not isForeign(entity.name)
+                        and not (champions and champions[entity.unit_number]) then
+                    if not newGroup then
+                        map = universe.maps[entity.surface.index]
+                        if not map or (members.mapGeneration and members.mapGeneration ~= map.baseGeneration) then break end
+                        newGroup = map.surface.create_unit_group{position = entity.position, force = entity.force}
+                    end
+                    if newGroup and entity.surface == map.surface then newGroup.add_member(entity) end
+                end
+            end
+            if newGroup and #newGroup.members == 0 then newGroup.destroy(); newGroup = nil end
 			universe.nonRampantBuilders[group] = nil
 
 			if newGroup then
@@ -798,7 +801,9 @@ function aiAttackWave.processNonRampantBuilders(universe, tick)
 				local cmd = {type = defines.command.stop, ticks_to_wait = 3600*10, distraction = defines.distraction.none}
 				newGroup.set_command(cmd)
 				
-				universe.builderSquads[squad] = {builded = 0, buildCooldown = buildCooldown, nextTick = tick}
+                squad.builderMission = {builded = 0, buildCooldown = buildCooldown, nextTick = tick}
+                universe.builderSquads[squad] = squad.builderMission
+                squadCompression.squadDecompress(universe, map.surface, squad, newGroup, nil, true)
 				universe.groupNumberToSquad[squad.groupNumber] = squad
 			end	
 			
@@ -808,81 +813,13 @@ end
 
 ----------------------------------------------------------------------------------------------------------------------
 -- Paranoidal: settling next to player buildings.
--- The usual search (above, in processBuilders) wants a free 12x12 square for a nest or 6x6 for a worm within 16 tiles.
--- Only when that search fails and player
--- buildings stand within those 16 tiles: search again for the real size (the small scanners, still off elevated
--- rails); if that fails too, clear the player's ground rails, rail signals, train stops and electric poles under one
--- nest or worm and build there. A failure caused by nature (trees, rocks, water) or by other buildings is left as before.
--- Runs only on such a failure, never in the usual search.
+-- Retry with the smaller footprint only near player buildings. Never remove
+-- infrastructure to probe a site: failed creation cannot restore a rail network.
 
 local SETTLE_SEARCH_RADIUS = 16
 local SCANNER_LAYERS = {"object", "water_tile", "elevated_rail"}
-local SMALL_SCANNER_HALF_SIZE = {
-	["chunk-scanner-nest-small-rampant"] = 3,
-	["chunk-scanner-turret-small-rampant"] = 1.5,
-}
--- what may be cleared, and in which pass: signals and stops go before the rails they stand at
-local CLEAR_PASS = {
-	["rail-signal"] = 1,
-	["rail-chain-signal"] = 1,
-	["train-stop"] = 1,
-	["electric-pole"] = 2,
-	["straight-rail"] = 3,
-	["half-diagonal-rail"] = 3,
-	["curved-rail-a"] = 3,
-	["curved-rail-b"] = 3,
-	["legacy-straight-rail"] = 3,
-	["legacy-curved-rail"] = 3,
-}
-local ROLLING_STOCK = {"locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon"}
-
 local nearPlayerBuildingsQuery = {position = nil, radius = SETTLE_SEARCH_RADIUS, force = nil,
                                   collision_mask = SCANNER_LAYERS, limit = 1}
-local footprintQuery = {area = nil, collision_mask = SCANNER_LAYERS}
-local footprintTilesQuery = {area = nil, collision_mask = SCANNER_LAYERS, limit = 1}
-local rollingStockQuery = {area = nil, type = ROLLING_STOCK, limit = 1}
-
--- the player's entities under the footprint, all of them clearable; nil if anything else is there
-local function clearableBlockers(surface, area, playerForces)
-	footprintQuery.area = area
-	local found = surface.find_entities_filtered(footprintQuery)
-	footprintQuery.area = nil
-	local blockers = {}
-	for i = 1, #found do
-		local blocker = found[i]
-		local pass = CLEAR_PASS[blocker.type]
-		if not (pass and playerForces[blocker.force.name]) then
-			return nil
-		end
-		if pass == 2 then
-			-- only electric poles a player builds; hidden service poles of other mods stay
-			local prototype = blocker.prototype
-			if prototype.hidden or not prototype.has_flag("player-creation") then
-				return nil
-			end
-		end
-		blockers[#blockers + 1] = blocker
-	end
-	return blockers
-end
-
--- Removed like destroyed (explosion, remnants, alert, a ghost if the force rebuilds dead entities), but the kill is
--- given to "neutral": the safety rebuild and the AI points react only to kills by the enemy force.
-local function clearBlockers(blockers)
-	for pass = 1, 3 do
-		for i = 1, #blockers do
-			local blocker = blockers[i]
-			if blocker.valid and (CLEAR_PASS[blocker.type] == pass) then
-				blocker.destructible = true
-				blocker.die("neutral")
-				if blocker.valid then
-					return false
-				end
-			end
-		end
-	end
-	return true
-end
 
 local function settleAmongPlayerBuildings(universe, surface, scanner, position)
 	local activeForces = universe.activePlayerForces
@@ -898,141 +835,82 @@ local function settleAmongPlayerBuildings(universe, surface, scanner, position)
 		return nil
 	end
 
-	local newPosition = surface.find_non_colliding_position(scanner, position, SETTLE_SEARCH_RADIUS, 1, true)
-	if newPosition then
-		return newPosition
-	end
+    return surface.find_non_colliding_position(scanner, position, SETTLE_SEARCH_RADIUS, 1, true)
+end
 
-	-- still no room: clear the place of one nest (worm) where the settler stands
-	local half = SMALL_SCANNER_HALF_SIZE[scanner]
-	local x = mFloor(position.x) + 0.5
-	local y = mFloor(position.y) + 0.5
-	local area = {{x - half, y - half}, {x + half, y + half}}
-
-	footprintTilesQuery.area = area
-	local blockedByTiles = surface.count_tiles_filtered(footprintTilesQuery) > 0
-	footprintTilesQuery.area = nil
-	if blockedByTiles then
-		return nil
-	end
-	-- a rail under a train cannot be removed
-	rollingStockQuery.area = {{x - half - 3, y - half - 3}, {x + half + 3, y + half + 3}}
-	local trainNear = surface.count_entities_filtered(rollingStockQuery) > 0
-	rollingStockQuery.area = nil
-	if trainNear then
-		return nil
-	end
-
-	local playerForces = {}
-	for i = 1, #activeForces do
-		playerForces[activeForces[i]] = true
-	end
-	local blockers = clearableBlockers(surface, area, playerForces)
-	if not (blockers and blockers[1]) then
-		return nil
-	end
-	if not clearBlockers(blockers) then
-		return nil
-	end
-	return surface.find_non_colliding_position(scanner, {x = x, y = y}, 2, 1, true)
+local function buildSite(universe, surface, entity, count)
+    local worm = math.random() < 0.4
+    local name = worm and "medium-worm-turret" or "biter-spawner"
+    if not worm then
+        local source = entity.commandable.spawner
+        if source and source.valid and not isForeign(source.name) then
+            if not universe.buildingHiveTypeLookup[source.name] then name = source.name end
+        elseif count % 2 == 1 then
+            name = "spitter-spawner"
+        end
+    end
+    local scanner = worm and "chunk-scanner-turret-rampant" or "chunk-scanner-nest-rampant"
+    local position = surface.find_non_colliding_position(scanner, entity.position, SETTLE_SEARCH_RADIUS, 1, true)
+    if not position then
+        local small = worm and "chunk-scanner-turret-small-rampant" or "chunk-scanner-nest-small-rampant"
+        position = settleAmongPlayerBuildings(universe, surface, small, entity.position)
+    end
+    return name, position
 end
 
 function aiAttackWave.processBuilders(universe, tick)
-	
-	local builderSquads = universe.builderSquads
-	local processBuild
-	local map
-	local surface
-	local group
-	local validMembers
-	-- local cnt_squads = 0	-- debug
-	for squad, buildData in pairs (builderSquads) do
-		-- cnt_squads = cnt_squads + 1	-- debug
-		-- if squad and squad.group.valid then
-			-- game.print("aiAttackWave.processBuilders: [gps=" .. squad.group.position.x .. "," .. squad.group.position.y .. "," .. squad.group.surface.name .."]")
-			-- game.print("group #"..squad.group.unique_id..": "..math.floor((buildData.nextTick - tick)/60).."seconds, builded = ".. buildData.builded)
-		-- end
-		processBuild = false
-		if (not squad) or not (squad.group and squad.group.valid) then
-			builderSquads[squad] = nil
-		elseif buildData.builded >= 20 then
-			builderSquads[squad] = nil
-		elseif buildData.nextTick <= tick then
-			processBuild = true
-		end
-		if processBuild then
-			map = squad.map
-			if (not map) or (not map.surface) or (not map.surface.valid) then
-				processBuild = false
-			end
-		end
+    local builderSquads = universe.builderSquads
+    for squad, buildData in pairs(builderSquads) do
+        local processBuild = false
+        local map = squad.map
+        squad.builderMission = buildData
+        if not (squad.group and squad.group.valid and map and map.surface.valid
+                and universe.maps[map.surface.index] == map and squad.group.surface == map.surface)
+                or buildData.builded >= 20 then
+            builderSquads[squad] = nil
+        elseif buildData.nextTick <= tick then
+            processBuild = true
+            buildData.nextTick = tick + 300
+        end
 		if processBuild and map.hasNonmoddedBiters then
-			surface = map.surface
-			group = squad.group
-			validMembers = 0
-			-- champions and Big Monsters enemies are never spent on a nest
-			local champions = unitUtils.championUnits(universe)
-			for _, entity in pairs(group.members) do
+            local surface, group = map.surface, squad.group
+            local validMembers, attempts = 0, 0
+            local champions = unitUtils.championUnits(universe)
+            local members = group.members
+            local first = buildData.cursor or 1
+            for offset = 0, #members - 1 do
+                local index = (first + offset - 1) % #members + 1
+                local entity = members[index]
 				if entity.valid and (entity.type == "unit") and not (champions and champions[entity.unit_number])
-					and not isForeign(entity.name) then
-					validMembers = validMembers + 1
-					local roll = math.random()
-					local newPosition
-					local entityName
-					if roll < 0.4 then
-						entityName = "medium-worm-turret"
-						newPosition = surface.find_non_colliding_position(
-							"chunk-scanner-turret-rampant",
-							entity.position,
-							16,
-							1,
-							true
-						)
-					else
-						local spawner = entity.commandable.spawner
-						if spawner then
-							local hiveType = universe.buildingHiveTypeLookup[spawner.name]
-							if hiveType then
-								entityName = "biter-spawner"
-							else
-								entityName = spawner.name	-- non-rampant nest
-							end
-						else
-							if (buildData.builded % 2) == 1 then
-								entityName = "spitter-spawner"
-							else	
-								entityName = "biter-spawner"
-							end
-						end
-
-						newPosition = surface.find_non_colliding_position(
-							"chunk-scanner-nest-rampant",
-							entity.position,
-							16,
-							1,
-							true
-						)
-					end
-											-- game.print("entityName = ".. tostring(entityName).." newPosition is ".. tostring(newPosition and true or false))	-- debug
-					if not newPosition then
-						-- Paranoidal: no room the usual way; settle between player buildings if they are the cause
-						newPosition = settleAmongPlayerBuildings(universe, surface,
-							(roll < 0.4) and "chunk-scanner-turret-small-rampant" or "chunk-scanner-nest-small-rampant",
-							entity.position)
-					end
-					if newPosition then
-						local newEntity = surface.create_entity({name = entityName, position = newPosition, force = entity.force, raise_built = false})
-						if newEntity and newEntity.valid then
-							buildData.builded = buildData.builded + 1
-							buildData.nextTick = tick + (buildData.buildCooldown or 3600)
-							newEntity.spawn_decorations()
-							script.raise_event(defines.events.on_biter_base_built, {entity = newEntity, tick = tick})
-						else
-							buildData.nextTick = tick + 300 -- retry without consuming a build slot
-						end
-						break
-					end
-					entity.destroy()
+                    and entity.force.name == "enemy" and not isForeign(entity.name) and entity.commandable
+                    and entity.commandable.parent_group == group then
+                    validMembers = validMembers + 1
+                    if universe.compressedUnits[entity.unit_number] then
+                        squadCompression.decompressUnit(universe, surface, entity)
+                    elseif not unitUtils.replacementBlocked(universe, entity) and entity.can_be_destroyed() then
+                        -- Bound failed placement searches and resume with the next builder.
+                        attempts = attempts + 1
+                        buildData.cursor = index + 1
+                        local entityName, newPosition = buildSite(universe, surface, entity, buildData.builded)
+                        if newPosition and surface.can_place_entity{name = entityName, position = newPosition, force = entity.force} then
+                            -- No raised events until both steps commit. A failed spend
+                            -- rolls back only the provisional enemy structure.
+                            local newEntity = surface.create_entity{name = entityName, position = newPosition,
+                                force = entity.force, quality = entity.quality, raise_built = false}
+                            if newEntity and newEntity.valid then
+                                if entity.destroy() then
+                                    buildData.builded = buildData.builded + 1
+                                    buildData.nextTick = tick + (buildData.buildCooldown or 3600)
+                                    newEntity.spawn_decorations()
+                                    script.raise_event(defines.events.on_biter_base_built, {entity = newEntity, tick = tick})
+                                else
+                                    unitUtils.rollbackReplacement(universe, entity, newEntity)
+                                end
+                            end
+                            break
+                        end
+                        if attempts >= 4 then break end
+                    end
 					
 				end
 			end
@@ -1041,7 +919,6 @@ function aiAttackWave.processBuilders(universe, tick)
 			end
 		end
 	end
-	-- game.print("aiAttackWave.processBuilders, cnt_squads = "..cnt_squads)	-- debug
 end
 ---- 
 

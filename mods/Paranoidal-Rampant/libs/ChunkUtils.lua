@@ -940,42 +940,5 @@ function chunkUtils.registerResource(entity, map)
     end
 end
 
-function chunkUtils.makeImmortalEntity(surface, entity)
-    local repairPosition = entity.position
-    local repairName = entity.name
-    local repairForce = entity.force
-    local repairDirection = entity.direction
-    local quality = entity.quality.name
-    if not entity.can_be_destroyed() then return false end
-    -- Signals/stops/lamps with live programmable state are handled in-place
-    -- before death. Never rebuild them with default control behavior.
-    if entity.get_control_behavior() then return false end
-    local connections = {}
-    for id, connector in pairs(entity.get_wire_connectors(false)) do
-        local targets = {}
-        for _, wire in pairs(connector.real_connections) do
-            if wire.target.valid and wire.target.owner ~= entity then
-                targets[#targets + 1] = {target = wire.target, origin = wire.origin}
-            end
-        end
-        if #targets > 0 then connections[id] = targets end
-    end
-    if not entity.destroy() then return false end
-    local newEntity = surface.create_entity({position=repairPosition, name=repairName,
-        direction=repairDirection, force=repairForce, quality=quality})
-    if not (newEntity and newEntity.valid) then return false end
-    newEntity.destructible = false
-    for id, targets in pairs(connections) do
-        local connector = newEntity.get_wire_connector(id, true)
-        if connector then
-            for i = 1, #targets do
-                local wire = targets[i]
-                if wire.target.valid then connector.connect_to(wire.target, false, wire.origin) end
-            end
-        end
-    end
-    return true
-end
-
 chunkUtilsG = chunkUtils
 return chunkUtils
