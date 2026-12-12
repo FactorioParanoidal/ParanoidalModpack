@@ -388,12 +388,11 @@ end
 --gui.handle_events()
 
 --- Renders an open window, or for a paused one that already shows data only its status line.
---- @param i uint
+--- @param player LuaPlayer?
 --- @param v PlayerData
 --- @param owed boolean? a settle render: a paused window already showing this snapshot renders too, so a first build
 ---   the tab deferred over these renders (Stations, Trains) finishes instead of leaving its placeholder until unpause
-local function refresh_window(i, v, owed, batch)
-	local player = game.get_player(i)
+local function refresh_window(player, v, owed, batch)
 	if not player then return end
 	local tick = collector.get().tick
 	if v.paused and (v.rendered_snapshot_tick or not tick) and not (owed and v.rendered_snapshot_tick == tick) then
@@ -417,12 +416,12 @@ local function update(manager_data)
 		if not v.player_index then
 			v.player_index = i
 		end
-		if v.is_manager_open then
+		if v.is_manager_open and (not held or boosting) then
 			local player = game.get_player(i)
 			if player then
 				if not held then
 					if v.selected_tab == "inventory_tab" then batch = batch or {} end
-					refresh_window(i, v, false, batch)
+					refresh_window(player, v, false, batch)
 					ran = true
 				elseif boosting then
 					manager.update_status(v)
@@ -448,7 +447,7 @@ local function settle_renders(manager_data)
 	for i, v in pairs(manager_data.players) do
 		if v.is_manager_open then
 			if v.selected_tab == "inventory_tab" then batch = batch or {} end
-			refresh_window(i, v, true, batch)
+			refresh_window(game.get_player(i), v, true, batch)
 		end
 	end
 end
