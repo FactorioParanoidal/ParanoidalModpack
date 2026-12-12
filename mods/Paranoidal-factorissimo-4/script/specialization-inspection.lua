@@ -26,6 +26,11 @@ local function floor_view(id, create)
     return floor
 end
 
+function M.viewed(factory)
+    local floor = floor_view(factory.id)
+    return floor and next(floor.players) ~= nil
+end
+
 function M.has_snapshot(factory)
     local floor = floor_view(factory.id)
     return floor and floor.snapshot ~= nil
@@ -275,7 +280,15 @@ function M.station_panel_changed(factory)
 end
 
 function M.update(factory, machines, matches, speed, efficiency)
-    local floor = floor_view(factory.id, true)
+    local floor = floor_view(factory.id)
+    -- Keep a recently used snapshot until the next sample so hovering repeatedly
+    -- cannot force a new scan. Unobserved rooms retain no per-machine view data.
+    if not floor then return end
+    if not next(floor.players) then
+        storage.factory_specialization_inspection_floors[factory.id] = nil
+        return
+    end
+    if not matches then return end
     floor.snapshot = {machines = machines, matches = matches, tiers = {speed, efficiency}}
     redraw_viewers(floor)
 end

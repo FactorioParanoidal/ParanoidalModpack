@@ -28,12 +28,14 @@ local function move_pollution(factory, chunk)
 
     local pollution = 0
     local inside_x, inside_y = factory.inside_x, factory.inside_y
+    -- Packed rooms can still run. Keep every chunk and the original export order.
+    local get_pollution, pollute = inside_surface.get_pollution, inside_surface.pollute
     chunk = chunk or {0, 0}
     for _, offset in ipairs(chunk_offsets(factory.layout and factory.layout.inside_size or 30)) do
         chunk[1], chunk[2] = inside_x + offset[1], inside_y + offset[2]
-        local cp = inside_surface.get_pollution(chunk)
+        local cp = get_pollution(chunk)
         if cp ~= 0 then
-            inside_surface.pollute(chunk, -cp)
+            pollute(chunk, -cp)
             pollution = pollution + cp
         end
     end
@@ -74,11 +76,11 @@ factorissimo.on_nth_tick(15, function(event)
     local group = (tick / 15) % 4
     local sample_factory = factorissimo.sample_factory
     -- Native calls consume the position by value. The scratch stays inside this batch.
-    local chunk
+    local chunk, launches
     for _, factory in pairs(factorissimo.factory_group(group)) do
         local released
         released, chunk = move_pollution(factory, chunk)
-        sample_factory(factory, released, tick)
+        launches = sample_factory(factory, released, tick, launches) or launches
     end
 end)
 

@@ -14,6 +14,7 @@ Date: 2026-11-16
   Bugfixes:
     - Validate entire sandbox ownership transfers and check local packed items before removing carriers or nested rooms. Keep refused exterior chest returns for retry.
     - Do not undo external travel redirections or take control of another player's character during evacuation. Keep unconfirmed room occupants quarantined.
+    - Reconcile queued upgrade marks against assignments at target positions. A cancelled power station refresh no longer takes the place of a later request.
     - Base greenhouse solar power on the parent value before rain, not the weather when the greenhouse was built. Repair existing floors once.
     - Preserve configured displays, including disabled signals, on ordinary pickup. Packed previews and space-platform hub selection reject obsolete and competing stacks just like placement.
     - Preserve a pending robot request scan when research rebuilds the same equipment for the same force. On oversized uncontended scans, recognize a sampled robot already carrying the exact item and quality to its upgrade target, without replacing oldest-first rechecks.

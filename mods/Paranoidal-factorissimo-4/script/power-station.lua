@@ -72,7 +72,9 @@ local function model(entity)
         end
     elseif t == "assembling-machine" and air_filter(entity.name) then
         local source = p.electric_energy_source_prototype or p.burner_prototype or p.fluid_energy_source_prototype
-        info = {kind = "filter", cleaning = math.max(0, -rated_pollution(entity, source))}
+        local receiver = p.effect_receiver
+        info = {kind = "filter", cleaning = math.max(0, -rated_pollution(entity, source)),
+            local_effects = receiver and receiver.uses_local_effects}
     end
     models[key] = info
     return info
@@ -153,8 +155,7 @@ local function snapshot(factory, area, previous, workshop_blocker)
         local info = classified[index]
         if info ~= nil then
             if info and info.kind == "filter" and info.cleaning > 0 then
-                local receiver = entity.prototype.effect_receiver
-                if receiver and receiver.uses_local_effects and filter_ready(entity) then
+                if info.local_effects and filter_ready(entity) then
                     result.cleaning = result.cleaning + info.cleaning -- Nominal, never the boosted effect.
                     result.filters[#result.filters + 1] = entity
                 end
@@ -281,6 +282,16 @@ local function update_panel(factory, state, inspection_follows)
     end
 end
 
+-- The links belong to the current enqueue only. Cancellation unlinks it in O(1),
+-- leaving both refresh slots available to the next two live stations.
+local function unlink(queue, id)
+    local link = queue.links[id]
+    if not link then return end
+    if link.prev then queue.links[link.prev].next = link.next else queue.first = link.next end
+    if link.next then queue.links[link.next].prev = link.prev else queue.last = link.prev end
+    queue.links[id] = nil
+end
+
 function M.clear(factory, inspection_follows)
     graph_cache[factory.id] = nil
     filters.clear(factory)
@@ -290,6 +301,8 @@ function M.clear(factory, inspection_follows)
     factory.power_station = nil
     if storage.factory_station_active then storage.factory_station_active[factory.id] = nil end
     if storage.factory_station_dirty then storage.factory_station_dirty[factory.id] = nil end
+    local queue = storage.factory_station_queue
+    if queue and queue.links then unlink(queue, factory.id) end
 end
 
 function M.refresh(factory, workshop_blocker, inspection_follows)
@@ -316,7 +329,7 @@ function M.refresh(factory, workshop_blocker, inspection_follows)
         if not (state.helper and state.helper.valid and state.helper.force == factory.force) then
             if state.helper and state.helper.valid then state.helper.destroy() end
             local pole = factorissimo.get_or_create_inside_power_pole(factory)
-            state.helper = factory.inside_surface.create_entity {name = ENERGY, position = pole.position, force = factory.force}
+            state.helper = pole and pole.valid and factory.inside_surface.create_entity {name = ENERGY, position = pole.position, force = factory.force} or nil
             if state.helper then
                 state.helper.destructible = false
                 state.helper.operable = false
@@ -328,6 +341,8 @@ function M.refresh(factory, workshop_blocker, inspection_follows)
         if state.helper then
             state.helper.electric_buffer_size = state.capacity
             storage.factory_station_active[factory.id] = factory
+        else
+            storage.factory_station_active[factory.id] = nil
         end
     else
         if state.helper and state.helper.valid then state.helper.destroy() end
@@ -337,16 +352,50 @@ function M.refresh(factory, workshop_blocker, inspection_follows)
     update_panel(factory, state, inspection_follows)
 end
 
-local function queue_refresh(factory)
+-- A set deduplicates bursts; a saved FIFO prevents low IDs from starving later stations.
+local function append(queue, id)
+    queue.links[id] = {prev = queue.last}
+    if queue.last then queue.links[queue.last].next = id else queue.first = id end
+    queue.last = id
+end
+
+local function pending_queue()
+    local old = storage.factory_station_queue
+    if old and old.links then return old end
+    local queue = {links = {}}
+    storage.factory_station_queue = queue
     storage.factory_station_dirty = storage.factory_station_dirty or {}
-    storage.factory_station_dirty[factory.id] = factory
+    local dirty = storage.factory_station_dirty
+    if old then
+        -- Saved array FIFO: only the last occurrence of a re-enqueued ID is live.
+        for i = old.first, old.last do
+            local id = old[i]
+            if id and dirty[id] then unlink(queue, id); append(queue, id) end
+        end
+    end
+    for id in pairs(dirty) do if not queue.links[id] then append(queue, id) end end
+    return queue
+end
+
+local function queue_refresh(factory)
+    local queue = pending_queue()
+    if not storage.factory_station_dirty[factory.id] then
+        append(queue, factory.id)
+        storage.factory_station_dirty[factory.id] = factory
+    end
     if factory.power_station then factory.power_station.dirty = true end
 end
 
+-- Reuse the hull and technology check only within one synchronous prune pass.
+local checked_factory, checked_force, checked_surface
 local function filter_live(factory, entity)
     local state = factory.power_station
-    if not (state and state.ecology > 0 and not state.dirty and allowed(factory)
-        and entity.force == factory.force and entity.surface == factory.inside_surface) then return false end
+    if not (state and state.ecology > 0 and not state.dirty) then return false end
+    if checked_factory ~= factory then
+        if not allowed(factory) then return false end
+        checked_factory, checked_force, checked_surface = factory, factory.force.index, factory.inside_surface.index
+    end
+    if entity.force_index ~= checked_force or entity.surface_index ~= checked_surface then return false end
     local p, a = entity.position, state.bounds
     return p.x >= a[1][1] and p.x < a[2][1] and p.y >= a[1][2] and p.y < a[2][2] and filter_ready(entity)
 end
@@ -381,25 +430,42 @@ factorissimo.on_event(defines.events.script_raised_teleported, function(event)
     mark_entity(event.entity, game.get_surface(event.old_surface_index), event.old_position)
 end)
 
+local function restore_pending()
+    pending_queue()
+    for _, factory in pairs(storage.factories) do
+        if factory.power_station and factory.power_station.dirty then queue_refresh(factory) end
+    end
+end
+
+local restore_on_tick = false
+factorissimo.on_event(factorissimo.events.on_load(), function()
+    restore_on_tick = not (storage.factory_station_queue and storage.factory_station_queue.links)
+end)
 factorissimo.on_event(factorissimo.events.on_init(), function()
     filters.reset()
     models, graph_cache = {}, {}
     storage.factory_station_active = storage.factory_station_active or {}
-    storage.factory_station_dirty = {}
+    restore_pending()
+    restore_on_tick = false
 end)
 
 factorissimo.on_event(defines.events.on_tick, function(event)
+    if restore_on_tick then restore_pending(); restore_on_tick = false end
+    checked_factory = nil
     filters.prune(filter_live, queue_refresh) -- Owned recipients only; no entity searches.
+    checked_factory = nil
     local dirty = storage.factory_station_dirty
-    if dirty then
-        local budget = 2
-        for id, factory in pairs(dirty) do
+    local queued = storage.factory_station_queue
+    if dirty and (queued and queued.first or not queued and next(dirty)) then
+        local queue = pending_queue()
+        for _ = 1, 2 do
+            local id = queue.first
+            if not id then break end
+            unlink(queue, id)
+            local factory = dirty[id]
             dirty[id] = nil
-            -- A periodic refresh can have cleared the flag. Revalidate live inputs and retry the helper;
-            -- the verified graph cache avoids solving the same layout again without delaying either.
-            M.refresh(factory)
-            budget = budget - 1
-            if budget == 0 then break end
+            -- Revalidate live inputs even after a periodic refresh; the graph is cached.
+            if factory and storage.factories[id] == factory then M.refresh(factory) end
         end
     end
     local active = storage.factory_station_active
@@ -410,7 +476,9 @@ factorissimo.on_event(defines.events.on_tick, function(event)
         local permitted, force_index = allowed(factory)
         if not permitted or not (helper and helper.valid) then
             M.clear(factory)
-        elseif not state.dirty and state.last_tick ~= event.tick then
+        elseif state.dirty then
+            state.last_output = 0
+        elseif state.last_tick ~= event.tick then
             local produced, network = 0, helper.electric_network_id
             if network then
                 local surface_index = factory.inside_surface.index

@@ -118,23 +118,23 @@ local function nested_power(factory, child_ids)
     if not child_ids[1] then return 0, 0, 0 end
     local use, gen, max_use = 0, 0, 0
     local seen = {[factory.id] = true}
-    local pending = {{parent = factory, ids = child_ids}}
+    local pending = {factory}
     local i = 1
     while pending[i] do
-        local entry = pending[i]
-        for _, id in ipairs(entry.ids) do
+        local parent = pending[i]
+        for _, id in ipairs(i == 1 and child_ids or parent.child_factory_ids) do
             local child = storage.factories[id]
             if child and not seen[id] and child.built and child.layout
                 and child.building and child.building.valid
-                and child.outside_surface == entry.parent.inside_surface
-                and remote_api.find_surrounding_factory(child.outside_surface, child.building.position) == entry.parent then
+                and child.outside_surface == parent.inside_surface and child.outside_surface.valid
+                and remote_api.find_surrounding_factory(child.outside_surface, child.building.position) == parent then
                 seen[id] = true
                 use = use + (child.own_power_use or 0)
                 gen = gen + (child.own_power_gen or 0)
                 -- Old or not-yet-sampled children do not have a known peak demand.
                 max_use = max_use and child.own_power_use_max and max_use + child.own_power_use_max
                 local ids = child.child_factory_ids
-                if ids and ids[1] then pending[#pending + 1] = {parent = child, ids = ids} end
+                if ids and ids[1] then pending[#pending + 1] = child end
             end
         end
         i = i + 1
@@ -149,7 +149,7 @@ local function scan_factory(factory, tick)
     if not (surface and surface.valid and factory.layout) then return result end
     local use, gen, max_use, generators, generators_working = 0, 0, 0, 0, 0
     local machines, machines_working, children = 0, 0, 0
-    local child_ids, waiting = {}, {}
+    local child_ids, waiting, witness = {}, {}, nil
     local solar -- nil: not read yet; false: the floor gives no solar power; else the share of full output
     local by_entity = storage.factories_by_entity
     for _, entity in pairs(surface.find_entities_filtered {area = interior_area(factory), type = SCAN_TYPES}) do
@@ -163,6 +163,7 @@ local function scan_factory(factory, tick)
                     machines = machines + 1
                     if working then
                         machines_working = machines_working + 1
+                        witness = witness or entity
                     else
                         local reason = WAITING[status] or "other"
                         waiting[reason] = (waiting[reason] or 0) + 1
@@ -180,16 +181,19 @@ local function scan_factory(factory, tick)
                 end
             elseif kind == "generator" then
                 generators = generators + 1
-                local produced = entity.energy_generated_last_tick
-                if produced > 0 then
+                -- Stopped engines can retain their last positive reading.
+                local produced = entity.active and entity.energy_generated_last_tick or 0
+                if produced > 0 and WORKING[entity.status] then
                     gen = gen + produced
                     generators_working = generators_working + 1
+                    witness = witness or entity
                 end
             elseif kind == "burner" then
                 generators = generators + 1
-                if entity.status == defines.entity_status.working then
+                if entity.active and entity.status == defines.entity_status.working then
                     gen = gen + info.output
                     generators_working = generators_working + 1
+                    if info.output > 0 then witness = witness or entity end
                 end
             elseif kind == "solar" then
                 if solar == nil then solar = solar_share(surface) end
@@ -226,11 +230,12 @@ local function scan_factory(factory, tick)
     result.power_use_max = nested_max_use and max_use + nested_max_use
     result.generators, result.generators_working = generators, generators_working
     result.active = machines_working > 0 or result.power_gen > 0
-    return result
+    return result, witness
 end
 
 function factorissimo.scan_factory(factory, tick)
-    local result = scan_factory(factory, tick)
+    local result, witness = scan_factory(factory, tick)
+    factory.activity_witness = witness
     factory.power_use, factory.power_gen = result.power_use, result.power_gen
     factory.power_use_max, factory.own_power_use_max = result.power_use_max, result.own_power_use_max
     for key, value in pairs(result) do factory[key] = value end
@@ -274,7 +279,7 @@ local function renew_sensor(factory, sensor)
     local new = surface.create_entity {name = name, position = position, force = force}
     factory.outside_energy_receiver = new
     factory.power_ratio, factory.power_tick = nil, nil
-    if not new then return nil end
+    if not new then factorissimo.retry_infrastructure(factory); return nil end
     new.destructible = false
     new.operable = false
     new.rotatable = false
@@ -300,7 +305,7 @@ end
 --- Forgets the measurements of a factory whose building was placed or removed.
 function factorissimo.reset_factory_stats(factory)
     factory.power_ratio, factory.power_tick = nil, nil
-    factory.active, factory.active_tick = nil, nil
+    factory.active, factory.active_tick, factory.activity_witness = nil, nil, nil
     factory.power_use, factory.power_gen, factory.generators, factory.generators_working = nil, nil, nil, nil
     factory.machines, factory.machines_working, factory.children = nil, nil, nil
     factory.machine_waiting, factory.machine_waiting_tick = nil, nil
@@ -360,10 +365,14 @@ local function launched_count(force, tier)
     return count
 end
 
-local function reward_launch(factory)
+local function reward_launch(factory, batch)
     local force = factory.force
     local tier = factory.layout.tier or 0
-    local count = launched_count(force, tier)
+    -- Launches in the same sampling pass see earlier awards, never future launches.
+    local counts = batch[force.index] or {}
+    batch[force.index] = counts
+    local count = counts[tier] and counts[tier] + 1 or launched_count(force, tier)
+    counts[tier] = count
     local records = storage.launch_records[force.index] or {}
     storage.launch_records[force.index] = records
     if count <= (records[tier] or 0) then return end
@@ -385,8 +394,21 @@ end
 
 -- SAMPLING --
 
+-- Between full samples a still-working machine can confirm activity cheaply.
+-- Losing one witness does not imply that every OTHER machine stopped.
+local function witnessed(factory, tick)
+    if factory.active_tick == tick then return true end
+    local entity = factory.activity_witness
+    if not (entity and entity.valid and entity.surface == factory.inside_surface and WORKING[entity.status]) then return false end
+    if remote_api.find_surrounding_factory(entity.surface, entity.position) ~= factory then return false end
+    local kind = entity.type
+    if kind == "generator" then return entity.active and entity.energy_generated_last_tick > 0 end
+    if kind == "burner-generator" then return entity.active and entity.status == defines.entity_status.working end
+    return MACHINE_TYPES[kind] == true
+end
+
 --- Called once per second for every factory. `released` is the pollution released outside in that second.
-function factorissimo.sample_factory(factory, released, tick)
+function factorissimo.sample_factory(factory, released, tick, launches)
     if not (factory.built and factory.layout) then
         if factory.power_tick or factory.uptime_since or factory.clean_since then factorissimo.reset_factory_stats(factory) end
         return
@@ -407,6 +429,12 @@ function factorissimo.sample_factory(factory, released, tick)
     factory.pollution_rate = released
 
     local working = not factory.inactive and factory.active
+    local observed = working and not lab and witnessed(factory, tick)
+    if working and not lab and not observed and factory.activity_witness
+        and factory.machines + factory.generators == 1 and factory.children == 0 then
+        -- The only sampled source stopped. Do not join two runs across that gap.
+        working = false
+    end
     local ratio = factory.power_ratio
     if working and ratio and ratio >= POWER_OK then
         factory.uptime_since = factory.uptime_since or tick
@@ -425,21 +453,25 @@ function factorissimo.sample_factory(factory, released, tick)
     local force = factory.force
     if not (force and force.valid) or lab then return end
 
+    -- Keep second-by-second resets, but never extend a record beyond an observed
+    -- positive activity sample. This does not claim continuous per-tick monitoring.
     local record = force_records(force.index)
-    if factory.uptime_since then
+    if observed and factory.uptime_since then
         local streak = tick - factory.uptime_since
         if streak > record.uptime then record.uptime = streak end
     end
-    if factory.clean_since then
+    if observed and factory.clean_since then
         local streak = tick - factory.clean_since
         if streak > record.clean then record.clean = streak end
         if streak >= CLEAN_MILESTONE_TICKS then trigger_milestone(force, MILESTONE_CLEAN) end
     end
-    if working and is_nested(factory) then trigger_milestone(force, MILESTONE_NESTED) end
+    if observed and is_nested(factory) then trigger_milestone(force, MILESTONE_NESTED) end
 
     if not factory.launched and not factory.inactive and ratio and ratio >= LAUNCH_POWER and next(factory.connections or {}) then
         factory.launched = true
-        reward_launch(factory)
+        launches = launches or {}
+        reward_launch(factory, launches)
+        return launches
     end
 end
 

@@ -4,7 +4,6 @@ local station = require("script.power-station")
 
 local TECH = "factory-specialization-optimization"
 local PERIOD = 10 * 60
-local HOVER_COOLDOWN = 2 * 60
 local THRESHOLDS = {10, 20, 40}
 local TYPES = {"assembling-machine", "furnace"}
 local CHANNELS = {"speed", "consumption"}
@@ -35,7 +34,11 @@ local function change_effect(entity, entry, speed, consumption)
             effect[channel] = value
             changed = true
         end
-        entry[channel] = delta ~= 0 and {base = base, written = value} or nil
+        if delta == 0 then
+            entry[channel] = nil
+        elseif not old or old.base ~= base or old.written ~= value then
+            entry[channel] = {base = base, written = value}
+        end
     end
     if changed then
         entity.local_effect = effect
@@ -140,8 +143,9 @@ local function tier_for(groups, total)
     return 0
 end
 
-local function snapshot(factory)
-    local machines, series, park, machine_series, machine_models = {}, {}, {}, {}, {}
+local function snapshot(factory, viewed)
+    local machines, series, park = {}, {}, {}
+    local machine_series, machine_models = viewed and {}, viewed and {}
     local station_blocker
     local area = factorissimo.factory_interior_area(factory)
     local left, right = area[1], area[2]
@@ -162,19 +166,21 @@ local function snapshot(factory)
                 name = name or ""
                 local i = #machines + 1
                 machines[i] = machine
-                machine_models[i] = add_group(park, model, model)
-                machine_series[i] = add_group(series, model .. "\0" .. name, model, name)
+                local family = add_group(park, model, model)
+                local batch = add_group(series, model .. "\0" .. name, model, name)
+                if viewed then machine_models[i], machine_series[i] = family, batch end
             end
         end
     end
     series, park = descending(series), descending(park)
+    if not viewed then return machines, series, park, nil, station_blocker end
     -- Tied candidates share the highlight; an unconfigured machine can never lead a speed series.
     local best_series = 0
     for _, group in ipairs(series) do
         if group.recipe ~= "" then best_series = group.count; break end
     end
     local best_model = park[1] and park[1].count or 0
-    local matches = {}
+    local matches = machine_series
     for i, group in ipairs(machine_series) do
         matches[i] = (group.recipe ~= "" and group.count == best_series and 1 or 0)
             + (machine_models[i].count == best_model and 2 or 0)
@@ -202,11 +208,23 @@ local function apply(state, factory_id, machines, speed, efficiency)
     state.units = units
 end
 
-local function refresh(factory, tick, interval)
+-- A first viewer may need marks between samples, never a new gameplay sample.
+local function inspect(factory, player)
+    local state = factory and factory.specialization
+    if state and inspection.viewed(factory) and not inspection.has_snapshot(factory) and eligible(factory) then
+        local machines, _, _, matches = snapshot(factory, true)
+        inspection.update(factory, machines, matches, state.speed_tier or 0, state.efficiency_tier or 0)
+    else
+        inspection.redraw(player)
+    end
+end
+
+local function refresh(factory, tick)
     if not eligible(factory) then clear(factory); return end
     local state = factory.specialization
-    if not state or (state.tick and tick - state.tick < interval and inspection.has_snapshot(factory)) then return end
-    local machines, series, park, matches, station_blocker = snapshot(factory)
+    if not state then return end
+    local viewed = inspection.viewed(factory)
+    local machines, series, park, matches, station_blocker = snapshot(factory, viewed)
     local speed, efficiency = tier_for(series, #machines), tier_for(park, #machines)
     apply(state, factory.id, machines, speed, efficiency)
     state.speed_tier, state.efficiency_tier = speed, efficiency
@@ -229,7 +247,7 @@ factorissimo.on_event(defines.events.on_tick, function(event)
     local slots = storage.factory_specialization_slots
     local slot = slots and slots[event.tick % PERIOD]
     if not slot then return end
-    for _, factory in pairs(slot) do refresh(factory, event.tick, HOVER_COOLDOWN) end
+    for _, factory in pairs(slot) do refresh(factory, event.tick) end
 end)
 
 local function sync_force(force)
@@ -267,7 +285,7 @@ factorissimo.on_event(defines.events.on_selected_entity_changed, function(event)
     if not (player and player.valid) then return end
     local factory, row = selected_row(player)
     if inspection.select(player, factory, row, false) then
-        if not factory or not refresh(factory, event.tick, HOVER_COOLDOWN) then inspection.redraw(player) end
+        inspect(factory, player)
     end
 end)
 
@@ -280,7 +298,9 @@ factorissimo.on_event(INSPECT_INPUT, function(event)
     -- Ignore stale world selection when the operating click was outside the plate.
     local p, box = event.cursor_position, marker.selection_box
     if p.x < box.left_top.x or p.x > box.right_bottom.x or p.y < box.left_top.y or p.y > box.right_bottom.y then return end
-    if inspection.select(player, factory, row, true) then inspection.redraw(player) end
+    if inspection.select(player, factory, row, true) then
+        inspect(factory, player)
+    end
 end)
 
 factorissimo.on_event(defines.events.on_player_changed_position, inspection.position_changed)
