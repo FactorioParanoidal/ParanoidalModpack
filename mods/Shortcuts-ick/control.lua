@@ -462,6 +462,7 @@ end
 
 script.on_event(defines.events.on_player_removed, function(event)
 	local index = event.player_index
+	if storage.toggle_rail then storage.toggle_rail[index] = nil end
 	if storage.shortcuts_armor then storage.shortcuts_armor[index] = nil end
 	if storage.shortcuts_jetpack then storage.shortcuts_jetpack[index] = nil end
 	clear_grid(index)
