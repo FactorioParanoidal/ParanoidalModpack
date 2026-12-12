@@ -611,6 +611,10 @@ for name in pairs(prototypes.get_entity_filtered{{filter = "type", type = "accum
 	accumulator_names[name] = true
 end
 
+local function expired(cache)
+	return game.tick - cache.tick >= ACCUMULATOR_RESCAN_TICKS
+end
+
 local function accumulator_cache(surface, force)
 	storage.hs_accumulators = storage.hs_accumulators or {}
 	local by_surface = storage.hs_accumulators[surface.index]
@@ -619,7 +623,7 @@ local function accumulator_cache(surface, force)
 		storage.hs_accumulators[surface.index] = by_surface
 	end
 	local cache = by_surface[force.index]
-	if not cache or game.tick - cache.tick >= ACCUMULATOR_RESCAN_TICKS then
+	if not cache or expired(cache) then
 		local units = {}
 		for _, a in pairs(surface.find_entities_filtered{type = 'accumulator', force = force}) do
 			if a.unit_number then units[a.unit_number] = {entity = a, buffer = a.electric_buffer_size} end
@@ -634,9 +638,17 @@ end
 local function track_accumulator(entity)
 	if not (entity and entity.valid) then return end
 	local by_surface = storage.hs_accumulators and storage.hs_accumulators[entity.surface_index]
-	local cache = by_surface and by_surface[entity.force_index]
+	if not by_surface then return end
+	local index = entity.force_index
+	local cache = by_surface[index]
+	if not cache then return end
+	-- No sign may ever read this list again. An expired list would be rebuilt on the next read anyway.
+	if expired(cache) then
+		by_surface[index] = nil
+		return
+	end
 	local unit_number = entity.unit_number
-	if cache and unit_number then
+	if unit_number then
 		cache.units[unit_number] = {entity = entity, buffer = entity.electric_buffer_size}
 	end
 end

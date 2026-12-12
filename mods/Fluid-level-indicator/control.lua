@@ -49,6 +49,7 @@ script.on_event(defines.events.on_pre_surface_deleted,function(event)
 end)
 
 script.on_configuration_changed(function(data)
+    local previous = storage.flis
     storage.flis = {}
     storage.flitexts = {}
     storage.flidig1 = {}
@@ -63,6 +64,14 @@ script.on_configuration_changed(function(data)
     storage.currentfliunitnumber = nil -- replaced by per-player storage.fli_open
     storage.fli_open = {}
     register_flis()
+    -- A rebuild can overtake the normal sweep. A missing compatibility name alone is not a removal.
+    if previous then
+        for id, indicator in pairs(previous) do
+            if not storage.flis[id] and indicator.valid == false then
+                storage.flitype[id] = nil
+            end
+        end
+    end
 end)
 
 script.on_init(function() 
