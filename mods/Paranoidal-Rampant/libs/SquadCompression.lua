@@ -209,6 +209,36 @@ local function processDecompressEntry(universe, entry, tick, budget)
 end
 
 -- Legacy underground queue: convert one record at a time, even if its group
+
+-- Clear keeps the LuaSurface alive, unlike deletion. Neither operation
+-- may move a detached army into the next physical world at this address.
+function squadCompression.retireSurface(universe, index)
+    local function retired(record)
+        local surface = record.surface or (record.group and record.group.valid and record.group.surface)
+        return record.surfaceIndex == index or (surface and (not surface.valid or surface.index == index))
+    end
+    for _, entry in pairs(universe.decompressSquads or {}) do
+        for i = entry.packIndex, #entry.packs do
+            local pack = entry.packs[i]
+            if pack.detached and retired(pack.detached) then pack.count, pack.retryTick = 0, nil end
+        end
+    end
+    for group, records in pairs(universe.decomressQueue or {}) do
+        for key, record in pairs(records) do
+            if retired(record) or (group.valid and group.surface.index == index) then records[key] = nil end
+        end
+        if not next(records) then universe.decomressQueue[group] = nil end
+    end
+    for id, squad in pairs(universe.undergroundSquads or {}) do
+        if squad.map and retired(squad.map) then universe.undergroundSquads[id] = nil end
+    end
+    local lost = universe.unplacedDecompression
+    if lost then
+        for i = #lost, 1, -1 do
+            if retired(lost[i]) then lost[i] = lost[#lost]; lost[#lost] = nil end
+        end
+    end
+end
 -- has dissolved. A save that has already lost both references is ambiguous.
 local function importLegacyPack(universe)
     local legacy = universe.decomressQueue

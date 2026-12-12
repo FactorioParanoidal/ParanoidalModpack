@@ -1122,6 +1122,7 @@ function squadAttack.processSquads(universe)
 		compactedSquads = nil
 		local map = squad.map
         local group = squad.group
+        local following = next(squads, groupId)
         if not map or not map.surface.valid or universe.maps[map.surface.index] ~= map then
 			disbandSquad(universe, squads, groupId)
         elseif not (group and group.valid) then
@@ -1145,7 +1146,7 @@ function squadAttack.processSquads(universe)
 		elseif squad.checkTick < game.tick then	-- some groups get stuck. stuck + ignoring new commands!
 			disbandSquad(universe, squads, groupId)
         end
-        universe.squadIterator = next(squads, groupId)
+        universe.squadIterator = following
     end
 end
 

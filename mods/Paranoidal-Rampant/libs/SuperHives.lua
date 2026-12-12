@@ -111,8 +111,20 @@ local function forget(data, unitNumber)
         hiveClock.drop(data.clock, unitNumber)
         data.records[unitNumber] = nil
         local index = record.surfaceIndex
-        data.counts[index] = mMax(0, (data.counts[index] or 1) - 1)
+        if record.revision == (data.revisions and data.revisions[index]) then
+            data.counts[index] = mMax(0, (data.counts[index] or 1) - 1)
+        end
     end
+end
+
+-- A clear/delete invalidates the count immediately. The bounded sweep can
+-- drop old records later without decrementing the next world's count.
+function superHives.retireSurface(universe, index)
+    local data = universe.superHives
+    if not data then return end
+    data.revisions = data.revisions or {}
+    data.revisions[index] = (data.revisions[index] or 0) + 1
+    data.counts[index] = nil
 end
 
 -- aura colour by faction (constants.superHiveAuraColor), built on first use from the startup faction set
@@ -199,6 +211,7 @@ function superHives.register(universe, entity)
     data.records[unitNumber] = {
         entity = entity,
         surfaceIndex = index,
+        revision = data.revisions and data.revisions[index],
         x = position.x,
         y = position.y,
         nextPulse = game.tick + mRandom(PULSE_TICKS)
@@ -259,14 +272,11 @@ local function placeAvailable(universe, map, position, evo)
     end
     local spacing2 = MIN_SPACING * MIN_SPACING
     for _, record in pairs(data.records) do
-        if record.surfaceIndex == index then
+        if record.surfaceIndex == index and record.entity and record.entity.valid
+                and record.revision == (data.revisions and data.revisions[index]) then
             local dx = record.x - position.x
             local dy = record.y - position.y
-            if ((dx * dx) + (dy * dy)) < spacing2 then
-                if record.entity and record.entity.valid then
-                    return false
-                end
-            end
+            if ((dx * dx) + (dy * dy)) < spacing2 then return false end
         end
     end
     return true
@@ -428,7 +438,11 @@ function superHives.update(universe, tick)
             if record.aura ~= AURA_VERSION then
                 drawAura(universe, record)  -- registered before the aura existed or with an old one
             end
-            hiveClock.add(clock, nextKey, record.nextPulse)
+            if universe.maps[record.surfaceIndex] then
+                hiveClock.add(clock, nextKey, record.nextPulse)
+            else
+                hiveClock.drop(clock, nextKey)
+            end
         end
     end
     data.iterator = key
@@ -438,14 +452,17 @@ function superHives.update(universe, tick)
         local record = records[id]
         local entity = record and record.entity
         if entity and entity.valid then
-            if entity.force.name == "enemy" then
-                record.lastDelay = tick - due
-                data.maxPulseDelay = mMax(data.maxPulseDelay or 0, record.lastDelay)
-                pulse(universe, record, tick)
-            else
-                record.nextPulse = tick + PULSE_TICKS
+            local map = universe.maps[record.surfaceIndex]
+            if map and map.surface == entity.surface then
+                if entity.force.name == "enemy" then
+                    record.lastDelay = tick - due
+                    data.maxPulseDelay = mMax(data.maxPulseDelay or 0, record.lastDelay)
+                    pulse(universe, record, tick)
+                else
+                    record.nextPulse = tick + PULSE_TICKS
+                end
+                hiveClock.add(clock, id, record.nextPulse)
             end
-            hiveClock.add(clock, id, record.nextPulse)
         else
             forget(data, id)
         end

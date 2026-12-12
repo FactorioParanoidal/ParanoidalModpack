@@ -31,6 +31,10 @@ end
 local function setPlanetAISettings(root)
 	local universe = storage.universe
 	local title_table = root["rampantFixed--planetAISettings_table"]
+    -- The open dialog may predate a change to the set of planets.
+    for name in pairs(universe.planetAISettings) do
+        if not title_table["rampantFixed_AIStatus_"..name] then return end
+    end
 	for planetName ,planetAISetting in pairs(universe.planetAISettings) do
 		local NewAI = title_table["rampantFixed_AIStatus_"..planetName].selected_index
 		local NewMinEvo, NewPeacePeriod = aiPredicates.planetTruceValues(planetName, planetAISetting,
@@ -178,7 +182,7 @@ local function surfaceStatusClick(guiElement)
 		return
 	end
 	local universe = storage.universe
-	
+    if guiElement.tags.surfaceRevision ~= (universe.surfaceRevision or 0) then return end
 	local newStatus = setSurfaceStatus(surface, not constants.SURFACE_IGNORED(surface, universe))
 	
 	guiElement.caption = surfaceStatusCaption(newStatus)
@@ -252,7 +256,7 @@ local function create_surfaceIteraction_frame(player)
 		local surfaceName = surface.name
 		if not constants.isExcludedSurface(surfaceName) then
 			title_table.add{type="label", name="rampantFixed_surfaceName_"..tostring(surface.index), caption=surfaceName}
-			title_table.add{type="button", name="rampantFixed_surfaceStatus_"..tostring(surface.index), caption=surfaceStatusCaption(constants.SURFACE_IGNORED(surface, universe)), style = "rampantFixed_surfaceStatus_button"}
+			title_table.add{type="button", name="rampantFixed_surfaceStatus_"..tostring(surface.index), tags={surfaceRevision=universe.surfaceRevision or 0}, caption=surfaceStatusCaption(constants.SURFACE_IGNORED(surface, universe)), style = "rampantFixed_surfaceStatus_button"}
 		end
 	end	
 end

@@ -988,12 +988,35 @@ end
 ----------------------------------------------------------------------------------------------------------------------
 -- life cycle
 
+-- A disabled surface stops new orders, not champion health/loot tracking.
+-- Preserve the global cap on living champions, including paused ones.
+function champions.pauseSurface(universe, index)
+    local data = universe.champions
+    if not data then return end
+    for _, record in pairs(data.units) do
+        local entity = record.entity
+        if record.surfaceIndex == index and entity and entity.valid and not record.died then
+            if record.group and record.group.valid then record.group.destroy() end
+            record.group = nil
+            local cmd = entity.commandable
+            if cmd and not cmd.parent_group then
+                cmd.set_command{type = defines.command.stop, ticks_to_wait = 1, distraction = defines.distraction.none}
+            end
+            if record.state == "retreat" then removeShield(record) end
+            record.paused = true
+        end
+    end
+end
+
 local function stepRecord(universe, data, record, tick)
     local map = universe.maps[record.surfaceIndex]
-    if not map then
-        return
-    end
     local entity = record.entity
+    if not map or map.surface ~= entity.surface then return end
+    if record.paused then
+        if map.indexing then return end
+        record.paused = nil
+        if record.state == "retreat" then startRetreat(universe, record, tick); return end
+    end
     local state = record.state
     if state == "attack" then
         local group, regrouped = ensureGroup(record)
@@ -1100,7 +1123,7 @@ end
 function champions.onDamaged(universe, event, record)
     local entity = event.entity
     local damage = mMax(0, event.final_damage_amount)
-    if record.state == "retreat" then
+    if record.state == "retreat" and not record.paused then
         damage = damage * RETREAT_DAMAGE_K
     end
     record.pool = record.pool - damage

@@ -174,6 +174,7 @@ local mRandom = math.random
 
 local tRemove = table.remove
 
+local surfaceState = {}
 local sSub = string.sub
 local ShowNewBaseAligments = baseUtils.ShowNewBaseAligments
 local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
@@ -256,7 +257,7 @@ local function onChunkDeleted(event)
     end
 end
 
-local function prepMap(surface)
+local function prepMap(surface, manual)
     local surfaceIndex = surface.index
 
     if not universe.maps then
@@ -408,7 +409,14 @@ local function prepMap(surface)
     -- and FactorySearch. The processor checks validity before every batch.
     map.indexing = true
     map.chunkIterator = surface.get_chunks()
-    map.firstStateTick = game.tick
+    local previous = universe.disabledAI and universe.disabledAI[surfaceIndex]
+    map.firstStateTick = previous and previous.start or (manual and 0 or game.tick)
+    if previous then
+        map.truceEndTick, map.externalWaveSize = previous.ends, previous.wave
+        universe.disabledAI[surfaceIndex] = nil
+    elseif manual then
+        map.truceEndTick = 0
+    end
 end
 
 local function setNewEnemySide()
@@ -707,7 +715,7 @@ local function onDeath(event)
 						local commandable = entity.commandable
 						local group = commandable and commandable.parent_group
 						local squad = group and universe.groupNumberToSquad[group.unique_id]
-						if squad and aiBrain.field.modeCurrent(map, squad) then
+						if squad and squad.map == map and aiBrain.field.modeCurrent(map, squad) then
                             local hostileLoss = universe.activePlayerForceSet and universe.activePlayerForceSet[event.force.name]
                             if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick) end
                             local adverse
@@ -1115,6 +1123,7 @@ local function onGroupFinishedGathering(event)
 		return		
 	end
 	local squad = universe.groupNumberToSquad[group.unique_id]
+    if squad and squad.map ~= map then return end
 	if (not group.is_script_driven) or (squad and not squad.vengence) then
 		if (not group.is_script_driven) and (not settings.global["rampantFixed--allowDaytimeNonRampantActions"].value) then
 			if (map.state == constants.AI_STATE_PEACEFUL) or (universe.aiNocturnalMode and (group.surface.darkness <= 0.65)) then
@@ -1248,17 +1257,32 @@ end
 local function onSurfaceCreated(event)
 	local surface = game.surfaces[event.surface_index]
 	if surface and surface.valid and not universe.maps[event.surface_index] and not SURFACE_IGNORED(surface, universe) then
-		prepMap(surface)
-		local map = universe.maps[event.surface_index]
-		if map then
-			map.firstStateTick = game.tick
-		end	
+        prepMap(surface, event.manual)
 	end	
 end
 
 local function onSurfaceDeleted(event)
     local surfaceIndex = event.surface_index
-    if (universe.mapIterator == surfaceIndex) then
+    local oldMap = universe.maps[surfaceIndex]
+    if event.manual then
+        if oldMap then
+            champions.pauseSurface(universe, surfaceIndex)
+            universe.disabledAI = universe.disabledAI or {}
+            universe.disabledAI[surfaceIndex] = {start = oldMap.firstStateTick or 0,
+                ends = oldMap.truceEndTick or 0, wave = oldMap.externalWaveSize}
+        end
+    else
+        if universe.disabledAI then universe.disabledAI[surfaceIndex] = nil end
+        if not event.cleared then
+            if universe.surfaceIgnoringSet then universe.surfaceIgnoringSet[surfaceIndex] = nil end
+            if universe.newSurfaceStasus then universe.newSurfaceStasus[surfaceIndex] = nil end
+            universe.surfaceRevision = (universe.surfaceRevision or 0) + 1
+        end
+        superHives.retireSurface(universe, surfaceIndex)
+        squadCompression.retireSurface(universe, surfaceIndex)
+    end
+    if universe.resourceSurface == surfaceIndex then universe.resourceSurface = nil end
+    if (universe.mapIterator == surfaceIndex) or universe.activeMap == oldMap then
         universe.mapIterator, universe.activeMap = nil, nil
     end
     if (universe.suspendMapsIterator == surfaceIndex) then
@@ -1267,7 +1291,6 @@ local function onSurfaceDeleted(event)
 	
     if universe.processMapAIIterator == surfaceIndex then universe.processMapAIIterator = nil end
     if universe.colonySurface==surfaceIndex then aiBrain.colony.invalidate(universe,game.tick) end
-    local oldMap = universe.maps[surfaceIndex]
     if oldMap then aiBrain.field.forgetMap(oldMap) end
 	universe.maps[surfaceIndex] = nil
 	--game.print("onSurfaceDeleted: surfaceIndex =".. tostring(surfaceIndex))	-- debug
@@ -1551,17 +1574,12 @@ local function processPlanetAISettings()
 					universe.surfaceIgnoringSet[surface.index] = nil
 					if (planetAISetting.AI == 1) then
 						if universe.maps[surface.index] then
-							onSurfaceDeleted({surface_index = surface.index})
+                            onSurfaceDeleted({surface_index = surface.index, manual = true})
 							-- game.print({"description.rampantFixed--AI_PlanetOff", planetName})	-- debug			
 						end	
 					else
 						if not universe.maps[surface.index] then
-							onSurfaceCreated({surface_index = surface.index})
-							local map = universe.maps[surface.index]
-							if map then
-								map.firstStateTick = 0		-- prevent cheating by on/off AI
-								map.truceEndTick = 0
-							end
+                            onSurfaceCreated({surface_index = surface.index, manual = true})
 							-- game.print({"description.rampantFixed--AI_PlanetOn", planetName})	-- debug			
 						end
 					end
@@ -1576,16 +1594,16 @@ local function processPlanetAISettings()
 	if planetAISetting and planetAISetting.changed then
 		for _,surface in pairs(game.surfaces) do
 			if (not constants.isExcludedSurface(surface.name)) and not universe.planetAISettings[surface.name] then
+                universe.surfaceIgnoringSet[surface.index] = nil
 				if (planetAISetting.AI == 1) then
 					if universe.maps[surface.index] then
-						onSurfaceDeleted({surface_index = surface.index})
+                        onSurfaceDeleted({surface_index = surface.index, manual = true})
 						-- game.print({"description.rampantFixed--AI_PlanetOff", surface.name})			
 					end	
 				else
-					if not universe.maps[surface.index] then
-						onSurfaceCreated({surface_index = surface.index})
-						-- game.print({"description.rampantFixed--AI_PlanetOn", surface.name})			
-					end
+                    if not universe.maps[surface.index] then
+                        onSurfaceCreated({surface_index = surface.index, manual = true})
+                    end
 				end							
 			end
 		end
@@ -1598,15 +1616,16 @@ local function processNewSurfaceStasus(universe)
 		return
 	end	
 	for surface_index, newStasus in pairs (universe.newSurfaceStasus) do
-		if newStasus == "create" then
-			if not universe.maps[surface_index] then
-				onSurfaceCreated({surface_index = surface_index})
-			end	
-		elseif newStasus == "delete" then
-			if universe.maps[surface_index] then
-				onSurfaceDeleted({surface_index = surface_index})
-			end	
-		end		
+        local surface = game.surfaces[surface_index]
+        if surface and surface.valid and not constants.isExcludedSurface(surface.name) then
+            if newStasus == "create" then
+                universe.surfaceIgnoringSet[surface_index] = 0
+                onSurfaceCreated({surface_index = surface_index, manual = true})
+            elseif newStasus == "delete" then
+                universe.surfaceIgnoringSet[surface_index] = 1
+                if universe.maps[surface_index] then onSurfaceDeleted({surface_index = surface_index, manual = true}) end
+            end
+        end
 	end
 	universe.newSurfaceStasus = nil	
 end
@@ -1631,26 +1650,43 @@ local function onScriptTriggerEffect(event)
 end
 
 local function nextTickMap(maps, cursor)
+    if cursor and not maps[cursor] then cursor = nil end
     local index, map = next(maps, cursor)
     local firstIndex, firstMap
     if not index then
         firstIndex, firstMap = next(maps)
         index, map = firstIndex, firstMap
     end
-    local start = index
+    local start, fallback = index, map
     for scanned = 1, 1001 do
         if not map or not map.suspended or map.surface.name == "nauvis" then
             return index, map
         end
-        -- Keep the old scan limit and fallback when no eligible map was found.
-        if scanned == 1001 then return firstIndex or index, firstMap or map end
+        -- All asleep: rotate the fallback too, so no surface is pinned forever.
+        if scanned == 1001 then return start, fallback end
         index, map = next(maps, index)
         if not index then
             firstIndex, firstMap = next(maps)
             index, map = firstIndex, firstMap
         end
-        if index == start then return firstIndex, firstMap end
+        if index == start then return start, fallback end
     end
+end
+
+-- A separate bounded turn prevents the 8/16-tick phases from locking to
+-- one surface. Weight long queues, but cap the wait imposed on smaller maps.
+function surfaceState.scanResources(u, tick)
+    local key = u.resourceSurface
+    local map = key and u.maps[key]
+    if not map or (u.resourceTurns or 0) <= 0 then
+        key, map = next(u.maps, map and key or nil)
+        if not map then key, map = next(u.maps) end
+        if not map then return end
+        u.resourceSurface = key
+        u.resourceTurns = map.suspended and 1 or math.min(8, math.max(1, math.ceil(#map.processQueue / 128)))
+    end
+    u.resourceTurns = u.resourceTurns - 1
+    scanResourceMap(map, tick)
 end
 
 script.on_event(defines.events.on_tick,
@@ -1680,15 +1716,16 @@ script.on_event(defines.events.on_tick,
                         universe.processedChunks = 0
                         universe.activeMap = map
                     end
-					if not map then
-						if universe.mapIterator then 
-							universe.maps[universe.mapIterator] = nil
-							universe.mapIterator = nil
-						end	
-                        processPendingChunks(universe, tick)
-                        processScanChunks(universe)
+                    if not map then
+                        if pick == 0 then
+                            processPendingChunks(universe, tick)
+                            processScanChunks(universe)
+                            recycleBases(universe, tick)
+                        end
+                        processPendingMutations(universe)
+                        processActiveNests(universe, tick)
                         processDecompressQueue(universe)
-                        universe.processedChunks = universe.processedChunks + PROCESS_QUEUE_SIZE
+                        processSquads(universe)
 						return
 					end	
 					
@@ -1715,7 +1752,7 @@ script.on_event(defines.events.on_tick,
                      elseif (pick == 4) then
 						-- every 16 ticks (was 8): resources change slowly, the scan cost as much as the pheromone pass
 						if (tick % 16) == 4 then
-							scanResourceMap(map, tick)
+							surfaceState.scanResources(universe, tick)
 						end
                     elseif (pick == 5) then
                         scanEnemyMap(map, tick)
@@ -1773,7 +1810,8 @@ script.on_nth_tick(5000,
 			---
 			if universe.nonRampantSquads then
 				for i, squad in pairs(universe.nonRampantSquads) do
-					if not (squad.group and squad.group.valid) then
+					local group = squad.group
+                    if not (group and group.valid and universe.maps[group.surface.index] == squad.map) then
 						universe.nonRampantSquads[i] = nil
 					end	
 				end
@@ -2236,7 +2274,7 @@ end
 
 script.on_event(defines.events.on_surface_deleted, onSurfaceDeleted)
 script.on_event(defines.events.on_surface_cleared, function(event)
-    onSurfaceDeleted(event)
+    onSurfaceDeleted{surface_index = event.surface_index, cleared = true}
     onSurfaceCreated(event)
 end)
 script.on_event(defines.events.on_surface_created, onSurfaceCreated)

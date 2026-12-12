@@ -227,22 +227,20 @@ end
 -- drops cold entries, HEAT_PRUNE_PER_SCAN per call; the traversal resumes on the next call
 local function pruneHeat(map, ai, tick)
     local heat = ai.heat
-    local key = ai.heatPruneKey
-    if key and (heat[key] == nil) then
-        key = nil       -- the stored key was removed (or entries were added since): start over
-    end
+    -- Keep the next live key, never the just-deleted one. An old saved cursor
+    -- can cost one extra visit on resume, but cannot skip the rest of the map.
+    local chunk = ai.heatPruneKey
+    if not (chunk and heat[chunk]) then chunk = next(heat) end
     for _ = 1, HEAT_PRUNE_PER_SCAN do
-        local chunk, record = next(heat, key)
-        if not chunk then
-            key = nil
-            break
-        end
+        if not chunk then break end
+        local record = heat[chunk]
+        local following = next(heat, chunk)
         if (decayed(record.v, record.t, tick) < 0.5) or (not aiBrain.chunkIsLive(map, chunk)) then
-            heat[chunk] = nil   -- clearing fields during a traversal is allowed
+            heat[chunk] = nil
         end
-        key = chunk
+        chunk = following
     end
-    ai.heatPruneKey = key
+    ai.heatPruneKey = chunk
 end
 
 -- on_tick every 600 ticks
