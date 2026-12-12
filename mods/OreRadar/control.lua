@@ -130,14 +130,18 @@ local function reveal_ore(surface, force, index)
     local count = #index.chunks
     if count == 0 then break end
     local position = index.chunks[math.random(count)]
-    if surface.count_entities_filtered{area = area(position), type = "resource", limit = 1} == 0 then
-      -- Swap with the last entry instead of shifting a potentially large ore index.
-      remove_chunk(index, position)
-    elseif not force.is_chunk_charted(surface, position) then
-      chart_chunk(force, surface, position)
-      return true
-    else
-      fallback = fallback or position
+    -- Keep every draw. The fallback was already checked in this scan; no world
+    -- change or remote call intervenes before we either chart or try another pick.
+    if position ~= fallback then
+      if surface.count_entities_filtered{area = area(position), type = "resource", limit = 1} == 0 then
+        -- Swap with the last entry instead of shifting a potentially large ore index.
+        remove_chunk(index, position)
+      elseif not force.is_chunk_charted(surface, position) then
+        chart_chunk(force, surface, position)
+        return true
+      else
+        fallback = fallback or position
+      end
     end
   end
   -- Every pick was already known: refresh one of them, as the 1.1 radar did.
@@ -427,5 +431,11 @@ script.on_event(defines.events.on_chunk_deleted, function(event)
 end)
 
 script.on_event({defines.events.on_surface_deleted, defines.events.on_surface_cleared}, function(event)
-  storage.surfaces[event.surface_index] = nil
+  local index = storage.surfaces[event.surface_index]
+  if index then
+    storage.surfaces[event.surface_index] = nil
+    -- Queued jobs still hold the old identity until their FIFO turn. work_step
+    -- rejects that identity before reading the index, so release its bulk now.
+    index.chunks, index.lookup = nil, nil
+  end
 end)
