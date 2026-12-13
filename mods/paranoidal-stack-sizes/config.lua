@@ -264,6 +264,7 @@ C.inherited_defaults = {
 }
 
 C.exceptions = {
+    {source = "copper-wire-coil", size = 400, names = {"angels-wire-coil-copper"}},
     {source = "factorissimo-empty-factories", mod = "Paranoidal-factorissimo-4", size = 2, names = {"factory-1", "factory-2", "factory-3", "factory-4"}},
     {source = "seafloor-pumps", mod = "zzzparanoidal", size = 20, names = {"angels-seafloor-pump", "paranoidal-seafloor-pump-2", "paranoidal-seafloor-pump-3"}},
     {source = "approved-15", size = 10, names = {"y_alien_solar2", "bi-wooden-chest-giga"}},

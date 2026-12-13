@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Cast two steel gear stacks with 48 molten steel and water, or four with 84 molten steel and coolant, down from 80 and 140. Each stack still yields five gears.
+    - Sinter 12 tungsten gears without a die or 13 with sand dies instead of 9 or 11. Metal dies still yield 15 gears.
+    - Unwind four insulated wire coils into 12 insulated cables instead of 20. Casting batches and direct coil uses are unchanged.
     - Remove selected duplicate research requirements for science packs, quality modules and production chains only when the alternative path exists.
     - Add an optional per-player symbol grid for turret priority groups. Share the selection with the checkboxes, show group counts in tooltips and load the symbols from one compressed atlas.
     - Use two columns of checkboxes for turret priority groups. Show how many targets each action changes and ask before clearing the whole list.
@@ -24,6 +27,8 @@ Version: 8.1.32
   Compatibility:
     - Standard Paranoidal no longer ships Angel's Industries or its graphics pack. Kept the used menu rows, platinum component icons, the existing inserter recipe chain and the blue-deuterium palette.
   Bugfixes:
+    - Restore the 300 °C spent coolant output of fast insulated wire coil casting so it needs cooling before filtration.
+    - Require strand casting II for alloy smelting III so its fast invar, cobalt steel and gunmetal rolls have the required machine and coolant technology.
     - Require the sources of orbital data for assembling machines VIII-IX and power armor IV-V, depleted uranium plates for machine IX, advanced circuits for the first vehicle roboport and the cokery for charcoal. Unlock the lighted Yuoki substation alongside the standard one.
     - Keep chromium and manganese smelting under their ingot unlocks with either Remelting setting. Disable empty tiers without dependants on new maps; keep research IDs and the existing evolution accounting on saves.
     - The optional Bob fluid furnace can output a smelted plate and slag together.

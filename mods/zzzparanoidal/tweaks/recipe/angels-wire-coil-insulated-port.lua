@@ -100,7 +100,7 @@ data:extend({
 			{ type = "item", name = "angels-wire-coil-insulated", amount = 4 },
 		},
 		results = {
-			{ type = "item", name = "bob-insulated-cable", amount = 20 },
+			{ type = "item", name = "bob-insulated-cable", amount = 12 },
 		},
 		main_product = "bob-insulated-cable",
 	},

@@ -406,7 +406,7 @@ data:extend({
 		enabled = false,
 		energy_required = 4,
 		ingredients = {
-			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 80 },
+			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 48 },
 			{ type = "fluid", name = "water", amount = 40 },
 		},
 		results = { { type = "item", name = "angels-steel-gear-wheel-stack", amount = 2 } },
@@ -434,7 +434,7 @@ data:extend({
 		enabled = false,
 		energy_required = 2,
 		ingredients = {
-			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 140 },
+			{ type = "fluid", name = "angels-liquid-molten-steel", amount = 84 },
 			{ type = "fluid", name = "angels-liquid-coolant", amount = 40, maximum_temperature = 50 },
 		},
 		results = {

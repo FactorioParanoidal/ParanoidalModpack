@@ -13,6 +13,7 @@ Date: 2026-11-10
     - Release completed planning rows as the ordered public audit is built.
     - Read each recipe's main category once and skip missing fuel/launch lists without allocating empty tables for every prototype. The selection boundary and rule precedence are unchanged.
   Changes:
+    - Increase copper wire coils per stack from 200 to 400, equivalent to 800 copper cables before productivity bonuses.
     - Paranoidal packaging: moved regression fixtures out of the distributed mod into the local test collection; stack rules and configuration are unchanged by this packaging change.
   Features:
     - Centralized Paranoidal stack-size configuration: Bob/Angels/BI compatibility, category rules ported from ReStack (Optera), module items, ammo, energy fuels and the 15 approved item exceptions.

@@ -25,7 +25,8 @@ local recipes = {
 	["angels-wire-coil-insulated-casting-fast"] = {
 		ingredients = { fluid("angels-liquid-rubber", 18), fluid("angels-liquid-molten-tin", 224),
 			fluid("angels-liquid-molten-copper", 224), fluid("angels-liquid-coolant", 40) },
-		results = { item("angels-wire-coil-insulated", 32), fluid("angels-liquid-coolant-used", 40) } },
+		results = { item("angels-wire-coil-insulated", 32),
+			{ type = "fluid", name = "angels-liquid-coolant-used", amount = 40, temperature = 300 } } },
 	["bob-titanium-gear-wheel"] = { ingredients = { item("bob-titanium-plate", 1) } },
 	["bob-large-accumulator-2"] = { ingredients = {
 		item("accumulator", 1), item("steel-plate", 2), item("advanced-circuit", 2), item("bob-battery-2", 10) } },

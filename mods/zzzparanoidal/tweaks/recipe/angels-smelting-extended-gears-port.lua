@@ -150,7 +150,7 @@ local gear_alloys = {
 	{ metal = "titanium",     gear = "bob-titanium-gear-wheel" },
 	{ metal = "brass",        gear = "bob-brass-gear-wheel" },
 	{ metal = "cobalt-steel", gear = "bob-cobalt-steel-gear-wheel" },
-	{ metal = "tungsten",     gear = "bob-tungsten-gear-wheel", sinter = true },
+	{ metal = "tungsten",     gear = "bob-tungsten-gear-wheel", sinter = true, regular_yield = 12, sand_yield = 13 },
 }
 
 for _, m in ipairs(gear_alloys) do
@@ -181,7 +181,7 @@ for _, m in ipairs(gear_alloys) do
 		enabled = false,
 		auto_recycle = false,
 		ingredients = { regular_input },
-		results = { { type = "item", name = gear, amount = 9 } },
+		results = { { type = "item", name = gear, amount = m.regular_yield or 9 } },
 		order = "yc",
 		crafting_machine_tint = tint,
 	})
@@ -200,7 +200,7 @@ for _, m in ipairs(gear_alloys) do
 			{ type = "item", name = "ASE-sand-die", amount = 2 },
 		},
 		results = {
-			{ type = "item", name = gear, amount = 11 },
+			{ type = "item", name = gear, amount = m.sand_yield or 11 },
 			{ type = "item", name = "angels-solid-sand", amount = 5 },
 		},
 		main_product = gear,

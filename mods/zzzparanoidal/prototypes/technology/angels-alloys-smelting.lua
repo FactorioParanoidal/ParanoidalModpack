@@ -63,6 +63,7 @@ data:extend({
 		upgrade = true,
 		prerequisites = {
 			"angels-alloys-smelting-2",
+			"angels-strand-casting-2",
 			"angels-gold-smelting-1",
 			"angels-silver-smelting-1",
 			"angels-titanium-smelting-1",
