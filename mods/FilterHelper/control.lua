@@ -42,15 +42,13 @@ local function get_player_global(player_index)
 end
 
 local fuel_category_to_items_cache
+local empty = {}
 local function get_items_by_fuel_category(fuel_category)
-    if not settings.global["fh-add-fuel-items"].value then
-        return {}
-    end
     if not fuel_category_to_items_cache then
         fuel_category_to_items_cache = {}
         for _, item_prototype in pairs(prototypes.item) do
             -- Factorio 2.1: an item lists its fuel categories (fuel_categories, nil when empty).
-            for _, item_fuel_category in pairs(item_prototype.fuel_categories or {}) do
+            for _, item_fuel_category in pairs(item_prototype.fuel_categories or empty) do
                 if not fuel_category_to_items_cache[item_fuel_category] then
                     fuel_category_to_items_cache[item_fuel_category] = {}
                 end
@@ -58,17 +56,23 @@ local function get_items_by_fuel_category(fuel_category)
             end
         end
     end
-    return fuel_category_to_items_cache[fuel_category] or {}
+    return fuel_category_to_items_cache[fuel_category] or empty
 end
 
-local function spoil_closure(items, exclude_inputs)
-    local result = exclude_inputs and {} or table.deepcopy(items)
-    while next(items) do
-        local new_items = {}
+local function spoil_closure(items)
+    -- Rows are read-only here. Copy the index only if a new product is found.
+    local result = items
+    while items do
+        local new_items
         for _, item in pairs(items) do
             local item_prototype = prototypes.item[item.name]
             local spoil_result = item_prototype and item_prototype.spoil_result
             if spoil_result and not result[fh_util.make_item_id(spoil_result.name, item.quality)] then
+                if result == items then
+                    result = {}
+                    for key, row in pairs(items) do result[key] = row end
+                end
+                new_items = new_items or {}
                 fh_util.add_item_to_table(new_items, spoil_result, item.quality)
                 fh_util.add_item_to_table(result, spoil_result, item.quality)
             end
@@ -397,11 +401,9 @@ end
 ---@param items table<string, ItemWithQuality>
 ---Adds to the filter item list based on the fuel the entity burns
 function FilterHelper.add_items_fuel_entity_input(entity, items)
-    if not (entity.burner and entity.burner.valid) then
-        return
-    end
-
-    for fuel_category, _ in pairs(entity.burner.fuel_categories) do
+    local burner = entity.burner
+    if not (burner and burner.valid and settings.global["fh-add-fuel-items"].value) then return end
+    for fuel_category in pairs(burner.fuel_categories) do
         for _, item_prototype in pairs(get_items_by_fuel_category(fuel_category)) do
             fh_util.add_item_to_table(items, item_prototype)
         end
@@ -412,11 +414,9 @@ end
 ---@param items table<string, ItemWithQuality>
 ---Adds to the filter item list based on the fuel the entity burns, burnt/spoiler result
 function FilterHelper.add_items_fuel_entity_output(entity, items)
-    if not (entity.burner and entity.burner.valid) then
-        return
-    end
-
-    for fuel_category, _ in pairs(entity.burner.fuel_categories) do
+    local burner = entity.burner
+    if not (burner and burner.valid and settings.global["fh-add-fuel-items"].value) then return end
+    for fuel_category in pairs(burner.fuel_categories) do
         for _, item_prototype in pairs(get_items_by_fuel_category(fuel_category)) do
             fh_util.add_item_to_table(items, item_prototype.burnt_result)
             fh_util.add_item_to_table(items, item_prototype.spoil_result)
