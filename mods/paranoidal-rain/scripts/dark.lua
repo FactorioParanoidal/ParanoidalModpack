@@ -39,16 +39,16 @@ local function view_character(player)
   if character and character.valid and character.surface_index == player.surface_index then return character end
 end
 
-local function corners(player, character)
+local function corners(player, character, position)
   if character then
     return { entity = character, offset = { -HALF_W, -HALF_H } }, { entity = character, offset = { HALF_W, HALF_H } }
   end
-  local p = player.position
+  local p = position or player.position
   return { p.x - HALF_W, p.y - HALF_H }, { p.x + HALF_W, p.y + HALF_H }
 end
 
-local function draw(player, color, ttl, character)
-  local left_top, right_bottom = corners(player, character)
+local function draw(player, color, ttl, character, position)
+  local left_top, right_bottom = corners(player, character, position)
   return rendering.draw_rectangle { color = color, filled = true, left_top = left_top,
     right_bottom = right_bottom, surface = player.surface, players = { player.index }, render_mode = "game",
     time_to_live = ttl }
@@ -64,24 +64,25 @@ function M.update(index, players, alpha)
   end
   for i = 1, #players do
     local player = players[i]
-    local d = list[player.index]
+    local player_index = player.index
+    local d = list[player_index]
     if alpha <= 0.003 then
-      if d then drop(list, player.index) end
+      if d then drop(list, player_index) end
     else
       local obj = d and object(d.id)
       local character = view_character(player)
       local wants = character and "entity" or "position"
-      local moved = false
-      if d and d.mode == "position" then
-        local p = player.position
+      local moved, p = false, nil
+      if d and d.mode == "position" and not character then
+        p = player.position
         local dx, dy = p.x - d.x, p.y - d.y
         moved = dx * dx + dy * dy > MOVE * MOVE
       end
       if not (obj and obj.valid) or d.surface ~= index or d.mode ~= wants or d.character ~= character or moved then
-        if d then drop(list, player.index) end
-        local new = draw(player, { 0, 0, 0, alpha }, nil, character)
-        local p = player.position
-        list[player.index] = { id = new.id, surface = index, mode = wants, character = character,
+        if obj and obj.valid then obj.destroy() end
+        p = p or player.position
+        local new = draw(player, { 0, 0, 0, alpha }, nil, character, p)
+        list[player_index] = { id = new.id, surface = index, mode = wants, character = character,
           x = p.x, y = p.y, alpha = alpha }
       elseif math.abs(d.alpha - alpha) > 0.003 then
         obj.color = { 0, 0, 0, alpha }
