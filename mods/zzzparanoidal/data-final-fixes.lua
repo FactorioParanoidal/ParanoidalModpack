@@ -409,6 +409,7 @@ end
 -- Ветка качества: ранний модуль качества и тиры из двух предыдущих (до пересборки переработки).
 require("tweaks.recipe.quality-modules")
 require("tweaks.technology.gem-consumer-prerequisites") -- После переноса открытий схем качества.
+require("tweaks.technology.repeated-prerequisites") -- Проверенные повторы после сборки веток науки и качества.
 -- Пластина из слитка в печи (лестница качества): до anti-exploit и пересборки переработки.
 require("tweaks.recipe.ingot-plate-smelting")
 -- Слоты модулей АМ7–9 и электронных сборщиков 4–5 (лестница качества).

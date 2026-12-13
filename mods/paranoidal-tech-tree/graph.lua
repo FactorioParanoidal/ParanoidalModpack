@@ -150,6 +150,36 @@ function M.stale(g, source)
   return count ~= #g.names
 end
 
+-- Presentation only. Start at every direct neighbour, so a link reached again
+-- after at least one step has an alternative path. Walk the union just once.
+function M.split_links(g, technologies, done, names, direction)
+  if #names < 2 or next(g.cycles) then return names, {} end
+  local seen, via, stack = {}, {}, {}
+  local function visit(name)
+    if seen[name] == nil then
+      local t = technologies[name]
+      seen[name] = not done[name] and not g.trigger[name] and g.nodes[name] ~= nil
+        and t ~= nil and t.enabled
+      if seen[name] then stack[#stack + 1] = name end
+    end
+    return seen[name]
+  end
+  for _, name in ipairs(names) do visit(name) end
+  if #stack < 2 then return names, {} end
+  while #stack > 0 do
+    local node = g.nodes[table.remove(stack)]
+    for _, name in ipairs(node[direction]) do
+      if visit(name) then via[name] = true end
+    end
+  end
+  local direct, folded = {}, {}
+  for _, name in ipairs(names) do
+    local list = via[name] and folded or direct
+    list[#list + 1] = name
+  end
+  return direct, folded
+end
+
 function M.chain(g, selected)
   local seen = {}
   local function visit(name)

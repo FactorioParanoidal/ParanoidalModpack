@@ -9,6 +9,7 @@ Version: 0.3.0
     - Filters: by status (can be researched now, waiting for a game action, queued, still locked, researched, disabled) and by science pack; the "Filters" button shows how many are active.
     - Quick actions on cards: Shift+click adds the technology to the queue, Ctrl+click sets it as the goal; the result is shown at the cursor.
   Features:
+    - Fold repeated links in the selected technology's prerequisites and successors. Expand each group in place without changing the research plan or queue.
     - Search keeps its results when a found technology is selected; Enter selects the first match; the game's "focus search" key (Ctrl+F) puts the cursor into the search field; results are one grid with the science pack icon at the name and "Unlocks: <name>" when a technology was found by what it unlocks.
     - Search translations (technology names, then what they unlock) are requested in the background from joining the game, not only while the window is open; already translated names are kept when the technology graph is rebuilt. While the translation is incomplete, "Search is getting ready: N%" is shown on the toolbar.
     - Selected technology panel: description, level, cost with the research time of one lab (with the research speed bonus), what it gives - unlocked recipes and bonuses with the game's own texts and icons (for example "Character inventory slots: +10") - and the time of the whole path.
@@ -31,6 +32,7 @@ Version: 0.3.0
     - Reuse the score of a single successor on acyclic paths; count shared descendants only once at branches.
     - Reuse technology handles, research ingredients and science-pack classifications within a graph build. The background search and graph order are unchanged.
   Bugfixes:
+    - Refresh stored research paths and unlock search results for the revised tech tree, including saves made with the window open.
     - Use and name the viewed surface when forecasting the change in enemy evolution.
     - Retires a removed player's preferences and search state without resetting them on reconnect.
     - Retires goals of merged forces, keeps the destination goal, and prevents inheritance at a reused force index.

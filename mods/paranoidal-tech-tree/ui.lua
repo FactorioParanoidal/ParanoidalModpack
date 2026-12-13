@@ -514,6 +514,7 @@ end
 function M.tree(p, focus)
   local s, g = state(p), graph(p)
   if not (root(p) and s.scroll and s.scroll.valid) then return end
+  s.tree_serial = g.serial
   s.scroll.clear(); s.cards = {}; s.refs = {}; s.headers = {}; s.era_labels = {}; s.open_now = {}; s.blocks = {}
   s.reasons = {}; s.first_shown = nil
   local ctx = context(p)
@@ -704,6 +705,28 @@ local function tech_table(parent, p, names, ctx)
   return tbl
 end
 
+local function show_links(group, expanded)
+  group.table.visible = expanded
+  group.button.caption = expanded and {"ptt.fold-links"} or {"ptt.more-links", group.count}
+end
+
+local function link_section(body, p, ctx, direction, names)
+  local s = state(p)
+  section(body, {"ptt." .. direction})
+  if #names == 0 then
+    text(body, {"ptt." .. direction .. "-none"}, s.panel_width - 36).style.font_color = COLORS.dim
+    return
+  end
+  local direct, folded = G.split_links(ctx.g, p.force.technologies, ctx.done, names, direction)
+  tech_table(body, p, direct, ctx)
+  if #folded == 0 then return end
+  local toggle = button(body, "toggle_links", "", {direction=direction})
+  toggle.tooltip = {"ptt.fold-links-hint"}
+  local group = {button=toggle, table=tech_table(body, p, folded, ctx), count=#folded}
+  s.link_groups[direction] = group
+  show_links(group, s.expanded_links[direction] == s.selected)
+end
+
 local function slots(parent, s, list)
   local tbl = parent.add{type="table", column_count=panel_columns(s, 40)}
   for _, x in ipairs(list) do
@@ -738,6 +761,7 @@ function M.panel(p, queue_only)
     return
   end
   local body = s.panel; body.clear()
+  s.link_groups = {}; s.expanded_links = s.expanded_links or {}
   s.panel_buttons = {}; s.panel_add = {}; s.collect_panel_buttons = true
   local t = s.selected and p.force.technologies[s.selected]
   if s.panel_title and s.panel_title.valid then s.panel_title.caption = t and t.localised_name or {"ptt.selected"} end
@@ -869,13 +893,9 @@ function M.panel(p, queue_only)
     end
     if rest > 0 then text(body, {"ptt.path-more", rest, #plan.waves - MAX_WAVES}, width) end
   end
-  local parents = sorted_keys(t.prerequisites)
-  section(body, {"ptt.parents"})
-  if #parents > 0 then tech_table(body, p, parents, ctx) else text(body, {"ptt.parents-none"}, width).style.font_color = COLORS.dim end
   local node = ctx.g.nodes[t.name]
-  local children = node and node.children or {}
-  section(body, {"ptt.children"})
-  if #children > 0 then tech_table(body, p, children, ctx) else text(body, {"ptt.children-none"}, width).style.font_color = COLORS.dim end
+  link_section(body, p, ctx, "parents", sorted_keys(t.prerequisites))
+  link_section(body, p, ctx, "children", node and node.children or {})
   s.collect_panel_buttons = nil
 end
 
@@ -1013,6 +1033,7 @@ function M.close(p, keep_popups)
   -- Rebuilt from the filters, expansion choices and translations on every open.
   s.era_labels = nil; s.shown_eras = nil; s.open_now = nil; s.reasons = nil; s.pack_keys = nil
   s.nav_buttons = nil; s.nav_bars = nil; s.panel_buttons = nil; s.panel_add = nil
+  s.link_groups = nil
   s.panel_research = nil; s.panel_status = nil; s.panel_notice = nil
 end
 
@@ -1310,6 +1331,13 @@ function M.click(e)
     if e.shift and not tag.jump then quick_queue(p, tag.tech); after_change(p, true)
     elseif e.control and not tag.jump then quick_goal(p, tag.tech); after_change(p)
     else M.select(p, tag.tech, tag.jump) end
+  elseif a == "toggle_links" then
+    local group = s.link_groups and s.link_groups[tag.direction]
+    if group and group.button == e.element and group.table.valid then
+      local expanded = not group.table.visible
+      s.expanded_links[tag.direction] = expanded and s.selected or nil
+      show_links(group, expanded)
+    end
   elseif a == "settings" then toggle_popup(p, SETTINGS)
   elseif a == "help" then toggle_popup(p, HELP)
   elseif a == "settings_reset" then
@@ -1495,7 +1523,10 @@ function M.tick()
     local s = state(p)
     Search.step(p, s)
     if s.open and root(p) then
-      if s.search_due and game.tick >= s.search_due then s.search_due = nil; M.tree(p, false) end
+      if s.tree_serial ~= graph(p).serial then
+        -- A save can resume with the old window already open.
+        M.tree(p, false); M.panel(p)
+      elseif s.search_due and game.tick >= s.search_due then s.search_due = nil; M.tree(p, false) end
       if s.focus_due and game.tick >= s.focus_due then s.focus_due = nil; M.focus(p); s.focus_key = nil end
       if s.progress and s.progress.valid then
         s.progress.number = math.floor(p.force.research_progress * 100)

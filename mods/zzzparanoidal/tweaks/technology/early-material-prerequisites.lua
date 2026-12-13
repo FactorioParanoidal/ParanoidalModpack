@@ -28,6 +28,7 @@ local prerequisites = {
     { "petroleum-generator", "bob-steam-engine-3" },
     { "bob-robo-modular-1", "concrete" },
     { "bob-vehicle-roboport-equipment-1", "concrete" },
+    { "bob-vehicle-roboport-equipment-1", "advanced-circuit" }, -- Антенна и зарядная площадка.
     { "angels-bio-refugium-fish-2", "concrete" },
     { "angels-bio-refugium-fish-2", "angels-bio-temperate-farming-1" },
     { "roboport-interface", "bob-robo-modular-1" },
@@ -84,6 +85,7 @@ local prerequisites = {
     -- Машины и материалы для открываемых рецептов (аудит свежего дампа).
     { "angels-bio-paper-1", "angels-basic-chemistry" },
     { "angels-bio-wood-processing", "angels-bio-farm-1" },
+    { "angels-bio-wood-processing-2", "bi-tech-ash" }, -- Коксовая печь для древесного угля.
     { "angels-bio-processing-green", "angels-stone-smelting-1" },
     { "angels-bio-processing-green", "steel-processing" },
     { "angels-zinc-smelting-1", "remelting-alloy-mixer-1" },
@@ -105,6 +107,12 @@ local prerequisites = {
     { "remelting-alloy-mixer-3", "angels-bronze-smelting-3" },
     { "angels-brass-smelting-3", "remelting-alloy-mixer-3" },
     { "thorium-nuclear-fuel-reprocessing-2", "rocket-fuel" },
+    -- Данные нужны в рецептах, а не в цене исследований.
+    { "automation-8", "observation-satellite" },
+    { "bob-power-armor-4", "observation-satellite" },
+    { "automation-9", "space-lab" },
+    { "bob-power-armor-5", "space-lab" },
+    { "automation-9", "advanced-depleted-uranium-smelting-1" },
     -- Комплектующие фабрикатора и его шаттла, без переноса космических открытий.
     { "orbital-autonomous-fabricators", "advanced-material-processing-4" },
     { "orbital-autonomous-fabricators", "bob-drills-5" },

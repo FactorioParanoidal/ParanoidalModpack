@@ -30,12 +30,13 @@ function M.get(force)
   return goal
 end
 
--- Shared graph cache; built lazily per force, rebuilt when the visible set changes.
+-- A prerequisite-only update can keep both mod versions and the visible set unchanged.
+local GRAPH_REVISION = 1
 function M.graph(force)
   storage.native_graphs = storage.native_graphs or {}
   local index = force.index
   local g = storage.native_graphs[index]
-  if not g or g.force ~= force then
+  if not g or g.force ~= force or g.revision ~= GRAPH_REVISION then
     g = G.build(force.technologies, function(item)
       local proto = prototypes.item[item]
       local subgroup = proto and proto.subgroup
@@ -44,6 +45,7 @@ function M.graph(force)
     -- Serial of this build: background translation restarts its walk when the graph is replaced.
     storage.ptt_graph_serial = (storage.ptt_graph_serial or 0) + 1
     g.serial = storage.ptt_graph_serial
+    g.revision = GRAPH_REVISION
     g.force = force
     storage.native_graphs[index] = g
   end

@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Remove selected duplicate research requirements for science packs, quality modules and production chains only when the alternative path exists.
     - Add an optional per-player symbol grid for turret priority groups. Share the selection with the checkboxes, show group counts in tooltips and load the symbols from one compressed atlas.
     - Use two columns of checkboxes for turret priority groups. Show how many targets each action changes and ask before clearing the whole list.
     - Factory MK2 now requires two empty MK1 hulls, following the MK3 and MK4 progression. Packed factories are not ingredients.
@@ -23,6 +24,7 @@ Version: 8.1.32
   Compatibility:
     - Standard Paranoidal no longer ships Angel's Industries or its graphics pack. Kept the used menu rows, platinum component icons, the existing inserter recipe chain and the blue-deuterium palette.
   Bugfixes:
+    - Require the sources of orbital data for assembling machines VIII-IX and power armor IV-V, depleted uranium plates for machine IX, advanced circuits for the first vehicle roboport and the cokery for charcoal. Unlock the lighted Yuoki substation alongside the standard one.
     - Keep chromium and manganese smelting under their ingot unlocks with either Remelting setting. Disable empty tiers without dependants on new maps; keep research IDs and the existing evolution accounting on saves.
     - The optional Bob fluid furnace can output a smelted plate and slag together.
     - Apply the pumpjack head tint and playback speed to both graphics orientations; recolour technology masks without restoring the opacity of a baked layer.

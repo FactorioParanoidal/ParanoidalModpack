@@ -6,6 +6,8 @@ local moves = {
     { "lighted-bi-wooden-pole-huge", "lamp", "electric-energy-distribution-2" },
     { "bi-large-substation", "electric-energy-distribution-2", "bob-electric-substation-3" },
     { "lighted-bi-large-substation", "electric-energy-distribution-2", "bob-electric-substation-3" },
+    -- Yuoki назначает технологию обычной подстанции уже после генерации освещённой.
+    { "lighted-y-substation-h", "lamp", "yuoki-aeet" },
     -- Смешивание I/II открывается вместе со смешивателем, не задерживая обычную плавку.
     { "molten-bronze-alloy-mixing-1", "angels-bronze-smelting-1", "remelting-alloy-mixer-1" },
     { "molten-steel-alloy-mixing", "angels-steel-smelting-1", "remelting-alloy-mixer-1" },

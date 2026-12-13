@@ -5,8 +5,8 @@ local Goal = require("goal")
 local M = {}
 
 -- Unlock text format: one name per line, so a match can name the recipe or item it came from.
--- Older saves hold format 1 (names joined by spaces) and are translated again.
-local UNLOCK_FORMAT = 2
+-- Also invalidate old unlock text when recipes change owners without a version bump.
+local UNLOCK_FORMAT = 3
 local BUDGET = 32 -- requests per player per call (every 15 ticks)
 local SCAN = 256  -- technologies looked at per call, requests or not
 
