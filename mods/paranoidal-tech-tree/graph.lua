@@ -180,7 +180,10 @@ end
 
 function M.queue(force)
   local list, index = {}, {}
-  for i, t in ipairs(force.research_queue or {}) do list[i] = t.name; index[t.name] = i end
+  for i, t in ipairs(force.research_queue or {}) do
+    local name = t.name
+    list[i], index[name] = name, i
+  end
   return list, index
 end
 
@@ -232,7 +235,7 @@ function M.plan(g, force, target, done)
     return v
   end
   local plan = { target = target, set = set, count = #order, waves = {}, ready = {},
-    triggers = {}, blocked = {}, cost = {}, score = {}, wave = wave }
+    triggers = {}, blocked = {}, cost = {}, score = {}, wave = wave, order = {} }
   local cost = {}
   for _, n in ipairs(order) do
     local k = w(n)
@@ -243,8 +246,10 @@ function M.plan(g, force, target, done)
     elseif t.prototype.research_trigger then
       if k == 1 then plan.triggers[#plan.triggers + 1] = n end
     else
+      plan.order[#plan.order + 1] = n
+      local units = t.research_unit_count
       for _, i in ipairs(t.research_unit_ingredients or {}) do
-        cost[i.name] = (cost[i.name] or 0) + i.amount * t.research_unit_count
+        cost[i.name] = (cost[i.name] or 0) + i.amount * units
       end
     end
   end
@@ -279,17 +284,12 @@ function M.plan(g, force, target, done)
     return a < b
   end
   for _, list in pairs(plan.waves) do table.sort(list, better) end
-  for _, n in ipairs(plan.waves[1] or {}) do
-    local t = techs[n]
-    if t.enabled and not t.prototype.research_trigger then plan.ready[#plan.ready + 1] = n end
-  end
-  -- Queue candidates in topological order: earlier waves first, then by score.
-  plan.order = {}
-  for _, n in ipairs(order) do
-    local t = techs[n]
-    if t.enabled and not t.prototype.research_trigger then plan.order[#plan.order + 1] = n end
-  end
+  -- Eligible technologies were collected during costing. Wave 1 is the sorted prefix.
   table.sort(plan.order, better)
+  for _, n in ipairs(plan.order) do
+    if wave[n] ~= 1 then break end
+    plan.ready[#plan.ready + 1] = n
+  end
   for item, amount in pairs(cost) do plan.cost[#plan.cost + 1] = { name = item, amount = amount } end
   table.sort(plan.cost, function(a, b)
     local ra, rb = g.pack_rank[a.name] or 999, g.pack_rank[b.name] or 999
