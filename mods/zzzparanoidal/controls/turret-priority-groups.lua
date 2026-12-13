@@ -12,11 +12,9 @@ local M = {}
 local PREFIX = "pd_tpg_"
 local TYPES = {["ammo-turret"] = true, ["electric-turret"] = true, ["fluid-turret"] = true}
 -- Категории вкладки «Враги» (буква подгруппы paranoidal-enemies-<буква>-NNN).
-local CATEGORIES = {"a", "b", "c", "d", "e", "f", "g", "h", "i"}
+local symbols = require("prototypes.turret-priority-symbols")
+local CATEGORIES, FACTIONS = symbols.categories, symbols.factions
 local FLYERS = "c"
--- Фракции Rampant в порядке Paranoidal-Rampant, затем стихии Bob без пары у Rampant.
-local FACTIONS = {"neutral", "acid", "laser", "fire", "inferno", "wasp", "spawner", "electric", "physical", "troll",
-	"poison", "suicide", "nuclear", "energy-thief", "fast", "juggernaut", "arachnids", "piercing", "explosive"}
 local RAMPANT_KINDS = {"super-hive", "biter-spawner", "spitter-spawner", "hive", "biter", "spawn", "spitter", "flyer",
 	"worm"}
 local BOB_ELEMENTS = {"piercing", "electric", "acid", "explosive", "poison", "fire"}
@@ -67,48 +65,57 @@ local function load_groups()
 		local entry = base and by_name[base]
 		if entry then entry.copies[#entry.copies + 1] = name end
 	end
-	local categories, factions = {}, {}
+	-- One immutable bucket per type/faction pair. A hidden copy belongs to its base enemy's bucket.
+	local categories, factions, cells, by_pair = {}, {}, {}, {}
+	local flying, ground = {}, {}
 	for _, entry in ipairs(entries) do
 		table.sort(entry.copies)
+		local pair = entry.category .. ":" .. (entry.faction or "")
+		local cell = by_pair[pair]
+		if not cell then
+			cell = {category = entry.category, faction = entry.faction, enemies = 0, copies = 0}
+			by_pair[pair] = cell
+			cells[#cells + 1] = cell
+		end
+		cell.enemies = cell.enemies + 1
+		cell.copies = cell.copies + #entry.copies
+		local list = entry.category == FLYERS and flying or ground
+		list[#list + 1] = entry.name
+		by_name[entry.name] = cell
+		for _, copy in ipairs(entry.copies) do
+			list[#list + 1] = copy
+			by_name[copy] = cell
+		end
 		categories[entry.category] = true
 		if entry.faction then factions[entry.faction] = true end
 	end
 	local present_categories, present_factions = {}, {}
 	for _, c in ipairs(CATEGORIES) do if categories[c] then present_categories[#present_categories + 1] = c end end
 	for _, f in ipairs(FACTIONS) do if factions[f] then present_factions[#present_factions + 1] = f end end
-	groups = {entries = entries, categories = present_categories, factions = present_factions}
+	groups = {entries = entries, categories = present_categories, factions = present_factions,
+		cells = cells, by_name = by_name, flying = flying, ground = ground}
 	return groups
 end
 
--- Записи под выбор игрока: {names = имена в порядке вкладки (враг, затем его копии), enemies, copies}.
-local function matching(choice, predicate)
-	local names, enemies, copies = {}, 0, 0
+-- Only mutations need the ordered names. Never concatenate buckets: the tab can interleave them.
+local function matching_names(choice)
+	local names = {}
+	local any_type, any_faction = not next(choice.categories), not next(choice.factions)
 	for _, entry in ipairs(load_groups().entries) do
-		local ok
-		if predicate then
-			ok = predicate(entry)
-		else
-			ok = (not next(choice.categories) or choice.categories[entry.category])
-				and (not next(choice.factions) or (entry.faction and choice.factions[entry.faction]))
-		end
-		if ok then
+		if (any_type or choice.categories[entry.category]) and (any_faction or choice.factions[entry.faction]) then
 			names[#names + 1] = entry.name
-			enemies = enemies + 1
-			for _, copy in ipairs(entry.copies) do
-				names[#names + 1] = copy
-				copies = copies + 1
-			end
+			for _, copy in ipairs(entry.copies) do names[#names + 1] = copy end
 		end
 	end
-	return {names = names, enemies = enemies, copies = copies}
+	return names
 end
 
 local function flyers()
-	return matching(nil, function(entry) return entry.category == FLYERS end).names
+	return load_groups().flying
 end
 
 local function not_flyers()
-	return matching(nil, function(entry) return entry.category ~= FLYERS end).names
+	return load_groups().ground
 end
 
 local function set_of(names)
@@ -299,32 +306,139 @@ local function find(element, name)
 	return nil
 end
 
-local WIDTH, GAP = 364, 8
+local WIDTH, COMPACT, GAP = 364, 232, 8
 local HALF = (WIDTH - GAP) / 2
 local LOCALE = "paranoidal-turret-groups."
 
-local function filter_table(parent, name, keys, label_prefix)
-	local tooltip = {LOCALE .. name .. "-tooltip"}
-	parent.add({type = "label", name = PREFIX .. name .. "_heading", style = "caption_label", tooltip = tooltip})
-	local t = parent.add({type = "table", name = PREFIX .. name, column_count = 2})
-	t.style.horizontal_spacing = GAP
-	t.style.vertical_spacing = 2
-	local function checkbox(key, caption)
-		local box = t.add({type = "checkbox", name = PREFIX .. name .. "_" .. (key or "all"),
-			caption = {LOCALE .. caption}, tooltip = tooltip, state = false, tags = {group = name, key = key}})
-		box.style.width = HALF - 10 -- место под прокрутку на небольшом экране
-		box.style.height = 22
-	end
-	checkbox(nil, "all")
-	for _, key in ipairs(keys) do checkbox(key, label_prefix .. key) end
+local function totals()
+	return {enemies = 0, copies = 0, present = 0}
 end
 
-local function update_filter(parent, name, keys, chosen)
+local function include(total, cell, present)
+	total.enemies = total.enemies + cell.enemies
+	total.copies = total.copies + cell.copies
+	total.present = total.present + present
+end
+
+-- A single pass over the turret list, then over the occupied pairs. Each tooltip respects
+-- the opposite filter. Nothing about the turret is cached between actions or written to storage.
+local function summarize(g, p, targets)
+	local seen, counts = {}, {}
+	for _, prototype in ipairs(targets) do
+		local name = prototype.name
+		local cell = g.by_name[name]
+		if cell and not seen[name] then
+			seen[name] = true
+			counts[cell] = (counts[cell] or 0) + 1
+		end
+	end
+	local total, types, factions = totals()
+	if p.symbols then
+		types, factions = {all = totals()}, {all = totals()}
+		for _, key in ipairs(g.categories) do types[key] = totals() end
+		for _, key in ipairs(g.factions) do factions[key] = totals() end
+	end
+	local any_type, any_faction = not next(p.categories), not next(p.factions)
+	for _, cell in ipairs(g.cells) do
+		local n = counts[cell] or 0
+		local type_ok = any_type or p.categories[cell.category]
+		local faction_ok = any_faction or p.factions[cell.faction]
+		if type_ok and faction_ok then include(total, cell, n) end
+		if types and faction_ok then
+			include(types.all, cell, n)
+			if types[cell.category] then include(types[cell.category], cell, n) end
+		end
+		if factions and type_ok then
+			include(factions.all, cell, n)
+			if factions[cell.faction] then include(factions[cell.faction], cell, n) end
+		end
+	end
+	return total, types, factions, seen
+end
+
+local function filter_table(parent, name, keys, label_prefix, icons)
+	local tooltip = {LOCALE .. name .. "-tooltip"}
+	parent.add({type = "label", name = PREFIX .. name .. "_heading", style = "caption_label", tooltip = tooltip})
+	local t = parent.add({type = "table", name = PREFIX .. name, column_count = icons and 5 or 2})
+	t.style.horizontal_spacing = icons and 2 or GAP
+	t.style.vertical_spacing = 2
+	local function option(key)
+		local caption = key and label_prefix .. key or "all"
+		local id = PREFIX .. (icons and "icon_" or "") .. name .. "_" .. (key or "all")
+		local tags = {group = name, key = key}
+		if icons then
+			t.add({type = "sprite-button", name = id, style = "slot_button", sprite = symbols.sprite(caption),
+				mouse_button_filter = {"left"}, tags = tags})
+		else
+			local box = t.add({type = "checkbox", name = id, caption = {LOCALE .. caption},
+				tooltip = tooltip, state = false, tags = tags})
+			box.style.width = HALF - 10
+			box.style.height = 22
+		end
+	end
+	option(nil)
+	for _, key in ipairs(keys) do option(key) end
+end
+
+local function layout(body, g, icons)
+	local width = icons and COMPACT or WIDTH
+	local half = (width - GAP) / 2
+	local filters, grid = body[PREFIX .. "filters"], body[PREFIX .. "grid"]
+	filters.visible, grid.visible = not icons, icons
+	local pane = icons and grid or filters
+	if not pane[PREFIX .. "who"] then
+		pane.style.width = width
+		filter_table(pane, "who", g.categories, "cat-", icons)
+		pane.add({type = "line"})
+		filter_table(pane, "faction", g.factions, "fac-", icons)
+	end
+	body.style.width = width
+	body[PREFIX .. "count"].style.width = width
+	body[PREFIX .. "air"].style.width = width
+	local actions, confirm = body[PREFIX .. "actions"], body[PREFIX .. "confirmation"]
+	actions[PREFIX .. "add"].style.width = half
+	actions[PREFIX .. "remove"].style.width = half
+	confirm[PREFIX .. "confirm"].style.width = half
+	confirm[PREFIX .. "cancel"].style.width = half
+	local status = body[PREFIX .. "status"]
+	status[PREFIX .. "refresh"].visible = not icons
+	status[PREFIX .. "refresh_icon"].visible = icons
+	status[PREFIX .. "size"].style.width = icons and 100 or 110
+	status[PREFIX .. "clear"].style.width = icons and 88 or 140
+	status[PREFIX .. "clear"].caption = {LOCALE .. (icons and "clear-short" or "clear")}
+end
+
+local function description(group, key)
+	if group == "who" then
+		if key == "all" then return "all-types" end
+		if key == FLYERS then return "flyer-info" end
+		if key == "f" or key == "g" or key == "h" then return "no-faction" end
+		return "type-info"
+	end
+	if key == "all" then return "all-factions" end
+	if key == "piercing" or key == "explosive" then return "bob-info" end
+	for _, element in ipairs(BOB_ELEMENTS) do if key == element then return "combined-info" end end
+	return "rampant-info"
+end
+
+local function update_filter(parent, name, keys, chosen, stats)
 	local t = parent[PREFIX .. name]
+	local prefix = PREFIX .. (stats and "icon_" or "") .. name .. "_"
 	local function mark(key, checked)
-		local box = t[PREFIX .. name .. "_" .. key]
-		box.state = checked
-		box.style.font_color = checked and {1, 0.81, 0.49} or {1, 1, 1}
+		local box = t[prefix .. key]
+		if stats then
+			local n = stats[key]
+			local count = n.enemies + n.copies
+			local caption = key == "all" and "all" or (name == "who" and "cat-" or "fac-") .. key
+			local action = key == "all" and "reset" or (checked and "deselect" or "select")
+			box.toggled = checked
+			box.tooltip = {LOCALE .. "symbol-tip", {LOCALE .. caption}, {LOCALE .. (checked and "selected" or "unselected")},
+				{LOCALE .. description(name, key)}, {LOCALE .. "count", count, n.enemies, n.copies},
+				n.present, count - n.present, {LOCALE .. action}}
+		else
+			box.state = checked
+			box.style.font_color = checked and {1, 0.81, 0.49} or {1, 1, 1}
+		end
 	end
 	local count = 0
 	for _, key in ipairs(keys) do
@@ -352,18 +466,17 @@ local function update(player, ask_clear)
 	confirm.visible = false
 	if not p.expanded then return end
 	local g = load_groups()
-	local filters = body[PREFIX .. "filters"]
-	update_filter(filters, "who", g.categories, p.categories)
-	update_filter(filters, "faction", g.factions, p.factions)
-
-	local m = matching(p)
-	local list = read_list(turret)
-	local present = set_of(list)
-	local remove = 0
-	for _, name in ipairs(m.names) do if present[name] then remove = remove + 1 end end
-	local add = #m.names - remove
-	body[PREFIX .. "count"].caption = #m.names == 0 and {LOCALE .. "empty"}
-		or {LOCALE .. "count", #m.names, m.enemies, m.copies}
+	local icons = p.symbols == true
+	local filters = body[PREFIX .. (icons and "grid" or "filters")]
+	if not filters.visible then layout(body, g, icons) end
+	local list = turret.priority_targets
+	local m, types, factions, present = summarize(g, p, list)
+	update_filter(filters, "who", g.categories, p.categories, types)
+	update_filter(filters, "faction", g.factions, p.factions, factions)
+	local count = m.enemies + m.copies
+	local remove, add = m.present, count - m.present
+	body[PREFIX .. "count"].caption = count == 0 and {LOCALE .. "empty"}
+		or {LOCALE .. "count", count, m.enemies, m.copies}
 	local actions = body[PREFIX .. "actions"]
 	actions[PREFIX .. "add"].caption = {LOCALE .. "add", add}
 	actions[PREFIX .. "add"].enabled = add > 0
@@ -376,7 +489,7 @@ local function update(player, ask_clear)
 	status.visible = not confirm.visible
 	if confirm.visible then
 		confirm.tags = {unit = turret.unit_number, size = #list}
-		confirm[PREFIX .. "confirm"].caption = {LOCALE .. "confirm", #list}
+		confirm[PREFIX .. "confirm"].caption = {LOCALE .. (icons and "confirm-short" or "confirm"), #list}
 	end
 	body[PREFIX .. "air"].toggled = air_on(turret, present)
 end
@@ -389,15 +502,14 @@ local function build(player)
 	frame.add({type = "button", name = PREFIX .. "title", caption = {"paranoidal-turret-groups.title-collapsed"},
 		tooltip = {"paranoidal-turret-groups.title-tooltip"}})
 	local body = frame.add({type = "flow", name = PREFIX .. "body", direction = "vertical"})
-	body.style.width = WIDTH
 	body.style.vertical_spacing = 6
-	local filters = body.add({type = "scroll-pane", name = PREFIX .. "filters", style = "naked_scroll_pane",
-		horizontal_scroll_policy = "never", vertical_scroll_policy = "auto"})
-	filters.style.width = WIDTH
-	local g = load_groups()
-	filter_table(filters, "who", g.categories, "cat-")
-	filters.add({type = "line"})
-	filter_table(filters, "faction", g.factions, "fac-")
+	body.add({type = "checkbox", name = PREFIX .. "symbols", caption = {LOCALE .. "symbols"},
+		tooltip = {LOCALE .. "symbols-tooltip"}, state = player_state(player.index).symbols == true})
+	-- Build a view's controls only when first shown. Keep its scroll position across switches.
+	for _, name in ipairs({"filters", "grid"}) do
+		body.add({type = "scroll-pane", name = PREFIX .. name, style = "naked_scroll_pane", visible = false,
+			horizontal_scroll_policy = "never", vertical_scroll_policy = "auto"})
+	end
 	body.add({type = "line"})
 	local count = body.add({type = "label", name = PREFIX .. "count"})
 	count.style.width = WIDTH
@@ -420,7 +532,9 @@ local function build(player)
 	local status = row("status")
 	status.add({type = "label", name = PREFIX .. "size", style = "caption_label"}).style.width = 110
 	button(status, "refresh", 98)
-	button(status, "clear", WIDTH - 208 - 2 * GAP)
+	status.add({type = "sprite-button", name = PREFIX .. "refresh_icon", style = "tool_button",
+		sprite = "utility/refresh", tooltip = {LOCALE .. "refresh-tooltip"}})
+	button(status, "clear", 140)
 	-- На месте очистки появляется отмена: двойной щелчок не стирает список.
 	local confirm = row("confirmation")
 	button(confirm, "confirm", HALF, "red_button", true)
@@ -431,10 +545,20 @@ end
 local function ensure(player)
 	local frame = frame_of(player)
 	local body = frame and frame.valid and frame[PREFIX .. "body"]
-	-- В сохранении могла остаться прежняя панель с кнопками.
-	if body and body[PREFIX .. "filters"] then return true end
+	-- A saved panel may predate the mode switch.
+	if body and body[PREFIX .. "symbols"] and body[PREFIX .. "filters"] and body[PREFIX .. "grid"] then return true end
 	build(player)
 	return false
+end
+
+local function choose(p, tags, checked)
+	local chosen = tags.group == "who" and p.categories or p.factions
+	if tags.key then
+		if checked == nil then checked = not chosen[tags.key] end
+		chosen[tags.key] = checked or nil
+	else
+		for key in pairs(chosen) do chosen[key] = nil end
+	end
 end
 
 function M.on_checked(event)
@@ -443,19 +567,19 @@ function M.on_checked(event)
 	local player = game.get_player(event.player_index)
 	if not opened_turret(player) then return end
 	local p = player_state(player.index)
-	local tags = element.tags
-	local chosen = tags.group == "who" and p.categories or p.factions
-	if tags.key then
-		chosen[tags.key] = element.state or nil
+	if element.name == PREFIX .. "symbols" then
+		p.symbols = element.state
 	else
-		for key in pairs(chosen) do chosen[key] = nil end
+		choose(p, element.tags, element.state)
+		ensure(player)
 	end
 	update(player)
 end
 
 function M.on_click(event)
 	local element = event.element
-	if not (element and element.valid and element.type == "button") or element.name:sub(1, #PREFIX) ~= PREFIX then return end
+	if not (element and element.valid) or element.name:sub(1, #PREFIX) ~= PREFIX then return end
+	if element.type ~= "button" and element.type ~= "sprite-button" then return end
 	local player = game.get_player(event.player_index)
 	local turret = opened_turret(player)
 	if not turret then return end
@@ -464,10 +588,12 @@ function M.on_click(event)
 	local name = element.name:sub(#PREFIX + 1)
 	if name == "title" then
 		p.expanded = not p.expanded
+	elseif name:sub(1, 5) == "icon_" then
+		choose(p, element.tags)
 	elseif name == "add" then
-		add_names(turret, matching(p).names)
+		add_names(turret, matching_names(p))
 	elseif name == "remove" then
-		remove_names(turret, matching(p).names)
+		remove_names(turret, matching_names(p))
 	elseif name == "confirm" then
 		local confirm = element.parent
 		local tags = confirm.tags
@@ -611,7 +737,7 @@ function M.install()
 				local frame = frame_of(game.get_player(index))
 				local element = frame and find(frame, PREFIX .. name)
 				return element and {visible = element.visible, toggled = element.type == "checkbox" and element.state
-					or element.type == "button" and element.toggled or nil,
+					or (element.type == "button" or element.type == "sprite-button") and element.toggled or nil,
 					caption = element.caption} or nil
 			end,
 			groups = function()
