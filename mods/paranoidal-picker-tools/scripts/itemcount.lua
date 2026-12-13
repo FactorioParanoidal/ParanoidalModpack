@@ -38,12 +38,12 @@ local function get_blueprint_record(player)
     return nil
 end
 
-local function get_book_stack(player)
-    local stack = player.cursor_stack
-    if stack and stack.valid_for_read and stack.is_blueprint_book and stack.active_index then
+local function get_book_stack(stack)
+    local index = stack and stack.valid_for_read and stack.is_blueprint_book and stack.active_index
+    if index then
         local book_inv = stack.get_inventory(defines.inventory.item_main)
-        if book_inv and stack.active_index <= #book_inv then
-            local book_stack = book_inv[stack.active_index]
+        if book_inv and index <= #book_inv then
+            local book_stack = book_inv[index]
             return book_stack.valid and book_stack or nil
         end
     end
@@ -80,8 +80,8 @@ local function format_number(settings, num)
     return tostring(num)
 end
 
-local function count_from_cost(player, settings, cost_to_build)
-    local inventory = player.get_inventory(defines.inventory.character_main)
+local function count_from_cost(player, settings, cost_to_build, inventory)
+    inventory = inventory or player.get_inventory(defines.inventory.character_main)
     if not inventory then
         return ''
     end
@@ -90,6 +90,7 @@ local function count_from_cost(player, settings, cost_to_build)
         local times = inventory.get_item_count({name = required.name, quality = required.quality}) / required.count
         if count == nil or times < count then
             count = times
+            if count < 1 then break end -- no complete copy can be built
         end
     end
     if type(count) ~= 'number' then
@@ -111,7 +112,7 @@ local function count_held(player, settings, stack)
         if not ok or type(material) ~= 'table' then
             return ''
         end
-        return count_from_cost(player, settings, material)
+        return count_from_cost(player, settings, material, inventory)
     end
     return format_number(settings, stack.count + inventory.get_item_count({name = stack.name, quality = stack.quality}))
 end
@@ -128,11 +129,20 @@ local function stop_waiting_if_empty()
     end
 end
 
+local function cancel_preview(index)
+    local queue = storage.preview_queue
+    if queue and queue[index] then
+        queue[index] = nil
+        stop_waiting_if_empty()
+    end
+end
+
 wait_for_blueprint = function()
     local preview_queue = storage.preview_queue or {}
     for pid in pairs(preview_queue) do
         local player = game.get_player(pid)
-        local blueprint = player and get_blueprint_record(player)
+        local blueprint = player and not player.mod_settings['yemtositemcount-disable-mod'].value
+            and get_blueprint_record(player)
         if not blueprint then
             -- the player is gone or no longer holds a blueprint
             preview_queue[pid] = nil
@@ -149,23 +159,30 @@ local function refresh(event)
     if not player then return end
     local settings = player.mod_settings
     if settings['yemtositemcount-disable-mod'].value then
+        cancel_preview(event.player_index)
         remove_gui(player)
         return
     end
 
     local blueprint = get_blueprint_record(player)
-    if blueprint then
-        if blueprint.is_preview then
-            storage.preview_queue = storage.preview_queue or {}
-            storage.preview_queue[event.player_index] = true
+    if blueprint and blueprint.is_preview then
+        local queue = storage.preview_queue
+        if not queue or not next(queue) then
+            queue = {}
+            storage.preview_queue = queue
             script.on_event(defines.events.on_tick, wait_for_blueprint)
-        else
-            set_caption(player, count_from_cost(player, settings, blueprint.cost_to_build) .. ' ')
         end
+        queue[event.player_index] = true
+        return
+    end
+    cancel_preview(event.player_index)
+    if blueprint then
+        set_caption(player, count_from_cost(player, settings, blueprint.cost_to_build) .. ' ')
         return
     end
 
-    local stack = get_book_stack(player) or player.cursor_stack
+    local cursor = player.cursor_stack
+    local stack = get_book_stack(cursor) or cursor
     if stack and stack.valid_for_read and not is_blacklisted(settings, stack) then
         set_caption(player, count_held(player, settings, stack) .. ' ')
     else
@@ -179,6 +196,14 @@ events.on({
     defines.events.on_player_ammo_inventory_changed,
     defines.events.on_player_armor_inventory_changed
 }, refresh)
+
+events.on(defines.events.on_player_removed, function(event)
+    cancel_preview(event.player_index)
+end)
+
+events.on(defines.events.on_runtime_mod_setting_changed, function(event)
+    if event.setting == 'yemtositemcount-disable-mod' and event.player_index then refresh(event) end
+end)
 
 events.on('on_load', function()
     if storage.preview_queue and next(storage.preview_queue) then
