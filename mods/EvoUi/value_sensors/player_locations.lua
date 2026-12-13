@@ -54,9 +54,8 @@ function sensor:settings_gui(player_index)
     root.add{type="button", name="EvoUi_sensor_player_locations_close", caption={"settings_close"}}
 end
 
-local function directions(source, destination)
-    local origin, target = source.position, destination.position
-    if not (source.surface and source.surface == destination.surface and origin and target) then
+local function directions(origin, surface, target, target_surface)
+    if not (surface and surface == target_surface and origin and target) then
         return {"direction.unknown"}
     end
 
@@ -95,15 +94,17 @@ function sensor:update_ui(owner)
     local sensor_settings = storage.EvoUi[player.name].sensor_settings[self.name]
     local gui_list = owner[self.name].player_list
     local displayed = {}
+    local origin, surface
 
     for _, p in pairs(game.players) do
-        local row = "player-" .. p.index
+        local index = p.index
+        local row = "player-" .. index
         local player_name = p.name
         if not player_name or player_name == '' then
             if #game.players == 1 then
                 player_name = {"sensor.player_locations.local_player"}
             else
-                local error_row = "missing-name-" .. p.index
+                local error_row = "missing-name-" .. index
                 if not gui_list[error_row] then
                     gui_list.add{type="label", name=error_row, caption={"sensor.player_locations.err_no_name"}}
                 end
@@ -111,18 +112,22 @@ function sensor:update_ui(owner)
                 goto next_player
             end
         end
-        if not p.connected and not sensor_settings.show_offline then goto next_player end
-        if not gui_list[row] then gui_list.add{type="label", name=row} end
+        local connected = p.connected
+        if not connected and not sensor_settings.show_offline then goto next_player end
+        local label = gui_list[row] or gui_list.add{type="label", name=row}
+        local direction = sensor_settings.show_direction and p ~= player
+        local position = (sensor_settings.show_position or direction) and p.position
+        local target_surface = (sensor_settings.show_surface or direction) and p.surface
 
         local desc = {''}
         if sensor_settings.show_player_index then
-            table.insert(desc, string.format('(%d) ', p.index))
+            table.insert(desc, string.format('(%d) ', index))
         end
 
         table.insert(desc, player_name)
 
         table.insert(desc, ' ')
-        if p.connected then
+        if connected then
             table.insert(desc, {"sensor.player_locations.online_fragment", get_online_time(p)})
         else
             table.insert(desc, {"sensor.player_locations.offline_fragment", get_online_time(p)})
@@ -131,23 +136,24 @@ function sensor:update_ui(owner)
         if sensor_settings.show_position or sensor_settings.show_surface then
             table.insert(desc, ' (')
             if sensor_settings.show_position then
-                table.insert(desc, string.format('@%d, %d', math.floor(p.position.x), math.floor(p.position.y)))
+                table.insert(desc, string.format('@%d, %d', math.floor(position.x), math.floor(position.y)))
             end
             if sensor_settings.show_surface then
                 if sensor_settings.show_position then
                     table.insert(desc, ' ')
                 end
-                table.insert(desc, {"sensor.player_locations.surface_fragment", p.surface.name})
+                table.insert(desc, {"sensor.player_locations.surface_fragment", target_surface.name})
             end
             table.insert(desc, ')')
         end
 
         if sensor_settings.show_direction then
             table.insert(desc, ' ')
-            table.insert(desc, p == player and '' or directions(player, p))
+            if direction and not origin then origin, surface = player.position, player.surface end
+            table.insert(desc, direction and directions(origin, surface, position, target_surface) or '')
         end
 
-        gui_list[row].caption = desc
+        label.caption = desc
         displayed[row] = true
         ::next_player::
     end
