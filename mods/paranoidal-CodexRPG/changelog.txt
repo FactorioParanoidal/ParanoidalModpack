@@ -19,6 +19,7 @@ Date: 2026-11-06
     - Session: one line with the time, the reminder checkbox and its interval; the next reminder time is shown only while the reminder is on.
     - Pinned window: no ticking time of day; the detailed mode shows the weekday and the day since the landing instead of the time to sunrise or sunset.
   Optimizations:
+    - Release temporary census, rate and network lists as the statistics job passes their last use. Keep partial work across ticks and retain the same sampling schedule.
     - Retire completed respawn checks without clearing progress. Check first products and ruins every ten minutes even with the journal closed; share the surface list within each team check.
     - The statistics report can yield within each map row and within oversized electrical networks. Peak sampling stays within the tick budget and skips poles that have moved to another network.
   Bugfixes:

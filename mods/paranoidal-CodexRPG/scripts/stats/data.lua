@@ -929,7 +929,11 @@ function STEP.census(job, force)
 	while ops < BUDGET do
 		local i = job.i
 		local name = a.cq_n[i]
-		if not name then return true end
+		if not name then
+			-- A paused census needs all three columns; the later phases use only totals.
+			a.cq_s, a.cq_n, a.cq_c = nil, nil, nil
+			return true
+		end
 		local si, total = a.cq_s[i], a.cq_c[i]
 		if si ~= si_cached then st = force.get_item_production_statistics(si) si_cached = si ops = ops + 1 end
 		local pq = packs[name] and (a.pack_q[name] or {}) or nil
@@ -1162,6 +1166,7 @@ function STEP.rates(job, force)
 		for _, entry in ipairs(a.pack_out) do
 			for q in pairs(a.pack_q[entry[2]] or {normal = true}) do a.rq[#a.rq + 1] = {entry[1], entry[2], q} end
 		end
+		a.pack_out, a.pack_q = nil, nil
 		local surface = planet()
 		if surface then
 			for name in pairs(game.get_pollution_statistics(surface).input_counts) do
@@ -1173,7 +1178,10 @@ function STEP.rates(job, force)
 	local ops, si_cached, st = 0, nil, nil
 	while ops < BUDGET do
 		local q = a.rq[job.i]
-		if not q then return true end
+		if not q then
+			a.rq = nil
+			return true
+		end
 		local si = q[1]
 		if si == 0 then
 			if si_cached ~= 0 then st = game.get_pollution_statistics(planet()) si_cached = 0 end
@@ -1195,13 +1203,17 @@ function STEP.peak(job, force)
 		table.sort(a.nets, function(x, y) return x.now > y.now end)
 		job.pk = {}
 		for i = 1, math.min(8, #a.nets) do job.pk[i] = a.nets[i] end
+		a.nets = nil -- only the selected networks are needed for the remaining samples
 		job.n, job.k = 1, 1
 	end
 	local H10 = defines.flow_precision_index.ten_hours
 	local ops = 0
 	while ops + 302 <= BUDGET do
 		local net = job.pk[job.n]
-		if not net then return true end
+		if not net then
+			job.pk = nil
+			return true
+		end
 		local src = net.sources[job.k]
 		local pole = net.pole
 		local es = src and pole.valid and (not net.id or net.id == pole.electric_network_id) and pole.electric_network_statistics
@@ -1606,6 +1618,9 @@ tick_handler = function()
 		else
 			local name = PHASES[job.phase]
 			if STEP[name](job, force) then
+				if name == "flows" then job.surfaces = nil
+				elseif name == "tech" then job.packs = nil
+				elseif name == "sweep" then job.seen = nil end
 				job.phase = job.phase + 1
 				job.i = 1
 				if job.phase > #PHASES then
