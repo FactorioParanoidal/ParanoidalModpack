@@ -143,7 +143,7 @@ local function prepareRemoval(surface)
     return not interface or (interface.prepare_sandbox_removal and remote.call(Factorissimo.name, "prepare_sandbox_removal", surface))
 end
 
--- Never delete a shared lab underneath a viewer/physical body. A refusal keeps its
+-- Never delete a retired lab underneath a viewer/physical body. A refusal keeps its
 -- exact surface and inventory registered for later cleanup, not for the next force of the same name.
 function Lab.TryRetired()
     local pending = storage.retiredLabDeletes
@@ -157,25 +157,37 @@ function Lab.TryRetired()
             for _, p in pairs(game.players) do
                 if p.surface == surface or p.physical_surface == surface then busy = true; break end
             end
-            if not busy and Lab.DeleteLab(surface.name) then pending[index] = nil end
+            if not busy and not record.checking then
+                record.checking = true -- evacuation can raise another surface-change event
+                if Lab.DeleteLab(surface.name) then pending[index] = nil end
+                record.checking = nil
+            end
         end
     end
     if not next(pending) then storage.retiredLabDeletes = nil end
 end
 
-function Lab.RetireMerged(name, oldMain, oldSandbox)
+local function retire(name, oldMain, oldSandbox)
     local surface, data = game.surfaces[name], storage.labSurfaces[name]
-    if not (surface and data and data.forceName == oldMain and data.sandboxForceName == oldSandbox) then return end
+    if not (surface and data and not data.retired and data.forceName == oldMain and data.sandboxForceName == oldSandbox) then return end
     data.retired, data.forceName, data.sandboxForceName = true, nil, nil
     storage.retiredLabDeletes = storage.retiredLabDeletes or {}
     storage.retiredLabDeletes[surface.index] = {surface=surface, data=data}
     Lab.TryRetired()
 end
 
+Lab.RetireMerged = retire
+
+function Lab.RetirePrivate(actor)
+    for _, shared in pairs(storage.sandboxForces) do if shared.labName == actor.labName then return end end
+    retire(actor.labName, actor.forceName, actor.sandboxForceName)
+end
+
 -- The pre-deletion event owns disposal: delete_surface may refuse or defer the request.
 function Lab.DeleteLab(surfaceName)
-    local surface = game.surfaces[surfaceName]
-    if not surface or not storage.labSurfaces[surfaceName] or not prepareRemoval(surface) then return false end
+    local surface, data = game.surfaces[surfaceName], storage.labSurfaces[surfaceName]
+    if not surface or not data or not prepareRemoval(surface) then return false end
+    if not surface.valid or game.surfaces[surfaceName] ~= surface or storage.labSurfaces[surfaceName] ~= data then return false end
     log("Deleting Lab: " .. surfaceName)
     return game.delete_surface(surface)
 end

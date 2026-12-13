@@ -12,6 +12,7 @@ Date: 2026-11-16
     - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
+    - Recheck sandbox rooms after scripted carrier destruction. Protect occupied vehicles, moved packed items and newly placed nested buildings. Reject lab transfers with a displaced hull or conflicting factory helpers.
     - Repair missing construction helpers, including the output chest, after loading a factory. Resume its partial upgrade scan only at the original site for the same force. Recreate requests for a replaced input chest.
     - Stop replenishing hidden construction robots after research loss. Cancel pending imports and surplus removal without discarding waiting items or robots already carrying cargo.
     - Stop tracking workshop bonuses on machines without a live local effect receiver. Keep workshop composition, thresholds and other machines' bonuses unchanged.

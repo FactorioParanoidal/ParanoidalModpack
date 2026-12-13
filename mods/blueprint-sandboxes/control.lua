@@ -63,7 +63,7 @@ script.on_event(defines.events.on_player_removed, function(event)
     Lab.TryRetired()
     local playerData = storage.players[event.player_index]
     if not playerData then return end
-    Lab.DeleteLab(playerData.labName)
+    Lab.RetirePrivate(playerData)
     if playerData.sandboxInventory then
         playerData.sandboxInventory.destroy()
     end

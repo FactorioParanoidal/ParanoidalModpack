@@ -1224,11 +1224,11 @@ end
 factorissimo.saved_factory_of_stack = saved_factory_of_stack
 
 --- IDs of packed factories with local items in the disposal area (whole surface without area).
-local function packed_factory_ids(surface, area, scan, carrier)
+local function packed_factory_ids(surface, area, scan, carrier, parent)
     local ids = {}
     local saved = storage.saved_factories
     if not next(saved) then return ids end
-    local function note(stack)
+    local function note(stack, holder)
         if not (stack and stack.valid_for_read and stack.is_item_with_tags) then return end
         local tags = stack.tags
         local id = tags and tags.id
@@ -1244,28 +1244,29 @@ local function packed_factory_ids(surface, area, scan, carrier)
             local item = stack.item
             if not (item and item.valid) or (scan.items[id] and scan.items[id] ~= item) then scan.conflict = true; return end
             scan.items[id] = item
+            if scan.holders then scan.holders[id] = {entity = holder, parent = parent} end
         end
         ids[id] = true
     end
     local carriers = carrier and {carrier} or surface.find_entities_filtered {area = area, type = LOCAL_STORAGE_TYPES}
     for _, entity in pairs(carriers) do
         if entity.type == "item-entity" then
-            note(entity.stack)
+            note(entity.stack, entity)
         elseif BELTS[entity.type] then
             for index = 1, entity.get_max_transport_line_index() do
                 local line = entity.get_transport_line(index)
                 if line and line.valid and line.get_item_count() > 0 then
-                    for _, item in ipairs(line.get_detailed_contents()) do note(item.stack) end
+                    for _, item in ipairs(line.get_detailed_contents()) do note(item.stack, entity) end
                 end
             end
         elseif entity.type == "inserter" then
-            note(entity.held_stack)
+            note(entity.held_stack, entity)
         elseif entity.type ~= "linked-container" and entity.type ~= "character" then
             -- Only local inventories; never infer possession from a linked terminal.
             for index = 1, entity.get_max_inventory_index() do
                 local inventory = entity.get_inventory(index)
                 if inventory and not inventory.is_empty() then
-                    for i = 1, #inventory do note(inventory[i]) end
+                    for i = 1, #inventory do note(inventory[i], entity) end
                 end
             end
         end
@@ -1322,7 +1323,7 @@ local function room_tree(roots, context, packed, scan)
         local room = list[i]
         for _, child in ipairs(context.children[room] or {}) do add(child) end
         if packed and room.inside_surface and room.inside_surface.valid then
-            for id in pairs(packed_factory_ids(room.inside_surface, (interior_area(room)), scan)) do
+            for id in pairs(packed_factory_ids(room.inside_surface, (interior_area(room)), scan, nil, room)) do
                 add(storage.saved_factories[id])
             end
         end
@@ -1348,6 +1349,34 @@ local function lab_roots(surface, scan)
     return roots
 end
 
+-- A foreign machine can share a floor. A foreign or displaced helper referenced
+-- by the room cannot: the transfer would leave the room operating across forces.
+local function transferable_helpers(room, owners, destination)
+    local u = room.roboport_upgrade or {}
+    local function owned(entity)
+        return entity.force == destination or owners[entity.force_index]
+    end
+    local radius = (room.layout.inside_size + 8) / 2
+    for _, entity in pairs {room.radar, room._inside_power_pole, room._distribution_power_pole,
+        room.inside_overlay_controller, u.roboport, u.hidden_roboport, u.storage, room.power_station and room.power_station.helper} do
+        if entity.valid then
+            if not owned(entity) or entity.surface ~= room.inside_surface then return false end
+            local p = entity.position
+            if math.abs(p.x - room.inside_x) > radius or math.abs(p.y - room.inside_y) > radius then return false end
+        end
+    end
+    if room.built then
+        for _, entity in pairs {room.outside_energy_receiver, room.global_electric_network_pole, u.requester, u.ejector} do
+            if entity.valid then
+                if not owned(entity) or entity.surface ~= room.outside_surface then return false end
+                local p = entity.position
+                if p.x ~= room.outside_x or p.y ~= room.outside_y then return false end
+            end
+        end
+    end
+    return true
+end
+
 local function plan_lab(plan, batch)
     local surface, owners, destination = plan.surface, plan.owners, plan.destination
     if not (destination and destination.valid and type(owners) == "table") then return false end
@@ -1364,7 +1393,9 @@ local function plan_lab(plan, batch)
             and room.inside_surface and room.inside_surface.valid and not room.removing and not batch.seen[room]) then return false end
         batch.seen[room] = true
         if room.built and not (hull and hull.valid and (hull.force == owner or hull.force == destination)
-            and storage.factories_by_entity[hull.unit_number] == room and hull.surface == room.outside_surface) then return false end
+            and storage.factories_by_entity[hull.unit_number] == room and hull.surface == room.outside_surface
+            and hull.position.x == room.outside_x and hull.position.y == room.outside_y) then return false end
+        if not transferable_helpers(room, owners, destination) then return false end
         selected[room] = true
     end
     local function collect(source, area)
@@ -1501,7 +1532,7 @@ end
 -- A teleport callback can move a token out of a chest or a nested hull out of the
 -- disposal area. Rebuild only after an evacuation, before the first destructive step.
 local function revalidate_disposal(rooms, roots, context, packed, scan, carrier)
-    local current = {items = {}}
+    local current = {items = {}, holders = carrier and {} or nil}
     if scan.source then
         if not scan.source.valid or (carrier and (not carrier.valid or carrier.surface ~= scan.source)) then return end
         packed_factory_ids(scan.source, nil, current, carrier)
@@ -1521,8 +1552,89 @@ local function revalidate_disposal(rooms, roots, context, packed, scan, carrier)
             if hull.surface ~= room.outside_surface or hull.position.x ~= room.outside_x or hull.position.y ~= room.outside_y then return end
         elseif not current.items[room.id] then return end
     end
+    if carrier then scan.holders = current.holders end
     return fresh
 end
+
+-- script_raised_destroy runs synchronously. A listener can take the packed item,
+-- move a child or place a new hull after preflight. Recheck only the affected plots;
+-- never issue a second evacuation from inside this destructive phase.
+local function intact_after_destroy(rooms, roots, scan, destroyed_root)
+    local selected, discarded, current = {}, {}, {items = {}, holders = {}}
+    for _, room in ipairs(rooms) do selected[room] = true end
+    if scan.source then
+        for _, root in ipairs(roots) do
+            if root.built or storage.saved_factories[root.id] ~= root then return false end
+            discarded[root] = true
+        end
+    end
+    for _, room in ipairs(rooms) do
+        if not room.removing or not room.layout or storage.factories[room.id] ~= room then return false end
+        local hull, surface = room.building, room.inside_surface
+        if room == destroyed_root then
+            if not room.built or (hull and hull.valid) then return false end
+        elseif room.built and not (hull and hull.valid and hull.can_be_destroyed() and storage.factories_by_entity[hull.unit_number] == room
+            and hull.surface == room.outside_surface and hull.position.x == room.outside_x and hull.position.y == room.outside_y) then return false end
+        if surface and surface.valid then
+            if has_player(surface, room) then return false end
+            local area = interior_area(room)
+            for _, entity in pairs(surface.find_entities_filtered {area = area}) do
+                if occupied(entity) or not entity.can_be_destroyed() then return false end
+                if entity.type == BUILDING_TYPE and has_layout(entity.name)
+                    and not selected[storage.factories_by_entity[entity.unit_number]] then return false end
+            end
+            packed_factory_ids(surface, area, current, nil, room)
+        end
+    end
+    if current.conflict then return false end
+    for id, item in pairs(current.items) do
+        local old, holder = scan.holders[id], current.holders[id]
+        if scan.items[id] ~= item or not old or old.entity ~= holder.entity or old.parent ~= holder.parent then return false end
+    end
+    for id, item in pairs(scan.items) do
+        if not discarded[storage.saved_factories[id]] and current.items[id] ~= item then return false end
+    end
+    return true
+end
+
+-- Keep the pre-event identity even if a listener moves both a hull and its record.
+local function snapshot_disposal(rooms)
+    local before = {}
+    for i, room in ipairs(rooms) do
+        local hull = room.built and room.building
+        before[i] = {id = room.id, force = room.force, generation = room.pack_generation, hull = hull, hull_force = hull and hull.force,
+            surface = room.inside_surface, x = room.inside_x, y = room.inside_y,
+            outside = room.outside_surface, ox = room.outside_x, oy = room.outside_y}
+    end
+    return before
+end
+
+local function same_disposal(rooms, before, scan, destroyed_root)
+    for i, room in ipairs(rooms) do
+        local old = before[i]
+        if not room.layout or room.id ~= old.id or room.force ~= old.force or room.pack_generation ~= old.generation
+            or room.inside_surface ~= old.surface or room.inside_x ~= old.x or room.inside_y ~= old.y
+            or room.outside_surface ~= old.outside or room.outside_x ~= old.ox or room.outside_y ~= old.oy then return false end
+        if room.built then
+            if room ~= destroyed_root and not (old.hull and old.hull.valid and room.building == old.hull
+                and old.hull.force == old.hull_force) then return false end
+        elseif old.hull or storage.saved_factories[room.id] ~= room
+            or room.item and room.item.valid and room.item ~= scan.items[room.id] then return false end
+    end
+    return true
+end
+
+-- On 2.1 a destroyed chest or ground entity may still expose a readable LuaItem
+-- until the event unwinds. Its old slot is already invalid, just as on a transfer.
+-- Wait once for the exact item to expire. Never keep a room locked across ticks.
+factorissimo.register_delayed_function("factory_confirm_discard", function(rooms, roots, scan, before)
+    for _, room in ipairs(rooms) do if room.removing or not room.layout then return end end
+    for _, root in ipairs(roots) do if scan.items[root.id].valid then return end end
+    if not same_disposal(rooms, before, scan) then return end
+    for _, room in ipairs(rooms) do room.removing = true end
+    if intact_after_destroy(rooms, roots, scan) then purge_rooms(rooms, removal_context()) end
+    for _, room in ipairs(rooms) do room.removing = nil end
+end)
 
 local function dispose(roots, context, packed, scan, carrier, check_only)
     local rooms = room_tree(roots, context, packed, scan)
@@ -1542,7 +1654,20 @@ local function dispose(roots, context, packed, scan, carrier, check_only)
             if BELTS[carrier.type] then
                 for i = 1, carrier.get_max_transport_line_index() do carrier.get_transport_line(i).clear() end
             end
-            done = carrier.destroy {raise_destroy = true}
+            -- Separate LuaEntity handles for the same hull no longer compare equal after destroy.
+            local destroyed_root = roots[1].building == carrier and roots[1] or nil
+            local before = snapshot_disposal(rooms)
+            done = carrier.destroy {raise_destroy = true} and same_disposal(rooms, before, scan, destroyed_root)
+                and intact_after_destroy(rooms, roots, scan, destroyed_root)
+            if done and scan.source then
+                for _, root in ipairs(roots) do
+                    if scan.items[root.id].valid then
+                        factorissimo.execute_later("factory_confirm_discard", 1, rooms, roots, scan, before)
+                        done = false -- the carrier is gone, but destruction of its contents is not confirmed yet
+                        break
+                    end
+                end
+            end
         end
     end
     if done and not check_only then done = purge_rooms(rooms, context) end
@@ -1568,7 +1693,9 @@ function factorissimo.prepare_sandbox_removal(surface, carrier)
     local scan, roots = {items = {}}, {}
     if carrier then
         if not (carrier.valid and carrier.surface == surface and is_inside_sandbox(surface, carrier.position)) then return false end
+        if occupied(carrier) then return false end
         if carrier.type == "linked-container" then return true end
+        scan.holders = {}
         if has_layout(carrier.name) then
             local room = storage.factories_by_entity[carrier.unit_number]
             if not (room and room.built and room.building == carrier) then return false end
