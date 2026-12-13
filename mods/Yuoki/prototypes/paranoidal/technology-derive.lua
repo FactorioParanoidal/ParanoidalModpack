@@ -131,16 +131,21 @@ local function ancestors(name)
 end
 
 -- technologies that make `thing` (an item/fluid name) available, or true if it is available from the start
+-- Only prerequisites change during the passes, never producers or unlocks.
+-- Callers read these sets or merge them into their own machine candidate set.
+local source_sets = {}
 local function sources(thing)
 	if start[thing] then
 		return true
 	end
+	if source_sets[thing] then return source_sets[thing] end
 	local out = {}
 	for _, recipe in pairs(producers[thing] or {}) do
 		for _, tech in pairs(unlocked_by[recipe] or {}) do
 			out[tech] = true
 		end
 	end
+	if thing then source_sets[thing] = out end
 	return out
 end
 

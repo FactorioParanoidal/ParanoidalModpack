@@ -7,6 +7,7 @@ Date: 2026-11-01
   Major Features:
     - One mod instead of LargerLamps-2_0 0.2.3 (Larger Lamps 2.0 by Deadlock989, Goakiller900, MasterBuilder, NullHarp), InlaidLampsExtended 2.0.0 (Inlaid Lamps Extended by Mathematician, CobaltTiger, Pi-C), Lighted-Poles-Plus 2.0.4 (Lighted Electric Poles + by Optera) and BigLight 0.3.0 (BIG LIGHT by Ritn). Entity, item, recipe, technology, recipe category, kept setting and locale key names are unchanged, so buildings, recipes and research of existing saves stay.
   Optimizations:
+    - Group original recipes by pole item once before generating lighted poles instead of scanning all recipes for each pole.
     - Lighted poles: the pole is registered with register_on_object_destroyed and its hidden lamp is kept in storage; the lamp is removed when the pole disappears in any way (mined, killed, upgraded, destroyed by a script without an event) instead of four removal events with a search at the pole position. Dolly moves teleport the stored lamp without a search.
     - Lighted poles: the pole/lamp name lookup is cached per load; no global functions.
     - Train stop lights are built once with their final 2.0 geometry; zzzparanoidal no longer rebuilds them, and the copper lamp no longer carries the 1.1 "hr_version" sprites that zzzparanoidal had to promote.

@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Optimizations:
+    - Build the complete plastic wall picture set once instead of once per connection shape.
     - Resolve the fallback cyan-catalyst ore ingredients before writing its recipe.
 Date: 2026-11-01
   Major Features:

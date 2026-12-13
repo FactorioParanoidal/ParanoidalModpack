@@ -220,14 +220,14 @@ end
 local function sort_tile_layers()
   -- See TileRenderLayer type;
   local tile_render_layers = {
-    ["zero"] = {max_layers = 64, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["zero"] = {
       overrides = {
         ["out-of-map"] = 0,
         ["tile-unknown"] = 0,
         ["empty-space"] = 0,
       }
     },
-    ["water"] = {max_layers = 16, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["water"] = {
       overrides = {
         ["water"] = 3, --previously AB overrode this to 1
         ["water-green"] = 3, --previously AB overrode this to 1
@@ -240,7 +240,7 @@ local function sort_tile_layers()
         ["lava-hot"] = 5,
       }
     },
-    ["water-overlay"] = {max_layers = 64, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["water-overlay"] = {
       overrides = {
         ["wetland-blue-slime"] = 1,
         ["gleba-deep-lake"] = 1,
@@ -268,7 +268,7 @@ local function sort_tile_layers()
         ["lowland-red-infection"] = 48,
       }
     },
-    ["ground-natural"] = {max_layers = 256, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["ground-natural"] = {
       overrides = {
         ["water-wube"] = 2,
         ["oil-ocean-shallow"] = 4,
@@ -349,7 +349,7 @@ local function sort_tile_layers()
         ["overgrowth-jellynut-soil"] = 90,
       }
     },
-    ["ground-artificial"] = {max_layers = 128, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["ground-artificial"] = {
       overrides = {
         ["tutorial-grid"] = 5,
         ["foundation"] = 9,
@@ -382,7 +382,7 @@ local function sort_tile_layers()
         ["lab-white"] = 70,
       }
     },
-    ["top"] = {max_layers = 1, tile_count = 0, proto_defined_layers = {}, ab_chosen_layer = {},
+    ["top"] = {
       overrides = {        
       }
     },
@@ -399,33 +399,15 @@ local function sort_tile_layers()
   local ab_by_name = alien_biomes.all_tiles()
 
   for _, tile in pairs(data.raw.tile) do
-    local layer_group = tile.layer_group and tile.layer_group or "ground-natural"
-    local layer = tile.layer and tile.layer or -1
-
-    tile_render_layers[layer_group] = tile_render_layers[layer_group] and tile_render_layers[layer_group] or {tile_count = 0, proto_defined_layers = {}}
-    tile_render_layers[layer_group].tile_count = tile_render_layers[layer_group].tile_count + 1
-    tile_render_layers[layer_group].proto_defined_layers[layer] = tile_render_layers[layer_group].proto_defined_layers[layer] and tile_render_layers[layer_group].proto_defined_layers[layer] or {}
-
-    local ab_layer = layer -- Ensure non-AB tiles without a layer defined don't crash _our_ code.
-    if not tile_render_layers[layer_group].overrides[tile.name] then
-      -- Let tiles that have layers defined retain them. But enforce the __base__ / __space-age__ tile definition layers as we might build off of them.
-      if tile.layer then
-        ab_layer = tile.layer
-      -- AB tiles only get their layers defined here so they are in a defined order relative to each other, and above the __base__ / __space-age__ tiles.
-      elseif ab_by_name[tile.name] then
-        ab_layer = tile_render_layers[layer_group].next_layer
-        tile_render_layers[layer_group].next_layer = ab_layer + 1
-      end
-    else
-      ab_layer = tile_render_layers[layer_group].overrides[tile.name]
+    local group = tile_render_layers[tile.layer_group or "ground-natural"]
+    -- Base and Space Age overrides win, then explicit layers. Only unassigned
+    -- Alien Biomes tiles advance the cursor used for decals.
+    local layer = group.overrides[tile.name] or tile.layer
+    if not layer and ab_by_name[tile.name] then
+      layer = group.next_layer
+      group.next_layer = layer + 1
     end
-    tile_render_layers[layer_group].ab_chosen_layer[ab_layer] = tile_render_layers[layer_group].ab_chosen_layer[ab_layer] and tile_render_layers[layer_group].ab_chosen_layer[ab_layer] or {}
-    table.insert(tile_render_layers[layer_group].proto_defined_layers[layer], tile.name)
-    table.insert(tile_render_layers[layer_group].ab_chosen_layer[ab_layer], tile.name)
-    tile.layer = ab_layer
-
-    --log("Added tile " .. tile.name .. " to group " .. layer_group .. " with layer " .. layer)
-    --log(serpent.block(tile_render_layers[layer_group]))
+    tile.layer = layer or -1
   end
 
   -- set decals to final terrain layer

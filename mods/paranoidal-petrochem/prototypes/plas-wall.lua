@@ -273,20 +273,7 @@ local plaswallE = table.deepcopy(data.raw["wall"]["stone-wall"])
 plaswallE.name="plaswall"
 plaswallE.minable.result="plaswall"
 plaswallE.max_health = 750
-plaswallE.pictures =
-{
-  single =                plas_wall_images().single,
-  straight_horizontal =   plas_wall_images().straight_horizontal,
-  straight_vertical =     plas_wall_images().straight_vertical,
-  corner_right_down =     plas_wall_images().corner_right_down,
-  corner_left_down =      plas_wall_images().corner_left_down,
-  t_up =                  plas_wall_images().t_up,
-  ending_right =          plas_wall_images().ending_right,
-  ending_left =           plas_wall_images().ending_left,
-  filling =               plas_wall_images().filling,
-  water_connection_patch = plas_wall_images().water_connection_patch,
-  gate_connection_patch = plas_wall_images().gate_connection_patch
-}
+plaswallE.pictures = plas_wall_images()
 data:extend({plaswallE})
 
 local plaswallI = table.deepcopy(data.raw.item["stone-wall"])

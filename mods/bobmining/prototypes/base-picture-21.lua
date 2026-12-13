@@ -37,9 +37,13 @@ return function(drill)
   end
   local visualisation = base_visualisation(drill.base_picture, drill.base_render_layer)
   drill.graphics_set = drill.graphics_set or {}
-  for _, set in pairs({ drill.graphics_set, drill.wet_mining_graphics_set }) do
-    set.working_visualisations = set.working_visualisations or {}
-    table.insert(set.working_visualisations, 1, table.deepcopy(visualisation))
+  -- The new visualisation already owns its layers. Only the wet set needs a copy.
+  local dry, wet = drill.graphics_set, drill.wet_mining_graphics_set
+  dry.working_visualisations = dry.working_visualisations or {}
+  table.insert(dry.working_visualisations, 1, visualisation)
+  if wet then
+    wet.working_visualisations = wet.working_visualisations or {}
+    table.insert(wet.working_visualisations, 1, table.deepcopy(visualisation))
   end
   drill.base_picture, drill.base_render_layer = nil, nil
 end

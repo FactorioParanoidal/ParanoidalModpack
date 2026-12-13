@@ -41,12 +41,18 @@ local function badged_icons(prototype)
 end
 
 -- Recipes that produce one of the given items: recipe name -> {product, subgroup, order}.
-local function recipes_making(products)
+local function recipes_making(products, by_product)
   local found = {}
   for _, recipe in pairs(data.raw.recipe) do
     for _, result in pairs(recipe.results or {}) do
       if type(result) == "table" and (result.type == nil or result.type == "item") and products[result.name] then
-        found[recipe.name] = {product = result.name, subgroup = recipe.subgroup, order = recipe.order}
+        local index = found
+        if by_product then
+          -- Preserve each item's recipe insertion order, including multi-output recipes.
+          index = found[result.name] or {}
+          found[result.name] = index
+        end
+        index[recipe.name] = {product = result.name, subgroup = recipe.subgroup, order = recipe.order}
       end
     end
   end
@@ -66,6 +72,8 @@ for _, item in pairs(data.raw.item) do
   end
 end
 
+if not next(sources) then return end
+local sorting_recipes = recipes_making(sources, true)
 local pole_names = {} -- original item name -> lighted name
 local new_prototypes = {}
 for _, item in pairs(data.raw.item) do
@@ -124,7 +132,7 @@ for _, item in pairs(data.raw.item) do
       results = {{type = "item", name = name, amount = 1}},
     }
     -- Sort next to the first recipe of the original pole.
-    for _, found in pairs(recipes_making({[item.name] = true})) do
+    for _, found in pairs(sorting_recipes[item.name] or {}) do
       if found.subgroup then recipe.subgroup = found.subgroup end
       if found.order then recipe.order = found.order .. "-0" end
       break
@@ -136,7 +144,6 @@ for _, item in pairs(data.raw.item) do
     new_prototypes[#new_prototypes + 1] = recipe
   end
 end
-if not next(new_prototypes) then return end
 data:extend(new_prototypes)
 
 -- Unlock each lighted pole wherever its original is unlocked (once per technology).

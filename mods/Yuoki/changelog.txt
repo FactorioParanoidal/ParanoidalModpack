@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-24
+  Optimizations:
+    - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
   Graphics:
     - Paranoidal: Replace 16 upscaled technology icons with frames from the matching Yuoki entity sprites.
     - Paranoidal: Use one identical icon PNG for the fish basin entity, item and recipe.

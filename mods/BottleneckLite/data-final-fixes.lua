@@ -65,10 +65,12 @@ local function add_indicator(prototype, graphics_set)
     north_south = {},
     east_west = {},
   }
+  local first = true
   for _, pos in pairs(positions) do
+    if not first then box = flib_bounding_box.rotate(box) end
+    first = false
     pos.x = box.left_top.x + (flib_bounding_box.width(box) * horizontal_position)
     pos.y = box.right_bottom.y - size - additional_vertical_offset
-    box = flib_bounding_box.rotate(box)
   end
 
   working_visualisations[#working_visualisations + 1] = {
