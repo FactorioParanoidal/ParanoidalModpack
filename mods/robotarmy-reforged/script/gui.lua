@@ -82,8 +82,9 @@ local function composition(squad)
       health = health + member.health
       max_health = max_health + member.max_health
       kills = kills + (kill_table[unit_number] or 0)
-      if (droids.rank[member.name] or 0) > 0 then veterans = veterans + 1 end
-      local name = droids.kind[member.name] or member.name
+      local unit = member.name
+      if (droids.rank[unit] or 0) > 0 then veterans = veterans + 1 end
+      local name = droids.kind[unit] or unit
       if not counts[name] then order[#order + 1] = name end
       counts[name] = (counts[name] or 0) + 1
     end
@@ -93,6 +94,44 @@ local function composition(squad)
     return a < b
   end)
   return counts, order, max_health > 0 and health / max_health or 1, kills, veterans
+end
+
+-- Reuse the displayed kinds while their order and the overflow marker still match.
+local function sync_kinds(kinds, counts, order)
+  local children = kinds.children
+  local shown = math.min(#order, MAX_KINDS)
+  local overflow = #order > MAX_KINDS
+  local same = #children == shown + (overflow and 1 or 0)
+  if same and overflow then same = children[shown + 1].type == "label" end
+  if same then
+    for i = 1, shown do
+      local child = children[i]
+      if child.type ~= "sprite-button" or child.sprite ~= "item/" .. order[i] then
+        same = false
+        break
+      end
+    end
+  end
+  if same then
+    for i = 1, shown do
+      local count = counts[order[i]]
+      if children[i].number ~= count then children[i].number = count end
+    end
+    return
+  end
+  kinds.clear()
+  for i = 1, shown do
+    local name = order[i]
+    kinds.add({
+      type = "sprite-button",
+      sprite = "item/" .. name,
+      number = counts[name],
+      style = "transparent_slot",
+      tooltip = {"entity-name." .. name},
+      ignored_by_interaction = true,
+    })
+  end
+  if overflow then kinds.add({type = "label", caption = "…"}) end
 end
 
 local function fill_row(row, squad)
@@ -108,28 +147,13 @@ local function fill_row(row, squad)
   patrol.toggled = patrolling and true or false
   patrol.tooltip = patrolling and {"robotarmy-gui.patrol-stop"} or {"robotarmy-gui.patrol"}
   row.robotarmy_load.visible = not garrison
-  local kinds = row.robotarmy_kinds
-  kinds.clear()
   local counts, order, health, kills, veterans = composition(squad)
   local bar = row.robotarmy_health
   bar.value = health
   bar.tooltip = {"robotarmy-gui.squad-health", math.floor(health * 100 + 0.5)}
   row.robotarmy_kills.caption = {"robotarmy-gui.squad-kills", kills}
   row.robotarmy_kills.tooltip = {"robotarmy-gui.squad-kills-tooltip", kills, veterans}
-  for i = 1, math.min(#order, MAX_KINDS) do
-    local name = order[i]
-    kinds.add({
-      type = "sprite-button",
-      sprite = "item/" .. name,
-      number = counts[name],
-      style = "transparent_slot",
-      tooltip = {"entity-name." .. name},
-      ignored_by_interaction = true,
-    })
-  end
-  if #order > MAX_KINDS then
-    kinds.add({type = "label", caption = "…"})
-  end
+  sync_kinds(row.robotarmy_kinds, counts, order)
 end
 
 local function add_row(list, squad)
