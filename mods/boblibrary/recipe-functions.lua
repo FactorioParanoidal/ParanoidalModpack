@@ -304,13 +304,21 @@ function bobmods.lib.recipe.set_energy_required(recipe, time)
 end
 
 local function duplicate_ingredient_check(recipe_name, ingredients)
+  if ingredients[1] == nil then return end
   local new_ingredients = {}
-  local items = {item = {}, fluid = {}}
+  local items, fluids
   local rebuild = false
   for _, ingredient in ipairs(ingredients) do
     local item = bobmods.lib.item.ingredient(ingredient)
     if item then
-      local seen = items[item.type]
+      local seen
+      if item.type == "fluid" then
+        fluids = fluids or {}
+        seen = fluids
+      else
+        items = items or {}
+        seen = items
+      end
       if seen[item.name] then
         rebuild = true
         log("Duplicate ingredient " .. item.name .. " found on recipe " .. recipe_name .. ".")

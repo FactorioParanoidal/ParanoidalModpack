@@ -2,6 +2,7 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Optimizations:
+    - Skip empty ingredient arrays during recipe cleanup and allocate duplicate indexes only for the item and fluid types encountered.
     - Stop searching at the first matching machine or resource category, existing recipe unlock or prerequisite.
     - Skip the item subtype scan when resolving a known fluid; the existing fluid-first result on a name collision is unchanged.
   Graphics:
