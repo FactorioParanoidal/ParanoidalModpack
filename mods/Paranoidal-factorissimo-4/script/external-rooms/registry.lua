@@ -511,6 +511,18 @@ function Registry.remove_binding(binding)
     w.cleanup[binding.id] = nil
     exclude(w.by_surface, binding.surface_index, binding.id)
     binding.host = nil
+
+    -- Keep v1 terminal answers (including provider, kind key, revision and errors)
+    -- and the plot high-water mark. Only a completed cleanup can retire live geometry.
+    if binding.state ~= "cleared" or w.notifications[binding.id] or w.visitors[binding.id]
+        or binding.unresolved_bodies or binding.pending_by_player and next(binding.pending_by_player) then return end
+    binding.registration, binding.pending_by_player = nil, nil
+    binding.x, binding.y, binding.direction, binding.surface_index = nil, nil, nil, nil
+    binding.host_name, binding.force_index = nil, nil
+    local room = binding.room_id and s.rooms[binding.room_id]
+    if room and room.binding_id == binding.id and room.state == "cleared" then
+        room.surface, room.surface_index, room.x, room.y, room.retry_tick = nil, nil, nil, nil, nil
+    end
 end
 
 return Registry

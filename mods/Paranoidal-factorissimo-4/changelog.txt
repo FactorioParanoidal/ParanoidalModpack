@@ -68,6 +68,7 @@ Date: 2026-11-16
     - Kept workshop inspection highlights without dimming the floor while the power station panel is shown.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
+    - Drop obsolete positions and live surface references from newly cleared external rooms after cleanup. Keep terminal IDs, reserved plots and undelivered notifications.
     - Reuse target checks within one robot request publication. Skip exterior route and slot searches when stock contains only reserved items or repair tools.
     - Group workshop machines directly into the panel lists. Inspection alone no longer sorts groups or checks steam station eligibility.
     - Share workshop and station scan bounds and keep them only for live energy or air-cleaner checks. Reduce repeated equipment and filter effect reads.
