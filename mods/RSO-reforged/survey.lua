@@ -90,9 +90,10 @@ function M.command_observations(index, surface, info, chunk, positions, changes)
   if #positions == 0 then return end
   local ci, cj = info.prefix .. "ci", info.prefix .. "cj"
   local owners = surface.calculate_tile_properties({ci, cj}, positions)
+  local empty = {}
   for i, change in ipairs(changes) do
     local watches = index[owner_key(owners[ci][i], owners[cj][i])]
-    for _, w in ipairs(watches or {}) do
+    for _, w in ipairs(watches or empty) do
       local name = change.name
       if name == w.resource or (not w.cached and (name == w.partner or name == "infinite-" .. w.resource
           or (w.partner and name == "infinite-" .. w.partner))) then
@@ -160,13 +161,17 @@ function M.chart(e, surface, info)
   if not (owners[ci] and owners[cj]) then return end
   for i, entity in ipairs(resources) do
     if not surface.valid or not e.force.valid or by_force[force] ~= pending then return end
-    local key = math.floor(owners[ci][i] + 0.5) .. ":" .. math.floor(owners[cj][i] + 0.5)
+    local key = owner_key(owners[ci][i], owners[cj][i])
     local site = pending[key]
-    local name = entity.valid and entity.amount > 0 and entity.name
-    if site and name and info.managed[name] and (name == site.resource or name == site.partner or name == "infinite-" .. site.resource
+    -- Only a pending owner needs a live resource check after earlier callbacks.
+    local name = site and entity.valid and entity.amount > 0 and entity.name
+    if name and info.managed[name] and (name == site.resource or name == site.partner or name == "infinite-" .. site.resource
       or (site.partner and name == "infinite-" .. site.partner)) then
       site.verified_resource = name
-      finish(pending, anchors, key, site, si, force)
+      if site.confirmed_anchor then
+        finish(pending, anchors, key, site, si, force)
+        if next(pending) == nil then return end
+      end
     end
   end
 end
