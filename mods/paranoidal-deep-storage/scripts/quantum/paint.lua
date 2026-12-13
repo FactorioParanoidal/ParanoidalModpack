@@ -69,6 +69,22 @@ end
 function Paint:star(x,y,r)
 	self:line(x-r,y,x+r,y,1);self:line(x,y-r,x,y+r,1);self:pixel(x,y,2)
 end
+-- A scanline contributes one four-bit row per tile. Merge a whole run at once,
+-- retaining the other row and the shared bright bit of previously painted pixels.
+local function span(p,y,left,right,tone)
+	if left>right then return end
+	if left==right then put(p,left,y,tone);return end
+	local first,last=xkey[left],xkey[right]
+	local shift=y%2==0 and 1 or 16
+	local bright=tone==2 and 256 or 0
+	local row,patterns=ykey[y],p.patterns
+	for col=first,last do
+		local lo=col==first and xbit[left] or 1
+		local hi=col==last and xbit[right]*2 or 16
+		local key=row+col
+		patterns[key]=bor(patterns[key] or 0,(hi-lo)*shift+bright)
+	end
+end
 function Paint:polygon(points,tone,fill)
 	if fill then
 		local low,high=80,0
@@ -85,7 +101,7 @@ function Paint:polygon(points,tone,fill)
 				if hits[1] > hits[2] then hits[1],hits[2] = hits[2],hits[1] end
 			elseif #hits > 2 then table.sort(hits) end
 			for i=1,#hits-1,2 do
-				for x=max(0,math.ceil(hits[i])),min(127,floor(hits[i+1])) do put(self,x,y,tone) end
+				span(self,y,max(0,math.ceil(hits[i])),min(127,floor(hits[i+1])),tone)
 			end
 			for i=#hits,1,-1 do hits[i]=nil end
 		end
