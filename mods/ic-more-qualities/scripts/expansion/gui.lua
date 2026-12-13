@@ -385,8 +385,12 @@ end
 local function orders_dynamic(parent, player)
     local list = {}
     local s = storage.ic_posts
+    local force
     for _, record in pairs(s and s.records or {}) do
-        if record.entity.valid and record.entity.force == player.force then list[#list + 1] = record end
+        if record.entity.valid then
+            force = force or player.force
+            if record.entity.force == force then list[#list + 1] = record end
+        end
     end
     table.sort(list, function(a, b) return a.id < b.id end)
     heading(parent, {"ic-quality.posts", #list})
@@ -462,10 +466,11 @@ function M.toggle_panel(player)
     if player.gui.screen[PANEL] then M.close_panel(player) else M.open_panel(player) end
 end
 
-function M.refresh_panel(player)
-    local frame = player.gui.screen[PANEL]
+function M.refresh_panel(player, frame)
+    frame = frame or player.gui.screen[PANEL]
     if not frame then return end
-    local pane = frame.children[2] and frame.children[2].ic_panel_tabs
+    local body = frame.children[2]
+    local pane = body and body.ic_panel_tabs
     if not pane then return end
     local tab = tabs[pane.selected_tab_index or 1]
     local content = tab and pane[tab.name]
@@ -1159,20 +1164,20 @@ function M.close_entity(player)
     if frame then frame.destroy() end
 end
 
-function M.refresh_entity(player)
-    local frame = player.gui.relative[RELATIVE]
+function M.refresh_entity(player, frame)
+    frame = frame or player.gui.relative[RELATIVE]
+    if not frame then return end
     local entity = opened_entity(player)
-    if not (frame and entity) then return end
-    if frame.tags.unit ~= entity.unit_number then return end
+    if not entity or frame.tags.unit ~= entity.unit_number then return end
     if entity.name == names.workshop then
         workshop_refresh(frame, entity)
         return
     end
-    if frame.ic_inside and frame.ic_inside.ic_mode_table then
+    local inside = frame.ic_inside
+    if inside and inside.ic_mode_table then
         mode_refresh(player, frame, entity)
         return
     end
-    local inside = frame.ic_inside
     local body = inside and (inside.ic_body or inside)
     local dynamic = body and body.dyn
     if not dynamic then return end
@@ -1361,7 +1366,8 @@ end
 
 function M.on_tab(event)
     local element = event.element
-    if not (element and element.valid and element.tags and element.tags.ic == "panel-tab") then return end
+    local tags = element and element.valid and element.tags
+    if not tags or tags.ic ~= "panel-tab" then return end
     local tab = tabs[element.selected_tab_index or 1]
     if tab then
         M.player_settings(event.player_index).tab = tab.name
@@ -1372,9 +1378,13 @@ end
 
 -- Called every 10 ticks: refresh only what players have open.
 function M.on_refresh(tick)
+    local panel_tick = tick % 60 == 0
     for _, player in pairs(game.connected_players) do
-        if player.gui.relative[RELATIVE] then M.refresh_entity(player) end
-        if tick % 60 == 0 and player.gui.screen[PANEL] then M.refresh_panel(player) end
+        local gui = player.gui
+        local relative = gui.relative[RELATIVE]
+        if relative then M.refresh_entity(player, relative) end
+        local panel = panel_tick and gui.screen[PANEL]
+        if panel then M.refresh_panel(player, panel) end
     end
 end
 
