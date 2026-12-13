@@ -35,13 +35,14 @@ local function has_any(s, names)
 end
 
 -- Does a noise expression, noise function or autoplace refer to one of `names`?
+local empty = {}
 local function uses(e, names)
 	if type(e) ~= "table" then return has_any(e, names) end
 	if has_any(e.expression or e.probability_expression, names) then return true end
-	for _, s in pairs(e.local_expressions or {}) do
+	for _, s in pairs(e.local_expressions or empty) do
 		if has_any(s, names) then return true end
 	end
-	for _, f in pairs(e.local_functions or {}) do
+	for _, f in pairs(e.local_functions or empty) do
 		if has_any(f.expression, names) then return true end
 	end
 	return false
@@ -49,7 +50,8 @@ end
 
 -- "by-control": the "rocks" planet control and every noise function/expression built on it.
 local rock_names = {["control:rocks"] = true}
-if rocks == "by-control" then
+-- With zero density every probability is zero regardless of rock classification.
+if rate > 0 and rocks == "by-control" then
 	local changed = true
 	while changed do
 		changed = false

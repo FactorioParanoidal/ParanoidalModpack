@@ -2,14 +2,18 @@ local util = require("util")
 
 local make_layered_icon = require("icon")
 
+-- Wide and regular cranes are registered consecutively. Only crane unlocks
+-- are added between them, never a new unlock of the source inserter.
+local last_source, last_parent
 local function get_parent_technology(recipe_name)
+	if recipe_name == last_source then return last_parent end
+	last_source, last_parent = recipe_name, nil
 	for _, technology in pairs(data.raw.technology) do
-		--log(technology.name)
 		if (technology.enabled or technology.enabled == nil) and technology.effects then
 			for _, effect in pairs(technology.effects) do
 				if effect.type == "unlock-recipe" and effect.recipe == recipe_name then
-					--log(recipe_name)
-					return technology.name
+					last_parent = technology.name
+					return last_parent
 				end
 			end
 		end

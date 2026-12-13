@@ -78,31 +78,36 @@ end
 -- nil: use the original unfiltered packing path. false: these filters do not fit. Otherwise
 -- reserve the exact linear slot (across chests in x/y order), even when it contains no item.
 function MergingChests.filtered_layout(sources, target_name, count, allow_loss)
-	local inventories, filtered = {}, false
+	local inventories, first_filtered = {}, nil
 	for _, entity in ipairs(sources) do
 		local inv = entity.get_inventory(defines.inventory.chest)
-		if inv then inventories[#inventories+1] = inv; filtered = filtered or inv.is_filtered() end
+		if inv then
+			inventories[#inventories+1] = inv
+			if not first_filtered and inv.is_filtered() then first_filtered = #inventories end
+		end
 	end
-	if not filtered then return nil end
+	if not first_filtered then return nil end
 	local proto = prototypes.entity[target_name]
 	local size = proto.get_inventory_size(defines.inventory.chest, MergingChests.get_minimum_quality(sources)) or 0
 	if size == 0 or (proto.inventory_type ~= "with_filters" and proto.inventory_type ~= "with_filters_and_bar") then return false end
 	local layout = {size=size, sources=sources, target_name=target_name, count=count, allow_loss=allow_loss}
 	local occupied, overflow = {}, {}
 	local offset, capacity = 0, size * count
-	for _, inv in ipairs(inventories) do
-		local has_filters = inv.is_filtered()
-		for i=1,#inv do
+	for index, inv in ipairs(inventories) do
+		local has_filters = index == first_filtered or (index > first_filtered and inv.is_filtered())
+		local slots = #inv
+		for i=1,slots do
 			local slot, item = offset+i, inv[i]
 			local filter = has_filters and inv.get_filter(i) or nil
 			if filter and slot > capacity then return false end
-			if filter or item.valid_for_read then
-				local row = {slot=slot, filter=filter, item=item.valid_for_read and item or nil}
+			local occupied_slot = item.valid_for_read
+			if filter or occupied_slot then
+				local row = {slot=slot, filter=filter, item=occupied_slot and item or nil}
 				if slot <= capacity then layout[#layout+1] = row; occupied[slot] = true
 				else overflow[#overflow+1] = row end
 			end
 		end
-		offset = offset + #inv
+		offset = offset + slots
 	end
 	local slot = 1
 	for _, row in ipairs(overflow) do

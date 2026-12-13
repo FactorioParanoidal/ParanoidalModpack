@@ -16,6 +16,7 @@ Date: 2026-09-11
     - Krastorio 2 crushing recipes use the 2.0 ingredient format and the crushing category that exists
     - Removed 1.1 leftovers: hr_version sprites, icon_mipmaps, normal/expensive recipes
   Optimizations:
+    - Look up the source unlock once for each adjacent pair of wide and regular cranes.
     - Recipe unlock sync on configuration change looks only at crane technologies, collected once from prototypes
     - Removed the redundant on_force_created handler: a new force has nothing researched
   Changes:

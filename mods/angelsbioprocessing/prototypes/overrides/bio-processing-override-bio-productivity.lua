@@ -14,7 +14,10 @@ for _, entity_category in pairs({
 }) do
   for _, entity in pairs(data.raw[entity_category]) do
     if not angelsmods.refining.productivity_exception[entity.name] and not entity.allowed_module_categories then
-      entity.allowed_module_categories = table.deepcopy(module_categories)
+      -- Dense list of names only. Keep an independent list for later overrides.
+      local allowed = {}
+      for i = 1, #module_categories do allowed[i] = module_categories[i] end
+      entity.allowed_module_categories = allowed
     end
   end
 end

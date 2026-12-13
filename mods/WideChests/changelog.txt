@@ -1,6 +1,8 @@
 ﻿---------------------------------------------------------------------------------------------------
 Version: 6.2.4
 Date: 31.5.2025
+  Optimizations:
+    - Reuse filter checks, inventory sizes and slot readability within each filtered merge or split plan.
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Locale:

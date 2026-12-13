@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 01.06.2026
+  Optimizations:
+    - Copy the flat list of allowed module category names directly, keeping each machine's list independent.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Bugfixes:

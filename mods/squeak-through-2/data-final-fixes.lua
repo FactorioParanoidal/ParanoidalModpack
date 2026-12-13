@@ -218,12 +218,15 @@ local function process_prototype(prototype)
     end
 
     if modified then
-        original_boxes[prototype.name] = util.copy(collision_box)
+        -- Only linked entities can need rollback when an upgrade chain splits.
+        if prototype.next_upgrade or downgrades[prototype.name] then
+            original_boxes[prototype.name] = util.copy(collision_box)
+        end
         prototype.collision_box = {{values.ltx, values.lty}, {values.rbx, values.rby}}
     end
 end
 
-local prototypes = cmu.collect_prototypes_colliding_with_mask(cmu.get_mask(character))
+local prototypes = cmu.collect_prototypes_colliding_with_mask(character_mask)
 ---@cast prototypes data.EntityPrototype[]
 for _, prototype in pairs(prototypes) do
     process_prototype(prototype)
