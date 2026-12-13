@@ -60,14 +60,16 @@ for item_name, item in pairs(data.raw.item) do
   if robot and (not placing[robot.name] or item_name == robot.name) then placing[robot.name] = item end
 end
 
--- Recipes (not recycling) that make an item, and the technologies that unlock each recipe.
-local makers = {}
+-- Only the chosen placing items need producer and unlock indexes.
+local makers, robot_recipes = {}, {}
+for _, item in pairs(placing) do makers[item.name] = {} end
 for recipe_name, recipe in pairs(data.raw.recipe) do
-  if (recipe.categories or {"crafting"})[1] ~= "recycling" and type(recipe.results) == "table" then -- Factorio 2.1
+  if (not recipe.categories or recipe.categories[1] ~= "recycling") and type(recipe.results) == "table" then
     for _, product in pairs(recipe.results) do
-      if product.name and (product.type or "item") == "item" then
-        makers[product.name] = makers[product.name] or {}
-        makers[product.name][recipe_name] = recipe
+      local sources = makers[product.name]
+      if sources and (product.type or "item") == "item" then
+        sources[recipe_name] = recipe
+        robot_recipes[recipe_name] = true
       end
     end
   end
@@ -75,7 +77,7 @@ end
 local unlocked_by = {}
 for tech_name, technology in pairs(data.raw.technology) do
   for _, effect in pairs(technology.effects or {}) do
-    if effect.type == "unlock-recipe" and effect.recipe then
+    if effect.type == "unlock-recipe" and robot_recipes[effect.recipe] then
       unlocked_by[effect.recipe] = unlocked_by[effect.recipe] or {}
       table.insert(unlocked_by[effect.recipe], tech_name)
     end
@@ -118,7 +120,7 @@ for _, robot_name in ipairs(robot_names) do
     end
   end
   local enabled, technologies = false, {}
-  for recipe_name, recipe in pairs(makers[item.name] or {}) do
+  for recipe_name, recipe in pairs(makers[item.name]) do
     if recipe.enabled ~= false and not recipe.hidden then enabled = true end
     for _, tech_name in ipairs(unlocked_by[recipe_name] or {}) do technologies[tech_name] = true end
   end
