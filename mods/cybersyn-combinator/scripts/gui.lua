@@ -692,12 +692,13 @@ function handlers.signal_click(event)
   local state = get_player_state(event.player_index)
   if not state then return end
   local combinator = state.combinator
-  local section_index = element.tags.section_index --[[@as integer]]
-  local slot = element.tags.slot --[[@as uint]]
+  local tags = element.tags
+  local section_index = tags.section_index --[[@as integer]]
+  local slot = tags.slot --[[@as uint]]
   local section = get_bound_item_section(state, section_index)
   if not section then update_signal_sections(state, true); return end
   local current = combinator:get_item_slot(section_index, slot)
-  if not cc_util.same_filter_signal(current.signal, element.tags.cc_signal) then
+  if not cc_util.same_filter_signal(current.signal, tags.cc_signal) then
     update_signal_sections(state, false)
     return
   end
@@ -1329,8 +1330,9 @@ function handlers.logistic_group_edit_click(event)
   local state = get_player_state(event.player_index)
   if not state then return end
   log:debug("Открытие редактора логистических групп")
-  local section_id = event.element.tags.section_id --[[@as integer]]
-  local section_index = event.element.tags.section_index --[[@as integer]]
+  local tags = event.element.tags
+  local section_id = tags.section_id --[[@as integer]]
+  local section_index = tags.section_index --[[@as integer]]
   create_logistic_group_edit(event.player_index, state, section_id, section_index)
 end
 
@@ -3406,9 +3408,10 @@ function cc_gui:on_entity_built(entity)
     if not player or not player.valid then goto continue end
     local screen = player.gui.screen
     local window = screen[WINDOW_ID]
-    if not window or not window.tags.unit_number then goto continue end
-    log:debug("Номер сущности текущего окна: ", window.tags.unit_number)
-    if window.tags.unit_number == unit_number or window.tags.unit_number == ghost_unit_number then
+    local owner = window and window.tags.unit_number
+    if not owner then goto continue end
+    log:debug("Номер сущности текущего окна: ", owner)
+    if owner == unit_number or owner == ghost_unit_number then
       log:debug("Закрытие окна")
       self:close(player.index)
       goto continue
@@ -3430,8 +3433,9 @@ function cc_gui:on_entity_destroyed(unit_number)
     local screen = player.gui.screen
     local window = screen[WINDOW_ID]
     if not window then goto continue end
-    log:debug("Номер сущности текущего окна: ", window.tags.unit_number)
-    if window.tags.unit_number == unit_number then
+    local owner = window.tags.unit_number
+    log:debug("Номер сущности текущего окна: ", owner)
+    if owner == unit_number then
       log:debug("Закрытие окна")
       self:close(player.index)
     end

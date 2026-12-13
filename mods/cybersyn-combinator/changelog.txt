@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.8.3
 Date: 2026-06-28
+  Optimizations:
+    - Reuse the GUI tags for each slot click, group edit and window ownership check.
   Bugfixes:
     - Read ghost captions from the same native field as the editor. Retire only the legacy description tag, keeping unrelated tags and existing nonempty native text.
     - Sorting keeps weighted, disabled and shared configurations intact and only consumes signals accepted in the destination.

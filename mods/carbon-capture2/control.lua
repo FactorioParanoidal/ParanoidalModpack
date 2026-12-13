@@ -88,8 +88,13 @@ local function step()
 	S.cursor = i
 end
 
+local ticking = false
 local function update_tick()
-	script.on_nth_tick(STEP, (S and S.list[1]) and step or nil)
+	local needed = S ~= nil and S.list[1] ~= nil
+	if needed ~= ticking then
+		script.on_nth_tick(STEP, needed and step or nil)
+		ticking = needed
+	end
 end
 
 local function chunk_key(position)
@@ -211,8 +216,7 @@ remote.add_interface("carbon-capture2", {
 		if not (entity and entity.valid) or lair_holds(entity) then
 			return { schema_version = 1, availability = "untracked", unit_number = unit }
 		end
-		local cx, cy = floor(entity.position.x / 32), floor(entity.position.y / 32)
-		local current = entity.surface_index == chunk.index and cx * 0x40000 + cy == chunk.key
+		local current = entity.surface_index == chunk.index and chunk_key(entity.position) == chunk.key
 			and chunk.sample_tick and game.tick - chunk.sample_tick <= STEP * SLICES * 2
 		local pollutant = chunk.surface.valid and chunk.surface.pollutant_type
 		return { schema_version = 1, availability = current and chunk.sample_tick and "ok" or "stale",
@@ -226,15 +230,16 @@ remote.add_interface("carbon-capture2", {
 script.on_event(defines.events.script_raised_teleported, function(event)
 	local entity = event.entity
 	if not (S and entity and entity.valid and NAME_SET[entity.name]) then return end
-	local chunk = S.units[entity.unit_number]
+	local unit = entity.unit_number
+	local chunk = S.units[unit]
 	if entity.force_index == S.neutral then
-		if chunk then remove(entity.unit_number) end
+		if chunk then remove(unit) end
 		apply(entity, true)
 		return
 	end
 	if chunk and entity.surface_index == chunk.index
-		and floor(entity.position.x / 32) * 0x40000 + floor(entity.position.y / 32) == chunk.key then return end
-	if chunk then remove(entity.unit_number) end
+		and chunk_key(entity.position) == chunk.key then return end
+	if chunk then remove(unit) end
 	add(entity, chunk ~= nil)
 end, FILTER)
 
@@ -284,8 +289,8 @@ script.on_load(function()
 	S = storage.cc
 	if not S then
 		script.on_event(defines.events.on_tick, migrate)
-	elseif S.list[1] then
-		script.on_nth_tick(STEP, step)
+	else
+		update_tick()
 	end
 	subscribe()
 end)

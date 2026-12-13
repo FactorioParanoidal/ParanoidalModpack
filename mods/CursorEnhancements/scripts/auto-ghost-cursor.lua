@@ -12,6 +12,11 @@ local vehicles = {
 
 --- @param e EventData.on_built_entity
 local function on_built_entity(e)
+  local built_item = storage.built_item[e.player_index]
+  if not built_item then return end
+  storage.built_item[e.player_index] = nil
+  if built_item.tick ~= e.tick then return end
+
   local player = game.get_player(e.player_index)
   if not player then
     return
@@ -21,14 +26,6 @@ local function on_built_entity(e)
     return
   end
 
-  local built_item = storage.built_item[e.player_index]
-  if not built_item then
-    return
-  end
-  storage.built_item[e.player_index] = nil
-  if built_item.tick ~= game.tick then
-    return
-  end
   if script.active_mods["folk-justgo"] and vehicles[e.entity.type] then
     return
   end
@@ -44,6 +41,8 @@ end
 
 --- @param e EventData.on_pre_build
 local function on_pre_build(e)
+  -- A failed attempt can leave a record without a matching build event.
+  if storage.built_item[e.player_index] then storage.built_item[e.player_index] = nil end
   local player = game.get_player(e.player_index)
   if not player then
     return
@@ -59,7 +58,7 @@ local function on_pre_build(e)
   end
 
   storage.built_item[e.player_index] =
-    { item = { name = cursor_stack.prototype, quality = cursor_stack.quality }, tick = game.tick }
+    { item = { name = cursor_stack.prototype, quality = cursor_stack.quality }, tick = e.tick }
 end
 
 --- @param e EventData.on_player_main_inventory_changed
@@ -105,6 +104,7 @@ auto_ghost_cursor.events = {
   [defines.events.on_built_entity] = on_built_entity,
   [defines.events.on_player_main_inventory_changed] = on_player_main_inventory_changed,
   [defines.events.on_pre_build] = on_pre_build,
+  [defines.events.on_player_removed] = function(e) storage.built_item[e.player_index] = nil end,
 }
 
 return auto_ghost_cursor

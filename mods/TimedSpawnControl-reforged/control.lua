@@ -528,8 +528,9 @@ select_shift_direction = function(player, prompt, key)
     return
   end
   for _, button in pairs(grid.children) do
-    if button.tags[SHIFT_TAG] == "direction" then
-      button.toggled = button.tags.direction == key
+    local tags = button.tags
+    if tags[SHIFT_TAG] == "direction" then
+      button.toggled = tags.direction == key
     end
   end
   local surface = resolve_saved_surface(saved)
@@ -571,7 +572,7 @@ local function confirm_shift(player, prompt)
   close_shift_prompt(player.index)
 end
 
-local function handle_shift_click(player, element)
+local function handle_shift_click(player, tags)
   ensure_state()
   local prompt = storage.shift_prompts[player.index]
   if not prompt or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then
@@ -579,7 +580,7 @@ local function handle_shift_click(player, element)
     return
   end
 
-  local action = element.tags[SHIFT_TAG]
+  local action = tags[SHIFT_TAG]
   if action == "keep" then
     close_shift_prompt(player.index)
   elseif action == "choose" then
@@ -589,7 +590,7 @@ local function handle_shift_click(player, element)
     prompt.step = 1
     build_shift_gui(player, prompt)
   elseif action == "direction" and prompt.step == 2 then
-    select_shift_direction(player, prompt, element.tags.direction)
+    select_shift_direction(player, prompt, tags.direction)
   elseif action == "confirm" and prompt.step == 2 then
     confirm_shift(player, prompt)
   end
@@ -712,10 +713,9 @@ local function build_manage_gui(player, confirm_reset, open_dialog)
   if reopen then player.opened = frame end
 end
 
-local function handle_manage_click(player, element)
+local function handle_manage_click(player, action)
   local frame = player.gui.screen[MANAGE_FRAME]
   if not frame then return end
-  local action = element.tags[MANAGE_TAG]
   if action == "close" then
     close_dialog(player, MANAGE_FRAME)
   elseif action == "set" then
@@ -862,16 +862,16 @@ script.on_event(defines.events.on_gui_click, function(event)
     return
   end
 
+  if element.get_mod() ~= script.mod_name then return end
+  local tags = element.tags
+  if not (tags[SHIFT_TAG] or tags[MANAGE_TAG] or tags[BUTTON_TAG]) then return end
   local player = game.get_player(event.player_index)
-  if not player or not player.valid or element.get_mod() ~= script.mod_name then return end
-  if element.tags[SHIFT_TAG] then
-    handle_shift_click(player, element)
+  if not player or not player.valid then return end
+  if tags[SHIFT_TAG] then
+    handle_shift_click(player, tags)
     return
-  elseif element.tags[MANAGE_TAG] then
-    handle_manage_click(player, element)
-    return
-  end
-  if not element.tags[BUTTON_TAG] then
+  elseif tags[MANAGE_TAG] then
+    handle_manage_click(player, tags[MANAGE_TAG])
     return
   end
 

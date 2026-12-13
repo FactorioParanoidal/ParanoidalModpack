@@ -11,6 +11,7 @@ Version: 3.4.2
     - Russian hardcoded player-facing text: 10 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 4. 5. 2025
   Changes:
+    - Check the research switch once per category, reuse the technology list within a tier and skip unrelated force lookups and empty player-created callbacks.
     - Paranoidal: removed the "[qol] Quality of Life Research v3 is installed" and configurator link messages at player creation.
     - Update integration with newest version of Krastorio2. Thanks to HerptyDerpoty for the contribution.
   Compatibility:

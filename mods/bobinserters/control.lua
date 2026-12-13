@@ -674,12 +674,13 @@ script.on_event(defines.events.on_player_removed, function(event)
 end)
 
 script.on_event({ defines.events.on_research_finished, defines.events.on_research_reversed }, function(event)
+  local name = event.research.name
   if
-    event.research.name == bobmods.inserters.long_technology
-    or event.research.name == bobmods.inserters.long2_technology
-    or event.research.name == bobmods.inserters.near_technology
-    or event.research.name == bobmods.inserters.more_technology
-    or event.research.name == bobmods.inserters.more2_technology
+    name == bobmods.inserters.long_technology
+    or name == bobmods.inserters.long2_technology
+    or name == bobmods.inserters.near_technology
+    or name == bobmods.inserters.more_technology
+    or name == bobmods.inserters.more2_technology
   then
     for _, player in pairs(event.research.force.connected_players) do
       local session = storage.bobmods.inserters[player.index]
@@ -1662,10 +1663,6 @@ end
 
 function bobmods.logistics.create_gui(player_index)
   local player = game.players[player_index]
-  local long_unlocked = tech_unlocked(game.players[player_index].force, bobmods.inserters.long_technology)
-  local more_unlocked = tech_unlocked(game.players[player_index].force, bobmods.inserters.more_technology)
-  local near_unlocked = tech_unlocked(game.players[player_index].force, bobmods.inserters.near_technology)
-
   if player.gui.left.bob_logistics_inserter_gui then
     player.gui.left.bob_logistics_inserter_gui.destroy()
   end
@@ -1674,6 +1671,10 @@ function bobmods.logistics.create_gui(player_index)
     return
   end
 
+  local force = player.force
+  local long_unlocked = tech_unlocked(force, bobmods.inserters.long_technology)
+  local more_unlocked = tech_unlocked(force, bobmods.inserters.more_technology)
+  local near_unlocked = tech_unlocked(force, bobmods.inserters.near_technology)
   local gui = player.gui.left.add({ type = "frame", name = "bob_logistics_inserter_gui", direction = "vertical" })
   gui.style.bottom_padding = 8
   gui.style.vertically_stretchable = false
@@ -1767,11 +1768,12 @@ function bobmods.inserters.open_gui(entity, player, position)
   globtable.position = position
   local prototype = entity.type == "entity-ghost" and entity.ghost_prototype or entity.prototype
 
-  local long_unlocked = tech_unlocked(player.force, bobmods.inserters.long_technology)
-  local long2_unlocked = tech_unlocked(player.force, bobmods.inserters.long2_technology)
-  local more_unlocked = tech_unlocked(player.force, bobmods.inserters.more_technology)
-  local more2_unlocked = tech_unlocked(player.force, bobmods.inserters.more2_technology)
-  local near_unlocked = tech_unlocked(player.force, bobmods.inserters.near_technology)
+  local force = player.force
+  local long_unlocked = tech_unlocked(force, bobmods.inserters.long_technology)
+  local long2_unlocked = tech_unlocked(force, bobmods.inserters.long2_technology)
+  local more_unlocked = tech_unlocked(force, bobmods.inserters.more_technology)
+  local more2_unlocked = tech_unlocked(force, bobmods.inserters.more2_technology)
+  local near_unlocked = tech_unlocked(force, bobmods.inserters.near_technology)
 
   local pickup_position = get_pickup_position(entity)
   local full_drop_position = get_drop_position(entity)

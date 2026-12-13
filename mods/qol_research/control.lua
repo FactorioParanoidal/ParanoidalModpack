@@ -43,9 +43,6 @@ end
         The amount of finished researches in each tier
 ]=]
 local function calculate_technology_bonus_at(category, levels)
-    if not setting_is_research_enabled(category.name) then
-        return 0
-    end
     local tiers = config[category.name]
     assert(#levels == #tiers, 'Размер массива уровней должен совпадать с количеством уровней категории')
     local multiplier = setting_multiplier(category.name)
@@ -73,14 +70,14 @@ end
                     **finished** being researched.
 --]=]
 local function get_researched_count_within_tier(force, category, tier_index)
-    if not setting_is_research_enabled(category.name) then return end
+    local technologies = force.technologies
     local technology_count = config[category.name][tier_index].technology_count
     -- If infinite research
     if technology_count == 0 then
-        return force.technologies[technology_formats.player:format(category.name, tier_index, 1)].level - 1
+        return technologies[technology_formats.player:format(category.name, tier_index, 1)].level - 1
     end
     for i = technology_count, 1, -1 do
-        if force.technologies[('qol-%s-%d-%d'):format(category.name, tier_index, i)].researched then
+        if technologies[('qol-%s-%d-%d'):format(category.name, tier_index, i)].researched then
             return i
         end
     end
@@ -208,13 +205,12 @@ end
 -- Handles adding bonuses for completed research
 script.on_event(defines.events.on_research_finished, function (event)
     local research = event.research
-    local force = research.force
-
-    local category = parse_research_name(research.name)
+    local name = research.name
+    local category = parse_research_name(name)
     if not category then return end
 
-    plog('research completed %q', research.name)
-    update_for_force_and_category(force, category)
+    plog('research completed %q', name)
+    update_for_force_and_category(research.force, category)
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function (event)
@@ -227,15 +223,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function (event)
 end)
 script.on_init(function ()
     update_for_all_forces()
-end)
-
-script.on_event(defines.events.on_player_created, function (event)
-    local player = game.players[event.player_index]
-    -- Paranoidal: no install banner in chat at game start.
-    -- if player.admin then
-    --     player.print('[qol] Quality of Life Research v3 is installed')
-    --     player.print('[qol] Check out https://qol-research.aidiakapi.com/ if you want to create your own configuration!')
-    -- end
 end)
 
 script.on_configuration_changed(function (changes)
