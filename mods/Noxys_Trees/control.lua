@@ -681,9 +681,8 @@ local function cache_settings()
   config.surfaces                            = settings.global["Noxys_Trees-surfaces"].value
   config.trees_grow_on_landfill              = settings.global["Noxys_Trees-trees-grow-on-landfill"].value
 
-  if config.trees_grow_on_landfill then
-    noxy_trees.fertility["landfill"] = 0.5
-  end
+  -- Restore the default on a live true -> false transition as well as on load.
+  noxy_trees.fertility["landfill"] = config.trees_grow_on_landfill and 0.5 or 0
 
   cache_surfaces()
 end
@@ -816,9 +815,10 @@ end
 local function process_chunk(surface, chunk)
   if not chunk then return end
   player_forces = nil -- Lazy, chunk-local cache; never persisted across operations.
-  local tilestoupdate = {}
   local trees = get_trees_in_chunk(surface, chunk)
   local trees_count = #trees
+  if trees_count == 0 then return end
+  local tilestoupdate = {}
   if trees_count >= config.maximum_trees_per_chunk then
     if config.overpopulation_kills_trees then
       local tokill = 1 + (trees_count / config.maximum_trees_per_chunk)
@@ -841,7 +841,6 @@ local function process_chunk(surface, chunk)
       togen = togen - 1
     until togen <= 0
   end
-  if trees_count < 1 then return end
   -- Check random trees for things that would kill them nearby (enemies / uranium / players / fertility)
   if config.kill_trees_near_unwanted then
     local tokill = 1 + mathceil(trees_count * config.trees_to_grow_per_chunk_percentage)

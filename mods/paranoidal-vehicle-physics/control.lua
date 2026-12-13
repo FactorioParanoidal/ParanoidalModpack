@@ -172,7 +172,7 @@ local function snap_tick()
 		else
 			local driver = vehicle.get_driver()
 			-- Only the driver steers; a passenger's own snap setting no longer turns the car.
-			if (driver == player.character or driver == player) and abs(vehicle.speed) > 0.03 then
+			if driver and (driver == player or driver == player.character) and abs(vehicle.speed) > 0.03 then
 				local o = vehicle.orientation
 				-- The player is turning: wait until the angle has been steady for a few updates.
 				if abs(o - data.last) < 0.001 then
@@ -330,6 +330,14 @@ local function car_step(unit, car, tick)
 	local entity = car.entity
 	local speed = entity.speed
 	local original_speed = speed
+	-- A parked car can still be moved by another script. Sample its position once.
+	if speed == 0 and car.last_speed == 0 and car.idle_ticks >= 49 then
+		car.idle_ticks = car.idle_ticks + 1
+		local pos = entity.position
+		car.last_pos, car.position = pos, pos
+		if car.drift.x ~= 0 or car.drift.y ~= 0 then car.drift = {x = 0, y = 0} end
+		return
+	end
 	local flycar = is_flycar(entity.name)
 	-- The engine stopped the car (collision): put it back where the physics had it.
 	if speed == 0 and car.last_speed ~= 0 and not flycar then

@@ -309,6 +309,8 @@ function calc_util.process_crafter(set, entity, invert, emissions_per_second)
   quality = quality or prototypes.quality.normal
 
   local recipe_duration = recipe.energy / entity.crafting_speed
+  local machine_name, quality_name = entity.name, quality.name
+  local recipe_prototype = recipe.prototype
 
   for _, ingredient in pairs(recipe.ingredients) do
     local amount = ingredient.amount / recipe_duration
@@ -317,17 +319,17 @@ function calc_util.process_crafter(set, entity, invert, emissions_per_second)
       "input",
       ingredient.type,
       ingredient.name,
-      ingredient.type == "item" and quality.name or "normal",
+      ingredient.type == "item" and quality_name or "normal",
       amount,
       invert,
-      entity.name,
+      machine_name,
       ingredient.temperature,
       ingredient.minimum_temperature,
       ingredient.maximum_temperature
     )
   end
 
-  local productivity = math.min(entity.productivity_bonus + recipe.productivity_bonus, recipe.prototype.maximum_productivity)
+  local productivity = math.min(entity.productivity_bonus + recipe.productivity_bonus, recipe_prototype.maximum_productivity)
   local effects = entity.effects
   local quality_effect = effects and effects.quality or 0
   local grades
@@ -344,24 +346,24 @@ function calc_util.process_crafter(set, entity, invert, emissions_per_second)
       if product.quality_min or product.quality_max or (product.quality_change or 0) ~= 0 then
         -- An explicit per-product override is not the regular recipe-quality roll-up.
         calc_util.add_error(set, "quality-override")
-        calc_util.add_rate(set, "output", "item", product.name, quality.name, amount, invert, entity.name)
-      elseif quality_effect > 0 and quality.next and product.affected_by_quality ~= false then
+        calc_util.add_rate(set, "output", "item", product.name, quality_name, amount, invert, machine_name)
+      elseif quality_effect > 0 and (grades or quality.next) and product.affected_by_quality ~= false then
         grades = grades or quality_distribution(quality, quality_effect)
         for _, grade in ipairs(grades) do
-          calc_util.add_rate(set, "output", "item", product.name, grade.name, amount * grade.share, invert, entity.name)
+          calc_util.add_rate(set, "output", "item", product.name, grade.name, amount * grade.share, invert, machine_name)
         end
       else
-        calc_util.add_rate(set, "output", "item", product.name, quality.name, amount, invert, entity.name)
+        calc_util.add_rate(set, "output", "item", product.name, quality_name, amount, invert, machine_name)
       end
     else
       calc_util.add_rate(set, "output", product.type, product.name, "normal", amount, invert,
-        entity.name, product_temperature(product))
+        machine_name, product_temperature(product))
     end
 
     ::continue::
   end
 
-  return emissions_per_second * recipe.prototype.emissions_multiplier * (1 + entity.pollution_bonus)
+  return emissions_per_second * recipe_prototype.emissions_multiplier * (1 + entity.pollution_bonus)
 end
 
 --- @param set CalculationSet

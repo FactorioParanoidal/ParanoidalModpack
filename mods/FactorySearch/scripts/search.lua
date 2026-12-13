@@ -39,10 +39,11 @@ for name, _ in pairs(prototypes.quality) do
   table.insert(quality_names, name)
 end
 
----@param inventory LuaInventory|LuaLogisticNetwork
+-- Networks do not accept ItemFilter. Keep their signed per-quality sum.
+---@param inventory LuaLogisticNetwork
 ---@param target_item_and_quality ItemIDAndQualityIDPair
 ---@return number
-local function get_item_count(inventory, target_item_and_quality)
+local function network_item_count(inventory, target_item_and_quality)
   if target_item_and_quality.quality == "any" then
     local count = 0
     for _, quality in pairs(quality_names) do
@@ -273,7 +274,7 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
               if inventory then
                 local signal_count = 0
                 if target_is_item then
-                  signal_count = get_item_count(inventory, target_item_and_quality)
+                  signal_count = inventory.get_item_count_filtered(target_item_filter)
                 elseif target_is_fluid then
                   signal_count = entity.get_fluid_count(target_name)  -- Not strictly speaking accurate since checks entire entity, not just input inventory
                 end
@@ -308,7 +309,7 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
             local burner = entity.burner
             if control_behavior.read_fuel and burner then
               local currently_burning = burner.currently_burning
-              if get_item_count(burner.inventory, target_item_and_quality) > 0 or
+              if burner.inventory.get_item_count_filtered(target_item_filter) > 0 or
                 (currently_burning and target_name == currently_burning.name.name and
                   (target_quality_is_any or target_quality == currently_burning.quality.name)) then
                 SearchResults.add_entity(entity, surface_data.signals)
@@ -319,7 +320,7 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
             if control_behavior.read_items_mode == defines.control_behavior.roboport.read_items_mode.logistics and is_wire_connected(entity, entity_type) then
               local logistic_network = entity.logistic_network
               if logistic_network then
-                local signal_count = get_item_count(logistic_network, target_item_and_quality)
+                local signal_count = network_item_count(logistic_network, target_item_and_quality)
                 if signal_count > 0 then
                   SearchResults.add_entity(entity, surface_data.signals)
                   SearchResults.add_surface_statistics("signal_count", 1, surface_statistics)
@@ -425,12 +426,9 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
       goto continue
     end
 
-    -- Ingredients / Consumers
-    if state.consumers then
-      ---@type LuaRecipe|LuaRecipePrototype?
-      local recipe
-      ---@type LuaQualityPrototype?
-      local quality_prototype
+    -- Consumers and producers inspect the same machine during this pass.
+    local recipe, quality_prototype
+    if state.consumers or state.producers then
       if entity_type == "assembling-machine" then
         recipe, quality_prototype = entity.get_recipe()
       elseif entity_type == "furnace" then
@@ -445,9 +443,13 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
         end
       end
 
-      if recipe and recipe.ingredients and quality_prototype then
+    end
+
+    if state.consumers then
+      local ingredients = recipe and recipe.ingredients
+      if ingredients and quality_prototype then
         local quality = quality_prototype.name
-        for _, ingredient in pairs(recipe.ingredients) do
+        for _, ingredient in pairs(ingredients) do
           if target_eq(target_item, ingredient) and (target_quality_is_any or target_quality == quality) then
             SearchResults.add_entity_product(entity, surface_data.consumers, recipe)
             SearchResults.add_surface_statistics("consumers_count", 1, surface_statistics)
@@ -500,27 +502,10 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
 
     -- Producers
     if state.producers then
-      ---@type LuaRecipe|LuaRecipePrototype?
-      local recipe
-      ---@type LuaQualityPrototype?
-      local quality_prototype
-      if entity_type == "assembling-machine" then
-        recipe, quality_prototype = entity.get_recipe()
-      elseif entity_type == "furnace" then
-        -- Even if the furnace has stopped smelting, this records the last item it was smelting
-        recipe, quality_prototype = entity.get_recipe()
-        if not recipe then
-          local recipe_and_quality = entity.previous_recipe
-          if recipe_and_quality then
-            recipe = recipe_and_quality.name  --[[@as LuaRecipePrototype]]
-            quality_prototype = recipe_and_quality.quality  --[[@as LuaQualityPrototype]]
-          end
-        end
-      end
-
-      if recipe and recipe.products and quality_prototype then
+      local products = recipe and recipe.products
+      if products and quality_prototype then
         local quality = quality_prototype.name
-        for _, product in pairs(recipe.products) do
+        for _, product in pairs(products) do
           if target_eq(target_item, product) and (target_quality_is_any or target_quality == quality) then
             SearchResults.add_entity_product(entity, surface_data.producers, recipe)
             SearchResults.add_surface_statistics("producers_count", 1, surface_statistics)
@@ -589,7 +574,7 @@ function Search.process_found_entities(entities, state, surface_data, surface_st
           --inventory = entity.get_inventory(defines.inventory.agricultural_tower_modules)
         end
         if inventory then
-          local item_count = get_item_count(inventory, target_item_and_quality)
+          local item_count = inventory.get_item_count_filtered(target_item_filter)
           if item_count > 0 then
             SearchResults.add_entity_module(entity, surface_data.modules, item_count)
             SearchResults.add_surface_statistics("module_count", item_count, surface_statistics)

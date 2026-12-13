@@ -21,6 +21,7 @@ Date: 2026-10-27
   Changes:
     - Cargo inertia and the curve limit are combined into a single speed write per train and tick; the speed is never lowered faster than the train's full braking.
   Optimizations:
+    - Avoid duplicate wake entries when several events schedule a train for the same tick. Keep the first wake position.
     - All tracked trains share one timing wheel: each train is processed only on its own due tick. Trains on straight track sleep until the next curve matters (at most 60 ticks), loaded cruising trains at most 30 ticks; waiting automatic trains cost nothing.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

@@ -186,12 +186,14 @@ local function sync_ticking(state)
   if state.scheduled > 0 then
     set_ticking(true)
   else
-    state.wheel = {} -- every remaining entry is stale
+    if next(state.wheel) then state.wheel = {} end -- every remaining entry is stale
     set_ticking(false)
   end
 end
 
 local function schedule(state, record, tick)
+  -- State and driver events may request the same wake before it is consumed.
+  if record.due == tick then return end
   if not record.due then
     state.scheduled = state.scheduled + 1
   end

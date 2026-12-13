@@ -110,6 +110,7 @@ local function update_subscriptions()
     if V.mode then
       watch = true
     end
+    if selected and position and watch then break end
   end
   if tick ~= registered.tick then
     registered.tick = tick
@@ -454,8 +455,9 @@ end
 --- @param player_index uint
 local function reopen_overlay(player_index)
   local V = storage.viewers[player_index]
+  if not (V and V.overlay) then return end
   local player = game.get_player(player_index)
-  if V and V.overlay and player then
+  if player then
     open_overlay(V, player)
   end
 end
@@ -548,10 +550,9 @@ local function on_setting_changed(e)
     return
   end
   local V = storage.viewers[e.player_index]
+  if not V or not (V.overlay or drawing_settings[name]) then return end
   local player = game.get_player(e.player_index)
-  if not (V and player) then
-    return
-  end
+  if not player then return end
   if drawing_settings[name] then
     read_player_settings(V, player)
     if V.overlay then
