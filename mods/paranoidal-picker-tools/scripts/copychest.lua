@@ -123,19 +123,24 @@ local function paste_chest(event)
         end
     end
 
-    local count = chest.get_item_count()
+    local moved = false
     local src = pdata.copy_src.inv
     for i = 1, #src do
         local stack = src[i]
         if stack.valid_for_read then
-            stack.count = stack.count - chest.insert(stack)
+            local count = stack.count
+            local inserted = chest.insert(stack)
+            if inserted > 0 then
+                stack.count = count - inserted
+                moved = true
+            end
         end
     end
 
     if src.is_empty() then
         pdata.copy_src = nil
         return flying_text(player, {'chest.all-moved'}, chest.position)
-    elseif count == chest.get_item_count() then
+    elseif not moved then
         return flying_text(player, {'chest.none-moved'}, chest.position)
     else
         return flying_text(player, {'chest.some-moved'}, chest.position)

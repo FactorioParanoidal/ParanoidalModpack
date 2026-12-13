@@ -22,6 +22,7 @@ Date: 2026-11-01
     - Dollies: the default blacklist and oblong lists are merged into storage on init instead of replacing names other mods added before.
     - Removed: Polish dollies locale, locale keys of features the mod no longer has (old belt brush and reverser copies, item count setting, screenshot camera, ore eraser, paste modifier, multiple craft), the 2.6.1 dollies migration, LuaLS type files.
   Optimizations:
+    - Use actual insertion results for chest paste feedback instead of counting destination items. Leave rejected source stacks untouched.
     - One engine registration per event for the whole mod: on_player_cursor_stack_changed (chest limit, item count, dollies), on_selected_entity_changed (searchlight, ghost revival, dollies) and on_built_entity each run one handler list.
     - Belt reverser: one entity search per tile instead of three, and the segment walks are loops instead of recursion (long belts no longer build a deep Lua stack).
     - Item count: setting lookups and the ignored item set are no longer rebuilt on each inventory change; no global functions.
