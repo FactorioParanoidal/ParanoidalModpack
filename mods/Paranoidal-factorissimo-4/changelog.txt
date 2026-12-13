@@ -12,6 +12,7 @@ Date: 2026-11-16
     - Hover over a specialization panel to highlight the counted machines and dim the workshop around them. Click the panel to pin the highlights for your view only; click it again to clear them.
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
+    - Allow newly crafted tier 1–4 factories to stack in pairs for upgrade recipes. Packed factories with their own interiors remain unstackable.
     - Recheck sandbox rooms after scripted carrier destruction. Protect occupied vehicles, moved packed items and newly placed nested buildings. Reject lab transfers with a displaced hull or conflicting factory helpers.
     - Revalidate doors during transit, keep existing packed exits usable and avoid returning to a reassigned room. Recover stranded visitors without adopting a replacement character. A force change in remote view no longer suspends evacuation.
     - Release a detached character from either seat of the temporary evacuation car. Never eject a replacement occupant or destroy an occupied car.

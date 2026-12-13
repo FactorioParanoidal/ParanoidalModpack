@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
+  Bugfixes:
+    - Set the stack size of newly crafted Factorissimo factories (tiers 1–4) to two so both ingredients fit in one assembler slot.
   Compatibility:
     - The optional dependency and the two Factorissimo sources follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Compatibility:

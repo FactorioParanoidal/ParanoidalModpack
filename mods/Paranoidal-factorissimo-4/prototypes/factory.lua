@@ -87,7 +87,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-1",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -169,7 +169,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-2",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -251,7 +251,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-3",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
@@ -336,7 +336,7 @@ data:extend {
         weight = 100000000,
         place_result = "factory-4",
         stack_size = 1,
-        flags = {"primary-place-result", "not-stackable"}
+        flags = {"primary-place-result"}
     }
 }
 
