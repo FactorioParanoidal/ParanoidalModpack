@@ -15,7 +15,7 @@ local mod_gui = require("__core__.lualib.mod-gui")
 --- @field dicts table<string, flib.TranslatedDictionary>
 --- @field finished boolean
 --- @field key string?
---- @field last_batch_end flib.DictionaryTranslationRequest?
+--- @field last_batch_end {language: string, dict: string, key: string?, received_count: integer?}?
 --- @field language string
 --- @field received_count integer
 --- @field requests table<uint, flib.DictionaryTranslationRequest>
@@ -146,7 +146,7 @@ local function request_next_batch(data)
     wip.last_batch_end = nil
     return false
   end
-  wip.last_batch_end = { language = wip.language, dict = wip.dict, key = wip.key }
+  wip.last_batch_end = { language = wip.language, dict = wip.dict, key = wip.key, received_count = wip.received_count }
   local requests, strings = {}, {}
   for i = 1, game.is_multiplayer() and 5 or 50 do
     local string
@@ -201,8 +201,8 @@ end
 
 --- @param data flib.DictionaryStorage
 local function handle_next_language(data)
-  if not next(data.raw) then
-    -- This can happen if handle_next_language is called during on_init or on_configuration_changed
+  if data.wip or not data.to_translate[1] or not next(data.raw) then
+    -- The queue can be populated before dictionaries are created during initialization.
     return
   end
   while not data.wip and #data.to_translate > 0 do
@@ -273,6 +273,22 @@ end
 
 flib_dictionary.on_configuration_changed = flib_dictionary.on_init
 
+-- Only an in-flight batch saved before count checkpoints needs this walk. The raw
+-- dictionaries are frozen after initialization; follow the same order as next().
+local function legacy_progress(raw, cursor)
+  if cursor.key == nil then return 0 end
+  local count = 0
+  for name, strings in pairs(raw) do
+    if name == cursor.dict then
+      for key in pairs(strings) do
+        count = count + 1
+        if key == cursor.key then return count end
+      end
+    end
+    count = count + table_size(strings)
+  end
+end
+
 function flib_dictionary.on_tick()
   local data = get_data()
   if not data.init_ran then
@@ -295,9 +311,12 @@ function flib_dictionary.on_tick()
     wip.dict = request.dict
     wip.finished = false
     wip.key = request.key
+    -- Retry the whole batch. Discard its partial progress, not the previous batches.
+    wip.received_count = request.received_count or legacy_progress(data.raw, request) or wip.received_count
     wip.requests = {}
-    request_next_batch(data)
-    update_gui(data)
+    if not request_next_batch(data) then
+      update_gui(data)
+    end
   end
 end
 
