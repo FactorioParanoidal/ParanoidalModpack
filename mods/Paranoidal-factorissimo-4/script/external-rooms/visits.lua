@@ -754,6 +754,10 @@ end
 local function release_carrier(vehicle, body)
     if not valid(vehicle) then return true end
     if valid(body) and not body.player and vehicle.get_passenger() == body then vehicle.set_passenger(nil) end
+    -- After a surface change the sole passenger can occupy the driver's seat.
+    -- Seat changes can raise instant events: check both identities again before ejecting.
+    if not valid(vehicle) then return true end
+    if valid(body) and not body.player and vehicle.get_driver() == body then vehicle.set_driver(nil) end
     if not valid(vehicle) then return true end
     if vehicle.get_passenger() or vehicle.get_driver() then return false end
     return vehicle.destroy()
@@ -888,7 +892,9 @@ function Visits.player_changed(player_index)
             if visit.view_suspended then
                 visit.view_suspended = nil; binding.revision = binding.revision + 1; notify(visit, "resumed")
             end
-        elseif player.controller_type == defines.controllers.remote and body_inside(visit, room) and binding and not visit.retire_pending then
+        elseif player.controller_type == defines.controllers.remote and body_inside(visit, room) and binding and not visit.retire_pending
+            and player.force.index == visit.origin_force and binding.force_index == visit.origin_force
+            and valid(visit.restricted) and player.permission_group == visit.restricted then
             if not visit.view_suspended then
                 visit.view_suspended = true; binding.revision = binding.revision + 1; button(player, false); notify(visit, "suspended")
             end

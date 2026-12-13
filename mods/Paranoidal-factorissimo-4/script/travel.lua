@@ -43,11 +43,26 @@ local function same_traveller(player, body, surface)
         and surface and surface.valid and player.physical_surface == surface and body.surface == surface
 end
 
+local function at_position(player, position)
+    local p = player.physical_position
+    return math.abs(p.x - (position.x or position[1])) <= 1/256 and math.abs(p.y - (position.y or position[2])) <= 1/256
+end
+
+local function current_origin(pending)
+    local surface = pending.surface
+    if not (surface and surface.valid and pending.position) or pending.owner == "external-room" then return false end
+    if pending.origin_room_id or storage.surface_factories[surface.index] then
+        local room = find_surrounding_factory(surface, pending.position)
+        return room and room.id == pending.origin_room_id and not room.removing and storage.factories[room.id] == room
+    end
+    return true
+end
+
 local function return_traveller(player, pending)
     local body = pending.body or player.character -- legacy pending return
     if not same_traveller(player, body, pending.transit) then return false end
     local surface, position = pending.surface
-    if surface.valid and (not pending.force or pending.force == player.force) then
+    if current_origin(pending) and (not pending.force or pending.force == player.force) then
         position = surface.find_non_colliding_position(body.name, pending.position, 5, 0.25, false)
     end
     if not position or surface.get_tile(position).name == "out-of-map" then
@@ -62,7 +77,7 @@ local function recover_travel(player, tick)
     local index = player.index
     local pending = returns and returns[index]
     if not pending then return end
-    if pending.owner == "external-room" then
+    if pending.owner == "external-room" and ExternalRooms.has_visit(index) then
         if tick - (storage.last_player_teleport[player.index] or 0) >= travel_cooldown then
             storage.last_player_teleport[player.index] = tick
             if ExternalRooms.recover_travel(player, pending) then
@@ -70,7 +85,9 @@ local function recover_travel(player, tick)
                 if player.valid then factorissimo.update_factory_preview(player) end
             end
         end
-    elseif not (pending.transit and pending.transit.valid) or player.physical_surface ~= pending.transit
+    -- Without a matching visit, only the original body may use the emergency landing.
+    elseif pending.owner == "external-room" and not pending.body
+        or not (pending.transit and pending.transit.valid) or player.physical_surface ~= pending.transit
         or pending.body and (not pending.body.valid or pending.body.surface ~= pending.transit
             or player.character and player.character ~= pending.body) then
         returns[player.index] = nil
@@ -89,17 +106,23 @@ local function teleport_safely(player, surface, position, prechecked, metadata, 
     -- Throttle failed attempts as well as successes, so holding a key cannot spam teleports.
     storage.last_player_teleport[player.index] = game.tick
     if not player.character then -- God controller: no personal robots to transfer.
-        if metadata or not player.teleport(position, surface) then return false end
+        if metadata or not player.teleport(position, surface) or not player.valid or player.physical_surface ~= surface
+            or not at_position(player, position) then return false end
     else
         local body, origin, origin_surface, force = player.character, player.physical_position, player.physical_surface, player.force
         if not prechecked then
             position = surface.find_non_colliding_position(body.name, position, 5, 0.5, false)
             if not position then return false end
         end
+        local source = storage.surface_factories[origin_surface.index] and find_surrounding_factory(origin_surface, origin)
+        local origin_room_id = source and source.id
         local transit = purgatory_surface()
-        if not same_traveller(player, body, origin_surface) or not player.teleport({0, 0}, transit) then return false end
+        if not same_traveller(player, body, origin_surface) or not at_position(player, origin) or player.force ~= force then return false end
+        local waypoint = {0, 0}
+        local moved = player.teleport(waypoint, transit)
         -- Instant teleport handlers can change the body, permissions, host or landing.
-        local ready = same_traveller(player, body, transit) and surface.valid and player.force == force
+        local ready = moved and same_traveller(player, body, transit) and at_position(player, waypoint)
+            and surface.valid and player.force == force
             and (not route_valid or route_valid())
         if ready and metadata then
             ready = ExternalRooms.transit_ready(player, metadata, transit, surface, position)
@@ -107,10 +130,10 @@ local function teleport_safely(player, surface, position, prechecked, metadata, 
             local clear = surface.find_non_colliding_position(body.name, position, 0.01, 0.01, false)
             ready = clear and clear.x == position.x and clear.y == position.y and surface.get_tile(clear).name ~= "out-of-map"
         end
-        if not (ready and player.teleport(position, surface) and same_traveller(player, body, surface)) then
+        if not (ready and player.teleport(position, surface) and same_traveller(player, body, surface) and at_position(player, position)) then
             if player.valid and transit.valid and player.physical_surface == transit and body.valid and body.surface == transit then
                 local pending = {surface = origin_surface, position = origin, transit = transit, body = body, force = force,
-                    owner = metadata and metadata.owner, operation = metadata and metadata.operation,
+                    origin_room_id = origin_room_id, owner = metadata and metadata.owner, operation = metadata and metadata.operation,
                     visit_id = metadata and metadata.visit_id, door_id = metadata and metadata.door_id}
                 if metadata or not return_traveller(player, pending) then
                     if not player.valid or player.physical_surface ~= transit then return false end
@@ -170,10 +193,16 @@ local function check_position_and_leave_factory(player, factory, position, is_ai
     if not (factory.outside_surface and factory.outside_surface.valid) then return end
 
     local destination, x, y = factory.outside_surface, factory.outside_door_x, factory.outside_door_y
+    local id, built, hull, owner = factory.id, factory.built, factory.building, factory.force
     local function still_leads_out()
-        return factory.layout and factory.outside_surface == destination and factory.outside_door_x == x and factory.outside_door_y == y
+        if not (factory.layout and not factory.removing and storage.factories[id] == factory and factory.built == built
+            and factory.force == owner and factory.outside_surface == destination and factory.outside_door_x == x and factory.outside_door_y == y) then return false end
+        -- A room already packed when the player reached the door still has a legitimate exit.
+        if not built then return storage.saved_factories[id] == factory end
+        return hull and hull.valid and factory.building == hull and hull.force == owner and hull.surface == destination
+            and hull.position.x == factory.outside_x and hull.position.y == factory.outside_y
     end
-    if teleport_safely(player, destination, {x, y}, false, nil, still_leads_out) then
+    if still_leads_out() and teleport_safely(player, destination, {x, y}, false, nil, still_leads_out) then
         factorissimo.update_overlay(factory)
     end
     return true -- The ordinary doorway owns this attempt, even if travel failed.
@@ -199,15 +228,18 @@ local function check_position_and_enter_factory(player, surface, position, direc
     local is_standing_in_doorway = position.y > factory.outside_y + 1 and math.abs(position.x - factory.outside_x) < door_width
     if not is_standing_in_doorway then return end
 
-    local hull, destination = factory.building, factory.inside_surface
+    local hull, destination, owner, id = factory.building, factory.inside_surface, factory.force, factory.id
+    local x, y = factory.inside_door_x, factory.inside_door_y
     local function still_leads_in()
         if not (factory.built and not factory.inactive and not factory.removing and factory.inside_surface == destination
+            and factory.force == owner and storage.factories[id] == factory
+            and factory.inside_door_x == x and factory.inside_door_y == y
             and hull and hull.valid and factory.building == hull and hull.force == factory.force and hull.surface == surface) then return false end
         local p = hull.position
         return p.x == factory.outside_x and p.y == factory.outside_y
     end
     if still_leads_in() then
-        teleport_safely(player, destination, {factory.inside_door_x, factory.inside_door_y}, false, nil, still_leads_in)
+        teleport_safely(player, destination, {x, y}, false, nil, still_leads_in)
     end
     return true -- Do not try a passage after a matched ordinary doorway.
 end
