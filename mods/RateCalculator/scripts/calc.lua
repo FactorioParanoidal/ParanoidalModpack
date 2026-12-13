@@ -78,13 +78,9 @@ local entity_blacklist = {
 --- @param set CalculationSet
 --- @param entity LuaEntity
 --- @param invert boolean
-local function process_entity(set, entity, invert)
-  if entity_blacklist[entity.name] then
-    return
-  end
-
-  local emissions_per_second = entity.prototype.emissions_per_second[set.pollutant] or 0
-  local type = entity.type
+local function process_entity(set, entity, invert, name, type)
+  local prototype = entity.prototype
+  local emissions_per_second = prototype.emissions_per_second[set.pollutant] or 0
 
   if type == "burner-generator" or type == "generator" then
     calc_util.add_rate(
@@ -93,15 +89,15 @@ local function process_entity(set, entity, invert)
       "item",
       "rcalc-power-dummy",
       "normal",
-      entity.prototype.get_max_power_output(entity.quality) * 60,
+      prototype.get_max_power_output(entity.quality) * 60,
       invert,
-      entity.name
+      name
     )
-  elseif type ~= "burner-generator" and entity.prototype.electric_energy_source_prototype then
+  elseif prototype.electric_energy_source_prototype then
     emissions_per_second = calc_util.process_electric_energy_source(set, entity, invert, emissions_per_second)
-  elseif entity.prototype.fluid_energy_source_prototype then
+  elseif prototype.fluid_energy_source_prototype then
     emissions_per_second = calc_util.process_fluid_energy_source(set, entity, invert, emissions_per_second)
-  elseif entity.prototype.heat_energy_source_prototype then
+  elseif prototype.heat_energy_source_prototype then
     calc_util.process_heat_energy_source(set, entity, invert)
   end
 
@@ -136,7 +132,7 @@ local function process_entity(set, entity, invert)
       "normal",
       emissions_per_second,
       invert,
-      entity.name
+      name
     )
   elseif emissions_per_second < 0 then
     calc_util.add_rate(
@@ -147,7 +143,7 @@ local function process_entity(set, entity, invert)
       "normal",
       -emissions_per_second,
       invert,
-      entity.name
+      name
     )
   end
 end
@@ -162,12 +158,13 @@ local function research_snapshot(force)
 end
 
 -- Fold the stored per-entity measurements, never resample live machines on removal.
+local sides = {"input", "output"}
 local function rebuild_set(set)
   set.rates, set.errors = {}, {}
   for _, snapshot in pairs(set.contributors) do
     for id in pairs(snapshot.errors) do set.errors[id] = true end
     for path, r in pairs(snapshot.rates) do
-      for _, side in ipairs({"input", "output"}) do
+      for _, side in ipairs(sides) do
         local rate = r[side]
         if rate.machines > 0 then
           -- A contributor is counted once per material and direction even if it had multiple result rows.
@@ -190,7 +187,8 @@ local function process_entities(set, entities, invert)
   for _, entity in pairs(entities) do
     -- All types admitted by the selection tool inherit EntityWithOwnerPrototype.
     local unit = entity.valid and entity.unit_number
-    if unit and not entity_blacklist[entity.name] then
+    local name = unit and entity.name
+    if unit and not entity_blacklist[name] then
       if invert then
         if contributors[unit] then
           contributors[unit] = nil
@@ -198,13 +196,15 @@ local function process_entities(set, entities, invert)
         end
       elseif not contributors[unit] then
         local research
-        if entity.type == "lab" then
+        local entity_type = entity.type
+        if entity_type == "lab" then
           local force = entity.force
-          if research_by_force[force.index] == nil then research_by_force[force.index] = research_snapshot(force) end
-          research = research_by_force[force.index] or nil
+          local index = force.index
+          if research_by_force[index] == nil then research_by_force[index] = research_snapshot(force) end
+          research = research_by_force[index] or nil
         end
         local sample = { rates = {}, errors = {}, player = set.player, pollutant = set.pollutant, research_data = research }
-        process_entity(sample, entity, false)
+        process_entity(sample, entity, false, name, entity_type)
         contributors[unit] = {rates = sample.rates, errors = sample.errors}
         changed = true
       end

@@ -2,6 +2,7 @@
 Version: 3.4.2
 Date: 2026-10-15
   Optimizations:
+    - Reuse entity properties during selection and the input/output list when folding saved contributions. Removing a machine still uses its original sample.
     - Reuse machine and quality names and the recipe prototype across all input and output rates for one crafter.
   Changes:
     - Remove the unreferenced debug boiler definition.
