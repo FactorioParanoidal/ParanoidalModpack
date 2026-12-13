@@ -24,27 +24,32 @@ local function index_tools()
 			end
 		end
 	end
-	local function quality_rank(name)
-		local defect = tonumber(name:match("^ic%-defect%-(%d+)$"))
-		return defect and -defect or prototypes.quality[name].level
+	local ranks = {}
+	if #qualities > 1 then
+		for _, name in ipairs(qualities) do
+			local defect = tonumber(name:match("^ic%-defect%-(%d+)$"))
+			ranks[name] = defect and -defect or prototypes.quality[name].level
+		end
 	end
 	table.sort(qualities, function(q1, q2)
-		local rank1, rank2 = quality_rank(q1), quality_rank(q2)
+		local rank1, rank2 = ranks[q1], ranks[q2]
 		if rank1 ~= rank2 then return rank1 > rank2 end
 		return q1 < q2
 	end)
 
 
-	local tools, inf_tools = {}, {}
+	local tools, inf_tools, speeds = {}, {}, {}
 	for name, proto in pairs(prototypes.get_item_filtered({{filter="type", type="repair-tool"}})) do
+		speeds[name] = proto.speed
 		if proto.infinite then
 			table.insert(inf_tools, name)
 		else
 			table.insert(tools, name)
 		end
 	end
-	table.sort(tools, function(tool1, tool2) return prototypes.item[tool1].speed > prototypes.item[tool2].speed end)
-	table.sort(inf_tools, function(tool1, tool2) return prototypes.item[tool1].speed > prototypes.item[tool2].speed end)
+	local function faster(a, b) return speeds[a] > speeds[b] end
+	table.sort(tools, faster)
+	table.sort(inf_tools, faster)
 
 
 	storage.repair_tools = {}
@@ -75,7 +80,8 @@ end
 local function repair_item(repairPack, damagedItem, place_result, time)
 	local maxHealth = place_result.get_max_health(damagedItem.quality)
 	local currHealth = damagedItem.health * maxHealth
-	local speed = repairPack.prototype.speed * place_result.repair_speed_modifier / damagedItem.count
+	local tool = repairPack.prototype
+	local speed = tool.speed * place_result.repair_speed_modifier / damagedItem.count
 	if speed == 0 then return false end -- if the entity can't actually be repaired, return
 	local repairAmount = time -- change in durability to the repair pack. Actual repair amount is this * speed
 	
@@ -86,7 +92,7 @@ local function repair_item(repairPack, damagedItem, place_result, time)
 	repairAmount = MATH_CEIL(repairAmount) -- use up the entire durability point for verismilitude
 	
 	-- if the repairs require more durability than the tool has, clamp the repairs to the tool's durability
-	local remaining_durability = repairPack.prototype.infinite and 1/0 or repairPack.durability
+	local remaining_durability = tool.infinite and 1/0 or repairPack.durability
 	if remaining_durability < repairAmount then
 		repairAmount = remaining_durability
 	end

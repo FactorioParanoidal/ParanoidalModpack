@@ -7,6 +7,7 @@ Date: 2025-05-02
     - Paranoidal: order defect qualities by their grade rather than their shared zero level; retain infinite-tool priority and use a deterministic tie-break for equal ranks.
     - Fixed an error when a player was deleted from the game.
   Optimizations:
+    - Paranoidal: read repair speeds and quality ranks before sorting instead of querying prototypes on every comparison. Keep the saved tool order on load.
     - Paranoidal: stop comparing contents at the highest-priority pack. Build the fallback set from the same snapshot only if the preferred stack cannot be found.
     - Read each examined inventory slot once when finding the first repairable damaged stack. Selection order and pack use stay the same.
     - Paranoidal: rank repair packs by exact item and quality in a single contents pass. Do not fetch a pack when there is no damaged placeable stack. The same repair priority is retained.
