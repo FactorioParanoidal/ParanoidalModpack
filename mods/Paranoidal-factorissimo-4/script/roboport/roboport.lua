@@ -60,7 +60,8 @@ function factorissimo.index_roboport_factory(factory, remove)
     if not id then return end
     local upgrade = not remove and factory.roboport_upgrade
     index_member(roboports, id, upgrade and factory or nil)
-    local exterior = upgrade and factory.built and upgrade.requester and factory or nil
+    -- A built room must remain discoverable even if the saved requester is missing.
+    local exterior = upgrade and factory.built and factory or nil
     index_member(requesters, id, exterior)
     index_member(request_group(id), id, exterior)
     index_exterior_chests(id, factory.built and upgrade)
@@ -366,17 +367,34 @@ factorissimo.on_nth_tick(367, function()
     end
 end)
 
+-- Check the binding on both repair paths: first use after load and an explicit
+-- rebuild (including configuration changes). Packed rooms have no exterior.
+local function may_restore(factory, upgrade)
+    local force = factory.force
+    if factory.built then
+        local hull = factory.building
+        if not (hull and hull.valid and hull.force == force and hull.surface == factory.outside_surface) then return false end
+        local p = hull.position
+        if p.x ~= factory.outside_x or p.y ~= factory.outside_y then return false end
+    end
+    for _, helper in pairs {upgrade.requester, upgrade.ejector, upgrade.storage, upgrade.roboport, upgrade.hidden_roboport} do
+        if helper.valid and helper.force ~= force then return false end
+    end
+    return true
+end
+
+local destroy_all_item_request_proxies
 factorissimo.build_roboport_upgrade = function(factory)
     if not (factory.inside_surface and factory.inside_surface.valid) then return end
     local force = factory.force
     if not (force and force.valid) then return end
     local tech = force.technologies["factory-interior-upgrade-roboport"]
-    if not (tech and tech.researched) then
+    local previous = factory.roboport_upgrade
+    if not (tech and tech.researched) or factory.removing or (previous and not may_restore(factory, previous)) then
         factorissimo.stop_factory_requests(factory)
         return
     end
 
-    local previous = factory.roboport_upgrade
     local requester = previous and previous.requester and previous.requester.valid and previous.requester
     local roboport = previous and previous.roboport and previous.roboport.valid and previous.roboport
     local storage = previous and previous.storage and previous.storage.valid and previous.storage
@@ -429,16 +447,19 @@ factorissimo.build_roboport_upgrade = function(factory)
         entity.rotatable = false
     end
 
-    if not previous or previous.requester ~= requester or previous.ejector ~= ejector or previous.storage ~= storage
-        or previous.roboport ~= roboport or previous.hidden_roboport ~= hidden_roboport then
-        factory.roboport_upgrade = {
-            roboport = roboport, storage = storage, requester = requester, ejector = ejector, hidden_roboport = hidden_roboport,
-            item_request_proxies = (previous and previous.item_request_proxies) or {},
-            ejection_proxy = previous and previous.ejection_proxy,
-            return_ejection = previous and previous.return_ejection,
-        }
-    elseif previous.request_job and previous.request_job.force_index ~= force.index then
-        previous.request_job = nil -- old or transferred work must not publish for a different owner
+    -- The queue and the upgrade must still refer to the very same job after a repair.
+    -- Its marks belong to the room, not to the replaced helper. Publication rechecks them.
+    local upgrade = previous or {item_request_proxies = {}}
+    if requester ~= upgrade.requester and next(upgrade.item_request_proxies or {}) then
+        -- A proxy targets a specific chest, not a room. Never reuse it for a replacement.
+        destroy_all_item_request_proxies(upgrade)
+    end
+    upgrade.roboport, upgrade.storage, upgrade.hidden_roboport = roboport, storage, hidden_roboport
+    upgrade.requester, upgrade.ejector = requester, ejector
+    factory.roboport_upgrade = upgrade
+    local job = upgrade.request_job
+    if job and (job.id ~= factory.id or job.force_index ~= force.index) then
+        factorissimo.stop_factory_requests(factory) -- never resume another owner's work
     end
     factorissimo.index_roboport_factory(factory)
     if not (roboport and hidden_roboport and storage) or (factory.built and not (requester and ejector)) then
@@ -447,6 +468,7 @@ factorissimo.build_roboport_upgrade = function(factory)
         return
     end
     ensure_target_number_of_robots(factory)
+    return true
 end
 
 -- A partial spill pays only the observed count. The old chest stays detached
@@ -570,7 +592,7 @@ local create_or_remove_item_request_proxies -- function stub
 
 -- item_request_proxies: item name -> quality name -> item-request-proxy entity.
 -- The engine removes a proxy by itself once everything was delivered, so entries may be invalid.
-local function destroy_all_item_request_proxies(roboport_upgrade)
+destroy_all_item_request_proxies = function(roboport_upgrade)
     for _, by_quality in pairs(roboport_upgrade.item_request_proxies) do
         if type(by_quality) == "table" then
             for _, proxy in pairs(by_quality) do
@@ -584,17 +606,24 @@ local function destroy_all_item_request_proxies(roboport_upgrade)
 end
 
 local function can_request(factory)
-    if factory.inactive or not factory.built or not factory.layout then return false end
+    if factory.inactive or not factory.built or not factory.layout or factory.removing then return false end
     if not (factory.building and factory.building.valid and factory.roboport_upgrade) then return false end
     local inside, outside = factory.inside_surface, factory.outside_surface
     if not (inside and inside.valid and outside and outside.valid) then return false end
     local force, upgrade = factory.force, factory.roboport_upgrade
     local tech = force and force.valid and force.technologies["factory-interior-upgrade-roboport"]
-    return tech and tech.researched and factory.building.force == force
-        and upgrade.requester and upgrade.requester.valid and upgrade.requester.force == force
+    if not (tech and tech.researched and factory.building.force == force) then return false end
+    if upgrade.requester and upgrade.requester.valid and upgrade.requester.force == force
+        and upgrade.ejector and upgrade.ejector.valid and upgrade.ejector.force == force
         and upgrade.storage and upgrade.storage.valid and upgrade.storage.force == force
         and upgrade.roboport and upgrade.roboport.valid and upgrade.roboport.force == force
-        and upgrade.hidden_roboport and upgrade.hidden_roboport.valid and upgrade.hidden_roboport.force == force
+        and upgrade.hidden_roboport and upgrade.hidden_roboport.valid and upgrade.hidden_roboport.force == force then
+        return true
+    end
+
+    -- Plain loads do not run builders. Repair on first writable use, respecting backoff.
+    if factory.repair_scheduled then return false end
+    return factorissimo.build_roboport_upgrade(factory)
 end
 
 local function cancel_requests(upgrade)
@@ -714,7 +743,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
         if upgrade and upgrade.request_job == job then
             if job.force_index and factory.force and factory.force.valid and job.force_index ~= factory.force.index then
                 cancel_requests(upgrade)
-            elseif can_request(factory) then
+            elseif can_request(factory) and upgrade.request_job == job then
                 if not job.all_marks then
                     -- An old job has already discarded negative samples. Replace its input once,
                     -- in the same FIFO slot, without publishing an incomplete proxy set.
