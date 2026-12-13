@@ -62,17 +62,20 @@ local function first_group(index, name, box)
     for id, group in pairs(bucket) do
       if (not best or id < best) and math2d.bounding_box.collides_with(box, group.selection_box) then
         best, found = id, group
+        if id == 1 then return true end -- no earlier group, even in another cell
       end
     end
   end
   if (x2 - x1 + 1) * (y2 - y1 + 1) > MAX_CELLS then
     consider(kind.all)
   else
-    consider(kind.large)
+    if consider(kind.large) then return found, best end
     for y = y1, y2 do
       local row = kind.rows[y]
       if row then
-        for x = x1, x2 do if row[x] then consider(row[x]) end end
+        for x = x1, x2 do
+          if row[x] and consider(row[x]) then return found, best end
+        end
       end
     end
   end
@@ -150,9 +153,13 @@ local add_entity = SearchResults.add_entity
 function SearchResults.add_entity_product(entity, entity_groups, recipe)
   local group = add_entity(entity, entity_groups)
   local group_recipe_list = group.recipe_list or {}
-  recipe_name_info = group_recipe_list[recipe.name] or {localised_name = recipe.localised_name, count = 0}
-  recipe_name_info.count = recipe_name_info.count + 1
-  group_recipe_list[recipe.name] = recipe_name_info
+  local name = recipe.name
+  local info = group_recipe_list[name]
+  if not info then
+    info = {localised_name = recipe.localised_name, count = 0}
+    group_recipe_list[name] = info
+  end
+  info.count = info.count + 1
   group.recipe_list = group_recipe_list
 end
 
@@ -224,8 +231,9 @@ end
 ---@return number
 function SearchResults.add_entity_resource(entity, entity_groups)
   local group = add_entity(entity, entity_groups)
-  if entity.prototype.infinite_resource then
-    local normal = entity.prototype.normal_resource_amount
+  local prototype = entity.prototype
+  if prototype.infinite_resource then
+    local normal = prototype.normal_resource_amount
     if not normal or normal <= 0 then return end -- still a location, not a measured yield
     local percent = 100 * entity.amount / normal
     group.resource_percent = (group.resource_percent or 0) + percent
