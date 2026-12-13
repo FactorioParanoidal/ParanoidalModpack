@@ -70,22 +70,22 @@ end
 -- (some of them replace or fill buildings on build).
 
 local on_tick
+local listening = false
 
 local function update_tick_handler()
-	if storage.pending and next(storage.pending) then
-		script.on_event(defines.events.on_tick, on_tick)
-	else
-		script.on_event(defines.events.on_tick, nil)
-	end
+	local needed = storage.pending ~= nil and next(storage.pending) ~= nil
+	if needed == listening then return end
+	script.on_event(defines.events.on_tick, needed and on_tick or nil)
+	listening = needed
 end
 
 on_tick = function()
 	local pending = storage.pending
 	storage.pending = {}
 	for _, job in pairs(pending) do
-		local player = game.get_player(job.player)
 		local entity = job.entity
-		if player and player.connected and entity and entity.valid then
+		local player = entity and entity.valid and game.get_player(job.player)
+		if player and player.connected then
 			local data = storage.players[player.index]
 			if data and data.on_build then
 				fill_entity(player, data, entity, false)
@@ -167,9 +167,7 @@ end)
 
 script.on_load(function()
 	-- Only re-register the dynamic handler; storage is not touched here.
-	if storage.pending and next(storage.pending) then
-		script.on_event(defines.events.on_tick, on_tick)
-	end
+	update_tick_handler()
 end)
 
 script.on_event(defines.events.on_player_created, function(event)
@@ -184,6 +182,19 @@ end)
 
 script.on_event(defines.events.on_player_removed, function(event)
 	storage.players[event.player_index] = nil
+	-- A new player may reuse the index before the deferred pass.
+	local pending = storage.pending
+	if pending and pending[1] then
+		local keep = 0
+		for i, job in ipairs(pending) do
+			if job.player ~= event.player_index then
+				keep = keep + 1
+				if keep ~= i then pending[keep] = job end
+			end
+		end
+		for i = #pending, keep + 1, -1 do pending[i] = nil end
+		update_tick_handler()
+	end
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)

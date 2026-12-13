@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
+  Optimizations:
+    - Read only the queue size for the listing command. Fetch the restarted queue once and only when progress might be restored.
   Locale:
     - The explicit crafting_queue_list command uses Russian queue labels and insertion modes instead of default/front.
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.

@@ -36,9 +36,12 @@ local function reorder(player, queue)
     if not interrupted and removed[1] then
         from = 2
         local actual = start(player, removed[1])
-        local live = player.crafting_queue and player.crafting_queue[1]
-        if actual > 0 and progress > 0 and live and live.recipe == head_recipe and live.prerequisite == head_prerequisite then
-            player.crafting_queue_progress = progress
+        if actual > 0 and progress > 0 then
+            local current = player.crafting_queue
+            local live = current and current[1]
+            if live and live.recipe == head_recipe and live.prerequisite == head_prerequisite then
+                player.crafting_queue_progress = progress
+            end
         end
     end
     -- An interrupted cancellation leaves the live head alone; re-admit the removed suffix
@@ -99,13 +102,10 @@ end
 
 local function crafting_queue_list(e)
     for _, player in pairs(game.connected_players) do
-        local count = 0
+        local count = player.crafting_queue_size
         local mode = "в конец очереди"
         local color = "[color=0.0,1.0,0.1]"
 
-        if player.crafting_queue then
-            count = #player.crafting_queue
-        end
         if storage.queue_to_front[player.index] then
             mode = "в начало очереди"
             color = "[color=1.0,0.1,0.1]"

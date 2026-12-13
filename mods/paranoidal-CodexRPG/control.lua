@@ -480,13 +480,13 @@ function XP_Player_upd()
 		storage.XP[name] = 0
 	elseif name~='neutral' and name~='enemy' then
 
-		local cp = #force.connected_players
+		local connected = force.connected_players
 		local afk = storage.setting_afk_time
-		if cp>0 then
+		if #connected > 0 then
 			local XP = storage.XP[name]   --math.ceil(global.XP[name] / cp)
 			
 			if XP>0 then
-			for p, PL in pairs (force.connected_players) do 
+			for p, PL in pairs(connected) do
 				if afk==0 or PL.afk_time<afk*3600 then
 				local ratioXP = RatioXP(PL)
 				XP = math.ceil(XP*ratioXP)	
@@ -928,12 +928,17 @@ end)
 
 
 function check_respawned_players()
-for name,died in pairs (storage.handle_respawn) do
-    if died then 
-		if game.players[name] and game.players[name].valid and game.players[name].character and game.players[name].character.valid then
-			storage.handle_respawn[name]=false
-			UpdatePlayerLvStats(game.players[name]) 
+	local pending = storage.handle_respawn
+	for name, died in pairs(pending) do
+		if died then
+			local player = game.players[name]
+			local body = player and player.valid and player.character
+			if body and body.valid then
+				pending[name] = nil
+				UpdatePlayerLvStats(player)
 			end
+		else
+			pending[name] = nil -- Completed entries from older saves.
 		end
 	end
 end
@@ -1017,6 +1022,10 @@ script.on_event(defines.events.script_raised_revive, stats.on_built, milestone_f
 script.on_event(defines.events.on_player_crafted_item, stats.on_crafted)
 script.on_event(defines.events.on_chunk_generated, stats.on_chunk_generated)
 script.on_event(defines.events.on_resource_depleted, stats.on_resource_depleted)
+-- First products and ruins must also be detected when nobody opens the journal.
+script.on_nth_tick(60 * 60 * 10, function(event)
+	if event.tick > 0 then stats.on_poll() end
+end)
 script.on_event(defines.events.on_surface_cleared, function(event) stats.on_surface_cleared(event.surface_index) end)
 script.on_event(defines.events.on_player_removed, function(event)
 	stats.on_player_removed(event.player_index)
@@ -1107,7 +1116,7 @@ script.on_event(defines.events.on_gui_click, on_gui_click)
 
 script.on_event(defines.events.on_player_respawned, function(event)
 local player = game.players[event.player_index]
-storage.handle_respawn[player.name]=false
+storage.handle_respawn[player.name] = nil
 UpdatePlayerLvStats(player)
 end)
 

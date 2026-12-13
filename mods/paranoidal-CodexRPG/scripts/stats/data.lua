@@ -1264,11 +1264,11 @@ local function workshop_counters(force)
 end
 
 -- Where a first product shows up in the statistics: normal everywhere, defects for finished items.
-local function produce_probes(force, def)
+local function produce_probes(force, def, surfaces)
 	local probes = {}
 	local can_defect = defectable()
 	local _, _, qdefect = qualities()
-	for _, si in ipairs(base_surfaces()) do
+	for _, si in ipairs(surfaces) do
 		if def.fluid then
 			local st = force.get_fluid_production_statistics(si)
 			for _, name in ipairs(def.names) do
@@ -1297,9 +1297,11 @@ poll_force = function(s, force, backfill)
 	local f = force_record(s, force.index)
 	s.polled = s.polled or {}
 	local prev = s.polled[force.index]
+	local surfaces
 	for _, def in ipairs(produce_defs()) do
 		if not f.milestones[def.id] then
-			local probes = produce_probes(force, def)
+			surfaces = surfaces or base_surfaces()
+			local probes = produce_probes(force, def, surfaces)
 			if #probes > 0 then
 				local t, w = first_seen(probes, "input", (not backfill) and prev or nil)
 				local rec

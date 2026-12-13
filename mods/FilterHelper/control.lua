@@ -205,11 +205,7 @@ local function build_interface(player_global)
     -- items to filter
     -- the scroll bar may still appear because the number of columns
     -- is capped to prevent the relative gui taking up too much horizontal space
-    local items = player_global.items
-    local item_count = 0
-    for _ in pairs(items) do
-        item_count = item_count + 1
-    end
+    local item_count = table_size(player_global.items)
     local columns = math.ceil(item_count / buttons_per_column)
     columns = math.min(columns, max_columns)
     columns = math.max(columns, 1)
@@ -520,12 +516,10 @@ end
 ---@param items table <string, ItemWithQuality>
 ---Adds to the filter item list based on the connected circuit signals
 function FilterHelper.add_items_circuit(entity, items)
-    if entity.get_control_behavior() then
-        local control = entity.get_control_behavior()
-        if control and (
-            control.type == defines.control_behavior.type.generic_on_off
-                or control.type == defines.control_behavior.type.inserter
-        ) then
+    local control = entity.get_control_behavior()
+    if control then
+        local kind = control.type
+        if kind == defines.control_behavior.type.generic_on_off or kind == defines.control_behavior.type.inserter then
             local signals = entity.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
             if signals then
                 for _, signal in pairs(signals) do
@@ -742,8 +736,10 @@ script.on_event(defines.events.on_gui_opened, function(event)
     local player_global = get_player_global(event.player_index)
     if player_global and event.entity and fh_util.get_effective_type(event.entity) ~= "proxy-container" then
         player_global.entity = event.entity
-        update_ui(player_global, true)
-        if get_filter_updater(event.entity) then
+        local updater = get_filter_updater(event.entity)
+        if updater then
+            updater_cache[event.player_index] = { entity = event.entity, updater = updater }
+            update_ui(player_global, true, updater)
             storage.fh_open = storage.fh_open or {}
             storage.fh_open[event.player_index] = true
             update_tick_handler()
@@ -762,6 +758,7 @@ script.on_event(defines.events.on_gui_closed, function(event)
         main_frame.destroy()
     end
     player_global.elements.main_frame = nil
+    player_global.elements.button_table = nil
     player_global.entity = nil
     updater_cache[event.player_index] = nil
     player_global.items = {}
@@ -780,10 +777,12 @@ script.on_event(defines.events.on_gui_click, function(event)
     end
 
     local entity = player_global.entity
-    local clicked_item = event.element.tags.item
-    local action = event.element.tags.action
+    if not (entity and entity.valid) then return end
+    local tags = event.element.tags
+    local action = tags.action
 
-    if entity and entity.valid and (action == "fh_select_button" or action == "fh_deselect_button") then
+    if action == "fh_select_button" or action == "fh_deselect_button" then
+        local clicked_item = tags.item
         local updater = get_filter_updater(entity)
         if not updater then
             return
@@ -801,7 +800,7 @@ script.on_event(defines.events.on_gui_click, function(event)
             entity.surface.play_sound { path = "utility/cannot_build", volume_modifier = 1.0 }
             player_global.player.create_local_flying_text { text = fail_message, create_at_cursor = true }
         end
-        update_ui(player_global)
+        update_ui(player_global, false, updater)
     end
 end)
 

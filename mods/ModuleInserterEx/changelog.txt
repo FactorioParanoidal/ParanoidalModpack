@@ -2,6 +2,7 @@
 Version: 7.4.1
 Date: 2026-02-04
   Optimizations:
+    - Resolve the message recipient only on job completion. Keep pending work when a player is deleted, but do not send its notices to a new owner of the index.
     - Read module groups once for consecutive request and remote slots; preserve empty slots and quality.
     - Cancel module orders without reading installed module stacks when no slot changes are requested.
     - Count skipped targets against the per-tick module work limit. Repeated selections of numbered entities use a lazy index of earlier jobs without changing FIFO order or the last selection's precedence.

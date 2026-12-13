@@ -132,7 +132,8 @@ end)
 local function find_filled_slot(inv, size, start)
   for offset = 0, size - 1 do
     local i = (start + offset - 1) % size + 1
-    if inv[i].valid_for_read then return i end
+    local stack = inv[i]
+    if stack.valid_for_read then return i, stack end
   end
   return nil
 end
@@ -144,9 +145,8 @@ local function consume(ent, data, c)
   local start = data.slot_index
   if not start or start < 1 or start > size then start = 1 end
 
-  local index = find_filled_slot(inv, size, start)
+  local index, stack = find_filled_slot(inv, size, start)
   if not index then return end
-  local stack = inv[index]
 
   local total = c.pollution_per_item * (stack.count ^ c.exponent)
   if c.cap > 0 and total > c.cap then total = c.cap end
@@ -170,14 +170,16 @@ script.on_nth_tick(CHECK_INTERVAL, function()
     local ent = data.entity
     if not (ent and ent.valid) then
       landfills[unit] = nil
-    elseif not data.next_tick or data.next_tick <= tick then
+    elseif data.next_tick and data.next_tick > tick then
+      if not earliest or data.next_tick < earliest then earliest = data.next_tick end
+    else
       if data.next_tick then consume(ent, data, c) end
       data.start_tick = tick
       data.next_tick = tick + c.consume_period_ticks
       data.cycle_period = nil
       data.remaining_at_start = nil
+      if ent.valid and (not earliest or data.next_tick < earliest) then earliest = data.next_tick end
     end
-    if ent and ent.valid and (not earliest or data.next_tick < earliest) then earliest = data.next_tick end
   end
   storage.landfill_next_check = earliest
 end)

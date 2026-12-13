@@ -105,7 +105,6 @@ local target_keys = {}
 function control.delayed_creation(e)
     local work_data = storage.delayed_work[1]
     if work_data then
-        local player = game.players[work_data.player_index]
         local remaining = settings.global["module-inserter-ex-proxies-per-tick"].value
         for key, entity in pairs(work_data.entities) do
             work_data.entities[key] = nil
@@ -114,8 +113,11 @@ function control.delayed_creation(e)
             if remaining == 0 then break end
         end
         if not next(work_data.entities) then
-            for _, message in pairs(work_data.result_messages) do
-                if player then player.print(message) end
+            if work_data.player_index ~= 0 and next(work_data.result_messages) then
+                local player = game.players[work_data.player_index]
+                if player then
+                    for _, message in pairs(work_data.result_messages) do player.print(message) end
+                end
             end
             target_keys[work_data] = nil
             table.remove(storage.delayed_work, 1)
@@ -196,7 +198,6 @@ local function add_work_data(player_index, preset, entities)
         player_index = player_index,
         clear = false,
         result_messages = {},
-        entity_to_set_cache = {},
         entity_recipe_to_config_cache = {},
     }
     table.insert(storage.delayed_work, work_data)
@@ -490,6 +491,10 @@ end)
 
 script.on_event(defines.events.on_player_removed, function(e)
     storage._pdata[e.player_index] = nil
+    -- Keep the requested work, but never notify a new owner of the same index.
+    for _, work in ipairs(storage.delayed_work or {}) do
+        if work.player_index == e.player_index then work.player_index = 0 end
+    end
 end)
 
 remote.add_interface("ModuleInserterEx", {
