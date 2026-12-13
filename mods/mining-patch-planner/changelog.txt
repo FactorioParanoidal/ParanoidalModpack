@@ -5,6 +5,7 @@ Version: 1.7.19
     - Russian hardcoded player-facing text: 35 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-06-02
   Optimizations:
+    - Skip coordinate and player lookups for disposable belt markers. Ignore invalid ghosts and release layout resources on debug-only early exits.
     - Seed the pole connectivity work set directly in row order and test it for presence without counting a whole component.
   Bugfixes:
     - Do not overwrite a blueprint or book that cannot be put away when leaving blueprint selection.

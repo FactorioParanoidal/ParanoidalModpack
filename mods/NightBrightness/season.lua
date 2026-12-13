@@ -27,11 +27,14 @@ end
 
 -- Day of the current season (1-based) and its length in days, for any year length.
 function M.season_span(day, period)
-  local current = M.name(day, period)
-  local before, after = 0, 0
-  while before < period - 1 and M.name(day - before - 1, period) == current do before = before + 1 end
-  while before + after < period - 1 and M.name(day + after + 1, period) == current do after = after + 1 end
-  return before + 1, before + after + 1
+  -- Each boundary is the first integer day at or after an odd eighth.
+  -- Shift early summer into the next cycle so its interval stays contiguous.
+  local d = day % period
+  if d < period / 8 then d = d + period end
+  local quarter = math.floor((8 * d - period) / (2 * period))
+  local first = math.ceil((2 * quarter + 1) * period / 8)
+  local following = math.ceil((2 * quarter + 3) * period / 8)
+  return d - first + 1, following - first
 end
 
 -- Midnights (daytime 0.5) between the start of the map and now, if the day never stopped or

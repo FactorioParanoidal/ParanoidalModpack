@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.3
 Date: 08. 02. 2025
+  Optimizations:
+    - Skip cursor quality and state work when no fitting rotation is pending. Still restore pipes transferred into open inventories.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Features:

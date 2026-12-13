@@ -7,8 +7,8 @@ function M.body(root)
 	return root.content.details.pds_dock.body
 end
 
-function M.current(root)
-	return root.tags.layout == M.revision and root.content ~= nil
+function M.current(root, tags)
+	return (tags or root.tags).layout == M.revision and root.content ~= nil
 end
 
 local function label(parent, name, caption, width)
@@ -19,8 +19,9 @@ end
 M.label = label
 
 local function bounds(player)
-	return math.floor(player.display_resolution.width/player.display_scale),
-		math.max(160, math.min(760, math.floor(player.display_resolution.height/player.display_scale)-100))
+	local resolution, scale = player.display_resolution, player.display_scale
+	return math.floor(resolution.width/scale),
+		math.max(160, math.min(760, math.floor(resolution.height/scale)-100)), scale, resolution
 end
 
 local function geometry(player, tags, inventory)
@@ -31,24 +32,24 @@ local function geometry(player, tags, inventory)
 end
 
 function M.needs_reflow(player, root)
-	if not M.current(root) then return true end
 	local tags = root.tags
+	if not M.current(root, tags) then return true end
 	local inv = tags.screen and not tags.fluid and player.get_main_inventory() or nil
 	local wide, _, width = geometry(player,tags,inv)
 	return tags.width ~= width or tags.stacked ~= not wide or root.header.pds_inventory_toggle.visible ~= (inv ~= nil and inv.valid)
 end
 
 function M.fit(player, root)
-	local _, height = bounds(player)
+	local _, height, scale, resolution = bounds(player)
+	local tags = root.tags
 	local bag = root.content.player_bag
-	local inventory_height = root.tags.stacked and math.min(160,math.floor(height/3)) or math.min(480,height-40)
+	local inventory_height = tags.stacked and math.min(160,math.floor(height/3)) or math.min(480,height-40)
 	if bag then bag.slots.style.maximal_height = inventory_height end
-	root.content.details.pds_dock.style.maximal_height = height - (bag and root.tags.stacked and inventory_height+48 or 0)
+	root.content.details.pds_dock.style.maximal_height = height - (bag and tags.stacked and inventory_height+48 or 0)
 	-- GUI locations are pixels; style sizes are layout units. Never recenter a live view.
-	if root.tags.screen and root.location then
-		local scale, resolution = player.display_scale, player.display_resolution
-		local p = root.location
-		local width = root.tags.width
+	local p = tags.screen and root.location
+	if p then
+		local width = tags.width
 		root.location = {math.max(0, math.min(p.x, resolution.width-width*scale)),
 			math.max(0, math.min(p.y, resolution.height-(height+80)*scale))}
 	end

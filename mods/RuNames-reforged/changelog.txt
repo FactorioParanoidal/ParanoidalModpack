@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-30
+  Optimizations:
+    - Reuse the read-only backer list and skip settings for name sets that cannot supply the entity type. Keep random choices in order.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Major Features:

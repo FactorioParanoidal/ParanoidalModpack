@@ -56,6 +56,7 @@ function task_runner.mining_patch_task(state)
 
 	if last_callback == tick_result then
 		if __DebugAdapter then
+			release_layout(state)
 			table.remove(storage.tasks, 1)
 		else
 			error("Схема "..state.layout_choice.." шаг "..tostring(tick_result).." снова вызвал себя")
@@ -68,9 +69,7 @@ function task_runner.mining_patch_task(state)
 			---@type PlayerData
 			local player_data = storage.players[state.player.index]
 			player_data.last_state = nil
-			if state._preview_rectangle and state._preview_rectangle.valid then
-				state._preview_rectangle.destroy()
-			end
+			release_layout(state)
 			mpp_util.update_undo_button(player_data)
 		else
 			error("Макет "..state.layout_choice.." не содержит имени обратного вызова")

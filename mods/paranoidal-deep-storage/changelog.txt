@@ -11,6 +11,7 @@ Date: 2026-11-01
     - Use the press artwork and native pictograms for archive actions, show elapsed dates in days/hours/minutes, and confirm packing and unpacking with an exact item count only.
     - Research cold item archiving and infinite acceleration. Temporarily lock exchange to pack or unpack a party, with powered progress, cancellation, and a separate cold-storage demand.
   Optimizations:
+    - Read display geometry and window tags once when fitting a storage window or checking for a layout change.
     - Skip work-buffer writes on a dry tick and compute archive energy and duration only when starting work.
     - Reuse identical trigonometry and row terms in the fractal, loom and interference renderers without changing their rasters.
     - One scheduler updates both kinds (every unit once per second, as before) instead of one per mod, and one set of build, mine, clone and GUI handlers.

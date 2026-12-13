@@ -11,6 +11,7 @@ Date: 2026-09-10
   Locale:
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
   Optimizations:
+    - Index live unit numbers locally during construction bursts instead of rescanning every generator. Keep the saved list and decay order.
     - Recalculate placed RTG health thresholds only when their own runtime setting changes.
     - Cache item-type lookups, including missing items, during recipe cleanup.
     - Paranoidal: check orphan heaters against a set of retained IDs when reconciling; reuse the current tick in power calculations without changing decay timing.

@@ -11,6 +11,9 @@ local RTG_prop =
 
 -- everything is local, writing into the top scope of control.lua is not allowed
 
+-- Derived membership for bursts of builds. Rebuild lazily after load or removal;
+-- only the ordered storage list determines service and decay.
+local built_units
 local on_tick
 local function update_tick_listener()
   script.on_event(defines.events.on_tick, (storage.total_rtgs or 0) > 0 and on_tick or nil)
@@ -113,9 +116,10 @@ local function rebuild_rtg_table()
   local previous, by_unit, kept, rebuilt = storage.rtgs, {}, {}, {}
   for _, rtg in ipairs(previous) do
     local e = rtg.entity
-    if e and e.valid and e.unit_number then
-      local old = by_unit[e.unit_number]
-      if not old or old.first_tick > rtg.first_tick then by_unit[e.unit_number] = rtg end
+    local unit = e and e.valid and e.unit_number
+    if unit then
+      local old = by_unit[unit]
+      if not old or old.first_tick > rtg.first_tick then by_unit[unit] = rtg end
     end
   end
   for _, surface in pairs(game.surfaces) do
@@ -139,6 +143,7 @@ local function rebuild_rtg_table()
     end
   end
   for _, rtg in ipairs(previous) do if not kept[rtg] then drop_rtg_extras(rtg) end end
+  built_units = nil
   storage.rtgs, storage.total_rtgs = rebuilt, #rebuilt
   storage.tick_id = math.min(storage.tick_id, math.max(1, #rebuilt))
 
@@ -160,6 +165,7 @@ end
 local function remove_rtg(tick_id)
   local rtg = storage.rtgs[tick_id]
   if rtg then drop_rtg_extras(rtg) end
+  built_units = nil
   table.remove(storage.rtgs, tick_id)
   storage.total_rtgs = storage.total_rtgs - 1
   if storage.total_rtgs == 0 then update_tick_listener() end
@@ -167,11 +173,26 @@ end
 
 local function onBuildHandler(event)
   local entity = event.entity
-  if not (entity and entity.valid) or (storage.retired_rtgs and storage.retired_rtgs[entity.unit_number]) then return end
-  for _, rtg in ipairs(storage.rtgs) do
-    if rtg.entity == entity then return end
+  if not (entity and entity.valid) then return end
+  local unit = entity.unit_number
+  if unit then
+    if storage.retired_rtgs and storage.retired_rtgs[unit] then return end
+    if not built_units then
+      built_units = {}
+      for _, rtg in ipairs(storage.rtgs) do
+        local e = rtg.entity
+        local id = e and e.valid and e.unit_number
+        if id then built_units[id] = e end
+      end
+    end
+    if built_units[unit] == entity then return end
+  else
+    for _, rtg in ipairs(storage.rtgs) do
+      if rtg.entity == entity then return end
+    end
   end
   table.insert(storage.rtgs, make_rtg_prototype { name = entity.name, tick = game.tick, entity = entity })
+  if unit then built_units[unit] = entity end
   storage.total_rtgs = storage.total_rtgs + 1
   if storage.total_rtgs == 1 then update_tick_listener() end
 end

@@ -95,8 +95,15 @@ local function expand(text, pools)
   return text
 end
 
+-- The backer list is read-only. Share its original order with the membership lookup.
+local backers
+local function backer_names()
+  if not backers then backers = game.backer_names end
+  return backers
+end
+
 local function random_backer_name()
-  local names = game.backer_names
+  local names = backer_names()
   return names[math.random(#names)]
 end
 
@@ -127,7 +134,7 @@ end
 local function enabled_sets(entity_type)
   local result = {}
   for _, set in ipairs(sets) do
-    if settings.global["runames-set-" .. set.id].value and (set.backer or compiled[set.id][entity_type]) then
+    if (set.backer or compiled[set.id][entity_type]) and settings.global["runames-set-" .. set.id].value then
       result[#result + 1] = set
     end
   end
@@ -164,7 +171,7 @@ local backer_lookup = nil
 local function is_backer_name(name)
   if not backer_lookup then
     backer_lookup = {}
-    for _, backer in pairs(game.backer_names) do
+    for _, backer in pairs(backer_names()) do
       backer_lookup[backer] = true
     end
   end

@@ -40,4 +40,5 @@ Date: 2026-10-29
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
   Optimizations:
+    - Skip ranking locomotives for evenly divisible fuel and spent fuel totals. Reuse the burnt-result inventory within a pass.
     - Index the first opposing unpaired locomotive of each base type without changing pair order or reasons.

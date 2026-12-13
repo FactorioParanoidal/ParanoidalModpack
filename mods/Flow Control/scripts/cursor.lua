@@ -29,8 +29,9 @@ end
 local function replace(stack, name)
   -- Only rename the current physical stack; never reconstruct a saved count.
   -- Overfull stacks can exist in machine inputs or be supplied by other mods.
-  if stack.count > prototypes.item[name].stack_size then return false end
-  return stack.set_stack{name = name, count = stack.count,
+  local count = stack.count
+  if count > prototypes.item[name].stack_size then return false end
+  return stack.set_stack{name = name, count = count,
     quality = stack.quality.name, health = stack.health}
 end
 
@@ -112,10 +113,22 @@ end
 function M.cursor_changed(event)
   local player = game.get_player(event.player_index)
   if not player then return end
-  local all = states()
-  local state = all[player.index]
+  local all = storage.flow_control_cursor
+  local state = all and all[event.player_index]
+  if not state then
+    -- With no rotation to finish, only a held pipe can require restoration.
+    local stack = player.cursor_stack
+    local name
+    if stack and stack.valid_for_read then name = stack.name
+    else
+      local ghost = player.cursor_ghost
+      name = ghost and ghost.name.name
+    end
+    if name and registry.items[name] then restore_entity_inventory(player.opened) end
+    return
+  end
   local name, quality, stack = held(player)
-  if state and state.refill_tick and state.refill_tick == event.tick
+  if state.refill_tick and state.refill_tick == event.tick
     and not stack and (not name or name == state.item) then
     -- Cursor events are deferred until the build has actually consumed its item.
     -- Do not assume on_built_entity itself runs after cursor consumption.
@@ -127,12 +140,10 @@ function M.cursor_changed(event)
       name, quality = held(player)
     end
   end
-  if state then state.refill_tick = nil end
-  if state or (name and registry.items[name]) then
-    -- Covers drag/split transfers into an opened chest/machine, not just Q.
-    restore_entity_inventory(player.opened)
-  end
-  if state and (name ~= state.item or quality ~= state.quality) then
+  state.refill_tick = nil
+  -- Covers drag/split transfers into an opened chest/machine, not just Q.
+  restore_entity_inventory(player.opened)
+  if name ~= state.item or quality ~= state.quality then
     restore_player_inventory(player)
     all[player.index] = nil
   end

@@ -62,8 +62,9 @@ end
 
 script.on_event(defines.events.on_player_selected_area, function(event)
 	---@cast event EventData.on_player_selected_area
+	if event.item ~= "mining-patch-planner" then return end
 	local player = game.get_player(event.player_index)
-	if not player or event.item ~= "mining-patch-planner" then return end
+	if not player then return end
 
 	if #event.entities == 0 then
 		if __DebugAdapter then
@@ -299,8 +300,13 @@ end
 
 script.on_event(defines.events.on_built_entity, function(event)
 	local ent = event.entity
+	if not ent.valid then return end
 	local tags = ent.tags
 	if tags == nil or tags.mpp_belt_planner == nil then return end
+	if tags.mpp_belt_planner ~= "main" then
+		ent.destroy()
+		return
+	end
 	
 	local position = ent.position
 	local gx, gy = position.x, position.y
@@ -310,12 +316,10 @@ script.on_event(defines.events.on_built_entity, function(event)
 	
 	ent.destroy()
 	
-	if tags.mpp_belt_planner ~= "main" then return end
-	
 	local belt_planner_stack = storage.players[event.player_index].belt_planner_stack
 	
 	if #belt_planner_stack == 0 then
-		game.get_player(event.player_index).print({"mpp.msg_belt_planner_err_no_previous_state"})
+		player.print({"mpp.msg_belt_planner_err_no_previous_state"})
 		return
 	end
 	
@@ -331,7 +335,7 @@ script.on_event(defines.events.on_built_entity, function(event)
 		
 		local mid_x, mid_y = coords.gx + coords.w / 2, coords.gy + coords.h / 2
 		if math.abs(mid_x - gx) > 100 or math.abs(mid_y - gy) > 100 then
-			game.get_player(event.player_index).print({"mpp.msg_belt_planner_err_too_far"})
+			player.print({"mpp.msg_belt_planner_err_too_far"})
 			return
 		end
 	end

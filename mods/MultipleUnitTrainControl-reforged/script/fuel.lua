@@ -73,16 +73,19 @@ local function balance(inventories)
     local item = items[key]
     local share = math.floor(item.total / count)
     local extra = item.total - share * count
-    -- the inventories that already hold the most keep the remainder
-    local order = {}
-    for i = 1, count do order[i] = i end
-    table.sort(order, function(a, b)
-      local held_a, held_b = held[a][key] or 0, held[b][key] or 0
-      if held_a ~= held_b then return held_a > held_b end
-      return a < b
-    end)
     local want = {}
-    for rank, i in ipairs(order) do want[i] = share + (rank <= extra and 1 or 0) end
+    for i = 1, count do want[i] = share end
+    if extra > 0 then
+      -- Only a remainder depends on the ranking. Preserve inventory order on ties.
+      local order = {}
+      for i = 1, count do order[i] = i end
+      table.sort(order, function(a, b)
+        local held_a, held_b = held[a][key] or 0, held[b][key] or 0
+        if held_a ~= held_b then return held_a > held_b end
+        return a < b
+      end)
+      for rank = 1, extra do want[order[rank]] = share + 1 end
+    end
     local donor = 1
     for receiver = 1, count do
       local need = want[receiver] - (held[receiver][key] or 0)
@@ -120,8 +123,9 @@ function M.balance_train(train, mode)
             order[#order + 1] = group
           end
           group.fuel[#group.fuel + 1] = burner.inventory
-          if burner.burnt_result_inventory and #burner.burnt_result_inventory > 0 then
-            group.burnt[#group.burnt + 1] = burner.burnt_result_inventory
+          local burnt = burner.burnt_result_inventory
+          if burnt and #burnt > 0 then
+            group.burnt[#group.burnt + 1] = burnt
           end
         end
       end
