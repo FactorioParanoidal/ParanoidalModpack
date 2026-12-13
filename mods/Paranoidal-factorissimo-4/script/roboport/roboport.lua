@@ -345,7 +345,7 @@ local function ensure_target_number_of_robots(factory)
     local roboport_upgrade = factory.roboport_upgrade
     if not roboport_upgrade then return end
     local hidden_roboport = roboport_upgrade.hidden_roboport
-    if not hidden_roboport or not hidden_roboport.valid then return end
+    if not hidden_roboport or not hidden_roboport.valid or hidden_roboport.force ~= factory.force then return end
     local network = hidden_roboport.logistic_network
     if not network then return end
     local missing = TARGET_NUMBER_OF_ROBOTS_IN_NETWORK - network.all_construction_robots
@@ -363,7 +363,10 @@ end
 
 factorissimo.on_nth_tick(367, function()
     for _, factory in members(roboports) do
-        ensure_target_number_of_robots(factory)
+        -- A force reset leaves the equipment and its contents in place, not the robot grant.
+        local force = factory.force
+        local tech = force and force.valid and force.technologies["factory-interior-upgrade-roboport"]
+        if tech and tech.researched then ensure_target_number_of_robots(factory) end
     end
 end)
 
@@ -629,6 +632,12 @@ end
 local function cancel_requests(upgrade)
     upgrade.request_job = nil
     if next(upgrade.item_request_proxies or {}) then destroy_all_item_request_proxies(upgrade) end
+    -- Cancel only our removal order. A waiting stack stays physical until reactivation.
+    -- If destruction was refused retain the handle for the next cancellation attempt.
+    local proxy = upgrade.ejection_proxy
+    if proxy and (not proxy.valid or proxy.destroy()) then
+        upgrade.ejection_proxy, upgrade.return_ejection = nil, true
+    end
 end
 
 function factorissimo.stop_factory_requests(factory)
