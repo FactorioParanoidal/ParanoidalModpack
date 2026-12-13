@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Use two columns of checkboxes for turret priority groups. Show how many targets each action changes and ask before clearing the whole list.
     - Factory MK2 now requires two empty MK1 hulls, following the MK3 and MK4 progression. Packed factories are not ingredients.
     - Limit recovered factory hulls to normal quality without lowering other recycling products. Keep inactive space-hull recycling recipes disabled.
     - Радиус маяков Beta 8 использует штатный спрайт; атлас направляет совпадающие тени AAI в base. Удалены два неиспользуемых звука старых поездов, устаревшие перенаправления и лишний путь к единому листу полосатой анимации большого артиллерийского взрыва.

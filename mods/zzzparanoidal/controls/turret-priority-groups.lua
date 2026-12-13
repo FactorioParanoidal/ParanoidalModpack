@@ -1,5 +1,5 @@
 -- Приоритет турели по группам врагов (ПР-072, решение пользователя 2026-11-06): панель справа от окна турели,
--- свёрнута по умолчанию, раскрытие запоминается у каждого игрока. Фильтры «Кто» (категории вкладки «Враги»:
+-- свёрнута по умолчанию, раскрытие запоминается у каждого игрока. Фильтры «Тип врага» (категории вкладки «Враги»:
 -- tweaks/custom/enemies-tab.lua и ряды robotarmy-citadel) и «Фракция» (фракции Rampant, стихии Bob) работают вместе;
 -- «Добавить в приоритет», «Убрать», «Очистить список» меняют список приоритетных целей самой турели (его переносят
 -- копирование настроек, чертежи и смена ранга HeroTurretRedux). Копии вожаков и боссов Paranoidal-Rampant (скрытые
@@ -210,10 +210,10 @@ end
 -- `original` records the order before the toggle; `kept` distinguishes player ground
 -- entries from those added by the toggle. The large generated target list is not stored.
 -- Включено: есть запись или (после чертежа) список без летунов, со всеми остальными врагами, и галка.
-local function air_on(turret)
+local function air_on(turret, present)
 	if state().air[turret.unit_number] then return true end
 	if not turret.ignore_unprioritised_targets then return false end
-	local list = set_of(read_list(turret))
+	local list = present or set_of(read_list(turret))
 	for _, name in ipairs(flyers()) do if list[name] then return false end end
 	for _, name in ipairs(not_flyers()) do if not list[name] then return false end end
 	return true
@@ -299,42 +299,86 @@ local function find(element, name)
 	return nil
 end
 
-local function toggle_table(parent, name, keys, chosen, label_prefix, tooltip)
-	local t = parent.add({type = "table", name = PREFIX .. name, column_count = 4})
-	t.style.horizontal_spacing = 2
+local WIDTH, GAP = 364, 8
+local HALF = (WIDTH - GAP) / 2
+local LOCALE = "paranoidal-turret-groups."
+
+local function filter_table(parent, name, keys, label_prefix)
+	local tooltip = {LOCALE .. name .. "-tooltip"}
+	parent.add({type = "label", name = PREFIX .. name .. "_heading", style = "caption_label", tooltip = tooltip})
+	local t = parent.add({type = "table", name = PREFIX .. name, column_count = 2})
+	t.style.horizontal_spacing = GAP
 	t.style.vertical_spacing = 2
-	local all = t.add({type = "button", name = PREFIX .. name .. "_all", caption = {"paranoidal-turret-groups.all"},
-		tooltip = tooltip, toggled = not next(chosen)})
-	all.style.width = 116
-	for _, key in ipairs(keys) do
-		local b = t.add({type = "button", name = PREFIX .. name .. "_" .. key, caption = {label_prefix .. key},
-			tooltip = tooltip, toggled = chosen[key] == true, tags = {key = key}})
-		b.style.width = 116
+	local function checkbox(key, caption)
+		local box = t.add({type = "checkbox", name = PREFIX .. name .. "_" .. (key or "all"),
+			caption = {LOCALE .. caption}, tooltip = tooltip, state = false, tags = {group = name, key = key}})
+		box.style.width = HALF - 10 -- место под прокрутку на небольшом экране
+		box.style.height = 22
 	end
+	checkbox(nil, "all")
+	for _, key in ipairs(keys) do checkbox(key, label_prefix .. key) end
 end
 
-local function update(player)
+local function update_filter(parent, name, keys, chosen)
+	local t = parent[PREFIX .. name]
+	local function mark(key, checked)
+		local box = t[PREFIX .. name .. "_" .. key]
+		box.state = checked
+		box.style.font_color = checked and {1, 0.81, 0.49} or {1, 1, 1}
+	end
+	local count = 0
+	for _, key in ipairs(keys) do
+		mark(key, chosen[key] == true)
+		if chosen[key] then count = count + 1 end
+	end
+	-- «Все» снимает ограничение, в том числе для врагов без фракции.
+	mark("all", count == 0)
+	local title = {LOCALE .. name}
+	parent[PREFIX .. name .. "_heading"].caption = count == 0 and title or {LOCALE .. "selection", title, count, #keys}
+end
+
+local function update(player, ask_clear)
 	local frame = frame_of(player)
 	if not (frame and frame.valid) then return end
 	local p = player_state(player.index)
 	local turret = opened_turret(player)
 	frame.visible = turret ~= nil
 	if not turret then return end
-	local title = find(frame, PREFIX .. "title")
-	title.caption = {p.expanded and "paranoidal-turret-groups.title-expanded" or "paranoidal-turret-groups.title-collapsed"}
-	local body = find(frame, PREFIX .. "body")
+	local title = frame[PREFIX .. "title"]
+	title.caption = {LOCALE .. (p.expanded and "title-expanded" or "title-collapsed")}
+	local body = frame[PREFIX .. "body"]
 	body.visible = p.expanded
+	local confirm = body[PREFIX .. "confirmation"]
+	confirm.visible = false
 	if not p.expanded then return end
 	local g = load_groups()
-	for _, pair in ipairs({{"who", g.categories, p.categories}, {"faction", g.factions, p.factions}}) do
-		local t = find(body, PREFIX .. pair[1])
-		t[PREFIX .. pair[1] .. "_all"].toggled = not next(pair[3])
-		for _, key in ipairs(pair[2]) do t[PREFIX .. pair[1] .. "_" .. key].toggled = pair[3][key] == true end
-	end
+	local filters = body[PREFIX .. "filters"]
+	update_filter(filters, "who", g.categories, p.categories)
+	update_filter(filters, "faction", g.factions, p.factions)
+
 	local m = matching(p)
-	find(body, PREFIX .. "count").caption = {"paranoidal-turret-groups.count", m.enemies, m.copies}
-	find(body, PREFIX .. "size").caption = {"paranoidal-turret-groups.size", #turret.priority_targets}
-	find(body, PREFIX .. "air").toggled = air_on(turret)
+	local list = read_list(turret)
+	local present = set_of(list)
+	local remove = 0
+	for _, name in ipairs(m.names) do if present[name] then remove = remove + 1 end end
+	local add = #m.names - remove
+	body[PREFIX .. "count"].caption = #m.names == 0 and {LOCALE .. "empty"}
+		or {LOCALE .. "count", #m.names, m.enemies, m.copies}
+	local actions = body[PREFIX .. "actions"]
+	actions[PREFIX .. "add"].caption = {LOCALE .. "add", add}
+	actions[PREFIX .. "add"].enabled = add > 0
+	actions[PREFIX .. "remove"].caption = {LOCALE .. "remove", remove}
+	actions[PREFIX .. "remove"].enabled = remove > 0
+	local status = body[PREFIX .. "status"]
+	status[PREFIX .. "size"].caption = {LOCALE .. "size", #list}
+	status[PREFIX .. "clear"].enabled = #list > 0
+	confirm.visible = ask_clear == true and #list > 0
+	status.visible = not confirm.visible
+	if confirm.visible then
+		confirm.tags = {unit = turret.unit_number, size = #list}
+		confirm[PREFIX .. "confirm"].caption = {LOCALE .. "confirm", #list}
+	end
+	body[PREFIX .. "air"].toggled = air_on(turret, present)
 end
 
 local function build(player)
@@ -342,73 +386,100 @@ local function build(player)
 	if old then old.destroy() end
 	local frame = player.gui.relative.add({type = "frame", name = PREFIX .. "frame", direction = "vertical",
 		anchor = {gui = defines.relative_gui_type.turret_gui, position = defines.relative_gui_position.right}})
-	frame.style.maximal_width = 520
 	frame.add({type = "button", name = PREFIX .. "title", caption = {"paranoidal-turret-groups.title-collapsed"},
 		tooltip = {"paranoidal-turret-groups.title-tooltip"}})
 	local body = frame.add({type = "flow", name = PREFIX .. "body", direction = "vertical"})
-	local p = player_state(player.index)
+	body.style.width = WIDTH
+	body.style.vertical_spacing = 6
+	local filters = body.add({type = "scroll-pane", name = PREFIX .. "filters", style = "naked_scroll_pane",
+		horizontal_scroll_policy = "never", vertical_scroll_policy = "auto"})
+	filters.style.width = WIDTH
 	local g = load_groups()
-	body.add({type = "label", caption = {"paranoidal-turret-groups.who"}, style = "caption_label"})
-	toggle_table(body, "who", g.categories, p.categories, "paranoidal-turret-groups.cat-",
-		{"paranoidal-turret-groups.who-tooltip"})
-	body.add({type = "label", caption = {"paranoidal-turret-groups.faction"}, style = "caption_label"})
-	toggle_table(body, "faction", g.factions, p.factions, "paranoidal-turret-groups.fac-",
-		{"paranoidal-turret-groups.faction-tooltip"})
-	body.add({type = "label", name = PREFIX .. "count"})
-	local actions = body.add({type = "flow", direction = "horizontal"})
-	actions.add({type = "button", name = PREFIX .. "add", caption = {"paranoidal-turret-groups.add"},
-		tooltip = {"paranoidal-turret-groups.add-tooltip"}})
-	actions.add({type = "button", name = PREFIX .. "remove", caption = {"paranoidal-turret-groups.remove"},
-		tooltip = {"paranoidal-turret-groups.remove-tooltip"}})
-	actions.add({type = "button", name = PREFIX .. "clear", caption = {"paranoidal-turret-groups.clear"},
-		tooltip = {"paranoidal-turret-groups.clear-tooltip"}})
+	filter_table(filters, "who", g.categories, "cat-")
+	filters.add({type = "line"})
+	filter_table(filters, "faction", g.factions, "fac-")
 	body.add({type = "line"})
-	body.add({type = "button", name = PREFIX .. "air", caption = {"paranoidal-turret-groups.air"},
-		tooltip = {"paranoidal-turret-groups.air-tooltip"}})
-	body.add({type = "label", name = PREFIX .. "size"})
-	update(player)
+	local count = body.add({type = "label", name = PREFIX .. "count"})
+	count.style.width = WIDTH
+	count.style.single_line = false
+	local function row(name)
+		local flow = body.add({type = "flow", name = PREFIX .. name, direction = "horizontal"})
+		flow.style.horizontal_spacing = GAP
+		return flow
+	end
+	local function button(parent, name, width, style, dynamic)
+		local b = parent.add({type = "button", name = PREFIX .. name, style = style,
+			caption = not dynamic and {LOCALE .. name} or nil})
+		if name ~= "confirm" and name ~= "cancel" then b.tooltip = {LOCALE .. name .. "-tooltip"} end
+		b.style.width = width
+	end
+	local actions = row("actions")
+	button(actions, "add", HALF, nil, true)
+	button(actions, "remove", HALF, nil, true)
+	body.add({type = "line"})
+	local status = row("status")
+	status.add({type = "label", name = PREFIX .. "size", style = "caption_label"}).style.width = 110
+	button(status, "refresh", 98)
+	button(status, "clear", WIDTH - 208 - 2 * GAP)
+	-- На месте очистки появляется отмена: двойной щелчок не стирает список.
+	local confirm = row("confirmation")
+	button(confirm, "confirm", HALF, "red_button", true)
+	button(confirm, "cancel", HALF)
+	button(body, "air", WIDTH)
 end
 
 local function ensure(player)
 	local frame = frame_of(player)
-	if not (frame and frame.valid) then build(player) end
+	local body = frame and frame.valid and frame[PREFIX .. "body"]
+	-- В сохранении могла остаться прежняя панель с кнопками.
+	if body and body[PREFIX .. "filters"] then return true end
+	build(player)
+	return false
 end
 
-local function choose(set, key)
-	if key then
-		set[key] = (not set[key]) or nil
+function M.on_checked(event)
+	local element = event.element
+	if not (element and element.valid and element.type == "checkbox") or element.name:sub(1, #PREFIX) ~= PREFIX then return end
+	local player = game.get_player(event.player_index)
+	if not opened_turret(player) then return end
+	local p = player_state(player.index)
+	local tags = element.tags
+	local chosen = tags.group == "who" and p.categories or p.factions
+	if tags.key then
+		chosen[tags.key] = element.state or nil
 	else
-		for k in pairs(set) do set[k] = nil end
+		for key in pairs(chosen) do chosen[key] = nil end
 	end
+	update(player)
 end
 
 function M.on_click(event)
 	local element = event.element
-	if not (element and element.valid) or element.name:sub(1, #PREFIX) ~= PREFIX then return end
+	if not (element and element.valid and element.type == "button") or element.name:sub(1, #PREFIX) ~= PREFIX then return end
 	local player = game.get_player(event.player_index)
+	local turret = opened_turret(player)
+	if not turret then return end
+	if not ensure(player) then update(player) return end
 	local p = player_state(player.index)
 	local name = element.name:sub(#PREFIX + 1)
 	if name == "title" then
 		p.expanded = not p.expanded
-	elseif name:sub(1, 4) == "who_" then
-		choose(p.categories, name ~= "who_all" and element.tags.key or nil)
-	elseif name:sub(1, 8) == "faction_" then
-		choose(p.factions, name ~= "faction_all" and element.tags.key or nil)
-	else
-		local turret = opened_turret(player)
-		if not turret then return end
-		if name == "add" then
-			add_names(turret, matching(p).names)
-		elseif name == "remove" then
-			remove_names(turret, matching(p).names)
-		elseif name == "clear" then
+	elseif name == "add" then
+		add_names(turret, matching(p).names)
+	elseif name == "remove" then
+		remove_names(turret, matching(p).names)
+	elseif name == "confirm" then
+		local confirm = element.parent
+		local tags = confirm.tags
+		if p.expanded and confirm.visible and tags.unit == turret.unit_number and tags.size == #turret.priority_targets then
 			write_list(turret, {})
 			forget_air(turret)
-		elseif name == "air" then
-			toggle_air(turret)
 		end
+	elseif name == "air" then
+		toggle_air(turret)
 	end
-	update(player)
+	-- Обновление и отмена только пересчитывают состояние панели, без опроса на каждом тике.
+	update(player, name == "clear")
 end
 
 -- Окно турели другого вида (если движок тоже покажет панель) получает её скрытой.
@@ -499,6 +570,7 @@ end
 
 function M.install()
 	on(defines.events.on_gui_click, M.on_click)
+	on(defines.events.on_gui_checked_state_changed, M.on_checked)
 	on(defines.events.on_gui_opened, M.on_opened)
 	on(defines.events.on_entity_settings_pasted, M.on_pasted)
 	on(defines.events.script_raised_destroy, M.on_script_destroy)
@@ -526,13 +598,20 @@ function M.install()
 				local frame = frame_of(game.get_player(index))
 				local element = frame and find(frame, PREFIX .. name)
 				if not element then return false end
-				M.on_click({element = element, player_index = index})
+				local event = {element = element, player_index = index}
+				if element.type == "checkbox" then
+					element.state = not element.state
+					M.on_checked(event)
+				else
+					M.on_click(event)
+				end
 				return true
 			end,
 			caption = function(index, name)
 				local frame = frame_of(game.get_player(index))
 				local element = frame and find(frame, PREFIX .. name)
-				return element and {visible = element.visible, toggled = element.type == "button" and element.toggled or nil,
+				return element and {visible = element.visible, toggled = element.type == "checkbox" and element.state
+					or element.type == "button" and element.toggled or nil,
 					caption = element.caption} or nil
 			end,
 			groups = function()
