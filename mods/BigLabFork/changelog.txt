@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
 Date: 2025.9.23
+  Optimizations:
+    - Reuse the empty iteration list for technologies without effects when looking for lab unlocks.
   Compatibility:
     - Changed hard coded technology effect insert to be dynamic
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.

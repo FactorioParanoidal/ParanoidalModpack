@@ -2,6 +2,7 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Optimizations:
+    - Stop searching at the first matching machine or resource category, existing recipe unlock or prerequisite.
     - Skip the item subtype scan when resolving a known fluid; the existing fluid-first result on a name collision is unchanged.
   Graphics:
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.

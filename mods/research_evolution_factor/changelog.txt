@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.05
 Date: 2026. 10. 15
+  Optimizations:
+    - Reuse empty iteration lists during technology relabelling and format finite formula bounds once.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Graphics:

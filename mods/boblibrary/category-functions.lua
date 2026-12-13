@@ -3,15 +3,12 @@ if not bobmods.lib.machine then
 end
 
 function bobmods.lib.machine.has_category(machine, category_in)
-  local hasit = false
   if machine and machine.crafting_categories then
-    for i, category in pairs(machine.crafting_categories) do
-      if category == category_in then
-        hasit = true
-      end
+    for _, category in pairs(machine.crafting_categories) do
+      if category == category_in then return true end
     end
   end
-  return hasit
+  return false
 end
 
 function bobmods.lib.machine.add_category(machine, category)
@@ -59,15 +56,12 @@ function bobmods.lib.machine.type_if_add_category(machine_type, category, catego
 end
 
 function bobmods.lib.machine.has_resource_category(machine, category_in)
-  local hasit = false
   if machine and machine.resource_categories then
-    for i, category in pairs(machine.resource_categories) do
-      if category == category_in then
-        hasit = true
-      end
+    for _, category in pairs(machine.resource_categories) do
+      if category == category_in then return true end
     end
   end
-  return hasit
+  return false
 end
 
 function bobmods.lib.machine.add_resource_category(machine, category)

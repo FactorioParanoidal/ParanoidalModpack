@@ -33,10 +33,11 @@ end
 
 if data.raw["fuel-category"]["processed-chemical"] then
   -- add fuel category to burner types
+  local burner_slots = {"burner", "energy_source"}
   for _, type in pairs({"assembling-machine", "beacon", "boiler", "burner-generator", "car", "spider-vehicle", "furnace", "inserter", "lab", "locomotive", "mining-drill", "reactor", "generator-equipment"}) do
     for _, proto in pairs(data.raw[type] or {}) do
       if proto.name ~= "fuel-processor" then
-        for _, burner_slot in pairs({"burner", "energy_source"}) do
+        for _, burner_slot in pairs(burner_slots) do
           local burner = proto[burner_slot]
           if burner and burner.type == "burner" then
             burner.fuel_categories = burner.fuel_categories or {"chemical"}
@@ -57,9 +58,9 @@ end
 
 for _, recipe in pairs(data.raw.recipe) do
   -- Factorio 2.1: main category = categories[1] (default {"crafting"}); the other categories are kept
-  local categories = recipe.categories or {"crafting"}
-  if categories[1] == "crafting" and string.find(recipe.name, "science-pack", 1, true) and (not recipe.allow_hand_crafting) then
-    recipe.categories = table.deepcopy(categories)
+  local categories = recipe.categories
+  if (not categories or categories[1] == "crafting") and string.find(recipe.name, "science-pack", 1, true) and (not recipe.allow_hand_crafting) then
+    recipe.categories = categories and table.deepcopy(categories) or {}
     recipe.categories[1] = "basic-crafting"
   end
 end

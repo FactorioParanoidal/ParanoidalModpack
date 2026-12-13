@@ -194,18 +194,9 @@ local function has_recipe_unlock(technology, recipe)
 end
 
 local function add_recipe_unlock(technology, recipe)
-  local addit = true
-  if not technology.effects then
-    technology.effects = {}
-  end
-  for i, effect in pairs(technology.effects) do
-    if effect.type == "unlock-recipe" and effect.recipe == recipe then
-      addit = false
-    end
-  end
-  if addit then
-    table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe })
-  end
+  if has_recipe_unlock(technology, recipe) then return end
+  if not technology.effects then technology.effects = {} end
+  table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe })
 end
 
 local function remove_recipe_unlock(technology, recipe)
@@ -268,19 +259,14 @@ function bobmods.lib.tech.remove_recipe_unlock(technology, recipe)
 end
 
 local function add_prerequisite(technology, prerequisite)
-  local addit = true
   if technology.prerequisites then
-    for i, check in ipairs(technology.prerequisites) do
-      if check == prerequisite then
-        addit = false
-      end
+    for _, check in ipairs(technology.prerequisites) do
+      if check == prerequisite then return end
     end
   else
     technology.prerequisites = {}
   end
-  if addit then
-    table.insert(technology.prerequisites, prerequisite)
-  end
+  table.insert(technology.prerequisites, prerequisite)
 end
 
 local function remove_prerequisite(technology, prerequisite)

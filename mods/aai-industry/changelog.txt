@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.16
 Date: 27. 02. 2026
+  Optimizations:
+    - Reuse the burner slot list and create default science recipe categories only for matching recipes.
   Bugfixes:
     - Paranoidal: bounds the crashed ship's quick-start inventory resize and drops uninserted science by the ship without reducing the configured grant.
     - Paranoidal: preserves fuel-processing prerequisites when applicable and reconciles the saved research flag; processed fuel categories are added only to chemical burners.
