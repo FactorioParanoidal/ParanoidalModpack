@@ -104,12 +104,24 @@ end
 
 -- Lighted pole recipes unlocked by technologies that a force has already researched.
 local function enable_researched_recipes()
+  -- Prototype effects are shared; research and recipe availability belong to each force.
+  local unlocks = {}
   for _, force in pairs(game.forces) do
-    for _, technology in pairs(force.technologies) do
-      if technology.researched then
-        for _, effect in pairs(technology.prototype.effects) do
-          if effect.type == "unlock-recipe" and effect.recipe:sub(1, #PREFIX) == PREFIX then
-            local recipe = force.recipes[effect.recipe]
+    for name, technology in pairs(force.technologies) do
+      local names = unlocks[name]
+      if names ~= false and technology.researched then
+        if names == nil then
+          for _, effect in pairs(technology.prototype.effects) do
+            if effect.type == "unlock-recipe" and effect.recipe:sub(1, #PREFIX) == PREFIX then
+              names = names or {}
+              names[#names + 1] = effect.recipe
+            end
+          end
+          unlocks[name] = names or false
+        end
+        if names then
+          for _, recipe_name in ipairs(names) do
+            local recipe = force.recipes[recipe_name]
             if recipe then recipe.enabled = true end
           end
         end
