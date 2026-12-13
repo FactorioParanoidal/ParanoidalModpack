@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.7
 Date: 2024-11-15
+  Optimizations:
+    - Skip empty selections and avoid tracking train IDs for a single selected locomotive.
   Changes:
     - Change default keybinding to ctrl-shift-x, away from default of redo
   Bugfixes:

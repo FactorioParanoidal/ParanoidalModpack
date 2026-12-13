@@ -330,9 +330,10 @@
 					for i = 1, #db do
 						local rec = db[i]
 						local ins = rec and rec.inserter
-						if ins and ins.valid and ins.unit_number then
-							rec.unit = ins.unit_number
-							set[rec.unit] = true
+						local unit = ins and ins.valid and ins.unit_number
+						if unit then
+							rec.unit = unit
+							set[unit] = true
 						end
 					end
 				end
@@ -453,13 +454,13 @@
 	--Paranoidal: on_tick is registered only while the list has inserters (in Paranoidal the selector is off by default).
 	--The registration follows storage, so it is the same on every client and is restored in on_load.
 		local PI_on_tick
+		local ticking = false
 		local function PI_update_tick_handler()
 			local db = storage.PI_db_inserters
-			if db and db[1] then
-				script.on_event(defines.events.on_tick, PI_on_tick)
-			else
-				script.on_event(defines.events.on_tick, nil)
-			end
+			local active = not not (db and db[1])
+			if active == ticking then return end
+			script.on_event(defines.events.on_tick, active and PI_on_tick or nil)
+			ticking = active
 		end
 		PI_on_tick = function(event)
 			PI_parseInserterList(event.tick)
@@ -758,7 +759,8 @@
 					--if PI_debug then print_debug("on_player_alt_selected_area: "..table_size(myTable).. " Inserters selected") end
 					local units = {}
 					for i, myInserter in pairs(myTable) do
-						if myInserter.unit_number then units[myInserter.unit_number] = true end
+						local unit = myInserter.unit_number
+						if unit then units[unit] = true end
 					end
 					PI_remInsertersFromDB(units)
 					PI_update_tick_handler()

@@ -32,6 +32,7 @@ Date: 2026-09-08
     - An invalid remote add_undergrounds/set_undergrounds entry with a missing pipe
       now gets the intended error message instead of a nil index error
   Optimizations:
+    - Reuse target masks within each cover check and skip inventory queries for fallback tiles that cannot beat a stocked choice.
     - One area search per neighbor position instead of three (find_entity for the
       underground, find_entity for its ghost, then find_entities)
     - Tile collision checks and the meltable test are cached per tile name, instead of

@@ -150,11 +150,11 @@ local function run_interface(interface, tick)
     local slots = MAX_SCHEDULED_TICKS - queue:length()
     if slots <= 0 then return end
     local commands = get_commands(behaviour)
-    local has_command = false
+    local active = 0
     for name in pairs(params_to_check) do
-        if (commands[name] or 0) ~= 0 then has_command = true; break end
+        if (commands[name] or 0) ~= 0 then active = active + 1 end
     end
-    if not has_command then return end
+    if active == 0 then return end
 
     local port = interface.surface.find_entities_filtered{name = 'roboport-interface-main', position = interface.position, limit = 1}[1]
     local logistic_network = port and port.logistic_network
@@ -174,17 +174,24 @@ local function run_interface(interface, tick)
     end
     local fdata = storage.forces[port.force.name]
     local spacing = settings.global['nanobots-cell-queue-rate'].value
-    local next_tick = queue:next(fdata._next_cell_tick or tick, spacing, true)
-    local last
+    -- Inserting into this Lua queue cannot change the network. For multiple
+    -- signals reuse cell eligibility, but always read the live queue hash.
+    local owners = active > 1 and {} or nil
+    local next_tick, last
     for name, param in pairs(params_to_check) do
         local value = commands[name]
         if value and value ~= 0 then
             for _, cell in pairs(cells) do
-                if not cell.mobile and cell.construction_radius > 0 then
-                    local owner = cell.owner
+                local owner = owners and owners[cell]
+                if owner == nil then
+                    owner = not cell.mobile and cell.construction_radius > 0 and cell.owner
+                    if owners then owners[cell] = owner end
+                end
+                if owner then
                     local hash = queue:get_hash(owner)
                     -- Older pending tasks have the handler name as their key.
                     if not (hash and (hash[name] or hash[param.action])) then
+                        next_tick = next_tick or queue:next(fdata._next_cell_tick or tick, spacing, true)
                         last = next_tick()
                         queue:insert({logistic_cell = cell, entity = owner, queue_key = name, action = param.action,
                             find_type = param.find_type, find_name = param.find_name, item_name = param.item_name, value = value}, last)

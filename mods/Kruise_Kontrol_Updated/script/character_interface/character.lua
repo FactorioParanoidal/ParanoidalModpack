@@ -41,13 +41,8 @@ function Character.new(character_entity)
 end
 
 function Character:update()
-    --error(serpent.block(self.state_stack))
-    if not self.entity.valid then
-        return
-    end
-
     local state = self.state_stack[1]
-    if state and state.update then
+    if state and self.entity.valid and state.update then
         state:update()
     end
 end
@@ -630,9 +625,8 @@ function Character:show_speech_bubble(text)
 end
 
 function Character:on_script_path_request_finished(event)
-    if not self.entity.valid then return end
     local state = self.state_stack[1]
-    if state and state.on_script_path_request_finished then
+    if state and self.entity.valid and state.on_script_path_request_finished then
         state:on_script_path_request_finished(event)
     end
 end

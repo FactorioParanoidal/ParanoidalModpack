@@ -3,6 +3,7 @@ Version: 9.0.7
   Graphics:
     - Use the byte-identical shared cloud animation in zzzparanoidal and remove the local copy. Standalone Nanobots use the base game's smoke animation.
   Optimizations:
+    - Reuse eligible cell owners across commands in a single roboport scan and create the tick iterator only for new jobs.
     - Check the selected emitter and nano ammunition before a construction-network query. Cache the connected roster and only service players with outstanding work each tick.
     - Resume the target scan by group and cursor. Count all repair candidates against the same budget rather than collecting a separate damaged-entity list.
     - Filter interface events at registration. Skip roboport area searches when the stock or free-robot budget is already satisfied, and do not assemble equipment lists for unrelated armor gear.

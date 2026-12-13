@@ -96,8 +96,10 @@ local function tile_can_cover(cover_tile_prototype, target_tile_prototype)
     local place_as_tile_result = prototypes.item[cover_item_name].place_as_tile_result
     if not place_as_tile_result then return false end
     local blocked = false
+    local target_layers
     for layer in pairs(place_as_tile_result.condition.layers) do
-        if target_tile_prototype.collision_mask.layers[layer] then
+        target_layers = target_layers or target_tile_prototype.collision_mask.layers
+        if target_layers[layer] then
             blocked = true
             break
         end
@@ -108,8 +110,9 @@ local function tile_can_cover(cover_tile_prototype, target_tile_prototype)
     -- when the item names the tiles it may be placed on, the target has to be one of them
     local tile_condition = place_as_tile_result.tile_condition
     if tile_condition and #tile_condition > 0 then
+        local target_name = target_tile_prototype.name
         for _, allowed_tile_prototype in pairs(tile_condition) do
-            if allowed_tile_prototype.name == target_tile_prototype.name then return true end
+            if allowed_tile_prototype.name == target_name then return true end
         end
         return false
     end
@@ -174,10 +177,12 @@ local function find_melt_cover_tile(surface, force, target_tile_prototype, under
 
     local carried, carried_grade, any
     for name, candidate in pairs(prototypes.tile) do
-        if usable(candidate) then
+        -- Once a stocked tile wins, only a lexically earlier name can replace it.
+        -- Still visit every usable candidate so tile_lookup is populated as before.
+        if usable(candidate) and (not carried or name < carried.name) then
             local quality = grade(candidate)
             if quality then
-                if not carried or name < carried.name then carried, carried_grade = candidate, quality end
+                carried, carried_grade = candidate, quality
             elseif not any or name < any.name then
                 any = candidate
             end

@@ -403,6 +403,11 @@ script.on_event(defines.events.on_player_joined_game, function(event)
   bobmods.logistics.player_setup(event.player_index)
 end)
 
+script.on_event(defines.events.on_player_removed, function(event)
+  local logistics = storage.bobmods and storage.bobmods.logistics
+  if logistics then logistics[event.player_index] = nil end
+end)
+
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   if not script.active_mods["bobinserters"] then
     if event.element.name == "bob_logistics_inserter_enabled" then
@@ -436,28 +441,10 @@ script.on_event(defines.events.on_research_finished, function(event)
   end
 end)
 
-script.on_event(defines.events.on_built_entity, function(event)
-  local player = game.players[event.player_index]
+local overhaul = settings.startup["bobmods-logistics-inserteroverhaul"].value == true
+local function replace_long_inserter(event)
   local entity = event.entity
-
-  local entity_name = entity.name
-  if entity.type == "entity-ghost" then
-    entity_name = entity.ghost_name
-  end
-
-  if
-    not script.active_mods["bobinserters"]
-    and (entity.type == "inserter" or (entity.type == "entity-ghost" and entity.ghost_type == "inserter"))
-    and not storage.bobmods.logistics.blacklist[entity_name]
-  then
-    bobmods.logistics.set_positions(entity, event.player_index)
-  end
-
-  if
-    settings.startup["bobmods-logistics-inserteroverhaul"].value == true
-    and entity.type == "inserter"
-    and entity.name == "long-handed-inserter"
-  then
+  if entity.valid and entity.type == "inserter" and entity.name == "long-handed-inserter" then
     entity.surface.create_entity({
       name = "bob-red-inserter",
       position = entity.position,
@@ -467,25 +454,30 @@ script.on_event(defines.events.on_built_entity, function(event)
       spill = false,
     })
   end
-end)
+end
 
-script.on_event(defines.events.on_robot_built_entity, function(event)
-  local entity = event.entity
-  if
-    settings.startup["bobmods-logistics-inserteroverhaul"].value == true
-    and entity.type == "inserter"
-    and entity.name == "long-handed-inserter"
-  then
-    entity.surface.create_entity({
-      name = "bob-red-inserter",
-      position = entity.position,
-      force = entity.force,
-      direction = entity.direction,
-      fast_replace = true,
-      spill = false,
-    })
-  end
-end)
+local long_filter = {{ filter = "name", name = "long-handed-inserter" }}
+if overhaul then
+  script.on_event(defines.events.on_robot_built_entity, replace_long_inserter, long_filter)
+end
+if script.active_mods["bobinserters"] then
+  -- Bob's Adjustable Inserters owns positioning, including ghosts.
+  if overhaul then script.on_event(defines.events.on_built_entity, replace_long_inserter, long_filter) end
+else
+  script.on_event(defines.events.on_built_entity, function(event)
+    local entity = event.entity
+    if not entity.valid then return end
+    local kind = entity.type
+    if kind == "inserter" or (kind == "entity-ghost" and entity.ghost_type == "inserter") then
+      local name = kind == "inserter" and entity.name or entity.ghost_name
+      if not storage.bobmods.logistics.blacklist[name] then
+        bobmods.logistics.set_positions(entity, event.player_index)
+      end
+      -- set_positions can raise a synchronous event that invalidates the entity.
+      if overhaul and kind == "inserter" then replace_long_inserter(event) end
+    end
+  end)
+end
 
 remote.add_interface("boblogistics", {
   --[[

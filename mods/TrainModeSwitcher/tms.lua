@@ -24,18 +24,19 @@ function M.toggle(event)
 end
 
 local function select_area(event, alt)
-    if event.item ~= "tms-switcher" then return end
+    if event.item ~= "tms-switcher" or #event.entities == 0 then return end
     local player = game.get_player(event.player_index)
     if not (player and player.valid) then return end
     local force = player.force
     local set_mode = settings.get_player_settings(player)["tms-alt-mode"].value
-    local switched = {}
+    -- A single locomotive cannot duplicate a train within this selection.
+    local switched = #event.entities > 1 and {} or nil
     for _, entity in pairs(event.entities) do
         local train = own_train(entity, force)
         if train then
-            local id = train.id
-            if not switched[id] then
-                switched[id] = true
+            local id = switched and train.id
+            if not switched or not switched[id] then
+                if switched then switched[id] = true end
                 if set_mode then train.manual_mode = alt
                 else train.manual_mode = not train.manual_mode end
             end

@@ -144,6 +144,10 @@ lib.events =
 
     [defines.events.on_pre_player_toggled_map_editor] = on_player_cancel_command,
     [defines.events.on_pre_player_left_game] = on_player_cancel_command,
+    [defines.events.on_player_removed] = function(event)
+        -- Character lifetimes are tracked separately by unit number.
+        script_data.klients[event.player_index] = nil
+    end,
     [defines.events.on_pre_player_died] = on_player_cancel_command,
     [defines.events.on_player_changed_surface] = on_player_cancel_command,
     [defines.events.on_player_changed_force] = on_player_cancel_command,
