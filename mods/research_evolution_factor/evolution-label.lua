@@ -124,16 +124,18 @@ function M.relabel(tech, extra)
 	local effects = {}
 	for _, effect in ipairs(tech.effects or empty) do
 		if not M.is_evolution_effect(effect) then
-			table.insert(effects, effect)
+			effects[#effects + 1] = effect
 		end
 	end
 	local description = M.description(tech)
 	if description then
 		local effect = { type = "nothing", effect_description = description }
-		for key, value in pairs(extra or empty) do
-			effect[key] = value
+		if extra then
+			for key, value in pairs(extra) do
+				effect[key] = value
+			end
 		end
-		table.insert(effects, effect)
+		effects[#effects + 1] = effect
 	end
 	if tech.effects or #effects > 0 then
 		tech.effects = effects

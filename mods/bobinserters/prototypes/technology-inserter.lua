@@ -5,47 +5,34 @@ if
     and settings.startup["bobmods-logistics-inserteroverhaul"].value == true
   )
 then
-  if not data.raw.technology["bob-long-inserters-1"] then
-    data:extend({
-      {
-        type = "technology",
-        name = "bob-long-inserters-1",
-        icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
-        icon_size = 128,
-        effects = {},
-        prerequisites = {
-          "logistics",
-        },
-        unit = {
-          count = 20,
-          ingredients = {
-            { "automation-science-pack", 1 },
-          },
-          time = 15,
-        },
+  -- Tier 2 also registers tier 1. Keep that order and create fresh nested tables each time.
+  local function make_long_inserters_1()
+    return {
+      type = "technology",
+      name = "bob-long-inserters-1",
+      icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
+      icon_size = 128,
+      effects = {},
+      prerequisites = {
+        "logistics",
       },
-    })
+      unit = {
+        count = 20,
+        ingredients = {
+          { "automation-science-pack", 1 },
+        },
+        time = 15,
+      },
+    }
+  end
+
+  if not data.raw.technology["bob-long-inserters-1"] then
+    data:extend({ make_long_inserters_1() })
   end
 
   if settings.startup["bobmods-inserters-long2"].value == true and not data.raw.technology["bob-long-inserters-2"] then
     data:extend({
-      {
-        type = "technology",
-        name = "bob-long-inserters-1",
-        icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
-        icon_size = 128,
-        effects = {},
-        prerequisites = {
-          "logistics",
-        },
-        unit = {
-          count = 20,
-          ingredients = {
-            { "automation-science-pack", 1 },
-          },
-          time = 15,
-        },
-      },
+      make_long_inserters_1(),
       {
         type = "technology",
         name = "bob-long-inserters-2",
