@@ -145,7 +145,7 @@ table.insert(recipes, {
 
 -- 3. Alloy gear-wheel casting: 6 металлов × 3 варианта = 18 рецептов.
 local gear_alloys = {
-	{ metal = "steel",        gear = "bob-steel-gear-wheel" },
+	{ metal = "steel",        gear = "bob-steel-gear-wheel", regular_yield = 8 },
 	{ metal = "nitinol",      gear = "bob-nitinol-gear-wheel" },
 	{ metal = "titanium",     gear = "bob-titanium-gear-wheel" },
 	{ metal = "brass",        gear = "bob-brass-gear-wheel" },

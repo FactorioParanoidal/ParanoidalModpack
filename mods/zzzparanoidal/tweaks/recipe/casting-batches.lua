@@ -54,8 +54,8 @@ unpack_pair(recipes["angels-rod-iron-2"], rods, "iron-stick")
 
 -- Две формы стоят 7 песка, из них 5 возвращаются после литья.
 amount(recipes["ASE-sand-die"].ingredients, "angels-solid-sand", 28)
-amount(recipes["ASE-iron-gear-casting-expendable"].results, "iron-gear-wheel", 12)
-amount(recipes["ASE-steel-gear-casting-expendable"].results, "bob-steel-gear-wheel", 12)
+amount(recipes["ASE-iron-gear-casting-expendable"].results, "iron-gear-wheel", 14)
+amount(recipes["ASE-steel-gear-casting-expendable"].results, "bob-steel-gear-wheel", 13)
 
 if mods["paranoidal-petrochem"] then
 	amount(recipes["angels-roll-rubber-converting"].results, "bob-rubber", 5)
