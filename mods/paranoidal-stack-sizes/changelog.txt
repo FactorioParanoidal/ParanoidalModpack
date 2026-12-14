@@ -13,6 +13,7 @@ Date: 2026-11-10
     - Release completed planning rows as the ordered public audit is built.
     - Read each recipe's main category once and skip missing fuel/launch lists without allocating empty tables for every prototype. The selection boundary and rule precedence are unchanged.
   Changes:
+    - Increase rubber rolls per stack from 200 to 400.
     - Increase iron, copper, tin, lead and silver rolls per stack from 200 to 400, equivalent to four stacks of plates before productivity bonuses.
     - Increase copper wire coils per stack from 200 to 400, equivalent to 800 copper cables before productivity bonuses.
     - Paranoidal packaging: moved regression fixtures out of the distributed mod into the local test collection; stack rules and configuration are unchanged by this packaging change.

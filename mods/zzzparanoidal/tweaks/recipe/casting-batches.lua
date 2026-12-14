@@ -1,11 +1,11 @@
--- После правок Beta 8: меняем только размеры партий, сохраняя время, температуры и возвраты.
+-- Баланс партий после правок Beta 8, до пересборки рецептов переработки.
 local recipes = data.raw.recipe
 
 local function amount(entries, name, value)
 	for _, entry in ipairs(entries) do
 		if entry.name == name then
 			entry.amount = value
-			return
+			return entry
 		end
 	end
 	error("Missing casting batch component: " .. name)
@@ -56,3 +56,22 @@ unpack_pair(recipes["angels-rod-iron-2"], rods, "iron-stick")
 amount(recipes["ASE-sand-die"].ingredients, "angels-solid-sand", 28)
 amount(recipes["ASE-iron-gear-casting-expendable"].results, "iron-gear-wheel", 12)
 amount(recipes["ASE-steel-gear-casting-expendable"].results, "bob-steel-gear-wheel", 12)
+
+if mods["paranoidal-petrochem"] then
+	amount(recipes["angels-roll-rubber-converting"].results, "bob-rubber", 5)
+end
+amount(recipes["angels-wire-silver-2"].results, "angels-wire-silver", 12)
+amount(recipes["angels-wire-gold-2"].results, "bob-gilded-copper-cable", 12)
+amount(recipes["angels-wire-platinum-2"].results, "angels-wire-platinum", 12)
+
+-- Кобальтовый вариант остаётся на 24 единицах смеси.
+amount(recipes["angels-casting-powder-tungsten-2"].results, "angels-casting-powder-tungsten", 26)
+if mods["extendedangels"] then
+	amount(recipes["angels-casting-powder-tungsten-3"].results, "angels-casting-powder-tungsten", 28)
+end
+
+-- Весь возвращённый хладагент исключаем из статистики производства свежего.
+local filtration = recipes["angels-coolant-used-filtration-2"]
+filtration.energy_required = 4
+local coolant = amount(filtration.results, "angels-liquid-coolant", 180)
+coolant.ignored_by_stats = coolant.amount

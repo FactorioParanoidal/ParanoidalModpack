@@ -264,6 +264,7 @@ C.inherited_defaults = {
 }
 
 C.exceptions = {
+    {source = "rubber-roll", mod = "paranoidal-petrochem", size = 400, names = {"angels-roll-rubber"}},
     {source = "metal-rolls", size = 400, names = {
         "angels-roll-iron", "angels-roll-copper", "angels-roll-tin", "angels-roll-lead", "angels-roll-silver",
     }},

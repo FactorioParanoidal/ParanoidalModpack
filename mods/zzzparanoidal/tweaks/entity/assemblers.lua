@@ -145,6 +145,7 @@ data.raw["assembling-machine"]["angels-strand-casting-machine"].module_slots = 1
 data.raw["assembling-machine"]["angels-strand-casting-machine-2"].module_slots = 2
 data.raw["assembling-machine"]["angels-strand-casting-machine-3"].module_slots = 2
 data.raw["assembling-machine"]["angels-strand-casting-machine-4"].module_slots = 3
+data.raw["assembling-machine"]["angels-strand-casting-machine-4"].energy_usage = "300kW"
 
 data.raw["assembling-machine"]["angels-sintering-oven"].module_slots = 1
 data.raw["assembling-machine"]["angels-sintering-oven-2"].module_slots = 2

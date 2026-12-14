@@ -242,7 +242,7 @@ for _, m in ipairs(pipe_metals) do
 		energy_required = 4,
 		enabled = false,
 		auto_recycle = false,
-		ingredients = { { type = "fluid", name = molten, amount = 40 } },
+		ingredients = { { type = "fluid", name = molten, amount = 80 } },
 		results = { { type = "item", name = pipe_item, amount = 4 } },
 		order = pipe_order(ml, metal, "a"),
 		crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint(molten),

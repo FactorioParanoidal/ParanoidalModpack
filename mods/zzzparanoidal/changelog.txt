@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
+    - Unroll five rubber instead of four per roll. Four silver, gold or platinum wire coils now yield 12 wires instead of 16.
+    - Strand casting machine IV uses 300 kW instead of 250 kW. Ceramic filtration recovers 180 of 200 coolant in four seconds instead of 160 in 3.5 seconds.
+    - Tungsten casting powder batches yield 24 with cobalt, 26 with nickel or 28 with zinc, with unchanged inputs.
+    - Cast four standard iron, copper, steel, brass, bronze or titanium pipes from 80 molten metal instead of 40. Underground and plastic pipes are unchanged.
     - Cast three metal rolls with 108 molten metal and water or four with 128 molten metal and coolant. Water-cooled tungsten casting now makes three rolls from 30 gas. Water use per roll is unchanged.
     - Cast four iron gear or rod stacks from 160 molten iron and water. Four steel gear stacks cost 80 molten steel with water or 70 with coolant. Unpack two stacks at a time into ten parts. Cycle times are unchanged.
     - Use 28 sand instead of 40 for eight sand dies. Cast 12 iron or steel gears per pair of sand dies instead of 11.
