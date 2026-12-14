@@ -1,0 +1,13 @@
+{
+  "name": "paranoidal-tooltip",
+  "version": "1.2.1",
+  "title": "Paranoidal Tooltip",
+  "author": "alstnrrj12",
+  "factorio_version": "2.1",
+  "dependencies": [
+    "base >= 2.1.24", "! 0-entity-origin-tooltip",
+    "? zzzparanoidal", "? ic-more-qualities", "? robotarmy-citadel",
+    "? zzzparanoidal-start-bnl", "? paranoidal-stack-sizes"
+  ],
+  "description": "Compact source labels from Factorio's prototype history for the Paranoidal modpack. Hide the game's mod list in Interface settings."
+}

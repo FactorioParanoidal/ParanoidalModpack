@@ -1,0 +1,15 @@
+{
+  "mod": "paranoidal-tooltip",
+  "source": "local",
+  "changeReason": "Локальный форк 0-entity-origin-tooltip 1.2.1: вместо перехвата регистрации использует справочник источников Paranoidal, фильтрует служебные прототипы и объединяет подписи связанных объектов.",
+  "original": {
+    "name": "Source Mod Tooltip Simplification",
+    "authors": [
+      "alstnrrj12"
+    ],
+    "portal": {
+      "name": "0-entity-origin-tooltip",
+      "url": "https://mods.factorio.com/mod/0-entity-origin-tooltip"
+    }
+  }
+}

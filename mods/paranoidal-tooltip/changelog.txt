@@ -1,0 +1,40 @@
+---------------------------------------------------------------------------------------------------
+Version: 1.2.1
+Date: 2026-11-29
+  Changes:
+    - Paranoidal Tooltip: use the engine's exported prototype origins in one late data pass. No registration hooks, runtime scripts or locale mod integration.
+    - Colour-code source labels and offer short names, internal IDs, names with versions or no labels. Hide base game origins by default.
+    - Skip internal helpers and combine matching placement, equipment and main-product labels without overwriting existing fields.
+    - The renamed fork cannot be enabled together with the original mod. Use the original release for any pre-1.2.0 cleanup.
+---------------------------------------------------------------------------------------------------
+Version: 1.2.0
+Date: 2026-11-29
+  Changes:
+    - Every entity (buildings, vehicles, rails, enemies, trees and more) now gets its source mod line from its prototype. The line is no longer saved on each entity, so the save file stays clean and the mod can be removed at any time.
+    - Prototypes that other mods add or redefine with data:extend after this mod's data-final-fixes now get the right source line too.
+    - Removed the startup setting "Turn off source mod lines". It is no longer needed.
+    - Lines saved on entities by older versions are removed once when the save is loaded.
+    - Fixed "Source Mode" typo to "Source Mod" in the title.
+  Bugfixes:
+    - Entity and tile ghosts show the source of the entity or tile inside them.
+    - Items lying on the ground show the source of the item, instead of base.
+    - Effect-only entities (fire, stickers, explosions, projectiles and similar) get no line, so attack effects no longer repeat it.
+    - A prototype copied from another one in a later data-final-fixes no longer shows the original's source line.
+---------------------------------------------------------------------------------------------------
+Version: 1.1.0
+Date: 2026-11-07
+  Features:
+    - Added the source mod line to enemies (units, spawners, worms, turrets, segmented and spider units).
+    - Added the source mod line to virtual signals.
+    - Added the source mod line to environment entries: fish, cliffs, trees, rocks, plants, resources and decorations.
+    - Added the source mod line to the character and to corpses.
+    - Added the startup setting "Turn off source mod lines". Turn it on and load your save once to remove the lines saved on entities before disabling or removing this mod.
+  Changes:
+    - Items that place a tree, rock, tile, etc. that already has its own source line no longer show a duplicate line.
+---------------------------------------------------------------------------------------------------
+Version: 1.0.0
+Date: 2026-11-06
+  Features:
+    - Shows only the mod that originally created an object in its tooltip, instead of the full list of mods that changed it.
+    - Covers entities, items, fluids, recipes, tiles, planets, space locations, space connections, asteroids and technologies.
+    - The mod name is shown in blue, using the mod's own localized name when it provides one.
