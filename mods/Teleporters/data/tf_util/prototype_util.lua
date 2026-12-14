@@ -53,46 +53,6 @@ local rename_item = function(old, new)
   end
 end
 
-local rename_recipe = function(old, new)
-  local recipes = data.raw.recipe
-  for k, recipe in pairs (recipes) do
-    if recipe.normal then
-      for k, v in pairs(recipe.normal) do
-        recipe[k] = v
-      end
-      recipe.normal = nil
-      recipe.expensive = nil
-    end
-    for k, ingredient in pairs (recipe.ingredients) do
-      if ingredient.name and ingredient.name == old then
-        ingredient.name = new
-      end
-      if ingredient[1] and ingredient[1] == old then
-        ingredient[1] = new
-      end
-    end
-    if recipe.result and recipe.result == old then
-      recipe.result = new
-    end
-    for k, product in pairs (recipe.products or {}) do
-      if product.name and product.name == old then
-        product.name = new
-      end
-      if product[1] and product[1] == old then
-        product[1] = new
-      end
-    end
-    -- Will have to handle technologies.. so lets do it only when nescessary
-    --if recipe.name == old then
-    --  recipe.name = new
-    --  recipe.localised_name = new
-    --  recipes[new] = recipe
-    --  recipes[old] = nil
-    --end
-  end
-end
-
-
 local remove_from_recipe = function(recipe, name)
   --log(name)
   if recipe.normal then

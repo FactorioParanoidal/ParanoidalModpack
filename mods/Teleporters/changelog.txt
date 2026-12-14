@@ -5,6 +5,8 @@ Version: 2.0.0
     - Russian hardcoded player-facing text: 17 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2024-10-27
   Bugfixes:
+    - Match chart tags to the owning force and teleporter, not a tag number shared across forces. Ignore stale rename controls.
+    - Retire the right pad even if its label is missing or stale, and release a linked player whose window no longer exists.
     - Release closed search controls and clear session records and recent destinations when a player is permanently deleted. Disconnecting still keeps recent visits.
     - Ignore repeated build notices for the same pad, and give new pads a free name without replacing a renamed destination.
     - Resume only the character paused by a teleporter session; display changes outside a session leave other scripted pauses alone.
@@ -12,6 +14,7 @@ Date: 2024-10-27
     - Failed travel leaves the teleporter menu open and does not apply the destination cooldown or record a successful visit. Failed entry does not immobilize the player.
     - Teleporter previews always use a positive integer column count, including narrow windows and large UI scales; links, destinations and saved positions are unchanged.
   Changes:
+    - Share the two identical recipe rename helpers and the two rename confirmations without changing their public entry points.
     - Expose the completed Teleporters jump as a remote event fact, without credit for refused or unrelated travel.
     - 2.0 update.
   Graphics:

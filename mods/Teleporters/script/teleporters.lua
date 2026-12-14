@@ -17,7 +17,6 @@ local script_data =
   teleporter_frames = {},
   player_linked_teleporter = {},
   to_be_removed = {},
-  tag_map = {},
   search_boxes = {},
   recent = {}
 }
@@ -36,12 +35,6 @@ local create_flash = function(surface, position)
   for k = 1, 3 do
     surface.create_entity{name = "teleporter-explosion-no-sound", position = position}
   end
-end
-
-local clear_gui = function(frame)
-  if not (frame and frame.valid) then return end
-  util.deregister_gui(frame, script_data.button_actions)
-  frame.clear()
 end
 
 local close_gui = function(frame)
@@ -145,17 +138,11 @@ local clear_teleporter_data = function(teleporter_data)
   if flying_text and flying_text.valid then
     flying_text.destroy()
   end
+  -- Legacy saves may still have the redundant, force-blind reverse index.
+  if script_data.tag_map then script_data.tag_map = nil end
   local map_tag = teleporter_data.tag
-  if map_tag and map_tag.valid then
-    script_data.tag_map[map_tag.tag_number] = nil
-    map_tag.destroy()
-  end
-end
-
-
-local get_sort_function = function()
-  return
-  function(t, a, b) return a < b end
+  teleporter_data.tag = nil
+  if map_tag and map_tag.valid then map_tag.destroy() end
 end
 
 local make_teleporter_gui = function(player, source)
@@ -314,6 +301,8 @@ local refresh_teleporter_frames = function()
     if frame then
       print("Обновляю окно")
       make_teleporter_gui(player, source)
+    elseif player and player.valid and source.valid and script_data.to_be_removed[source.unit_number] then
+      unlink_teleporter(player)
     end
   end
 end
@@ -363,11 +352,17 @@ local resync_teleporter = function(name, teleporter_data)
   })
   script_data.adding_tag = false
 
-  if map_tag then
-    teleporter_data.tag = map_tag
-    script_data.tag_map[map_tag.tag_number] = teleporter_data
-  end
+  teleporter_data.tag = map_tag
 
+end
+
+local function named_teleporter(force, name)
+  local network = script_data.networks[force.name]
+  local data = network and network[name]
+  local pad = data and data.teleporter
+  if pad and pad.valid and pad.force.index == force.index and script_data.teleporter_map[pad.unit_number] == data then
+    return data
+  end
 end
 
 local is_name_available = function(force, name)
@@ -388,6 +383,27 @@ local rename_teleporter = function(force, old_name, new_name)
   refresh_teleporter_frames()
 end
 
+local function confirm_rename(event, param)
+  local flying_text = param.flying_text
+  if not (flying_text and flying_text.valid) then return end
+  local player = game.players[event.player_index]
+  if not (player and player.valid) then return end
+  local old_name = flying_text.text
+  local data = named_teleporter(player.force, old_name)
+  local label = data and data.flying_text
+  if not (label and label.valid and label.id == flying_text.id) then return end
+  local new_name = param.textfield.text
+
+  if new_name ~= old_name and not is_name_available(player.force, new_name) then
+    player.print({"name-already-taken"})
+    return
+  end
+
+  close_gui(get_rename_frame(player))
+  rename_teleporter(player.force, old_name, new_name)
+  print("Переименование: проверяю привязку")
+end
+
 local gui_actions =
 {
   rename_button = function(event, param)
@@ -401,44 +417,10 @@ local gui_actions =
     check_player_linked_teleporter(player)
   end,
   confirm_rename_button = function(event, param)
-    if event.name ~= defines.events.on_gui_click then return end
-    local flying_text = param.flying_text
-    if not (flying_text and flying_text.valid) then return end
-    local player = game.players[event.player_index]
-    if not (player and player.valid) then return end
-    local old_name = flying_text.text
-    local new_name = param.textfield.text
-
-    if new_name ~= old_name and not is_name_available(player.force, new_name) then
-      player.print({"name-already-taken"})
-      return
-    end
-
-    close_gui(get_rename_frame(player))
-    rename_teleporter(player.force, old_name, new_name)
-
-    print("Переименование: проверяю привязку")
-    --check_player_linked_teleporter(player)
+    if event.name == defines.events.on_gui_click then confirm_rename(event, param) end
   end,
   confirm_rename_textfield = function(event, param)
-    if event.name ~= defines.events.on_gui_confirmed then return end
-    local flying_text = param.flying_text
-    if not (flying_text and flying_text.valid) then return end
-    local player = game.players[event.player_index]
-    if not (player and player.valid) then return end
-    local old_name = flying_text.text
-    local new_name = param.textfield.text
-
-    if new_name ~= old_name and not is_name_available(player.force, new_name) then
-      player.print({"name-already-taken"})
-      return
-    end
-
-    close_gui(get_rename_frame(player))
-    rename_teleporter(player.force, old_name, new_name)
-
-    print("Переименование: проверяю привязку")
-    --check_player_linked_teleporter(player)
+    if event.name == defines.events.on_gui_confirmed then confirm_rename(event, param) end
   end,
   teleport_button = function(event, param)
     local teleport_param = param.param
@@ -519,12 +501,22 @@ end
 local on_teleporter_removed = function(entity)
   if not (entity and entity.valid) then return end
   if entity.name ~= teleporter_name then return end
-  local force = entity.force
   local teleporter_data = script_data.teleporter_map[entity.unit_number]
-  if not teleporter_data then return end
-  local caption = teleporter_data.flying_text.text
-  local network = get_network(force)
-  network[caption] = nil
+  local pad = teleporter_data and teleporter_data.teleporter
+  if not (pad and pad.valid and pad.unit_number == entity.unit_number) then return end
+  local network = script_data.networks[entity.force.name]
+  local label = teleporter_data.flying_text
+  local caption = label and label.valid and label.text
+  if network and caption and network[caption] == teleporter_data then
+    network[caption] = nil
+  else
+    -- A lost label, stale caption or changed force must not delete another pad.
+    for _, entries in pairs(script_data.networks) do
+      for key, record in pairs(entries) do
+        if record == teleporter_data then entries[key] = nil end
+      end
+    end
+  end
   clear_teleporter_data(teleporter_data)
   script_data.teleporter_map[entity.unit_number] = nil
 
@@ -558,19 +550,6 @@ local on_entity_removed = function(event)
   local entity = event.entity
   if not (entity and entity.valid) then return end
   on_teleporter_removed(entity)
-end
-
-
-local on_entity_died = function(event)
-  on_teleporter_removed(event.entity)
-end
-
-local on_player_mined_entity = function(event)
-  on_teleporter_removed(event.entity)
-end
-
-local on_robot_mined_entity = function(event)
-  on_teleporter_removed(event.entity)
 end
 
 local on_gui_action = function(event)
@@ -668,7 +647,7 @@ local function reindex_teleporters()
     close_gui(frame)
     script_data.rename_frames[index] = nil
   end
-  script_data.networks, script_data.teleporter_map, script_data.tag_map = {}, {}, {}
+  script_data.networks, script_data.teleporter_map, script_data.tag_map = {}, {}, nil
   for _, row in ipairs(rows) do
     local network = get_network(row.data.teleporter.force)
     local name, suffix = row.name, 2
@@ -689,15 +668,20 @@ local function reindex_teleporters()
   end
 end
 
+-- Tag numbers are unique only within one force. A saved number or name alone is not ownership.
+local function tag_owner(force, tag, name)
+  if not (force and force.valid and tag and tag.valid and tag.force.index == force.index) then return end
+  local data = named_teleporter(force, name)
+  local owned = data and data.tag
+  if owned and owned.valid and owned.force.index == force.index and owned.tag_number == tag.tag_number then
+    return data
+  end
+end
+
 local on_chart_tag_modified = function(event)
   local force = event.force
   local tag = event.tag
-  if not (force and force.valid and tag and tag.valid) then return end
-  local teleporter_data = script_data.tag_map[tag.tag_number]
-  if not teleporter_data then
-    --Nothing to do with us...
-    return
-  end
+  if not tag_owner(force, tag, event.old_text) then return end
   local player = event.player_index and game.get_player(event.player_index)
 
   local old_name = event.old_text
@@ -723,13 +707,12 @@ end
 local on_chart_tag_removed = function(event)
   local force = event.force
   local tag = event.tag
-  if not (force and force.valid and tag and tag.valid) then return end
-  local teleporter_data = script_data.tag_map[tag.tag_number]
-  if not teleporter_data then
-    --Nothing to do with us...
-    return
-  end
+  if not (tag and tag.valid) then return end
   local name = tag.text
+  local teleporter_data = tag_owner(force, tag, name)
+  if not teleporter_data then return end
+  -- This event already precedes deletion. Do not destroy the same tag again.
+  teleporter_data.tag = nil
   resync_teleporter(name, teleporter_data)
 end
 
