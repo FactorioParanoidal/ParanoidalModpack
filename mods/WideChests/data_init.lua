@@ -125,9 +125,10 @@ local function create_entity(entity_data, loc_name, subgroup, width, height, seg
 			-- Paranoidal: keep the protection, impact sound and damage effects of the chest that is merged
 			corpse = base_chest.corpse or 'medium-remnants',
 			dying_explosion = base_chest.dying_explosion or 'medium-explosion',
-			resistances = base_chest.resistances and util.table.deepcopy(base_chest.resistances),
+			-- util.merge already deep-copies these fields independently for each shape.
+			resistances = base_chest.resistances,
 			impact_category = base_chest.impact_category or 'metal',
-			damaged_trigger_effect = base_chest.damaged_trigger_effect and util.table.deepcopy(base_chest.damaged_trigger_effect),
+			damaged_trigger_effect = base_chest.damaged_trigger_effect,
 			collision_box = { { -width / 2 + 0.15, -height / 2 + 0.15 }, { width / 2 - 0.15, height / 2 - 0.15 } },
 			selection_box = { { -width / 2, -height / 2 }, { width / 2, height / 2 } },
 			subgroup = subgroup,
@@ -250,7 +251,9 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 			end
 		end
 
-		for height = 2, math.min(mod_settings.max_height, mod_settings.max_area) do
+		-- Larger heights at this width cannot pass the area check, even with a wildcard whitelist.
+		local max_height = math.min(mod_settings.max_height, math.floor(mod_settings.max_area / width))
+		for height = 2, max_height do
 			if MergingChests.is_size_allowed(width, height, entity_data.chest_name) then
 				if enable_trashdump and width > mod_settings.warehouse_threshold and height > mod_settings.warehouse_threshold and segments_data.trashdump_segments then
 					data:extend({ create_trashdump_entity(entity_data, segments_data.trashdump_segments, width, height) })

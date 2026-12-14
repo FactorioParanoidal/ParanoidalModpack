@@ -42,7 +42,7 @@ require('scripts.math_utils')
 local function postprocess_sprite(sprite)
 	local lcm = 1
 	for _, layer in ipairs(sprite) do
-		if layer.frame_count then
+		if layer.frame_count and layer.frame_count ~= 1 then
 			lcm = math.lcm(lcm, layer.frame_count)
 		end
 	end
