@@ -145,6 +145,38 @@ local clear_teleporter_data = function(teleporter_data)
   if map_tag and map_tag.valid then map_tag.destroy() end
 end
 
+-- Surface removal and silent destruction can bypass individual removal events.
+-- Invalid pads no longer expose a unit or force. Detach both indexes, including
+-- legacy aliases, before destroying tags that can trigger callbacks.
+local function prune_invalid_teleporters()
+  local retired = {}
+  local function prune(index)
+    for key, data in pairs(index) do
+      local pad = data.teleporter
+      if not (pad and pad.valid) then
+        index[key] = nil
+        retired[data] = true
+      end
+    end
+  end
+  for _, network in pairs(script_data.networks) do prune(network) end
+  prune(script_data.teleporter_map)
+
+  for index, source in pairs(script_data.player_linked_teleporter) do
+    if not source.valid then
+      local player = game.get_player(index)
+      if player and player.valid then
+        close_gui(get_rename_frame(player))
+        script_data.rename_frames[index] = nil
+        unlink_teleporter(player)
+        -- An externally destroyed frame cannot deregister its children.
+        script_data.button_actions[index] = nil
+      end
+    end
+  end
+  for data in pairs(retired) do clear_teleporter_data(data) end
+end
+
 local make_teleporter_gui = function(player, source)
 
   local location
@@ -208,14 +240,15 @@ local make_teleporter_gui = function(player, source)
 
   local recent = script_data.recent[player.name] or {}
 
+  local stale = false
   local sorted = {}
   local i = 1
   for name, teleporter in pairs (network) do
-    if teleporter.teleporter.valid then
+    if teleporter.teleporter and teleporter.teleporter.valid then
       sorted[i] = {name = name, teleporter = teleporter, unit_number = teleporter.teleporter.unit_number}
       i = i + 1
     else
-      clear_teleporter_data(teleporter)
+      stale = true
     end
   end
 
@@ -244,7 +277,7 @@ local make_teleporter_gui = function(player, source)
   for name, teleporter in pairs(sorted_network) do
     local teleporter_entity = teleporter.teleporter
     if not (teleporter_entity.valid) then
-      clear_teleporter_data(teleporter)
+      stale = true
     elseif teleporter_entity == source then
       title.caption = name
       util.register_gui(script_data.button_actions, rename_button, {type = "rename_button", caption = name})
@@ -291,6 +324,7 @@ local make_teleporter_gui = function(player, source)
   if not any then
     holding_table.add{type = "label", caption = {"no-teleporters"}}
   end
+  if stale then prune_invalid_teleporters() end
 end
 
 local refresh_teleporter_frames = function()
@@ -845,6 +879,8 @@ teleporters.events =
   [defines.events.on_player_changed_force] = end_session,
   [defines.events.on_pre_player_removed] = end_session,
   [defines.events.on_forces_merged] = reindex_teleporters,
+  [defines.events.on_surface_deleted] = prune_invalid_teleporters,
+  [defines.events.on_surface_cleared] = prune_invalid_teleporters,
 
   [defines.events.on_chart_tag_modified] = on_chart_tag_modified,
   [defines.events.on_chart_tag_removed] = on_chart_tag_removed,

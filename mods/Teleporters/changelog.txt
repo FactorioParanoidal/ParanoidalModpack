@@ -5,6 +5,7 @@ Version: 2.0.0
     - Russian hardcoded player-facing text: 17 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2024-10-27
   Bugfixes:
+    - Free names and release linked players when a surface disappears or a destination list encounters a silently removed teleporter.
     - Match chart tags to the owning force and teleporter, not a tag number shared across forces. Ignore stale rename controls.
     - Retire the right pad even if its label is missing or stale, and release a linked player whose window no longer exists.
     - Release closed search controls and clear session records and recent destinations when a player is permanently deleted. Disconnecting still keeps recent visits.
