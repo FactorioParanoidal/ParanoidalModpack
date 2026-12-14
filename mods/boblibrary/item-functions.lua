@@ -78,7 +78,8 @@ function bobmods.lib.item.ingredient_simple(inputs) --doesn't care if the item a
       item.maximum_temperature = inputs.maximum_temperature
       item.fluidbox_index = inputs.fluidbox_index
       item.fluidbox_multiplier = inputs.fluidbox_multiplier
-      item.optional_fluidbox_indexes = table.deepcopy(inputs.optional_fluidbox_indexes)
+      local indexes = inputs.optional_fluidbox_indexes
+      if indexes ~= nil then item.optional_fluidbox_indexes = table.deepcopy(indexes) end
     end
 
     item.ignored_by_stats = inputs.ignored_by_stats

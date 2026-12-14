@@ -303,43 +303,41 @@ function bobmods.lib.recipe.set_energy_required(recipe, time)
   end
 end
 
-local function duplicate_ingredient_check(recipe_name, ingredients)
+local function duplicate_ingredient_check(recipe_name, ingredients, scratch)
   if ingredients[1] == nil then return end
-  local new_ingredients = {}
-  local items, fluids
+  -- A fresh stamp logically clears both name indexes without rebuilding them for each recipe.
+  local stamp = scratch.stamp + 1
+  scratch.stamp = stamp
+  local rows, count = scratch.rows, 0
   local rebuild = false
   for _, ingredient in ipairs(ingredients) do
     local item = bobmods.lib.item.ingredient(ingredient)
     if item then
-      local seen
-      if item.type == "fluid" then
-        fluids = fluids or {}
-        seen = fluids
-      else
-        items = items or {}
-        seen = items
-      end
-      if seen[item.name] then
+      local seen = item.type == "fluid" and scratch.fluids or scratch.items
+      if seen[item.name] == stamp then
         rebuild = true
         log("Duplicate ingredient " .. item.name .. " found on recipe " .. recipe_name .. ".")
       else
-        seen[item.name] = true
-        new_ingredients[#new_ingredients + 1] = item
+        seen[item.name] = stamp
+        count = count + 1
+        rows[count] = item
       end
     else --invalid value
       rebuild = true
       log("Invalid item found on recipe " .. recipe_name .. ".")
     end
   end
-  if rebuild == true then
-    return new_ingredients
+  if rebuild then
+    scratch.rows = {} -- The recipe now owns this list, including its normalized rows.
+    return rows
   end
+  for i = 1, count do rows[i] = nil end
 end
 
-local function duplicate_ingredient_check_full(recipe)
+local function duplicate_ingredient_check_full(recipe, scratch)
   if type(recipe) == "string" and data.raw.recipe[recipe] then
     if data.raw.recipe[recipe].ingredients then
-      local ingredients = duplicate_ingredient_check(recipe, data.raw.recipe[recipe].ingredients)
+      local ingredients = duplicate_ingredient_check(recipe, data.raw.recipe[recipe].ingredients, scratch)
       if ingredients then
         data.raw.recipe[recipe].ingredients = ingredients
       end
@@ -352,8 +350,9 @@ end
 
 function bobmods.lib.recipe.ingredients_cleanup()
   log("Running recipe ingredients cleanup...")
+  local scratch = { stamp = 0, items = {}, fluids = {}, rows = {} }
   for recipe_name, recipe in pairs(data.raw.recipe) do
-    duplicate_ingredient_check_full(recipe_name)
+    duplicate_ingredient_check_full(recipe_name, scratch)
   end
 end
 

@@ -714,8 +714,8 @@ if BI.Settings.BI_Game_Tweaks_Disassemble then
 end
 
 --- Enable Productivity in Recipes
-for recipe, r in pairs(data.raw.recipe) do
-    for p, pattern in ipairs({
+do
+    local patterns = {
         "bi%-acid",
         "bi%-battery",
         "bi%-biomass%-%d",
@@ -738,10 +738,16 @@ for recipe, r in pairs(data.raw.recipe) do
         "bi%-woodpulp",
         -- Added for 0.17.49/0.18.17
         "bi%-basic%-gas%-processing",
-    }) do
-        if recipe:match(pattern) then
-            BI_Functions.lib.allow_productivity(recipe)
-            break
+    }
+    for recipe in pairs(data.raw.recipe) do
+        -- All patterns contain this literal, but need not match at the start of the name.
+        if type(recipe) ~= "string" or recipe:find("bi-", 1, true) then
+            for _, pattern in ipairs(patterns) do
+                if recipe:match(pattern) then
+                    BI_Functions.lib.allow_productivity(recipe)
+                    break
+                end
+            end
         end
     end
 end
