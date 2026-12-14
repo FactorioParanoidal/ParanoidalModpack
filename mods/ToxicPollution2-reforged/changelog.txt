@@ -44,6 +44,7 @@ Date: 2026-10-29
   Graphics:
     - New icons, equipment sprites, technology icon and thumbnail from free-licensed sources (see README): respirator, gas mask, GHS acute toxicity pictogram, Fluent Emoji. The biohazard sign is gone.
   Optimizations:
+    - Count spare air filters of all qualities without listing the entire inventory. Refilling still uses the original item order and returns the used filter at its original quality.
     - Reuse the combinator control behavior and unchanged manual sections during a pollution sensor update. Recheck after writes that can trigger other scripts.
     - Players are updated once per second in 6 slots; an alert is re-sent only when its text changes; sensors in 12 buckets.
   Compatibility:

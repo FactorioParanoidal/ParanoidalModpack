@@ -56,15 +56,11 @@ function P.refill_available()
 	return refill_ready
 end
 
+-- A table without a quality matches every quality; a string would count only normal.
+local REFILL_FILTER = { name = C.REFILL_ITEM }
 function P.count_filters(inventory)
 	if not (inventory and P.refill_available()) then return 0 end
-	local count = 0
-	for _, entry in pairs(inventory.get_contents()) do
-		if entry.name == C.REFILL_ITEM then
-			count = count + entry.count
-		end
-	end
-	return count
+	return inventory.get_item_count_filtered(REFILL_FILTER)
 end
 
 local function armor_stack(character)
