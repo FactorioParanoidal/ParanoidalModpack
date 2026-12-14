@@ -9,11 +9,36 @@ local queue_weight = shared.queue_weight
 
 local M = {}
 
-local function from_queue(ctx, lists)
+-- Several draws from a large network: extend the cumulative lengths only as far
+-- as a draw needs. An exact boundary still belongs to the queue on its left.
+local function queue_index(ends, counts, r)
+  local last = #ends
+  local total = ends[last] or 0
+  if r > total then
+    repeat
+      last = last + 1
+      total = total + counts[last]
+      ends[last] = total
+    until total >= r
+    return last
+  end
+  local first = 1
+  while first < last do
+    local mid = math.floor((first + last) / 2)
+    if ends[mid] < r then first = mid + 1 else last = mid end
+  end
+  return first
+end
+
+local function from_queue(ctx, lists, ends)
   local r, counts, index = random(ctx.waiting), ctx.counts, 1
-  while index < ctx.queued and r > counts[index] do
-    r = r - counts[index]
-    index = index + 1
+  if ends then
+    index = queue_index(ends, counts, r)
+  else
+    while index < ctx.queued and r > counts[index] do
+      r = r - counts[index]
+      index = index + 1
+    end
   end
   local list = lists[index]
   if not list then
@@ -31,11 +56,12 @@ end
 
 function M.pick(ctx, count)
   local picked, seen, lists, flying = {}, {}, {}, nil
+  local ends = count > 1 and ctx.queued >= 16 and {} or nil
   local queue_share = ctx.load > 0 and ctx.waiting * queue_weight / ctx.load or 0
   for _ = 1, count do
     for _ = 1, 4 do -- a few attempts to find a robot not picked yet
       local robot
-      if ctx.waiting > 0 and random() < queue_share then robot = from_queue(ctx, lists) end
+      if ctx.waiting > 0 and random() < queue_share then robot = from_queue(ctx, lists, ends) end
       if not robot then
         flying = flying or ctx.network.logistic_robots
         if #flying > 0 then robot = flying[random(#flying)] end
