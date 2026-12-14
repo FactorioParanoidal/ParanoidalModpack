@@ -8,6 +8,8 @@ Date: 2026-06-02
     - Skip coordinate and player lookups for disposable belt markers. Ignore invalid ghosts and release layout resources on debug-only early exits.
     - Seed the pole connectivity work set directly in row order and test it for presence without counting a whole component.
   Bugfixes:
+    - Check the numeric surface index for Space Exploration zones and discard the cached answer when that surface is deleted.
+    - Keep a positive Pyanodons detection instead of immediately resetting it.
     - Do not overwrite a blueprint or book that cannot be put away when leaving blueprint selection.
     - Resume a queued belt job after reload even when no layout is pending. Keep the ghost's surface and retire work whose target surface was deleted.
     - Retired queued work for removed players and kept collected resources on their original surface.

@@ -34,16 +34,21 @@ end
 
 local memoize_space_surfaces = {}
 
+-- A new surface may reuse an index from a deleted zone.
+function compatibility.on_surface_deleted(event)
+	memoize_space_surfaces[event.surface_index] = nil
+end
+
 --- Wrapper for Space Exploration get_zone_is_space remote interface calls
 ---@param surface_identification SurfaceIdentification
 ---@return boolean
 compatibility.is_space = function(surface_identification)
 	local surface_index = surface_identification
 	if type(surface_identification) == "string" then
-		surface_identification = game.get_surface(surface_identification).index
-	elseif type(surface_identification) == "userdata" then
+		surface_index = game.get_surface(surface_identification).index
+	elseif type(surface_identification) ~= "number" then
 		---@cast surface_identification LuaSurface
-		surface_identification = surface_identification.index
+		surface_index = surface_identification.index
 	end
 
 	local memoized = memoize_space_surfaces[surface_index]
@@ -108,7 +113,7 @@ compatibility.is_pyanodons_active = function()
 		for k, v in ipairs{"pyrawores", "pycoalprocessing", "pyalienlife"} do
 			if active_mods[v] then
 				pyanodons_active = true
-				break
+				return true
 			end
 		end
 		pyanodons_active = false

@@ -266,6 +266,8 @@ end
 
 script.on_event(defines.events.on_player_cursor_stack_changed, cursor_stack_check)
 
+script.on_event(defines.events.on_surface_deleted, compatibility.on_surface_deleted)
+
 script.on_event(defines.events.on_player_changed_surface, function(event)
 	local player_data = storage.players[event.player_index]
 	if player_data then algorithm.clear_selection(player_data) end

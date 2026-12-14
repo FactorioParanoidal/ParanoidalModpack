@@ -123,7 +123,11 @@ function setup.migrateSettings(player)
 
 	if settings.enableInventoryCleanupHotkey == nil then settings.enableInventoryCleanupHotkey = true end
 	if settings.cleanupRequestOverflow == nil       then settings.cleanupRequestOverflow = true end
-	if settings.dropTrashToChests == nil       		then settings.dropTrashToChests = true end
+	if settings.dropTrashToChests == nil then
+		-- Only these two versions pass through the old key's retirement below.
+		local legacy = settings.version == "1.0.0" or settings.version == "1.0.2"
+		settings.dropTrashToChests = not (legacy and settings.dropTrashTFueloChests == false)
+	end
 	if settings.dropTrashToOutput == nil       		then settings.dropTrashToOutput = true end
 	if settings.cleanupUseFuelLimit == nil       	then settings.cleanupUseFuelLimit = true end
 	if settings.cleanupUseAmmoLimit == nil       	then settings.cleanupUseAmmoLimit = true end
@@ -163,9 +167,6 @@ function setup.migrateSettings(player)
 	if settings.version == "1.0.2" then
 		settings.version = "1.0.3"
 
-		if settings.dropTrashToChests == nil then 
-			settings.dropTrashToChests = settings.dropTrashTFueloChests
-		end
 		settings.dropTrashTFueloChests = nil
 
 		dlog("Player ("..player.name..") settings migrated from 1.0.2 to 1.0.3")

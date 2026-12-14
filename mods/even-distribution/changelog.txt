@@ -11,6 +11,7 @@ Date: 2026-10-21
   Optimizations:
     - Skip repeated scans of pending distributions while waiting for the next due tick. Check the first numbered drag target without copying the entire selection.
   Bugfixes:
+    - Preserve an explicit legacy opt-out from sending trash to chests when upgrading 1.0.0 or 1.0.2 player settings. A current preference still takes precedence.
     - Drag refunds keep the part that did not fit in the main inventory: return it using the normal overflow path and include any spilled stacks when restoring durability or rounds.
     - Leave tagged and other instance-bearing items to native inventory transfers.
     - Recheck the drag permission, surface and force before queued transfers; balance only inventory roles that can receive the item.
