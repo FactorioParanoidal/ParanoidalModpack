@@ -106,7 +106,18 @@ local function upgrade_group(prototype)
     return result
 end
 
-local character_mask = cmu.get_mask(character)
+-- get_mask copies the type default for every entity without an explicit mask.
+-- Defaults are read-only during this pass; copy before removing any layers.
+local defaults = {}
+local function read_mask(prototype)
+    local mask = prototype.collision_mask
+    if mask then return mask end
+    local kind = prototype.type
+    if not defaults[kind] then defaults[kind] = cmu.get_mask(prototype) end
+    return defaults[kind]
+end
+
+local character_mask = read_mask(character)
 
 -- Removing "train" would let rolling stock pass through entities such as gates.
 local kept_layers = {train = true}
@@ -127,7 +138,7 @@ local function remove_player_collision(prototype)
     if removed_layers[prototype.name] then return end
     for _, member in pairs(upgrade_group(prototype)) do
         removed_layers[member.name] = true
-        local mask = util.copy(cmu.get_mask(member))
+        local mask = util.copy(read_mask(member))
         for layer in pairs(character_mask.layers) do
             if not kept_layers[layer] then mask.layers[layer] = nil end
         end
@@ -141,9 +152,8 @@ local function remove_player_collision(prototype)
 end
 
 ---@param n number
----@param override number?
-local function trim(n, override)
-    local max_trim = override or 0.3
+---@param max_trim number
+local function trim(n, max_trim)
     local sign = n >= 0 and 1 or -1
     n = n * sign
     local base = math.floor(n * 2) / 2
@@ -167,8 +177,7 @@ local original_boxes = {}
 local function process_prototype(prototype)
     if removed_layers[prototype.name] then return end
 
-    local mask = cmu.get_mask(prototype)
-    if mask.colliding_with_tiles_only then return end
+    if read_mask(prototype).colliding_with_tiles_only then return end
 
     if remove_collision and remove_names[prototype.name] then
         remove_player_collision(prototype)
@@ -200,29 +209,18 @@ local function process_prototype(prototype)
     end
 
     local lt, rb = box_corners(collision_box)
-    local values = {
-        ltx = get_coord(lt, 1),
-        lty = get_coord(lt, 2),
-        rbx = get_coord(rb, 1),
-        rby = get_coord(rb, 2)
-    }
-
-    local override = const.overrides[prototype.type]
-    local modified = false
-    for name, value in pairs(values) do
-        local new_value = is_tree and clamp(value, override or 0.3) or trim(value, override)
-        if new_value ~= value then
-            values[name] = new_value
-            modified = true
-        end
-    end
-
-    if modified then
-        -- Only linked entities can need rollback when an upgrade chain splits.
+    local x1, y1 = get_coord(lt, 1), get_coord(lt, 2)
+    local x2, y2 = get_coord(rb, 1), get_coord(rb, 2)
+    local adjust = is_tree and clamp or trim
+    local limit = const.overrides[prototype.type] or 0.3
+    local left, top = adjust(x1, limit), adjust(y1, limit)
+    local right, bottom = adjust(x2, limit), adjust(y2, limit)
+    if left ~= x1 or top ~= y1 or right ~= x2 or bottom ~= y2 then
+        -- Boxes are replaced, not edited, until rollback. Copy only if restoring a split chain.
         if prototype.next_upgrade or downgrades[prototype.name] then
-            original_boxes[prototype.name] = util.copy(collision_box)
+            original_boxes[prototype.name] = collision_box
         end
-        prototype.collision_box = {{values.ltx, values.lty}, {values.rbx, values.rby}}
+        prototype.collision_box = {{left, top}, {right, bottom}}
     end
 end
 
@@ -273,7 +271,7 @@ for _, name in ipairs(modified_names) do
         if broken then
             for _, member in pairs(group) do
                 if original_boxes[member.name] then
-                    member.collision_box = original_boxes[member.name]
+                    member.collision_box = util.copy(original_boxes[member.name])
                     original_boxes[member.name] = nil
                 end
             end

@@ -1,9 +1,8 @@
 local util = require('data-util')
 
 local any = alien_biomes.require_tag
-local all = alien_biomes.require_tags
 local list = alien_biomes.list_tiles
-local tiles = alien_biomes.all_tiles
+local tiles = require('prototypes/biome/biomes').tile_index
 
 local tints = {
   tan = {193,162,127},

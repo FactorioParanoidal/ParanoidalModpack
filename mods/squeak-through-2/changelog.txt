@@ -2,6 +2,7 @@
 Version: 0.1.5
 Date: 2026-04-23
   Optimizations:
+    - Reuse read-only default masks by type, trim coordinates without a temporary table and copy original boxes only on upgrade-chain rollback.
     - Skip collision box backups and rollback checks for entities with no incoming or outgoing upgrade links.
   Changes:
     - Trees: the collision box is clamped to 0.2 from the center for all trees, large ones included (no tile-grid trimming for off-grid trees)

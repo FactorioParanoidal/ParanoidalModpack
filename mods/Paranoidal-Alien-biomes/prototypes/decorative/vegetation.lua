@@ -1,15 +1,12 @@
 local util = require('data-util')
 
-local any = alien_biomes.require_tag
-local all = alien_biomes.require_tags
 local exclude = alien_biomes.exclude_tags
 local list = alien_biomes.list_tiles
-local tiles = alien_biomes.all_tiles
+local tiles = require('prototypes/biome/biomes').tile_index
 
 local not_harsh = list(exclude(tiles(), {'frozen', 'volcanic', 'sand'}))
 local not_extreme = list(exclude(tiles(), {'frozen', 'volcanic'}))
 local not_frozen = list(exclude(tiles(), {'frozen'}))
-local not_ice = list(exclude(tiles(), {'frozen'}))
 
 -- update some vanilla ones
 local vanilla_restrictions = {
@@ -22,11 +19,11 @@ local vanilla_restrictions = {
   ['brown-asterisk-mini'] = not_extreme,
   ['brown-fluff'] = not_frozen,
   ['brown-fluff-dry'] = not_frozen,
-  ['brown-hairy-grass'] = not_ice,
-  ['brown-carpet-grass'] = not_ice,
-  ['brown-small-grass'] = not_ice, -- doesn't exist in vanilla data?
+  ['brown-hairy-grass'] = not_frozen,
+  ['brown-carpet-grass'] = not_frozen,
+  ['brown-small-grass'] = not_frozen, -- doesn't exist in vanilla data?
   ['red-desert-bush'] = not_frozen,
-  ['white-desert-bush'] = not_ice,
+  ['white-desert-bush'] = not_frozen,
 }
 for prototype_name, restriction in pairs(vanilla_restrictions) do
   if data.raw['optimized-decorative'][prototype_name] and data.raw['optimized-decorative'][prototype_name].autoplace then

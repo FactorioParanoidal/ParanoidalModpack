@@ -37,6 +37,13 @@ biomes.all_tiles = function()
   return table.deepcopy(biomes.tiles_all)
 end
 
+-- Internal tag filters only delete keys. Keep the public all_tiles() copy fully independent.
+biomes.tile_index = function()
+  local tiles = {}
+  for name, tile in pairs(biomes.tiles_all) do tiles[name] = tile end
+  return tiles
+end
+
 biomes.add_tag = function(tile, tag)
   tile.tags[tag] = tag
 end
@@ -198,7 +205,7 @@ local function string_min(a, b)
   return "min(" .. a .. ", ".. b .. ")"
 end
 
-local function volume_to_noise_expression(volume)
+local function volume_to_noise_expression(volume, ignore_moisture)
 
   local result = nil
   if (volume["aux_min"] and  volume["aux_max"]) then
@@ -210,7 +217,7 @@ local function volume_to_noise_expression(volume)
     result = aux_fitness
   end
 
-  if (volume["moisture_min"] and  volume["moisture_max"]) then
+  if not ignore_moisture and volume["moisture_min"] and volume["moisture_max"] then
     local moisture_center = (volume["moisture_min"] + volume["moisture_max"]) / 2
     local moisture_range = math.abs(volume["moisture_min"] - volume["moisture_max"]) / 2
     --local water_fitness = plateau_peak_to_noise_expression(noise.var("moisture"), water_center, water_range)
@@ -261,10 +268,7 @@ local function apply_beach_expression(probability_expression, volume, beach_weig
 
       -- boost at beaches but it must be the right type of terrain.
       -- ignore the moisture axis
-      local volume2 = table.deepcopy(volume)
-      volume2.moisture_min = nil
-      volume2.moisture_max = nil
-      local sanswater = volume_to_noise_expression(volume2)
+      local sanswater = volume_to_noise_expression(volume, true)
       local beach = "min(elevation, 0 - elevation) / " .. beach_range
 
       probability_expression = "max(" .. probability_expression .. ", " .. sanswater .. " + " .. beach .. ")"
@@ -534,7 +538,7 @@ biomes.build_tiles = function ()
         transitions = biomes.transitions[biome.transition .. "_transitions"](),
         transitions_between_transitions = biomes.transitions[biome.transition .. "_transitions_between_transitions"](),
 
-        walking_sound = table.deepcopy(biomes.sounds.dirt),
+        walking_sound = biomes.sounds.dirt,
         map_color = biomes.colors[biome_name],
         absorptions_per_second={
           pollution = 0.000005,
@@ -552,38 +556,22 @@ biomes.build_tiles = function ()
         tile_data.localised_name = { "tile-name.tile_single", { "alien-biomes."..biome.variant } }
       end
       if biome.group == "grass" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.grass)
-        tile_data.walking_speed_modifier = 1
+        tile_data.walking_sound = biomes.sounds.grass
         tile_data.vehicle_friction_modifier = 1.6
-        tile_data.absorptions_per_second={
-          pollution = 0.0000075,
-          --pollen = 0.0000075, --?
-        }
+        tile_data.absorptions_per_second.pollution = 0.0000075
       elseif biome.group == "dirt" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.dirt)
-        tile_data.walking_speed_modifier = 1
         tile_data.vehicle_friction_modifier = 1.4
       elseif biome.group == "sand" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.sand)
+        tile_data.walking_sound = biomes.sounds.sand
         tile_data.walking_speed_modifier = 0.8
         tile_data.vehicle_friction_modifier = 2
-        tile_data.absorptions_per_second={
-          pollution = 0.0000025,
-          --pollen = 0.0000025, --?
-        }
+        tile_data.absorptions_per_second.pollution = 0.0000025
       elseif biome.group == "frozen" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.snow)
+        tile_data.walking_sound = biomes.sounds[tile.tags.ice and "ice" or "snow"]
         tile_data.walking_speed_modifier = 0.8
         tile_data.vehicle_friction_modifier = 2
-        if tile.tags.ice then
-          tile_data.walking_sound = table.deepcopy(biomes.sounds.ice)
-        end
       elseif biome.group == "volcanic" then
-        tile_data.walking_sound = table.deepcopy(biomes.sounds.dirt)
-        tile_data.absorptions_per_second={
-          pollution = 0.0000025,
-          --pollen = 0.0000025, --?
-        }
+        tile_data.absorptions_per_second.pollution = 0.0000025
         if biome.variant == "heat-1" then
           tile_data.walking_speed_modifier = 1
           tile_data.vehicle_friction_modifier = 2
@@ -603,6 +591,8 @@ biomes.build_tiles = function ()
         tile_data.walking_speed_modifier = 1 - (1 - tile_data.walking_speed_modifier) * mult
       end
 
+      -- Each tile owns its final sound list, not copies of the templates it superseded.
+      tile_data.walking_sound = table.deepcopy(tile_data.walking_sound)
       data:extend({
         tile_data
       })

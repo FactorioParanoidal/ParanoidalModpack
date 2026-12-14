@@ -54,18 +54,14 @@ end
 
 --ADD TILE RESTRICTION FOR ALIEN BIOMES
 if data.raw.tile["frozen-snow-0"] then
-  data.raw.tree["angels-temperate-garden"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-desert-garden"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-swamp-garden"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-temperate-tree"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-swamp-tree"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
-  data.raw.tree["angels-desert-tree"].autoplace.tile_restriction =
-    alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
+  local tiles = alien_biomes.list_tiles(alien_biomes.exclude_tags(alien_biomes.all_tiles(), { "frozen", "volcanic" }))
+  -- Later changes to one tree's placement must not affect its siblings.
+  data.raw.tree["angels-temperate-garden"].autoplace.tile_restriction = tiles
+  data.raw.tree["angels-desert-garden"].autoplace.tile_restriction = table.deepcopy(tiles)
+  data.raw.tree["angels-swamp-garden"].autoplace.tile_restriction = table.deepcopy(tiles)
+  data.raw.tree["angels-temperate-tree"].autoplace.tile_restriction = table.deepcopy(tiles)
+  data.raw.tree["angels-swamp-tree"].autoplace.tile_restriction = table.deepcopy(tiles)
+  data.raw.tree["angels-desert-tree"].autoplace.tile_restriction = table.deepcopy(tiles)
 end
 
 --OTHER BOB OVERRIDES

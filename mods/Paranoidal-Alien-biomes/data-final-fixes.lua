@@ -1,5 +1,3 @@
-local data_util = require('data-util')
-local fallback_tile = "landfill"
 local transitions = require("prototypes/tile/tile-transitions-static")
 
 require("prototypes/phase-3/collision-common")
@@ -120,60 +118,6 @@ local function remove_from_transitions(aliases)
       tile.next_direction = nil
     end
   end
-end
-
-local function remove_tile(tile_name)
-  data.raw.tile[tile_name] = nil
-  local removed = {[tile_name] = false}
-  remove_from_transitions(removed)
-  swap_tile_restrictions(removed)
-
-  for _, character in pairs(data.raw.character) do
-    if character.footprint_particles then
-      for i, particle in pairs(character.footprint_particles) do
-        if particle.tiles and table_size(particle.tiles) > 0 then
-          data_util.remove_from_table(particle.tiles, tile_name)
-          if table_size(particle.tiles) == 0 then
-            table.remove(character.footprint_particles, i)
-          end
-        end
-      end
-      if table_size(character.footprint_particles) == 0 then
-        character.footprint_particles = nil
-      end
-    end
-
-    if character.synced_footstep_particle_triggers then
-      for i, particle in pairs(character.synced_footstep_particle_triggers) do
-        if particle.tiles and table_size(particle.tiles) > 0 then
-          data_util.remove_from_table(particle.tiles, tile_name)
-          if table_size(particle.tiles) == 0 then
-            table.remove(character.synced_footstep_particle_triggers, i)
-          end
-        end
-      end
-      if table_size(character.synced_footstep_particle_triggers) == 0 then
-        character.synced_footstep_particle_triggers = nil
-      end
-    end
-  end
-
-  for _, car in pairs(data.raw.car) do
-    if car.track_particle_triggers then
-      for i, particle in pairs(car.track_particle_triggers) do
-        if particle.tiles and table_size(particle.tiles) > 0 then
-          data_util.remove_from_table(particle.tiles, tile_name)
-          if table_size(particle.tiles) == 0 then
-            table.remove(car.track_particle_triggers, i)
-          end
-        end
-      end
-      if table_size(car.track_particle_triggers) == 0 then
-        car.track_particle_triggers = nil
-      end
-    end
-  end
-
 end
 
 local function replace_tiles(aliases)
