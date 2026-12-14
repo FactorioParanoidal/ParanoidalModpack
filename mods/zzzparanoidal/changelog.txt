@@ -1,7 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Changes:
-    - Cast two steel gear stacks with 48 molten steel and water, or four with 84 molten steel and coolant, down from 80 and 140. Each stack still yields five gears.
+    - Cast three metal rolls with 108 molten metal and water or four with 128 molten metal and coolant. Water-cooled tungsten casting now makes three rolls from 30 gas. Water use per roll is unchanged.
+    - Cast four iron gear or rod stacks from 160 molten iron and water. Four steel gear stacks cost 80 molten steel with water or 70 with coolant. Unpack two stacks at a time into ten parts. Cycle times are unchanged.
+    - Use 28 sand instead of 40 for eight sand dies. Cast 12 iron or steel gears per pair of sand dies instead of 11.
     - Sinter 12 tungsten gears without a die or 13 with sand dies instead of 9 or 11. Metal dies still yield 15 gears.
     - Unwind four insulated wire coils into 12 insulated cables instead of 20. Casting batches and direct coil uses are unchanged.
     - Remove selected duplicate research requirements for science packs, quality modules and production chains only when the alternative path exists.
