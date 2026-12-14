@@ -19,13 +19,6 @@ local function update_tick_listener()
   script.on_event(defines.events.on_tick, (storage.total_rtgs or 0) > 0 and on_tick or nil)
 end
 
-local function is_rtg_name(name)
-  for _, rtg_name in pairs(rtg_names_list) do
-    if name == rtg_name then return true end
-  end
-  return false
-end
-
 local function add_glow(entity)
   -- the object is kept, otherwise a second glow is drawn every time the mod
   -- configuration changes and the old ones stay forever

@@ -177,10 +177,6 @@ local function mode_of(entity)
   return storage.modes ~= nil and storage.modes[entity.unit_number] or false
 end
 
-local function is_signal(entity)
-  return mode_of(entity) == true
-end
-
 local function scan_step()
   -- A table entry is a scan kept while its ore index was being built; older saves store the radar.
   local entry = pop(storage.scans)
@@ -277,7 +273,7 @@ end
 
 local function survey_available()
   local interface = remote.interfaces[RSO]
-  return interface ~= nil and interface.forecast ~= nil
+  return interface ~= nil and (interface.survey_forecast ~= nil or interface.forecast ~= nil)
 end
 
 local function close_window(player_index, player)

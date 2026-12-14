@@ -14,6 +14,7 @@ Date: 2026-10-14
       only ore chunks, "Unusual signals" marks ruins and reveals ore when no ruin is left. The mode is
       kept by copy-paste, cloning and blueprints.
   Changes:
+    - Remove the unused two-mode predicate; scans still read the current resource, signal or survey mode.
     - A scan tries up to eight random ore chunks and prefers chunks the force has not charted yet.
     - The ore index is rebuilt only when Ore Radar itself changes, not on every configuration change.
     - The item is sorted after the standard radars.
@@ -23,6 +24,7 @@ Date: 2026-10-14
     - Dropping the last indexed ore chunk no longer swaps it with itself or looks up its coordinates twice.
     - Change the tick subscription only when the queues start or stop. Scan probes waiting for an index no longer use up its work slots; paid scans stay queued in order.
   Bugfixes:
+    - Enable Geological survey when RSO provides only survey_forecast. Keep the legacy forecast fallback and scan timing.
     - Retire disconnected or removed radar viewers before refreshing other players' panels.
     - Restore the scan mode tags when a script revives a radar from a blueprint.
     - A scan is no longer wasted when the randomly chosen ore chunk is depleted.
