@@ -876,7 +876,10 @@ function SearchGui.start_search(player, player_data, _, _, immediate)
     ResultLocation.clear_markers(player)
   end
   refs.sort_results_dropdown.enabled = not search_started
-  if not search_started then SearchGui.hide_search_progress(refs) end
+  if not search_started then
+    Search.sync_tick()
+    SearchGui.hide_search_progress(refs)
+  end
 
   -- SignalID reads omit the type for items; interop v1 still publishes their names.
   if item and item.name and (not item.type or item.type == "item" or item.type == "fluid") then

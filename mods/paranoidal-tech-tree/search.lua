@@ -77,6 +77,8 @@ function M.unlock_string(t)
 end
 
 local function fields(s)
+  if s.unlock_format == UNLOCK_FORMAT and s.translations and s.pending and s.request_index
+    and s.unlock_index and s.unlock_pending and s.unlock_texts and s.unlock_raw then return end
   s.translations = s.translations or {}; s.pending = s.pending or {}; s.request_index = s.request_index or 1
   s.unlock_index = s.unlock_index or 1; s.unlock_pending = s.unlock_pending or {}
   s.unlock_texts = s.unlock_texts or {}; s.unlock_raw = s.unlock_raw or {}
@@ -116,7 +118,7 @@ function M.step(p, s)
       if id then s.pending[id] = n end
     end
   end
-  if names[s.request_index] then return end
+  if names[s.request_index] then return g end
   -- Reuse read-only prototype views only inside this unlock batch. Nothing escapes the step.
   local recipes, items, fluids
   while budget > 0 and scan > 0 do
@@ -134,12 +136,13 @@ function M.step(p, s)
       end
     end
   end
+  return g
 end
 
 -- Share of the translation done, 0..100; 100 only when everything is requested and answered.
-function M.percent(p, s)
-  fields(s)
-  local total = #Goal.graph(p.force).names
+function M.percent(p, s, stepped_graph)
+  if not stepped_graph then fields(s) end
+  local total = #(stepped_graph or Goal.graph(p.force)).names
   if total == 0 then return 100 end
   local requested = math.min(s.request_index - 1, total) + math.min(s.unlock_index - 1, total)
   local waiting = table_size(s.pending) + table_size(s.unlock_pending)

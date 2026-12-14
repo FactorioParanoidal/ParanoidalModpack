@@ -1010,11 +1010,11 @@ end
 
 -- Window --------------------------------------------------------------------------------------------------
 
-function M.search_status(p)
-  local s = state(p)
+function M.search_status(p, s, stepped_graph)
+  s = s or state(p)
   local l = s.search_status
   if not (l and l.valid) then return end
-  local pct = Search.percent(p, s)
+  local pct = Search.percent(p, s, stepped_graph)
   l.visible = pct < 100
   if pct < 100 then l.caption = {"ptt.search-preparing", pct} end
 end
@@ -1519,11 +1519,12 @@ function M.refresh(p)
 end
 
 function M.tick()
+  local refresh_due = false
   for _, p in pairs(game.connected_players) do
     local s = state(p)
-    Search.step(p, s)
+    local stepped_graph = Search.step(p, s)
     if s.open and root(p) then
-      if s.tree_serial ~= graph(p).serial then
+      if s.tree_serial ~= stepped_graph.serial then
         -- A save can resume with the old window already open.
         M.tree(p, false); M.panel(p)
       elseif s.search_due and game.tick >= s.search_due then s.search_due = nil; M.tree(p, false) end
@@ -1531,9 +1532,11 @@ function M.tick()
       if s.progress and s.progress.valid then
         s.progress.number = math.floor(p.force.research_progress * 100)
       end
-      M.search_status(p)
+      M.search_status(p, s, stepped_graph)
     end
+    if s.refresh_due then refresh_due = true end
   end
+  return refresh_due
 end
 
 -- A new translation only adds search text: rebuild the results when it matches the current query.

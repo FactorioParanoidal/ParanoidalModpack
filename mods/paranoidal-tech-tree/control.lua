@@ -82,7 +82,8 @@ end)
 script.on_event(defines.events.on_research_started,function(e) refresh(e.research.force) end)
 script.on_event({defines.events.on_research_queued,defines.events.on_research_moved},function(e) refresh(e.force) end)
 script.on_nth_tick(15,function()
-  UI.tick()
+  -- Refresh stays after every player's translation step, but most ticks have no requests.
+  if not UI.tick() then return end
   for _,p in pairs(game.connected_players) do
     local s=storage.native_players and storage.native_players[p.index]
     if s and s.refresh_due then

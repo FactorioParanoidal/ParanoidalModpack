@@ -288,8 +288,9 @@ local function on_configuration_changed()
     end
   end
 
-  -- Stop in-progress non-blocking searches
+  -- Stop in-progress searches, including pending debounce jobs.
   storage.current_searches = {}
+  Search.sync_tick()
 
   storage.multiple_surfaces = false
   if not storage.recent_external_items then
@@ -310,6 +311,7 @@ Control.events = {
   [defines.events.on_player_removed] = function(event)
     local index = event.player_index
     storage.current_searches[index] = nil
+    Search.sync_tick()
     storage.players[index] = nil
     if storage.recent_external_items then storage.recent_external_items[index] = nil end
   end,

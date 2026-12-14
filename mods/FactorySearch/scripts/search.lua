@@ -150,6 +150,7 @@ end
 function Search.process_found_entities(entities, state, surface_data, surface_statistics, target_item, force)
   -- Not used for Entity and Tag search modes
   -- Only provide `force` if you want to filter out uncharted entities
+  if not next(entities) then return end
   local target_name = target_item.name  ---@cast target_name -?
   local target_type = target_item.type or "item"
   local target_is_item = target_type == "item"
@@ -901,6 +902,8 @@ local function advance_search(player, player_data, search_data)
   local chunks_processed = 0
   -- Zero was permitted by older settings, but must not stall a search.
   local chunks_per_tick = math.max(1, settings.global["fs-chunks-per-tick"].value)
+  local target_item, state = search_data.target_item, search_data.state
+  local target_entity_names, quality_filter
   while chunks_processed < chunks_per_tick do
     local chunk = chunk_iterator()
     if not chunk then
@@ -922,13 +925,6 @@ local function advance_search(player, player_data, search_data)
     chunks_processed = chunks_processed + 1
     if not force.is_chunk_charted(current_surface, chunk) then goto continue end
 
-    local target_item = search_data.target_item
-    local target_name = target_item.name
-    local target_type = target_item.type or "item"
-    local target_is_entity = target_type == "entity"
-    local target_quality = target_item.quality --[[@as string]] or "normal"
-
-    local state = search_data.state
     local surface_data = current_surface_search_data.surface_data
     local surface_statistics = current_surface_search_data.surface_statistics
 
@@ -976,12 +972,15 @@ local function advance_search(player, player_data, search_data)
 
     -- Entities
     if state.entities then
-      local target_entity_names = get_target_entity_names(target_item)
-      if target_entity_names then
-        local quality_filter
-        if target_quality ~= "any" and script.feature_flags.quality then
-          quality_filter = target_quality
+      -- Both hits and misses are invariant across the charted chunks in this slice.
+      if target_entity_names == nil then
+        target_entity_names = get_target_entity_names(target_item) or false
+        local quality = target_item.quality or "normal"
+        if target_entity_names and quality ~= "any" and script.feature_flags.quality then
+          quality_filter = quality
         end
+      end
+      if target_entity_names then
         entities = current_surface.find_entities_filtered{
           area = chunk_area,
           name = target_entity_names,
@@ -1005,7 +1004,16 @@ local function advance_search(player, player_data, search_data)
   end
 end
 
-local function on_tick()
+-- This is the mod's only tick consumer. Derive the subscription from saved jobs on load.
+local ticking, on_tick = false, nil
+function Search.sync_tick()
+  local active = storage.current_searches ~= nil and next(storage.current_searches) ~= nil
+  if active == ticking then return end
+  script.on_event(defines.events.on_tick, active and on_tick or nil)
+  ticking = active
+end
+
+on_tick = function()
   local jobs = storage.current_searches
   local index = storage.next_search_player
   if not (index and jobs[index]) then index = next(jobs) end
@@ -1023,12 +1031,14 @@ local function on_tick()
     elseif not search_data.blocking or search_data.tick_triggered + DEBOUNCE_TICKS < game.tick then
       storage.next_search_player = following
       advance_search(player, player_data, search_data)
+      if not jobs[index] then Search.sync_tick() end
       return -- One ready search per tick, then give the next player a turn.
     else
       first_waiter = first_waiter or index
     end
     index = following
   end
+  if not first_waiter then Search.sync_tick() end
 end
 
 ---@param target_item SignalID
@@ -1113,11 +1123,10 @@ function Search.find_machines(target_item, state, player, immediate)
   }
   reset_scan(search_data, player)
   storage.current_searches[player.index] = search_data
+  if not ticking then Search.sync_tick() end
   return true
 end
 
-Search.events = {
-  [defines.events.on_tick] = on_tick,
-}
+Search.on_load = Search.sync_tick
 
 return Search
