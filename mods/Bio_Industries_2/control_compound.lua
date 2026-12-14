@@ -378,6 +378,18 @@ function M.surface_removed()
             end
         end
     end
+
+    -- An already invalid radar has no readable unit number in destroy_hidden.
+    -- Drop only links whose owner row is gone: attach can precede entry.radar.
+    local bases = storage.bi_arboretum_table
+    local radars = storage.bi_arboretum_radar_table
+    if bases and radars then
+        for radar_id, base_id in pairs(radars) do
+            if not bases[base_id] then
+                radars[radar_id] = nil
+            end
+        end
+    end
 end
 
 
