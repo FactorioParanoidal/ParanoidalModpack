@@ -153,8 +153,11 @@ minime_events.get_event_handlers = function()
   event_handlers.on_character_corpse_expired = minime_corpse.remove_corpse_data
 
   ----------------------------------------------------------------------------------
-  -- When a corpse is mined, remove it from mod.player_data!
-  event_handlers.on_pre_player_mined_item = minime_corpse.remove_corpse_data
+  -- Restore a pending one-shot subscription on load without touching storage.
+  if mod.minime_pending_mines then
+    script.on_event(defines.events.on_tick, minime_corpse.finish_mining)
+  end
+  event_handlers.on_pre_player_mined_item = minime_corpse.on_pre_mined
   event_filters.on_pre_player_mined_item = {
     {filter = "type", type = "character-corpse"}
   }
@@ -326,6 +329,7 @@ minime_events.detach_events = function(event_list)
   minime.assert(event_list, {"table", "nil"},
                               "таблица имён событий и обработчиков или nil")
 
+  if not event_list and mod.minime_pending_mines then script.on_event(defines.events.on_tick, nil) end
   for event_name, event_handler in pairs(event_list or event_handlers) do
     script.on_event(event_names[event_name], nil)
     minime.writeDebug("Отключено событие %s.", {event_name})

@@ -45,6 +45,23 @@ end
 ------------------------------------------------------------------------------------
 --                         Remove corpse from player data                         --
 ------------------------------------------------------------------------------------
+-- Only the actual entity identifies a backup. Two deaths can share position,
+-- cause and tick; unrelated invalid handles may still need a generic corpse.
+local function find_corpse(entity)
+  if not (entity and entity.valid) then return end
+  local owner, slot
+  for id, entries in pairs(mod.minime_corpses) do
+    for index, data in pairs(entries) do
+      -- A death in progress also has temporary player and cause fields.
+      if type(data) == "table" and data.entity == entity then
+        if owner then return end -- ambiguous ownership
+        owner, slot = id, index
+      end
+    end
+  end
+  return owner, slot
+end
+
 minime_corpse.remove_corpse_data = function(event)
   minime.entered_function({event})
 
@@ -52,6 +69,7 @@ minime_corpse.remove_corpse_data = function(event)
   local corpse_index = event.corpse_index
 
   local corpse = event.corpse or event.entity
+  if not char_id then char_id, corpse_index = find_corpse(corpse) end
 
 minime.show("corpse", corpse)
 minime.show("not corpse.valid", corpse and not corpse.valid)
@@ -75,14 +93,7 @@ minime.show("data", data)
                           {minime.argprint(data.entity), data.character_corpse_tick_of_death})
       end
 
-      -- Destroy corpse: NO! We're in pre_mined, if we destroy the corpse now, we
-      -- won't get the items from it!
-      --~ if data.entity and data.entity.valid then
-        --~ minime.writeDebug("Removing %s created on tick %s!",
-                          --~ {minime.argprint(data.entity), data.character_corpse_tick_of_death})
-        --~ data.entity.destroy()
-      --~ end
-
+      -- Only retire the backup. Collecting items and removing the entity belong to the game.
       -- Remove all data of this corpse
       mod.minime_corpses[char_id][corpse_index] = nil
       minime.writeDebug("Удалены данные mod.minime_corpses[%s][%s]!",
@@ -90,123 +101,6 @@ minime.show("data", data)
       if not next(mod.minime_corpses[char_id]) then
         mod.minime_corpses[char_id] = nil
         minime.writeDebug("Удалён mod.minime_corpses[%s]!", {char_id})
-      end
-    end
-
-  -- We must search our data for the right corpse
-  else
-minime.writeDebug("Нужно искать трупы!")
-
-    -- Compare data of event corpse and stored corpse
-    local function compare(args)
-      local ret
-      local a, b, desc = args[1], args[2], args[3]
-      desc = desc and desc:upper()..":\t" or ""
-
-      if type(a) == "table" and type(b) == "table" then
-        ret = util.table.compare(a, b)
-minime.show(desc.."util.table.compare("..serpent.line(a)..", "..serpent.line(b)..")", ret)
-      else
-        ret = (a == b)
-minime.show(desc..serpent.line(a).." == "..serpent.line(b), ret)
-      end
-
-      return ret
-    end
-
-    local pass_on, tests, match
-
-    --~ for char_id, corpses in pairs(mod.minime_corpses) do
---~ minime.show("Checking corpses for character", char_id)
-      --~ for c, corpse_data in pairs(corpses) do
---~ minime.show("INDEX", c)
-
-        --~ pass_on = {dead_character_id = char_id, corpse_index = c}
-        --~ -- Both event corpse and stored corpse are valid, so we can check if all
-        --~ -- their properties are identical
-        --~ if corpse and corpse.valid and
-          --~ (corpse_data.entity and corpse_data.entity.valid and
-                                  --~ corpse.name == corpse_data.name) or
-          --~ (corpse.name == minime.generic_corpse_name and corpse_data.use_generic) then
-
-          --~ minime.writeDebug("Both corpses are valid!")
-          --~ tests = {
-            --~ {corpse.position, corpse_data.position, "position"},
-            --~ {corpse.surface.name, corpse_data.surface, "surface"},
-            --~ {corpse.orientation, corpse_data.orientation, "orientation"},
-            --~ {corpse.direction, corpse_data.direction, "direction"},
-            --~ {corpse.character_corpse_death_cause, corpse_data.character_corpse_death_cause, "death cause"},
-            --~ {corpse.character_corpse_tick_of_death, corpse_data.character_corpse_tick_of_death, "death tick"},
-          --~ }
-          --~ match = true
-          --~ for t, test in pairs(tests) do
-            --~ if not compare(test) then
-              --~ match = false
-              --~ minime.writeDebug("Test failed!")
-              --~ break
-            --~ end
-          --~ end
-
-          --~ -- Found stored data. Run this function again to remove stored corpse!
-          --~ if match then
-            --~ minime.writeDebug("Recurse to remove corpse %s of dead character %s!",
-                              --~ {c, char_id})
-            --~ minime_corpse.remove_corpse_data(pass_on)
-          --~ end
-
-        --~ -- The stored corpse has become invalid, so we can remove its data
-        --~ elseif not (corpse_data.entity and corpse_data.entity.valid) then
-          --~ minime.writeDebug("Remove data for invalid corpse %s of dead character %s!",
-                            --~ {c, char_id})
-          --~ minime_corpse.remove_corpse_data(pass_on)
-        --~ end
-      --~ end
-    --~ end
-  --~ end
-    for c_id, corpses in pairs(mod.minime_corpses) do
-minime.show("Проверка трупов персонажа", c_id)
-      for c, corpse_data in pairs(corpses) do
-minime.show("INDEX", c)
-
-        pass_on = {dead_character_id = c_id, corpse_index = c}
-        -- Both event corpse and stored corpse are valid, so we can check if all
-        -- their properties are identical
-        if corpse and corpse.valid and
-          (corpse_data.entity and corpse_data.entity.valid and
-                                  corpse.name == corpse_data.name) or
-          (corpse.name == minime.generic_corpse_name and corpse_data.use_generic) then
-
-          minime.writeDebug("Оба трупа действительны!")
-          tests = {
-            {corpse.position, corpse_data.position, "position"},
-            {corpse.surface.name, corpse_data.surface, "surface"},
-            {corpse.orientation, corpse_data.orientation, "orientation"},
-            {corpse.direction, corpse_data.direction, "direction"},
-            {corpse.character_corpse_death_cause, corpse_data.character_corpse_death_cause, "death cause"},
-            {corpse.character_corpse_tick_of_death, corpse_data.character_corpse_tick_of_death, "death tick"},
-          }
-          match = true
-          for t, test in pairs(tests) do
-            if not compare(test) then
-              match = false
-              minime.writeDebug("Проверка не пройдена!")
-              break
-            end
-          end
-
-          -- Found stored data. Run this function again to remove stored corpse!
-          if match then
-            minime.writeDebug("Рекурсивно удаляем труп %s умершего персонажа %s!",
-                              {c, c_id})
-            minime_corpse.remove_corpse_data(pass_on)
-          end
-
-        -- The stored corpse has become invalid, so we can remove its data
-        elseif not (corpse_data.entity and corpse_data.entity.valid) then
-          minime.writeDebug("Удаляем данные недействительного трупа %s умершего персонажа %s!",
-                            {c, c_id})
-          minime_corpse.remove_corpse_data(pass_on)
-        end
       end
     end
   end
@@ -254,6 +148,41 @@ minime_corpse.update_corpse_inventory = function(corpse_data, entity)
   minime.entered_function("leave")
 end
 
+
+-- Pre-mining is also raised when collection fails. Defer confirmation until
+-- the next tick; a surviving corpse may now have fewer items than its backup.
+function minime_corpse.finish_mining()
+  script.on_event(defines.events.on_tick, nil)
+  local pending = mod.minime_pending_mines
+  mod.minime_pending_mines = nil
+  for _, check in ipairs(pending) do
+    local entries = mod.minime_corpses[check.dead_character_id]
+    local data = entries and entries[check.corpse_index]
+    if data and data.entity == check.entity then
+      if check.entity.valid then
+        if data.inventory and data.inventory.valid then
+          -- Legacy entries can lack their redundant owner and slot fields.
+          check.inventory = data.inventory
+          minime_corpse.update_corpse_inventory(check, check.entity)
+        end
+      else
+        minime_corpse.remove_corpse_data(check)
+      end
+    end
+  end
+end
+
+function minime_corpse.on_pre_mined(event)
+  local owner, slot = find_corpse(event.entity)
+  if not owner then return end
+  local pending = mod.minime_pending_mines
+  if not pending then
+    pending = {}
+    mod.minime_pending_mines = pending
+    script.on_event(defines.events.on_tick, minime_corpse.finish_mining)
+  end
+  pending[#pending + 1] = {dead_character_id = owner, corpse_index = slot, entity = mod.minime_corpses[owner][slot].entity}
+end
 
 ------------------------------------------------------------------------------------
 --                                 Replace corpse                                 --
@@ -312,6 +241,13 @@ minime.show("old_entity", old_entity)
       spawn_decorations = true,
       move_stuck_players = true,
     })
+    -- A missing prototype has no live corpse to fall back to. Keep its backup
+    -- eligible for the next configuration pass if creation failed or a build
+    -- handler removed the replacement. Live swaps and uninstall are separate.
+    if new_name == minime.generic_corpse_name and not (new and new.valid) then
+      minime.entered_function("leave")
+      return
+    end
     minime.writeDebug("Создана замена %s \"%s\" для персонажа %s!",
                       {new.type, new.name, old_data.dead_character_id})
 
@@ -326,7 +262,7 @@ minime.show("old_entity", old_entity)
         new.character_corpse_player_index = old_data.character_corpse_player_index
       end
       new.character_corpse_tick_of_death = old_data.character_corpse_tick_of_death
-      new.character_corpse_death_cause = old_data.character_corpse_death_cause
+      new.character_corpse_death_cause = old_data.character_corpse_death_cause or ""
       minime.writeDebug("Заданы индекс игрока (%s), тик (%s) и причина смерти (%s) трупа.",
                         {new.character_corpse_player_index or "nil",
                           new.character_corpse_tick_of_death,
@@ -360,6 +296,9 @@ end
 ------------------------------------------------------------------------------------
 minime_corpse.check_corpses = function()
   minime.entered_function()
+  -- Loading with changed prototypes can precede the pending tick. Do not
+  -- recreate the inventory of an already collected corpse as a fallback.
+  if mod.minime_pending_mines then minime_corpse.finish_mining() end
 
   --~ local name, corpses, current
   local name, current
@@ -394,13 +333,15 @@ minime_corpse.check_corpses = function()
         minime.writeDebug("Ожидаемый прототип \"%s\" не существует!", {name})
         minime_corpse.replace_corpse(corpse, minime.generic_corpse_name)
 
-        minime.writeDebug("Пометить труп как универсальный!")
-        corpse.use_generic = true
+        if corpse.entity and corpse.entity.valid and corpse.entity.name == minime.generic_corpse_name then
+          minime.writeDebug("Пометить труп как универсальный!")
+          corpse.use_generic = true
+        end
 
       -- Corpse prototype exists or has already been replaced with generic corpse
       else
         current = corpse.entity
-        if current.valid then
+        if current and current.valid then
           -- Corpse prototype exists, but generic corpse is used
           if current.name ~= name and mod.minime_corpse_prototypes[name] then
             minime.writeDebug("Замена трупа персонажа \"%s\" на \"%s\"!",
@@ -579,6 +520,7 @@ minime.show("corpse.character_corpse_tick_of_death", corpse.character_corpse_tic
     -- As these values have been copied to all corpses, we can remove the originals!
     mod.minime_corpses[char_id].character_corpse_player_index = nil
     mod.minime_corpses[char_id].character_corpse_death_cause = nil
+    if not next(mod.minime_corpses[char_id]) then mod.minime_corpses[char_id] = nil end
 
 minime.show("mod.minime_corpses["..char_id.."]", mod.minime_corpses[char_id])
 
