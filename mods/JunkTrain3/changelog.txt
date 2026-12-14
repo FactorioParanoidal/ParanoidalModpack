@@ -10,6 +10,7 @@ Date: 2026-11-03
     - Primitive rail signals can no longer be automatically hand-crafted as intermediates for upgrades. Craft them separately or use existing signals; circuit auto-crafting and assembling machines are unchanged.
     - Moved development tools, pump test fixtures and the source rust texture out of the distributed mod into the local Paranoidal workspace. Generated game graphics are retained.
   Optimizations:
+    - Skip train rail lists when live counts across all forces confirm no primitive rails remain. Process queued damage first and keep the original sampling interval.
     - Reuse queued damage entries while trains occupy primitive rails. The check interval, queue order and 64-entry budget are unchanged.
     - Share stopped-wagon checks for the same rail within a single pump tick.
     - Paranoidal: run the station pump tick handler only while pumps are tracked; keep every-tick wagon and pipe checks on active pumps.

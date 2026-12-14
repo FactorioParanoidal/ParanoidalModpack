@@ -850,35 +850,37 @@ local function process_chunk(surface, chunk)
     end
     repeat
       local treetocheck = trees[storage.rng(1, trees_count)]
-      if treetocheck and treetocheck.valid == true then
-        local position = treetocheck.position
+      local position
+      -- Proximity cannot kill a protected growth stage. Fertility and pollution
+      -- still have to consume their random draws, even for these trees.
+      if treetocheck and treetocheck.valid and not noxy_trees.protected[treetocheck.name] then
+        position = treetocheck.position
         local ur = config.minimum_distance_to_uranium
-        if near_enemies(surface, position) then
+        if near_enemies(surface, position) or (has_uranium and surface.count_entities_filtered {
+          position = position, radius = ur, type = "resource", name = "uranium-ore", limit = 1 } > 0) then
           deadening_tree(surface, treetocheck)
-        -- ParanoidalModpack fork: uranium-ore may be absent in AngelBob.
-        elseif has_uranium and surface.count_entities_filtered { position = position, radius = ur, type = "resource", name = "uranium-ore", limit = 1 } > 0 then
-          deadening_tree(surface, treetocheck)
+          position = nil -- Death callbacks can change the world even if the tree survives.
         elseif near_player_entities(surface, position) then
           deadening_tree(surface, treetocheck, true)
+          position = nil
         end
       end
       if treetocheck and treetocheck.valid == true then
-        local tile = surface.get_tile(treetocheck.position.x, treetocheck.position.y)
+        position = position or treetocheck.position
+        local tile = surface.get_tile(position.x, position.y)
         if tile and tile.valid == true then
-          local fertility = 0
-          if noxy_trees.fertility[tile.name] then
-            fertility = noxy_trees.fertility[tile.name]
-          end
+          local fertility = noxy_trees.fertility[tile.name] or 0
           if fertility < config.deaths_by_lack_of_fertility_minimum and fertility < storage.rng() then
             if trees_count / config.maximum_trees_per_chunk > storage.rng() then
               deadening_tree(surface, treetocheck)
+              position = nil
             end
           end
         end
       end
       if config.deaths_by_pollution_bias > 0 then
         if treetocheck and treetocheck.valid == true then
-          if surface.get_pollution { treetocheck.position.x, treetocheck.position.y } / config.deaths_by_pollution_bias > 1 + storage.rng() then
+          if surface.get_pollution(position or treetocheck.position) / config.deaths_by_pollution_bias > 1 + storage.rng() then
             deadening_tree(surface, treetocheck)
           end
         end

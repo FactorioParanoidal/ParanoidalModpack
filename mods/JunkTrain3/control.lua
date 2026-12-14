@@ -61,6 +61,18 @@ local function damage_released_rails(queue)
   end
 end
 
+-- A train can use another force's rails. Only skip a whole sample if all forces
+-- have zero primitive rails. Limit the count probes to the moving train count.
+local function may_have_primitive_rails(budget)
+  for _, force in pairs(game.forces) do
+    for name in pairs(primitive_rails) do
+      if budget == 0 or force.get_entity_count(name) > 0 then return true end
+      budget = budget - 1
+    end
+  end
+  return false
+end
+
 script.on_nth_tick(20, function()
   -- Old experimental destruction marks have no speed history; cancel them once.
   if not storage.damaged_rails or storage.damaged_rails.version ~= 2 then
@@ -71,9 +83,15 @@ script.on_nth_tick(20, function()
 
   -- Each sample adds 1 HP per excess km/h to every primitive rail under the train.
   -- Never change train speed; short sections may be crossed between checks.
-  for _, train in pairs(game.train_manager.get_trains({is_moving = true})) do
+  local trains = game.train_manager.get_trains({is_moving = true})
+  local check_rails = #trains >= 4
+  for _, train in pairs(trains) do
     local speed = math.abs(train.speed)
     if speed > damage_speed then
+      if check_rails then
+        if not may_have_primitive_rails(#trains) then return end
+        check_rails = false
+      end
       local damage = (speed - damage_speed) * 216
       for _, rail in pairs(train.get_rails()) do
         if rail.valid and primitive_rails[rail.name] then
