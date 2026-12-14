@@ -42,6 +42,34 @@ end
 local enable_glow = settings.startup["bnl-glow"].value --[[@as boolean]]
 local size = sizes[settings.startup["bnl-indicator-size"].value] --[[@as double]]
 
+local function indicator_positions(box)
+  box = flib_bounding_box.ensure_explicit(box)
+  local lt, rb = box.left_top, box.right_bottom
+  local h = type(rb) == "table" and rawget(rb, "x")
+  -- Rotating a centred square preserves its corners. Keep the two pairs independently mutable.
+  if type(h) == "number" and h > 0 and h + h < math.huge and rawget(rb, "y") == h
+    and type(lt) == "table" and rawget(lt, "x") == -h and rawget(lt, "y") == -h then
+    local x = -h + (h + h) * horizontal_position
+    local y = h - size - additional_vertical_offset
+    return { x = x, y = y }, { x = x, y = y }
+  end
+
+  --- @type table<string, MapPosition>
+  local positions = {
+    north_south = {},
+    east_west = {},
+  }
+  local first = true
+  for _, pos in pairs(positions) do
+    if not first then box = flib_bounding_box.rotate(box) end
+    first = false
+    pos.x = box.left_top.x + (flib_bounding_box.width(box) * horizontal_position)
+    pos.y = box.right_bottom.y - size - additional_vertical_offset
+  end
+
+  return positions.north_south, positions.east_west
+end
+
 local function add_indicator(prototype, graphics_set)
   if not graphics_set then
     return
@@ -59,20 +87,7 @@ local function add_indicator(prototype, graphics_set)
   if not box then
     return
   end
-  box = flib_bounding_box.ensure_explicit(box)
-  --- @type table<string, MapPosition>
-  local positions = {
-    north_south = {},
-    east_west = {},
-  }
-  local first = true
-  for _, pos in pairs(positions) do
-    if not first then box = flib_bounding_box.rotate(box) end
-    first = false
-    pos.x = box.left_top.x + (flib_bounding_box.width(box) * horizontal_position)
-    pos.y = box.right_bottom.y - size - additional_vertical_offset
-  end
-
+  local north_south, east_west = indicator_positions(box)
   working_visualisations[#working_visualisations + 1] = {
     always_draw = true,
     apply_tint = "status",
@@ -87,10 +102,10 @@ local function add_indicator(prototype, graphics_set)
       animation_speed = 1,
       draw_as_glow = enable_glow,
     },
-    north_position = positions.north_south,
-    east_position = positions.east_west,
-    south_position = positions.north_south,
-    west_position = positions.east_west,
+    north_position = north_south,
+    east_position = east_west,
+    south_position = north_south,
+    west_position = east_west,
   }
 end
 
