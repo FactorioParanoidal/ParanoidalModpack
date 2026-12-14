@@ -224,7 +224,18 @@ local function is_perpendicular(a, b)
   return (a - b) % 8 == 4
 end
 
-function beltutil.is_belt_empty(belt)
+-- A waiting plan only needs a yes/no answer. Keep the underground link check
+-- separate from surface neighbours; reuse the same outputs for the line tests.
+function beltutil.is_unfed_and_empty(belt)
+  local neighbours = belt.belt_neighbours
+  if neighbours.inputs[1] then return false end
+  if belt.type == "underground-belt" and belt.belt_to_ground_type == "output" and belt.underground_belt_neighbour then
+    return false
+  end
+  return beltutil.is_belt_empty(belt, neighbours)
+end
+
+function beltutil.is_belt_empty(belt, neighbours)
   if not belt or not belt.valid then return true end  -- if belt can't be checked, then remove it from the queue
   -- Detect when splitter outputs are not connected
   if belt.type == "splitter" then
@@ -235,7 +246,7 @@ function beltutil.is_belt_empty(belt)
     if #belt.get_transport_line(defines.transport_line.secondary_right_line) > 0 then return false end
     
     -- Now check outputs, could be 0 1 or 2
-    local outputs = belt.belt_neighbours.outputs
+    local outputs = (neighbours or belt.belt_neighbours).outputs
     local dir = belt.direction
     local pos = belt.position
     local left_output = nil
@@ -295,9 +306,8 @@ function beltutil.is_belt_empty(belt)
 
   else
     -- Straight belt or underground exit
-    local output = belt.belt_neighbours.outputs[1]
+    local output = (neighbours or belt.belt_neighbours).outputs[1]
     local dir = belt.direction
-    local pos = belt.position
     
     if output then
       local out_dir = output.direction

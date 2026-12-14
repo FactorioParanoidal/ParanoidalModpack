@@ -2,6 +2,7 @@
 Version: 7.4.1
 Date: 2026-02-04
   Optimizations:
+    - Resume large module selections at the next surviving target instead of restarting each tick at the cleared prefix. Keep the visit budget, job order and later selections' precedence.
     - Resolve the message recipient only on job completion. Keep pending work when a player is deleted, but do not send its notices to a new owner of the index.
     - Read module groups once for consecutive request and remote slots; preserve empty slots and quality.
     - Cancel module orders without reading installed module stacks when no slot changes are requested.

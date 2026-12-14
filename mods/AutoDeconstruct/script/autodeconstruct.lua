@@ -817,7 +817,7 @@ function autodeconstruct.process_queue()
             if not belt or not belt.valid or belt.to_be_deconstructed(belt.force) then
               table.remove(entry.belt_list, k)
               break
-            elseif #beltutil.get_belt_inputs(belt) == 0 and beltutil.is_belt_empty(belt) then
+            elseif beltutil.is_unfed_and_empty(belt) then
               if belt_eligible(belt, deconstruct_wired) and mark_belt(belt) then
                 entry.timeout = math.max(entry.timeout, tick + BELT_INACTIVITY_TIME)
               end

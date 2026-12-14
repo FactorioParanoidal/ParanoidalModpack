@@ -101,18 +101,29 @@ end
 -- Only used for repeated selections; a job never acquires new target slots. Dropped
 -- on completion/config change, rebuilt on demand from the remaining keys after load.
 local target_keys = {}
+-- The first remaining key of the head job. A later selection can remove it,
+-- but never inserts targets into this job. After load, restart at the first live key.
+local next_target
 
 function control.delayed_creation(e)
     local work_data = storage.delayed_work[1]
     if work_data then
         local remaining = settings.global["module-inserter-ex-proxies-per-tick"].value
-        for key, entity in pairs(work_data.entities) do
-            work_data.entities[key] = nil
+        local entities = work_data.entities
+        local key = next_target
+        if key == nil or not entities[key] then key = next(entities) end
+        while key ~= nil do
+            local entity = entities[key]
+            local following = next(entities, key) -- never call next with a deleted key
+            entities[key] = nil
             service_target(work_data, entity)
+            key = following
+            if key ~= nil and not entities[key] then key = next(entities) end
             remaining = remaining - 1 -- skipped/invalid targets consume a visit too
             if remaining == 0 then break end
         end
-        if not next(work_data.entities) then
+        next_target = key
+        if key == nil then
             if work_data.player_index ~= 0 and next(work_data.result_messages) then
                 local player = game.players[work_data.player_index]
                 if player then
@@ -428,6 +439,7 @@ end
 
 script.on_configuration_changed(function()
     target_keys = {}
+    next_target = nil
     create_lookup_tables()
     remove_invalid_items()
     normalize_all_presets()

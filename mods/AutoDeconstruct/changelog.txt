@@ -20,6 +20,7 @@ Date: 2026-07-29
     - Coalesce drill checks scheduled for the same drill in the same tick without suppressing checks requested on later ticks. Dropping an invalid drill no longer dereferences it in debug mode.
     - Fixed that loaders were not treated as item sources, so belts and chests attached to them could be improperly deconstructed.
   Optimizations:
+    - Check blocked belt plans without copying input lists and reuse the neighbour query for transport lines. Keep underground connections, timeout handling and queue order intact.
     - Release the previous tick's drill check set on the next queue pass. Avoid repeated order checks and timer registrations without changing the 17-tick schedule or job order.
     - Adjacent drill checks with the same due tick share a FIFO: skip a future batch without probing every drill, then retire one slot per service without shifting its tail. Invalid drills in a batch are discarded when served.
     - Skip the debug-only pipe plan traversal and formatting when diagnostics are off. Connection categories, chosen quality, build events and the final diagnostic after placement are preserved.
