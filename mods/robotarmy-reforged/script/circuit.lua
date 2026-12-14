@@ -33,8 +33,22 @@ local function write_counter(counter, filters)
   end
 end
 
+-- One pass across all deployers until the next counter write. Read live force
+-- ownership only for nonempty queues, including machines awaiting removal.
+local function pending_by_force()
+  local pending = {}
+  for _, record in pairs(storage.spawners) do
+    local n = #record.pending
+    if n > 0 and record.entity.valid then
+      local index = record.entity.force.index
+      pending[index] = (pending[index] or 0) + n
+    end
+  end
+  return pending
+end
+
 --- Current values of the counter signals of a force: name -> number.
-function circuit.values(fd)
+function circuit.values(fd, pending)
   local force = fd.force
   local values = {}
   local alive = 0
@@ -56,20 +70,16 @@ function circuit.values(fd)
     if signal then values[signal] = values[signal] + 1 end
     if status == "qrf" then values[ALARM] = 1 end
   end
-  local index = force.index
-  for _, record in pairs(storage.spawners) do
-    if record.entity.valid and record.entity.force.index == index then
-      values[PENDING] = values[PENDING] + #record.pending
-    end
-  end
+  values[PENDING] = (pending or pending_by_force())[force.index] or 0
   return values
 end
 
 --- Writes the counters of a force when a number changed (each written slot raises an event for
 --- every mod listening to logistic slot changes).
-function circuit.update_counters(fd)
-  if next(fd.counters) == nil then return end
-  local values = circuit.values(fd)
+function circuit.update_counters(fd, pending)
+  if next(fd.counters) == nil then return pending end
+  pending = pending or pending_by_force()
+  local values = circuit.values(fd, pending)
   local old = fd.counter_values
   local changed = fd.counters_dirty
   for name, n in pairs(values) do
@@ -79,7 +89,8 @@ function circuit.update_counters(fd)
     end
   end
   fd.counter_values = values
-  if not changed then return end
+  if not changed then return pending end
+  -- Do not carry totals across synchronous slot events raised below.
   fd.counters_dirty = false
 
   local filters = {}
@@ -103,8 +114,9 @@ end
 
 --- Periodic pass over the forces that use the mod.
 function circuit.on_nth_tick()
+  local pending
   for _, fd in pairs(storage.forces) do
-    circuit.update_counters(fd)
+    pending = circuit.update_counters(fd, pending)
   end
 end
 

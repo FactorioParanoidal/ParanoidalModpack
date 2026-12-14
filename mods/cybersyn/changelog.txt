@@ -5,6 +5,7 @@ Date: 2026-10-29
     - Paranoidal: mirror newly sent train and station warnings into fully isolated Blueprint Sandboxes without replaying marker refreshes.
     - Paranoidal: added a network status combinator. It outputs the manager's supply, request or in-transit totals as circuit signals, optionally filtered by network signal and ID.
   Optimizations:
+    - Network status reports skip secondary stops on unrelated named networks and compare shared unchanged totals once between circuit writes. Each-network masks and report timing are unchanged.
     - Compute the shared HUD totals once per refresh, skip known disabled viewers and reuse the player lookup when updating an open manager window.
     - Check a shared train's base schedule once per requester selection, unless removing a broken train raises callbacks. Network status reports sharing a force, network and mask read each polled signal once across supply and request modes.
     - Manager Inventory windows rebuilding with identical filters in one refresh share totals and top lists, not sorting, buttons or refresh state. A newer pass completed on the same tick now invalidates an older aggregate.

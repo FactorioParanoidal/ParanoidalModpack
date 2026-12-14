@@ -39,6 +39,7 @@ Date: 2026.10.25
     - Bob's gun, laser and flamethrower drones join the army after "Bob's drones in the army" (after Army robotics and Bob's drone research): deploy recipes for the droid assembler, drones placed by hand join squads, and they get ranks too.
     - The droid counter also outputs the squads hunting, fighting, gathering, recalled and patrolling, the droids waiting to deploy and an alarm signal (1 while squads respond to a destroyed building); a panel next to its window explains every signal and shows its value.
   Optimizations:
+    - Count waiting droids across forces in one pass between counter writes. Skip entity queries for empty queues and recount after possible slot events.
     - Keep squad icons in place when the displayed kinds and overflow marker match. Update their counts without rebuilding the row's icon list.
     - Collect active patrol surfaces in one pass over the force's squads; the round-robin chunk scan budget is unchanged.
     - At a distant rally point count only the remaining places after the assembler area has been checked; deployment order and positive allowance are unchanged.

@@ -125,6 +125,8 @@ end
 
 local function collect_station(station, group)
 	local network = station.network_name
+	-- Secondary stops have their own masks, but use the station's network name too.
+	if group.network and network ~= NETWORK_EACH and group.network ~= network then return end
 	local primary = network and not station.is_warming_up and station.primary_stop
 	local matched = filters.network_passes(network, station.network_mask, group)
 	local reports = group.reports
@@ -201,11 +203,17 @@ local function same_counts(a, b)
 end
 
 local function publish(report, force)
-	local signals
+	local signals, unchanged
 	for _, client in ipairs(report.clients) do
 		local entry = client.entry
 		if entry.entity.valid and entry.config == client.config and entry.force == force then
-			if not entry.counts or not same_counts(entry.counts, report.counts) then
+			-- Clients published together share their previous counts table. A section
+			-- write can raise synchronous events, so never reuse a comparison across it.
+			local counts = entry.counts
+			if counts and (counts == unchanged or same_counts(counts, report.counts)) then
+				unchanged = counts
+			else
+				unchanged = nil
 				signals = signals or make_signals(report.counts)
 				entry.entity.get_control_behavior().get_section(1).filters = signals
 				entry.counts, entry.signals = report.counts, signals

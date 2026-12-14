@@ -41,13 +41,22 @@ local function legacy_section(data, point)
     end
 end
 
-local function owned(data, key, point)
+local function owned(data, key, point, snapshot)
     local claim = data.logistic_requests[key]
     if not claim then return end
     if not point then return claim end -- suspended: no character to check
     local section = claim.section or legacy_section(data, point)
     local ok = claim.section and private(point, section) or (not claim.section and section and section.multiplier == 1)
-    if ok and claim.new_min > 0 and exact(section.filters[claim.slot_index], claim) then return claim, section end
+    if ok and claim.new_min > 0 then
+        local filters
+        if snapshot and snapshot.section == section then
+            filters = snapshot.rows
+        else
+            filters = section.filters
+            if snapshot then snapshot.section, snapshot.rows = section, filters end
+        end
+        if exact(filters[claim.slot_index], claim) then return claim, section end
+    end
     -- Disappeared, renamed, rescaled or user-edited rows are no longer ours.
     data.logistic_requests[key] = nil
 end
@@ -164,21 +173,49 @@ function M.make(data, key)
     return install(data, point, key, request.name, request.quality, request.count)
 end
 
+-- A poll often verifies many unchanged rows. Index the effective maximum once per
+-- read-only stretch, not once per claim. Keep name and quality as separate keys.
+local function demand(point, claim, snapshot)
+    if not (snapshot and claim.name and claim.quality) then
+        return count(point.filters, claim.name, claim.quality)
+    end
+    local totals = snapshot.totals
+    if not totals then
+        totals = {}
+        for _, filter in pairs(point.filters or {}) do
+            if (not filter.type or filter.type == 'item') and filter.name and filter.quality and
+                filter.comparator == '=' and filter.count > 0 then
+                local by_quality = totals[filter.name] or {}
+                totals[filter.name] = by_quality
+                by_quality[filter.quality] = math.max(by_quality[filter.quality] or 0, filter.count)
+            end
+        end
+        snapshot.totals = totals
+    end
+    local by_quality = totals[claim.name]
+    return by_quality and by_quality[claim.quality] or 0
+end
+
 function M.update(data)
+    if not next(data.logistic_requests) then return end
     local point = point_of(data)
     if not point then return end
     local inventory = data.luaplayer.character.get_main_inventory()
     local keys = {}
     for key in pairs(data.logistic_requests) do keys[#keys + 1] = key end
+    local snapshot
     for _, key in ipairs(keys) do
-        local claim = owned(data, key, point)
+        if not snapshot and #keys > 1 then snapshot = {} end
+        local claim = owned(data, key, point, snapshot)
         if claim then
             local request = data.job.requests[key]
             local wanted = request and request.count or claim.wanted or ((claim.existing or 0) + claim.new_min)
             if claim.cancel or wanted <= 0 or (inventory and inventory.get_item_count{name=claim.name, quality=claim.quality} >= wanted) then
+                snapshot = nil -- Even a failed write may have raised synchronous slot events.
                 M.clear(data, key)
-            elseif point.enabled ~= false and (claim.wanted ~= wanted or count(point.filters, claim.name, claim.quality) ~= wanted) then
+            elseif point.enabled ~= false and (claim.wanted ~= wanted or demand(point, claim, snapshot) ~= wanted) then
                 -- Remove only our verified contribution, then read the live permanent demand.
+                snapshot = nil
                 if M.clear(data, key) then install(data, point, key, claim.name, claim.quality, wanted) end
             end
         end
