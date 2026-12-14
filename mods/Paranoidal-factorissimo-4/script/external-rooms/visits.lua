@@ -838,8 +838,13 @@ function Visits.maintenance(tick, transport)
                 for index, snapshot in pairs(queue) do
                     if deliver(kind_of(binding), snapshot) and queue[index] == snapshot then queue[index] = nil end
                 end
-                if not next(queue) then w.notifications[id], binding.notice_delay, binding.notice_due = nil, nil, nil
-                else binding.notice_delay = math.min(1800, (binding.notice_delay or 30)*2); binding.notice_due = tick + binding.notice_delay end
+                if not next(queue) then
+                    w.notifications[id], binding.notice_delay, binding.notice_due = nil, nil, nil
+                    if binding.state == "cleared" then Registry.compact_cleared(binding) end
+                else
+                    binding.notice_delay = math.min(1800, (binding.notice_delay or 30)*2)
+                    binding.notice_due = tick + binding.notice_delay
+                end
             end
         end
     end

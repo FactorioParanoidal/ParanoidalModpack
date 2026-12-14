@@ -61,13 +61,17 @@ remote_api.set_global = function(path, v)
     g[path[#path]] = v
     factorissimo.clear_layout_cache()
     factorissimo.clear_connection_layout_cache()
-    if path[1] == "surface_factories" or path[1] == "saved_factories" then
+    if path[1] == "surface_factories" or path[1] == "saved_factories" or path[1] == "factories_by_entity" then
         factorissimo.index_factory_groups()
     elseif path[1] == "factories" then
-        if #path <= 2 or path[3] == "layout" then
+        if #path <= 2 or path[3] == "layout" or path[3] == "id" then
             factorissimo.index_factory_groups()
-        elseif path[3] == "roboport_upgrade" or path[3] == "built" then
-            factorissimo.index_roboport_factory(storage.factories[path[2]])
+        else
+            -- Debug writes can change the live launch count without a build or removal event.
+            factorissimo.invalidate_factory_placement()
+            if path[3] == "roboport_upgrade" or path[3] == "built" then
+                factorissimo.index_roboport_factory(storage.factories[path[2]])
+            end
         end
     end
 end

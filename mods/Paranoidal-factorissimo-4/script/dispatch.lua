@@ -51,10 +51,15 @@ local function player_state(player)
     return state
 end
 
+local clear_selection
 function factorissimo.dispatch_forget(id)
     local dispatch = storage.dispatch
     if not dispatch then return end
-    for _, state in pairs(dispatch.players) do
+    for index, state in pairs(dispatch.players) do
+        if state.selected == id then
+            state.selected = nil
+            clear_selection(game.get_player(index), state)
+        end
         if state.drafts then state.drafts[id] = nil end
         if state.rename_bases then state.rename_bases[id] = nil end
         if state.expanded then state.expanded[id] = nil end
@@ -103,11 +108,16 @@ end
 function factorissimo.dispatch_changed(factory, field)
     local dispatch = storage.dispatch
     if not (dispatch and next(dispatch.open)) then return end
-    local catalog = dispatch.catalog
+    local catalog = dispatch.catalog_job or dispatch.catalog
     local node = factory and catalog and catalog.nodes[factory.id]
     local force = node and catalog.forces[node.force]
-    if force and not dispatch.catalog_job and catalog.revision == dispatch.revision
-        and factory.force and factory.force.valid and factory.force.index == node.force then
+    -- Repeated edits must not restart a large catalog. Unread rooms will be
+    -- described with their new names; icons are read lazily by the view.
+    local presentation = factory and (field == "name" or field == "icons") and factory.id
+        and storage.factories[factory.id] == factory and factory.layout and factory.force and factory.force.valid
+    if presentation and catalog and catalog.revision == dispatch.revision and not node
+        and catalog == dispatch.catalog_job and catalog.phase == "read" then return end
+    if presentation and force and catalog.revision == dispatch.revision and factory.force.index == node.force then
         if field == "name" then
             node.name = factory.name and utf8_lower(factory.name)
             force.name_revision = (force.name_revision or 0) + 1
@@ -365,10 +375,13 @@ factorissimo.register_delayed_function("dispatch-work", function()
                 local state = dispatch.players[index]
                 if state and state.job == job then state.job, state.ready = nil, true end
             end
+        end
+        if not valid then
+            job.cancelled = true
+            -- The last reader can leave while another force still has an open window.
             local shared = dispatch.shared and dispatch.shared[job.force_index]
             if shared and shared.job == job then dispatch.shared[job.force_index] = nil end
         end
-        if not valid then job.cancelled = true end
         if valid then
             local done
             for _ = 1, 32 do
@@ -1021,6 +1034,25 @@ close = function(player)
     end
 end
 
+-- A freed plot can be reused by another force before the next list refresh.
+-- Drop just its details, including in an offline player's retained window.
+clear_selection = function(player, state)
+    local frame = player and get_frame(player)
+    if not frame then return end
+    if frame.tags.schema ~= GUI_SCHEMA or build_details(frame, player, state) == false then close(player) end
+end
+
+local function check_selection(player)
+    local state = storage.dispatch.players[player.index]
+    local id = state and state.selected
+    local selected = id and storage.factories[id]
+    if id and not (selected and is_standing(selected, player.force.index)) then
+        close(player)
+        return false
+    end
+    return true
+end
+
 local function add_list_pane(body, state, height)
     local left = body.add {type = "frame", name = "left", direction = "vertical", style = "inside_deep_frame"}
     local nav = left.add {type = "flow", name = "nav", direction = "horizontal"}
@@ -1143,7 +1175,10 @@ local function update_button(player)
 end
 
 factorissimo.on_event(factorissimo.events.on_init(), function()
-    for _, player in pairs(game.players) do update_button(player) end
+    for _, player in pairs(game.players) do
+        update_button(player)
+        if get_frame(player) then check_selection(player) end
+    end
 end)
 
 factorissimo.on_event(defines.events.on_player_created, function(event)
@@ -1153,7 +1188,7 @@ end)
 factorissimo.on_event(defines.events.on_player_joined_game, function(event)
     local player = game.get_player(event.player_index)
     update_button(player)
-    if player and get_frame(player) then
+    if player and get_frame(player) and check_selection(player) then
         -- Offline windows are removed from the refresh list, but survive in the player's GUI.
         storage.dispatch.open[player.index] = true
         storage.dispatch.dirty = true
@@ -1229,9 +1264,8 @@ function factorissimo.dispatch_ownership_changed()
     local dispatch = storage.dispatch
     if not dispatch then return end
     for index in pairs(dispatch.open) do
-        local state, player = dispatch.players[index], game.get_player(index)
-        local selected = state and state.selected and storage.factories[state.selected]
-        if player and state and state.selected and not (selected and is_standing(selected, player.force.index)) then close(player) end
+        local player = game.get_player(index)
+        if player then check_selection(player) end
     end
 end
 factorissimo.on_event(defines.events.on_forces_merged, function() factorissimo.dispatch_ownership_changed() end)

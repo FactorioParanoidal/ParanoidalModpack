@@ -13,6 +13,29 @@ Date: 2026-11-16
     - Paranoidal: the Factorissimo fork of the build is renamed from factorissimo-2-notnotmelon to Paranoidal-factorissimo-4 (title "Paranoidal Factorissimo 4"). Prototype, setting, remote interface (factorissimo), command, custom input and storage names are unchanged; graphics paths are __Paranoidal-factorissimo-4__.
   Bugfixes:
     - Allow newly crafted tier 1–4 factories to stack in pairs for upgrade recipes. Packed factories with their own interiors remain unstackable.
+    - Clear leftover visitor holds, late entry requests and travel cooldowns when a player is permanently deleted. Keep unconfirmed characters quarantined and preserve visits on disconnect.
+    - Release obsolete external room coordinates and surface references after the provider accepts the last delayed notification. Keep room history and newer host bindings intact.
+    - Clear dispatcher cameras before a deleted plot is reused. Recheck access on rejoin and stop fancy previews when lighting research is lost or a factory becomes inactive.
+    - Preserve a redirected remote view and its window instead of overwriting them with the previous camera request.
+    - Keep copied display settings while a missing controller is rebuilt. Rejoin live groups without replacing their filters, and keep deleted groups private.
+    - Refresh factory icons when a blueprint changes the settings of an existing display controller.
+    - Keep display edits made while an interior blueprint is waiting to build. Copy the controller note with its settings and keep a factory with a note when picked up.
+    - Use the blueprint stack supplied by the selection event before falling back to the cursor. Keep the missing-source warning when copying a ghost again, and skip invalidated recovery ghosts.
+    - Recheck blueprint ownership and the destination plot after scripted changes and before pasting. Release cancelled plans safely.
+    - Place the interior plan even if its own floor is still under fog of war when the delay expires.
+    - Cancel queued blueprints and revoke old cut selections on ownership transfers, even if a lab changes hands twice. Keep older plans for unchanged owners.
+    - Resume cancelled construction deliveries into a matching undamaged stack when all request slots are occupied. Skip the extra slot search for absent grades or existing orders. Preserve quality, order priority and remaining capacity.
+    - Keep requests for waiting builders when another robot has already reserved the stock. Count matching cargo on its way to a partly served item request only once.
+    - Avoid importing items already assigned to a partial delivery from another provider, including a separate construction network covering the same target. Skip robot scans when uncontested supplies already cover the request.
+    - Count supplies waiting to return from a cancelled export by item and quality. Retry blocked returns after normal imports instead of ordering the same items again.
+    - Unblock the construction chest when a needed return holds the only exit and surplus fills the stockroom. Exchange stacks only with a storage route, and resume removal if demand vanishes again.
+    - Keep conflicting legacy factory IDs from redirecting construction requests or hiding another room's service chests. Release all stale references to a discarded job without cancelling another room's order.
+    - Count a standing factory only once for launch rewards. Ignore lost or foreign hulls, and recount after a placement, ownership or remote factory data change during a batch of launches.
+    - Process legacy aliases once for pollution, statistics and upgrades. Release their work entries on removal without dropping a different room's ID.
+    - Ignore stale lighting jobs before the first-tick rebuild. Do not change another floor's lights through a stale room reference.
+    - Log missing third-party layout upgrade methods and continue with the remaining upgrades. Keep the saved list for when the provider returns.
+    - Keep the dispatcher catalog progressing through name and icon edits. Release cancelled shared jobs when the last reader leaves.
+    - Recount a missing floor lighting entry from its existing room flags before updating or removing a light. Clear obsolete individual lights when daylight returns.
     - Recheck sandbox rooms after scripted carrier destruction. Protect occupied vehicles, moved packed items and newly placed nested buildings. Reject lab transfers with a displaced hull or conflicting factory helpers.
     - Revalidate doors during transit, keep existing packed exits usable and avoid returning to a reassigned room. Recover stranded visitors without adopting a replacement character. A force change in remote view no longer suspends evacuation.
     - Release a detached character from either seat of the temporary evacuation car. Never eject a replacement occupant or destroy an occupied car.
@@ -69,6 +92,11 @@ Date: 2026-11-16
     - Kept workshop inspection highlights without dimming the floor while the power station panel is shown.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
+    - Read machine positions and bounds once when refreshing a workshop for several viewers together. Keep highlights and masks separate for each player.
+    - Skip the dispatcher merge sort for ID lists verified to be in ascending order while collecting rows.
+    - Reuse overlapping construction networks within a single order scan. Avoid duplicate item classification and skip proxy planning when stock covers demand and no old requests remain.
+    - Skip generator reads when the station buffer is already full. Keep the live per-tick checks whenever there is room for credit.
+    - Reuse verified parent links and sandbox ancestry within one statistics pass. Keep live pollution transfers, fresh measurements and the original summation order.
     - Drop obsolete positions and live surface references from newly cleared external rooms after cleanup. Keep terminal IDs, reserved plots and undelivered notifications.
     - Reuse target checks within one robot request publication. Skip exterior route and slot searches when stock contains only reserved items or repair tools.
     - Group workshop machines directly into the panel lists. Inspection alone no longer sorts groups or checks steam station eligibility.

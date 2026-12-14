@@ -114,21 +114,30 @@ end
 
 -- Add each descendant's own last measurement once. Never sum already aggregated totals:
 -- packed factories can form cycles, and a cached total would count the same machines repeatedly.
-local function nested_power(factory, child_ids)
+local function nested_power(factory, child_ids, batch)
     if not child_ids[1] then return 0, 0, 0 end
     local use, gen, max_use = 0, 0, 0
     local factories, seen = storage.factories, {[factory.id] = true}
     local parent, pending, i = factory, nil, 1
+    local floor, index
+    local parents = batch and batch.parents
     while parent do
         local surface = parent.inside_surface
-        if surface and surface.valid then
-            local index = surface.index
+        -- This traversal only reads the world; siblings and deeper rooms often share a floor.
+        if surface ~= floor then
+            floor, index = surface, surface and surface.valid and surface.index
+        end
+        if index then
             for _, id in ipairs(i == 1 and child_ids or parent.child_factory_ids) do
                 local child = factories[id]
                 local hull = child and child.building
                 if child and not seen[id] and child.built and child.layout and hull and hull.valid
                     and child.outside_surface == surface
-                    and remote_api.find_surrounding_factory_by_surface_index(index, hull.position) == parent then
+                    and ((parents and parents[child] == parent)
+                        or remote_api.find_surrounding_factory_by_surface_index(index, hull.position) == parent) then
+                    -- Cache only the verified geometric edge. Earlier roots may have
+                    -- changed the measurement and child list since the last visit.
+                    if parents then parents[child] = parent end
                     seen[id] = true
                     use = use + (child.own_power_use or 0)
                     gen = gen + (child.own_power_gen or 0)
@@ -138,6 +147,7 @@ local function nested_power(factory, child_ids)
                     if ids and ids[1] then
                         -- Allocate a queue only for deeper trees. Keep breadth-first addition order.
                         pending = pending or {}
+                        if batch and not parents then parents = {}; batch.parents = parents end
                         pending[#pending + 1] = child
                     end
                 end
@@ -150,7 +160,7 @@ local function nested_power(factory, child_ids)
 end
 
 -- A scan returns values, without changing the gameplay sampling clock or records.
-local function scan_factory(factory, tick)
+local function scan_factory(factory, tick, batch)
     local result = {active_tick = tick, active = false}
     local surface = factory.inside_surface
     if not (surface and surface.valid and factory.layout) then return result end
@@ -230,7 +240,7 @@ local function scan_factory(factory, tick)
         end
     end
     result.own_power_use, result.own_power_gen, result.own_power_use_max, result.child_factory_ids = use, gen, max_use, child_ids
-    local nested_use, nested_gen, nested_max_use = nested_power(factory, child_ids)
+    local nested_use, nested_gen, nested_max_use = nested_power(factory, child_ids, batch)
     result.machines, result.machines_working, result.children = machines, machines_working, children
     result.machine_waiting, result.machine_waiting_tick = waiting, tick
     result.power_use, result.power_gen = use + nested_use, gen + nested_gen
@@ -240,8 +250,8 @@ local function scan_factory(factory, tick)
     return result, witness
 end
 
-function factorissimo.scan_factory(factory, tick)
-    local result, witness = scan_factory(factory, tick)
+function factorissimo.scan_factory(factory, tick, batch)
+    local result, witness = scan_factory(factory, tick, batch)
     factory.activity_witness = witness
     factory.power_use, factory.power_gen = result.power_use, result.power_gen
     factory.power_use_max, factory.own_power_use_max = result.power_use_max, result.own_power_use_max
@@ -337,11 +347,14 @@ local function force_records(force_index)
     return record
 end
 
-local function trigger_milestone(force, name)
+local function trigger_milestone(force, name, batch)
     local done = storage.factory_milestones[force.index]
     if done and done[name] then return end
     local technology = force.technologies[name]
-    if technology and not technology.researched then force.script_trigger_research(name) end
+    if technology and not technology.researched then
+        if batch then batch.placements, batch.parents = nil, nil end
+        force.script_trigger_research(name)
+    end
     done = done or {}
     done[name] = true
     storage.factory_milestones[force.index] = done
@@ -352,20 +365,28 @@ local function same_force(a, b)
 end
 
 -- A child can move into or out of a lab with its parent without being rebuilt itself.
-local function in_sandbox(factory)
+local function in_sandbox(factory, batch)
     local building = factory.building
     local live = building and building.valid
     local surface = live and building.surface or factory.outside_surface
     if not (surface and surface.valid) then return false end
     local position = storage.surface_factories[surface.index] and (live and building.position or {x = factory.outside_x, y = factory.outside_y})
-    return factorissimo.is_inside_sandbox(surface, position, true)
+    return factorissimo.is_inside_sandbox(surface, position, true, batch)
+end
+
+-- A silently destroyed hull can still be marked built until on_object_destroyed.
+-- A second key pointing at the same legacy room must not advance the record either.
+local function standing(factory, force)
+    local hull = factory.building
+    return factory.built and factory.layout and storage.factories[factory.id] == factory
+        and same_force(factory.force, force) and hull and hull.valid and hull.force == force
 end
 
 local function launched_count(force, tier)
-    local count = 0
-    for _, other in pairs(storage.factories) do
-        if other.built and other.launched and other.layout and (other.layout.tier or 0) == tier
-            and same_force(other.force, force) and not in_sandbox(other) then
+    local count, batch = 0, {}
+    for id, other in pairs(storage.factories) do
+        if id == other.id and other.launched and other.layout and (other.layout.tier or 0) == tier
+            and standing(other, force) and not in_sandbox(other, batch) then
             count = count + 1
         end
     end
@@ -376,8 +397,14 @@ local function reward_launch(factory, batch)
     local force = factory.force
     local tier = factory.layout.tier or 0
     -- Launches in the same sampling pass see earlier awards, never future launches.
-    local counts = batch[force.index] or {}
-    batch[force.index] = counts
+    -- RPG can raise a level-up event synchronously. A listener may have packed,
+    -- restored or transferred rooms since the previous launch in this pass.
+    local revision = factorissimo.factory_placement_revision()
+    if batch.revision ~= revision then
+        batch.revision, batch.counts = revision, {}
+    end
+    local counts = batch.counts[force.index] or {}
+    batch.counts[force.index] = counts
     local count = counts[tier] and counts[tier] + 1 or launched_count(force, tier)
     counts[tier] = count
     local records = storage.launch_records[force.index] or {}
@@ -392,6 +419,8 @@ local function reward_launch(factory, batch)
     if not (player and player.valid) then return end
     local share = LAUNCH_XP_SHARE[tier] or LAUNCH_XP_SHARE[#LAUNCH_XP_SHARE]
     pcall(remote.call, "RPG", "PlayerXPPercCurrentBar", player.name, share)
+    -- A listener can also destroy this hull silently, before the removal event.
+    if not standing(factory, force) or in_sandbox(factory) then batch.revision = nil end
 end
 
 local function is_nested(factory)
@@ -416,14 +445,15 @@ local function witnessed(factory, tick)
 end
 
 --- Called once per second for every factory. `released` is the pollution released outside in that second.
-function factorissimo.sample_factory(factory, released, tick, launches)
+-- Placement answers live only within this quarter pass, never across external callbacks.
+function factorissimo.sample_factory(factory, released, tick, launches, batch)
     if not (factory.built and factory.layout) then
         if factory.power_tick or factory.uptime_since or factory.clean_since then factorissimo.reset_factory_stats(factory) end
         return
     end
 
     factorissimo.check_name_labels(factory)
-    local lab = in_sandbox(factory)
+    local lab = in_sandbox(factory, batch)
     -- Track the last sampled context, not a cached eligibility decision. A lab interval
     -- cannot establish power or a streak on the first ordinary sample after a move.
     if factory.in_sandbox ~= nil and factory.in_sandbox ~= lab then
@@ -432,7 +462,7 @@ function factorissimo.sample_factory(factory, released, tick, launches)
     factory.in_sandbox = lab
     sample_power(factory, tick)
     local active_tick = factory.active_tick
-    if not active_tick or active_tick + ACTIVITY_INTERVAL <= tick then factorissimo.scan_factory(factory, tick) end
+    if not active_tick or active_tick + ACTIVITY_INTERVAL <= tick then factorissimo.scan_factory(factory, tick, batch) end
     released = released or 0
     factory.pollution_rate = released
 
@@ -471,13 +501,15 @@ function factorissimo.sample_factory(factory, released, tick, launches)
     if observed and factory.clean_since then
         local streak = tick - factory.clean_since
         if streak > record.clean then record.clean = streak end
-        if streak >= CLEAN_MILESTONE_TICKS then trigger_milestone(force, MILESTONE_CLEAN) end
+        if streak >= CLEAN_MILESTONE_TICKS then trigger_milestone(force, MILESTONE_CLEAN, batch) end
     end
-    if observed and is_nested(factory) then trigger_milestone(force, MILESTONE_NESTED) end
+    if observed and is_nested(factory) then trigger_milestone(force, MILESTONE_NESTED, batch) end
 
-    if not factory.launched and not factory.inactive and ratio and ratio >= LAUNCH_POWER and next(factory.connections or {}) then
+    if not factory.launched and not factory.inactive and ratio and ratio >= LAUNCH_POWER and next(factory.connections or {})
+        and standing(factory, force) and not in_sandbox(factory, batch) then
         factory.launched = true
         launches = launches or {}
+        if batch then batch.placements, batch.parents = nil, nil end -- RPG may move a parent synchronously.
         reward_launch(factory, launches)
         return launches
     end
@@ -496,9 +528,10 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
         -- A port alone proves no powered interval. Keep recorded launches, but let
         -- factories with unknown history qualify through the normal live sampler.
         storage.launch_records = {}
-        for _, factory in pairs(storage.factories) do
+        local batch = {}
+        for id, factory in pairs(storage.factories) do
             local force = factory.force
-            if factory.launched and factory.built and factory.layout and force and force.valid and not in_sandbox(factory) then
+            if id == factory.id and factory.launched and standing(factory, force) and not in_sandbox(factory, batch) then
                 local records = storage.launch_records[force.index] or {}
                 storage.launch_records[force.index] = records
                 local tier = factory.layout.tier or 0

@@ -8,6 +8,7 @@ local TARGET_NUMBER_OF_ROBOTS_IN_NETWORK = 200
 -- Derived lists: idle factories without this upgrade never enter the three roboport jobs.
 local roboports, requesters, request_groups = {}, {}, {}
 local exterior_chests, exterior_units = {}, {}
+local unbound_jobs
 -- Reinserting an ID > 1024 changes pairs order on the host but not on a joining peer.
 -- Sort only changed buckets, never a saved job or an in-flight queue.
 local ordered = {}
@@ -34,41 +35,63 @@ local function request_group(id)
     return bucket
 end
 
-local function index_exterior_chests(id, upgrade)
-    local units = exterior_units[id]
+-- Recognition belongs to the physical helpers, even when two saved rooms claim one ID.
+local function index_exterior_chests(factory, upgrade)
+    local units = exterior_units[factory]
     if units then
-        for _, unit in ipairs(units) do exterior_chests[unit] = nil end
-        exterior_units[id] = nil
+        for _, unit in ipairs(units) do
+            local count = exterior_chests[unit] - 1
+            exterior_chests[unit] = count > 0 and count or nil
+        end
+        exterior_units[factory] = nil
     end
     if not upgrade then return end
+    units = nil
     for _, chest in pairs {upgrade.requester, upgrade.ejector} do
-        if chest.valid and chest.unit_number then
-            units = exterior_units[id] or {}
-            exterior_units[id] = units
-            units[#units + 1] = chest.unit_number
-            exterior_chests[chest.unit_number] = true
+        local unit = chest.valid and chest.unit_number
+        if unit then
+            units = units or {}
+            units[#units + 1] = unit
+            exterior_chests[unit] = (exterior_chests[unit] or 0) + 1
         end
     end
+    exterior_units[factory] = units
 end
 
 function factorissimo.is_roboport_exterior_chest(entity)
-    return exterior_chests[entity.unit_number] == true
+    return exterior_chests[entity.unit_number] ~= nil
 end
 
 function factorissimo.index_roboport_factory(factory, remove)
     local id = factory.id
     if not id then return end
     local upgrade = not remove and factory.roboport_upgrade
+    index_exterior_chests(factory, factory.built and upgrade)
+    -- Jobs resolve through storage.factories[id]. A fallback key is not a delivery address.
+    if remove then
+        if roboports[id] ~= factory then return end
+    elseif storage.factories[id] ~= factory then
+        if upgrade and upgrade.request_job and storage.factory_construction_queue then
+            -- The same stale job can have several claimants. A rebuild and an
+            -- incremental update must not choose different last writers.
+            unbound_jobs = unbound_jobs or {}
+            local job = upgrade.request_job
+            local owners = unbound_jobs[job]
+            if not owners then owners = {}; unbound_jobs[job] = owners end
+            owners[upgrade] = true
+        end
+        return
+    end
     index_member(roboports, id, upgrade and factory or nil)
     -- A built room must remain discoverable even if the saved requester is missing.
     local exterior = upgrade and factory.built and factory or nil
     index_member(requesters, id, exterior)
     index_member(request_group(id), id, exterior)
-    index_exterior_chests(id, factory.built and upgrade)
 end
 function factorissimo.index_roboport_factories()
     roboports, requesters, request_groups = {}, {}, {}
     exterior_chests, exterior_units, ordered = {}, {}, {}
+    unbound_jobs = nil
     for _, factory in pairs(storage.factories or {}) do factorissimo.index_roboport_factory(factory) end
 end
 
@@ -249,6 +272,42 @@ local function needed_inside(keep, stack)
     return grades and grades[stack.quality.name]
 end
 
+local function cancel_ejection(upgrade)
+    local proxy = upgrade.ejection_proxy
+    if proxy and proxy.valid and not proxy.destroy() and proxy.valid then return false end
+    upgrade.ejection_proxy = nil
+    return true
+end
+
+local function return_to_storage(upgrade, stock, slot)
+    if slot.valid_for_read then stock.transfer_from_stack(slot) end
+    upgrade.return_ejection = slot.valid_for_read or nil
+    -- Only the unmoved part still belongs to this slot. A pickup leaves no stock to credit.
+    if upgrade.return_ejection then return slot end
+end
+
+local function has_storage_route(networks, stack)
+    for _, network in ipairs(networks) do
+        if network.all_construction_robots > 0 and network.select_drop_point {stack = stack, members = "storage"} then
+            return true
+        end
+    end
+    return false
+end
+
+local function request_ejection(upgrade, slot)
+    local ejector = upgrade.ejector
+    upgrade.ejection_proxy = ejector.surface.create_entity {
+        name = "item-request-proxy", position = ejector.position, target = ejector,
+        force = ejector.force_index, modules = {}, removal_plan = {{
+            id = {name = slot.name, quality = slot.quality.name},
+            items = {in_inventory = {{inventory = defines.inventory.chest, stack = 0, count = slot.count}}},
+        }},
+    }
+    if upgrade.ejection_proxy then upgrade.return_ejection = nil; return true end
+    return false
+end
+
 local function eject_unneeded_items(factory, keep)
     local upgrade = factory.roboport_upgrade
     local chest, ejector = upgrade.storage, upgrade.ejector
@@ -256,20 +315,26 @@ local function eject_unneeded_items(factory, keep)
     local stock = chest.get_inventory(defines.inventory.chest)
     local output = ejector.get_inventory(defines.inventory.chest)
     local slot = output[1]
-    local proxy = upgrade.ejection_proxy
+    local proxy, returning = upgrade.ejection_proxy
     if slot.valid_for_read then
-        if needed_inside(keep, slot) or upgrade.return_ejection or (proxy ~= nil and not proxy.valid) then
-            -- Demand can return while the item is waiting outside. Cancel our order only;
-            -- a robot that already took the item may deliver it to ordinary storage.
-            if proxy and proxy.valid then proxy.destroy() end
-            upgrade.ejection_proxy = nil
-            stock.transfer_from_stack(slot)
-            upgrade.return_ejection = slot.valid_for_read or nil
+        local needed = needed_inside(keep, slot)
+        if not (needed or upgrade.return_ejection or (proxy and not proxy.valid)) then return end
+        -- Cancel only our order. A robot that already picked up the stack keeps its cargo.
+        if not cancel_ejection(upgrade) then return end
+        returning = return_to_storage(upgrade, stock, slot)
+        if not returning then return end
+        if not needed then
+            -- Demand vanished again while the return was blocked. The slot is already outside.
+            if slot.prototype.type ~= "repair-tool" then
+                local networks = ejector.surface.find_logistic_networks_by_construction_area(ejector.position, factory.force)
+                if has_storage_route(networks, slot) and request_ejection(upgrade, slot) then return end
+            end
+            return nil, returning
         end
-        return
+    else
+        if proxy and not cancel_ejection(upgrade) then return end
+        upgrade.return_ejection = nil
     end
-    if proxy and proxy.valid then proxy.destroy() end
-    upgrade.ejection_proxy, upgrade.return_ejection = nil, nil
     -- The shortage calculation needs these counts anyway. If everything is
     -- reserved or a repair tool, skip both the route lookup and the slot walk.
     local contents = stock.get_contents()
@@ -281,36 +346,30 @@ local function eject_unneeded_items(factory, keep)
             break
         end
     end
-    if not surplus then return contents end
+    if not surplus then return contents, returning end
     local networks = ejector.surface.find_logistic_networks_by_construction_area(ejector.position, factory.force)
-    if #networks == 0 then return contents end
-    for i = 1, #stock do
+    if #networks == 0 then return contents, returning end
+    local limit = #stock
+    if returning and stock.supports_bar() then limit = math.min(limit, stock.get_bar() - 1) end
+    for i = 1, limit do
         local stack = stock[i]
-        if stack.valid_for_read and not needed_inside(keep, stack) and stack.prototype.type ~= "repair-tool" then
-            local can_return
-            for _, network in ipairs(networks) do
-                if network.all_construction_robots > 0 and network.select_drop_point {stack = stack, members = "storage"} then
-                    can_return = true
-                    break
+        if stack.valid_for_read and not needed_inside(keep, stack) and stack.prototype.type ~= "repair-tool"
+            and has_storage_route(networks, stack) then
+            if returning then
+                -- The sole exit holds a needed stack, and surplus occupies its place inside.
+                -- Exchange real stacks, never reconstruct their quality, tags or durability.
+                if slot.swap_stack(stack) then
+                    if request_ejection(upgrade, slot) then return end
+                    slot.swap_stack(stack) -- If rollback fails, the new occupant is the pending return.
+                    return nil, slot
                 end
-            end
-            if can_return and output.transfer_from_stack(stack) > 0 then
-                upgrade.ejection_proxy = ejector.surface.create_entity {
-                    name = "item-request-proxy", position = ejector.position, target = ejector,
-                    force = ejector.force_index, modules = {}, removal_plan = {{
-                        id = {name = slot.name, quality = slot.quality.name},
-                        items = {in_inventory = {{inventory = defines.inventory.chest, stack = 0, count = slot.count}}},
-                    }},
-                }
-                if not upgrade.ejection_proxy then
-                    stock.transfer_from_stack(slot)
-                    upgrade.return_ejection = slot.valid_for_read or nil
-                end
+            elseif output.transfer_from_stack(stack) > 0 then
+                if not request_ejection(upgrade, slot) then return nil, return_to_storage(upgrade, stock, slot) end
                 return -- Stock changed; recalculate after the transfer or rollback.
             end
         end
     end
-    return contents
+    return contents, returning
 end
 
 -- ensure we are actually in a factory floor. prevent contraband construction robots from being created
@@ -501,9 +560,11 @@ factorissimo.register_delayed_function("factory_return_chest", empty_exterior_ch
 
 factorissimo.cleanup_factory_roboport_exterior_chest = function(factory)
     if not factory.roboport_upgrade then return end
-    index_member(requesters, factory.id, nil)
-    index_member(request_group(factory.id), factory.id, nil)
-    index_exterior_chests(factory.id)
+    if requesters[factory.id] == factory then
+        index_member(requesters, factory.id, nil)
+        index_member(request_group(factory.id), factory.id, nil)
+    end
+    index_exterior_chests(factory)
     factorissimo.stop_factory_requests(factory)
     local ejection = factory.roboport_upgrade.ejection_proxy
     if ejection and ejection.valid then ejection.destroy() end
@@ -529,19 +590,22 @@ local CONSTRUCTION_TARGET_TYPES = {"entity-ghost", "tile-ghost", "item-request-p
 local REPAIR_PACK = "repair-pack"
 local REPAIR_PACK_STOCK = 5
 
-local function add_item(requests_by_itemname, item, default_quality)
-    if not item then return end
-    local item_name = item.name
+local function tally(items, name, quality, count)
+    local grades = items[name]
+    if not grades then grades = {}; items[name] = grades end
+    grades[quality] = (grades[quality] or 0) + count
+end
+
+-- A waiting item is also reserved: classify it once for both ledgers.
+local function add_item(retain, requests, item, default_quality)
+    if not item or not (retain or requests) then return end
+    local name = item.name
     -- Packed factories are not requested: their ghosts already request the plain factory item.
-    if item_name:find("%-instantiated$") and has_layout(item_name) then return end
-    local requests_by_quality = requests_by_itemname[item_name]
-    if not requests_by_quality then
-        requests_by_quality = {}
-        requests_by_itemname[item_name] = requests_by_quality
-    end
-    local quality = item.quality or default_quality
+    if name:find("%-instantiated$") and has_layout(name) then return end
+    local quality, count = item.quality or default_quality, item.count or 1
     if type(quality) ~= "string" then quality = quality.name end
-    requests_by_quality[quality] = (requests_by_quality[quality] or 0) + (item.count or 1)
+    if retain then tally(retain, name, quality, count) end
+    if requests then tally(requests, name, quality, count) end
 end
 
 -- Only the first placement item is used by construction robots. Cache immutable
@@ -558,27 +622,40 @@ local function placement_item(cache, prototype, name)
     return item
 end
 
+-- Publication-local identities, never a record of what a robot was doing last tick.
+local function remember_target(index, unit, value)
+    if unit then
+        index = index or {}
+        index[unit] = value
+    end
+    return index
+end
+
 --- Return both shortages to serve and grades to retain. A robot dispatched to a job may not have
 --- collected the item yet: that job stops importing but must not cause the item to be ejected.
 local function get_construction_requests(factory, retain)
     local surface = factory.inside_surface
     local area = factorissimo.factory_interior_area(factory)
     local force = factory.force
-    local requests_by_itemname = {}
+    local requests_by_itemname, dispatched, partial = {}
 
     for _, target in pairs(surface.find_entities_filtered {area = area, type = CONSTRUCTION_TARGET_TYPES, force = force}) do
         local waiting = target.is_registered_for_construction()
+        if not waiting then dispatched = remember_target(dispatched, target.unit_number, target) end
         local kind = target.type
         if kind == "item-request-proxy" then
-            for _, item in pairs(target.item_requests) do
-                if waiting then add_item(requests_by_itemname, item, "normal") end
-                if retain then add_item(retain, item, "normal") end
+            local items = target.item_requests
+            for _, item in pairs(items) do
+                add_item(retain, waiting and requests_by_itemname, item, "normal")
+            end
+            -- A partly served proxy stays registered until all its lines have robots.
+            if waiting and (#items > 1 or (items[1] and items[1].count > 1)) then
+                partial = remember_target(partial, target.unit_number, {target = target, items = items})
             end
         elseif waiting or retain then
             local prototype, quality = target.ghost_prototype, target.quality.name
             local item = placement_item(kind == "tile-ghost" and tile_items or entity_items, prototype, prototype.name)
-            if waiting then add_item(requests_by_itemname, item, quality) end
-            if retain then add_item(retain, item, quality) end
+            add_item(retain, waiting and requests_by_itemname, item, quality)
         end
     end
 
@@ -588,7 +665,7 @@ local function get_construction_requests(factory, retain)
         by_quality.normal = math.max(by_quality.normal or 0, REPAIR_PACK_STOCK)
     end
 
-    return requests_by_itemname
+    return requests_by_itemname, dispatched, partial
 end
 
 local create_or_remove_item_request_proxies -- function stub
@@ -634,10 +711,7 @@ local function cancel_requests(upgrade)
     if next(upgrade.item_request_proxies or {}) then destroy_all_item_request_proxies(upgrade) end
     -- Cancel only our removal order. A waiting stack stays physical until reactivation.
     -- If destruction was refused retain the handle for the next cancellation attempt.
-    local proxy = upgrade.ejection_proxy
-    if proxy and (not proxy.valid or proxy.destroy()) then
-        upgrade.ejection_proxy, upgrade.return_ejection = nil, true
-    end
+    if upgrade.ejection_proxy and cancel_ejection(upgrade) then upgrade.return_ejection = true end
 end
 
 function factorissimo.stop_factory_requests(factory)
@@ -647,13 +721,15 @@ end
 -- Older marks without a fresh queue probe: include networks covering the actual
 -- targets, even if they don't cover the centre. Inspect each network once per job.
 local function assigned_upgrades(factory, entries, first, last)
-    local assigned, seen, in_room = {}, {}, {}
+    local assigned, seen, in_room = nil, {}, {}
     local surface, force = factory.inside_surface, factory.force
     local index, find_networks = surface.index, surface.find_logistic_networks_by_construction_area
-    local previous
+    -- In overlapping coverage the same pair can alternate for hundreds of positions.
+    -- Keep both handles only for this read-only scan. Still discover every network in order.
+    local previous, other
     local function scan(network)
-        if network == previous or not (network and network.valid) then return end
-        previous = network
+        if network == previous or network == other or not (network and network.valid) then return end
+        other, previous = previous, network
         local id = network.network_id
         if seen[id] then return end
         seen[id] = true
@@ -662,7 +738,10 @@ local function assigned_upgrades(factory, entries, first, last)
                 if order.type == defines.robot_order_type.upgrade then
                     local entity, item = order.target, order.item_to_place
                     local unit = item and entity and entity.valid and entity.unit_number
-                    if unit then assigned[unit] = item end
+                    if unit then
+                        assigned = assigned or {}
+                        assigned[unit] = item
+                    end
                 end
             end
         end
@@ -691,7 +770,7 @@ end
 
 local function publish_requests(factory, upgrades, retain, assigned, in_room)
     retain = retain or {}
-    local requests = get_construction_requests(factory, retain)
+    local requests, dispatched, partial = get_construction_requests(factory, retain)
     local surface, force = factory.inside_surface, factory.force
     -- Only reuse this publication's position checks. No world writes or callbacks
     -- intervene; the order, upgrade target and quality still have to match now.
@@ -707,17 +786,18 @@ local function publish_requests(factory, upgrades, retain, assigned, in_room)
             if target and quality then
                 local name, grade = target.name, quality.name
                 local item = placement_item(entity_items, target, name)
-                add_item(retain, item, grade)
-                local order = assigned and assigned[entity.unit_number]
-                if not entry.dispatched and name == entry.name and grade == entry.quality
-                    and not (order and carries_placement(order, item, grade)) then
-                    add_item(requests, item, grade)
-                end
+                local same = name == entry.name and grade == entry.quality
+                local waiting = same and not entry.dispatched
+                local unit = same and (entry.dispatched or assigned) and entity.unit_number
+                local order = waiting and assigned and assigned[unit]
+                if order and carries_placement(order, item, grade) then waiting = false end
+                if same and not waiting then dispatched = remember_target(dispatched, unit, entity) end
+                add_item(retain, waiting and requests, item, grade)
             end
         end
     end
-    local stock = eject_unneeded_items(factory, retain)
-    create_or_remove_item_request_proxies(factory, requests, stock)
+    local stock, returning = eject_unneeded_items(factory, retain)
+    create_or_remove_item_request_proxies(factory, requests, stock, returning, dispatched, partial, retain)
 end
 
 -- is_registered_for_upgrade is O(the force's upgrade queue), not an O(1) flag.
@@ -749,8 +829,17 @@ factorissimo.register_delayed_function("factory_construction_requests", function
         queue.head = queue.head + 1
         local factory = storage.factories[job.id]
         local upgrade = factory and factory.roboport_upgrade
+        -- Release just the stranded pointer when its exact queue entry is consumed.
+        -- No on_load writes, no disposal of unverified helpers, cargo or proxies.
+        local unbound = unbound_jobs and unbound_jobs[job]
+        if unbound then
+            unbound_jobs[job] = nil
+            for owner in pairs(unbound) do
+                if owner ~= upgrade and owner.request_job == job then owner.request_job = nil end
+            end
+        end
         if upgrade and upgrade.request_job == job then
-            if job.force_index and factory.force and factory.force.valid and job.force_index ~= factory.force.index then
+            if job.id ~= factory.id or (job.force_index and factory.force and factory.force.valid and job.force_index ~= factory.force.index) then
                 cancel_requests(upgrade)
             elseif can_request(factory) and upgrade.request_job == job then
                 if not job.all_marks then
@@ -818,6 +907,7 @@ factorissimo.register_delayed_function("factory_construction_requests", function
         factorissimo.execute_later("factory_construction_requests", 1)
     else
         storage.factory_construction_queue = nil
+        unbound_jobs = nil
     end
 end)
 
@@ -848,18 +938,219 @@ factorissimo.on_nth_tick(64, function(event)
     for _, factory in members(group) do update_construction_requests(factory) end
 end)
 
-local function subtract_stock(requests, contents)
+local function subtract_item(requests, name, quality, available)
+    local grades = requests[name]
+    local count = grades and grades[quality]
+    if not count then return end
+    local missing = count - available
+    grades[quality] = missing > 0 and missing or nil
+    if missing <= 0 and not next(grades) then requests[name] = nil end
+end
+
+local function subtract_stock(requests, contents, reserved)
     for _, item in pairs(contents) do
-        local grades = requests[item.name]
-        local count = grades and grades[item.quality]
-        if count then
-            local missing = count - item.count
-            grades[item.quality] = missing > 0 and missing or nil
+        local count = item.count
+        local grades = reserved and reserved[item.name]
+        local held = grades and grades[item.quality]
+        if held then
+            local used = math.min(count, held)
+            count, grades[item.quality] = count - used, held - used
+        end
+        subtract_item(requests, item.name, item.quality, count)
+    end
+end
+
+-- target_item contains prototypes; item_to_place contains names.
+local function order_material(order)
+    local item = order.target_item
+    if item then return item.name.name, item.quality and item.quality.name or "normal", order.target_count end
+    item = order.item_to_place
+    if item then return item.name, item.quality, item.count end
+end
+
+-- A different provider's stock is not in the factory ledger. Bound all of its
+-- direct pickup promises together by what is still physically there, per grade.
+local function provider_stock(providers, source, name, grade)
+    local unit = source.unit_number
+    if not unit then return end
+    local items = providers[unit]
+    if not items then items = {}; providers[unit] = items end
+    local grades = items[name]
+    if not grades then grades = {}; items[name] = grades end
+    if not grades[grade] then
+        local inv = source.get_inventory(defines.inventory.chest)
+        grades[grade] = inv and inv.get_item_count {name = name, quality = grade} or 0
+    end
+    return grades
+end
+
+-- A delivery to another target cannot pay for the chest's own repair reserve.
+local function credit_limit(requests, name, grade)
+    local wanted = requests[name] and requests[name][grade]
+    if not wanted then return 0 end
+    if name == REPAIR_PACK and grade == "normal" then return wanted - REPAIR_PACK_STOCK end
+    return wanted
+end
+
+local function needs_delivery_credit(requests, partial)
+    if not next(requests) then return false end
+    for _, row in pairs(partial) do
+        for _, item in ipairs(row.items) do
+            if item.count > 0 and credit_limit(requests, item.name, item.quality) > 0 then return true end
+        end
+    end
+    return false
+end
+
+local function delivery_supply(robot, pickup, providers, name, grade)
+    if not pickup then
+        local cargo = robot.get_inventory(defines.inventory.robot_cargo)
+        return cargo and cargo.get_item_count {name = name, quality = grade} or 0
+    end
+    local material, quality, count = order_material(pickup)
+    if material ~= name or quality ~= grade or not count or count <= 0 then return 0 end
+    local grades = provider_stock(providers, pickup.target, name, grade)
+    return grades and math.min(count, grades[grade]) or 0, grades
+end
+
+local function credit_delivery(requests, remaining, robot, order, pickup, providers)
+    local name, grade, amount = order_material(order)
+    local wanted = credit_limit(requests, name, grade)
+    if wanted <= 0 or not amount or amount <= 0 then return end
+    local grades, budget
+    for _, item in ipairs(remaining) do
+        if item.name == name and item.quality == grade and item.count > 0 then
+            if not budget then
+                budget, grades = delivery_supply(robot, pickup, providers, name, grade)
+                budget = math.min(wanted, amount, budget)
+                if budget <= 0 then return end
+            end
+            local paid = math.min(budget, item.count)
+            -- This is a private item_requests snapshot, not the live plan.
+            item.count, budget = item.count - paid, budget - paid
+            if grades then grades[grade] = grades[grade] - paid end
+            subtract_item(requests, name, grade, paid)
+            if budget == 0 then return end
         end
     end
 end
 
-create_or_remove_item_request_proxies = function(factory, requests_by_itemname, stock)
+-- A stock covering every target of its grade already covers both waiting and
+-- dispatched jobs. The repair floor is additional policy, not itself a target.
+local function contested_stock(contents, requests, retain)
+    for _, row in ipairs(contents) do
+        local name, grade = row.name, row.quality
+        local wanted = requests[name] and requests[name][grade]
+        if wanted then
+            local total = retain[name] and retain[name][grade]
+            if total and ((total > wanted and total > row.count) or (name == REPAIR_PACK and grade == "normal")) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+local function committed_stock(chest, requests, dispatched, partial)
+    local home = chest.logistic_network
+    local types, reserved, providers = defines.robot_order_type
+    local function scan(network)
+        for _, robot in ipairs(network.construction_robots) do
+            local orders = robot.robot_order_queue
+            local pickup = #orders == 2 and orders[1].type == types.pickup and orders[1]
+            local job = pickup and orders[2] or #orders == 1 and orders[1]
+            if not job then goto continue end
+            local source = pickup and pickup.target
+            -- The pickup total alone includes unrelated consumers. Only reserve our
+            -- stock for a direct pair whose target was excluded from THIS request.
+            if source == chest then
+                if network ~= home or not dispatched or (job.type ~= types.construct and job.type ~= types.upgrade
+                    and job.type ~= types.deliver_items) then goto continue end
+                local target = job.target
+                if target and target.valid and dispatched[target.unit_number] == target then
+                    local name, grade, n = order_material(pickup)
+                    local use, quality, count = order_material(job)
+                    if n and count and name == use and grade == quality and requests[name] and requests[name][grade] then
+                        reserved = reserved or {}
+                        tally(reserved, name, grade, math.min(n, count))
+                    end
+                end
+            elseif partial and job.type == types.deliver_items then
+                -- Storage pickups are already counted by subtract_stock. Other
+                -- providers need an exact pair; after pickup require actual cargo.
+                local target = job.target
+                local pending = target and target.valid and partial[target.unit_number]
+                if not pending or pending.target ~= target then goto continue end
+                if pickup then
+                    if not (source and source.valid and source.type == "logistic-container" and source.force == chest.force
+                        and source.surface == chest.surface and source.logistic_network == network) then goto continue end
+                    providers = providers or {}
+                end
+                credit_delivery(requests, pending.items, robot, job, pickup, providers)
+            end
+            ::continue::
+        end
+    end
+    if home and home.valid then scan(home) end
+    if partial then
+        -- An MK4 can fit a second, disconnected network covering the same request.
+        -- Query the actual targets; visit each additional network once, not once per line.
+        local find_networks, force = chest.surface.find_logistic_networks_by_construction_area, chest.force
+        local seen, previous
+        for _, row in pairs(partial) do
+            local target = row.target
+            if target.valid then
+                for _, network in ipairs(find_networks(target.position, force)) do
+                    if network ~= home and network ~= previous and network.valid then
+                        previous = network
+                        local id = network.network_id
+                        seen = seen or {}
+                        if not seen[id] then seen[id] = true; scan(network) end
+                    end
+                end
+            end
+        end
+    end
+    return reserved
+end
+
+-- A cancelled delivery can leave every slot occupied. Only after the empty-slot
+-- cursor is exhausted, index the unreserved, plain stacks once for this publication.
+local function partial_request_slots(inventory, size, reserved, requests, incoming, proxies)
+    -- Reuse the contents already read for stock accounting. A missing grade or
+    -- an existing order needs no second slot walk. false = still looking.
+    local slots, pending = {}, 0
+    for _, item in pairs(incoming) do
+        local name, grade = item.name, item.quality
+        local wanted, issued = requests[name], proxies[name]
+        if wanted and wanted[grade] and not (issued and issued[grade]) then
+            local prototype = prototypes.item[name]
+            if prototype.type == "item" and prototype.stackable then
+                local found = slots[name]
+                if not found then found = {}; slots[name] = found end
+                if found[grade] == nil then found[grade], pending = false, pending + 1 end
+            end
+        end
+    end
+    if pending == 0 then return slots end
+    for i = 1, size do
+        if not reserved[i] then
+            local stack = inventory[i]
+            local found = stack.valid_for_read and slots[stack.name]
+            if found then
+                local grade = stack.quality.name
+                if found[grade] == false and stack.health == 1 and stack.spoil_tick == 0
+                    and stack.count < stack.prototype.stack_size * STACK_SIZE_MULTIPLIER then
+                    found[grade], pending = i, pending - 1
+                    if pending == 0 then break end
+                end
+            end
+        end
+    end
+    return slots
+end
+
+create_or_remove_item_request_proxies = function(factory, requests_by_itemname, stock, returning, dispatched, deliveries, retain)
     local roboport_upgrade = factory.roboport_upgrade
     if not roboport_upgrade then return end
     roboport_upgrade.item_request_proxies = roboport_upgrade.item_request_proxies or {}
@@ -871,8 +1162,28 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname, 
     local storage = roboport_upgrade.storage
     if not (storage and storage.valid) then return end
 
-    subtract_stock(requests_by_itemname, requester_inventory.get_contents())
-    subtract_stock(requests_by_itemname, stock or storage.get_inventory(defines.inventory.chest).get_contents())
+    local incoming = requester_inventory.get_contents()
+    stock = stock or storage.get_inventory(defines.inventory.chest).get_contents()
+    -- When no excluded job can reserve stock, ordinary supply and cargo are
+    -- additive. Keep the original order for demand above the repair-pack floor:
+    -- that floor limits cargo credit, not what the chest itself can supply.
+    local after_stock = deliveries and not dispatched and credit_limit(requests_by_itemname, REPAIR_PACK, "normal") <= 0
+    local reserved
+    if deliveries and not after_stock then
+        reserved = committed_stock(storage, requests_by_itemname, dispatched, deliveries)
+    end
+    subtract_stock(requests_by_itemname, incoming)
+    if returning then subtract_item(requests_by_itemname, returning.name, returning.quality.name, returning.count) end
+    if not deliveries and dispatched and contested_stock(stock, requests_by_itemname, retain) then
+        reserved = committed_stock(storage, requests_by_itemname, dispatched)
+    end
+    subtract_stock(requests_by_itemname, stock, reserved)
+    if after_stock and needs_delivery_credit(requests_by_itemname, deliveries) then
+        -- Keep even the covered positions: one may reveal another serving network.
+        committed_stock(storage, requests_by_itemname, nil, deliveries)
+    end
+    -- Typically the repair reserve is already stocked. Old proxies still require cleanup.
+    if not next(requests_by_itemname) and not next(item_request_proxies) then return end
 
     -- forget delivered proxies, destroy the ones that are no longer needed, remember the slots of the rest
     local already_occupied_inventory_indexes = {}
@@ -906,6 +1217,7 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname, 
     end
 
     local cursor, size = 1, #requester_inventory
+    local partial
     for item_name, requests_by_quality in pairs(requests_by_itemname) do
         local grades = item_request_proxies[item_name]
         for quality, count in pairs(requests_by_quality) do
@@ -918,10 +1230,21 @@ create_or_remove_item_request_proxies = function(factory, requests_by_itemname, 
                 end
                 cursor = cursor + 1
             end
+            if not next_available_inventory_slot and not key and next(incoming) then
+                partial = partial or partial_request_slots(requester_inventory, size, already_occupied_inventory_indexes,
+                    requests_by_itemname, incoming, item_request_proxies)
+                next_available_inventory_slot = partial[item_name] and partial[item_name][quality]
+            end
             if not next_available_inventory_slot then goto next_request end
 
-            count = math.min(count, prototypes.item[item_name].stack_size * STACK_SIZE_MULTIPLIER)
-            if key and proxy_counts[key] == count then goto next_request end
+            local capacity = prototypes.item[item_name].stack_size * STACK_SIZE_MULTIPLIER
+            if (key or partial) and next(incoming) then
+                -- Also bound a live order if demand grows between two deliveries.
+                local stack = requester_inventory[next_available_inventory_slot]
+                if stack.valid_for_read then capacity = capacity - stack.count end
+            end
+            count = math.min(count, capacity)
+            if count <= 0 or (key and proxy_counts[key] == count) then goto next_request end
             local insert_plan = {{
                 id = {
                     name = item_name,
@@ -960,18 +1283,25 @@ factorissimo.on_nth_tick(43, function()
         local requester = roboport_upgrade.requester
         local storage = roboport_upgrade.storage
         local requester_inventory = requester.get_inventory(defines.inventory.chest)
-        if requester_inventory.is_empty() then goto continue end
+        local empty = requester_inventory.is_empty()
+        if empty and not roboport_upgrade.return_ejection then goto continue end
         local storage_inventory = storage.get_inventory(defines.inventory.chest)
-        if storage_inventory.is_full() then goto continue end
-
-        for i = 1, #requester_inventory do
-            local stack = requester_inventory[i]
-            if stack.valid_for_read then
-                local count = stack.count
-                -- Keep slot priority and the 50x requester stacks; the engine moves only what fits.
-                local inserted = storage_inventory.transfer_from_stack(stack)
-                if inserted < count and storage_inventory.is_full() then break end
+        if not empty and not storage_inventory.is_full() then
+            for i = 1, #requester_inventory do
+                local stack = requester_inventory[i]
+                if stack.valid_for_read then
+                    local count = stack.count
+                    -- Keep slot priority and the 50x requester stacks; the engine moves only what fits.
+                    local inserted = storage_inventory.transfer_from_stack(stack)
+                    if inserted < count and storage_inventory.is_full() then break end
+                end
             end
+        end
+        -- A blocked return is already counted as supply. Retry after ordinary imports,
+        -- even with an empty requester, without waiting for another complete mark scan.
+        if roboport_upgrade.return_ejection and not roboport_upgrade.ejection_proxy then
+            local slot = roboport_upgrade.ejector.get_inventory(defines.inventory.chest)[1]
+            return_to_storage(roboport_upgrade, storage_inventory, slot)
         end
 
         ::continue::

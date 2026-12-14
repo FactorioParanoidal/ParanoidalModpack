@@ -85,7 +85,7 @@ factorissimo.on_nth_tick(15, function(event)
     for _, factory in pairs(factorissimo.factory_group(group)) do
         batch = batch or {chunk = {0, 0}}
         local released = move_pollution(factory, batch)
-        launches = sample_factory(factory, released, tick, launches) or launches
+        launches = sample_factory(factory, released, tick, launches, batch) or launches
     end
 end)
 

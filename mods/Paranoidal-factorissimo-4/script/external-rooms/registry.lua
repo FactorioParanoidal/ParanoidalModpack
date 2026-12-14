@@ -511,16 +511,22 @@ function Registry.remove_binding(binding)
     w.cleanup[binding.id] = nil
     exclude(w.by_surface, binding.surface_index, binding.id)
     binding.host = nil
+    Registry.compact_cleared(binding)
+end
 
-    -- Keep v1 terminal answers (including provider, kind key, revision and errors)
-    -- and the plot high-water mark. Only a completed cleanup can retire live geometry.
-    if binding.state ~= "cleared" or w.notifications[binding.id] or w.visitors[binding.id]
-        or binding.unresolved_bodies or binding.pending_by_player and next(binding.pending_by_player) then return end
+-- Final delivery can follow cleanup and even a rebind of the same host. Retire only
+-- this record's geometry, never the indexes, v1 terminal answers or plot history.
+function Registry.compact_cleared(binding)
+    if binding.state ~= "cleared" or not binding.entry_locked or binding.host or binding.unresolved_bodies
+        or binding.pending_by_player and next(binding.pending_by_player) then return end
+    local s = state()
+    local w = work(s)
+    if s.bindings[binding.id] ~= binding or w.cleanup[binding.id] or w.notifications[binding.id] or w.visitors[binding.id] then return end
     binding.registration, binding.pending_by_player = nil, nil
     binding.x, binding.y, binding.direction, binding.surface_index = nil, nil, nil, nil
     binding.host_name, binding.force_index = nil, nil
     local room = binding.room_id and s.rooms[binding.room_id]
-    if room and room.binding_id == binding.id and room.state == "cleared" then
+    if room and room.binding_id == binding.id and room.state == "cleared" and s.rooms_by_plot[room.plot] ~= room.id then
         room.surface, room.surface_index, room.x, room.y, room.retry_tick = nil, nil, nil, nil, nil
     end
 end

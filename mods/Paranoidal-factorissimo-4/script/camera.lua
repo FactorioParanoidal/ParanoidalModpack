@@ -5,6 +5,7 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
 end)
 
 local PREVIEW_MODE_SETTING = "Factorissimo2-factory-preview-mode"
+local LIGHTS = "factory-interior-upgrade-lights"
 
 -- Per-player preview mode. Derived only from the map settings and dropped when the setting changes,
 -- so it is the same on every client.
@@ -85,7 +86,7 @@ local function update_camera(player)
     local selected = player.selected
     if not (selected and selected.valid and has_layout(selected.name)) then unset_camera(player); return end
     local factory = storage.factories_by_entity[selected.unit_number]
-    if not may_view(player, factory) or factory.building ~= selected then unset_camera(player); return end
+    if not may_view(player, factory) or factory.inactive or factory.building ~= selected then unset_camera(player); return end
     -- Screen pixels per tile are 32 * zoom * display_density_scale: since 2.0.7 the world view is scaled by the
     -- display density on high-DPI Windows displays like on Retina (4K with Windows scaling 150-200 %).
     -- Without the density factor the preview was drawn smaller and shifted towards the screen centre there.
@@ -131,8 +132,8 @@ local function update_camera(player)
 end
 
 local function set_camera(player, factory)
-    local has_tech = player.force.technologies["factory-interior-upgrade-lights"].researched
-    if not has_tech then return false end
+    local tech = player.force.technologies[LIGHTS]
+    if not (tech and tech.researched) then return false end
 
     if not may_view(player, factory) or factory.inactive then return false end
     local inside_surface = factory.inside_surface
@@ -246,6 +247,20 @@ unset_camera = function(player)
     hide_frame(screen.factory_minimap_frame)
 end
 
+-- Revoke existing fancy previews on research loss without polling technology every tick.
+factorissimo.on_event({defines.events.on_research_reversed, defines.events.on_force_reset,
+    defines.events.on_technology_effects_reset}, function(event)
+    local active, research = storage.fancy_preview_active, event.research
+    if not active or not next(active) or (research and research.name ~= LIGHTS) then return end
+    local force = research and research.force or event.force
+    local tech = force.technologies[LIGHTS]
+    if tech and tech.researched then return end
+    for index in pairs(active) do
+        local player = game.get_player(index)
+        if player and player.force == force then unset_camera(player) end
+    end
+end)
+
 local saved_factory_of_stack = factorissimo.saved_factory_of_stack
 
 local function update_factory_preview(player)
@@ -315,7 +330,8 @@ local function check_remote(player, removed)
         player.exit_remote_view()
         -- The engine can refuse exit on a platform or in flight. Move only the
         -- remote camera, and only if it is still looking at the revoked room.
-        if player.valid and player.controller_type == defines.controllers.remote and target.inside_surface == player.surface
+        if player.valid and not views[player.index] and player.controller_type == defines.controllers.remote
+            and target.inside_surface == player.surface
             and find_surrounding_factory(player.surface, player.position) == target then
             player.set_controller {type = defines.controllers.remote, surface = player.physical_surface, position = player.physical_position}
         end
@@ -339,13 +355,15 @@ end
 
 local function refresh_player_preview(event)
     local player = game.get_player(event.player_index)
-    if player then check_remote(player); update_factory_preview(player) end
+    if not player then return end
+    check_remote(player)
+    if player.valid then update_factory_preview(player) end
 end
 
 function factorissimo.refresh_view_permissions()
     for _, player in pairs(game.connected_players) do
         check_remote(player)
-        update_factory_preview(player)
+        if player.valid then update_factory_preview(player) end
     end
 end
 factorissimo.on_event({defines.events.on_force_friends_changed, defines.events.on_forces_merged}, function()
@@ -399,16 +417,26 @@ local function camera_teleport(player, surface, position)
         return
     end
 
+    local opened = player.opened
     player.set_controller {
         type = defines.controllers.remote,
         position = position,
         surface = surface
     }
+    if not player.valid then return end
     storage.factory_remote_views = storage.factory_remote_views or {}
+    -- A redirect must not replace a newer room binding or close a newly opened window.
+    local here = player.position
+    if player.controller_type ~= defines.controllers.remote or player.surface ~= surface
+        or find_surrounding_factory(player.surface, here) ~= target
+        or (not target and (here.x ~= (position.x or position[1]) or here.y ~= (position.y or position[2]))) then
+        check_remote(player)
+        return
+    end
     storage.factory_remote_views[player.index] = target and target.id
-    check_remote(player)
+    if target and not may_view(player, target) then check_remote(player); return end
     player.zoom = 0.6
-    player.opened = nil
+    if player.opened == opened then player.opened = nil end
 end
 factorissimo.camera_teleport = camera_teleport
 

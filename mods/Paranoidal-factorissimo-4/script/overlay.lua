@@ -1,4 +1,43 @@
+-- A copy is applied only to a fresh controller. Stage the new sections before removing
+-- the original: an optional add_section failure must not erase the existing settings.
+local function apply_display(factory, settings, restoring, description)
+    local controller = factory.inside_overlay_controller
+    local behavior = controller.get_or_create_control_behavior()
+    local function refused()
+        log("Factorissimo: could not copy display sections for factory #" .. tostring(factory.id))
+    end
+    if not behavior or controller.force ~= factory.force then return refused() end
+    local previous = behavior.sections_count
+    -- An event listener may have installed its own sections on the new building.
+    if previous > 1 or (previous == 1 and not behavior.sections[1].is_manual) then return refused() end
+    local function rollback()
+        for i = behavior.sections_count, previous + 1, -1 do behavior.remove_section(i) end
+        return refused()
+    end
+    for _, saved in ipairs(settings.sections) do
+        local group = saved.group
+        -- A group deleted during repair must not be recreated or written through by a stale copy.
+        if restoring and group ~= "" and not factory.force.get_logistic_group(group, defines.logistic_group_type.with_trash) then
+            group = "" -- keep the saved filters private
+        end
+        local section = behavior.add_section(group)
+        if not (section and section.is_manual and section.group == group) then return rollback() end
+        section.active, section.multiplier = saved.active, saved.multiplier
+        -- Rejoin a live group, never overwrite its current contents with an older snapshot.
+        -- A private snapshot may refer to a prototype removed by a configuration change.
+        if group == "" and not pcall(function() section.filters = saved.filters end) then return rollback() end
+    end
+    if previous == 1 and not behavior.remove_section(1) then return rollback() end
+    behavior.enabled = settings.enabled
+    if description then controller.combinator_description = description end
+    factorissimo.update_overlay(factory)
+end
+
 local function build_display_upgrade(factory)
+    local pending = factory.display_repair
+    if pending and not (pending.force and pending.force.valid and pending.force == factory.force) then
+        factory.display_repair, pending = nil, nil
+    end
     if not factory.force.technologies["factory-interior-upgrade-display"].researched then return end
     if factory.inside_overlay_controller and factory.inside_overlay_controller.valid then return end
     if not factory.inside_surface or not factory.inside_surface.valid then return end
@@ -13,11 +52,18 @@ local function build_display_upgrade(factory)
         force = factory.force,
         quality = factory.quality
     }
-    if not controller then factorissimo.retry_infrastructure(factory); return end
+    if not controller then
+        -- false marks an actual refused creation, not a locked or custom layout without a display.
+        factory.display_repair = pending or false
+        factorissimo.retry_infrastructure(factory)
+        return
+    end
     controller.minable_flag = false -- Factorio 2.1: LuaEntity::minable is read-only
     controller.destructible = false
     controller.rotatable = false
     factory.inside_overlay_controller = controller
+    factory.display_repair = nil
+    if pending then apply_display(factory, pending, true, pending.description) end
 end
 factorissimo.build_display_upgrade = build_display_upgrade
 
@@ -25,7 +71,7 @@ local sprite_path_translation = {
     virtual = "virtual-signal",
 }
 local function draw_overlay_sprite(signal, target_entity, offset, scale, id_table)
-    local sprite_name = (sprite_path_translation[signal.type] or signal.type) .. "/" .. signal.name
+    local sprite_name = (sprite_path_translation[signal.type] or signal.type or "item") .. "/" .. signal.name
     if target_entity.valid then
         local sprite_data = {
             sprite = sprite_name,
@@ -111,7 +157,7 @@ local function overlay_icons(control_behavior)
         if section.active then
             for _, filter in pairs(section.filters) do
                 local value = filter.value
-                if value then
+                if value and value.name then
                     icons[#icons + 1] = value
                     parts[#parts + 1] = tostring(value.type) .. "/" .. tostring(value.name) .. "/" .. tostring(value.quality)
                 end
@@ -153,7 +199,7 @@ local function update_overlay(factory, draw_onto)
     local icons, signature
     if controller and controller.valid then
         local control_behavior = controller.get_or_create_control_behavior()
-        if control_behavior.enabled then icons, signature = overlay_icons(control_behavior) end
+        if control_behavior and control_behavior.enabled then icons, signature = overlay_icons(control_behavior) end
     end
 
     if draw_onto then
@@ -181,28 +227,27 @@ local function copy_overlay_between_factory_buildings(source, destination)
     local source_controller = source.inside_overlay_controller
     local destination_controller = destination.inside_overlay_controller
 
-    if not source_controller or not destination_controller then return end
-    if not source_controller.valid or not destination_controller.valid then return end
+    if source == destination or not (source.force and source.force.valid and source.force == destination.force) then return end
+    local ready = destination_controller and destination_controller.valid
+    if not ready and destination.display_repair == nil then return end
 
-    local source_control_behavior = source_controller.get_or_create_control_behavior()
-    local destination_control_behavior = destination_controller.get_or_create_control_behavior()
-
-    destination_control_behavior.enabled = source_control_behavior.enabled
-
-    -- Remove all sections from the destination controller
-    for i = #destination_control_behavior.sections, 1, -1 do
-        destination_control_behavior.remove_section(i)
+    -- Keep only values, not the source controller or its LuaLogisticSection handles.
+    local settings = source.display_repair
+    if source_controller and source_controller.valid then
+        if source_controller == destination_controller or source_controller.force ~= source.force then return end
+        local behavior = source_controller.get_or_create_control_behavior()
+        if not behavior then return end
+        local description = source_controller.combinator_description
+        if ready then return apply_display(destination, behavior, false, description) end
+        settings = {force = source.force, enabled = behavior.enabled, description = description,
+            sections_count = behavior.sections_count, sections = {}}
+        for i, section in ipairs(behavior.sections) do
+            settings.sections[i] = {active = section.active, multiplier = section.multiplier,
+                group = section.group, filters = section.filters}
+        end
     end
-
-    -- Copy all sections from the source controller
-    for _, section in pairs(source_control_behavior.sections) do
-        local new_section = destination_control_behavior.add_section(section.group)
-        new_section.active = section.active
-        new_section.multiplier = section.multiplier
-        new_section.filters = section.filters
-    end
-
-    factorissimo.update_overlay(destination)
+    if not settings or settings.force ~= destination.force then return end
+    if ready then apply_display(destination, settings, true, settings.description) else destination.display_repair = settings end
 end
 factorissimo.copy_overlay_between_factory_buildings = copy_overlay_between_factory_buildings
 
@@ -213,7 +258,8 @@ local function update_overlay_of_controller(entity)
     if factory and factory.inside_overlay_controller == entity then update_overlay(factory) end
 end
 
-factorissimo.on_event(defines.events.on_gui_closed, function(event)
+-- A blueprint can update an existing controller without opening its GUI or changing a slot.
+factorissimo.on_event({defines.events.on_gui_closed, defines.events.on_blueprint_settings_pasted}, function(event)
     update_overlay_of_controller(event.entity)
 end)
 

@@ -151,14 +151,23 @@ local function shade_vertices(area, holes)
     return vertices
 end
 
-local function update_marks(view, factory, snapshot, row, viewers, area)
+local function update_marks(view, factory, snapshot, row, viewers, area, geometry)
     local marks, changed = {}, false
+    local positions, boxes = geometry and geometry.positions, geometry and geometry.boxes
     local lo, hi = area[1], area[2]
     for i, entity in ipairs(snapshot.machines) do
         if entity.valid and entity.surface == factory.inside_surface and entity.force == factory.force then
-            local p = entity.position
+            local p = positions and positions[i]
+            if not p then
+                p = entity.position
+                if positions then positions[i] = p end
+            end
             if p.x >= lo[1] and p.x < hi[1] and p.y >= lo[2] and p.y < hi[2] then
-                local unit, box = entity.unit_number, entity.bounding_box
+                local unit, box = entity.unit_number, boxes and boxes[i]
+                if not box then
+                    box = entity.bounding_box
+                    if boxes then boxes[i] = box end
+                end
                 local tl, br = box.left_top, box.right_bottom
                 local l, t, r, b = tl.x - p.x, tl.y - p.y, br.x - p.x, br.y - p.y
                 local flags = snapshot.matches[i]
@@ -224,7 +233,7 @@ function M.has_station_panel(state)
     return row and row.marker and row.marker.valid or false
 end
 
-function M.redraw(player)
+function M.redraw(player, geometry)
     local sessions = views()
     local view = sessions and sessions[player.index]
     if not view then return end
@@ -259,7 +268,8 @@ function M.redraw(player)
     local repaint = row and snapshot and (view.paint_snapshot ~= snapshot or view.paint_row ~= row)
     local shade = view.hover and snapshot and not M.has_station_panel(state)
     local area = (repaint or shade) and factorissimo.factory_interior_area(factory)
-    local changed = repaint and update_marks(view, factory, snapshot, row, viewers, area)
+    if geometry and geometry.snapshot ~= snapshot then geometry = nil end
+    local changed = repaint and update_marks(view, factory, snapshot, row, viewers, area, geometry)
     if shade then
         update_mask(view, factory, viewers, area, changed)
     else
@@ -267,10 +277,10 @@ function M.redraw(player)
     end
 end
 
-local function redraw_viewers(floor)
+local function redraw_viewers(floor, geometry)
     for index in pairs(floor.players) do
         local player = game.get_player(index)
-        if player and player.valid then M.redraw(player) else M.drop(index) end
+        if player and player.valid then M.redraw(player, geometry) else M.drop(index) end
     end
 end
 
@@ -284,13 +294,17 @@ function M.update(factory, machines, matches, speed, efficiency)
     -- Keep a recently used snapshot until the next sample so hovering repeatedly
     -- cannot force a new scan. Unobserved rooms retain no per-machine view data.
     if not floor then return end
-    if not next(floor.players) then
+    local first = next(floor.players)
+    if not first then
         storage.factory_specialization_inspection_floors[factory.id] = nil
         return
     end
     if not matches then return end
     floor.snapshot = {machines = machines, matches = matches, tiers = {speed, efficiency}}
-    redraw_viewers(floor)
+    -- Machine order is fixed for this synchronous redraw. Only share geometry, never
+    -- a player's eligibility, highlights or mask. A separate hover reads live values.
+    local geometry = next(floor.players, first) and {snapshot = floor.snapshot, positions = {}, boxes = {}}
+    redraw_viewers(floor, geometry)
 end
 
 function M.position_changed(event)

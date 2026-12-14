@@ -13,6 +13,7 @@ factorissimo.on_event(factorissimo.events.on_init(), function()
 end)
 factorissimo.on_event(defines.events.on_forces_merged, Passages.rebuild)
 factorissimo.on_event(defines.events.on_player_removed, function(event)
+    if storage.last_player_teleport then storage.last_player_teleport[event.player_index] = nil end
     local returns = storage.factory_travel_returns
     if returns then returns[event.player_index] = nil end
 end)

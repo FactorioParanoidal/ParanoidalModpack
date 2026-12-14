@@ -31,7 +31,11 @@ end)
 factorissimo.on_event(defines.events.on_pre_player_left_game, function(event) Visits.before_logout(event.player_index) end)
 factorissimo.on_event(defines.events.on_player_left_game, function(event) Visits.player_left(event.player_index) end)
 factorissimo.on_event(defines.events.on_player_joined_game, function(event) Visits.player_joined(event.player_index) end)
-factorissimo.on_event(defines.events.on_pre_player_removed, function(event) Visits.player_removed(event.player_index) end)
+-- Rescue the body before deletion. Afterwards discard any hold left by a failed
+-- rescue or request queued by a later pre-removal handler, not the incident itself.
+factorissimo.on_event({defines.events.on_pre_player_removed, defines.events.on_player_removed}, function(event)
+    Visits.player_removed(event.player_index)
+end)
 factorissimo.on_event(defines.events.on_player_died, function(event) Visits.player_lost(event.player_index) end)
 factorissimo.on_event(defines.events.on_entity_died, function(event)
     if event.entity.valid and event.entity.type == "character" then Visits.body_died(event.entity) end

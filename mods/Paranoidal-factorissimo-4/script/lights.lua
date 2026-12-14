@@ -26,7 +26,8 @@ end
 
 local function refresh_floor(index)
     local floors = storage.factory_floor_lighting
-    local state = floors[index]
+    -- The delayed queue runs before the first writable-tick rebuild on a legacy load.
+    local state = floors and floors[index]
     if not state then return end
     state.queued = false
     local surface = game.get_surface(index)
@@ -44,9 +45,11 @@ local function refresh_floor(index)
     local daytime = mode == "day" and 0 or 0.5
     if surface.daytime ~= daytime then surface.daytime = daytime end
     if not surface.freeze_daytime then surface.freeze_daytime = true end
-    if (state.mode == "mixed") ~= (mode == "mixed") then
+    if state.mode == "unknown" or (state.mode == "mixed") ~= (mode == "mixed") then
         for _, factory in pairs(storage.surface_factories[index] or {}) do
-            if factory.ceiling_light_researched ~= nil then update_room_light(factory, mode == "mixed") end
+            if factory.inside_surface == surface and factory.ceiling_light_researched ~= nil then
+                update_room_light(factory, mode == "mixed")
+            end
         end
     end
     state.mode = mode
@@ -63,17 +66,42 @@ local function adjust_count(state, lit, delta)
     if lit then state.lit = state.lit + delta else state.dark = state.dark + delta end
 end
 
+-- A missing floor entry does not imply all its rooms are new. Recover the
+-- pre-change counts on first use, including packed rooms but not legacy aliases.
+local function floor_state(index, factory)
+    local floors = storage.factory_floor_lighting or {}
+    local state = floors[index]
+    if state then return state end
+    storage.factory_floor_lighting = floors
+    state = {lit = 0, dark = 0}
+    floors[index] = state
+    local seen = {[factory] = true}
+    local old = factory.ceiling_light_researched
+    if old ~= nil then adjust_count(state, old, 1) end
+    for _, room in pairs(storage.surface_factories[index] or {}) do
+        local lit = room.ceiling_light_researched
+        if lit ~= nil and not seen[room] and room.inside_surface == factory.inside_surface then
+            seen[room] = true
+            adjust_count(state, lit, 1)
+        end
+    end
+    -- Even a transition back to daylight must clear leftover individual lights.
+    if state.lit + state.dark > 0 then state.mode = "unknown" end
+    return state
+end
+
 function factorissimo.clear_factory_lights(factory)
     clear_room_light(factory)
     local old = factory.ceiling_light_researched
     if old == nil then return end
-    factory.ceiling_light_researched = nil
     local surface = factory.inside_surface
-    if not (surface and surface.valid) then return end
-    local state = storage.factory_floor_lighting and storage.factory_floor_lighting[surface.index]
-    if not state then return end
-    adjust_count(state, old, -1)
-    queue_floor(surface.index, state)
+    if surface and surface.valid then
+        local index = surface.index
+        local state = floor_state(index, factory)
+        adjust_count(state, old, -1)
+        queue_floor(index, state)
+    end
+    factory.ceiling_light_researched = nil
 end
 
 function factorissimo.build_lights_upgrade(factory)
@@ -86,11 +114,8 @@ function factorissimo.build_lights_upgrade(factory)
     end
     local tech = force.technologies[LIGHT_TECH]
     local researched = not permablack and tech ~= nil and tech.researched
-    local floors = storage.factory_floor_lighting or {}
-    storage.factory_floor_lighting = floors
     local index = surface.index
-    local state = floors[index] or {lit = 0, dark = 0}
-    floors[index] = state
+    local state = floor_state(index, factory)
     local old = factory.ceiling_light_researched
     if old ~= researched then
         if old ~= nil then adjust_count(state, old, -1) end

@@ -491,7 +491,10 @@ factorissimo.on_event(defines.events.on_tick, function(event)
         elseif state.dirty then
             state.last_output = 0
         elseif state.last_tick ~= event.tick then
-            local produced, network = 0, helper.electric_network_id
+            local before, produced = helper.energy, 0
+            -- Refill clamps to capacity and never subtracts energy. Only the buffer
+            -- survives this tick, so discarded surplus needs no generator reads.
+            local network = before < state.capacity and helper.electric_network_id
             if network then
                 local surface_index = factory.inside_surface.index
                 local left, right = state.bounds[1], state.bounds[2]
@@ -514,7 +517,6 @@ factorissimo.on_event(defines.events.on_tick, function(event)
                     end
                 end
             end
-            local before = helper.energy
             state.last_output = math.max(0, (state.last_buffer or before) - before)
             helper.energy = credit.refill(before, produced, state.multiplier, state.capacity)
             state.last_buffer, state.last_tick = helper.energy, event.tick
