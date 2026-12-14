@@ -36,8 +36,8 @@ function flib_locale.of_item(item)
   --- @type data.PrototypeBase?
   local prototype
   if item.place_result then
-    type_name = "entity"
-    prototype = flib_prototypes.get("entity", item.place_result) --[[@as data.PrototypeBase]]
+    local entity = flib_prototypes.get("entity", item.place_result) --[[@as data.EntityPrototype]]
+    return entity.localised_name or { "entity-name." .. entity.name }
   elseif item.place_as_equipment_result then
     type_name = "equipment"
     prototype = flib_prototypes.get("equipment", item.place_as_equipment_result) --[[@as data.PrototypeBase]]
@@ -65,12 +65,25 @@ function flib_locale.of_recipe(recipe)
   local main_product = recipe.main_product -- LuaLS gets confused if we don't assign to a local.
   if main_product == "" then
     return { "recipe-name." .. recipe.name }
-  elseif main_product and main_product == recipe.name then
-    return flib_locale.of_item(flib_prototypes.get("item", main_product))
   end
   local results = recipe.results
-  if results and #results == 1 and results[1].name == recipe.name then
-    return flib_locale.of_item(flib_prototypes.get("item", results[1].name))
+  if (main_product and main_product == recipe.name) or (results and #results == 1 and results[1].name == recipe.name) then
+    -- Keep the existing item lookup for incomplete or ambiguous main products.
+    local fluid = false
+    if type(results) == "table" then
+      for i, result in pairs(results) do
+        if type(result) == "table" and result.name == recipe.name then
+          fluid = result.type == "fluid" and type(i) == "number" and i >= 1 and i % 1 == 0
+          if not fluid then
+            break
+          end
+        end
+      end
+    end
+    if fluid then
+      return flib_locale.of("fluid", recipe.name)
+    end
+    return flib_locale.of_item(flib_prototypes.get("item", recipe.name))
   end
   return { "recipe-name." .. recipe.name }
 end

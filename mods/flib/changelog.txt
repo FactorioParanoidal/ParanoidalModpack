@@ -10,6 +10,7 @@ Date: 2026-06-25
     - Russian hardcoded error-message literals: 28, the 0.16.5 translations carried over and the two new flib_array messages translated; technical identifiers and format parameters are unchanged.
     - ru: the mod name is the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Paranoidal: Use the placed entity’s name for item locale keys and resolve same-name fluid products as fluids in flib_locale.
     - Paranoidal: restore the dictionary progress count at the start of a retried batch so partial replies are not counted twice. Refresh the progress window only once on a successful retry.
     - Fixed missing localisation for the `flib_dictionary` module.
     - Stale `on-tick-n` identifiers no longer cancel another task in a reused slot.
