@@ -282,6 +282,8 @@ local function prepMap(surface, manual)
 
     universe.baseGeneration = (universe.baseGeneration or 0) + 1
     map.baseGeneration = universe.baseGeneration
+    -- Only maps already present in an old save may adopt untagged builder arrivals.
+    map.requireBuilderGeneration = true
     map.processedChunks = 0
     map.processQueue = {}
     map.chunkQueueSlots = {}
@@ -1341,7 +1343,8 @@ local function onBuilderArrived(event)
 				end
 			end
 			if #members > 0 then
-				members.mapGeneration = map.baseGeneration
+				members.mapGeneration = map.baseGeneration or 0
+				members.surfaceIndex = map.surface.index
 				universe.nonRampantBuilders[group] = members
 			end	
 		end

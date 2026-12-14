@@ -757,11 +757,25 @@ function aiAttackWave.formStrikeSquads(map, position, units, searchRadius, tick)
 end
 
 ---- emulation of base building
+local function builderMap(universe, members, surface)
+    local index = surface.index
+    local map = universe.maps[index]
+    if not map or map.surface ~= surface or (members.surfaceIndex and members.surfaceIndex ~= index) then return end
+    -- Old arrivals have no tag, even on maps that already had a generation.
+    -- Zero distinguishes an arrival on a legacy map from an untagged one.
+    local generation = map.baseGeneration or 0
+    if members.mapGeneration == nil and not map.requireBuilderGeneration then
+        members.mapGeneration = generation
+    end
+    if members.mapGeneration ~= generation then return end
+    if not members.surfaceIndex then members.surfaceIndex = index end
+    return map
+end
+
 function aiAttackWave.processNonRampantBuilders(universe, tick)
 	for group, members in pairs (universe.nonRampantBuilders) do
         if group.valid then
-            local map = universe.maps[group.surface.index]
-            if not map or (members.mapGeneration and members.mapGeneration ~= map.baseGeneration) then
+            if not builderMap(universe, members, group.surface) then
                 universe.nonRampantBuilders[group] = nil
             end
         else
@@ -772,9 +786,9 @@ function aiAttackWave.processNonRampantBuilders(universe, tick)
                 local cmd = entity.valid and entity.type == "unit" and entity.commandable
                 if cmd and not cmd.parent_group and entity.force.name == "enemy" and not isForeign(entity.name)
                         and not (champions and champions[entity.unit_number]) then
-                    if not newGroup then
-                        map = universe.maps[entity.surface.index]
-                        if not map or (members.mapGeneration and members.mapGeneration ~= map.baseGeneration) then break end
+                    if not newGroup and (not members.surfaceIndex or members.surfaceIndex == entity.surface.index) then
+                        map = builderMap(universe, members, entity.surface)
+                        if not map then break end
                         newGroup = map.surface.create_unit_group{position = entity.position, force = entity.force}
                     end
                     if newGroup and entity.surface == map.surface then newGroup.add_member(entity) end
@@ -855,10 +869,20 @@ local function buildSite(universe, surface, entity, count)
     local scanner = worm and "chunk-scanner-turret-rampant" or "chunk-scanner-nest-rampant"
     local position = surface.find_non_colliding_position(scanner, entity.position, SETTLE_SEARCH_RADIUS, 1, true)
     if not position then
-        local small = worm and "chunk-scanner-turret-small-rampant" or "chunk-scanner-nest-small-rampant"
-        position = settleAmongPlayerBuildings(universe, surface, small, entity.position)
+        scanner = worm and "chunk-scanner-turret-small-rampant" or "chunk-scanner-nest-small-rampant"
+        position = settleAmongPlayerBuildings(universe, surface, scanner, entity.position)
     end
-    return name, position
+    if not position or surface.can_place_entity{name = name, position = position, force = entity.force} then
+        return name, position
+    end
+    -- Scanners ignore units and can select the builder's own tile. Search once
+    -- with the actual structure, keeping the original radius and clearance.
+    position = surface.find_non_colliding_position(name, entity.position, SETTLE_SEARCH_RADIUS, 1, true)
+    if position and surface.can_place_entity{name = scanner, position = position, force = entity.force}
+            and surface.can_place_entity{name = name, position = position, force = entity.force} then
+        return name, position
+    end
+    return name, nil
 end
 
 function aiAttackWave.processBuilders(universe, tick)
@@ -895,7 +919,7 @@ function aiAttackWave.processBuilders(universe, tick)
                         attempts = attempts + 1
                         buildData.cursor = index + 1
                         local entityName, newPosition = buildSite(universe, surface, entity, buildData.builded)
-                        if newPosition and surface.can_place_entity{name = entityName, position = newPosition, force = entity.force} then
+                        if newPosition then
                             -- No raised events until both steps commit. A failed spend
                             -- rolls back only the provisional enemy structure.
                             local newEntity = surface.create_entity{name = entityName, position = newPosition,
