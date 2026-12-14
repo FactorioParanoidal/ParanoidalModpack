@@ -27,6 +27,7 @@ function Moving:get_destination()
 end
 
 function Moving:clear_path()
+    util.restore_waypoints(self)
     for _, node in pairs(self.path or {}) do
         if node.rendering and node.rendering.valid then node.rendering.destroy() end
         node.rendering = nil
@@ -64,7 +65,7 @@ end
 function Moving:render_path_to_node()
     if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
     self.next_node_render = nil
-    local node = self.path[1]
+    local node = self.path[self.path_tail or 1]
     if not node then return end
     self.next_node_render = rendering.draw_line
         {
@@ -128,17 +129,17 @@ function Moving:finish(reached)
 end
 
 function Moving:move_to_next_node()
-    local node = self.path[1]
+    local node = self.path[self.path_tail or 1]
     --self.character:print("Reached a waypoint.")
     --self.character.entity.teleport(node.position)
-    table.remove(self.path, 1)
+    util.drop_waypoints(self, 1)
     if node.rendering and node.rendering.valid then node.rendering.destroy() end
     node.rendering = nil
     self:render_path_to_node()
 end
 
 function Moving:follow_path()
-    local node = self.path[1]
+    local node = self.path[self.path_tail or 1]
     if not node then
         self:finish(true)
         return
@@ -151,7 +152,7 @@ function Moving:follow_path()
         self:move_to_next_node()
     end
 
-    local node = self.path[1]
+    node = self.path[self.path_tail or 1]
     if not node then
         self:finish(true)
         return
@@ -226,9 +227,8 @@ function Moving:clear_obstacles(position)
 end
 
 function Moving:check_stuck()
-    if not (self.path and self.path[1]) then return end
-
-    local node = self.path[1]
+    local node = self.path and self.path[self.path_tail or 1]
+    if not node then return end
 
     if node == self.last_stuck_node then
         self:request_path()

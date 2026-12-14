@@ -26,6 +26,7 @@ function Moving_vehicle:get_destination()
 end
 
 function Moving_vehicle:clear_path()
+    util.restore_waypoints(self)
     for _, node in pairs(self.path or {}) do
         if node.rendering and node.rendering.valid then node.rendering.destroy() end
         node.rendering = nil
@@ -111,28 +112,25 @@ function Moving_vehicle:finish(reached)
     self.character:finish_movement(reached)
 end
 
--- A driving update can pass several nodes. Retire each line/arrow immediately;
--- compact the dense path once before returning control to another state or tick.
+-- Indices within a driving update are offsets from the next waypoint. Keep the
+-- per-node line/arrow sequence and consume all passed nodes together afterwards.
+local function waypoint(state, index)
+    local tail = state.path_tail
+    return state.path[tail and tail + 1 - index or index]
+end
+
 function Moving_vehicle:retire_node(index)
-    local node = self.path[index]
+    local node = waypoint(self, index)
     if node.rendering and node.rendering.valid then node.rendering.destroy() end
     node.rendering = nil
     self.total_distance = self.total_distance - (node.distance_to_next or 0)
     self:render_path_to_node(index + 1)
 end
 
-local function drop_prefix(path, count)
-    if count == 0 then return end
-    if count == 1 then table.remove(path, 1); return end
-    local n = #path
-    for i = count + 1, n do path[i - count] = path[i] end
-    for i = n, n - count + 1, -1 do path[i] = nil end
-end
-
 function Moving_vehicle:render_path_to_node(index)
     if self.next_node_render and self.next_node_render.valid then self.next_node_render.destroy() end
     self.next_node_render = nil
-    local node = self.path[index or 1]
+    local node = waypoint(self, index or 1)
     if not node then return end
     self.next_node_render = rendering.draw_line
         {
@@ -171,9 +169,9 @@ function Moving_vehicle:follow_path()
     local orientation_diff
     local head = 1
     while true do
-        node = self.path[head]
+        node = waypoint(self, head)
         if not node then
-            drop_prefix(self.path, head - 1)
+            util.drop_waypoints(self, head - 1)
             self:finish()
             return
         end
@@ -215,7 +213,7 @@ function Moving_vehicle:follow_path()
             break
         end
     end
-    drop_prefix(self.path, head - 1)
+    util.drop_waypoints(self, head - 1)
 
     local total_orientation_diff = math.abs(orientation_diff)
 
@@ -276,9 +274,8 @@ function Moving_vehicle:clear_obstacles(position)
 end
 
 function Moving_vehicle:check_stuck()
-    if not (self.path and self.path[1]) then return end
-
-    local node = self.path[1]
+    local node = self.path and waypoint(self, 1)
+    if not node then return end
 
     if node == self.last_stuck_node then
         self.character:get_vehicle().orientation = get_orientation_to(self.character:get_vehicle().position, node.position)

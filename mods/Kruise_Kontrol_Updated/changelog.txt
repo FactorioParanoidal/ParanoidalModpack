@@ -9,6 +9,8 @@ Date: 2026-07-23
     - Added the ability to change cancel command keybind.
     - Added a setting to apply a short brake input when canceling autopathing while in a vehicle 
   Optimizations:
+    - Consume long walking and driving paths from the tail instead of repeatedly shifting every remaining waypoint. Existing forward paths, segment and arrow order, and completion timing are preserved.
+    - Suspend character ticks and skip path-event scans while all command stacks are empty. Restore active jobs from saved stacks in the original character order.
     - Skip idle character validity checks on ticks and path events, and release client records when a player is permanently removed.
     - Compact driving waypoints once per multi-node advance and once per collinear merge pass. Keep the saved path dense and preserve the order of segment and arrow updates.
     - Batch jobs (tree/rock/resource mining, building, repair, fuel) search nearby first (8, 16, 32 tiles) and widen up to the full radius only when nothing new is found.

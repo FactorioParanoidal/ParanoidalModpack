@@ -6,6 +6,23 @@ local script_data =
     characters = {}
 }
 
+-- Only the character library consumes on_tick. Rebuild this local set on load;
+-- keep the original character order, not the order in which jobs were started.
+local active, ticking, on_tick = {}, false, nil
+local function sync_tick()
+    local needed = next(active) ~= nil
+    if needed == ticking then return end
+    script.on_event(defines.events.on_tick, needed and on_tick or nil)
+    ticking = needed
+end
+
+local function stack_changed(character)
+    local id = character.index
+    if script_data.characters[id] ~= character then return end
+    active[id] = character.state_stack[1] and true or nil
+    sync_tick()
+end
+
 local Character = {}
 
 Character.metatable =
@@ -37,6 +54,7 @@ function Character.new(character_entity)
     setmetatable(character, Character.metatable)
 
     script_data.characters[character.index] = character
+    stack_changed(character) -- May replace a previous wrapper of the same unit.
     return character
 end
 
@@ -50,6 +68,7 @@ end
 function Character:pop_state(dont_update_state)
     self:print("Снято состояние " .. self.state_stack[1].type)
     table.remove(self.state_stack, 1)
+    if not self.state_stack[1] then stack_changed(self) end
     --maybe?
     if dont_update_state == nil or dont_update_state == false then
         self:update()
@@ -59,11 +78,13 @@ end
 function Character:push_state(state)
     self:print("Добавлено в стек состояние " .. state.type)
     table.insert(self.state_stack, 1, state)
+    if not self.state_stack[2] then stack_changed(self) end
 end
 
 function Character:emplace_state(state)
     self:print("Вставлено состояние " .. state.type)
     table.insert(self.state_stack, state)
+    if not self.state_stack[2] then stack_changed(self) end
 end
 
 function Character:clear_state()
@@ -73,6 +94,7 @@ function Character:clear_state()
         end
     end
     self.state_stack = {}
+    stack_changed(self)
 end
 
 function Character:follow(target, distance)
@@ -687,13 +709,14 @@ function Character:load()
     end
 end
 
-local on_tick = function(event)
+on_tick = function(event)
     for k, character in pairs(script_data.characters) do
         character:update()
     end
 end
 
 local on_script_path_request_finished = function(event)
+    if not ticking then return end
     for k, character in pairs(script_data.characters) do
         character:on_script_path_request_finished(event)
     end
@@ -728,6 +751,8 @@ local on_object_destroyed = function(event)
     if character then
         character:on_destroyed()
         script_data.characters[unit_number] = nil
+        active[unit_number] = nil
+        sync_tick()
     end
 end
 
@@ -735,7 +760,6 @@ local lib = {}
 
 lib.events =
 {
-    [defines.events.on_tick] = on_tick,
     [defines.events.on_script_path_request_finished] = on_script_path_request_finished,
     [defines.events.on_player_used_spidertron_remote] = on_player_used_spidertron_remote,
     [defines.events.on_object_destroyed] = on_object_destroyed,
@@ -743,11 +767,13 @@ lib.events =
 
 lib.on_load = function()
     script_data = storage.character_interface or script_data
-
+    active = {}
     for k, character in pairs(script_data.characters) do
         setmetatable(character, Character.metatable)
         character:load()
+        if character.state_stack[1] then active[k] = true end
     end
+    sync_tick()
 end
 
 lib.on_init = function()

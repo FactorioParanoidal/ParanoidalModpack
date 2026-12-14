@@ -30,4 +30,34 @@ util.get_orientation_to = function(position_1, position_2)
   return orientation % 1
 end
 
+-- A fresh or legacy path is dense and forward. Reverse once on the first long
+-- advance, then retire from the end without shifting the remaining waypoints.
+local function reverse(path, n)
+  for i = 1, math.floor(n / 2) do
+    local j = n + 1 - i
+    path[i], path[j] = path[j], path[i]
+  end
+end
+
+function util.drop_waypoints(state, count)
+  if count == 0 then return end
+  local path = state.path
+  local n = state.path_tail or #path
+  if not state.path_tail and count < n then
+    if count == 1 and n <= 16 then table.remove(path, 1); return end
+    reverse(path, n)
+  end
+  for i = n, n - count + 1, -1 do path[i] = nil end
+  state.path_tail = n > count and n - count or nil
+end
+
+-- Restore the original values under the surviving keys before pairs() destroys
+-- the lines. Never assume numerical iteration order on a large path.
+function util.restore_waypoints(state)
+  if state.path_tail then
+    reverse(state.path, state.path_tail)
+    state.path_tail = nil
+  end
+end
+
 return util
