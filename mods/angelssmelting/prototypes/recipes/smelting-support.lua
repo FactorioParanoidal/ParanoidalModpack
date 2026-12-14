@@ -104,7 +104,7 @@ data:extend({
     },
     results = {
       { type = "fluid", name = "angels-liquid-coolant-used", amount = 200, ignored_by_stats = 200, temperature = 200 },
-      { type = "fluid", name = "steam", amount = 50, temperature = 175 },
+      { type = "fluid", name = "steam", amount = 50, temperature = 165 },
     },
     --main_product= "angels-liquid-coolant-clean",
     icons = angelsmods.functions.add_number_icon_layer(
@@ -134,7 +134,7 @@ data:extend({
     },
     results = {
       { type = "fluid", name = "angels-liquid-coolant-used", amount = 200, ignored_by_stats = 200, temperature = 100 },
-      { type = "fluid", name = "steam", amount = 50, temperature = 150 },
+      { type = "fluid", name = "steam", amount = 50, temperature = 165 },
     },
     --main_product= "angels-liquid-coolant-clean",
     icons = angelsmods.functions.add_number_icon_layer(
@@ -164,7 +164,7 @@ data:extend({
     },
     results = {
       { type = "fluid", name = "angels-liquid-coolant-used", amount = 200, ignored_by_stats = 200, temperature = 25 },
-      { type = "fluid", name = "steam", amount = 50, temperature = 125 },
+      { type = "fluid", name = "steam", amount = 50, temperature = 165 },
     },
     --main_product= "angels-liquid-coolant-clean",
     icons = angelsmods.functions.add_number_icon_layer(
