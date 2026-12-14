@@ -2,6 +2,7 @@
 Version: 6.2.4
 Date: 31.5.2025
   Optimizations:
+    - Keep freshly generated picture layers instead of deep-copying them again when merging plain chests without shared values or overrides.
     - Skip over-area sizes, redundant protection and damage effect copies, and single-frame animation arithmetic when generating merged chests.
     - Reuse filter checks, inventory sizes and slot readability within each filtered merge or split plan.
   Graphics:

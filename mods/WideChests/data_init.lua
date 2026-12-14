@@ -1,4 +1,5 @@
 local create_sprite = require('scripts.sprite_generation')
+local initial_merge, initial_copy = util.merge, table.deepcopy
 
 --- @param chest_name string
 --- @param width number
@@ -56,6 +57,18 @@ local function get_circuit_connector(chest_name, width, height)
 	)
 end
 
+-- create_sprite allocates the list, each layer and its shift. Add-ons can
+-- supply shared tables (notably tint); let core copy those as one graph.
+local function owns_layer_values(layers)
+	for _, layer in ipairs(layers) do
+		for key, value in pairs(layer) do
+			if key ~= 'shift' and type(value) == 'table' then return false end
+		end
+		if type(layer.shift[1]) ~= 'number' or type(layer.shift[2]) ~= 'number' then return false end
+	end
+	return true
+end
+
 --- @alias entity_data
 --- | { chest_name: string, override_prototype_properties?: table }
 
@@ -106,7 +119,8 @@ local function create_entity(entity_data, loc_name, subgroup, width, height, seg
 
 	table.insert(data.raw['selection-tool'][MergingChests.merge_selection_tool_name].alt_select.entity_filters, merged_chest_name)
 
-	return util.merge({
+	local merge = util.merge
+	local parts = {
 		type_specific_properties,
 		{
 			name = merged_chest_name,
@@ -140,8 +154,21 @@ local function create_entity(entity_data, loc_name, subgroup, width, height, seg
 		settings.startup[MergingChests.setting_names.enable_upgrading_merged_chests].value and {
 			fast_replaceable_group = 'merged-container',
 		} or {},
-		entity_data.override_prototype_properties or {}
-	})
+		entity_data.override_prototype_properties
+	}
+	local overrides = parts[4]
+	parts[4] = overrides or {}
+
+	-- Keep picture in its original merge position. A robot door, an override
+	-- or a replaced helper still takes the full recursive merge path.
+	local picture = type_specific_properties.picture
+	if picture and not overrides and merge == initial_merge and table.deepcopy == initial_copy and owns_layer_values(sprite) then
+		picture.layers = nil
+		local result = merge(parts)
+		result.picture.layers = sprite
+		return result
+	end
+	return merge(parts)
 end
 
 --- @param entity_data entity_data
