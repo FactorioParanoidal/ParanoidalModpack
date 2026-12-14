@@ -96,6 +96,7 @@ end
 --- @field background LuaRenderObject
 --- @field map_background LuaRenderObject?
 --- @field chunks table<integer, uint[]> Scanned chunks -> units found there.
+--- @field fluid_samples table<integer, PvSystem>? Shared display records by fluid order.
 --- @field sq integer[] Chunks waiting for a scan.
 --- @field sfirst integer
 --- @field slast integer
@@ -334,8 +335,29 @@ local function new_system(V, seg, fb, index, hover)
       color, order = fluid_color[name] or DEFAULT_COLOR, fluid_order[name] or MAX_ORDER
     end
   end
+  -- Each overlay remembers the original sample of every segment across pans.
+  -- Only its fluid-mode records are immutable and can share the same order.
+  local samples
+  if V.mode == "overlay" and not V.by_system then
+    samples = V.overlay.fluid_samples
+    if not samples then
+      samples = {}
+      V.overlay.fluid_samples = samples
+    end
+    local cached = samples[order]
+    if cached then
+      -- Compare values, not table identity: prototype colours are rebuilt on load.
+      local c = cached.color
+      if c.r == color.r and c.g == color.g and c.b == color.b and c.a == color.a then
+        V.systems[seg] = cached
+        return cached
+      end
+    end
+  end
   local sys = { color = color, order = order, hover = hover or false }
-  if V.mode ~= "overlay" then
+  if samples then
+    samples[order] = sys
+  elseif V.mode ~= "overlay" then
     sys.members = {}
   end
   V.systems[seg] = sys
