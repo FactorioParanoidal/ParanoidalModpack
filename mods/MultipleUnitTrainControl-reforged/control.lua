@@ -88,8 +88,9 @@ end
 
 local function process(train)
   if not (train and train.valid) then return end
-  local mode = mode_of(train.carriages[1].force)
-  local plan = planner.plan(train, mode)
+  local carriages = train.carriages
+  local mode = mode_of(carriages[1].force)
+  local plan = planner.plan(train, mode, carriages)
   if #plan.replace > 0 then
     if not can_replace(train, plan.replace) then
       storage.pending[train.id] = train
@@ -100,9 +101,11 @@ local function process(train)
     local result = replace.batch(train, plan.replace)
     if not (result and result.valid) then return end
     train = result
-    plan = planner.plan(train, mode)
+    -- Replacement can recouple the train and raise synchronous events.
+    carriages = train.carriages
+    plan = planner.plan(train, mode, carriages)
   end
-  labels.apply(train, plan.labels)
+  labels.apply(train, plan.labels, carriages)
   if plan.linked then fuel.link(train) else fuel.unlink(train.id) end
 end
 

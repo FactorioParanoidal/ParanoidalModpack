@@ -72,6 +72,14 @@ local function balance(inventories)
   for _, key in ipairs(items) do
     local item = items[key]
     local share = math.floor(item.total / count)
+    -- If every inventory has floor(total/count) or one more, ranking would
+    -- assign each remainder to its current owner: no transfer is possible.
+    local settled = true
+    for i = 1, count do
+      local have = held[i][key] or 0
+      if have < share or have > share + 1 then settled = false; break end
+    end
+    if settled then goto next_item end
     local extra = item.total - share * count
     local want = {}
     for i = 1, count do want[i] = share end
@@ -101,11 +109,12 @@ local function balance(inventories)
         if moved < amount then break end
       end
     end
+    ::next_item::
   end
 end
 
-function M.balance_train(train, mode)
-  for _, block in ipairs(planner.blocks(train, mode)) do
+function M.balance_train(train, mode, carriages)
+  for _, block in ipairs(planner.blocks(train, mode, carriages)) do
     local linked = false
     for _, locomotive in ipairs(block) do
       if catalog.std(locomotive.name) then linked = true break end
@@ -161,8 +170,9 @@ function M.tick(mode_of)
     if not id then id, train = next(linked) end
     if not id then break end
     if train.valid then
-      local mode = mode_of(train.carriages[1].force)
-      if mode ~= "off" then M.balance_train(train, mode) end
+      local carriages = train.carriages
+      local mode = mode_of(carriages[1].force)
+      if mode ~= "off" then M.balance_train(train, mode, carriages) end
     else
       linked[id] = nil
     end

@@ -44,9 +44,9 @@ local function object(unit)
 end
 
 -- Sets the labels of all locomotives of a train; wanted: unit_number -> label (see planner.plan).
-function M.apply(train, wanted)
+function M.apply(train, wanted, carriages)
   local cache = {}
-  for _, carriage in ipairs(train.carriages) do
+  for _, carriage in ipairs(carriages or train.carriages) do
     if carriage.type == "locomotive" then
       local unit = carriage.unit_number
       local label, current = wanted[unit], object(unit)

@@ -8,9 +8,9 @@ local catalog = require("script.catalog")
 
 local M = {}
 
-function M.blocks(train, mode)
+function M.blocks(train, mode, carriages)
   local blocks, current = {}, nil
-  for _, carriage in ipairs(train.carriages) do
+  for _, carriage in ipairs(carriages or train.carriages) do
     if carriage.type == "locomotive" then
       if not current then
         current = {}
@@ -49,10 +49,10 @@ end
 --   labels  = unit_number -> {kind = "pair", bonus} | {kind = "single", reason},
 --   linked  = true when the train has at least one pair,
 -- }
-function M.plan(train, mode)
+function M.plan(train, mode, carriages)
   local replace, labels, linked = {}, {}, false
   if mode == "off" then
-    for _, carriage in ipairs(train.carriages) do
+    for _, carriage in ipairs(carriages or train.carriages) do
       local std = carriage.type == "locomotive" and catalog.std(carriage.name)
       if std then replace[#replace + 1] = {entity = carriage, name = std} end
     end
@@ -60,7 +60,7 @@ function M.plan(train, mode)
   end
 
   local singles, faces = {}, {}
-  for block_index, block in ipairs(M.blocks(train, mode)) do
+  for block_index, block in ipairs(M.blocks(train, mode, carriages)) do
     local buckets, order = {}, {}
     for _, locomotive in ipairs(block) do
       local std = catalog.base(locomotive.name)
