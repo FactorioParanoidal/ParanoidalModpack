@@ -10,6 +10,14 @@ local pictures = {
   straight = {"straight_vertical", "straight_horizontal", "straight_vertical", "straight_horizontal"}
 }
 local ports = {elbow = {2, 3}, junction = {2, 3, 4}, straight = {1, 3}}
+local picture_directions = {"north", "east", "south", "west"}
+local inherited_fields = {
+  "max_health", "resistances", "collision_box", "selection_box",
+  "fast_replaceable_group", "corpse", "dying_explosion", "damaged_trigger_effect",
+  "collision_mask", "heating_energy", "surface_conditions", "repair_speed_modifier",
+  "healing_per_tick", "impact_category", "open_sound", "close_sound",
+  "map_color", "friendly_map_color", "enemy_map_color", "se_allow_in_space"
+}
 local registry = {families = {}, items = {}}
 local additions = {}
 
@@ -68,12 +76,10 @@ for _, base in ipairs(names) do
       entity.placeable_by = {item = base, count = 1}
       entity.flags = copy(original.flags)
       entity.next_upgrade = nil
-      for _, key in ipairs({"max_health", "resistances", "collision_box", "selection_box",
-        "fast_replaceable_group", "corpse", "dying_explosion", "damaged_trigger_effect",
-        "collision_mask", "heating_energy", "surface_conditions", "repair_speed_modifier",
-        "healing_per_tick", "impact_category", "open_sound", "close_sound",
-        "map_color", "friendly_map_color", "enemy_map_color", "se_allow_in_space"}) do
-        entity[key] = copy(original[key])
+      for _, key in ipairs(inherited_fields) do
+        local value = original[key]
+        if type(value) == "table" then value = copy(value) end
+        entity[key] = value
       end
       entity.fluid_box = copy(original.fluid_box)
       entity.fluid_box.pipe_connections = {}
@@ -83,7 +89,7 @@ for _, base in ipairs(names) do
         entity.fluid_box.pipe_connections[#entity.fluid_box.pipe_connections + 1] = connection
       end
       entity.pictures.picture = {}
-      for i, direction in ipairs({"north", "east", "south", "west"}) do
+      for i, direction in ipairs(picture_directions) do
         entity.pictures.picture[direction] = copy(original.pictures[pictures[shape][i]])
       end
       -- Private cursor aliases also cover iron pipes: never normalize a player's
