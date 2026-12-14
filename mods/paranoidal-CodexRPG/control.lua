@@ -1027,6 +1027,14 @@ script.on_nth_tick(60 * 60 * 10, function(event)
 	if event.tick > 0 then stats.on_poll() end
 end)
 script.on_event(defines.events.on_surface_cleared, function(event) stats.on_surface_cleared(event.surface_index) end)
+-- Only deletion ends this character's pending work. A disconnected player can still respawn.
+script.on_event(defines.events.on_pre_player_removed, function(event)
+	local player = game.get_player(event.player_index)
+	if not player then return end
+	local name = player.name
+	if storage.handle_respawn then storage.handle_respawn[name] = nil end
+	if storage.last_critical_effect_from then storage.last_critical_effect_from[name] = nil end
+end)
 script.on_event(defines.events.on_player_removed, function(event)
 	stats.on_player_removed(event.player_index)
 	premium.on_player_removed(event.player_index)

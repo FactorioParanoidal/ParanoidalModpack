@@ -27,6 +27,7 @@ Date: 09 May 2025
     - Paranoidal: mining, robot mining, script destroy, clone and platform events are filtered by the indicator names
       (before, every mined or script-removed entity of any kind ran the handler).
   Bugfixes:
+    - Forget a deleted player's open indicator even when the picker closed without a GUI event. Keep other players' selections and indicator modes.
     - Configuration changes now discard modes of invalid indicators missed by the regular sweep, without resetting live indicators.
     - Repeated build notifications do not duplicate an indicator's display or reset its selected mode. Invalid clone destinations are ignored.
     - A failed mining attempt keeps the indicator, its display and its selected level mode. Cleanup follows successful mining.

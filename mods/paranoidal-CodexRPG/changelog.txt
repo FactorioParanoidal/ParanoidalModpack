@@ -23,6 +23,7 @@ Date: 2026-11-06
     - Retire completed respawn checks without clearing progress. Check first products and ruins every ten minutes even with the journal closed; share the surface list within each team check.
     - The statistics report can yield within each map row and within oversized electrical networks. Peak sampling stays within the tick budget and skips poles that have moved to another network.
   Bugfixes:
+    - Stop polling for a respawn after a player is permanently deleted and release that player's critical-effect cooldown. Leaving the game alone does not clear either entry.
     - Computes charted and generated map coverage from the same distinct cells on Nauvis.
     - Keeps Codex milestones with their actual force, transfers them on a merge and retires obsolete snapshots.
     - Use a standalone Base journal tooltip when the player has no name.

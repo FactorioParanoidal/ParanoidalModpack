@@ -6,6 +6,7 @@ Date: 2025-08-26
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Bugfixes:
+    - Release a deleted player's editor reference without changing the sign or closing anyone else's editor.
     - Stop adding accumulators to expired charge lists after the last sign is removed or switched off. The next charge read still rebuilds the list.
     - Blueprints and death ghosts preserve portable sign settings without retaining live entities, render objects or map tags.
     - Research ETA waits for two samples of the same technology level before estimating the remaining time.
@@ -15,6 +16,7 @@ Date: 2025-08-26
     - Fixed input config being lost when server updated
     - Fixed blueprint with signal was not rotatable
   Optimizations:
+    - Release expired accumulator lists once a minute even after the last sign is gone. Skip green signal reads when red already overrides them.
     - Reuse stable map tags and text, and read only the requested side of a power network once per refresh.
     - Paranoidal: the "accumulator charge" input no longer searches the whole surface for accumulators for every sign every 2 seconds. The accumulators of each surface and force are cached in storage (added by the build, script-raised build and clone events, dropped when found removed, searched again once a minute), and one update pass sums them once for all signs of the same surface and force.
   Compatibility:

@@ -103,6 +103,11 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
     end
 end)
 
+-- A disconnect can close the picker without on_gui_closed. Deleted indexes can be reused.
+script.on_event(defines.events.on_player_removed, function(event)
+    if storage.fli_open then storage.fli_open[event.player_index] = nil end
+end)
+
 script.on_event(defines.events.on_gui_selection_state_changed, function(event)
     local player = game.players[event.player_index]
     if (event.element.name == "fli_dropdown") then

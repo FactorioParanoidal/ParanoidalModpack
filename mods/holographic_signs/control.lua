@@ -596,6 +596,12 @@ local function on_gui_closed(event)
   end
 end
 script.on_event(defines.events.on_gui_closed, on_gui_closed)
+
+-- Only retire this editor's reference. The sign and other editors may share its data.
+script.on_event(defines.events.on_pre_player_removed, function(event)
+	local player = game.get_player(event.player_index)
+	if player and storage.players then storage.players[player.name] = nil end
+end)
   
   
 
@@ -613,6 +619,20 @@ end
 
 local function expired(cache)
 	return game.tick - cache.tick >= ACCUMULATOR_RESCAN_TICKS
+end
+
+-- A removed or switched-off sign may never read its accumulator list again.
+-- Retire only lists that the next read would have to rebuild anyway.
+local function prune_expired_lists()
+	local caches = storage.hs_accumulators
+	if not caches then return end
+	for surface, by_force in pairs(caches) do
+		for force, cache in pairs(by_force) do
+			if cache.tick and expired(cache) then by_force[force] = nil end
+		end
+		if not next(by_force) then caches[surface] = nil end
+	end
+	if not next(caches) then storage.hs_accumulators = nil end
 end
 
 local function accumulator_cache(surface, force)
@@ -1279,17 +1299,22 @@ end
 end
 
 
+local red_signal = {type="virtual", name='signal-red'}
+local green_signal = {type="virtual", name='signal-green'}
+
 script.on_nth_tick(60*2, function (event)
+if event.tick % ACCUMULATOR_RESCAN_TICKS == 0 then prune_expired_lists() end
+if not next(storage.signs) then return end
 local charge_memo, power_memo = {}, {}
 for UN, Sign_Data in pairs (storage.signs) do
 	local entity = Sign_Data.entity
 	if entity and entity.valid then
-		local green = entity.get_signal({type="virtual",name='signal-green'}, defines.wire_connector_id.circuit_red)==1 
-						or entity.get_signal({type="virtual",name='signal-green'}, defines.wire_connector_id.circuit_green)==1
-		local red   = entity.get_signal({type="virtual",name='signal-red'}, defines.wire_connector_id.circuit_red)==1
-		 				or entity.get_signal({type="virtual",name='signal-red'}, defines.wire_connector_id.circuit_green)==1
-		if green then Sign_Data.state='right' end		
-		if red then Sign_Data.state='left' end
+		-- Red wins even if green is also set. Check the two wires separately, not their sum.
+		local red = entity.get_signal(red_signal, defines.wire_connector_id.circuit_red)==1
+			or entity.get_signal(red_signal, defines.wire_connector_id.circuit_green)==1
+		local green = not red and (entity.get_signal(green_signal, defines.wire_connector_id.circuit_red)==1
+			or entity.get_signal(green_signal, defines.wire_connector_id.circuit_green)==1)
+		if red then Sign_Data.state='left' elseif green then Sign_Data.state='right' end
 		if Sign_Data.input or green or red or tag_needs_refresh(Sign_Data, entity) then
 			apply_holo_sign(Sign_Data, charge_memo, power_memo)
 		end
