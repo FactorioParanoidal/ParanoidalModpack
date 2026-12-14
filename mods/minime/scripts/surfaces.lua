@@ -54,7 +54,6 @@ minime.show(char_name, c_data)
     minime_character.initialize_character_preview(char_name)
   end
 
-  local chars = c_data.preview.entities
   local offset = 10
 
 
@@ -65,17 +64,16 @@ minime.show(char_name, c_data)
     player_chars = p_data and p_data.available_characters
 minime.show("player_chars", player_chars)
 
-    if player_chars[char_name] then
+    if player_chars and player_chars[char_name] then
       -- We make sure that preview characters of different players don't overlap by
       -- using the player index to determine the character position
       pos = {(p * offset) - offset, 0}
-      rooms.entity(char_name, player, pos)
-      minime.writeDebug("Создан предпросмотр %s для игрока %s!",
-                        {minime.argprint(chars[p]), minime.argprint(p)})
-
-      if chars[p] and chars[p].valid then
-        chars[p].disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
-        minime.writeDebug("Перевёл %s в неактивное состояние!", {minime.argprint(chars[p])})
+      local preview = rooms.entity(char_name, player, pos)
+      if preview then
+        minime.writeDebug("Создан предпросмотр %s для игрока %s!",
+                          {minime.argprint(preview), minime.argprint(p)})
+        preview.disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
+        minime.writeDebug("Перевёл %s в неактивное состояние!", {minime.argprint(preview)})
       end
 
       -- Make sure the preview character has the same armor as the player's current
@@ -258,8 +256,8 @@ minime.show("forces", forces)
       local s
 
       surfaces = { game.get_surface(minime.dummy_surface), }
-      for c_name, c_data in pairs(mod.minime_characters or minime.EMPTY_TAB) do
-        s = c_data.preview and c_data.preview.surface
+      for c_name, room in pairs(storage.minime_preview_rooms or minime.EMPTY_TAB) do
+        s = room.surface
         if s and s.valid then
           minime.writeDebug("Добавляю %s!", {minime.argprint(s)})
           table.insert(surfaces, s)

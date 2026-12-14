@@ -20,11 +20,10 @@ minime_player.initialize_player_previews = function(player, flags)
 
   local p = player.index
   local p_data = mod.player_data[p]
-  --~ local player_chars = mod.player_data[p].available_characters
-  p_data.available_characters = p_data.available_characters or
-                                minime_gui.available.init_player_character_list(player)
-
-  local player_chars = mod.player_data[p].available_characters
+  if not p_data.available_characters then
+    minime_gui.available.init_player_character_list(player)
+  end
+  local player_chars = p_data.available_characters
 minime.show("player_chars", player_chars)
   if minime.character_selector then
     minime.writeDebug("Выбор персонажа активен!")
@@ -33,8 +32,6 @@ minime.show("player_chars", player_chars)
     local characters = prototypes.get_entity_filtered({
       {filter = "type", type = "character"}
     })
-
-    local chars
 
     -- We make sure that preview characters of different players don't overlap by
     -- using the player index to determine the character position
@@ -61,15 +58,11 @@ minime.show(c_name, c_data)
                               {c_name})
             minime_character.initialize_character_preview(c_name)
           end
-          chars = c_data.preview.entities
-minime.show("chars[p]", chars[p])
-
-          -- Reuse only the exact entity created for this player's preview slot.
-          minime_surfaces.preview_rooms.entity(c_name, player, pos)
-
-          if chars[p] and chars[p].valid and chars[p].active then
-            chars[p].disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
-            minime.writeDebug("Перевёл %s в неактивное состояние!", {minime.argprint(chars[p])})
+          local preview = minime_surfaces.preview_rooms.entity(c_name, player, pos)
+minime.show("chars[p]", preview)
+          if preview and preview.active then
+            preview.disabled_by_script = true -- Factorio 2.1: LuaEntity::active is read-only
+            minime.writeDebug("Перевёл %s в неактивное состояние!", {minime.argprint(preview)})
           end
 
         -- Player turned off this character
@@ -199,31 +192,10 @@ minime_player.remove_single_character_preview = function(player, char)
 
   local p = player.index
 
-  --~ local chars, surface, s_name
-  local chars, surface
-
-  -- The character we're looking for exists
-  local c_data = mod.minime_characters[char]
-  if c_data then
-
-    surface = c_data.preview and c_data.preview.surface
-    chars = c_data.preview and c_data.preview.entities
-    -- Remove preview character
-    if not chars or c_data.preview ~= minime_surfaces.preview_rooms.current(char) then
-      minime.entered_function("leave")
-      return
-    end
+  local room = minime_surfaces.preview_rooms.current(char)
+  if room then
+    local surface, chars = room.surface, room.entities
     minime_surfaces.preview_rooms.remove_one(char, p)
-    --~ if surface and surface.valid and not next(chars[p]) then
-      --~ s_name = surface.name
-
-      --~ -- Remove surface
-      --~ game.delete_surface(s_name)
-      --~ minime.writeDebug("Removed surface \"%s\"!", {s_name})
-
-      --~ -- Remove surface from ignorelist of "Abandoned Ruins"
-      --~ minime.AR_reinclude(s_name)
-    --~ end
 minime.show("surface", surface)
 minime.show("chars", chars)
 minime.show("next(chars)", next(chars), "line")
@@ -238,28 +210,15 @@ minime.show("surface", surface)
 end
 
 
-------------------------------------------------------------------------------------
---                Remove preview surface and characters for player                --
-------------------------------------------------------------------------------------
-local function remove_player_previews(player)
-  minime.entered_function({player})
-
-  player = minime.ascertain_player(player)
-  if not (player and player.valid) then
-    minime.arg_err(player, "player specification")
+-- Player removal releases only this slot, even for a retired character.
+-- Surface retirement is a separate operation.
+local function remove_player_previews(index)
+  local rooms = minime_surfaces.preview_rooms
+  for character in pairs(storage.minime_preview_rooms or {}) do
+    local entity = rooms.get(character, index)
+    if entity then minime.writeDebug("Удаляю %s!", {minime.argprint(entity)}) end
+    rooms.remove_one(character, index)
   end
-
-  --~ local p = player.index
-
-  --~ local chars, char, surface, s_name
-
-  -- Look for preview characters
-  for c_name, c_data in pairs(mod.minime_characters) do
-minime.show(c_name, c_data)
-    minime_player.remove_single_character_preview(player, c_name)
-  end
-
-  minime.entered_function("leave")
 end
 
 
@@ -607,13 +566,12 @@ minime.show("p_name", p_name)
                                     minime.EMPTY_TAB
 minime.show("available", available)
 
-  for char_name, char_data in pairs(update) do
+  for char_name in pairs(update) do
     minime.writeDebugNewBlock("Trying to set armor of preview character %s!",
                               {minime.enquote(char_name)})
 
     -- We must have a valid preview character!
-    char = char_data.preview and char_data.preview.entities and
-                                  char_data.preview.entities[p]
+    char = minime_surfaces.preview_rooms.get(char_name, p)
 minime.show("char", char)
 minime.show("available[char_name]", available[char_name])
 
@@ -623,8 +581,7 @@ minime.show("available[char_name]", available[char_name])
                         {minime.argprint(player)})
       flags = {ignore_armor = true}
       minime_player.initialize_player_previews(player, flags)
-      char = char_data.preview and char_data.preview.entities and
-                                    char_data.preview.entities[p]
+      char = minime_surfaces.preview_rooms.get(char_name, p)
     end
 minime.show("char", char)
 
@@ -785,9 +742,8 @@ minime.show("color", color)
   -- Update color of the preview characters
   local char
   minime.writeDebugNewBlock("Trying to change color of preview characters")
-  for c_name, c_data in pairs(mod.minime_characters) do
-    -- We must have a valid preview character!
-    char = c_data.preview and c_data.preview.entities and c_data.preview.entities[p]
+  for c_name in pairs(mod.minime_characters) do
+    char = minime_surfaces.preview_rooms.get(c_name, p)
 --~ minime.show("char", char)
 --~ minime.show("char.color", char and char.valid and char.color)
     if char and char.valid then
@@ -1583,7 +1539,6 @@ minime_player.remove_player = function(event)
   local p = event.player_index
   local p_data = mod.player_data and mod.player_data[p]
   local player = minime.ascertain_player(p)
-  local entity
 
   -- Remove GUI
   minime_gui.remove_gui(player)
@@ -1613,16 +1568,7 @@ minime_player.remove_player = function(event)
     minime.writeDebug("Отключено сочетание клавиш игрока %s!", {minime.argprint(player)})
   end
 
-  -- Remove preview entities
-  for c_name, c_data in pairs(mod.minime_characters or {}) do
-    if c_data.preview and c_data.preview.entities then
-      entity = c_data.preview.entities[p]
-      if entity and entity.valid then
-        minime.writeDebug("Удаляю %s!", {minime.argprint(entity)})
-        entity.destroy()
-      end
-    end
-  end
+  remove_player_previews(p)
 
   minime.entered_function("leave")
 end

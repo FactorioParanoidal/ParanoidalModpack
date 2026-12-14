@@ -88,18 +88,13 @@ minime.show(c, c_data)
 
   -- Remove all preview surfaces!
   minime.writeDebugNewBlock("Removing all preview surfaces!")
-  for c_name, c_data in pairs(mod.minime_characters or minime.EMPTY_TAB) do
+  for c_name, room in pairs(storage.minime_preview_rooms or minime.EMPTY_TAB) do
     minime.writeDebugNewBlock("Remove previews of %s!", {minime.enquote(c_name)})
-    if c_data.preview and c_data.preview.surface and
-                          c_data.preview.surface.valid then
+    if room.surface and room.surface.valid then
       minime.writeDebug("Да!")
-      minime_surfaces.delete_surface(c_data.preview.surface)
+      minime_surfaces.delete_surface(room.surface)
     else
-      minime.writeDebug("No: no %s!", {
-        (not c_data.preview and "данных предварительного просмотра") or
-        (not c_data.preview.surface and "surface") or
-        "действительная поверхность"
-      })
+      minime.writeDebug("No: no %s!", {"действительная поверхность"})
     end
   end
 

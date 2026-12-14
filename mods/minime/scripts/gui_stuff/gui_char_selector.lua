@@ -101,7 +101,7 @@ local function make_table(parent, page)
   })
   minime.writeDebug("Создано %s.", {minime.argprint(ret)})
 
-  local char, element, id, preview, preview_entity
+  local char, element, id, preview_entity
   local chars = p_data.gui_character_pages[page]
   -- Preview the character at twice its unscaled size!
   local zoom = 2 / minime.minime_character_scale
@@ -112,38 +112,33 @@ local function make_table(parent, page)
   -- First table row: Previews
   for i = 1, minime_gui.characters_per_page do
     char = chars[i]
-    preview = char and mod.minime_characters[char] and
-                        mod.minime_characters[char].preview
+    preview_entity = char and mod.minime_characters[char] and
+                     minime_surfaces.preview_rooms.get(char, player.index)
 minime.show("char", char)
-minime.show("preview", preview)
-    -- Create preview
-    if preview and preview.surface and preview.surface.valid and preview.entities then
-      preview_entity = preview.entities[player.index]
 minime.show("preview_entity", preview_entity)
-      if preview_entity and preview_entity.valid then
-        -- We want active entities for their idle animation, which is only visible
-        -- when the GUI is visible.
-        preview_entity.disabled_by_script = not active -- Factorio 2.1: LuaEntity::active is read-only
+    if preview_entity then
+      -- We want active entities for their idle animation, which is only visible
+      -- when the GUI is visible.
+      preview_entity.disabled_by_script = not active -- Factorio 2.1: LuaEntity::active is read-only
 
-        element = minime.character_preview_prefix..char
+      element = minime.character_preview_prefix..char
 minime.show("element", element)
-        ret.add({
-          type = "camera",
-          name = element,
-          zoom = zoom,
-          surface_index = preview.surface.index,
-          position = {preview_entity.position.x, preview_entity.position.y - offset},
-          -- The camera will function as an alternative to the button. We will set
-          -- its real "enabled" state when we update the button states.
-          enabled = true,
-        })
-        ret[element].style.size = 160
+      ret.add({
+        type = "camera",
+        name = element,
+        zoom = zoom,
+        surface_index = preview_entity.surface.index,
+        position = {preview_entity.position.x, preview_entity.position.y - offset},
+        -- The camera will function as an alternative to the button. We will set
+        -- its real "enabled" state when we update the button states.
+        enabled = true,
+      })
+      ret[element].style.size = 160
 minime.show("ret[element]", ret[element])
 minime.show("ret[element].position", ret[element].position)
 minime.show("preview_entity", preview_entity)
 minime.show("preview_entity.position", preview_entity.position)
-        minime.writeDebug("Добавлен предпросмотр персонажа \"%s\".", {char})
-      end
+      minime.writeDebug("Добавлен предпросмотр персонажа \"%s\".", {char})
     -- Add a spacer to fill up the table
     else
 minime.writeDebug("Нужно добавить разделитель!")
@@ -171,11 +166,10 @@ minime.writeDebug("Нужно добавить разделитель!")
         style = "minime_character_button_on",
       })
       minime.writeDebug("Добавлен %s.", {minime.argprint(ret[element])})
-
-    --~ -- Add a spacer to fill up the table
-    --~ else
-      --~ id = (id or 0) + 1
-      --~ make_spacer(ret, minime.character_placeholder_prefix..id, 160)
+    elseif char then
+      -- Keep the next button below its own camera when this slot is missing.
+      id = (id or 0) + 1
+      minime_gui.make_spacer(ret, minime.character_placeholder_prefix..id, 160)
     end
   end
 
@@ -210,9 +204,7 @@ selector.toggle_character_page_entities = function(player, page, state)
   local preview
 
   for c, char in ipairs(previews or {}) do
-    preview = chars[char] and chars[char].preview and
-                              chars[char].preview.entities and
-                              chars[char].preview.entities[player.index]
+    preview = chars[char] and minime_surfaces.preview_rooms.get(char, player.index)
 
     if preview and preview.valid then
       preview.disabled_by_script = not state
@@ -1305,10 +1297,8 @@ minime.show("p_data.show_character_list", p_data.show_character_list)
   local player_page = p_data.character_gui_page or 1
   local page_lookup = p_data.gui_character_pages_lookup
 
-  for c_name, c_data in pairs(mod.minime_characters) do
-    entity = c_data.preview and c_data.preview.entities and
-                                c_data.preview.entities[player.index]
-    entity = (entity and entity.valid) and entity or nil
+  for c_name in pairs(mod.minime_characters) do
+    entity = minime_surfaces.preview_rooms.get(c_name, player.index)
 
     -- Proceed if the GUI has been turned on and we have a valid preview entity
     if gui.visible and entity then

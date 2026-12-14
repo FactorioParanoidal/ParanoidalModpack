@@ -38,12 +38,20 @@ local function is_preview(e, character, surface)
       and not e.player and not e.associated_player
 end
 
+-- Read-only lookup. A cached character table is not proof of slot ownership.
+function rooms.get(character, slot)
+  local r = rooms.current(character)
+  local e = r and r.entities[slot]
+  if e and is_preview(e, character, r.surface) then return e end
+end
+
 function rooms.entity(character, player, pos)
   local r = rooms.current(character)
   if not r then return end
   local e = r.entities[player.index]
   if not is_preview(e, character, r.surface) then
     e = r.surface.create_entity{name = character, position = pos, force = player.force, direction = defines.direction.south}
+    if not is_preview(e, character, r.surface) then e = nil end
     r.entities[player.index] = e
   end
   return e

@@ -1,7 +1,5 @@
 PClib_log("Entered file "..debug.getinfo(1).source)
 
-local debugging = {}
-
 local debug_default = false
 
 
@@ -13,6 +11,7 @@ local EVEN_SEP = string.rep("=", 100)
 
 
 return function(mod_args)
+  local debugging = {}
 
   -- We'll need this to prefix names of debugging command names and locale keys!
   local prefix = mod_args.mod_shortname

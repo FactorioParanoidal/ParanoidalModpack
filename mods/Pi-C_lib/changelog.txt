@@ -11,6 +11,8 @@ Date: 2025-09-08
     - Pi-C
 
   Bugfixes:
+    - Keep each library instance’s imports, assertions and debug state separate when a cached factory is called for more than one mod.
+    - Use Lua’s math library for box dimensions, distance and speed limits without relying on globals supplied by another mod.
     - Fixed potential crash function debugging.created_msg (file libs/debugging.lua).I'd copied a function call but didn't change the name of the argument, so an undeclared variable would be used.
     - Uses the current mod name and read-only runtime prototype tables for item, fluid and recipe lookups; data-stage writers keep their original owners.
 

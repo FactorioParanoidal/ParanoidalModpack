@@ -36,7 +36,7 @@ return function(mod_args)
   --~ common.show("h", h)
   --~ common.show("max(w, h)", max(w, h))
 
-    return max(w, h)
+    return math.max(w, h)
   end
 
   -- Returns height or width of a box, depending on which dimension is smaller
@@ -51,7 +51,7 @@ return function(mod_args)
   --~ common.show("h", h)
   --~ common.show("min(w, h)", min(w, h))
 
-    return min(w, h)
+    return math.min(w, h)
   end
 
 
@@ -64,7 +64,7 @@ return function(mod_args)
     pos_b = common.normalize_position(pos_b)
 
     local x, y = pos_a.x - pos_b.x, pos_a.y - pos_b.y
-    local distance = sqrt(x*x + y*y)
+    local distance = math.sqrt(x*x + y*y)
 common.show("Distance", distance)
 
     common.entered_function("leave")
@@ -111,8 +111,8 @@ common.show("bounce_2", bounce_2)
   calc.cap_speed = function(speed, max_speed)
     common.entered_function({speed and speed * 216 or "nil",
                               max_speed and max_speed * 216 or "nil"})
-    max_speed = abs(max_speed)
-    return max(max_speed * -1, min(max_speed, speed))
+    max_speed = math.abs(max_speed)
+    return math.max(max_speed * -1, math.min(max_speed, speed))
   end
 
   ------------------------------------------------------------------------------------

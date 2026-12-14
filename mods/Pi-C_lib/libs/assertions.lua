@@ -1,6 +1,5 @@
 PClib_log("Entered file " .. debug.getinfo(1).source)
 
-local assert = {}
 ------------------------------------------------------------------------------------
 ------------------------------------------------------------------------------------
 --                                LOCAL DEFINITIONS                               --
@@ -8,7 +7,7 @@ local assert = {}
 ------------------------------------------------------------------------------------
 
 return function(args)
-
+  local assert = {}
   local common = _ENV[args.mod_shortname]
   --~ local common = {}
 

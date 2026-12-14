@@ -15,9 +15,6 @@ PClib_log("Entered file " .. debug.getinfo(1).source)
 local util = require("util")
 
 
-local common, mod_prefix
-
-
 -- Settings will be extended to data.raw. In the settings stage, data.raw will be
 -- either empty (if no other mods have defined settings yet), or contain just data
 -- for the setting types. If we find at least one other type in data.raw, we must
@@ -56,6 +53,7 @@ return function(mod_args)
   if PClib_must_log then
     PClib_log(string.format("mod_args: %s", serpent.block(mod_args, {nocode = true})))
   end
+  local mod_prefix
   local include_other = {}
 
   do
@@ -158,7 +156,7 @@ return function(mod_args)
   ----------------------------------------------------------------------------------
   PClib_log("mod_prefix: "..tostring(mod_prefix))
   _ENV[mod_prefix] = {}
-  common = _ENV[mod_prefix]
+  local common = _ENV[mod_prefix]
   local libs = "__Pi-C_lib__.libs."
 
 

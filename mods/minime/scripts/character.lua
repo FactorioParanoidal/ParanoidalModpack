@@ -1011,7 +1011,7 @@ minime.show("mod.minime_character_properties", mod.minime_character_properties)
   -- Destroy preview surfaces and characters for characters from removed mods
   minime.writeDebug("Ищем удалённые прототипы персонажей!")
 
-  local surface
+  local rooms = minime_surfaces.preview_rooms
 
 
   -- Match list of characters from the last run against list of current characters
@@ -1022,7 +1022,7 @@ minime.show("\""..old_name.."\" всё ещё существует",
             mod.minime_characters[old_name] and true or false)
 
     -- Old character prototype is no longer available
-    if old_data.preview and not mod.minime_characters[old_name] then
+    if not mod.minime_characters[old_name] and (old_data.preview or rooms.current(old_name)) then
 
       -- Remove character from player data!
       minime.writeDebug("Удаляем персонажа %s из данных игрока!",
@@ -1056,26 +1056,20 @@ minime.show("p_data.available_characters["..old_name.."]",
                             {old_name, p})
         end
       end
+    end
+  end
 
-      -- Remove preview surfaces?
-        minime.writeDebug("Проверяем mod.minime_characters[%s] на наличие данных о поверхности",
-                          {minime.enquote(old_name)})
-        surface = old_data.preview.surface
-minime.show("surface", surface)
-        -- Remove surface with all entities, if we have surface data
-        if surface and surface.valid then
-          minime_surfaces.delete_surface(surface)
-
-        -- If the old surface still exists but we didn't store it for some reason, we
-        -- may still be able to access it via the entities
-        elseif old_data.preview.entities then
-          minime.writeDebug("Проверяем сущности предварительного просмотра для %s!", {minime.argprint(surface)})
-          for e, entity in pairs(old_data.preview.entities) do
-            if entity.valid and entity.surface and entity.surface.valid then
-              minime_surfaces.delete_surface(entity.surface)
-            end
-          end
-        end
+  -- A copied preview can point at a different, still active room. Only retire
+  -- the registered room for this name. A remote GUI removal alone is not proof
+  -- that an unlisted character prototype has disappeared.
+  for name, room in pairs(storage.minime_preview_rooms or {}) do
+    if not mod.minime_characters[name] and
+        ((character_list_backup and character_list_backup[name]) or not prototypes.entity[name]) then
+      if room.surface and room.surface.valid then
+        minime_surfaces.delete_surface(room.surface)
+      else
+        storage.minime_preview_rooms[name] = nil
+      end
     end
   end
 
