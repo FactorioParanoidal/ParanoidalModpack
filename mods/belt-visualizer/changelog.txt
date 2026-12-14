@@ -2,6 +2,7 @@
 Version: 9.0.3
 Date: 2026-10-14
   Optimizations:
+    - Keep only the set of checked units for refreshes after a highlight finishes, without walking the network again on the final tick.
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.
     - on_tick is registered only while highlights are being drawn, cleared or refreshed
     - The highlight maximum setting is cached instead of being read every tick

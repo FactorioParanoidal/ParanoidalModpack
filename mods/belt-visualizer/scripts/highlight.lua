@@ -152,6 +152,7 @@ local function add_to_queue(data, entity, lanes, path, old_entity)
             end
         else
             checked[unit_number] = empty_check(belt_type)
+            if data.refresh_units then data.refresh_units[unit_number] = true end
         end
         if not check then
             new_lanes[lane] = true

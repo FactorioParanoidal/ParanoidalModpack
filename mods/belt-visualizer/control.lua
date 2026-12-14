@@ -146,6 +146,7 @@ local function clear(index)
     local data = storage.data[index]
     if not data then return end
     data.checked = nil
+    data.refresh_units = nil
     data.belt_line = nil
     data.refresh_deadline = nil
     data.head = nil
@@ -167,6 +168,12 @@ end
 -- Frees traversal-only state once the whole network has been drawn
 local function finish(data)
     storage.in_progress[data.index] = nil
+    -- Once drawing is complete, refresh only needs membership. Older jobs
+    -- have no parallel set and must keep their original, complete index.
+    if data.refresh_units then
+        data.checked = data.refresh_units
+        data.refresh_units = nil
+    end
     data.next_entities = nil
     data.head = nil
     data.tail = nil
@@ -185,6 +192,8 @@ local function start(data, entity, belt_type)
     local lanes = lane_cycle[data.cycle]
     local sides = belt_type == "splitter" and side_cycle.both or nil
     data.checked = {[unit_number] = utils.empty_check(belt_type)}
+    -- Collect alongside traversal rather than sweeping the network on its last tick.
+    data.refresh_units = {[unit_number] = true}
     data.next_entities = {}
     for path = 1, 2 do
         data.next_entities[path] = {entity = entity, lanes = lanes, path = path}
