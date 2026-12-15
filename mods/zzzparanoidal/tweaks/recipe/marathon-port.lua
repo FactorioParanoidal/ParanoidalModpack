@@ -79,7 +79,7 @@ paralib.bobmods.lib.recipe.set_ingredients("bob-ceramic-pipe-to-ground", {
 	{ type = "item", name = "bob-silicon-nitride", amount = 15 },
 })
 
-paralib.bobmods.lib.recipe.set_ingredient("bob-titanium-pipe", { type = "item", name = "bob-titanium-plate", amount = 2 })
+paralib.bobmods.lib.recipe.set_ingredient("bob-titanium-pipe", { type = "item", name = "bob-titanium-plate", amount = 4 })
 
 paralib.bobmods.lib.recipe.set_ingredients("bob-titanium-pipe-to-ground", {
 	{ type = "item", name = "bob-titanium-pipe", amount = 25 },

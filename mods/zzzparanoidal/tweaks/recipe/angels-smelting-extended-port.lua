@@ -271,12 +271,12 @@ end
 -- их не портируем, повторяя поведение 1.1 modpack.
 -- Subgroup — общая angels-alloys-casting.
 local special_pipe_recipes = {
-	-- Plastic: 10 liquid per regular pipe; underground casting keeps its own batch.
+	-- Plastic: 20 liquid per pipe; 1000 per underground pair instead of 4000 via cast pipes and bars.
 	{
 		name = "angels-plastic-pipe-casting",
 		pipe_item = "bob-plastic-pipe",
 		category = "angels-casting",
-		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 10 } },
+		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 20 } },
 		results_amount = 1,
 		tint_fluid = "angels-liquid-plastic",
 	},
@@ -284,7 +284,7 @@ local special_pipe_recipes = {
 		name = "angels-plastic-pipe-to-ground-casting",
 		pipe_item = "bob-plastic-pipe-to-ground",
 		category = "angels-casting",
-		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 170 } },
+		ingredients = { { type = "fluid", name = "angels-liquid-plastic", amount = 1000 } },
 		results_amount = 2,
 		energy_required = 2,
 		tint_fluid = "angels-liquid-plastic",

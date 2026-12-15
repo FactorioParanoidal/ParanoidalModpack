@@ -4,12 +4,15 @@ Version: 8.1.32
     - Unroll five rubber instead of four per roll. Four silver, gold or platinum wire coils now yield 12 wires instead of 16.
     - Strand casting machine IV uses 300 kW instead of 250 kW. Ceramic filtration recovers 180 of 200 coolant in four seconds instead of 160 in 3.5 seconds.
     - Tungsten casting powder batches yield 24 with cobalt, 26 with nickel or 28 with zinc, with unchanged inputs.
-    - Cast four standard iron, copper, steel, brass, bronze or titanium pipes from 80 molten metal instead of 40. Underground and plastic pipes are unchanged.
+    - Cast four standard iron, copper, steel, brass, bronze or titanium pipes from 80 molten metal instead of 40. Underground metal pipe casting is unchanged.
+    - Cast one plastic pipe from 20 liquid plastic instead of 10, or two underground plastic pipes from 1000 instead of 170. Casting times and plastic bar recipes are unchanged.
+    - Craft one standard titanium pipe from four titanium plates instead of two. Direct casting costs less metal even when the plates come from coolant-cooled rolls without productivity bonuses.
     - Cast three metal rolls with 108 molten metal and water or four with 128 molten metal and coolant. Water-cooled tungsten casting now makes three rolls from 30 gas. Water use per roll is unchanged.
     - Cast four iron gear or rod stacks from 160 molten iron and water. Four steel gear stacks cost 80 molten steel with water or 70 with coolant. Unpack two stacks at a time into ten parts. Cycle times are unchanged.
     - Use 28 sand instead of 40 for eight sand dies. Cast 14 iron gears or 13 steel gears per pair of sand dies, so both save metal over fast gear stacks before productivity, even counting the steel powder in the dies.
     - Cast eight steel gears instead of nine from 40 molten steel without dies. Batch times and metal-die recipes are unchanged.
-    - Sinter 12 tungsten gears without a die or 13 with sand dies instead of 9 or 11. Metal dies still yield 15 gears.
+    - Sinter 12 tungsten gears from six units of casting powder without dies. With four units of powder, sand dies yield 12 gears and metal dies yield 15.
+    - Cast 12 brass, cobalt steel, titanium or nitinol gears instead of 11 from 40 molten metal and two sand dies. Cycle times and die returns are unchanged.
     - Unwind four insulated wire coils into 12 insulated cables instead of 20. Casting batches and direct coil uses are unchanged.
     - Remove selected duplicate research requirements for science packs, quality modules and production chains only when the alternative path exists.
     - Add an optional per-player symbol grid for turret priority groups. Share the selection with the checkboxes, show group counts in tooltips and load the symbols from one compressed atlas.
