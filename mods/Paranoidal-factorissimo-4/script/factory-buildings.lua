@@ -1,5 +1,6 @@
 local get_factory_by_building = remote_api.get_factory_by_building
 local find_surrounding_factory = remote_api.find_surrounding_factory
+local same_settings = require("util").table.compare
 local Passages = require("script.passages")
 local Adjacent = require("script.connections.adjacent")
 
@@ -93,6 +94,7 @@ local function highest_factory_id()
 end
 
 factorissimo.on_event(factorissimo.events.on_init(), function()
+    storage.last_floor_reset = nil
     -- List of all factories
     storage.factories = storage.factories or {}
     -- Map: Id from item-with-tags -> Factory
@@ -442,8 +444,13 @@ local function surface_sanity_checks(surface)
         surface.localised_name = surface_localised_name(surface)
     end
 
-    -- Ensure grass does not generate.
+    -- Reapplying even identical settings is costly. Remember only
+    -- the last floor, in storage so a joining peer makes the same decision. Compare
+    -- the full readback after the hooks: a 2x2 floor can still have altered settings.
+    local last = storage.last_floor_reset
+    if last and last.surface == surface and same_settings(last.settings, surface.map_gen_settings) then return end
     surface.map_gen_settings = {width = 2, height = 2}
+    storage.last_floor_reset = {surface = surface, settings = surface.map_gen_settings}
 end
 
 local function create_factory_surface(surface_name)
@@ -1816,6 +1823,7 @@ end
 
 --- Called before `surface` is cleared or deleted.
 local function on_surface_removal(surface)
+    if storage.last_floor_reset and storage.last_floor_reset.surface == surface then storage.last_floor_reset = nil end
     if not storage.factories then return end
     local index = surface.index
     local sandbox = is_sandbox_surface(surface)
