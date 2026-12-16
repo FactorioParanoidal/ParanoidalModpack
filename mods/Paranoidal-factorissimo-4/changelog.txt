@@ -93,6 +93,7 @@ Date: 2026-11-16
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
     - Avoid resetting map generation for consecutive factory interiors on the same floor when all settings still match. Restore changed settings as before.
+    - Skip full steam plant searches in unclassified rooms without boilers. Skip further checks for zero generation while still verifying every nonzero reading.
     - Read machine positions and bounds once when refreshing a workshop for several viewers together. Keep highlights and masks separate for each player.
     - Skip the dispatcher merge sort for ID lists verified to be in ascending order while collecting rows.
     - Reuse overlapping construction networks within a single order scan. Avoid duplicate item classification and skip proxy planning when stock covers demand and no old requests remain.

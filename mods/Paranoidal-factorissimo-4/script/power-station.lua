@@ -134,6 +134,9 @@ local function snapshot(factory, area, previous, workshop_blocker)
             return nil, previous.blocker
         end
     end
+    -- Without a boiler there can be no steam graph. Empty rooms otherwise wrap
+    -- every helper on the floor. Still pass a missing sample through normal cleanup.
+    if not previous and surface.count_entities_filtered {area = area, force = force, type = "boiler", limit = 1} == 0 then return end
     local entities = surface.find_entities_filtered {area = area, force = force}
     -- Keep the native query order for node IDs, ties and generator summation.
     local classified, boiler, engine = {}, false, false
@@ -500,10 +503,11 @@ factorissimo.on_event(defines.events.on_tick, function(event)
                 local left, right = state.bounds[1], state.bounds[2]
                 local x1, x2, y1, y2 = left[1], right[1], left[2], right[2]
                 for _, generator in ipairs(state.generators) do
-                    if generator.valid and generator.active then
+                    if generator.valid then
+                        -- Zero needs no further reads. Disabled/sleeping generators can
+                        -- retain nonzero output, so still check both activity and status.
                         local generated = generator.energy_generated_last_tick
-                        if generated ~= 0 then
-                            -- Disabled/sleeping generators can retain their last nonzero production value.
+                        if generated ~= 0 and generator.active then
                             local status = generator.status
                             if (status == WORKING or status == LOW_POWER)
                                 and generator.force_index == force_index and generator.surface_index == surface_index
