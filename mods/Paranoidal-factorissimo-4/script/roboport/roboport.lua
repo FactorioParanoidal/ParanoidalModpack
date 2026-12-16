@@ -692,12 +692,15 @@ local function can_request(factory)
     if not (inside and inside.valid and outside and outside.valid) then return false end
     local force, upgrade = factory.force, factory.roboport_upgrade
     local tech = force and force.valid and force.technologies["factory-interior-upgrade-roboport"]
-    if not (tech and tech.researched and factory.building.force == force) then return false end
-    if upgrade.requester and upgrade.requester.valid and upgrade.requester.force == force
-        and upgrade.ejector and upgrade.ejector.valid and upgrade.ejector.force == force
-        and upgrade.storage and upgrade.storage.valid and upgrade.storage.force == force
-        and upgrade.roboport and upgrade.roboport.valid and upgrade.roboport.force == force
-        and upgrade.hidden_roboport and upgrade.hidden_roboport.valid and upgrade.hidden_roboport.force == force then
+    if not (tech and tech.researched) then return false end
+    -- Read live ownership by index instead of requesting a LuaForce for each helper.
+    local owner = force.index
+    if factory.building.force_index ~= owner then return false end
+    if upgrade.requester and upgrade.requester.valid and upgrade.requester.force_index == owner
+        and upgrade.ejector and upgrade.ejector.valid and upgrade.ejector.force_index == owner
+        and upgrade.storage and upgrade.storage.valid and upgrade.storage.force_index == owner
+        and upgrade.roboport and upgrade.roboport.valid and upgrade.roboport.force_index == owner
+        and upgrade.hidden_roboport and upgrade.hidden_roboport.valid and upgrade.hidden_roboport.force_index == owner then
         return true
     end
 
@@ -723,7 +726,8 @@ end
 local function assigned_upgrades(factory, entries, first, last)
     local assigned, seen, in_room = nil, {}, {}
     local surface, force = factory.inside_surface, factory.force
-    local index, find_networks = surface.index, surface.find_logistic_networks_by_construction_area
+    local index, owner = surface.index, force.index
+    local find_networks = surface.find_logistic_networks_by_construction_area
     -- In overlapping coverage the same pair can alternate for hundreds of positions.
     -- Keep both handles only for this read-only scan. Still discover every network in order.
     local previous, other
@@ -749,7 +753,7 @@ local function assigned_upgrades(factory, entries, first, last)
     scan(factory.roboport_upgrade.hidden_roboport.logistic_network)
     for i = first, last do
         local e = entries[i].entity
-        if e and e.valid and e.surface == surface and e.force == force then
+        if e and e.valid and e.surface_index == index and e.force_index == owner then
             local position = e.position
             -- Even a moved mark can reveal a network serving another target.
             for _, network in ipairs(find_networks(position, force)) do scan(network) end
@@ -768,18 +772,19 @@ local function carries_placement(carried, item, quality)
     return item.name == carried.name and quality == carried.quality and (item.count or 1) <= carried.count
 end
 
-local function publish_requests(factory, upgrades, retain, assigned, in_room)
-    retain = retain or {}
+local function publish_requests(factory, upgrades, recheck, assigned, in_room)
+    local retain = {}
     local requests, dispatched, partial = get_construction_requests(factory, retain)
-    local surface, force = factory.inside_surface, factory.force
+    local index, owner
+    if upgrades[1] then index, owner = factory.inside_surface.index, factory.force.index end
     -- Only reuse this publication's position checks. No world writes or callbacks
     -- intervene; the order, upgrade target and quality still have to match now.
     for i, entry in ipairs(upgrades) do
         local entity = entry.entity
         local here = in_room and in_room[i]
         if here == nil then
-            here = entity and entity.valid and entity.force == force and entity.surface == surface
-                and remote_api.find_surrounding_factory(surface, entity.position) == factory
+            here = entity and entity.valid and entity.force_index == owner and entity.surface_index == index
+                and remote_api.find_surrounding_factory_by_surface_index(index, entity.position) == factory
         end
         if here then
             local target, quality = entity.get_upgrade_target()
@@ -787,8 +792,12 @@ local function publish_requests(factory, upgrades, retain, assigned, in_room)
                 local name, grade = target.name, quality.name
                 local item = placement_item(entity_items, target, name)
                 local same = name == entry.name and grade == entry.quality
-                local waiting = same and not entry.dispatched
-                local unit = same and (entry.dispatched or assigned) and entity.unit_number
+                -- Recheck the oldest marks against the live target already read here.
+                -- A changed target still contributes its current item to retain below.
+                local taken = entry.dispatched
+                if same and i <= recheck then taken = not entity.is_registered_for_upgrade() end
+                local waiting = same and not taken
+                local unit = same and (taken or assigned) and entity.unit_number
                 local order = waiting and assigned and assigned[unit]
                 if order and carries_placement(order, item, grade) then waiting = false end
                 if same and not waiting then dispatched = remember_target(dispatched, unit, entity) end
@@ -849,13 +858,14 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                     job.force_index, job.all_marks = factory.force.index, true
                 end
                 local earlier = #job.waiting
+                local owner, index = factory.force.index, factory.inside_surface.index
                 local final_slice = job.cursor + remaining > #job.entities
                 while remaining > 0 and job.cursor <= #job.entities do
                     local entity = job.entities[job.cursor]
                     job.entities[job.cursor] = false -- keep the array dense, release stale references
                     job.cursor = job.cursor + 1
                     remaining = remaining - 1
-                    if entity and entity.valid and entity.force == factory.force and entity.surface == factory.inside_surface then
+                    if entity and entity.valid and entity.force_index == owner and entity.surface_index == index then
                         local target, quality = entity.get_upgrade_target()
                         if target and quality then
                             -- Only the publication tick's registration is authoritative. Earlier
@@ -884,17 +894,10 @@ factorissimo.register_delayed_function("factory_construction_requests", function
                     if earlier > recheck then
                         assigned, in_room = assigned_upgrades(factory, job.waiting, recheck + 1, earlier)
                     end
-                    for i = 1, recheck do
-                        local entry = job.waiting[i]
-                        local e = entry.entity
-                        remaining = remaining - 1
-                        local target, quality
-                        if e and e.valid then target, quality = e.get_upgrade_target() end
-                        entry.dispatched = not (target and target.name == entry.name and quality and quality.name == entry.quality
-                            and e.is_registered_for_upgrade())
-                    end
+                    -- Debit even stale marks, preserving the shared budget and FIFO order.
+                    remaining = remaining - recheck
                     upgrade.request_job = nil
-                    publish_requests(factory, job.waiting, nil, assigned, in_room)
+                    publish_requests(factory, job.waiting, recheck, assigned, in_room)
                 else
                     enqueue(queue, job)
                 end
@@ -919,7 +922,7 @@ local function update_construction_requests(factory)
     end
     if upgrade.request_job then return end
     local entities = marked_entities(factory)
-    if #entities == 0 then publish_requests(factory, {}); return end
+    if #entities == 0 then publish_requests(factory, {}, 0); return end
     local job = {id = factory.id, force_index = factory.force.index, entities = entities, cursor = 1, waiting = {}, all_marks = true}
     upgrade.request_job = job
     local queue = storage.factory_construction_queue
