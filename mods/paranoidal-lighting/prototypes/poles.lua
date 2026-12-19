@@ -40,23 +40,23 @@ local function badged_icons(prototype)
   return icons
 end
 
--- Recipes that produce one of the given items: recipe name -> {product, subgroup, order}.
-local function recipes_making(products, by_product)
-  local found = {}
-  for _, recipe in pairs(data.raw.recipe) do
-    for _, result in pairs(recipe.results or {}) do
-      if type(result) == "table" and (result.type == nil or result.type == "item") and products[result.name] then
-        local index = found
-        if by_product then
-          -- Preserve each item's recipe insertion order, including multi-output recipes.
-          index = found[result.name] or {}
-          found[result.name] = index
+-- Index both directions before extending data. Only the first recipe sets menu order,
+-- but unlocking a multi-output recipe must unlock every pole it produces.
+local function recipes_making(products)
+  local first, outputs = {}, {}
+  for name, recipe in pairs(data.raw.recipe) do
+    if recipe.results then
+      for _, result in pairs(recipe.results) do
+        if type(result) == "table" and (not result.type or result.type == "item") and products[result.name] then
+          first[result.name] = first[result.name] or recipe
+          local list = outputs[name] or {}
+          list[#list + 1] = result.name
+          outputs[name] = list
         end
-        index[recipe.name] = {product = result.name, subgroup = recipe.subgroup, order = recipe.order}
       end
     end
   end
-  return found
+  return first, outputs
 end
 
 -- Poles that get a lighted copy: item name -> pole prototype.
@@ -73,7 +73,7 @@ for _, item in pairs(data.raw.item) do
 end
 
 if not next(sources) then return end
-local sorting_recipes = recipes_making(sources, true)
+local sorting_recipes, recipe_lookup = recipes_making(sources)
 local pole_names = {} -- original item name -> lighted name
 local new_prototypes = {}
 for _, item in pairs(data.raw.item) do
@@ -114,7 +114,7 @@ for _, item in pairs(data.raw.item) do
     if light_scale > 0 then
       -- A small pole (wire reach 7.5) lights like a small lamp; the radius grows with the square root of the reach.
       light_size = math.floor(math.sqrt(new_pole.maximum_wire_distance) * (40 / math.sqrt(7.5)) * light_scale + 0.5)
-      if light_size > LIGHT_SIZE_LIMIT then light_size = LIGHT_SIZE_LIMIT end
+      light_size = math.max(1, math.min(light_size, LIGHT_SIZE_LIMIT))
       lamp_count = math.ceil(light_size / 40)
       lamp.energy_usage_per_tick = light_size * 0.125 .. "kW"
     end
@@ -132,10 +132,10 @@ for _, item in pairs(data.raw.item) do
       results = {{type = "item", name = name, amount = 1}},
     }
     -- Sort next to the first recipe of the original pole.
-    for _, found in pairs(sorting_recipes[item.name] or {}) do
-      if found.subgroup then recipe.subgroup = found.subgroup end
-      if found.order then recipe.order = found.order .. "-0" end
-      break
+    local first = sorting_recipes[item.name]
+    if first then
+      recipe.subgroup = first.subgroup
+      if first.order then recipe.order = first.order .. "-0" end
     end
 
     new_prototypes[#new_prototypes + 1] = new_pole
@@ -147,22 +147,24 @@ end
 data:extend(new_prototypes)
 
 -- Unlock each lighted pole wherever its original is unlocked (once per technology).
-local recipe_lookup = recipes_making(pole_names)
-local unlocked = {} -- original item -> {technology -> true}
+local unlocked = {} -- original item -> last technology that unlocked its lighted copy
 for _, tech in pairs(data.raw.technology) do
-  local added = {}
-  for _, effect in pairs(tech.effects or {}) do
-    local found = effect.recipe and recipe_lookup[effect.recipe]
-    if found then
-      local by_tech = unlocked[found.product] or {}
-      unlocked[found.product] = by_tech
-      if not by_tech[tech.name] then
-        by_tech[tech.name] = true
-        added[#added + 1] = {type = "unlock-recipe", recipe = pole_names[found.product]}
+  local effects = tech.effects
+  if effects then
+    -- Freeze the original length: appended unlocks are not inputs to this pass.
+    for i = 1, #effects do
+      local effect = effects[i]
+      local products = effect.type == "unlock-recipe" and recipe_lookup[effect.recipe]
+      if products then
+        for _, product in ipairs(products) do
+          if unlocked[product] ~= tech then
+            unlocked[product] = tech
+            effects[#effects + 1] = {type = "unlock-recipe", recipe = pole_names[product]}
+          end
+        end
       end
     end
   end
-  for _, effect in ipairs(added) do table.insert(tech.effects, effect) end
 end
 
 -- Poles available without research (the small wooden pole) are unlocked with lamps.

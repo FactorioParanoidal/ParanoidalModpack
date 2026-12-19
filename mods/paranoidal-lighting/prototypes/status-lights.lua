@@ -27,7 +27,9 @@ function M.power_switch()
   local switch = data.raw["power-switch"]["power-switch"]
   if not switch then return end
   local scale = startup["ritnmods-bl-04"].value / 4
+  if scale == 0 then return end
   local function glow(led, tint, y)
+    if not led then return end
     return {layers = {
       led,
       {filename = G .. "N-light.png", width = 20, height = 20, tint = tint, shift = util.by_pixel(23, y), scale = scale},
@@ -62,28 +64,34 @@ function M.train_stops()
   local tint = green and {0, 1, 0, 0.5} or {1, 1, 0, 0.5}
   local glow_scale = startup["ritnmods-bl-03"].value / 2
 
-  local function light(index)
+  if glow_scale == 0 and not green then return end
+
+  local function light(index, original)
     local picture, red_picture = {}, {}
     for direction, d in pairs(STOP_LIGHTS[index]) do
       local file = "train-stop-" .. STOP_FILES[direction] .. "-light-" .. index .. ".png"
       local function lamp(filename, glow_tint)
-        return {layers = {
-          {filename = filename, width = d[1], height = d[2], frame_count = 1, shift = {d[3] / 32, d[4] / 32}, scale = 0.5},
-          {filename = G .. d[5] .. "-light.png", width = 20, height = 20, tint = glow_tint,
-            shift = util.by_pixel(d[6], d[7]), scale = glow_scale},
-        }}
+        local sprite = {filename = filename, width = d[1], height = d[2], frame_count = 1,
+          shift = {d[3] / 32, d[4] / 32}, scale = 0.5}
+        if glow_scale == 0 then return sprite end
+        return {layers = {sprite, {
+          filename = G .. d[5] .. "-light.png", width = 20, height = 20, tint = glow_tint,
+          shift = util.by_pixel(d[6], d[7]), scale = glow_scale,
+        }}}
       end
       picture[direction] = lamp(lamp_path .. file, tint)
       red_picture[direction] = lamp("__base__/graphics/entity/train-stop/" .. file:gsub("%-light%-", "-red-light-"), {1, 0, 0, 0.5})
     end
-    return {light = {intensity = 0.5, size = 3, color = {r = 1.0, g = 1.0, b = 1.0}}, picture = picture, red_picture = red_picture}
+    local source = {intensity = 0.5, size = 3, color = {r = 1.0, g = 1.0, b = 1.0}}
+    if glow_scale == 0 and original then source = original.light end
+    return {light = source, picture = picture, red_picture = red_picture}
   end
 
   -- Cybersyn uses the vanilla stop; other stop mods of the original are not in the pack.
   local stop = data.raw["train-stop"]["train-stop"]
   if stop then
-    stop.light1 = light(1)
-    stop.light2 = light(2)
+    stop.light1 = light(1, stop.light1)
+    stop.light2 = light(2, stop.light2)
   end
 end
 
