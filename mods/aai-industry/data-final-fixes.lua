@@ -1,4 +1,5 @@
 local data_util = require("data-util")
+if not mods["zzzparanoidal"] then require("__aai-industry__/gfx-c1") end
 
 require("prototypes/phase-3/recipe/recipe")
 

@@ -184,6 +184,18 @@ if ship then
 end
 
 -- Distress beacon: a radar in BnL orange that only transmits.
+-- With the baked Reskins radar the old hull tint and its neutral light are already combined.
+local function set_distress_hull(layers, baked, tint)
+    local layer, mask = layers and layers[1], layers and layers[2]
+    if not layer then return end
+    local reskinned = layer.filename == "__base__/graphics/entity/radar/radar.png"
+        and mask and mask.filename == "__reskins-bobs__/graphics/entity/warfare/radar/radar-mask.png"
+    if reskinned or layer.filename == "__reskins-bobs__/graphics/entity/warfare/radar/bnl-distress-beacon-baked.png" then
+        layer.filename, layer.tint = baked, nil
+    else
+        layer.tint = tint
+    end
+end
 local radar = data.raw.radar and data.raw.radar.radar
 if radar then
     local beacon = table.deepcopy(radar)
@@ -200,7 +212,7 @@ if radar then
     beacon.fast_replaceable_group = nil
     beacon.placeable_by = nil
     local layers = beacon.pictures and beacon.pictures.layers
-    if layers and layers[1] then layers[1].tint = {r = 1, g = 0.7, b = 0.4, a = 1} end
+    set_distress_hull(layers, "__reskins-bobs__/graphics/entity/warfare/radar/bnl-distress-beacon-baked.png", {r = 1, g = 0.7, b = 0.4, a = 1})
     entities[#entities + 1] = beacon
 
     -- After the SOS (scripts/distress.lua) the beacon only listens: an ordinary radar in paler
@@ -213,7 +225,7 @@ if radar then
     receiver.placeable_by = {item = "bnl-distress-beacon", count = 1}
     receiver.hidden_in_factoriopedia = true
     local receiver_layers = receiver.pictures and receiver.pictures.layers
-    if receiver_layers and receiver_layers[1] then receiver_layers[1].tint = {r = 1, g = 0.85, b = 0.7, a = 1} end
+    set_distress_hull(receiver_layers, "__reskins-bobs__/graphics/entity/warfare/radar/bnl-distress-receiver-baked.png", {r = 1, g = 0.85, b = 0.7, a = 1})
     entities[#entities + 1] = receiver
 end
 

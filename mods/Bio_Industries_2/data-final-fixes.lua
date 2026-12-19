@@ -1,4 +1,5 @@
 local BioInd = require('common')('Bio_Industries_2')
+if not mods["zzzparanoidal"] then require("__Bio_Industries_2__/gfx-c1") end
 local ICONPATH = "__Bio_Industries_2__/graphics/icons/"
 
 -- If OwnlyMe's or Tral'a "Robot Tree Farm" mods are active, they will create variatons

@@ -2,6 +2,8 @@
 Version: 0.6.16
 Date: 27. 02. 2026
   Optimizations:
+    - Paranoidal: combine the three industrial furnace rotors without changing their lights.
+    - Paranoidal: store burner assembling machine motion separately as one C1 region.
     - Reuse the burner slot list and create default science recipe categories only for matching recipes.
   Bugfixes:
     - Paranoidal: bounds the crashed ship's quick-start inventory resize and drops uninserted science by the ship without reducing the configured grant.
@@ -9,6 +11,7 @@ Date: 27. 02. 2026
     - Paranoidal: preserves both car headlamps, normalizes the random player tint and keeps wide drill graphics helpers local.
     - Paranoidal: restores compatible Dectorio wall upgrade links and updates legacy inventory copy/count helpers for typed inventories and quality.
   Graphics:
+    - Paranoidal: Remove six unused wall diode copies; the wall definitions still use the base graphics.
     - Paranoidal: Use the Core empty image for the burner turbine sprite placeholders.
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 39 duplicate radius/shadow images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.

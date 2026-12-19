@@ -1,5 +1,8 @@
 -- Frame width, height, count, columns; motion x, y, width, height.
 local sheets = {
+    ["__Bio_Industries_2__/graphics/entities/bio_cokery/cokery_anim.png"] = {256, 256, 16, 8, 49, 26, 148, 158},
+    ["__aai-industry__/graphics/entity/burner-assembling-machine/burner-assembling-machine.png"] = {214, 226, 32, 8, 41, 1, 89, 123},
+    ["__zzzparanoidal-start-bnl__/graphics/entity/crash-site-assembling-machine/hr-crash-site-assembling-machine-1-repaired.png"] = {282, 182, 20, 5, 140, 0, 134, 75},
     ["__angelsbioprocessinggraphics__/graphics/entity/bio-processor/bio-processor.png"] = {224, 224, 25, 5, 40, 32, 147, 149},
     ["__angelsrefininggraphics__/graphics/entity/ore-floatation-cell/ore-flotation-cell-animation-idle.png"] = {166, 117, 32, 8, 4, 6, 158, 110},
     ["__carbon-capture2__/graphics/entity/air-filter-machine-1.png"] = {99, 112, 8, 4, 23, 8, 55, 39},

@@ -168,38 +168,13 @@ data:extend({
       {
         {
           animation = {
-            layers = { -- these are not lights, they need to cover the static propeller
-              {
-                animation_speed = 0.125,
-                filename = "__aai-industry__/graphics/entity/industrial-furnace/industrial-furnace-propeller.png",
-                frame_count = 4,
-                height = 25,
-                priority = "high",
-                scale = 0.5,
-                shift = util.by_pixel(-1, -64-11),
-                width = 38
-              },
-              {
-                animation_speed = 0.125,
-                filename = "__aai-industry__/graphics/entity/industrial-furnace/industrial-furnace-propeller.png",
-                frame_count = 4,
-                height = 25,
-                priority = "high",
-                scale = 0.5,
-                shift = util.by_pixel(-0.5, -32-8),
-                width = 38
-              },
-              {
-                animation_speed = 0.125,
-                filename = "__aai-industry__/graphics/entity/industrial-furnace/industrial-furnace-propeller.png",
-                frame_count = 4,
-                height = 25,
-                priority = "high",
-                scale = 0.5,
-                shift = util.by_pixel(0, -6),
-                width = 38
-              },
-            }
+            -- The normal pass covers all three static rotors. Light passes stay independent.
+            filename = "__aai-industry__/graphics/entity/industrial-furnace/industrial-furnace-rotors.png",
+            animation_speed = 0.125,
+            frame_count = 4, line_length = 4,
+            width = 40, height = 164,
+            priority = "high", scale = 0.5,
+            shift = util.by_pixel(-0.5, -40.5),
           }
         },
         {
