@@ -50,22 +50,11 @@ for name, map in pairs(tier_map) do
 		shift = { 0, 0 },
 		animation_speed = 0.5,
 		tint = inputs.tint,
-	}
-
-	local entity_highlights = {
-		filename = "__reskins-angels__/graphics/entity/petrochem/electrolyser/electrolyser-highlights.png",
-		priority = "extra-high",
-		width = 224,
-		height = 224,
-		frame_count = 36,
-		line_length = 6,
-		shift = { 0, 0 },
-		animation_speed = 0.5,
-		blend_mode = reskins.lib.settings.blend_mode,
+		blend_mode = "additive",
 	}
 
 	local entity_horizontal_base = {
-		filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/electrolyser-east.png",
+		filename = "__reskins-angels__/graphics/entity/petrochem/electrolyser/electrolyser-east-baked.png",
 		width = 224,
 		height = 224,
 		frame_count = 36,
@@ -75,7 +64,7 @@ for name, map in pairs(tier_map) do
 	}
 
 	local entity_vertical_base = {
-		filename = "__angelspetrochemgraphics__/graphics/entity/electrolyser/electrolyser-north.png",
+		filename = "__reskins-angels__/graphics/entity/petrochem/electrolyser/electrolyser-north-baked.png",
 		priority = "extra-high",
 		width = 224,
 		height = 224,
@@ -91,28 +80,24 @@ for name, map in pairs(tier_map) do
 			layers = {
 				entity_vertical_base,
 				entity_mask,
-				entity_highlights,
 			},
 		},
 		east = {
 			layers = {
 				entity_horizontal_base,
 				entity_mask,
-				entity_highlights,
 			},
 		},
 		south = {
 			layers = {
 				entity_vertical_base,
 				entity_mask,
-				entity_highlights,
 			},
 		},
 		west = {
 			layers = {
 				entity_horizontal_base,
 				entity_mask,
-				entity_highlights,
 			},
 		},
 	}

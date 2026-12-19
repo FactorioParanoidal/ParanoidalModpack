@@ -46,21 +46,12 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/washing-plant/washing-plant.png",
+				filename = "__reskins-angels__/graphics/entity/refining/washing-plant/washing-plant.png",
 				priority = "extra-high",
 				width = 224,
 				height = 224,
 				frame_count = 25,
 				line_length = 5,
-				shift = { 0, 0 },
-			},
-			-- Base Patch
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/washing-plant/washing-plant-base-patch.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				repeat_count = 25,
 				shift = { 0, 0 },
 			},
 			-- Mask
@@ -72,16 +63,7 @@ for name, map in pairs(tier_map) do
 				repeat_count = 25,
 				shift = { 0, 0 },
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/washing-plant/washing-plant-highlights.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				repeat_count = 25,
-				shift = { 0, 0 },
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelssmeltinggraphics__/graphics/entity/ore-processing-machine/ore-processing-machine-base.png",
+				filename = "__reskins-angels__/graphics/entity/smelting/ore-processing-machine/ore-processing-machine-baked.png",
 				priority = "extra-high",
 				width = 196,
 				height = 206,
@@ -65,19 +65,7 @@ for name, map in pairs(tier_map) do
 				animation_speed = 0.5,
 				shift = util.by_pixel(-0.5, -2),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/ore-processing-machine/ore-processing-machine-highlights.png",
-				priority = "extra-high",
-				width = 196,
-				height = 206,
-				line_length = 5,
-				frame_count = 25,
-				animation_speed = 0.5,
-				shift = util.by_pixel(-0.5, -2),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

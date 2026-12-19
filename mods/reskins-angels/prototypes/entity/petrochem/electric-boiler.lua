@@ -53,7 +53,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/electric-boiler/electric-boiler-base.png",
+				filename = "__reskins-angels__/graphics/entity/petrochem/electric-boiler/electric-boiler-base-baked.png",
 				priority = "extra-high",
 				width = 160,
 				height = 160,
@@ -67,15 +67,7 @@ for name, map in pairs(tier_map) do
 				height = 160,
 				shift = { 0, 0 },
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/electric-boiler/electric-boiler-highlights.png",
-				priority = "extra-high",
-				width = 160,
-				height = 160,
-				shift = { 0, 0 },
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	})

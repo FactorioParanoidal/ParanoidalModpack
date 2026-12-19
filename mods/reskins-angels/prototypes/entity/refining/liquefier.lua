@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/liquifier/liquifier.png",
+				filename = "__reskins-angels__/graphics/entity/refining/liquefier/liquifier-baked.png",
 				priority = "extra-high",
 				width = 160,
 				height = 160,
@@ -63,17 +63,7 @@ for name, map in pairs(tier_map) do
 				shift = { 0, 0 },
 				animation_speed = 0.5,
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/liquefier/liquefier-highlights.png",
-				priority = "extra-high",
-				width = 160,
-				height = 160,
-				repeat_count = 30,
-				shift = { 0, 0 },
-				animation_speed = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

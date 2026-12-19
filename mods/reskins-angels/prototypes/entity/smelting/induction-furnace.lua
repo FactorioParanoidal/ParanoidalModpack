@@ -8,6 +8,8 @@ if not (reskins.angels and reskins.angels.triggers.smelting.entities) then
 	return
 end
 
+local sheets = require("__reskins-angels__/prototypes/functions/split-entity-animation")
+
 -- Set input parameters
 local inputs = {
 	type = "assembling-machine",
@@ -26,34 +28,82 @@ local tier_map = {
 	["angels-induction-furnace-4"] = { tier = 4 },
 }
 
----@param is_flipped boolean?
----@return data.WorkingVisualisation
-local function get_color_mask_working_visualisation(is_flipped)
+local baked_graphics = {
+	normal = {
+		idle = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-idle-animation.png",
+		working = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-animation.png",
+		baked_idle = "induction_idle",
+		baked_working = "induction_working",
+		width = 326,
+		height = 315,
+		shift = { -0.046875, -0.5859375 },
+		overlap = "__reskins-angels__/graphics/entity/smelting/induction-furnace/induction-furnace-idle-baked-recipe-overlap.png",
+		overlap_width = 103,
+		overlap_height = 166,
+		overlap_shift = { 0.9140625, -1.09375 },
+	},
+	flipped = {
+		idle = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-idle-animation-flipped.png",
+		working = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-animation-flipped.png",
+		baked_idle = "induction_idle_flipped",
+		baked_working = "induction_working_flipped",
+		width = 326,
+		height = 315,
+		shift = { 0.046875, -0.5859375 },
+		overlap = "__reskins-angels__/graphics/entity/smelting/induction-furnace/induction-furnace-idle-baked-flipped-recipe-overlap.png",
+		overlap_width = 104,
+		overlap_height = 166,
+		overlap_shift = { -0.921875, -1.09375 },
+	},
+}
+
+local function apply_baked_graphics(graphics_set, is_flipped)
+	local art = is_flipped and baked_graphics.flipped or baked_graphics.normal
+	local found_idle, found_working
+	for _, visualisation in ipairs(graphics_set.working_visualisations) do
+		local layers = visualisation.animation and visualisation.animation.layers or {}
+		for i, layer in ipairs(layers) do
+			if layer.filename == art.idle then
+				layer.width, layer.height, layer.shift = art.width, art.height, art.shift
+				layers[i] = sheets.split(art.baked_idle, layer)
+				found_idle = true
+			elseif layer.filename == art.working then
+				layers[i] = sheets.split(art.baked_working, layer)
+				found_working = true
+			end
+		end
+	end
+	assert(found_idle and found_working, "Missing induction furnace source animations")
+
 	local flipped = is_flipped == true and "-flipped" or ""
 
-	local working_vis = {
+	table.insert(graphics_set.working_visualisations, {
 		always_draw = true,
 		animation = {
 			layers = {
+				-- A small neutral correction stays above the independently tinted fluid overlay.
+				{
+					filename = art.overlap,
+					priority = "high",
+					width = art.overlap_width,
+					height = art.overlap_height,
+					shift = art.overlap_shift,
+					line_length = 6,
+					frame_count = 36,
+					animation_speed = 0.5,
+					scale = 0.5,
+				},
 				util.sprite_load("__reskins-angels__/graphics/entity/smelting/induction-furnace/induction-furnace-mask" .. flipped, {
 					priority = "high",
 					frame_count = 36,
 					animation_speed = 0.5,
 					tint = inputs.tint,
-					scale = 0.5,
-				}),
-				util.sprite_load("__reskins-angels__/graphics/entity/smelting/induction-furnace/induction-furnace-highlights" .. flipped, {
-					priority = "high",
-					frame_count = 36,
-					animation_speed = 0.5,
-					blend_mode = reskins.lib.settings.blend_mode,
+					blend_mode = "additive",
 					scale = 0.5,
 				}),
 			},
 		},
-	}
-
-	return working_vis
+	})
 end
 
 -- Reskin entities, create and assign extra details
@@ -70,11 +120,11 @@ for name, map in pairs(tier_map) do
 	reskins.lib.setup_standard_entity(name, tier, inputs)
 
 	if entity.graphics_set and entity.graphics_set.working_visualisations then
-		table.insert(entity.graphics_set.working_visualisations, get_color_mask_working_visualisation())
+		apply_baked_graphics(entity.graphics_set, false)
 	end
 
 	if entity.graphics_set_flipped and entity.graphics_set_flipped.working_visualisations then
-		table.insert(entity.graphics_set_flipped.working_visualisations, get_color_mask_working_visualisation(true))
+		apply_baked_graphics(entity.graphics_set_flipped, true)
 	end
 
 	::continue::

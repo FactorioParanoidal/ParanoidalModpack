@@ -43,7 +43,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/electro-whinning-cell/electro-whinning-cell.png",
+				filename = "__reskins-angels__/graphics/entity/refining/electrowinning-cell/electro-whinning-cell-baked.png",
 				priority = "extra-high",
 				width = 224,
 				height = 224,
@@ -62,17 +62,7 @@ for name, map in pairs(tier_map) do
 				shift = { 0, 0 },
 				animation_speed = 0.5,
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/electrowinning-cell/electrowinning-cell-highlights.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				repeat_count = 36,
-				shift = { 0, 0 },
-				animation_speed = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

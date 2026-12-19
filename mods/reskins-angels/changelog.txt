@@ -2,8 +2,22 @@
 Version: 2.3.5
 Date: 2026-06-01
   Compatibility:
+    - Use the shared metal picture and animation helpers, including modern ingot IDs and the standalone split pellet press. Respect Beta 8 pipe tiers with Angel's material colors.
+    - Apply the smelting material override to complete pipe pairs through the shared library, retaining the Bob version and tier rules.
+    - Share warehouse graphics with Extended Angels and use direct number-layer availability instead of creating a throwaway numeral.
     - Keep the existing thorium-power research icon in Paranoidal without Angel's Industries; Petrochem owns the technology.
   Graphics:
+    - Remove superseded machine sheets, inactive composter icons and disconnected skin modules. Reuse the sprite path prefix for ingot and powder variations.
+    - Paranoidal: group the hydro plant fans and dynamos into two animations and bake both flotation cell pipe cover orientations into the hull.
+    - Paranoidal: split algae farms, washing plants, powderizers, powder mixers, electrowinning cells, ore processors and advanced chemical plants into C1 layers.
+    - Paranoidal: use C1 motion regions for sorting, salination, crushing, air filtering, pellet pressing and flipped idle induction while retaining baked highlights.
+    - Paranoidal: assign the split salination, ore-sorting and induction-furnace sheets directly. Use intact frames for body previews and remove the four unused induction preview PNGs.
+    - Paranoidal: Bake item and technology highlights for opaque tints; retain their source layers for translucent tints.
+    - Paranoidal: Rebuild the intact defect preview frames from the first working frame of each split Reskins sheet. The working sheets and their playback are unchanged.
+    - Paranoidal: Bake the algae farm, casting machines, optional chemical plant and legacy chemical furnace highlight sheets into neutral bases with shared additive tier masks. The unused legacy bake is not loaded by the current furnace.
+    - Paranoidal: Bake 15 Petrochem, Refining and strand casting machine highlight sheets into neutral bases with shared additive tier masks. Preserve the crop corrections around independently tinted fluids.
+    - Paranoidal: Bake the blast furnace, powder mixer and sintering oven surface highlights into their bases, using shared additive tier masks.
+    - Paranoidal: Baked neutral highlights into the bases of the previously revised machines, including the approved ore sorter brightness. Shared tier masks add color; the induction furnace retains a cropped neutral pass around the recipe-tinted fluid.
     - Paranoidal: the existing Bob titanium/nitinol/tungsten gear and titanium bearing/ball icons are now the canonical resources also referenced by zzzparanoidal's bobicons menu. Five byte-identical consumer copies were removed; these PNGs and their optional alternative skins are unchanged.
     - Paranoidal: replaced 24 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed 72 originals already redirected to canonical images or pack artwork by zzzparanoidal's final graphics pass. Replacement files and settings-dependent alternatives are unchanged; this trimmed copy targets the full modpack.
@@ -14,6 +28,9 @@ Date: 2026-06-01
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Hide the chemical furnace colour by its actual setting type and skip unfinished ore sprite entries in vanilla-style mode.
+    - Address the wood resin recipe and both solid resin prototypes and keep a base layer on steel recipes without hot iron.
+    - Skip the legacy flotation scan when its category is absent and preserve existing recipe tints.
     - Fixed that nuclear fuel, fuel cells and isotopes were not reskinned
   Changes:
     - The Mad Clown's compatibility trigger also recognises paranoidal-clowns (the merged Clowns-Processing, Clowns-Nuclear and Clowns-AngelBob-Nuclear).

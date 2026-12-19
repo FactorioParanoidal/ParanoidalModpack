@@ -37,16 +37,7 @@ local ores = {
 	["zinc-ore"] = { key = "lib", subfolder = "shared/ores" },
 }
 
--- TODO: Not implemented. Needs sprites.
-if reskins.lib.settings.get_value("reskins-angels-use-vanilla-style-ores") then
-	table.insert(ores, {
-		-- ["angels-ore1"] = { key = "angels", subfolder = "smelting/ores" }, -- Saphirite
-		-- ["angels-ore3"] = { key = "angels", subfolder = "smelting/ores" }, -- Stiratite
-		-- ["angels-ore5"] = { key = "angels", subfolder = "smelting/ores" }, -- Rubyte
-		-- ["angels-ore6"] = { key = "angels", subfolder = "smelting/ores" }, -- Bobmonium
-	})
-end
-
+-- Vanilla-style Angel ores have no alternate sprites yet; leave those ores to their owner.
 for ore_name, params in pairs(ores) do
 	-- FIXME: https://github.com/kirazy/reskins-library/issues/11
 	local sprite_name = "bob-" .. ore_name

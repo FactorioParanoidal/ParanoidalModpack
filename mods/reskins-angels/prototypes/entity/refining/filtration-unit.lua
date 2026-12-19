@@ -51,7 +51,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/filtration-unit/filtration-unit.png",
+				filename = "__reskins-angels__/graphics/entity/refining/filtration-unit/filtration-unit-baked.png",
 				priority = "extra-high",
 				width = 224,
 				height = 224,
@@ -65,15 +65,7 @@ for name, map in pairs(tier_map) do
 				height = 224,
 				shift = { 0, -0.2 },
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/filtration-unit/filtration-unit-highlights.png",
-				priority = "extra-high",
-				width = 224,
-				height = 224,
-				shift = { 0, -0.2 },
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

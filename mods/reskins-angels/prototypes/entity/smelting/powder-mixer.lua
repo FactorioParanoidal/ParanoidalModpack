@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelssmeltinggraphics__/graphics/entity/powder-mixer/powder-mixer-base.png",
+				filename = "__reskins-angels__/graphics/entity/smelting/powder-mixer/powder-mixer-baked.png",
 				priority = "extra-high",
 				width = 138,
 				height = 170,
@@ -65,19 +65,7 @@ for name, map in pairs(tier_map) do
 				animation_speed = 0.5,
 				shift = util.by_pixel(0.5, -9.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/smelting/powder-mixer/powder-mixer-highlights.png",
-				priority = "extra-high",
-				width = 138,
-				height = 170,
-				line_length = 4,
-				frame_count = 4,
-				animation_speed = 0.5,
-				shift = util.by_pixel(0.5, -9.5),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

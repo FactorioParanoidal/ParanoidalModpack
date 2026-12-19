@@ -11,7 +11,7 @@ local function entity_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__angelspetrochemgraphics__/graphics/entity/chemical-plant/chemical-plant.png",
+				filename = "__reskins-angels__/graphics/entity/petrochem/chemical-plant/chemical-plant-baked.png",
 				priority = "extra-high",
 				width = 160,
 				height = 160,
@@ -25,15 +25,7 @@ local function entity_animation(tint)
 				height = 160,
 				shift = { 0, 0 },
 				tint = tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/chemical-plant/chemical-plant-highlights.png",
-				priority = "extra-high",
-				width = 160,
-				height = 160,
-				shift = { 0, 0 },
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

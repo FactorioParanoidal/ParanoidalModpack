@@ -43,7 +43,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelsrefininggraphics__/graphics/entity/ore-powderizer/powderizer.png",
+				filename = "__reskins-angels__/graphics/entity/refining/ore-powderizer/ore-powderizer-baked.png",
 				priority = "extra-high",
 				width = 256,
 				height = 256,
@@ -63,18 +63,7 @@ for name, map in pairs(tier_map) do
 				shift = { 0, 0 },
 				animation_speed = 0.5,
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/ore-powderizer/ore-powderizer-highlights.png",
-				priority = "extra-high",
-				width = 256,
-				height = 256,
-				repeat_count = 36,
-				shift = { 0, 0 },
-				animation_speed = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 		},

@@ -47,8 +47,7 @@ for name, map in pairs(tier_map) do
 	entity.graphics_set.animation = {
 		layers = {
 			-- Base
-			{
-				filename = "__angelsrefininggraphics__/graphics/entity/ore-crusher/ore-crusher-base.png",
+			require("prototypes.functions.split-entity-animation").split("crusher", {
 				priority = "extra-high",
 				width = 189,
 				height = 214,
@@ -57,7 +56,7 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(-0.5, -5),
 				animation_speed = 0.5,
 				scale = 0.5,
-			},
+			}),
 			-- Mask
 			{
 				filename = "__reskins-angels__/graphics/entity/refining/ore-crusher/ore-crusher-mask.png",
@@ -67,18 +66,7 @@ for name, map in pairs(tier_map) do
 				repeat_count = 16,
 				shift = util.by_pixel(-0.5, -5),
 				tint = inputs.tint,
-				animation_speed = 0.5,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/refining/ore-crusher/ore-crusher-highlights.png",
-				priority = "extra-high",
-				width = 189,
-				height = 214,
-				repeat_count = 16,
-				shift = util.by_pixel(-0.5, -5),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				animation_speed = 0.5,
 				scale = 0.5,
 			},

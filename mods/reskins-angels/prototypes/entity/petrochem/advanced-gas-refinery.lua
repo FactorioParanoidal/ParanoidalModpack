@@ -44,7 +44,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__angelspetrochemgraphics__/graphics/entity/advanced-gas-refinery/advanced-gas-refinery-base.png",
+				filename = "__reskins-angels__/graphics/entity/petrochem/advanced-gas-refinery/advanced-gas-refinery-baked.png",
 				priority = "extra-high",
 				width = 462,
 				height = 657,
@@ -59,16 +59,7 @@ for name, map in pairs(tier_map) do
 				height = 657,
 				shift = util.by_pixel(0, -42),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/advanced-gas-refinery/advanced-gas-refinery-highlights.png",
-				priority = "extra-high",
-				width = 462,
-				height = 657,
-				shift = util.by_pixel(0, -42),
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

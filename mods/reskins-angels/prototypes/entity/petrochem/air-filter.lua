@@ -45,8 +45,7 @@ for name, map in pairs(tier_map) do
 	entity.graphics_set.animation = {
 		layers = {
 			-- Base
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/air-filter/air-filter-base.png",
+			require("prototypes.functions.split-entity-animation").split("filter", {
 				priority = "extra-high",
 				width = 256,
 				height = 256,
@@ -54,8 +53,8 @@ for name, map in pairs(tier_map) do
 				line_length = 6,
 				shift = { 0.5, -0.5 },
 				animation_speed = 0.5,
-			},
-			-- Mask
+			}),
+			-- Shared additive tier color; neutral light is baked into the base.
 			{
 				filename = "__reskins-angels__/graphics/entity/petrochem/air-filter/air-filter-mask.png",
 				priority = "extra-high",
@@ -66,18 +65,7 @@ for name, map in pairs(tier_map) do
 				shift = { 0.5, -0.5 },
 				animation_speed = 0.5,
 				tint = inputs.tint,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-angels__/graphics/entity/petrochem/air-filter/air-filter-highlights.png",
-				priority = "extra-high",
-				width = 256,
-				height = 256,
-				frame_count = 36,
-				line_length = 6,
-				shift = { 0.5, -0.5 },
-				animation_speed = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
+				blend_mode = "additive",
 			},
 		},
 	}

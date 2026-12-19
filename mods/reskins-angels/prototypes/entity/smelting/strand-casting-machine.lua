@@ -42,6 +42,14 @@ for name, map in pairs(tier_map) do
 	-- Reskin entities
 	entity.graphics_set.animation = nil
 
+	-- The crop below stays above the independently tinted recipe layer.
+	local idle_layers = entity.graphics_set.working_visualisations[1].animation.layers
+	for _, layer in ipairs(idle_layers) do
+		if layer.filename == "__angelssmeltinggraphics__/graphics/entity/strand-casting-machine/strand-casting-machine-idle-state.png" then
+			layer.filename = "__reskins-angels__/graphics/entity/smelting/strand-casting-machine/strand-casting-machine-idle-state-baked.png"
+		end
+	end
+
 	table.insert(
 		entity.graphics_set.working_visualisations,
 		#entity.graphics_set.working_visualisations - 1,
@@ -50,6 +58,15 @@ for name, map in pairs(tier_map) do
 			always_draw = true,
 			animation = {
 				layers = {
+					-- Neutral correction limited to the recipe overlay's footprint.
+					{
+						filename = "__reskins-angels__/graphics/entity/smelting/strand-casting-machine/strand-casting-machine-baked-recipe-overlap.png",
+						priority = "extra-high",
+						width = 170,
+						height = 236,
+						shift = { -0.1015625, -0.46875 },
+						scale = 0.5,
+					},
 					-- Mask
 					{
 						filename = "__reskins-angels__/graphics/entity/smelting/strand-casting-machine/strand-casting-machine-mask.png",
@@ -58,16 +75,7 @@ for name, map in pairs(tier_map) do
 						height = 392,
 						shift = util.by_pixel(0, -16.5),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-angels__/graphics/entity/smelting/strand-casting-machine/strand-casting-machine-highlights.png",
-						priority = "extra-high",
-						width = 329,
-						height = 392,
-						shift = util.by_pixel(0, -16.5),
-						blend_mode = reskins.lib.settings.blend_mode,
+						blend_mode = "additive",
 						scale = 0.5,
 					},
 				},
