@@ -2,6 +2,7 @@
 -- whole game, recalculated every 61 ticks. There it was the temperature of fake steam in a generator
 -- that only used 15..100 °C; here the same value sets the share of full power and the shown wind speed.
 local tiers = require("tiers")
+local companions = require("scripts.companions")
 
 local UPDATE_TICKS = 61
 local PERIODS = { 2, 3, 5, 7, 11, 13, 17, 19, 23, 29 }
@@ -22,14 +23,8 @@ local function season_multiplier()
     return ok and SEASON_MULTIPLIERS[season] or 1
 end
 
-local turbine_names, owners = {}, {}
-for name, tier in pairs(tiers) do
-    turbine_names[#turbine_names + 1] = name
-    owners[tier.pole] = name
-    owners[tier.base] = name
-end
-local companion_names = {}
-for name in pairs(owners) do companion_names[#companion_names + 1] = name end
+local turbine_names = {}
+for name in pairs(tiers) do turbine_names[#turbine_names + 1] = name end
 
 local function step(wind)
     wind.x = wind.x + math.random() / 2
@@ -77,28 +72,10 @@ local function max_power(turbine)
     return tiers[turbine.name].kw * 1000 / 60 * multiplier
 end
 
-local function companion_for(record, name)
-    local surface, position = record.surface, record.position
-    local entity = surface.find_entity(name, position)
-        or surface.create_entity{ name = name, position = position, force = record.entity.force }
-    if entity then entity.destructible = false end
-    return entity
-end
-
-local function track_base(record, name)
-    local base = companion_for(record, name)
-    if not base then return end
-    local owners = storage.base_owners or {}
-    storage.base_owners = owners
-    local registration = script.register_on_object_destroyed(base)
-    owners[registration], record.base_registration = record, registration
-end
-
--- Registers the turbine and adopts any helpers already created by the engine.
-local function attach(turbine)
+-- Registers the turbine and adopts helpers from an area clone or an old save.
+local function attach(turbine, index)
     local id = script.register_on_object_destroyed(turbine)
     local record = storage.turbines[id]
-    local tier = tiers[turbine.name]
     if not record then
         local max = max_power(turbine)
         turbine.electric_buffer_size = max * MAX_MULTIPLIER
@@ -107,27 +84,20 @@ local function attach(turbine)
             position = turbine.position, max = max, seasonal_buffer = true, quality_rule = QUALITY_RULE }
         storage.turbines[id] = record
     end
-    if not (record.pole and record.pole.valid) then record.pole = companion_for(record, tier.pole) end
-    if not record.base_registration then track_base(record, tier.base) end
-end
-
--- A turbine owner is a role, not a normal-quality item request.
-local function turbine_at(surface, name, position)
-    for _, turbine in ipairs(surface.find_entities_filtered({ name = name, position = position, radius = 0.1 })) do
-        if turbine.valid and turbine.position.x == position.x and turbine.position.y == position.y then return turbine end
-    end
+    companions.ensure(record, index)
+    return record
 end
 
 -- Rebuilds the registry from the map: turbines from older saves, migrations or other mods.
 local function reconcile()
-    storage.turbines, storage.base_owners, storage.pending_clones = {}, {}, nil
+    storage.turbines, storage.base_owners = {}, {}
+    storage.pending_clones, storage.pending_wind_parts = nil, nil
     for _, surface in pairs(game.surfaces) do
+        local index = companions.index(surface)
         for _, turbine in pairs(surface.find_entities_filtered({ name = turbine_names })) do
-            attach(turbine)
+            attach(turbine, index)
         end
-        for _, companion in pairs(surface.find_entities_filtered({ name = companion_names })) do
-            if not turbine_at(surface, owners[companion.name], companion.position) then companion.destroy() end
-        end
+        companions.discard_orphans(index)
     end
 end
 
@@ -139,7 +109,7 @@ end
 
 local function refresh(player_index)
     local gui = storage.guis[player_index]
-    local record = gui.entity.valid and gui.frame.valid and storage.turbines[gui.registration]
+    local record = gui and gui.entity.valid and gui.frame.valid and storage.turbines[gui.registration]
     if not record then return close(player_index) end
     local wind = storage.wind
     gui.labels.wind.caption = { "twr.wind", speed_text(wind) }
@@ -202,14 +172,10 @@ local function update_turbines(wind)
             end
             turbine.power_production = share * record.max
             turbine.custom_status = status
-            local pole = record.pole
-            if not (pole and pole.valid) then
-                record.pole = companion_for(record, tiers[record.name].pole)
-            elseif pole.force_index ~= turbine.force_index then
-                pole.force = turbine.force -- e.g. a ruin turbine claimed by a player
+            if not (record.pole and record.pole.valid and record.base and record.base_registration)
+                or record.force_index ~= turbine.force_index then
+                companions.ensure(record)
             end
-            -- Old records adopt the base once. Subsequent destruction is event-driven.
-            if not record.base_registration then track_base(record, tiers[record.name].base) end
         end
     end
 end
@@ -220,6 +186,7 @@ local function update()
         storage.pending_clones = nil
         for _, turbine in pairs(pending) do if turbine.valid then attach(turbine) end end
     end
+    companions.finish_clones()
     local wind = storage.wind
     step(wind) -- keep the same clock and RNG draws, including maps with no turbines
     if next(storage.turbines) then update_turbines(wind) end
@@ -235,7 +202,7 @@ end
 local function refuse(event, turbine)
     local stack = { name = turbine.name, count = 1, quality = turbine.quality.name, health = turbine.health / turbine.max_health }
     local surface, position, force = turbine.surface, turbine.position, turbine.force
-    turbine.destroy()
+    if not turbine.destroy() then return end
     local inserted = 0
     local player = event.player_index and game.get_player(event.player_index)
     local robot = event.robot
@@ -254,13 +221,16 @@ end
 
 local function on_built(event)
     local turbine = event.entity
+    if not (turbine and turbine.valid and tiers[turbine.name]) then return end
     if inside_factory(turbine) then return refuse(event, turbine) end
     attach(turbine)
 end
 
 local function on_cloned(event)
     local turbine = event.destination
-    if not (turbine and turbine.valid and tiers[turbine.name]) then return end
+    if not (turbine and turbine.valid) then return end
+    if companions.owners[turbine.name] then return companions.clone(turbine) end
+    if not tiers[turbine.name] then return end
     -- An area clone may create the helpers after the turbine. Adopt them after the
     -- whole operation, rather than duplicating poles or discarding copied wires.
     if inside_factory(turbine) then
@@ -276,26 +246,14 @@ end
 
 local function on_destroyed(event)
     local id = event.registration_number
-    local owners = storage.base_owners
-    local owner = owners and owners[id]
-    if owner then
-        owners[id] = nil
-        if owner.base_registration == id then owner.base_registration = nil end
-        return
-    end
+    if companions.base_removed(id) then return end
     if storage.pending_clones then storage.pending_clones[id] = nil end
     local record = storage.turbines[id]
     if not record then return end
     storage.turbines[id] = nil
-    local base_id = record.base_registration
-    if base_id and owners and owners[base_id] == record then owners[base_id] = nil end
-    local surface = record.surface
-    -- After a fast replace the new turbine already uses the same pole and base.
-    if not surface.valid or turbine_at(surface, record.name, record.position) then return end
-    local tier = tiers[record.name]
-    for _, name in ipairs({ tier.pole, tier.base }) do
-        local companion = surface.find_entity(name, record.position)
-        if companion then companion.destroy() end
+    companions.release(record)
+    for index, gui in pairs(storage.guis) do
+        if gui.registration == id then close(index) end
     end
 end
 
@@ -330,8 +288,21 @@ for _, id in ipairs({
 }) do
     script.on_event(id, on_built, filters)
 end
-script.on_event(defines.events.on_entity_cloned, on_cloned, filters)
+script.on_event(defines.events.script_raised_teleported, function(event)
+    local turbine = event.entity
+    if not (turbine and turbine.valid and tiers[turbine.name]) then return end
+    local registration = script.register_on_object_destroyed(turbine)
+    local record = storage.turbines[registration]
+    if record then companions.relocate(record) else attach(turbine) end
+end, filters)
+local clone_filters = {}
+for i, filter in ipairs(filters) do clone_filters[i] = filter end
+for _, name in ipairs(companions.names) do clone_filters[#clone_filters + 1] = {filter = 'name', name = name} end
+script.on_event(defines.events.on_entity_cloned, on_cloned, clone_filters)
 script.on_event(defines.events.on_object_destroyed, on_destroyed)
+script.on_event({defines.events.on_player_removed, defines.events.on_player_left_game}, function(event)
+    if storage.guis[event.player_index] then close(event.player_index) end
+end)
 
 script.on_event("twr-open-turbine", function(event)
     local player = game.get_player(event.player_index)
@@ -340,5 +311,6 @@ script.on_event("twr-open-turbine", function(event)
 end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
-    if event.element and event.element.valid and event.element.name == GUI then close(event.player_index) end
+    local gui = storage.guis[event.player_index]
+    if gui and event.element == gui.frame then close(event.player_index) end
 end)
