@@ -19,8 +19,11 @@ if not entity then
 	return
 end
 
--- Reskin the burner assembling machine in the appropriate style
-entity.graphics_set.animation = {
+-- Replace only the art slots, not shared tables from a source assembler.
+local graphics = {}
+for key, value in pairs(entity.graphics_set or {}) do graphics[key] = value end
+entity.graphics_set = graphics
+graphics.animation = {
 	layers = {
 		-- aai-industry Base
 		{
@@ -49,7 +52,7 @@ entity.graphics_set.animation = {
 }
 
 -- Ensure the working visualisation is properly set
-entity.graphics_set.working_visualisations = {
+graphics.working_visualisations = {
 	{
 		fadeout = true,
 		effect = "flicker",
@@ -66,15 +69,26 @@ entity.graphics_set.working_visualisations = {
 	},
 }
 
--- Handle ambient-light
-entity.energy_source.light_flicker = {
+local small = reskins.bobs.triggers.assembly.burner_assembling_machine_is_small
+local rescale = reskins.lib.prototypes.rescale_prototype
+if small then
+	rescale(graphics.animation, 2 / 3)
+	rescale(graphics.working_visualisations, 2 / 3)
+end
+
+-- The art can survive a conversion to electricity, unlike burner-only fields.
+if not entity.energy_source or entity.energy_source.type ~= "burner" then return end
+local source = {}
+for key, value in pairs(entity.energy_source) do source[key] = value end
+entity.energy_source = source
+source.light_flicker = {
 	color = { 0, 0, 0 },
 	minimum_light_size = 0,
 	light_intensity_to_size_coefficient = 0,
 }
 
 -- Tweak smoke
-entity.energy_source.smoke = {
+source.smoke = {
 	{
 		name = "smoke",
 		deviation = { 0.1, 0.1 },
@@ -83,9 +97,4 @@ entity.energy_source.smoke = {
 	},
 }
 
--- Rescale as needed
-if reskins.bobs.triggers.assembly.burner_assembling_machine_is_small then
-	reskins.lib.prototypes.rescale_prototype(entity.graphics_set.animation, 2 / 3)
-	reskins.lib.prototypes.rescale_prototype(entity.graphics_set.working_visualisations, 2 / 3)
-	reskins.lib.prototypes.rescale_prototype(entity.energy_source.smoke, 2 / 3)
-end
+if small then rescale(source.smoke, 2 / 3) end

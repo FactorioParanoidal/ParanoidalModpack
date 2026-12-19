@@ -1,78 +1,19 @@
--- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Compatibility
---
--- See LICENSE in the project directory for license information.
+-- Copyright (c) 2024 Kirazy. See LICENSE.md.
+local bio = require("__reskins-compatibility__.prototypes.functions.bio-machines")
+local stem = bio.stem("bioprocessor")
+local transparent = "__angelsbioprocessinggraphics__/graphics/entity/bio-processor/bio-processor-trans.png"
 
--- Check to see if reskinning needs to be done.
-if not mods["extendedangels"] then
-	return
-end
-if not (reskins.angels and reskins.angels.triggers.bioprocessing.entities) then
-	return
-end
-
--- Set input parameters
-local inputs = {
-	type = "assembling-machine",
-	icon_name = "bioprocessor",
-	base_entity_name = "assembling-machine-1",
-	mod = "compatibility",
-	particles = { ["big"] = 1, ["medium"] = 2 },
-	group = "extendedangels",
-	make_remnants = false,
-}
-
-local tier_map = {
-	["angels-bio-processor"] = { tier = 1 },
-	["angels-bio-processor-2"] = { tier = 2 },
-	["angels-bio-processor-3"] = { tier = 3 },
-}
-
--- Reskin entities, create and assign extra details
-for name, map in pairs(tier_map) do
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		goto continue
+bio.family({ name = "angels-bio-processor", icon = "bioprocessor" }, function(g, tint)
+	-- Other integrations can insert recipe-tinted layers before this one.
+	local visuals = g.working_visualisations or {}
+	for i, visual in ipairs(visuals) do
+		local animation = visual.animation
+		if visual.always_draw and animation and animation.filename == transparent then
+			local owned = util.copy(visual)
+			owned.animation.filename = stem .. "-trans-baked.png"
+			visuals[i] = owned
+			bio.append(g, bio.overlay(bio.animated(bio.mask(stem, tint, 224), 0.5)))
+			break
+		end
 	end
-
-	local tier = reskins.lib.tiers.get_tier(map)
-	inputs.tint = map.tint or reskins.lib.tiers.get_tint(tier)
-
-	reskins.lib.setup_standard_entity(name, tier, inputs)
-
-	-- Reskin entities
-	table.insert(entity.graphics_set.working_visualisations, {
-		always_draw = true,
-		animation = {
-			layers = {
-				-- Mask
-				{
-					filename = "__reskins-compatibility__/graphics/entity/extendedangels/bioprocessor/bioprocessor-mask.png",
-					priority = "extra-high",
-					width = 224,
-					height = 224,
-					line_length = 5,
-					frame_count = 25,
-					shift = { 0, 0 },
-					animation_speed = 0.5,
-					tint = inputs.tint,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-compatibility__/graphics/entity/extendedangels/bioprocessor/bioprocessor-highlights.png",
-					priority = "extra-high",
-					width = 224,
-					height = 224,
-					line_length = 5,
-					frame_count = 25,
-					shift = { 0, 0 },
-					animation_speed = 0.5,
-					blend_mode = reskins.lib.settings.blend_mode,
-				},
-			},
-		},
-	})
-
-	::continue::
-end
+end)

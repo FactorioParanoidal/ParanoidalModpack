@@ -586,16 +586,17 @@ local function set_mini_version_of_source_icon_on_target(target_name, source_nam
 
 	table.insert(icons, mini_machine_icon_overlay)
 
-	local pictures = util.copy(source.pictures)
-	if pictures then
-		if pictures.layers then
-			for n = 1, #pictures.layers do
-				pictures.layers[n].filename = string.gsub(pictures.layers[n].filename, "/" .. pattern .. "/", "/" .. replacement .. "/mini-")
-			end
+	local function miniaturize(sprite)
+		if sprite.filename then
+			sprite.filename = string.gsub(sprite.filename, "/" .. pattern .. "/", "/" .. replacement .. "/mini-")
+		elseif sprite.sheet then
+			miniaturize(sprite.sheet)
 		else
-			pictures[1].filename = string.gsub(pictures[1].filename, "/" .. pattern .. "/", "/" .. replacement .. "/mini-")
+			for _, child in ipairs(sprite.layers or sprite.sheets or sprite) do miniaturize(child) end
 		end
 	end
+	local pictures = source.pictures and util.copy(source.pictures)
+	if pictures then miniaturize(pictures) end
 
 	---@type DeferrableIconData
 	local deferrable_icon = {

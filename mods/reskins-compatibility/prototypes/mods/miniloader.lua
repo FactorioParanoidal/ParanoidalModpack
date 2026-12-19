@@ -7,9 +7,8 @@
 if not (mods["miniloader"] or mods["miniloader-redux"] or mods["loaders-modernized"]) then
 	return
 end
-if reskins.bobs and (reskins.bobs.triggers.logistics.entities == false) then
-	return
-end
+local logistics = reskins.bobs and reskins.bobs.triggers.logistics
+local skin_entities = not logistics or logistics.entities ~= false
 
 -- Set input parameters
 local inputs = {
@@ -33,12 +32,12 @@ local tier_map = {
 	["miniloader-loader"] = { tier = 1, sprite_variant = 1, base_belt = "transport-belt" },
 	["fast-miniloader-loader"] = { tier = 2, sprite_variant = 2, base_belt = "fast-transport-belt" },
 	["express-miniloader-loader"] = { tier = 3, sprite_variant = 2, base_belt = "express-transport-belt" },
-	["turbo-miniloader-loader"] = { tier = 4, sprite_variant = 2, base_belt = "bob-turbo-transport-belt" },
+	["turbo-miniloader-loader"] = { tier = 4, sprite_variant = 2, base_belt = "turbo-transport-belt" },
 	["ultimate-miniloader-loader"] = { tier = 5, sprite_variant = 2, base_belt = "bob-ultimate-transport-belt" },
 	["filter-miniloader-loader"] = { tier = 1, sprite_variant = 1, is_filter = true, base_belt = "transport-belt" },
 	["fast-filter-miniloader-loader"] = { tier = 2, sprite_variant = 2, is_filter = true, base_belt = "fast-transport-belt" },
 	["express-filter-miniloader-loader"] = { tier = 3, sprite_variant = 2, is_filter = true, base_belt = "express-transport-belt" },
-	["turbo-filter-miniloader-loader"] = { tier = 4, sprite_variant = 2, is_filter = true, base_belt = "bob-turbo-transport-belt" },
+	["turbo-filter-miniloader-loader"] = { tier = 4, sprite_variant = 2, is_filter = true, base_belt = "turbo-transport-belt" },
 	["ultimate-filter-miniloader-loader"] = { tier = 5, sprite_variant = 2, is_filter = true, base_belt = "bob-ultimate-transport-belt" },
 
 	-- Miniloader (Redux)
@@ -46,7 +45,7 @@ local tier_map = {
 	["hps__ml-miniloader"] = { tier = 1, sprite_variant = 1, base_belt = "transport-belt" },
 	["hps__ml-fast-miniloader"] = { tier = 2, sprite_variant = 2, base_belt = "fast-transport-belt" },
 	["hps__ml-express-miniloader"] = { tier = 3, sprite_variant = 2, base_belt = "express-transport-belt" },
-	["hps__ml-bob-turbo-miniloader"] = { tier = 4, sprite_variant = 2, base_belt = "bob-turbo-transport-belt" },
+	["hps__ml-bob-turbo-miniloader"] = { tier = 4, sprite_variant = 2, base_belt = "turbo-transport-belt" },
 	["hps__ml-bob-ultimate-miniloader"] = { tier = 5, sprite_variant = 2, base_belt = "bob-ultimate-transport-belt" },
 
 	-- Loaders Modernized
@@ -54,7 +53,7 @@ local tier_map = {
 	["mdrn-loader"] = { tier = 1, sprite_variant = 1, base_belt = "transport-belt" },
 	["fast-mdrn-loader"] = { tier = 2, sprite_variant = 2, base_belt = "fast-transport-belt" },
 	["express-mdrn-loader"] = { tier = 3, sprite_variant = 2, base_belt = "express-transport-belt" },
-	["turbo-mdrn-loader"] = { tier = 4, sprite_variant = 2, base_belt = "bob-turbo-transport-belt" },
+	["turbo-mdrn-loader"] = { tier = 4, sprite_variant = 2, base_belt = "turbo-transport-belt" },
 	["ultimate-mdrn-loader"] = { tier = 5, sprite_variant = 2, base_belt = "bob-ultimate-transport-belt" },
 
 	-- Inserter Entities
@@ -91,7 +90,7 @@ local item_map = {
 	["hps__ml-miniloader"] = { tier = 1, base_item = "transport-belt" },
 	["hps__ml-fast-miniloader"] = { tier = 2, base_item = "fast-transport-belt" },
 	["hps__ml-express-miniloader"] = { tier = 3, base_item = "express-transport-belt" },
-	["hps__ml-bob-turbo-miniloader"] = { tier = 4, base_item = "bob-turbo-transport-belt" },
+	["hps__ml-bob-turbo-miniloader"] = { tier = 4, base_item = "turbo-transport-belt" },
 	["hps__ml-bob-ultimate-miniloader"] = { tier = 5, base_item = "bob-ultimate-transport-belt" },
 
 	-- Loaders Modernized
@@ -99,12 +98,12 @@ local item_map = {
 	["mdrn-loader"] = { tier = 1, base_item = "transport-belt" },
 	["fast-mdrn-loader"] = { tier = 2, base_item = "fast-transport-belt" },
 	["express-mdrn-loader"] = { tier = 3, base_item = "express-transport-belt" },
-	["turbo-mdrn-loader"] = { tier = 4, base_item = "bob-turbo-transport-belt" },
+	["turbo-mdrn-loader"] = { tier = 4, base_item = "turbo-transport-belt" },
 	["ultimate-mdrn-loader"] = { tier = 5, base_item = "bob-ultimate-transport-belt" },
 }
 
 -- Reskin entities
-for name, map in pairs(tier_map) do
+for name, map in pairs(skin_entities and tier_map or {}) do
 	if map.is_inserter then
 		inputs.type = "inserter"
 		inputs.make_explosions = true
@@ -259,14 +258,16 @@ for name, map in pairs(tier_map) do
 		}
 
 		-- Apply belt set
-		entity.belt_animation_set = base_belt and base_belt.belt_animation_set
+		if base_belt and base_belt.belt_animation_set then
+			entity.belt_animation_set = base_belt.belt_animation_set
+		end
 	end
 
 	::continue::
 end
 
 -- Reskin icons
-for name, map in pairs(item_map) do
+for name, map in pairs(skin_entities and item_map or {}) do
 	-- Fetch item
 	local item = data.raw["item"][name]
 
@@ -282,18 +283,11 @@ for name, map in pairs(item_map) do
 	reskins.lib.construct_icon(name, map.tier, inputs)
 
 	-- Handle grouping and ordering in the UI
-	local base_item = map.base_item and data.raw["item"][map.base_item] or nil
-	if not base_item then
-		if name ~= "chute-miniloader" then
-			base_item = data.raw["item"][string.gsub(string.gsub(name, "filter%-", ""), "miniloader", "transport-belt")]
-		elseif data.raw["item"]["bob-basic-transport-belt"] then
-			base_item = data.raw["item"]["bob-basic-transport-belt"]
-		end
-	end
-
-	if base_item then
-		inputs.sort_order = string.gsub(string.gsub(item.order, "^[a-z]", "d"), "transport%-belt", "miniloader")
-		inputs.sort_group = base_item.group
+	local loader = tier_map[name .. "-loader"]
+	local belt = name == "chute-miniloader" and "bob-basic-transport-belt" or map.base_item or (loader and loader.base_belt)
+	local base_item = data.raw.item[belt]
+	if base_item and (item.order or base_item.order) then
+		inputs.sort_order = string.gsub(string.gsub(item.order or base_item.order, "^[a-z]", "d"), "transport%-belt", "miniloader")
 		inputs.sort_subgroup = base_item.subgroup
 
 		if string.find(name, "filter") then
@@ -309,6 +303,7 @@ for name, map in pairs(item_map) do
 end
 
 -- Technologies
+if logistics and logistics.technologies == false then return end
 local technology_map = {
 	-- Legacy Miniloader
 	["basic-miniloader"] = { tier = 0 },

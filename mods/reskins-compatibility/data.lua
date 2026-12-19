@@ -10,13 +10,13 @@ require("prototypes.functions.functions")
 require("prototypes.mods.aai-loaders")
 require("prototypes.mods.classic-beacon")
 require("prototypes.mods.classic-mining-drill")
--- require("prototypes.mods.electricboiler")
 require("prototypes.mods.loaderredux")
 require("prototypes.mods.semi-classic-mining-drill")
 require("prototypes.mods.vanilla-loaders-hd")
 require("prototypes.mods.deadlockblackrubberbelts")
 
--- Extended Angels
+-- No guest mod or no Angel's skins: skip importing the whole machinery family.
+if not (mods["extendedangels"] and reskins.angels) then return end
 require("prototypes.mods.extendedangels.arboretum")
 require("prototypes.mods.extendedangels.bioprocessor")
 require("prototypes.mods.extendedangels.butchery")

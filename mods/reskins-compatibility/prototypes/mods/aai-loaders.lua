@@ -1,108 +1,69 @@
 -- Copyright (c) 2024 Kirazy
--- Part of Artisanal Reskins: Compatibility
---
--- See LICENSE in the project directory for license information.
+-- Part of Artisanal Reskins: Compatibility. See LICENSE for license information.
 
--- Check to see if reskinning needs to be done.
-if not mods["aai-loaders"] then
-	return
+if not (mods["aai-loaders"] and reskins.bobs) then return end
+local flags = reskins.bobs.triggers.logistics
+if not (flags.entities or flags.technologies) then return end
+local lib = reskins.lib
+-- Prismatic may later insert belt art. Mark only pictures we actually own.
+local ground = {}
+if mods["prismatic-belts"] then reskins.compatibility.loader_pictures = ground end
+local prefixes = { "basic-", "", "fast-", "express-", "turbo-", "ultimate-" }
+
+-- Return an independent stack so a shared source doesn't gain another
+-- highlight or acquire the last loader's tint. Append only one highlight.
+local function tinted(layers, field, pattern, tint)
+	if not layers then return end
+	local result, light
+	for i, layer in ipairs(layers) do
+		local file = layer[field]
+		if file and file:find(pattern) then
+			result = result or util.copy(layers)
+			result[i].tint = tint
+			light = util.copy(layer)
+		end
+	end
+	if not light then return end
+	light.tint = { 0.25, 0.25, 0.25, 0 }
+	if field == "filename" then light.blend_mode = "additive-soft" end
+	result[#result + 1] = light
+	return result
 end
 
-local loaders = {
-	["aai-basic-loader"] = { tier = 0 },
-	["aai-loader"] = { tier = 1 },
-	["aai-fast-loader"] = { tier = 2 },
-	["aai-express-loader"] = { tier = 3 },
-	["aai-turbo-loader"] = { tier = 4 },
-	["aai-ultimate-loader"] = { tier = 5 },
-}
-
-local function aai_blend_tint()
-	local blend = 0.25
-	return { blend, blend, blend, 0 }
-end
-
----@param structure_direction data.Sprite4Way
----@param tint data.Color
-local function patch_sheet_tint(structure_direction, tint)
-	local highlight_patch_sheet = nil
-	if structure_direction.sheets then
-		for _, sheet in pairs(structure_direction.sheets) do
-			if sheet.filename and sheet.filename:find("_tint.png") then
-				highlight_patch_sheet = util.copy(sheet)
-				sheet.tint = tint
+local function reskin_loader(loader, tier, tint)
+	if loader.structure then
+		local structure = {}
+		for k, v in pairs(loader.structure) do structure[k] = v end
+		for _, key in ipairs({ "direction_in", "direction_out" }) do
+			local direction = structure[key]
+			local sheets = direction and tinted(direction.sheets, "filename", "_tint%.png$", tint)
+			if sheets then
+				local owned = {}
+				for k, v in pairs(direction) do owned[k] = v end
+				owned.sheets = sheets
+				structure[key] = owned
 			end
 		end
-
-		-- Add an analogue of the highlights layer to help soften the saturation
-		-- and better align with Artisanal Reskins color handling.
-		if highlight_patch_sheet then
-			highlight_patch_sheet.tint = aai_blend_tint()
-			highlight_patch_sheet.blend_mode = "additive-soft"
-			table.insert(structure_direction.sheets, highlight_patch_sheet)
-		end
+		loader.structure = structure
 	end
+	if not loader.icons then return end
+	local source = lib.icons.get_icon_from_prototype_by_reference(loader)
+	local icon = tinted(source, "icon", "_mask", tint) or source
+	local pictures = lib.sprites.create_sprite_from_icons(icon)
+	lib.icons.assign_deferrable_icon({
+		name = loader.name, type_name = loader.type,
+		icon_data = lib.tiers.append_tier_labels(tier, icon), pictures = pictures,
+	})
+	local item = data.raw.item[loader.name]
+	if item then ground[loader.name] = item.pictures end
 end
 
----@param icons data.IconData[]
----@param tint data.Color
-local function patch_icons_tint(icons, tint)
-	local highlight_patch_layer = nil
-	for _, layer in pairs(icons) do
-		if layer.icon and layer.icon:find("_mask") then
-			highlight_patch_layer = util.copy(layer)
-			layer.tint = tint
-		end
+local loaders = data.raw["loader-1x1"] or {}
+for i, prefix in ipairs(prefixes) do
+	local name, tier = "aai-" .. prefix .. "loader", i - 1
+	local loader, technology = loaders[name], data.raw.technology[name]
+	if flags.entities and loader then reskin_loader(loader, tier, lib.tiers.get_belt_tint(tier)) end
+	if flags.technologies and technology and technology.icons then
+		technology.icons = tinted(technology.icons, "icon", "_mask", lib.tiers.get_belt_tint(tier)) or technology.icons
 	end
-
-	-- Add an analogue of the highlights layer to help soften the saturation
-	-- and better align with Artisanal Reskins color handling.
-	if highlight_patch_layer then
-		highlight_patch_layer.tint = aai_blend_tint()
-		table.insert(icons, highlight_patch_layer)
-	end
-end
-
-for name, map in pairs(loaders) do
-	-- AAI Loaders sets the icon only on the entity.
-	local loader = data.raw["loader-1x1"][name]
-	if not loader then
-		goto continue
-	end
-
-	local tint = reskins.lib.tiers.get_belt_tint(map.tier)
-
-	if reskins.bobs and (reskins.bobs.triggers.logistics.entities == true) then
-		if loader.structure then
-			patch_sheet_tint(loader.structure.direction_in, tint)
-			patch_sheet_tint(loader.structure.direction_out, tint)
-		end
-
-		if loader.icons then
-			-- Use deferrable_icon workflow to ensure icons are properly updated on the loader and related prototypes.
-			local icon = reskins.lib.icons.get_icon_from_prototype_by_reference(loader)
-			patch_icons_tint(icon, tint)
-
-			local icon_with_tier = reskins.lib.tiers.add_tier_labels_to_icons(map.tier, icon)
-
-			---@type DeferrableIconData
-			local deferrable_icon = {
-				name = loader.name,
-				type_name = loader.type,
-				icon_data = icon_with_tier,
-				pictures = reskins.lib.sprites.create_sprite_from_icons(icon),
-			}
-
-			reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
-		end
-	end
-
-	local technology = data.raw["technology"][name]
-	if reskins.bobs and (reskins.bobs.triggers.logistics.technologies == true) then
-		if technology and technology.icons then
-			patch_icons_tint(technology.icons, tint)
-		end
-	end
-
-	::continue::
 end

@@ -19,12 +19,12 @@ local inputs = {
 }
 
 local tier_map = {
-	["basic-transport-belt"] = { tier = 0 },
+	["bob-basic-transport-belt"] = { tier = 0 },
 	["transport-belt"] = { tier = 1 },
 	["fast-transport-belt"] = { tier = 2 },
 	["express-transport-belt"] = { tier = 3 },
 	["turbo-transport-belt"] = { tier = 4 },
-	["ultimate-transport-belt"] = { tier = 5 },
+	["bob-ultimate-transport-belt"] = { tier = 5 },
 }
 
 reskins.lib.set_inputs_defaults(inputs)

@@ -394,12 +394,13 @@ local function return_base_pictures(direction)
 end
 
 local function return_underwater_pictures(direction, use_alternate)
-	local filepath = use_alternate and "__reskins-compatibility__/graphics/entity/p-u-m-p-s/offshore-pump/underwater/" or "__base__/graphics/entity/offshore-pump/"
+	-- The optional working visualisations use the addon's original hr- artwork.
+	local filepath = use_alternate and "__reskins-compatibility__/graphics/entity/p-u-m-p-s/offshore-pump/underwater/hr-" or "__base__/graphics/entity/offshore-pump/"
 	local adjusted_alpha = use_alternate and { 1, 1, 1, 0.5 } or nil
 
 	local underwater_pictures = {
 		north = {
-			filename = filepath .. "hr-offshore-pump_North-underwater.png",
+			filename = filepath .. "offshore-pump_North-underwater.png",
 			width = 98,
 			height = 36,
 			shift = util.by_pixel(-1, -32),
@@ -407,7 +408,7 @@ local function return_underwater_pictures(direction, use_alternate)
 			scale = 0.5,
 		},
 		east = {
-			filename = filepath .. "hr-offshore-pump_East-underwater.png",
+			filename = filepath .. "offshore-pump_East-underwater.png",
 			width = 40,
 			height = 72,
 			shift = util.by_pixel(39, 17),
@@ -415,7 +416,7 @@ local function return_underwater_pictures(direction, use_alternate)
 			scale = 0.5,
 		},
 		south = {
-			filename = filepath .. "hr-offshore-pump_South-underwater.png",
+			filename = filepath .. "offshore-pump_South-underwater.png",
 			width = 98,
 			height = 48,
 			shift = util.by_pixel(-1, 49),
@@ -423,7 +424,7 @@ local function return_underwater_pictures(direction, use_alternate)
 			scale = 0.5,
 		},
 		west = {
-			filename = filepath .. "hr-offshore-pump_West-underwater.png",
+			filename = filepath .. "offshore-pump_West-underwater.png",
 			width = 40,
 			height = 72,
 			shift = util.by_pixel(-40, 17),
