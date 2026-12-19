@@ -67,6 +67,33 @@ local function moveCursor(indices, old, outgoing, bounce)
     return 1, true
 end
 
+-- Record the background range actually consumed, never a second walk of the
+-- queue. An inherited cursor can start in the middle: only a contiguous run
+-- from slot 1 to the end is a pass. Counts describe visits, not unique chunks.
+function chunkQueue.recordScan(map, service, tick, queue, first, last, skipped)
+    if queue ~= map.processQueue or first > last then return end
+    local scans = map.backgroundScans
+    if not scans then scans = {}; map.backgroundScans = scans end
+    local row = scans[service]
+    if not row then
+        row = {visits = 0, skipped = 0, passes = 0}
+        scans[service] = row
+    end
+    row.visits = row.visits + last - first + 1 - skipped
+    row.skipped = row.skipped + skipped
+    if first == 1 or row.through == first - 1 then
+        if last == #queue then
+            row.passes = row.passes + 1
+            row.finished = tick
+            row.through = nil
+        else
+            row.through = last
+        end
+    else
+        row.through = nil
+    end
+end
+
 -- Copy at most a fixed number of slots per maintenance call. Readers keep using
 -- the old order until the whole new queue is ready. Positions in newly appended
 -- chunks are included in the same pass. Occasional isolated holes are cheaper
@@ -107,6 +134,10 @@ function chunkQueue.maintain(map, discard)
     end
     map.processIndex, map.outgoingScanWave = moveCursor(indices, map.processIndex or 1, map.outgoingScanWave, true)
     map.processStaticIndex, map.outgoingStaticScanWave = moveCursor(indices, map.processStaticIndex or 1, map.outgoingStaticScanWave, true)
+    -- Renumbering can move a cursor back to 1 without a completed pass.
+    if map.backgroundScans then
+        for _, row in pairs(map.backgroundScans) do row.through = nil end
+    end
     map.processQueue = rebuild.queue
     map.chunkQueueSlots = rebuild.slots
     map.chunkQueueHoles = rebuild.holes

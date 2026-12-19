@@ -358,6 +358,18 @@ function mapProcessor.cleanUpMapTables(map, tick)
     end
 end
 
+-- Formatting is on demand. No initialization, advancing cursors or probing
+-- the world from a report, including on an old save without observations.
+function mapProcessor.scanReport(map, tick)
+    local scans = map.backgroundScans
+    local function summary(service)
+        local row = scans and scans[service]
+        if not row then return {"rampant-fronts.scan-unseen"} end
+        return {"", row.visits, "/", row.skipped, "/", row.passes, "/", row.finished and tick - row.finished or "—"}
+    end
+    return {"rampant-fronts.report-scans", #map.processQueue, summary("enemy"), summary("player"), summary("resource")}
+end
+
 --[[
     Passive scan to find entities that have been generated outside the factorio event system
 --]]
@@ -399,6 +411,7 @@ function mapProcessor.scanPlayerMap(map, tick)
     end
 
     local endIndex = mMin(index + PLAYER_BACKGROUND_QUEUE_SIZE, processQueueLength)
+    local skipped = 0
 
     if (processQueueLength == 0) then
         return
@@ -415,8 +428,11 @@ function mapProcessor.scanPlayerMap(map, tick)
             offset[2] = chunk.y + CHUNK_SIZE
 
             mapScanPlayerChunk(chunk, map)
+        else
+            skipped = skipped + 1
         end
     end
+    chunkQueue.recordScan(map, "player", tick, processQueue, index, endIndex, skipped)
 
     if (endIndex == processQueueLength) then
         map.scanPlayerIndex = 1
@@ -439,6 +455,7 @@ function mapProcessor.scanEnemyMap(map, tick)
     local processQueueLength = #processQueue
 
     local endIndex = mMin(index + ENEMY_QUEUE_SIZE, #processQueue)
+    local skipped = 0
 
     if (processQueueLength == 0) then
         return
@@ -455,8 +472,11 @@ function mapProcessor.scanEnemyMap(map, tick)
             offset[2] = chunk.y + CHUNK_SIZE
 
             mapScanEnemyChunk(chunk, map, map.suspended and map ~= map.universe.activeMap)
+        else
+            skipped = skipped + 1
         end
     end
+    chunkQueue.recordScan(map, "enemy", tick, processQueue, index, endIndex, skipped)
 
     if (endIndex == processQueueLength) then
         map.scanEnemyIndex = 1
@@ -486,6 +506,7 @@ function mapProcessor.scanResourceMap(map, tick)
     local processQueueLength = #processQueue
 
     local endIndex = mMin(index + RESOURCE_QUEUE_SIZE, processQueueLength)
+    local skipped = 0
 
     if (processQueueLength == 0) then
         return
@@ -502,8 +523,11 @@ function mapProcessor.scanResourceMap(map, tick)
             offset[2] = chunk.y + CHUNK_SIZE
 
             mapScanResourceChunk(chunk, map)
+        else
+            skipped = skipped + 1
         end
     end
+    chunkQueue.recordScan(map, "resource", tick, processQueue, index, endIndex, skipped)
 
     if (endIndex == processQueueLength) then
         map.scanResourceIndex = 1

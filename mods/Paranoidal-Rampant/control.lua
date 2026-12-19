@@ -289,6 +289,7 @@ local function prepMap(surface, manual)
     map.chunkQueueSlots = {}
     map.chunkQueueHoles = nil
     map.chunkQueueRebuild = nil
+    map.backgroundScans = nil
     map.processIndex = 1
     map.cleanupIndex = 1
     map.scanPlayerIndex = 1
@@ -2456,6 +2457,7 @@ local function rampantAIReport(event)
     if universe.classicAI then emit({"rampant-fronts.report-classic"}) end
     emit("ИИ Rampant включён на " .. map.surface.name .. ", состояние " .. chatNames.state(map.state)
         .. ", тяжёлые модели " .. tostring(universe.heavyAI ~= false))
+    emit(mapProcessor.scanReport(map, game.tick))
     for _, line in ipairs(aiBrain.report(map)) do emit(line) end
     local hives = superHives.report(universe, surface.index)
     local line = "Super-hives: " .. #hives .. " (limit now "
