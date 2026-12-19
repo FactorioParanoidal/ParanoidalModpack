@@ -1,10 +1,17 @@
 local shared = require("mo.shared")
 
 -- Last, so other mods' tiles are covered too: paved floors are the tiles that can be mined back up.
+-- A mod can share a mask (or just its layers) between a minable floor and natural terrain.
+-- Detach both tables before tagging, leaving all other collision options intact.
 for _, tile in pairs(data.raw.tile) do
   if not tile.minable then
-    tile.collision_mask.layers = tile.collision_mask.layers or {}
-    tile.collision_mask.layers[shared.unpaved] = true
+    local mask = tile.collision_mask
+    local copy, layers = {}, {}
+    for key, value in pairs(mask) do copy[key] = value end
+    for layer, value in pairs(mask.layers or {}) do layers[layer] = value end
+    layers[shared.unpaved] = true
+    copy.layers = layers
+    tile.collision_mask = copy
   end
 end
 

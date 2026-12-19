@@ -2,12 +2,15 @@
 Version: 1.0.1
 Date: 2026-11-30
   Optimizations:
+    - Reuse the nanny status panel, rotate paired trail marks in place and avoid rebuilding the reader's page twice for the same action.
     - Pick the nearest M-O target without a heap on a clean pick; reuse the remaining ranking across stale-target slices while its inputs are unchanged. Keep at most twelve live probes per pick and the original tie order.
     - Update NAN-E's summary, card count and field-service controls in place. Skip field slot probes when the last active chassis retires, even with freight still in recovery.
     - Index pending NAN-E camps by chunk, bound the ore hint search to its local area, reuse moving goals, and select inspection targets without duplicating weighted entries.
     - Update active case timers and reachable freight-return ports in place.
     - Repacked 19 PNG textures and icons, saving 214257 bytes in total without changing their dimensions.
   Bugfixes:
+    - Move actual stacks into the engineer's inventory when vacuuming; keep sneezes off paved tiles. Cancel stale inspections and report the current machine fault on arrival.
+    - Plan a single graded payment for decoding. Preserve other readers' case selections and pending marker retries when teams merge. Restrict ruin cards to neutral and ruin-owned chests.
     - Leave mining-locked wrecks and their fire-held cargo alone; dismantle a wreck only once across dock handoffs. A missed engineer or changed team cannot produce a cleaning or service fact.
     - Keep the camp outdoors and permit a reachable fallback for an unissued box; old pending generation expires too, and merged cases cannot issue a second set of gifts. Mining wrecks credits cards independently of start loot rewrites.
     - Claim a repaired public husk in person on its own team; recover a lost paid first boot at its grade and permit a paid replacement after a legacy lab body is gone. Search and card handoff require the real target and engineer.

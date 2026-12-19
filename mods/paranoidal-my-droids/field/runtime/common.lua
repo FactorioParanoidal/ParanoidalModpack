@@ -13,7 +13,7 @@ function M.box_dist(point, entity)
   return dx*dx + dy*dy
 end
 function M.scope(r, e)
-  return M.valid(e) and e.force.index == r.force and e.surface.index == r.surface
+  return M.valid(e) and e.force_index == r.force and e.surface_index == r.surface
 end
 function M.radius(role, a, b)
   local def = C.role[role]

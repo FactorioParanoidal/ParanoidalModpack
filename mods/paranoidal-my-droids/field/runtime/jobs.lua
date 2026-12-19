@@ -18,13 +18,17 @@ local function settle(r,tick)
   if not U.scope(r,r.dock) or U.box_dist(r.body.position,r.dock)>1.2^2 then return false end
   D.clear(r.body)
   local output=r.output_tag
-  local all=S.move_all(r.stock,S.chest(r.dock))
-  if output and not r.stock[3].valid_for_read then
-    F.tag(r,output,tick)
-    r.last_sample=output
+  local all,delivered=S.move_all(r.stock,S.chest(r.dock),3)
+  if output and (delivered or not r.stock[3].valid_for_read) then
     r.output_tag=nil
-    mark_done(r,"sample-delivered",1)
-    Feedback.service(r,"sample-delivered",tick)
+    if delivered and delivered.name==C.sample and delivered.count==1 then
+      F.tag(r,output,tick)
+      r.last_sample=output
+      mark_done(r,"sample-delivered",1)
+      Feedback.service(r,"sample-delivered",tick)
+    else
+      mark_done(r,"transfer-blocked")
+    end
   end
   r.travel,r.job=nil,nil
   R.mark(r,"home",all and (r.outcome or "idle") or "home-full")
@@ -52,13 +56,20 @@ local function home(r,tick,why,amount)
   end
 end
 
+local function batch_size(stack,j)
+  if stack and stack.valid_for_read and stack.name==C.fiber and stack.quality.name==j.q then return stack.count end
+end
+
 local function lab_put_back(r)
   local j=r.job
-  if not j or r.role~="lab" or not R.claimed(r,j.target) or U.box_dist(r.body.position,j.target)>1.2^2 then return false end
-  local product=r.stock[3]
-  local count=j.committed and product.valid_for_read and product.name==C.fiber and product.count
-  S.move_all(r.stock,S.chest(j.target))
-  if count and not product.valid_for_read then return count end
+  if not j or r.role~="lab" or not R.claimed(r,j.target) or U.box_dist(r.body.position,j.target)>1.2^2 then return end
+  local _,delivered=S.move_all(r.stock,S.chest(j.target),3)
+  if j.committed then return batch_size(delivered,j) end
+end
+
+local function return_batch(r,tick)
+  local count=batch_size(r.stock[3],r.job)
+  home(r,tick,count and "product-aboard" or "transfer-blocked",count)
 end
 
 local function depart(r,j,tick,spec)
@@ -77,8 +88,8 @@ local function abort(r,tick,why)
   if delivered then
     Feedback.service(r,"batch-delivered",tick)
     home(r,tick,"batch-delivered",delivered)
-  elseif r.job and r.job.committed and r.stock[3].valid_for_read then
-    home(r,tick,"product-aboard",r.stock[3].count)
+  elseif r.job and r.job.committed then
+    return_batch(r,tick)
   else home(r,tick,why) end
 end
 
@@ -117,7 +128,8 @@ end
 local function lab(r,tick)
   if not (r.ports[1] or r.ports[2]) then return "no-port" end
   local found_recipe=false
-  for _,i in ipairs({r.next_port,3-r.next_port}) do
+  for turn=1,2 do
+    local i=turn==1 and r.next_port or 3-r.next_port
     local p=r.ports[i]
     if p then
       local chest=S.chest(p.entity)
@@ -224,7 +236,7 @@ end
 local function do_work(r,tick)
   local j=r.job
   if j.work_until<tick then
-    if j.committed then home(r,tick,"product-aboard",4) else abort(r,tick,"work-limit") end
+    if j.committed then return_batch(r,tick) else abort(r,tick,"work-limit") end
     return
   end
   if r.role=="repair" then
@@ -262,11 +274,13 @@ local function do_work(r,tick)
         j.committed=true
         j.finish_at=math.min(j.work_until,tick+120)
       end
+      local quantity=batch_size(r.stock[3],j)
+      if not quantity then home(r,tick,"transfer-blocked");return end
       local to=S.free(S.chest(j.target))
       if to and S.swap(r.stock[3],to) then
         Feedback.service(r,"batch-delivered",tick)
-        home(r,tick,"batch-delivered",4)
-      elseif tick>=j.finish_at then home(r,tick,"product-aboard",4) else R.mark(r,"working","wait-full") end
+        home(r,tick,"batch-delivered",quantity)
+      elseif tick>=j.finish_at then return_batch(r,tick) else R.mark(r,"working","wait-full") end
     end
   end
 end
@@ -335,17 +349,23 @@ end
 function M.tick(tick)
   local state=R.state()
   if R.active(state)==0 then return end
-  local base=(tick%C.buckets)*4+1
-  local first=math.floor(tick/C.buckets)%4
-  local searches=0
-  local take_search=function()
-    if searches>=2 then return false end
-    searches=searches+1
-    return true
-  end
-  for i=0,3 do
-    local r=state.slots[base+(first+i)%4]
-    if r and r.phase~="recovery" then step(r,tick,take_search) end
+  local size=C.slots/C.buckets
+  local base=(tick%C.buckets)*size+1
+  local first=math.floor(tick/C.buckets)%size
+  local take_search
+  for i=0,size-1 do
+    local r=state.slots[base+(first+i)%size]
+    if r and r.phase~="recovery" then
+      if not take_search then
+        local searches=0
+        take_search=function()
+          if searches>=2 then return false end
+          searches=searches+1
+          return true
+        end
+      end
+      step(r,tick,take_search)
+    end
   end
 end
 
@@ -438,6 +458,13 @@ function M.audit(tick)
   F.tree_list(s)
   for i=1,C.slots do
     local r=s.slots[i]
+    if r and r.role=="courier" and (r.item and not prototypes.item[r.item] or
+        r.filter_quality and not prototypes.quality[r.filter_quality]) then
+      -- Removing a grade must not silently turn an exact route into an any-grade one.
+      r.item,r.filter_quality=nil,nil
+      r.config_rev=r.config_rev+1
+      M.pause(r)
+    end
     if r and R.validate(r) then
       r.last_tick=tick
       if r.role=="power" and r.ports[1] then P.set_terminal(r.ports[1].entity,false) end

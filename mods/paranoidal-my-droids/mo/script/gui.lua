@@ -18,10 +18,22 @@ function M.paint(player, view)
   local valid = U.valid(dock) and dock.force == player.force and dock.surface == player.physical_surface
   local status, charge, body
   if valid then status, charge, body = Droid.inspect(dock) end
-  pane.status_line.visible = not not valid
-  pane.status_line.caption = status or l(valid and (body and "mo-online" or "mo-no-body") or "mo-no-body")
-  pane.battery.visible = charge ~= nil
-  if charge then pane.battery.caption = l("mo-charge", math.floor(math.max(0, math.min(1, charge)) * 100 + 0.5)) end
+  local visible = not not valid
+  if pane.status_line.visible ~= visible then pane.status_line.visible = visible end
+  local key = status and status[1] or (body and "mo-online" or "mo-no-body")
+  if view.status_key ~= key then
+    pane.status_line.caption = status or l(key)
+    view.status_key = key
+  end
+  local has_charge = charge ~= nil
+  if pane.battery.visible ~= has_charge then pane.battery.visible = has_charge end
+  if has_charge then
+    local percent = math.floor(math.max(0, math.min(1, charge)) * 100 + 0.5)
+    if view.battery_percent ~= percent then
+      pane.battery.caption = l("mo-charge", percent)
+      view.battery_percent = percent
+    end
+  end
 end
 
 function M.refresh(player, view)
@@ -41,15 +53,25 @@ function M.refresh(player, view)
   else
     pane.guide.caption = l("mo-build", "[item=" .. C.dock .. "]", {"item-name." .. C.dock})
   end
-  local pick = 1
+  local pick, old = 1, view.station_items
+  local changed = not old or #old ~= #docks
   for i, dock in ipairs(docks) do
-    captions[i] = l("mo-entry", dock.surface.name, string.format("%.1f, %.1f", dock.position.x, dock.position.y))
+    local pos = dock.position
+    local surface, text = dock.surface.name, string.format("%.1f, %.1f", pos.x, pos.y)
+    if view.docks[i] ~= dock or not old or not old[i] or old[i][2] ~= surface or old[i][3] ~= text then
+      changed = true
+      captions[i] = l("mo-entry", surface, text)
+    else
+      captions[i] = old[i]
+    end
     if dock == previous then pick = i end
   end
-  view.docks = docks
-  pane.stations.items = captions
-  if #docks > 0 then pane.stations.selected_index = pick end
-  pane.stations.visible = #docks > 0
+  if changed then
+    view.docks, view.station_items = docks, captions
+    pane.stations.items = captions
+    pane.stations.visible = #docks > 0
+  end
+  if #docks > 0 and pane.stations.selected_index ~= pick then pane.stations.selected_index = pick end
   M.paint(player, view)
 end
 

@@ -20,23 +20,30 @@ local function l(key) return {"my-droids." .. key} end
 
 -- Research reveals instructions; a built station or retained cargo also keeps its section reachable.
 -- A force's quest/ruin state does not confer another player's NAN-E section.
-local function sections(player)
-  local force = player.force
+local function shared_sections(force)
   local technologies = force.technologies
   local function known(tech, dock)
     return (technologies[tech] and technologies[tech].researched) or force.get_entity_count(dock) > 0
   end
-  local has_record, list = {}, {}
-  local slots = R.state().slots
-  for i = 1, C.slots do
-    local record = slots[i]
-    if record and record.force == force.index then has_record[record.role] = true end
+  local shared = {mo = known(Mo.technology, Mo.dock)}
+  local index = force.index
+  for _, record in pairs(R.state().slots) do
+    if record.force == index then shared[record.role] = true end
   end
-  if known(Mo.technology, Mo.dock) then list[#list + 1] = "mo" end
-  if Nanny.known(player.index) then list[#list + 1] = "nane" end
   for _, role in ipairs(C.roles) do
     local entry = C.role[role]
-    if has_record[role] or known(entry.tech, entry.dock) then list[#list + 1] = role end
+    if not shared[role] then shared[role] = known(entry.tech, entry.dock) end
+  end
+  return shared
+end
+
+local function sections(player, shared)
+  shared = shared or shared_sections(player.force)
+  local list = {}
+  if shared.mo then list[#list + 1] = "mo" end
+  if Nanny.known(player.index) then list[#list + 1] = "nane" end
+  for _, role in ipairs(C.roles) do
+    if shared[role] then list[#list + 1] = role end
   end
   return list
 end
@@ -134,8 +141,8 @@ local function close_button(player, v)
   return header and root.section and root.content and header.close
 end
 
-local function render(player, v, desired, page)
-  local list = sections(player)
+local function render(player, v, desired, page, shared)
+  local list = sections(player, shared)
   local index = find(list, desired) or find(list, v.role) or 1
   local role = list[index]
   local root = v.root
@@ -181,10 +188,8 @@ end
 
 function M.reset()
   storage.droid_menu = storage.droid_menu or {}
-  for _, player in pairs(game.players) do
-    M.close(player)
-    M.button(player)
-  end
+  for _, player in pairs(game.players) do M.close(player) end
+  M.refresh_buttons(game.players)
 end
 
 function M.open(player, role, page)
@@ -290,12 +295,17 @@ function M.remove(index)
 end
 
 function M.tick()
+  if not next(storage.droid_menu) and not next(R.state().views) then return end
+  local shared = {}
   for index, v in pairs(storage.droid_menu) do
     local player = game.get_player(index)
     if not player then M.remove(index)
     elseif not (player.connected and close_button(player, v)) then M.close(player)
     else
-      render(player, v)
+      local force = player.force
+      local visible = shared[force.index] or shared_sections(force)
+      shared[force.index] = visible
+      render(player, v, nil, nil, visible)
       if v.mo then
         if game.tick % 120 == 0 then MoView.refresh(player, v.mo) else MoView.paint(player, v.mo) end
       end

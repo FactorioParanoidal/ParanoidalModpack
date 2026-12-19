@@ -13,8 +13,8 @@ local function can_place(r, p)
   local surface = e.surface
   -- Unit placement in script context is not a substitute for explicit ground support.
   local b=prototypes.entity[C.role[r.role].body].collision_box
-  for _, x in ipairs({p.x+b.left_top.x,p.x+b.right_bottom.x}) do
-    for _, y in ipairs({p.y+b.left_top.y,p.y+b.right_bottom.y}) do
+  for x=math.floor(p.x+b.left_top.x),math.ceil(p.x+b.right_bottom.x)-1 do
+    for y=math.floor(p.y+b.left_top.y),math.ceil(p.y+b.right_bottom.y)-1 do
       local tile=surface.get_tile(x,y)
       if tile.collides_with("water_tile") or tile.collides_with("out_of_map") then return false end
     end
@@ -48,8 +48,9 @@ local function get_waypoints(r, spec)
     if not U.valid(spec.entity) then return {} end
     local points = {}
     for i, p in ipairs(around(spec.entity)) do
-      if U.dist(here, p) <= 0.58^2 or can_place(r, p) then
-        points[#points+1] = {position=p, dist=U.dist(here,p), index=i}
+      local distance=U.dist(here,p)
+      if distance <= 0.58^2 or can_place(r, p) then
+        points[#points+1] = {position=p, dist=distance, index=i}
       end
     end
     table.sort(points, function(a,b) return a.dist < b.dist or a.dist == b.dist and a.index < b.index end)
@@ -68,8 +69,9 @@ local function get_waypoints(r, spec)
 end
 
 function M.start(r, spec, tick, deadline)
+  if tick >= deadline then return false end
   local points = get_waypoints(r, spec)
-  if #points == 0 or tick >= deadline then return false end
+  if #points == 0 then return false end
   local point = points[1]
   if not set_course(r, point) then return false end
   r.travel = {options=points, at=1, second=false, last_pos=U.xy(r.body.position),
@@ -92,8 +94,10 @@ function M.step(r, tick)
   elseif tick - path.last_progress >= C.retry_ticks then
     if path.second then return "no-path" end
     path.second = true
-    local other = path.options[2]
-    if other and can_place(r, other) then path.at = 2 end
+    -- Keep one retry and the original deadline, but skip a newly obstructed alternative.
+    for i=2,#path.options do
+      if can_place(r,path.options[i]) then path.at=i; break end
+    end
     if not set_course(r, path.options[path.at], true) then return "no-path" end
     path.last_pos, path.last_progress = U.xy(p), tick
   end

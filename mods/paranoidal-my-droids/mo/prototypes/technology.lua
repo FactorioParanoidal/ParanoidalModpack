@@ -25,7 +25,7 @@ end
 -- describes it. Each level is {count, the packs it takes, a prerequisite besides the level before}.
 local function upgrade(spec)
   assert(#spec.levels == spec.level_count, spec.name .. "'s levels don't match shared.lua")
-  for level, cost in pairs(spec.levels) do
+  for level, cost in ipairs(spec.levels) do
     local ingredients = {}
     for _, index in pairs(cost[2]) do
       ingredients[#ingredients + 1] = {packs[index], 1}
@@ -35,7 +35,7 @@ local function upgrade(spec)
       {
         type = "technology",
         name = spec.name .. "-" .. level,
-        icons = spec.icons,
+        icons = util.table.deepcopy(spec.icons),
         effects =
         {
           {

@@ -12,13 +12,22 @@ function M.init()
   Field.tree_list(M.state())
 end
 
--- A retained cargo record occupies a slot but has no schedulable body. Old stores count once.
+-- A retained cargo record occupies a slot but has no schedulable body. Do not initialize
+-- the counter during on_load; the next normal event can persist the legacy count.
+local function count_active(s)
+  if s.active~=nil then return s.active end
+  local n=0
+  for _,r in pairs(s.slots) do if r.phase~="recovery" then n=n+1 end end
+  return n
+end
+
+function M.has_service()
+  local s=M.state()
+  return s~=nil and count_active(s)>0
+end
+
 function M.active(s)
-  if s.active==nil then
-    local n=0
-    for _,r in pairs(s.slots) do if r.phase~="recovery" then n=n+1 end end
-    s.active=n
-  end
+  if s.active==nil then s.active=count_active(s) end
   return s.active
 end
 
@@ -103,8 +112,9 @@ function M.enroll(dock)
     return nil,"no-place"
   end
   local input=dock.surface.create_entity{name=role=="power" and C.charge_power or C.charge,
-    position=dock.position,force=dock.force,quality=dock.quality,raise_built=false,create_build_effect_smoke=false}
-  if not U.scope(r,input) then
+    position=dock.position,force=dock.force,quality=dock.quality,raise_built=false,
+    create_build_effect_smoke=false,snap_to_grid=false}
+  if not U.scope(r,input) or U.dist(dock.position,input.position)>C.epsilon^2 then
     body.destroy()
     if U.valid(input) then input.destroy() end
     return nil,"no-place"
@@ -119,6 +129,7 @@ function M.enroll(dock)
   s.active=M.active(s)+1
   s.next_id, s.slots[slot], s.by_id[r.id], s.docks[r.dock_unit], s.bodies[r.body_unit]=r.id,r,r,r.id,r.id
   dock.minable_flag=false
+  if s.active==1 then M.activity_changed() end
   return r
 end
 
@@ -159,6 +170,7 @@ function M.retire(r,reason,deleted,dying)
   r.energy,r.freight,r.enabled=0,0,false
   M.mark(r,"recovery",reason)
   M.release_record(r)
+  if s.active==0 then M.activity_changed() end
 end
 
 -- A same-unit move keeps the body and escrow; only the stationary consumer is rebuilt.
@@ -168,6 +180,8 @@ function M.reanchor(r,tick)
   if not r.input_pending then
     if not U.scope(r,old) or U.dist(dock.position,old.position)<=C.epsilon^2 then return false end
     r.input_pending,r.input_energy=true,old.energy
+    -- Split repair cells contain absolute coordinates. A move invalidates that search.
+    if r.role=="repair" then r.cell,r.split=0,nil end
     M.state().reg[r.input_reg]=nil
     r.input=nil
     old.destroy() -- Cannot charge at the abandoned footprint while placement is retried.
@@ -184,7 +198,7 @@ function M.reanchor(r,tick)
   input.energy=math.min(r.input_energy or 0,input.electric_buffer_size)
   r.input,r.input_reg=input,M.register(input,r,"input")
   r.input_pending,r.input_energy=nil,nil
-  r.charge_since,r.rev=tick,r.rev+1
+  r.charge_since,r.rev,r.config_rev=tick,r.rev+1,r.config_rev+1
   return true
 end
 
@@ -267,7 +281,9 @@ end
 function M.surface(index,deleted)
   for i=1,C.slots do
     local r=M.state().slots[i]
-    if r and r.surface==index then M.retire(r,deleted and "surface-deleted" or "surface-cleared",deleted) end
+    if r and not r.surface_deleted and r.surface==index then
+      M.retire(r,deleted and "surface-deleted" or "surface-cleared",deleted)
+    end
   end
 end
 

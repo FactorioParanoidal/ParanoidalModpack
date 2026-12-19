@@ -20,12 +20,32 @@ local e = defines.events
 local on = script.on_event
 local nth = script.on_nth_tick
 
+local function service_tick(event)
+  Droid.on_tick(event)
+  Jobs.tick(event.tick)
+end
+
+-- Only physical stations need the per-tick dispatch. Retained cargo and NAN-E's
+-- separate half-second service do not. This must also be derivable read-only on load.
+local ticking = false
+local function sync_service()
+  local mo = MoState.s
+  local want = (mo and mo.docks and next(mo.docks) ~= nil) or R.has_service()
+  if ticking ~= want then
+    ticking = want
+    on(e.on_tick, want and service_tick or nil)
+  end
+end
+Droid.activity_changed = sync_service
+R.activity_changed = sync_service
+
 local function setup()
   storage.droid = storage.droid or Droid.new_storage()
   MoState.s = storage.droid
   storage.nan_e = storage.nan_e or NanState.new_storage()
   NanState.s = storage.nan_e
   if not R.state() then R.init() end
+  sync_service()
   NanHooks.register_foreign_events()
 end
 
@@ -36,6 +56,7 @@ end)
 script.on_load(function()
   MoState.s = storage.droid
   NanState.s = storage.nan_e
+  sync_service()
   NanHooks.register_foreign_events()
 end)
 script.on_configuration_changed(function()
@@ -164,6 +185,7 @@ end)
 on(e.on_force_created, Droid.on_force_changed)
 on(e.on_technology_effects_reset, function(event)
   Droid.on_force_changed(event)
+  Jobs.force_reset(event.force, event.tick)
   Abilities.reconcile_force(event.force)
 end)
 on(e.on_forces_merged, function(event)
@@ -191,6 +213,7 @@ on(e.on_player_respawned, NanHooks.player_respawned)
 on(e.on_player_removed, function(event)
   local index = event.player_index
   Tracks.on_player_removed(event)
+  Droid.on_player_removed(index)
   Reactions.forget_player(index)
   Nanny.remove(index)
   NanState.s.gui[index] = nil
@@ -214,6 +237,7 @@ end)
 on(e.on_gui_click, Menu.click)
 on(e.on_gui_selection_state_changed, Menu.selection)
 on(e.on_gui_confirmed, Field.confirm)
+on(e.on_gui_checked_state_changed, Field.checked)
 on(e.on_gui_closed, Menu.closed)
 on({e.on_player_display_scale_changed, e.on_player_display_resolution_changed}, Menu.resize)
 on(e.on_player_changed_force, function(event)
@@ -223,10 +247,6 @@ on(e.on_player_changed_force, function(event)
 end)
 on({e.on_player_changed_surface, e.on_player_left_game}, Menu.dismiss)
 
-on(e.on_tick, function(event)
-  Droid.on_tick(event)
-  Jobs.tick(event.tick)
-end)
 nth(30, function(event)
   Nanny.update(event)
   Menu.tick()

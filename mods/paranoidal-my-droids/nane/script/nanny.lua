@@ -175,6 +175,10 @@ local remove_render = function(object)
 end
 
 nanny.remove = function(player_index)
+  state.s.gui[player_index] = nil
+  for _, record in pairs(state.s.husks) do
+    if record.repairer == player_index then record.repairer, record.told = nil, nil end
+  end
   local data = state.s.players[player_index]
   if not data then return end
   speech.clear(data)
@@ -253,16 +257,18 @@ nanny.teleport_near = function(data, char, gap)
   return true
 end
 
-local is_factory = function(surface)
-  return string.find(surface.name, "factory-floor", 1, true) ~= nil
+local function is_factory(surface)
+  if surface.name:find("factory-floor", 1, true) then return true end
+  local api = remote.interfaces.factorissimo
+  return api and api.is_factorissimo_surface and remote.call("factorissimo", "is_factorissimo_surface", surface.index)
 end
 
 -- Following, waiting and catching up; returns whether she is free (near him, on his surface) for anything else.
 local follow = function(data, player, char)
   local unit = data.unit
   if unit.surface ~= char.surface then
-    if data.task then errands.cancel(data) end
     if not data.away_since then
+      if data.task or data.moving then errands.abort(data) end
       data.away_since = game.tick
       chatter.occasion(data, player, "wait-surface", {"nan-e.wait-surface"}, "neutral", 10 * minute)
     elseif game.tick - data.away_since > surface_wait and not is_factory(char.surface) then
@@ -279,9 +285,9 @@ local follow = function(data, player, char)
   end
   local position, anchor = unit.position, char.position
   local d = distance(position, anchor)
-  local vehicle = player.vehicle
   if d > catch_up_distance then
-    if data.task then errands.cancel(data) end
+    if data.task then errands.abort(data) end
+    local vehicle = player.physical_vehicle
     -- Not while he speeds along in a car or a train: she catches up when he stops.
     if vehicle and math.abs(vehicle.speed or 0) > 0.05 then return false end
     if nanny.teleport_near(data, char) then
@@ -309,6 +315,15 @@ local follow = function(data, player, char)
   return true
 end
 
+local function recover_husk(data, player, char)
+  if not char then return end
+  data.husk = nanny.spawn_husk(char.surface, char.position, player.force, "knocked", player.index, 0, data.quality)
+  if data.husk then
+    data.next_alert = 0
+    speech.say(data, {"nan-e.crawled"}, {mood = "worried"})
+  end
+end
+
 -- Every 30 ticks for every nanny.
 nanny.update = function(event)
   local tick = event.tick
@@ -324,11 +339,8 @@ nanny.update = function(event)
         data.status = "offline"
         errands.cancel(data)
         abilities.clear(data)
-        local char = sandbox.character(player)
-        if char then
-          data.husk = nanny.spawn_husk(char.surface, char.position, player.force, "knocked", player_index, 0, data.quality)
-          speech.say(data, {"nan-e.crawled"}, {mood = "worried"})
-        end
+        speech.clear(data)
+        recover_husk(data, player, sandbox.character(player))
       elseif player.connected then
         local char = sandbox.character(player)
         if char then
@@ -415,11 +427,7 @@ nanny.poll_husks = function(event)
       local player = game.get_player(player_index)
       if player and player.connected and sandbox.allowed(player, data) then
         if not (data.husk and data.husk.valid) then
-          local char = sandbox.character(player)
-          if char then
-            data.husk = nanny.spawn_husk(char.surface, char.position, player.force, "knocked", player_index, 0, data.quality)
-            speech.say(data, {"nan-e.crawled"}, {mood = "worried"})
-          end
+          recover_husk(data, player, sandbox.character(player))
         elseif tick >= (data.next_alert or 0) then
           data.next_alert = tick + alert_interval
           player.add_custom_alert(data.husk, {type = "item", name = shared.item}, {"nan-e.offline-alert"}, true)
@@ -491,6 +499,7 @@ nanny.on_player_repaired = function(event)
   local player = game.get_player(event.player_index)
   if player and player.force == event.entity.force and player.physical_surface == event.entity.surface
       and sandbox.allowed(player, nanny.get(player.index)) then
+    if record.repairer ~= event.player_index then record.told = nil end
     record.repairer = event.player_index
     if record.kind == "found" then nanny.data_for(player).discovered = true end
   end

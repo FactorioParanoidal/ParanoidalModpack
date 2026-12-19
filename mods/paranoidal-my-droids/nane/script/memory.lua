@@ -23,9 +23,9 @@ local axiom6_radius = 72
 -- Called when the case or memory of a force changes (the window refreshes); set by script/gui.lua.
 memory.on_changed = nil
 
-local changed = function(force)
+local changed = function(force, topic, actor, focus)
   if memory.on_changed then
-    memory.on_changed(force)
+    memory.on_changed(force, topic, actor, focus)
   end
 end
 
@@ -39,16 +39,13 @@ memory.force_data = function(force)
   return f
 end
 
--- Every nanny of the force (for lines meant for the whole team).
-local nannies_of = function(force)
-  local list = {}
+local function team_nanny(force)
   for player_index, data in pairs(state.s.players) do
-    local player = game.get_player(player_index)
-    if player and player.force == force and data.status == "active" and sandbox.allowed(player, data) then
-      list[#list + 1] = data
+    if data.status == "active" then
+      local owner = game.get_player(player_index)
+      if owner and owner.connected and owner.force == force and sandbox.allowed(owner, data) then return data end
     end
   end
-  return list
 end
 
 -- A line from the player's own nanny, or from any of the team's when he has none up.
@@ -58,12 +55,10 @@ local tell = function(player, message, opts)
     speech.say(data, message, opts)
     return
   end
-  local others = nannies_of(player.force)
-  if others[1] then
-    speech.say(others[1], message, opts)
-  else
-    player.print({"", "[item=" .. shared.item .. "] ", {"nan-e.name"}, ": ", message}, {color = {1, 0.82, 0.9}})
-  end
+  local other = team_nanny(player.force)
+  if other then speech.say(other, message, opts) end
+  -- A teammate's bubble and journal are private; the reader still needs the answer.
+  player.print({"", "[item=" .. shared.item .. "] ", {"nan-e.name"}, ": ", message}, {color = {1, 0.82, 0.9}})
 end
 memory.tell = tell
 
@@ -131,20 +126,48 @@ local count_any = function(player, name)
 end
 memory.count_any = count_any
 
-local remove_any = function(player, name, count)
-  local inventory = player.get_inventory(defines.inventory.character_main)
-  if not inventory then return end
-  for _, entry in pairs(inventory.get_contents()) do
-    if count <= 0 then return end
-    if entry.name == name then
-      count = count - inventory.remove{name = name, count = math.min(count, entry.count), quality = entry.quality}
+-- One inventory snapshot plans both parts of the price in the original grade order.
+-- Cards and circuit boards are plain items; keep exact grades for a short-payment refund.
+local function pay_for_reading(char, item, count)
+  local inventory = char.get_main_inventory()
+  if not inventory then return false, shared.card end
+  local card, parts = nil, {}
+  for _, entry in ipairs(inventory.get_contents()) do
+    if not card and entry.name == shared.card then
+      card = {name = shared.card, quality = entry.quality, count = 1}
+    elseif count > 0 and entry.name == item then
+      local n = math.min(count, entry.count)
+      parts[#parts + 1] = {name = item, quality = entry.quality, count = n}
+      count = count - n
+    end
+    if card and count == 0 then break end
+  end
+  if not card then return false, shared.card end
+  if count > 0 then return false, item end
+  parts[#parts + 1] = card
+  for i, stack in ipairs(parts) do
+    local taken = inventory.remove(stack)
+    if taken ~= stack.count then
+      stack.count = taken
+      for j = i, 1, -1 do
+        local refund = parts[j]
+        if refund.count > 0 then
+          refund.count = refund.count - inventory.insert(refund)
+          if refund.count > 0 then
+            char.surface.spill_item_stack{position = char.position, stack = refund, allow_belts = false, drop_full_stack = true}
+          end
+        end
+      end
+      return false, stack.name
     end
   end
+  return true
 end
 
 -- Decoding a card for the player. Returns true, or false with the reason already said.
 memory.start_decrypt = function(player)
-  if not sandbox.character(player) or not sandbox.allowed(player, state.s.players[player.index]) then return false end
+  local char = sandbox.character(player)
+  if not char or not sandbox.allowed(player, state.s.players[player.index]) then return false end
   local force = player.force
   local f = memory.force_data(force)
   if f.decrypting then
@@ -156,18 +179,12 @@ memory.start_decrypt = function(player)
     tell(player, {"nan-e.decrypt-blocked", "[technology=" .. blocked .. "]"}, {mood = "worried"})
     return false
   end
-  if count_any(player, shared.card) < 1 then
-    tell(player, {"nan-e.decrypt-no-card"}, {mood = "worried"})
-    return false
-  end
   local item, count = story.cost(story.chapters[index or #story.chapters])
-  if item and count_any(player, item) < count then
-    tell(player, {"nan-e.decrypt-cost", "[item=" .. item .. "] × " .. count}, {mood = "worried"})
+  local paid, missing = pay_for_reading(char, item, count)
+  if not paid then
+    local message = missing == shared.card and {"nan-e.decrypt-no-card"} or {"nan-e.decrypt-cost", "[item=" .. item .. "] × " .. count}
+    tell(player, message, {mood = "worried"})
     return false
-  end
-  remove_any(player, shared.card, 1)
-  if item then
-    remove_any(player, item, count)
   end
   local ticks = settings.global[shared.settings.decode].value * 60
   f.decrypting = {done = game.tick + ticks, total = ticks, reader = player, fragment = id}
@@ -176,7 +193,7 @@ memory.start_decrypt = function(player)
     speech.sound(data, shared.sounds.lullaby)
   end
   tell(player, {"nan-e.decrypt-start"}, {mood = "glitch", silent = true})
-  changed(force)
+  changed(force, "reading")
   return true
 end
 
@@ -198,14 +215,15 @@ memory.poll = function(event)
       local queue = f.decrypt_queue
       f.decrypting = queue and table.remove(queue, 1) or nil
       if queue and #queue == 0 then f.decrypt_queue = nil end
-      local player = job.reader -- old index-only requests still credit the force, never a guessed reader
+      -- Old index-only requests credit the force, never a new occupant of that index.
+      local player = type(job.reader) ~= "number" and job.reader or nil
       if force and force.valid then
         local id = unread_fragment(f, job.fragment)
         if id then
           f.fragments[id] = event.tick
           f.count = f.count + 1
           f.last_fragment = id
-        elseif not id then
+        else
           f.tales = f.tales + 1
         end
         local data = player and player.valid and state.s.players[player.index]
@@ -225,7 +243,7 @@ memory.poll = function(event)
             tell(player, {"nan-e.decrypt-chapter", {"nan-e-memory." .. story.chapters[index].title}}, {mood = "surprised", ticks = 600})
           end
         end
-        changed(force)
+        changed(force, "decoded", player, id)
       end
     end
   end
@@ -242,13 +260,13 @@ local function live_world(record)
   if world and world.valid then return world end
 end
 
-local tag = function(force, surface, position, icon, notice)
+local tag = function(force, surface, position, icon, notice, tries)
   force.chart(surface, {{position.x - 16, position.y - 16}, {position.x + 16, position.y + 16}})
   -- The chunk is charted on the next ticks: the tag is added then (memory.poll_tags).
   local f = memory.force_data(force)
   f.pending_tags = f.pending_tags or {}
   f.pending_tags[#f.pending_tags + 1] = {surface = surface.index, world = surface, position = position, icon = icon,
-    tries = 0, notice = notice}
+    tries = tries or 0, notice = notice}
 end
 
 -- An old index alone cannot distinguish the original world from its successor.
@@ -267,11 +285,10 @@ memory.poll_tags = function()
       for i = #pending, 1, -1 do
         local entry = pending[i]
         local surface = live_world(entry)
-        if not entry.world then
+        if not entry.world or sandbox.force(force) or sandbox.surface(surface) then
+          -- Unverifiable and sandbox receipts stay inert outside the live retry loop.
           keep_legacy_tag(f, entry)
           table.remove(pending, i)
-        elseif sandbox.force(force) or sandbox.surface(surface) then
-          -- Keep legacy lab entries inert; never create a real marker from them.
         elseif not (force and surface) or entry.tries >= 30 then
           table.remove(pending, i)
         else
@@ -534,7 +551,8 @@ end
 -- The case board: a version presented. Returns "solved", "pending", "wrong", "locked" or "closed".
 memory.answer = function(player, q, option)
   local question = story.questions[q]
-  if not question or not sandbox.character(player) or not sandbox.allowed(player, state.s.players[player.index]) then return "closed" end
+  if not question or type(option) ~= "number" or option % 1 ~= 0 or option < 1 or option > question.options
+      or not sandbox.character(player) or not sandbox.allowed(player, state.s.players[player.index]) then return "closed" end
   local force = player.force
   local f = memory.force_data(force)
   local legacy_unplaced = q == "q5" and memory.unissued(f)
@@ -552,7 +570,7 @@ memory.answer = function(player, q, option)
       speech.sound(data, shared.sounds.wrong)
     end
     tell(player, {"nan-e.case-wrong-" .. math.random(3)}, {mood = "worried"})
-    changed(force)
+    changed(force, "case", player, q)
     return "wrong"
   end
   if q == "q5" then f.solved[q] = nil else f.solved[q] = game.tick end
@@ -566,7 +584,7 @@ memory.answer = function(player, q, option)
   if q ~= "q5" or not ok then
     tell(player, ok and {"nan-e-case." .. q .. "-reward"} or {"nan-e-case." .. (hint or "reward-none")}, {mood = "happy", ticks = 600, silent = true})
   end
-  changed(force)
+  changed(force, "case", player, q)
   return not unresolved and (q ~= "q5" or ok) and "solved" or "pending"
 end
 
@@ -586,8 +604,7 @@ memory.search_card = function(force)
   if sandbox.force(force) then return false end
   local f = memory.force_data(force)
   if game.tick - f.last_search_card < search_gap then return false end
-  local id = memory.next(force)
-  local chance = (id or f.count < story.total) and search_chance or search_chance / 3
+  local chance = f.count < story.total and search_chance or search_chance / 3
   if math.random() >= chance then return false end
   f.last_search_card = game.tick
   return true
@@ -629,12 +646,11 @@ memory.on_ruin_spawned = function(event)
   if ruins.seeded >= ruin_cards_max or math.random() >= ruin_chance then return end
   local h = (event.half_size or 8) + 1
   local c = event.center
-  local chests = {}
-  for _, chest in pairs(surface.find_entities_filtered{area = {{c.x - h, c.y - h}, {c.x + h, c.y + h}}, type = "container", limit = 20}) do
-    if chest.force.name ~= "player" then
-      chests[#chests + 1] = chest
-    end
-  end
+  -- Ruins builds its containers for neutral or AbandonedRuins:enemy. Never seed a
+  -- neighbouring team's private stash just because its force isn't named 'player'.
+  local hostile = game.forces["AbandonedRuins:enemy"]
+  local chests = surface.find_entities_filtered{area = {{c.x - h, c.y - h}, {c.x + h, c.y + h}}, type = "container",
+    force = hostile and {game.forces.neutral, hostile} or game.forces.neutral, limit = 20}
   if #chests == 0 then return end
   local chest = chests[math.random(#chests)]
   local inventory = chest.get_inventory(defines.inventory.chest)
@@ -771,7 +787,8 @@ function memory.merge(source_index, destination, source_name)
   for _, job in ipairs(source.decrypt_queue or {}) do keep_job(job) end
   for _, entry in ipairs(source.pending_tags or {}) do
     local surface = live_world(entry)
-    if surface then tag(destination, surface, entry.position, entry.icon, entry.notice)
+    if surface and not sandbox.surface(surface) then tag(destination, surface, entry.position, entry.icon, entry.notice, entry.tries)
+    elseif surface then keep_legacy_tag(target, entry)
     elseif not entry.world then keep_legacy_tag(target, entry) end
   end
   for _, entry in ipairs(source.legacy_pending_tags or {}) do keep_legacy_tag(target, entry) end
@@ -869,6 +886,20 @@ function memory.on_surface_retiring(index)
       f.camp, f.direction = nil, nil
     end
     erase(f.extra_camps, true)
+    if primary_retired and f.extra_camps and #f.extra_camps > 0 then
+      -- Keep the remaining team's live location instead of rolling a new one.
+      local pick
+      for i, candidate in ipairs(f.extra_camps) do
+        if camp_world(candidate, candidate.direction) then
+          if not pick or candidate.revealed then pick = i end
+          if candidate.capsule and candidate.capsule.valid then pick = i; break end
+        end
+      end
+      if pick then
+        local camp = table.remove(f.extra_camps, pick)
+        f.camp, f.direction, camp.direction = camp, camp.direction, nil
+      end
+    end
     if primary_retired or (f.extra_camps and #f.extra_camps < extra_before) then
       f.camp_rewarded = issued or nil
       local force = game.forces[force_index]
@@ -941,6 +972,21 @@ memory.on_gui_opened = function(event)
   end
 end
 
+local function near_capsule(unit, camp)
+  if not visible_capsule(camp) or unit.surface ~= camp.capsule.surface then return false end
+  local p, box = unit.position, camp.capsule.position
+  return (p.x - box.x) ^ 2 + (p.y - box.y) ^ 2 < 400
+end
+
+local function notices_camp(data, f)
+  if not f or f.epilogue or data.camp_seen then return false end
+  if near_capsule(data.unit, f.camp) then return true end
+  if f.extra_camps then
+    for _, camp in ipairs(f.extra_camps) do if near_capsule(data.unit, camp) then return true end end
+  end
+  return false
+end
+
 -- Every 60 ticks: near the camp she notices the box; a minute after a distress beacon, the BnL update knocks.
 memory.poll_players = function()
   for _, data in pairs(state.s.players) do
@@ -951,15 +997,9 @@ memory.poll_players = function()
         speech.sound(data, shared.sounds.glitch)
         speech.say(data, {"nan-e.sos-blocked"}, {mood = "glitch", ticks = 600, silent = true})
       end
-      local f = memory.force_data(player.force)
-      local camp = f.camp
-      if camp and camp.capsule and camp.capsule.valid and not f.epilogue and not data.camp_seen
-        and data.unit.surface == camp.capsule.surface then
-        local p = data.unit.position
-        if (p.x - camp.x) ^ 2 + (p.y - camp.y) ^ 2 < 400 then
-          data.camp_seen = true
-          speech.say(data, {"nan-e.camp-found"}, {mood = "worried", ticks = 600})
-        end
+      if notices_camp(data, state.s.forces[player.force.index]) then
+        data.camp_seen = true
+        speech.say(data, {"nan-e.camp-found"}, {mood = "worried", ticks = 600})
       end
     end
   end

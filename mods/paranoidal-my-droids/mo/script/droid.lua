@@ -285,7 +285,10 @@ local queued_work = function(data)
   if not data.bin_full then return #data.queue end
   local count = 0
   for _, target in ipairs(data.queue) do
-    if not wants_bin[target.kind] then count = count + 1 end
+    if not wants_bin[target.kind] then
+      count = count + 1
+      if count >= dirt_wanted then break end
+    end
   end
   return count
 end
@@ -504,14 +507,8 @@ local unload = function(data)
       for i = 1, #backpack do
         local stack = backpack[i]
         if stack.valid_for_read then
-          local name, count = stack.name, stack.count
-          local inserted = inventory.insert(stack)
-          if inserted > 0 then
-            if inserted >= count then
-              stack.clear()
-            else
-              stack.count = count - inserted
-            end
+          local name = stack.name
+          if inventory.transfer_from_stack(stack) > 0 then
             moved = true
             if #shown < 6 then
               shown[#shown + 1] = "[item=" .. name .. "]"
@@ -532,7 +529,6 @@ local unload = function(data)
 end
 
 local dock_bot = function(data, completed_return)
-  achievement_facts.returned(data, completed_return == true)
   -- Rather than idling there and looking for dirt again.
   local arriving = data.state ~= states.charging or distance(data.port, data.bot.position) > 0.01
   release_target(data)
@@ -545,7 +541,13 @@ local dock_bot = function(data, completed_return)
   data.next_think = game.tick + idle_recheck_ticks
   data.bot.commandable.set_command{type = defines.command.stop, distraction = defines.distraction.none}
   -- The last hair onto the port, and squared up to it.
-  data.bot.teleport(data.port)
+  if not data.bot.teleport(data.port) and distance(data.port, data.bot.position) >= docked_distance then
+    -- Keep the actual bin aboard. A failed fetch is not a successful return or unload.
+    achievement_facts.returned(data, false)
+    set_status(data, "no_path")
+    return
+  end
+  achievement_facts.returned(data, completed_return == true)
   back_onto_charger(data)
   if arriving then
     play_sound(data, shared.sounds.connect)
@@ -695,11 +697,11 @@ local chase_enabled = function()
 end
 
 local start_chase = function(data, player, character, dirt)
-  requeue_target(data)
-  release_target(data)
   local surface = data.dock.surface
   local proxy = surface.create_entity{name = shared.proxy, position = character.position, force = "neutral"}
-  if not proxy then return end
+  if not (proxy and proxy.valid) then return end
+  requeue_target(data)
+  release_target(data)
   proxy.disabled_by_script = true
   if data.state == states.charging then
     play_sound(data, shared.sounds.disconnect)
@@ -755,7 +757,7 @@ local look_around = function(data, tick)
   local port = data.port
   local claimed
   for _, player in pairs(game.connected_players) do
-    if player.surface_index == data.surface_index and not player.vehicle then
+    if player.physical_surface.index == data.surface_index and not player.physical_vehicle then
       local character = player.character
       if character and character.valid and character.surface_index == data.surface_index then
         local position = character.position
@@ -786,7 +788,7 @@ local scrub_player = function(data, target)
   local player = game.get_player(target.player_index)
   local char = player and player.character
   if not (char and char.valid and player.connected and (not target.character or char == target.character)
-      and char.surface == bot.surface and not player.vehicle and data.dock.force == bot.force
+      and char.surface == bot.surface and not player.physical_vehicle and data.dock.force == bot.force
       and data.proxy.surface == char.surface and distance(char.position, data.port) <= chase_radius + 8
       and distance(bot.position, char.position) <= contaminants.stand_off + 0.75) then return end
   local tip, box = data.proxy.position, char.bounding_box
@@ -934,6 +936,7 @@ local on_dock_built = function(dock)
   get_surface_table(s.buckets, bucket_of(dock.unit_number))[dock.unit_number] = true
   add_to_dock_index(index, dock.unit_number, data)
   s.registrations[script.register_on_object_destroyed(dock)] = {dock = dock.unit_number}
+  droid.activity_changed()
   draw_port(data)
   spawn_bot(data)
 end
@@ -975,6 +978,7 @@ droid.on_dock_turned = function(event)
   end
   data.direction = dock.direction
   data.port = port
+  show_charging(data, false)
   draw_port(data)
   if data.bot and data.bot.valid and data.state ~= states.sweeping and data.state ~= states.chasing then
     go_home(data)
@@ -1038,6 +1042,7 @@ droid.on_object_destroyed = function(event)
     local data = s.docks[registration.dock]
     if not data then return end
     s.docks[registration.dock] = nil
+    if not next(s.docks) then droid.activity_changed() end
     local bucket = s.buckets[bucket_of(registration.dock)]
     if bucket then
       bucket[registration.dock] = nil
@@ -1059,11 +1064,10 @@ droid.on_object_destroyed = function(event)
     return
   end
 
+  -- The dock's destruction can be delivered before the bot's in the same tick.
+  if s.bots[event.useful_id] == registration.bot then s.bots[event.useful_id] = nil end
   local data = s.docks[registration.bot]
   if not data then return end
-  if event.useful_id then
-    s.bots[event.useful_id] = nil
-  end
   if data.bot and data.bot.valid then return end
   requeue_target(data)
   release_target(data)
@@ -1185,6 +1189,9 @@ local function reanchor_dock(data)
   local position = data.dock.position
   if position.x == data.position.x and position.y == data.position.y then return end
   data.position, data.port = position, get_port(data.dock)
+  -- The spiral and a previous no-dirt pause refer to the old location.
+  data.scan_index, data.scan_paused_until = 1, nil
+  rankings[data] = nil
   local bot = data.bot
   if bot and bot.valid and (data.state == states.returning or
       data.state == states.charging and distance(data.port, bot.position) >= docked_distance) then
@@ -1252,6 +1259,8 @@ local update_dock = function(data, tick)
       end
       set_status(data, status)
       achievement_facts.service(data, capacity, states.charging, docked_distance)
+      -- The service event is public and synchronous.
+      if not (dock.valid and bot.valid and data.bot == bot) then return end
       if data.battery >= capacity and tick >= (data.next_think or 0) then
         think(data)
       end
@@ -1271,13 +1280,13 @@ local update_dock = function(data, tick)
     local target = data.target
     local player = target and game.get_player(target.player_index)
     local character = player and player.character
-    if not (character and character.valid and player.connected and data.proxy and data.proxy.valid) or target.character and target.character ~= character or player.vehicle or
+    if not (character and character.valid and player.connected and data.proxy and data.proxy.valid) or target.character and target.character ~= character or player.physical_vehicle or
       character.surface_index ~= data.surface_index or distance(character.position, data.port) > chase_radius + 8 or
       tracks.dirt(target.player_index) <= 0 or tick - target.since > chase_give_up or must_go_home(data) then
       give_up_chase(data)
       return
     end
-    data.proxy.teleport(character.position)
+    if not data.proxy.teleport(character.position) then give_up_chase(data) end
     return
   end
 
@@ -1342,6 +1351,16 @@ droid.on_surface_gone = function(event)
   if state.s.dock_index then state.s.dock_index[event.surface_index] = nil end
 end
 
+function droid.on_player_removed(index)
+  for _, data in pairs(state.s.docks) do
+    if data.greeted then data.greeted[index] = nil end
+    local target = data.target
+    if target and target.kind == "player" and target.player_index == index then
+      if data.dock.valid and data.bot and data.bot.valid then go_home(data) else release_target(data) end
+    end
+  end
+end
+
 droid.on_research_changed = function(event)
   update_force(event.research.force)
 end
@@ -1363,6 +1382,7 @@ droid.rebuild_indexes = function()
   s.buckets = {}
   for dock_number, data in pairs(s.docks) do
     if data.dock.valid then
+      data.quality_factor = quality_factor(data.dock.quality)
       get_surface_table(s.buckets, bucket_of(dock_number))[dock_number] = true
     end
   end
@@ -1397,8 +1417,8 @@ function droid.has_pair(force, excluded_surface)
     if world and not excluded_surface(world) then
       for number in pairs(docks) do
         local data = state.s.docks[number]
-        local dock, bot = data.dock, data.bot
-        if dock.valid and bot and bot.valid and dock.force == force and bot.force == force and bot.surface == world
+        local dock, bot = data and data.dock, data and data.bot
+        if dock and dock.valid and bot and bot.valid and dock.force == force and bot.force == force and bot.surface == world
             and dock.surface == world then return true end
       end
     end

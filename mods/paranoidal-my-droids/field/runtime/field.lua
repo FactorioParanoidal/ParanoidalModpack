@@ -24,14 +24,15 @@ function M.tree(r,state,seek)
   if not seek() then return nil,"seek" end
   if #state.trees == 0 or not U.point(r.dock.surface,r.dock.force,r.job.point) then return nil,"uncharted" end
   local near = r.body.position
-  local found = r.dock.surface.find_entities_filtered{name=state.trees,position=near,radius=6,limit=17}
-  local best,d = nil, math.huge
-  for i=1,math.min(16,#found) do
-    local e = found[i]
+  local found = r.dock.surface.find_entities_filtered{name=state.trees,position=near,radius=6,limit=16}
+  local best,b,d = nil,nil,math.huge
+  for _,e in ipairs(found) do
     if M.tree_is_eligible(r,e,state) then
-      local d2 = U.dist(near,e.position)
-      local a,b=e.position,best and best.position
-      if d2<d or d2==d and (a.x<b.x or a.x==b.x and (a.y<b.y or a.y==b.y and e.name<best.name)) then best,d=e,d2 end
+      local a=e.position
+      local d2=U.dist(near,a)
+      if d2<d or d2==d and (a.x<b.x or a.x==b.x and (a.y<b.y or a.y==b.y and e.name<best.name)) then
+        best,b,d=e,a,d2
+      end
     end
   end
   if not best then return nil,"no-tree" end
@@ -49,36 +50,33 @@ function M.tag(r,point,tick)
   end
 end
 
-local function indices(inv,name,q)
-  local list={}
-  local available=0
-  for i=1,#inv do
-    local s=inv[i]
-    if Stock.plain(s,name) and s.quality.name==q then
-      list[#list+1]=i
-      available=available+s.count
-    end
-  end
-  return list,available
-end
-
+-- Slot order of the first wood, not the first specimen or the last required reagent,
+-- decides between complete batches. Read the inventory once even with many grades.
 function M.batch(inv,mode)
   if not inv then return nil end
-  local needed=mode=="specimen" and 1 or 3
-  local examined={}
+  local specimen=mode=="specimen"
+  local needed=specimen and 1 or 3
+  local groups,order,samples={},{},{}
   for i=1,#inv do
     local s=inv[i]
     if Stock.plain(s,"wood") then
       local q=s.quality.name
-      if not examined[q] then
-        examined[q]=true
-        local wood,n=indices(inv,"wood",q)
-        if n>=needed then
-          if mode~="specimen" then return {wood=wood,qty=needed,q=q} end
-          local specimens,m=indices(inv,C.sample,q)
-          if m>=1 then return {wood=wood,qty=1,sample=specimens[1],q=q} end
-        end
+      local g=groups[q]
+      if not g then
+        g={wood={},qty=needed,q=q,count=0}
+        groups[q]=g
+        order[#order+1]=g
       end
+      g.wood[#g.wood+1]=i
+      g.count=g.count+s.count
+    elseif specimen and Stock.plain(s,C.sample) then
+      local q=s.quality.name
+      samples[q]=samples[q] or i
+    end
+  end
+  for _,g in ipairs(order) do
+    if g.count>=needed and (not specimen or samples[g.q]) then
+      return {wood=g.wood,qty=needed,sample=samples[g.q],q=g.q}
     end
   end
 end

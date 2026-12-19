@@ -1,3 +1,4 @@
+local Shared = require("nane.shared")
 local Nanny = require("nane.script.nanny")
 local Speech = require("nane.script.speech")
 local Chatter = require("nane.script.chatter")
@@ -52,9 +53,16 @@ function M.player_respawned(event)
   end
 end
 
+local memory_tech = {}
+for _, name in ipairs(Shared.tech.memory) do memory_tech[name] = true end
+
 function M.research_finished(event)
-  if event.by_script or Sandbox.force(event.research.force) or math.random() > 0.15 then return end
-  for _, player in pairs(event.research.force.connected_players) do
+  local research = event.research
+  if Sandbox.force(research.force) then return end
+  -- A scripted unlock also removes the chapter lock; only speech is probabilistic.
+  if memory_tech[research.name] then View.on_memory_changed(research.force, "reading") end
+  if event.by_script or math.random() > 0.15 then return end
+  for _, player in pairs(research.force.connected_players) do
     local data = Nanny.get(player.index)
     if data and data.status == "active" and Sandbox.allowed(player, data) then
       Chatter.occasion(data, player, "research",
@@ -119,6 +127,7 @@ remote.add_interface("nan-e", {
   errand = function(player_index, kind)
     local player = game.get_player(player_index)
     local data = Nanny.get(player_index)
+    if kind ~= "inspect" and kind ~= "search" and kind ~= "wander" then return false end
     return player and data and data.status == "active" and Errands.force_start(data, player, kind) or false
   end,
   talk = function(player_index)

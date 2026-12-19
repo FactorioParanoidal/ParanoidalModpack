@@ -39,9 +39,9 @@ local debt =
 errands.debt_keys = {"not_plugged", "no_power", "no_recipe", "no_minable_resources", "no_fuel", "missing_fluid",
   "low_power", "full_output", "no_research", "no_ingredients", "missing_science"}
 
-local distance = function(a, b)
+local distance2 = function(a, b)
   local dx, dy = a.x - b.x, a.y - b.y
-  return math.sqrt(dx * dx + dy * dy)
+  return dx * dx + dy * dy
 end
 
 -- The machines round the engineer and what is wrong with them; kept for the window's summary.
@@ -54,7 +54,7 @@ errands.scan = function(data, player, char)
     if entry and not entity.to_be_deconstructed() then
       counts[entry[1]] = (counts[entry[1]] or 0) + 1
       total = total + entry[2]
-      candidates[#candidates + 1] = {entity = entity, key = entry[1], upto = total}
+      candidates[#candidates + 1] = {entity = entity, upto = total}
     end
   end
   data.scan = {tick = game.tick, counts = counts, machines = #found}
@@ -62,7 +62,7 @@ errands.scan = function(data, player, char)
 end
 
 local quiet_spot = function(player, char)
-  if player.vehicle or player.walking_state.walking then return false end
+  if player.physical_vehicle or char.walking_state.walking then return false end
   return not char.surface.find_nearest_enemy{position = char.position, max_distance = 30, force = player.force}
 end
 
@@ -71,9 +71,16 @@ function errands.cancel(data)
   data.task, data.moving, data.motion = nil, nil, nil
 end
 
+-- Cancelling state alone leaves a go_to_location command flying towards the old target.
+function errands.abort(data)
+  errands.cancel(data)
+  motion.stop(data)
+end
+
 local begin = function(data, kind, target, position, radius)
   errands.cancel(data)
-  data.task = {kind = kind, target = target, position = position, deadline = game.tick + errand_ticks, phase = "go"}
+  data.task = {kind = kind, target = target, position = position, deadline = game.tick + errand_ticks, phase = "go",
+    reach = kind == "inspect" and math.max(4, radius) or 3}
   motion.go(data, position, radius)
 end
 
@@ -89,7 +96,6 @@ local start_inspect = function(data, player, candidates, total)
   local box = entity.prototype.collision_box
   local size = math.max(box.right_bottom.x - box.left_top.x, box.right_bottom.y - box.left_top.y)
   begin(data, "inspect", entity, entity.position, size / 2 + 1)
-  data.task.key = choice.key
   chatter.occasion(data, player, "debt-go", {"nan-e.debt-go"}, "neutral", 15 * minute)
   return true
 end
@@ -161,8 +167,8 @@ end
 
 function errands.deliver_pending(data, player, char)
   local unit = data.unit
-  if not data.pending_cards or not (unit and unit.valid and unit.force == player.force and char == sandbox.character(player)
-      and unit.surface == char.surface and distance(unit.position, char.position) <= 4) then return end
+  if not data.pending_cards or not (char and unit and unit.valid and unit.force == player.force and char == sandbox.character(player)
+      and unit.surface == char.surface and distance2(unit.position, char.position) <= 16) then return end
   local card = {name = shared.card, count = 1}
   if player.insert(card) == 0 then
     local dropped = char.surface.spill_item_stack{position = char.position, stack = card, allow_belts = false}
@@ -177,27 +183,27 @@ end
 errands.update = function(data, player, char)
   local task = data.task
   local unit = data.unit
-  if distance(unit.position, char.position) > leash or game.tick > task.deadline
+  local position = unit.position
+  if distance2(position, char.position) > leash * leash or game.tick > task.deadline
     or (task.phase ~= "back" and not quiet_spot(player, char)) then
-    errands.cancel(data)
-    return
+    return errands.abort(data)
   end
-  if task.kind == "search" and task.phase ~= "back" then
+  local reach = task.reach or (task.kind == "inspect" and 4 or 3)
+  if task.phase ~= "back" and (task.kind == "search" or task.kind == "inspect") then
     local target = task.target
-    if not (target and target.valid and target.surface == unit.surface and searchable(target, player)
-        and target.position.x == task.position.x and target.position.y == task.position.y)
-        or task.phase == "look" and distance(unit.position, target.position) > 3 then
-      errands.cancel(data)
-      return
+    if not (target and target.valid and target.surface == unit.surface) then return errands.abort(data) end
+    local p = target.position
+    if p.x ~= task.position.x or p.y ~= task.position.y or task.phase == "look" and distance2(position, p) > reach * reach then
+      return errands.abort(data)
+    end
+    if task.kind == "search" then
+      if not searchable(target, player) then return errands.abort(data) end
+    elseif target.force ~= player.force or target.to_be_deconstructed() then
+      return errands.abort(data)
     end
   end
   if task.phase == "go" then
-    if task.target and not task.target.valid then
-      errands.cancel(data)
-      return
-    end
-    local reach = task.kind == "inspect" and 4 or 3
-    if distance(unit.position, task.position) <= reach then
+    if distance2(position, task.position) <= reach * reach then
       task.phase = "look"
       task.until_tick = game.tick + (task.kind == "search" and 180 or 120)
       motion.stop(data, 200)
@@ -208,8 +214,10 @@ errands.update = function(data, player, char)
   elseif task.phase == "look" then
     if game.tick < task.until_tick then return end
     if task.kind == "inspect" then
-      if task.target.valid and chatter.allowed(data, player) then
-        speech.say(data, {"nan-e-debt." .. task.key .. "-" .. math.random(2), "[entity=" .. task.target.name .. "]"},
+      -- The fault may have cleared or changed while she was on her way.
+      local current = debt[task.target.status]
+      if current and chatter.allowed(data, player) then
+        speech.say(data, {"nan-e-debt." .. current[1] .. "-" .. math.random(2), "[entity=" .. task.target.name .. "]"},
           {mood = "stern", ticks = 540})
       end
       errands.cancel(data)
@@ -229,7 +237,7 @@ errands.update = function(data, player, char)
       errands.cancel(data)
     end
   elseif task.phase == "back" then
-    if distance(unit.position, char.position) <= 4 then
+    if distance2(position, char.position) <= 16 then
       errands.cancel(data)
       errands.deliver_pending(data, player, char)
     else

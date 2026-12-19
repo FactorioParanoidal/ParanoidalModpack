@@ -11,16 +11,21 @@ function M.set_terminal(e, fresh)
 end
 
 function M.charge(r, elapsed)
+  local traction = math.max(0, C.traction - r.energy)
+  local extra = r.role == "power" and r.enabled and r.freight < C.freight and r.ports[1]
+  if elapsed <= 0 or (traction <= C.epsilon and not extra) then return false end
   local e = r.input
-  if not U.scope(r,e) or not e.electric_network_id then return false end
-  local extra = r.role == "power" and r.enabled and r.ports[1] and U.scope(r,r.ports[1].entity)
-  local wanted = C.traction - r.energy + (extra and (C.freight - r.freight) or 0)
+  if not U.scope(r,e) then return false end
+  local network = e.electric_network_id
+  if not network or network == 0 then return false end
+  extra = extra and U.scope(r,extra.entity)
+  local wanted = traction + (extra and (C.freight - r.freight) or 0)
   local before = e.energy
   local requested = math.min(before, wanted, elapsed * (r.role == "power" and C.power_rate or C.charge_rate))
   if requested <= C.epsilon then return false end
   e.energy = math.max(0, before - requested)
   local received = math.min(requested, math.max(0,before - e.energy))
-  local motor = math.min(C.traction - r.energy, received)
+  local motor = math.min(traction, received)
   r.energy = r.energy + motor
   if extra then r.freight = math.min(C.freight, r.freight + received - motor) end
   return received > C.epsilon

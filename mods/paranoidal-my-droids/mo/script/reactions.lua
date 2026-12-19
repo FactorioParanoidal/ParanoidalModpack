@@ -86,7 +86,7 @@ reactions.label = function(surface, target, text, colour, ticks, offset)
   local players = listeners(surface.index, "texts")
   if not players then return end
   local render_target = target
-  if type(target) == "userdata" then
+  if target.object_name == "LuaEntity" then
     render_target = {entity = target, offset = offset or label_offset}
   elseif offset then
     render_target = {x = target.x + offset[1], y = target.y + offset[2]}

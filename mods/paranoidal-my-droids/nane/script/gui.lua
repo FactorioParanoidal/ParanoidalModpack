@@ -84,11 +84,51 @@ local function can_direct(player, data)
     data.unit.force == player.force and data.unit.surface == player.physical_surface
 end
 
+local function nanny_status(player, data)
+  local active = data and data.status == "active" and data.unit and data.unit.valid or false
+  local entity = data and (active and data.unit or data.husk)
+  if entity and not entity.valid then entity = nil end
+  local task = active and (data.away_since and "task-wait" or data.task and "task-" .. data.task.kind or "task-follow")
+  local quiet = active and data.quiet_until and game.tick < data.quiet_until or false
+  return {active = active, entity = entity, status = data and data.status, task = task, quiet = quiet,
+    direct = active and can_direct(player, data), met = data and data.met, abilities = {}}
+end
+
+local function paint_nanny(player, data, old)
+  if not (old and old.anchor.valid) then return false end
+  local now = nanny_status(player, data)
+  if old.status ~= now.status or old.met ~= now.met or old.active ~= now.active or old.direct ~= now.direct
+      or old.entity ~= now.entity then return false end
+  if old.bar then
+    if not (now.entity and old.bar.valid and old.health.valid) then return false end
+    local ratio = now.entity.health / now.entity.max_health
+    if old.bar.value ~= ratio then
+      old.bar.value = ratio
+      old.health.caption = {"nan-e-gui.health", math.floor(ratio * 100 + 0.5)}
+    end
+  end
+  if old.task ~= now.task and old.task_label then
+    old.task = now.task
+    old.task_label.caption = {"nan-e-gui.task", {"nan-e-gui." .. now.task}}
+  end
+  if old.quiet ~= now.quiet and old.quiet_button then
+    old.quiet = now.quiet
+    old.quiet_button.caption = {now.quiet and "nan-e-gui.quiet-off" or "nan-e-gui.quiet"}
+  end
+  for name, ready in pairs(old.abilities) do
+    if ready ~= abilities.researched(player.force, name) then return false end
+  end
+  return true
+end
+
 builders.nanny = function(parent, player)
   local data = state.s.players[player.index]
+  local current = nanny_status(player, data)
+  current.anchor = parent
+  view(player).nanny = current
   local row = parent.add{type = "flow", direction = "horizontal"}
   row.style.horizontal_spacing = 12
-  local active = data and data.status == "active" and data.unit and data.unit.valid
+  local active = current.active
   local mood = active and "neutral" or "sleepy"
   row.add{type = "sprite", sprite = shared.sprite.portrait .. mood}
   local info = row.add{type = "flow", direction = "vertical"}
@@ -99,25 +139,20 @@ builders.nanny = function(parent, player)
   else
     local status = data.status == "active" and "status-active" or (data.status == "boot" and "status-boot" or "status-offline")
     text(info, {"nan-e-gui.status", {"nan-e-gui." .. status}}, "bold_label")
-    local entity = active and data.unit or data.husk
-    if entity and entity.valid then
+    local entity = current.entity
+    if entity then
       local ratio = entity.health / entity.max_health
-      text(info, {"nan-e-gui.health", math.floor(ratio * 100 + 0.5)})
-      local bar = info.add{type = "progressbar", value = ratio}
-      bar.style.horizontally_stretchable = true
+      current.health = text(info, {"nan-e-gui.health", math.floor(ratio * 100 + 0.5)})
+      current.bar = info.add{type = "progressbar", value = ratio}
+      current.bar.style.horizontally_stretchable = true
     end
     if active then
-      local task = data.task and ("task-" .. data.task.kind) or "task-follow"
-      if data.away_since then
-        task = "task-wait"
-      end
-      text(info, {"nan-e-gui.task", {"nan-e-gui." .. task}})
-      if can_direct(player, data) then
+      current.task_label = text(info, {"nan-e-gui.task", {"nan-e-gui." .. current.task}})
+      if current.direct then
         local buttons = info.add{type = "flow", direction = "vertical"}
         buttons.style.top_margin = 8
         buttons.add{type = "button", caption = {"nan-e-gui.call"}, tooltip = {"nan-e-gui.call-tooltip"}, tags = {nan_e = "call"}}
-        local quiet = data.quiet_until and game.tick < data.quiet_until
-        buttons.add{type = "button", caption = {quiet and "nan-e-gui.quiet-off" or "nan-e-gui.quiet"},
+        current.quiet_button = buttons.add{type = "button", caption = {current.quiet and "nan-e-gui.quiet-off" or "nan-e-gui.quiet"},
           tooltip = {"nan-e-gui.quiet-tooltip"}, tags = {nan_e = "quiet"}}
         buttons.add{type = "button", caption = {"nan-e-gui.talk"}, tags = {nan_e = "talk"}}
       else
@@ -135,10 +170,15 @@ builders.nanny = function(parent, player)
       table_.add{type = "sprite", sprite = "technology/" .. name, resize_to_sprite = false}.style.size = 32
       table_.add{type = "label", caption = {"technology-name." .. name}, tooltip = {"technology-description." .. name}}
       local ready = abilities.researched(player.force, name)
+      current.abilities[name] = ready
       local label = table_.add{type = "label", caption = {ready and "nan-e-gui.ability-ready" or "nan-e-gui.ability-locked"}}
       label.style.font_color = ready and {0.55, 1, 0.55} or {0.7, 0.7, 0.7}
     end
   end
+end
+
+local function progress(job)
+  return math.max(0, math.min(1, 1 - (job.done - game.tick) / math.max(1, job.total)))
 end
 
 builders.memory = function(parent, player)
@@ -157,7 +197,7 @@ builders.memory = function(parent, player)
   if job then
     local left = math.max(0, math.ceil((job.done - game.tick) / 60))
     text(parent, {"nan-e-gui.decrypting", left}).name = "nan-e-decrypt-text"
-    local bar = parent.add{type = "progressbar", name = "nan-e-decrypt-bar", value = 1 - (job.done - game.tick) / job.total}
+    local bar = parent.add{type = "progressbar", name = "nan-e-decrypt-bar", value = progress(job)}
     bar.style.horizontally_stretchable = true
   else
     local item, count = memory.price(force)
@@ -165,7 +205,7 @@ builders.memory = function(parent, player)
     local button = parent.add{type = "button", name = "nan-e-decrypt", style = "confirm_button", caption = {"nan-e-gui.decrypt"},
       tooltip = {"nan-e-gui.decrypt-tooltip", price, settings.global[shared.settings.decode].value}, tags = {nan_e = "decrypt"}}
     button.enabled = cards > 0 and not not physical(player)
-    if not memory.next(force) and f.count >= story.total then
+    if f.count >= story.total then
       text(parent, {"nan-e-gui.decrypt-done-all"}, nil, {0.8, 0.8, 0.8})
     end
   end
@@ -207,11 +247,11 @@ local function paint_answer(row, locked_until, can_answer)
   if row.button.enabled ~= enabled then row.button.enabled = enabled end
 end
 
-builders.case = function(parent, player)
+builders.case = function(parent, player, choices)
   local force = player.force
   local f = memory.force_data(force)
   local v = view(player)
-  v.answers = {}
+  v.answers, v.answer_force = {}, force
   v.recovered_letter = memory.can_read_recovered(f)
   local can_answer = physical(player)
   text(parent, {"nan-e-case.intro"})
@@ -230,9 +270,10 @@ builders.case = function(parent, player)
       end
       local row = parent.add{type = "flow", direction = "vertical"}
       local dropdown = row.add{type = "drop-down", name = "nan-e-case-" .. q, items = items}
+      if choices and choices[q] and choices[q] <= question.options then dropdown.selected_index = choices[q] end
       dropdown.style.maximal_width = math.min(460, parent.style.maximal_width - 20)
       local button = row.add{type = "button", caption = {"nan-e-gui.case-present"}, tags = {nan_e = "answer", q = q}}
-      local answer = {button = button}
+      local answer = {button = button, dropdown = dropdown}
       v.answers[q] = answer
       paint_answer(answer, f.locked[q], can_answer)
     end
@@ -281,8 +322,8 @@ local function paint_summary(player, rows)
   local pct = name and string.format("%.0f", player.force.research_progress * 100)
   line("research", name or false, name and {"nan-e-gui.summary-research", "[technology=" .. name .. "]", pct} or {"nan-e-gui.summary-noresearch"}, pct)
   local rain = remote.interfaces["paranoidal-rain"]
-  local stage = rain and remote.call("paranoidal-rain", "stage", surface.index)
-  local ticks = stage and remote.call("paranoidal-rain", "time_left", surface.index)
+  local stage = rain and rain.stage and remote.call("paranoidal-rain", "stage", surface.index)
+  local ticks = stage and rain.time_left and remote.call("paranoidal-rain", "time_left", surface.index)
   local left = ticks and math.ceil(ticks / 3600) or "?"
   line("rain", stage or nil, stage and {"nan-e-gui.summary-rain", {"nan-e-gui.rain-" .. stage}, left}, left)
   local data = state.s.players[player.index]
@@ -343,7 +384,15 @@ local show_page = function(player, root)
   local v = view(player)
   local data = state.s.players[player.index]
   v.suspended = not sandbox.allowed(player, data)
-  v.answers, v.summary, v.card_label = nil, nil, nil
+  local choices
+  if v.page == "case" and not v.suspended and v.answers and v.answer_force == player.force then
+    choices = {}
+    for q, row in pairs(v.answers) do
+      local dropdown = row.dropdown
+      if dropdown and dropdown.valid and dropdown.selected_index > 0 then choices[q] = dropdown.selected_index end
+    end
+  end
+  v.answers, v.answer_force, v.summary, v.card_label, v.nanny = nil, nil, nil, nil, nil
   local met = not v.suspended and data and data.met
   if not v.suspended and not (met and builders[v.page]) then v.page = "nanny" end
   local tabs = root.titlebar.story_pages
@@ -358,7 +407,7 @@ local show_page = function(player, root)
   if v.suspended then
     text(content, {"nan-e.sandbox-disabled"})
   elseif met or (data and data.status == "boot") then
-    builders[v.page](content, player)
+    builders[v.page](content, player, choices)
   else
     text(content, {"my-droids.nane-found"})
   end
@@ -434,20 +483,20 @@ gui.on_click = function(event)
   local tags = element.tags
   local action = tags.nan_e
   if action == "decrypt" then
-    memory.start_decrypt(player)
-    gui.refresh(player)
+    if not memory.start_decrypt(player) then gui.refresh(player) end
   elseif action == "answer" then
     local dropdown = element.parent["nan-e-case-" .. tags.q]
     local choice = dropdown and dropdown.selected_index or 0
     if choice > 0 then
       memory.answer(player, tags.q, choice)
-      gui.refresh(player, "nan-e-question-" .. tags.q)
+      -- A state change already rebuilt the page via on_memory_changed.
+      if element.valid then gui.refresh(player, "nan-e-question-" .. tags.q) end
     end
   elseif action == "read-letter" then
     if not memory.read_recovered(player) then gui.refresh(player) end
   elseif (action == "call" or action == "quiet" or action == "talk") and gui.on_action and can_direct(player, data) then
     gui.on_action(player, action)
-    gui.refresh(player)
+    if not paint_nanny(player, data, view(player).nanny) then gui.refresh(player) end
   end
 end
 
@@ -464,7 +513,9 @@ gui.on_second = function()
         gui.refresh(player)
       elseif not suspended and v.page == "summary" and v.summary then
         paint_summary(player, v.summary)
-      elseif not suspended and (v.page == "summary" or (v.page == "nanny" and game.tick % 180 < 60)) then
+      elseif not suspended and v.page == "nanny" and game.tick % 180 < 60 then
+        if not paint_nanny(player, state.s.players[index], v.nanny) then gui.refresh(player) end
+      elseif not suspended and v.page == "summary" then
         gui.refresh(player)
       elseif not suspended and v.page == "case" then
         local f = memory.force_data(player.force)
@@ -487,14 +538,14 @@ gui.on_second = function()
         local job = memory.force_data(player.force).decrypting
         local content = root.body.page.pane.content
         local button = content and content["nan-e-decrypt"]
-        if not v.card_label then gui.refresh(player)
+        if not (v.card_label and v.card_label.valid) or (button ~= nil) == (job ~= nil) then gui.refresh(player)
         elseif button then
           local enabled = cards > 0 and physical(player)
           if button.enabled ~= enabled then button.enabled = enabled end
         elseif job and content and content["nan-e-decrypt-text"] then
           local left = math.max(0, math.ceil((job.done - game.tick) / 60))
           content["nan-e-decrypt-text"].caption = {"nan-e-gui.decrypting", left}
-          content["nan-e-decrypt-bar"].value = math.max(0, math.min(1, 1 - (job.done - game.tick) / job.total))
+          content["nan-e-decrypt-bar"].value = progress(job)
         end
       end
     end
@@ -508,15 +559,17 @@ gui.on_said = function(player)
   end
 end
 
-gui.on_memory_changed = function(force)
+gui.on_memory_changed = function(force, topic, actor, focus)
   for _, player in pairs(force.connected_players) do
     local root = gui.get(player)
-    local page = root and view(player).page
-    if page == "memory" then
-      local last = memory.force_data(force).last_fragment
-      gui.refresh(player, last and ("nan-e-fragment-" .. last))
-    elseif page == "summary" and view(player).summary then paint_summary(player, view(player).summary)
-    elseif page == "case" or page == "summary" then gui.refresh(player)
+    local v = root and view(player)
+    local page = v and v.page
+    if page == "memory" and topic ~= "case" then
+      gui.refresh(player, player == actor and focus and ("nan-e-fragment-" .. focus))
+    elseif page == "case" and topic ~= "reading" then
+      gui.refresh(player, topic == "case" and player == actor and focus and ("nan-e-question-" .. focus))
+    elseif page == "summary" and topic ~= "reading" then
+      if v.summary then paint_summary(player, v.summary) else gui.refresh(player) end
     end
   end
 end

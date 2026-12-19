@@ -15,10 +15,8 @@ function M.free(inv)
   if not U.valid(inv) then return end
   -- The mod's containers are normal unfiltered inventories. Honoring a bar here also keeps recovery safe
   -- if a later pack version gives a port a limiter; no insertion into red slots.
-  local last = inv.supports_bar() and math.min(#inv, inv.get_bar() - 1) or #inv
-  for i = 1, last do
-    if not inv[i].valid_for_read then return inv[i] end
-  end
+  local stack, index = inv.find_empty_stack()
+  if stack and (not inv.supports_bar() or index < inv.get_bar()) then return stack end
 end
 
 function M.swap(src, dst)
@@ -26,16 +24,20 @@ function M.swap(src, dst)
     and dst.swap_stack(src) and not src.valid_for_read and dst.valid_for_read
 end
 
-function M.move_all(src, dst)
+-- A partial unload is allowed. Report a watched slot only after its stack actually moved;
+-- an already empty slot (e.g. a removed prototype) is not evidence of delivery.
+function M.move_all(src, dst, watched)
   if not (U.valid(src) and U.valid(dst)) then return false end
+  local delivered
   for i = 1, #src do
     local s = src[i]
     if s.valid_for_read then
       local to = M.free(dst)
-      if not (to and M.swap(s, to)) then return false end
+      if not (to and M.swap(s, to)) then return false, delivered end
+      if i == watched then delivered = to end
     end
   end
-  return true
+  return true, delivered
 end
 
 function M.shippable(s)

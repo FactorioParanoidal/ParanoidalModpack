@@ -1,30 +1,6 @@
 local shared = require("mo.shared")
-require("__core__.lualib.sound-util")
-
--- Every sound the script plays. His voice is synthesised for the mod (tools: mod-development/mods/Paranoidal-Droid-M-O,
--- synth_sounds.py): no film audio. Voices aggregate tightly, so a crowd of Д-ОКs doesn't turn into a choir.
-local function files(name, count)
-  return make_sound_variations{filename = shared.mod .. "/sound/" .. name, number_of_variations = count, volume = 1}
-end
-
-local function sound(name, path, count, volume, max_count, speed)
-  local variations = files(path, count)
-  for _, v in pairs(variations) do
-    v.volume = volume
-    if speed then
-      v.min_speed, v.max_speed = speed[1], speed[2]
-    end
-  end
-  return
-  {
-    type = "sound",
-    name = name,
-    category = "game-effect",
-    variations = variations,
-    audible_distance_modifier = 0.6,
-    aggregation = {max_count = max_count or 1, remove = true, count_already_playing = true}
-  }
-end
+-- Synthesised voice (synth_sounds.py); no film audio. Aggregate tightly so a crowd isn't a choir.
+local sound = require("droid-sound")(shared.mod, 0.6)
 
 local s = shared.sounds
 data:extend

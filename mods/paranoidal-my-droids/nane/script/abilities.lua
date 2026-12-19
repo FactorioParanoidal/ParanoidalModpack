@@ -126,9 +126,8 @@ local away_from_base = function(player, char)
     type = building_types, limit = 1} == 0
 end
 
-local update_trail = function(data, player, unit)
+local update_trail = function(data, player, unit, char)
   if not abilities.researched(player.force, T.trail) then return end
-  local char = player.character
   local trail = data.trail
   if not away_from_base(player, char) then
     trail.last = nil
@@ -147,14 +146,16 @@ local update_trail = function(data, player, unit)
   trail.last = {x = p.x, y = p.y, surface = unit.surface_index}
   trail.colour = (trail.colour or 0) % #paint + 1
   local colour = paint[trail.colour]
+  -- Old saves start in chronological order, so slot one is the first to recycle.
   local objects = trail.objects
-  objects[#objects + 1] = rendering.draw_circle{color = colour, radius = 0.22, filled = true, target = {x = p.x, y = p.y},
+  local slot = trail.next_slot or (#objects % trail_max + 1)
+  destroy(objects[slot])
+  destroy(objects[slot + 1])
+  objects[slot] = rendering.draw_circle{color = colour, radius = 0.22, filled = true, target = {x = p.x, y = p.y},
     surface = unit.surface, players = {player}, draw_on_ground = true, time_to_live = trail_life}
-  objects[#objects + 1] = rendering.draw_circle{color = colour, radius = 1.5, filled = true, target = {x = p.x, y = p.y},
+  objects[slot + 1] = rendering.draw_circle{color = colour, radius = 1.5, filled = true, target = {x = p.x, y = p.y},
     surface = unit.surface, players = {player}, render_mode = "chart", time_to_live = trail_life}
-  while #objects > trail_max do
-    destroy(table.remove(objects, 1))
-  end
+  trail.next_slot = (slot + 1) % trail_max + 1
   if math.random() < 0.2 then
     speech.sound(data, shared.sounds.spray, true)
   end
@@ -169,23 +170,18 @@ local update_vacuum = function(data, player, unit, char, tick)
   local surface = unit.surface
   local items = surface.find_entities_filtered{position = unit.position, radius = vacuum_radius, type = "item-entity", limit = 8}
   if #items == 0 then return end
+  local inventory = char.get_main_inventory()
+  if not inventory then return end
   local picked = false
-  for _, item in pairs(items) do
-    -- The paving is Д-ОК's (ПР-092); both droids are now in this mod.
-    if not paved(surface, item.position) then
+  for _, item in ipairs(items) do
+    -- The paving is Д-ОК's. Move the actual stack, including its tags, equipment and quality.
+    if item.valid and not paved(surface, item.position) then
       local stack = item.stack
-      local count = stack.count
-      local inserted = player.insert(stack)
-      if inserted > 0 then
+      if stack.valid_for_read and inventory.transfer_from_stack(stack) > 0 then
         picked = true
-        if inserted >= count then
-          item.destroy()
-        else
-          stack.count = count - inserted
-        end
-      else
-        break
+        if item.valid and not item.stack.valid_for_read then item.destroy() end
       end
+      -- A refused stack does not rule out merging the next one into an occupied slot.
     end
   end
   if picked then
@@ -195,8 +191,9 @@ local update_vacuum = function(data, player, unit, char, tick)
     if math.random() < 0.02 then
       for _, item in pairs(surface.find_entities_filtered{position = unit.position, radius = 4, type = "item-entity", limit = 10}) do
         local p = item.position
-        local spot = surface.find_non_colliding_position("item-on-ground", {x = p.x + math.random(-3, 3), y = p.y + math.random(-3, 3)}, 3, 0.5)
-        if spot then
+        local spot = not paved(surface, p) and surface.find_non_colliding_position("item-on-ground",
+          {x = p.x + math.random(-3, 3), y = p.y + math.random(-3, 3)}, 3, 0.5)
+        if spot and not paved(surface, spot) then
           item.teleport(spot)
         end
       end
@@ -219,12 +216,14 @@ local update_umbrella = function(data, player, unit)
       rod.destroy()
     end
     rod = unit.surface.create_entity{name = shared.rod, position = unit.position, force = unit.force, raise_built = true}
-    if rod then
-      rod.destructible = false
-    end
+    if rod and rod.valid then rod.destructible = false else rod = nil end
     data.rod = rod
   else
-    rod.teleport(unit.position)
+    local p, here = unit.position, rod.position
+    if (p.x ~= here.x or p.y ~= here.y) and not rod.teleport(p) then
+      destroy(rod)
+      data.rod = nil
+    end
   end
   local wet = raining(unit.surface_index)
   if wet and not (data.umbrella and data.umbrella.valid) then
@@ -259,10 +258,11 @@ local update_occasions = function(data, player, unit, tick)
     chatter.occasion(data, player, "rain", {umbrella and "nan-e.rain-umbrella" or "nan-e.rain-none"}, "happy", 40 * minute)
   end
   data.wet = wet
-  if player.vehicle and not data.in_vehicle and math.random() < 0.3 then
+  local vehicle = player.physical_vehicle
+  if vehicle and not data.in_vehicle and math.random() < 0.3 then
     chatter.occasion(data, player, "vehicle", {"nan-e.vehicle"}, "stern", 30 * minute)
   end
-  data.in_vehicle = player.vehicle ~= nil
+  data.in_vehicle = vehicle ~= nil
   if player.afk_time > 5 * minute and not data.afk then
     data.afk = true
     chatter.occasion(data, player, "afk", {"nan-e.afk"}, "sleepy", 30 * minute)
@@ -282,7 +282,7 @@ abilities.update = function(data, player, char, tick)
   update_lamp(data, player, unit, tick)
   update_umbrella(data, player, unit)
   if char.surface == unit.surface then
-    update_trail(data, player, unit)
+    update_trail(data, player, unit, char)
     update_vacuum(data, player, unit, char, tick)
   end
   update_occasions(data, player, unit, tick)
@@ -293,6 +293,7 @@ local owner_of = function(entity)
     local player = entity.player
     return player and state.s.players[player.index]
   end
+  if entity.name ~= shared.unit then return end
   for _, data in pairs(state.s.players) do
     if data.unit == entity then
       return data

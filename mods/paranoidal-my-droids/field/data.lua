@@ -55,19 +55,21 @@ add({type = "ammo-category", name = C.prefix .. "no-action", hidden = true})
 local terminal = building(C.terminal, "electric-energy-interface", 260)
 terminal.gui_mode, terminal.allow_copy_paste = "none", false
 terminal.energy_production, terminal.energy_usage = "0W", "0W"
-terminal.energy_source = {type = "electric", usage_priority = "dynamic", buffer_capacity = "2MJ",
+terminal.energy_source = {type = "electric", usage_priority = "dynamic", buffer_capacity = C.terminal_cap .. "J",
   input_flow_limit = "0W", output_flow_limit = "60kW", render_no_power_icon = false, render_no_network_icon = false}
 add(terminal)
-local function input(name, power, buffer)
+local function input(name, rate)
+  -- Runtime debits joules per tick. Both input buffers hold two seconds at full rate.
+  local watts = rate * 60
   add({type = "electric-energy-interface", name = name, icon = icon("chassis"), icon_size = 64,
     hidden = true, hidden_in_factoriopedia = true, selectable_in_game = false,
     flags = {"not-on-map", "not-blueprintable", "not-deconstructable", "not-selectable-in-game", "not-in-kill-statistics"},
     collision_mask = {layers = {}}, gui_mode = "none", energy_production = "0W", energy_usage = "0W",
-    energy_source = {type = "electric", usage_priority = "secondary-input", buffer_capacity = buffer,
-      input_flow_limit = power, output_flow_limit = "0W", render_no_power_icon = false, render_no_network_icon = false}})
+    energy_source = {type = "electric", usage_priority = "secondary-input", buffer_capacity = (2 * watts) .. "J",
+      input_flow_limit = watts .. "W", output_flow_limit = "0W", render_no_power_icon = false, render_no_network_icon = false}})
 end
-input(C.charge, "40kW", "80kJ")
-input(C.charge_power, "100kW", "200kJ")
+input(C.charge, C.charge_rate)
+input(C.charge_power, C.power_rate)
 
 local function item(suffix, order, count, place, crafting, time)
   local name = C.prefix .. suffix

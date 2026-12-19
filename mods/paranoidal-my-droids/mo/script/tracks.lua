@@ -48,7 +48,7 @@ local vehicle_types = {car = true, ["spider-vehicle"] = true}
 tracks.on_player_changed_position = function(event)
   local player = game.get_player(event.player_index)
   if not player then return end
-  local vehicle = player.vehicle
+  local vehicle = player.physical_vehicle
   local body
   if vehicle then
     if not vehicle_types[vehicle.type] then return end

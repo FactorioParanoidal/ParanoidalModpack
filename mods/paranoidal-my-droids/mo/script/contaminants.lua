@@ -45,8 +45,7 @@ contaminants.tile_key = function(x, y)
   return x .. "," .. y
 end
 
-local entity_key = function(entity)
-  local position = entity.position
+local entity_key = function(entity, position)
   return entity.name .. "@" .. position.x .. "," .. position.y
 end
 
@@ -107,13 +106,14 @@ end
 -- Cheap check at scan time: is there paving on any side to scrub it from?
 local next_to_paving = function(surface, target)
   if target.kind == "decor" then return true end
-  for _, point in pairs(approach_points(target)) do
-    local stand = point.stand
-    if paving.is_paved(surface.get_tile(stand.x, stand.y).name) then
-      return true
-    end
-  end
-  return false
+  -- Do not allocate four stand/brush records per entity during a cell scan.
+  local x1, y1, x2, y2 = box_of(target.entity)
+  local cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+  local d = contaminants.stand_off
+  return paving.is_paved(surface.get_tile(x2 + d, cy).name)
+    or paving.is_paved(surface.get_tile(x1 - d, cy).name)
+    or paving.is_paved(surface.get_tile(cx, y2 + d).name)
+    or paving.is_paved(surface.get_tile(cx, y1 - d).name)
 end
 
 -- Whether the bot fits at a point: all of it on paved floor, clear of buildings and trains (other units move off).
@@ -179,7 +179,8 @@ end
 contaminants.scan_cell = function(data, surface, x1, y1, size, is_skipped, force)
   local keys = data.queue_keys
   local queue = data.queue
-  for _, found in pairs(surface.find_decoratives_filtered{area = {{x1, y1}, {x1 + size, y1 + size}}}) do
+  local area = {{x1, y1}, {x1 + size, y1 + size}}
+  for _, found in pairs(surface.find_decoratives_filtered{area = area}) do
     local position = found.position
     local key = contaminants.tile_key(position.x, position.y)
     if not keys[key] and not is_skipped(key) and paving.is_paved(surface.get_tile(position.x, position.y).name) then
@@ -195,15 +196,15 @@ contaminants.scan_cell = function(data, surface, x1, y1, size, is_skipped, force
       }
     end
   end
-  for _, entity in pairs(surface.find_entities_filtered{area = {{x1, y1}, {x1 + size, y1 + size}}, type = entity_types}) do
+  for _, entity in pairs(surface.find_entities_filtered{area = area, type = entity_types}) do
     local kind = kind_of_type[entity.type]
     if kind == "wreck" and not is_wreck_name(entity.name) then
       kind = nil
     end
     if kind and not (data.bin_full and (kind == "item" or kind == "wreck")) then
-      local key = entity_key(entity)
+      local position = entity.position
+      local key = entity_key(entity, position)
       if not keys[key] and not is_skipped(key) then
-        local position = entity.position
         local target = {kind = kind, key = key, x = position.x, y = position.y, entity = entity}
         if contaminants.still_there(surface, target, force) and next_to_paving(surface, target) then
           keys[key] = true
@@ -318,17 +319,12 @@ contaminants.stroke = function(data, target)
       entity.destroy()
       return "done"
     end
-    local count = stack.count
-    local inserted = data.backpack.insert(stack)
-    if inserted > 0 then
-      reactions.say(data, shared.sounds.pickup, entity.position)
-    end
+    local count, position = stack.count, entity.position
+    local inserted = data.backpack.transfer_from_stack(stack)
+    if inserted > 0 then reactions.say(data, shared.sounds.pickup, position) end
     if inserted >= count then
-      entity.destroy()
+      if entity.valid then entity.destroy() end
       return "done", not entity.valid
-    end
-    if inserted > 0 then
-      stack.count = count - inserted
     end
     return "full"
   end

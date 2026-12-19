@@ -38,10 +38,9 @@ end
 
 local function counts(p,role)
   local docks, returns = p.force.get_entity_count(C.role[role].dock), 0
-  local slots=R.state().slots
-  for i=1,C.slots do
-    local r=slots[i]
-    if r and r.force==p.force.index and r.role==role and r.phase=="recovery" then returns=returns+1 end
+  local force=p.force_index
+  for _,r in pairs(R.state().slots) do
+    if r.force==force and r.role==role and r.phase=="recovery" then returns=returns+1 end
   end
   return docks,returns
 end
@@ -63,6 +62,7 @@ local function populate(v,p,prefer)
   v.captions=v.captions or {}
   local entries, captions = {}, {L("pick")}
   local docks,returns=counts(p,v.role)
+  if not v.tab then v.tab=docks==0 and returns>0 and "recovery" or "stations" end
   if returns==0 then v.tab="stations" end
   local nav=v.root.nav
   prop(nav,"visible",returns>0)
@@ -139,27 +139,54 @@ local function qname(q)
   return prototypes.quality[q] and prototypes.quality[q].localised_name or q
 end
 
+-- Cache only prototype ordering. A saved view owns its grade-to-index mapping.
+local grades
+local function quality_options(v,selected)
+  if not grades then
+    grades={}
+    for name,proto in pairs(prototypes.quality) do
+      grades[#grades+1]={name=name,level=proto.level,order=proto.order,caption=proto.localised_name}
+    end
+    table.sort(grades,function(a,b)
+      if a.level~=b.level then return a.level<b.level end
+      if a.order~=b.order then return a.order<b.order end -- defects share level zero
+      return a.name<b.name
+    end)
+  end
+  local items,index={L("any-quality")},1
+  for i,grade in ipairs(grades) do
+    v.qualities[i],items[i+1]=grade.name,grade.caption
+    if grade.name==selected then index=i+1 end
+  end
+  return items,index
+end
+
 local function endpoints(v,p,r)
-  local list, captions={},{L("pick-port")}
-  local name=C.role[r.role].port
-  local found=r.dock.surface.find_entities_filtered{name=name,force=r.dock.force,position=r.dock.position,radius=C.role[r.role].max,limit=25}
-  local eligible={}
-  for _,e in ipairs(found) do
-    if U.radius(r.role,r.dock.position,e.position) then eligible[#eligible+1]=e end
+  local list,captions={},{L("pick-port")}
+  local def,origin=C.role[r.role],r.dock.position
+  local found=r.dock.surface.find_entities_filtered{name=def.port,force=r.dock.force,position=origin,radius=def.max,limit=25}
+  local eligible,pointed={},p.selected
+  local function add(e)
+    local position=e.position
+    if U.radius(r.role,origin,position) then
+      eligible[#eligible+1]={entity=e,dist=U.dist(origin,position),unit=e.unit_number,caption=coordinates(position)}
+    end
   end
+  -- A crowded inner dead zone can fill the native result limit before the intended port.
+  if U.scope(r,pointed) and pointed.name==def.port then add(pointed) end
+  for _,e in ipairs(found) do if e~=pointed then add(e) end end
   table.sort(eligible,function(a,b)
-    local d1,d2=U.dist(r.dock.position,a.position),U.dist(r.dock.position,b.position)
-    return d1<d2 or d1==d2 and a.unit_number<b.unit_number
+    if a.entity==pointed or b.entity==pointed then return a.entity==pointed and b.entity~=pointed end
+    return a.dist<b.dist or a.dist==b.dist and a.unit<b.unit
   end)
-  for i=1,math.min(24,#eligible) do
-    local e=eligible[i]
-    list[i]=e
-    local owner=R.state().assigned[e.unit_number]
-    captions[i+1]=L(owner and "port-assigned" or "port-available",point_name(e),owner or "")
-  end
   local selection_index=1
-  if p.selected then
-    for i,e in ipairs(list) do if e==p.selected then selection_index=i+1;break end end
+  local assigned=R.state().assigned
+  for i=1,math.min(24,#eligible) do
+    local row=eligible[i]
+    list[i]=row.entity
+    local owner=assigned[row.unit]
+    captions[i+1]=L(owner and "port-assigned" or "port-available",row.caption,owner or "")
+    if row.entity==pointed then selection_index=i+1 end
   end
   v.options=list
   dropdown(v.root.body.config,"endpoint",captions,selection_index)
@@ -241,15 +268,7 @@ local function configure(v,p,r,dock)
       local row=line(config,"cargo")
       label(row,"item-caption",L("item"))
       row.add{type="choose-elem-button",name="item",elem_type="item",item=r.item}
-      local all,q={},{L("any-quality")}
-      for n,proto in pairs(prototypes.quality) do all[#all+1]={name=n,level=proto.level} end
-      table.sort(all,function(a,b) return a.level<b.level or a.level==b.level and a.name<b.name end)
-      local i=1
-      for j,proto in ipairs(all) do
-        v.qualities[j]=proto.name;q[j+1]=qname(proto.name)
-        if r.filter_quality==proto.name then i=j+1 end
-      end
-      dropdown(row,"grade",q,i)
+      dropdown(row,"grade",quality_options(v,r.filter_quality))
       button(config,"apply")
     elseif role=="lab" then
       for i=1,2 do
@@ -355,6 +374,10 @@ local function paint(v,p,rebuild)
   prop(a.recall,"visible",r and not recover and r.phase~="home" or false)
   set_action(a.recall,dock_near or r and r.phase=="stranded" and body_near,v,retag)
   local can_retire=r and not recover and (r.phase=="home" or r.phase=="stranded") or false
+  if not can_retire or v.retire_phase~=r.phase then
+    if a.proof.state then a.proof.state=false end
+    v.retire_phase=can_retire and r.phase or nil
+  end
   prop(a.proof,"visible",can_retire)
   prop(a.retire,"visible",can_retire)
   set_action(a.retire,body_near and can_retire,v,retag)
@@ -401,8 +424,7 @@ function M.mount(p,parent,role,height)
   a.add{type="checkbox",name="proof",state=false,caption=L("retire-confirm")}
   button(a,"retire")
   label(root,"note", "")
-  local docks,returns=counts(p,role)
-  local v={root=root,role=role,tab=docks==0 and returns>0 and "recovery" or "stations",entries={},options={}}
+  local v={root=root,role=role,entries={},options={}}
   R.state().views[p.index]=v
   populate(v,p)
   paint(v,p,true)
@@ -445,6 +467,11 @@ function M.confirm(event)
   if v and event.element==v.root.filters.search then refresh(v,p) end
 end
 
+function M.checked(event)
+  local v,p=context(event)
+  if v and event.element==v.root.filters.here then refresh(v,p) end
+end
+
 local function change(v,p,r,action)
   local config=v.root.body.config
   if action=="start" then return Job.start(r) end
@@ -483,7 +510,7 @@ function M.click(event)
     refresh(v,p)
     return
   end
-  if el==root.filters.refresh or el==root.filters.here then refresh(v,p);return end
+  if el==root.filters.refresh then refresh(v,p);return end
   local tags=el.tags
   if tags.ns~=root_name then return end
   local r,dock,key=selection(v,p)
