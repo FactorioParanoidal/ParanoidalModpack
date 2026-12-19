@@ -5,6 +5,7 @@ Version: 9.8.6
     - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
     - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
   Optimizations:
+    - Use the Base particle sheet builders directly, register each biome set together and append its triggers once per shared movement list.
     - Filter rock and plant placement by copying only the tile index, not every tile record and its tags.
     - Copy only the final footstep sounds per tile and build beach noise without copying the climate constraints.
     - Reuse terrain filters for trees and snow canes without sharing their generated lists, and stop expanding tree colours at the palette limit.
