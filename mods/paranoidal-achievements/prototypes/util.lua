@@ -1,6 +1,7 @@
 -- Data-stage helpers: prototype lookup, availability, icons and texts of achievements.
 -- Every lookup tolerates missing prototypes: a missing target only skips the achievement.
 
+local selection = require("prototypes.entity-selection")
 local util = {}
 
 util.GRAPHICS = "__paranoidal-achievements__/graphics/"
@@ -170,44 +171,19 @@ end
 -- to `spec.types` when given. Hidden entities are skipped. Returns a sorted array.
 function util.entities(spec)
   if not index then build_index() end
-  local types
-  if spec.types then
-    types = {}
-    for _, type_name in ipairs(spec.types) do types[type_name] = true end
-  end
-  local found = {}
-  local function accept(name, prototype)
-    -- HeroTurretRedux ranks with built-in ammo are hidden only for the research tooltips
-    if prototype and (not prototype.hidden or name:find("^hero%-turret%-%d+%-for%-")) and (not types or types[prototype.type]) then
-      if not (spec.exclude and name:find(spec.exclude)) then found[name] = true end
-    end
-  end
-  for _, name in ipairs(spec.names or {}) do accept(name, index.entity[name]) end
-  if spec.patterns then
-    for name, prototype in pairs(index.entity) do
-      if not types or types[prototype.type] then
-        for _, pattern in ipairs(spec.patterns) do
-          if name:find(pattern) then accept(name, prototype) break end
-        end
-      end
-    end
-  end
-  local result = {}
-  for name in pairs(found) do table.insert(result, name) end
-  table.sort(result)
-  return result
+  return selection.names(index.entity, spec)
 end
 
--- First available name of a candidate list (a single name is a list of one).
 function util.product_quality_available(prototype, quality)
+  if prototype.type == "fluid" then return quality == nil end
   if type(quality) ~= "string" or not quality:match("^ic%-defect%-[1-5]$") then return true end
-  if prototype.type == "fluid" then return false end
   local classification = (data.raw["mod-data"] or {})["ic-defects-classification"]
   local model = classification and classification.data
   if not model or not model.finished or not model.no_defect then return true end
   return model.finished[prototype.name] == true and not model.no_defect[prototype.name]
 end
 
+-- First available name of a candidate list (a single name is a list of one).
 function util.first(candidates, find, need_producible, quality)
   if type(candidates) ~= "table" then candidates = {candidates} end
   for _, name in ipairs(candidates) do
@@ -312,7 +288,8 @@ function util.framed(tier, inner_layers)
 end
 
 function util.quality_badge(quality, shift)
-  local prototype = data.raw.quality[quality]
+  local prototype = util.quality(quality)
+  if not util.available(prototype) then return nil end
   local source = prototype.icons and prototype.icons[1] or prototype
   if type(source.icon) ~= "string" then return nil end
   local size = source.icon_size or prototype.icon_size or 64

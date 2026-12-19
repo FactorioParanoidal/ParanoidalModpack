@@ -46,19 +46,46 @@ local function display_force(player)
   local storage_force, force = get_display_storage_force(player.force)
   return force or player.force, storage_force
 end
+-- Prototypes are immutable between configuration changes. Do not rebuild the tier and
+-- product catalogues for every search character, player or automatic refresh.
+local card_index, record_index, native_index
+local chronicles = {}
+local function card_definitions()
+  if card_index then return card_index end
+  card_index = {}
+  for _, entry in ipairs(entries) do
+    local amounts, names, available = naming.amounts(entry), {}, 0
+    local first
+    for tier = 1, #amounts do
+      local name = naming.name(entry, tier)
+      names[tier] = name
+      if prototypes.achievement[name] then
+        available = available + 1
+        first = first or name
+      end
+    end
+    local prototype = first and prototypes.achievement[first]
+    card_index[#card_index + 1] = {entry=entry, amounts=amounts, names=names, available=available,
+      scope=scope_of(entry), theme=theme(entry), sprite=first and "achievement/" .. first,
+      title=curated[entry.id] and {"mxlr-name." .. entry.id} or prototype and prototype.localised_name or entry.id,
+      description=prototype and prototype.localised_description or {"atlas.unavailable"}}
+  end
+  return card_index
+end
+
 function M.cards(player, archive)
   local force = display_force(player)
   local state = storage.mxlr
   local unlocked = state and state.unlocked
+  local setting = settings.global["mxlr-scripted-achievements"]
+  local paused = setting and setting.value == false
   local rows = {}
-  for _, entry in ipairs(entries) do
+  for _, def in ipairs(card_definitions()) do
+    local entry = def.entry
     if archive or curated[entry.id] then
-      local amounts, completed, available, names = naming.amounts(entry), 0, 0, {}
+      local amounts, completed, available, scope = def.amounts, 0, def.available, def.scope
       local next_target
-      local scope = scope_of(entry)
-      for tier = 1, #amounts do
-        local name = naming.name(entry, tier)
-        if prototypes.achievement[name] then available = available + 1;names[#names + 1] = name end
+      for tier, name in ipairs(def.names) do
         if done(unlocked, player, force, name, scope) then completed = completed + 1
         elseif next_target == nil then next_target = amounts[tier] end
       end
@@ -75,9 +102,7 @@ function M.cards(player, archive)
         local data = state and state.forces[force.index]
         if data and data.owner_facts and data.owner_facts[entry.params.source] then value = 1 end
       end
-      local prototype = names[1] and prototypes.achievement[names[1]]
-      local title = secret and {"atlas.hidden-title"} or curated[entry.id] and {"mxlr-name." .. entry.id}
-        or prototype and prototype.localised_name or entry.id
+      local title = secret and {"atlas.hidden-title"} or def.title
       local status = completed == #amounts and "complete" or available < #amounts and "unavailable"
         or (value ~= nil or completed > 0) and "progress" or "unknown"
       if available == #amounts and completed < #amounts and entry.tracker == "immortal" then
@@ -86,23 +111,18 @@ function M.cards(player, archive)
         elseif history and history.deaths_known == true then status = "eligible" end
       end
       if completed < #amounts and status ~= "failed" and state and state.broken and state.broken[entry.tracker] then status = "stopped" end
-      local setting = settings.global["mxlr-scripted-achievements"]
       if available == #amounts and completed < #amounts and status ~= "failed" and status ~= "stopped"
-        and setting and setting.value == false then status = "paused" end
-      rows[#rows + 1] = {id = entry.id, translation_id = entry.id .. (secret and ":hidden" or ""),
-        title = title, theme = theme(entry), scope = scope, status = status, completed = completed, stages = #amounts,
-        value = value, target = next_target or amounts[#amounts],
-        description = secret and {"atlas.hidden-description"} or prototype and prototype.localised_description or {"atlas.unavailable"},
-        sprite = not secret and names[1] and "achievement/" .. names[1]}
+        and paused then status = "paused" end
+      rows[#rows + 1] = {id = entry.id, secret=secret, translation_id = secret and "story/hidden" or "card/" .. entry.id,
+        title = title, theme = def.theme, scope = scope, status = status, completed = completed, stages = #amounts,
+        value = not secret and value or nil, target = next_target or amounts[#amounts],
+        description = secret and {"atlas.hidden-description"} or def.description,
+        sprite = not secret and def.sprite}
     end
   end
   return rows
 end
-local record_index, native_index
-local function product_name(value)
-  if type(value) == "string" then return value end
-  return value and value.name
-end
+local function product_name(value) return value and value.name end
 local function build_native_index()
   local records, native = {}, {}
   for name, prototype in pairs(prototypes.achievement) do
@@ -113,52 +133,76 @@ local function build_native_index()
       if product then
         local key = family .. "/" .. product
         local own = records[key]
-        if not own then own = {id = key, family = family, name = product, native_stages = 0};records[key] = own end
+        if not own then
+          own = {id=key, translation_id=key, family=family, name=product, native_stages=0,
+            title=prototypes[family][product].localised_name, sprite=key}
+          records[key] = own
+        end
         own.native_stages = own.native_stages + 1
       end
-    elseif not owned_names[name] then native[#native + 1] = name end
+    elseif not owned_names[name] then
+      native[#native + 1] = {id=name, translation_id="native/" .. name, title=prototype.localised_name,
+        description=prototype.localised_description, status="native", theme="stories", sprite="achievement/" .. name}
+    end
   end
   record_index, native_index = {}, native
   for _, record in pairs(records) do record_index[#record_index + 1] = record end
-  table.sort(record_index, function(a, b) return a.id < b.id end);table.sort(native_index)
+  local function by_name(a, b) return a.id < b.id end
+  table.sort(record_index, by_name)
+  table.sort(native_index, by_name)
 end
 function M.records()
   if not record_index then build_native_index() end
-  local rows = {}
-  for _, record in ipairs(record_index) do
-    local prototype = prototypes[record.family][record.name]
-    if prototype then rows[#rows + 1] = {id = record.id, translation_id = record.id, title = prototype.localised_name,
-      family = record.family, name = record.name, native_stages = record.native_stages, sprite = record.family .. "/" .. record.name} end
-  end
-  return rows
+  return record_index
 end
 function M.native_archive()
   if not native_index then build_native_index() end
-  local rows = {}
-  for _, name in ipairs(native_index) do
-    local prototype = prototypes.achievement[name]
-    rows[#rows + 1] = {id = name, translation_id = name, title = prototype.localised_name,
-      description = prototype.localised_description, status = "native", theme = "stories", sprite = "achievement/" .. name}
-  end
-  return rows
+  return native_index
 end
 function M.chronicle(player)
-  local _, force = display_force(player)
-  local rows = {}
-  for _, milestone in ipairs(force and force.complete_milestones or {}) do
+  local force, own = display_force(player)
+  if not own then return {} end
+  local list = own.complete_milestones
+  local cached = chronicles[force.index]
+  if cached and cached.list == list and #cached.rows == #list then
+    local current = true
+    for i, record in ipairs(list) do
+      local old = cached.order[i]
+      if old.id ~= tostring(record.id or record.name) or old.tick ~= record.completion_tick
+        or old.lower_bound_tick ~= record.lower_bound_tick then current = false; break end
+    end
+    if current then return cached.rows end
+  end
+  local rows, order = {}, {}
+  for i, milestone in ipairs(list) do
     local family = milestone.type == "technology" and "technology" or milestone.type == "kill" and "entity"
       or milestone.type:find("fluid", 1, true) and "fluid" or "item"
     local prototype = prototypes[family][milestone.name]
     rows[#rows + 1] = {id = tostring(milestone.id or milestone.name), translation_id = family .. "/" .. milestone.name,
       title = prototype and prototype.localised_name or milestone.name, quantity = milestone.quantity,
+      kind=milestone.type, quality=milestone.quality, name=milestone.name,
       tick = milestone.completion_tick, lower_bound_tick = milestone.lower_bound_tick,
       sprite = prototype and family .. "/" .. milestone.name}
+    order[i] = rows[#rows]
   end
   table.sort(rows, function(a, b)
     if a.tick ~= b.tick then return (a.tick or -1) > (b.tick or -1) end
     return a.id < b.id
   end)
+  chronicles[force.index] = {list=list, order=order, rows=rows}
   return rows
+end
+
+function M.reset_catalogue()
+  card_index, record_index, native_index, chronicles = nil, nil, nil, {}
+  storage.atlas.record_values, storage.atlas.record_requests = nil, {}
+end
+
+function M.forces_merged(event)
+  local cache = storage.atlas and storage.atlas.record_values
+  local source, destination = event.source_index, event.destination.index
+  if cache then cache[source], cache[destination] = nil, nil end
+  chronicles[source], chronicles[destination] = nil, nil
 end
 -- Records remain consumers of the existing Milestones cycle: never a second statistics reader.
 local function record_requests()
@@ -191,9 +235,20 @@ local function record_requests()
   return requests
 end
 function M.request_records(player, rows)
-  local force, names = display_force(player), {}
+  local requests = record_requests()
+  if #rows == 0 then requests[player.index] = nil; return end
+  local force, current = display_force(player), requests[player.index]
+  if current and current.force_index == force.index and current.force == force.name and #current.rows == #rows then
+    local same = true
+    for i, row in ipairs(rows) do
+      local old = current.rows[i]
+      if old.family ~= row.family or old.name ~= row.name then same = false; break end
+    end
+    if same then return end
+  end
+  local names = {}
   for i, row in ipairs(rows) do names[i] = {family = row.family, name = row.name} end
-  record_requests()[player.index] = {force = force.name, force_index = force.index, rows = names}
+  requests[player.index] = {force = force.name, force_index = force.index, rows = names}
 end
 function M.clear_request(player_index)
   local requests = storage.atlas and storage.atlas.record_requests
@@ -211,8 +266,8 @@ add_statistics_consumer{
     if not (force and force.valid) or sandbox.is_force_name(force_name) then return end
     local needed
     for index, request in pairs(record_requests() or {}) do
-      local player = game.get_player(index)
-      if player and player.valid and player.connected and player.gui.screen.pd_atlas and request.force == force_name and request.force_index == force.index then
+      local player = request.force == force_name and request.force_index == force.index and game.get_player(index)
+      if player and player.valid and player.connected and player.gui.screen.pd_atlas and display_force(player) == force then
         needed = needed or {item_in = {}, item_out = {}, fluid_in = {}, fluid_out = {}}
         for _, row in ipairs(request.rows) do
           needed[row.family .. "_in"][row.name] = true;needed[row.family .. "_out"][row.name] = true

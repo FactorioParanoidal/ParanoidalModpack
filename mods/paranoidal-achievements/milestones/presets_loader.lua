@@ -7,8 +7,11 @@ require("milestones.presets.presets_pymods")
 require("milestones.presets.preset_addons")
 
 local schema = require("milestones.schema")
-local builtin_presets = flib_table.deep_copy(presets)
-local builtin_addons = flib_table.deep_copy(preset_addons)
+-- Treat catalogue entries as immutable. Only the name maps are rebuilt on load;
+-- defaults() owns the copy that callers may edit.
+local builtin_presets, builtin_addons = {}, {}
+for name, entry in pairs(presets) do builtin_presets[name] = entry end
+for name, entry in pairs(preset_addons) do builtin_addons[name] = entry end
 
 local function ordered_names(values)
     local names = {}
@@ -51,7 +54,9 @@ local function fetch_provider(interface_name, method, destination)
         end
     end
     for _, name in ipairs(ordered_names(supplied)) do
-        if name ~= "" then
+        if method == "milestones_presets" and (name == "Empty" or name == "Imported") then
+            print_delayed_red({"milestones.message_preset_provider_error", interface_name, name, "reserved preset name"})
+        elseif name ~= "" then
             local preset, err = normalize_preset(supplied[name])
             if preset then
                 if destination[name] then log("Preset " .. name .. " overridden by " .. interface_name) end
@@ -75,10 +80,12 @@ end
 
 local function rebuild_table(destination, builtin, supplied)
     for name in pairs(destination) do destination[name] = nil end
-    for name, preset in pairs(builtin) do destination[name] = flib_table.deep_copy(preset) end
+    for name, preset in pairs(builtin) do destination[name] = preset end
     for _, name in ipairs(ordered_names(supplied or {})) do
-        local preset = normalize_preset(supplied[name])
-        if preset then destination[name] = preset end
+        if destination ~= presets or (name ~= "Empty" and name ~= "Imported") then
+            local preset = normalize_preset(supplied[name])
+            if preset then destination[name] = preset end
+        end
     end
 end
 
@@ -91,32 +98,30 @@ end
 function get_auto_detected_preset_name()
     local chosen_preset_name
     local max_nb_mods_matched = -1
-    for _, preset_name in pairs(storage.valid_preset_names) do
+    for _, preset_name in ipairs(storage.valid_preset_names) do
         local preset = presets[preset_name]
         if preset and #preset.required_mods > max_nb_mods_matched then
             max_nb_mods_matched = #preset.required_mods
             chosen_preset_name = preset_name
         end
     end
-    return chosen_preset_name
+    return chosen_preset_name or "Empty"
+end
+
+local function valid_names()
+    local names = {"Empty"}
+    for name, preset in pairs(presets) do
+        if is_preset_mods_enabled(preset) then names[#names + 1] = name end
+    end
+    table.sort(names)
+    return names
 end
 
 function load_presets()
-    storage.valid_preset_names = {"Empty"}
-
-    for preset_name, preset in pairs(presets) do
-        if is_preset_mods_enabled(preset) then
-            table.insert(storage.valid_preset_names, preset_name)
-        end
-    end
-    table.sort(storage.valid_preset_names)
-    log("Valid presets found: " .. serpent.line(storage.valid_preset_names))
-
-    if storage.current_preset_name == nil then
-        storage.current_preset_name = get_auto_detected_preset_name()
-        log("Auto-detected preset used: " .. storage.current_preset_name)
-        storage.loaded_milestones = flib_table.deep_copy(presets[storage.current_preset_name].milestones)
-    end
+    storage.valid_preset_names = valid_names()
+    -- Initial imports already own their rows. Otherwise load_preset_addons composes
+    -- the base and addons once, including a safe empty fallback.
+    storage.current_preset_name = storage.current_preset_name or get_auto_detected_preset_name()
 end
 
 function load_preset_addons()
@@ -125,23 +130,12 @@ function load_preset_addons()
 end
 
 function reload_presets()
-    log("Reloading presets")
-    local added_presets = {}
-    local new_valid_preset_names = {"Empty"}
-
-    for preset_name, preset in pairs(presets) do
-        if is_preset_mods_enabled(preset) then
-            table.insert(new_valid_preset_names, preset_name)
-            if not table_contains(storage.valid_preset_names, preset_name) then
-                table.insert(added_presets, preset_name)
-            end
-        end
+    local old, added_presets = {}, {}
+    for _, name in ipairs(storage.valid_preset_names or {}) do old[name] = true end
+    storage.valid_preset_names = valid_names()
+    for _, name in ipairs(storage.valid_preset_names) do
+        if name ~= "Empty" and not old[name] then added_presets[#added_presets + 1] = name end
     end
-    table.sort(new_valid_preset_names)
-    table.sort(added_presets)
-    storage.valid_preset_names = new_valid_preset_names
-    log("New presets found: " .. serpent.line(added_presets))
-    log("New list of valid presets: " .. serpent.line(storage.valid_preset_names))
     if #added_presets == 1 then
         table.insert(storage.delayed_chat_messages, {"milestones.message_reloaded_presets_singular", added_presets[1]})
     elseif #added_presets > 1 then
@@ -206,7 +200,7 @@ function upgrade_unmodified_preset(added_presets)
     log("Switching unmodified preset " .. current_name .. " to " .. best_name)
     local new_milestones = preset_loader.defaults(best_name)
     storage.current_preset_name = best_name
-    storage.loaded_milestones = flib_table.deep_copy(new_milestones)
+    storage.loaded_milestones = new_milestones
     storage.default_milestones_snapshot = flib_table.deep_copy(new_milestones)
     storage.milestones_revision = (storage.milestones_revision or 0) + 1
     initialize_alias_table()
@@ -223,11 +217,7 @@ function upgrade_unmodified_preset(added_presets)
     if backfilled_anything then
         table.insert(storage.delayed_chat_messages, {"milestones.message_loaded_into_exiting_game"})
     end
-    for _, player in pairs(game.players) do
-        if storage.players[player.index] then
-            refresh_gui_for_player(player)
-        end
-    end
+    -- The configuration handler refreshes players after pruning unavailable targets.
 end
 
 return preset_loader

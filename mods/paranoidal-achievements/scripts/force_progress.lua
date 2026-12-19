@@ -1,6 +1,7 @@
 -- Merge only fields with known semantics; timestamps and streaks are not counters.
 local flib_table = require("__flib__.table")
 local sandbox = require("scripts.sandbox")
+local rockets = require("scripts.rocket_history")
 local M = {}
 
 local function union(destination, source)
@@ -29,7 +30,7 @@ function M.merge(state, event)
         state.forces[destination_index] = own
         if source then
             local known = {refined=true, repaired=true, normalized_repairs=true, owner_facts=true, electric_kills=true, launches=true, paints=true, auto_deconstructed=true,
-                gases=true, bosses=true, legendary=true, gases_tick=true, launch_ticks=true,
+                gases=true, bosses=true, legendary=true, gases_tick=true, launch_ticks=true, launch_head=true,
                 quiet_ticks=true, quiet_crashes=true, quiet_sky=true}
             for _, field in ipairs({"refined", "repaired", "normalized_repairs", "electric_kills", "launches", "paints", "auto_deconstructed"}) do
                 if source[field] then own[field] = (own[field] or 0) + source[field] end
@@ -38,14 +39,7 @@ function M.merge(state, event)
             own.bosses = union(own.bosses, source.bosses)
             own.owner_facts = union(own.owner_facts, source.owner_facts)
             own.legendary = merge_legendary(own.legendary, source.legendary)
-            local recent = {}
-            for _, list in ipairs({own.launch_ticks or {}, source.launch_ticks or {}}) do
-                for _, tick in ipairs(list) do
-                    if tick > game.tick - 216000 then recent[#recent + 1] = tick end
-                end
-            end
-            table.sort(recent)
-            own.launch_ticks = recent
+            rockets.merge(own, source, game.tick)
             for field, value in pairs(source) do
                 if not known[field] and own[field] == nil then
                     own[field] = type(value) == "table" and flib_table.deep_copy(value) or value

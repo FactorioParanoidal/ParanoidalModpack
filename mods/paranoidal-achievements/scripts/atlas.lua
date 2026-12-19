@@ -22,24 +22,43 @@ local function schedule(player)
   if not s.due then s.due = game.tick + 15 end
 end
 local function frame_of(player) return player.gui.screen[ROOT] end
-local function translate(player, rows)
-  local s = state(player)
+local function viewers()
+  local atlas = storage.atlas
+  if not atlas.viewers then
+    atlas.viewers = {}
+    -- Upgrade open windows from a save without touching storage during on_load.
+    for _, player in pairs(game.connected_players) do
+      if frame_of(player) then atlas.viewers[player.index] = true end
+    end
+  end
+  return atlas.viewers
+end
+
+local function translate(player, s, rows)
+  -- Captions are already localised by the engine. Only text search needs their values.
+  if s.query == "" or not player.connected then return false end
+  local pending, sent = false, 0
   for _, row in ipairs(rows) do
     local id = row.translation_id or row.id
     local old = s.translations[id]
-    if old == nil or old == true or (s.retry_ids and s.retry_ids[old]) then
-      -- true is a legacy pending marker with no recoverable engine ID. false is a completed failure.
-      local request = player.request_translation(row.title)
+    if old == nil or old == true or type(old) == "number" and s.retry_ids and s.retry_ids[old] then
+      if sent == 96 then return true end -- remaining names follow on the response-triggered redraw
       s.translation_ids = s.translation_ids or {}
-      if type(old) == "number" then s.translation_ids[old] = nil;s.retry_ids[old] = nil end
-      s.translation_ids[request] = id
-      s.translations[id] = request
+      if type(old) == "number" then s.translation_ids[old], s.retry_ids[old] = nil, nil end
+      local request = player.request_translation(row.title)
+      s.translation_ids[request], s.translations[id] = id, request
+      sent = sent + 1
+      pending = true
+    elseif type(old) == "number" then
+      pending = true
     end
   end
+  return pending
 end
 local function number(value)
   if value == nil then return "—" end
-  return string.format("%.4g", value)
+  if value % 1 == 0 then return string.format("%.0f", value) end
+  return string.format("%.9g", value)
 end
 local function timestamp(tick)
   if type(tick) ~= "number" or tick < 0 then return {"atlas.time-unknown"} end
@@ -80,8 +99,8 @@ local function matches(s, row, query)
   end
   if not query then return true end
   local translated = s.translations[row.translation_id or row.id]
-  local text = row.id .. " " .. (type(translated) == "string" and translated or "")
-  return fold(text):find(query, 1, true) ~= nil
+  if not row.secret and (fold(row.id):find(query, 1, true) or row.name and fold(row.name):find(query, 1, true)) then return true end
+  return type(translated) == "string" and fold(translated):find(query, 1, true) ~= nil
 end
 local function filtered_rows(s, rows, view)
   local query = s.query ~= "" and fold(s.query)
@@ -111,7 +130,7 @@ local function draw(player)
   local width = layout(player, frame)
   local view = VIEWS[s.view]
   local rows = rows_for(player, s)
-  translate(player, rows)
+  local pending = translate(player, s, rows)
   local filtered = filtered_rows(s, rows, view)
   local pages = math.max(1, math.ceil(#filtered / PAGE))
   s.page = math.max(1, math.min(s.page, pages))
@@ -120,14 +139,15 @@ local function draw(player)
   frame.toolbar.pd_atlas_theme.visible = view == "cards"
   frame.searchbar.pd_atlas_filter.visible = view == "cards" or view == "archive"
   frame.notice.caption = {"atlas.notice-" .. view}
-  frame.pending.caption = s.translation_ids and next(s.translation_ids) and {"atlas.translating"} or ""
+  frame.pending.caption = pending and {"atlas.translating"} or ""
   frame.pager.page.caption = {"atlas.page", s.page, pages, #filtered}
   frame.pager.previous.enabled, frame.pager.next.enabled = s.page > 1, s.page < pages
   local scroll, visible, keys = frame.body, {}, {view}
   for i = (s.page - 1) * PAGE + 1, math.min(s.page * PAGE, #filtered) do
     local row = filtered[i];visible[#visible + 1] = row;keys[#keys + 1] = row.id
   end
-  local signature = table.concat(keys, "|")
+  if #visible == 0 and s.query ~= "" then keys[#keys + 1] = "filtered-empty" end
+  local signature = table.concat(keys, "\0")
   local rebuild = s.signature ~= signature
   for i = 1, #visible do
     local card = scroll["row" .. i]
@@ -152,7 +172,7 @@ local function draw(player)
     local card = scroll["row" .. i]
     card.icon.sprite = row.sprite and helpers.is_valid_sprite_path(row.sprite) and row.sprite or "utility/questionmark"
     local text = card.content
-    text.title.caption, text.title.tooltip = row.title, row.id
+    text.title.caption, text.title.tooltip = row.title, not row.secret and row.id or ""
     text.title.style.maximal_width = width - 112
     local lines = {}
     if view == "records" then
@@ -161,8 +181,12 @@ local function draw(player)
       lines[2] = {"atlas.native-stages", row.native_stages}
       lines[3] = value and {"atlas.record-updated", timestamp(value.tick)} or nil
     elseif view == "chronicle" then
-      local time = row.lower_bound_tick and {"atlas.time-estimated", timestamp(row.lower_bound_tick), timestamp(row.tick)} or timestamp(row.tick)
+      local time = row.lower_bound_tick and row.lower_bound_tick ~= row.tick
+        and {"atlas.time-estimated", timestamp(row.lower_bound_tick), timestamp(row.tick)} or timestamp(row.tick)
       lines[1] = {"atlas.chronicle-row", number(row.quantity), time}
+      local kind = (row.kind == "item_consumption" or row.kind == "fluid_consumption") and "consumption" or row.kind
+      local quality = row.quality and prototypes.quality[row.quality]
+      lines[2] = {"", {"milestones.type_" .. kind}, quality and {"", " · ", quality.localised_name} or ""}
     else
       lines[1] = {"atlas.status-" .. row.status}
       lines[2] = row.stages and {"", {"atlas.scope-" .. row.scope}, " · ", {"atlas.stages", row.completed, row.stages}}
@@ -194,13 +218,16 @@ function M.close(player)
     if player.opened == frame then player.opened = nil end
     if frame.valid then frame.destroy() end
   end
-  s.due = nil;model.clear_request(player.index)
+  s.due = nil
+  viewers()[player.index] = nil
+  model.clear_request(player.index)
 end
 function M.open(player)
   local old = frame_of(player)
+  local s = state(player)
+  if player.connected then viewers()[player.index] = true end
   if old and old.valid then old.bring_to_front();player.opened = old;return end
   ensure_button(player)
-  local s = state(player)
   s.signature = nil
   local frame = player.gui.screen.add{type = "frame", name = ROOT, direction = "vertical"}
   local title = frame.add{type = "flow", direction = "horizontal"}
@@ -235,7 +262,10 @@ function M.open(player)
   draw(player)
   local display = s.display
   if s.location and display and display.width == player.display_resolution.width and display.height == player.display_resolution.height
-    and display.scale == player.display_scale then frame.location = s.location else frame.force_auto_center() end
+    and display.scale == player.display_scale and s.location.x >= 0 and s.location.y >= 0
+    and s.location.x <= display.width - 80 and s.location.y <= display.height - 48 then
+    frame.location = s.location
+  else frame.force_auto_center() end
   player.opened = frame
   frame.searchbar.pd_atlas_search.focus()
 end
@@ -245,18 +275,27 @@ function M.on_init()
   for _, player in pairs(game.players) do ensure_button(player) end
 end
 function M.on_configuration_changed()
+  storage.atlas = storage.atlas or {players={}}
+  storage.atlas.viewers = {}
+  model.reset_catalogue()
   for _, player in pairs(game.players) do
-    local s = state(player);s.translations = {};s.epoch = s.epoch + 1;s.translation_ids, s.retry_ids = nil, nil
+    local s = storage.atlas.players[player.index]
+    if s then s.translations, s.translation_ids, s.retry_ids = {}, nil, nil end
     ensure_button(player)
     if frame_of(player) then M.close(player);M.open(player) end
   end
 end
 function M.poll(tick)
-  for index, s in pairs(storage.atlas and storage.atlas.players or {}) do
-    local player = game.get_player(index)
-    if player and player.valid and frame_of(player) then
-      if (s.due and tick >= s.due) or tick >= (s.last_refresh or 0) + 180 then draw(player) end
-    else model.clear_request(index) end
+  local atlas = storage.atlas
+  if not atlas then return end
+  local active = viewers()
+  for index in pairs(active) do
+    local s = atlas.players[index]
+    if not s or (s.due and tick >= s.due) or tick >= (s.last_refresh or 0) + 180 then
+      local player = game.get_player(index)
+      if player and player.connected and frame_of(player) then draw(player)
+      else active[index] = nil; model.clear_request(index) end
+    end
   end
 end
 local function action(event)
@@ -264,6 +303,12 @@ local function action(event)
   if not (element and element.valid) then return end
   local tag = element.tags.pd_atlas
   if not tag then return end
+  local selector = tag == "view" or tag == "theme" or tag == "filter"
+  if selector then
+    if event.name ~= defines.events.on_gui_selection_state_changed or element.selected_index == 0 then return end
+  elseif tag == "search" then
+    if event.name ~= defines.events.on_gui_text_changed then return end
+  elseif event.name ~= defines.events.on_gui_click then return end
   local player = game.get_player(event.player_index)
   local s = state(player)
   if tag == "toggle" then M.toggle(player);return
@@ -293,9 +338,17 @@ events.on(defines.events.on_gui_location_changed, function(event)
 end)
 events.on(defines.events.on_player_created, function(event) ensure_button(game.get_player(event.player_index)) end)
 events.on(defines.events.on_player_removed, function(event)
-  if storage.atlas then storage.atlas.players[event.player_index] = nil end
+  if storage.atlas then
+    storage.atlas.players[event.player_index] = nil
+    viewers()[event.player_index] = nil
+  end
   model.clear_request(event.player_index)
 end)
+events.on(defines.events.on_player_left_game, function(event)
+  if storage.atlas then viewers()[event.player_index] = nil end
+  model.clear_request(event.player_index)
+end)
+events.on(defines.events.on_forces_merged, model.forces_merged)
 events.on(defines.events.on_player_joined_game, function(event)
   -- Only this player's outstanding translations may need resending. Accept a late answer until the next draw.
   local s = storage.atlas and storage.atlas.players[event.player_index]
@@ -303,23 +356,34 @@ events.on(defines.events.on_player_joined_game, function(event)
     s.retry_ids = {}
     for id in pairs(s.translation_ids) do s.retry_ids[id] = true end
   end
+  local player = game.get_player(event.player_index)
+  if player and frame_of(player) then
+    state(player)
+    viewers()[player.index] = true
+    draw(player)
+  end
 end)
 events.on(defines.events.on_player_changed_force, function(event)
   local player = game.get_player(event.player_index)
-  state(player).page = 1
-  if frame_of(player) then draw(player) end
+  model.clear_request(event.player_index)
+  local s = storage.atlas and storage.atlas.players[event.player_index]
+  if s then s.page = 1 end
+  if player and frame_of(player) then draw(player) end
 end)
 local function display_changed(event)
   local player = game.get_player(event.player_index)
-  state(player).location = nil
+  local s = storage.atlas and storage.atlas.players[event.player_index]
+  if s then s.location = nil end
   local frame = frame_of(player)
   if frame then draw(player);frame.force_auto_center() end
 end
 events.on(defines.events.on_player_display_resolution_changed, display_changed)
 events.on(defines.events.on_player_display_scale_changed, display_changed)
 events.on(defines.events.on_player_locale_changed, function(event)
-  local player = game.get_player(event.player_index);local s = state(player)
-  s.translations = {};s.epoch = s.epoch + 1;s.translation_ids, s.retry_ids = nil, nil
+  local player = game.get_player(event.player_index)
+  local s = storage.atlas and storage.atlas.players[event.player_index]
+  if not s then return end
+  s.translations, s.translation_ids, s.retry_ids = {}, nil, nil
   if frame_of(player) then draw(player) end
 end)
 events.on(defines.events.on_string_translated, function(event)
@@ -330,7 +394,7 @@ events.on(defines.events.on_string_translated, function(event)
   if s.retry_ids then s.retry_ids[event.id] = nil end
   s.translations[key] = event.translated and event.result or false
   local player = game.get_player(event.player_index)
-  if player and frame_of(player) then schedule(player) end
+  if player and player.connected and s.query ~= "" and frame_of(player) then schedule(player) end
 end)
 commands.add_command("paranoidal-atlas", {"atlas.command-help"}, function(command)
   local player = command.player_index and game.get_player(command.player_index)

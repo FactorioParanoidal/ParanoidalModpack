@@ -13,12 +13,12 @@
 -- Runtime entry: {id, params, amounts, names[tier]}. Core API: see scripts/achievements.lua.
 -- Trackers only read the game and other mods; they never change entities or other mods' data.
 
+local selection = require("prototypes.entity-selection")
+local rockets = require("scripts.rocket_history")
+local wind = require("scripts.wind")
 local trackers = {}
 
 local MINUTE = 3600
-
-local BELT_TYPES = {["transport-belt"] = true, ["underground-belt"] = true, ["splitter"] = true,
-  ["lane-splitter"] = true, ["loader"] = true, ["loader-1x1"] = true, ["linked-belt"] = true}
 local ROLLING_STOCK = {["locomotive"] = true, ["cargo-wagon"] = true, ["fluid-wagon"] = true,
   ["artillery-wagon"] = true}
 
@@ -32,29 +32,8 @@ local function each(entries, fn)
   for _, entry in ipairs(entries) do fn(entry) end
 end
 
--- Entity prototype names by pattern, as in the data stage (prototypes/util.lua).
 local function entity_names(spec)
-  local types = spec.types and set_of(spec.types)
-  local found = {}
-  local function accept(name, prototype)
-    -- HeroTurretRedux ranks with built-in ammo are hidden only for the research tooltips
-    if prototype and (not prototype.hidden or name:find("^hero%-turret%-%d+%-for%-")) and (not types or types[prototype.type])
-      and not (spec.exclude and name:find(spec.exclude)) then
-      found[name] = true
-    end
-  end
-  for _, name in ipairs(spec.names or {}) do accept(name, prototypes.entity[name]) end
-  if spec.patterns then
-    for name, prototype in pairs(prototypes.entity) do
-      for _, pattern in ipairs(spec.patterns) do
-        if name:find(pattern) then accept(name, prototype) break end
-      end
-    end
-  end
-  local result = {}
-  for name in pairs(found) do table.insert(result, name) end
-  table.sort(result)
-  return result
+  return selection.names(prototypes.entity, spec)
 end
 
 local function name_filters(names)
@@ -103,15 +82,13 @@ trackers["electric-kills"] = {
 ---------------------------------------------------------------------------------------------------
 -- Start and crafting
 
-local wreck_set
-local function wreck_names()
-  local names = entity_names({patterns = {"^crash%-site%-spaceship", "ship%-wreck"}})
-  wreck_set = set_of(names)
-  return names
-end
-
+local wreck_set, wreck_filter
 trackers["wreck"] = {
-  prepare = function() wreck_names() end,
+  prepare = function(entry)
+    local names = entity_names(entry.needs.any_entity)
+    wreck_set, wreck_filter = set_of(names), name_filters(names)
+    return #names > 0
+  end,
   events = {
     on_player_mined_entity = function(event, entries, core)
       if not (event.entity.valid and wreck_set[event.entity.name]) then return end
@@ -119,7 +96,7 @@ trackers["wreck"] = {
       each(entries, function(entry) core.unlock(player, entry) end)
     end,
   },
-  filters = {on_player_mined_entity = function() return name_filters(wreck_names()) end},
+  filters = {on_player_mined_entity = function() return wreck_filter end},
 }
 
 trackers["handcraft"] = {
@@ -239,15 +216,6 @@ trackers["workshop"] = {
 trackers["count"] = {
   prepare = function(runtime)
     local names = entity_names(runtime.params)
-    local min_area = runtime.params.min_area
-    if min_area then
-      local large = {}
-      for _, name in ipairs(names) do
-        local w, h = name:match("(%d+)x(%d+)$")
-        if w and tonumber(w) * tonumber(h) >= min_area then table.insert(large, name) end
-      end
-      names = large
-    end
     if #names == 0 then return false end
     runtime.entity_names = names
     local first_unlock = math.huge
@@ -271,94 +239,9 @@ trackers["count"] = {
 }
 
 ---------------------------------------------------------------------------------------------------
--- Wind of Wind-Turbines-Reforged: share of full power = power_production / electric_buffer_size of a turbine.
-
-local function turbine_count(force, names, core)
-  local present = {}
-  for _, name in ipairs(names) do if prototypes.entity[name] then present[#present + 1] = name end end
-  return core.count_entities(force, present)
-end
-
-local function wind_share(core, names)
-  local world = core.world()
-  local turbine = world.turbine
-  if not (turbine and turbine.valid) or core.is_sandbox_surface(turbine.surface) or core.is_sandbox_force(turbine.force) then
-    turbine = nil
-    if (world.turbine_search or -MINUTE) + MINUTE <= game.tick then
-      world.turbine_search = game.tick
-      local present = {}
-      for _, name in ipairs(names) do
-        if prototypes.entity[name] then table.insert(present, name) end
-      end
-      for _, surface in pairs(game.surfaces) do
-        if not core.is_sandbox_surface(surface) then
-          for _, force in ipairs(core.player_forces()) do
-            turbine = surface.find_entities_filtered({name=present, force=force, limit=1})[1]
-            if turbine then break end
-          end
-          if turbine then break end
-        end
-      end
-    end
-    world.turbine = turbine
-  end
-  if not turbine then return nil end
-  -- The wind itself, before the seasonal multiplier (the turbine buffer also holds the strongest season).
-  if has_remote("Wind-Turbines-Reforged", "get_wind") then
-    local ok, wind = pcall(remote.call, "Wind-Turbines-Reforged", "get_wind")
-    if ok and type(wind) == "table" and type(wind.share) == "number" then return wind.share, wind.full_since end
-  end
-  local buffer = turbine.electric_buffer_size
-  if not buffer or buffer <= 0 then return nil end
-  return turbine.power_production / buffer
-end
-
-local function any_turbines(core, names)
-  for _, force in ipairs(core.player_forces()) do
-    if turbine_count(force, names, core) > 0 then return true end
-  end
-  return false
-end
-
-trackers["wind-calm"] = {
-  poll = {every = 600, run = function(entries, core)
-    for _, entry in ipairs(entries) do
-      local names = entry.params.names
-      if any_turbines(core, names) then
-        local share = wind_share(core, names)
-        if share and share <= 0.001 then
-          for _, force in ipairs(core.player_forces()) do
-            if turbine_count(force, names, core) >= entry.amounts[1] then core.unlock(force, entry) end
-          end
-        end
-      end
-    end
-  end},
-}
-
-trackers["wind-storm"] = {
-  poll = {every = 600, run = function(entries, core)
-    local world = core.world()
-    for _, entry in ipairs(entries) do
-      local names = entry.params.names
-      local share, owner_since
-      if any_turbines(core, names) then share, owner_since = wind_share(core, names) end
-      local now = game.tick
-      if share and share >= 0.999 and type(owner_since) == "number" then
-        -- One observation is not an interval. A missed poll or a dip starts a new window.
-        local first = world.storm_last == now - 600 and world.storm_first or now
-        world.storm_first, world.storm_last = math.max(first or now, owner_since), now
-      else
-        world.storm_first, world.storm_last = nil, nil
-      end
-      if world.storm_first and now - world.storm_first >= entry.amounts[1] * 60 then
-        for _, force in ipairs(core.player_forces()) do
-          if turbine_count(force, names, core) > 0 then core.unlock(force, entry) end
-        end
-      end
-    end
-  end},
-}
+-- Seasonal wind and owner-observed intervals.
+trackers["wind-calm"] = {prepare = wind.prepare, poll = {every = wind.period, run = wind.calm}}
+trackers["wind-storm"] = {prepare = wind.prepare, poll = {every = wind.period, run = wind.storm}}
 
 ---------------------------------------------------------------------------------------------------
 -- Trains
@@ -385,17 +268,20 @@ trackers["overload"] = {
     on_train_changed_state = function(event, entries, core)
       local train = event.train
       if not (train and train.valid) or train.state ~= defines.train_state.on_the_path then return end
+      local front = train.front_stock
+      if not front then return end
+      local force, wagons = front.force
       for _, entry in ipairs(entries) do
-        local need = entry.amounts[1]
-        if #train.carriages >= need then
-          local wagons = train.cargo_wagons
-          if #wagons >= need and not core.is_done(wagons[1].force, entry) then
-            local loaded = 0
-            for _, wagon in ipairs(wagons) do
-              local inventory = wagon.get_inventory(defines.inventory.cargo_wagon)
-              if inventory and not inventory.is_empty() then loaded = loaded + 1 end
+        if not core.is_done(force, entry) then
+          wagons = wagons or train.cargo_wagons
+          local need = entry.amounts[1]
+          for i, wagon in ipairs(wagons) do
+            if #wagons - i + 1 < need then break end
+            local inventory = wagon.get_inventory(defines.inventory.cargo_wagon)
+            if inventory and not inventory.is_empty() then
+              need = need - 1
+              if need == 0 then core.unlock(force, entry); break end
             end
-            if loaded >= need then core.unlock(wagons[1].force, entry) end
           end
         end
       end
@@ -419,19 +305,15 @@ trackers["factory-floor"] = {
   events = {
     on_player_changed_surface = function(event, entries, core)
       local player = player_of(event)
-      if player and is_factory_surface(player.surface) then
+      if player and is_factory_surface(player.physical_surface) then
         each(entries, function(entry) core.unlock(player, entry) end)
       end
     end,
   },
 }
 
-local factory_set
-local function factory_names()
-  local names = entity_names({patterns = {"^factory%-%d$", "^space%-factory%-%d$"}})
-  factory_set = set_of(names)
-  return names
-end
+local factory_set, factory_filter
+local function factory_filters() return factory_filter end
 
 local function on_factory_built(event, entries, core)
   local entity = event.entity
@@ -441,12 +323,13 @@ local function on_factory_built(event, entries, core)
 end
 
 trackers["factory-nest"] = {
-  prepare = function() factory_names() end,
+  prepare = function()
+    local names = entity_names({patterns = {"^factory%-%d$", "^space%-factory%-%d$"}})
+    factory_set, factory_filter = set_of(names), name_filters(names)
+    return #names > 0
+  end,
   events = {on_built_entity = on_factory_built, on_robot_built_entity = on_factory_built},
-  filters = {
-    on_built_entity = function() return name_filters(factory_names()) end,
-    on_robot_built_entity = function() return name_filters(factory_names()) end,
-  },
+  filters = {on_built_entity = factory_filters, on_robot_built_entity = factory_filters},
 }
 
 -- Longest streaks of factories of the force, measured by Factorissimo itself (once per second for every
@@ -484,7 +367,8 @@ local function step(event, core)
   local last = data.last_position
   if last and last.surface == surface then
     local dx, dy = position.x - last.x, position.y - last.y
-    step_player, step_distance = player, math.sqrt(dx * dx + dy * dy)
+    local squared = dx * dx + dy * dy
+    if squared > 0 and squared <= 64 then step_player, step_distance = player, math.sqrt(squared) end
   end
   if last then
     last.x, last.y, last.surface = position.x, position.y, surface
@@ -500,7 +384,7 @@ trackers["walk"] = {
       local player, distance = step(event, core)
       if not player or distance > 3 or player.physical_vehicle or not player.character then return end
       local total = add(core.player_data(player.index), "walked", distance)
-      each(entries, function(entry) core.progress(player, entry, total) end)
+      for _, entry in ipairs(entries) do core.progress(player, entry, total) end
     end,
   },
 }
@@ -510,12 +394,13 @@ trackers["fly"] = {
   events = {
     on_player_changed_position = function(event, entries, core)
       local player, distance = step(event, core)
-      if not player or distance > 8 then return end
+      if not player then return end
       local vehicle = player.physical_vehicle
       if not (vehicle and vehicle.valid) then return end
+      local name, total = vehicle.name
       for _, entry in ipairs(entries) do
-        if entry.planes[vehicle.name] then
-          local total = add(core.player_data(player.index), "flown", distance)
+        if entry.planes[name] then
+          total = total or add(core.player_data(player.index), "flown", distance)
           core.progress(player, entry, total)
         end
       end
@@ -559,60 +444,21 @@ trackers["speed"] = {
 -- Robots and production statistics
 
 trackers["robot-crash"] = {
-  events = {
-    on_entity_died = function(event, entries, core)
-      local entity = event.entity
-      if event.cause or not entity.valid or entity.force.name ~= "neutral" then return end
-      if entity.type ~= "logistic-robot" and entity.type ~= "construction-robot" then return end
+  custom = function()
+    local owner = "paranoidal-robot-attrition"
+    if not has_remote(owner, "get_event_ids") then return end
+    local ids = remote.call(owner, "get_event_ids")
+    if not (ids and ids.on_robot_crashed) then return end
+    return {[ids.on_robot_crashed] = function(event, entries, core)
+      local robot = event.robot
+      if not (robot and robot.valid and robot.type == "logistic-robot") then return end
       local total = add(core.world(), "robot_crashes")
       each(entries, function(entry) core.progress("world", entry, total) end)
-    end,
-  },
-  filters = {on_entity_died = function()
-    return {{filter = "type", type = "logistic-robot"}, {filter = "type", type = "construction-robot"}}
-  end},
+    end}
+  end,
 }
 
--- A qualifying interval has the same live network at both samples and no recorded force crash.
-local QUIET_SAMPLE = 600
-trackers["quiet-sky"] = {
-  poll = {every = QUIET_SAMPLE, run = function(entries, core)
-    if not has_remote("paranoidal-robot-attrition", "get_crash_count") then return end
-    for _, force in ipairs(core.player_forces()) do
-      local data = core.force_data(force.index)
-      local crashes = remote.call("paranoidal-robot-attrition", "get_crash_count", force.index)
-      if type(crashes) == "number" then
-        local previous = data.quiet_sky
-        local tick = game.tick
-        if previous and (previous.crashes ~= crashes or tick - previous.tick ~= QUIET_SAMPLE) then previous = nil end
-        local current = {tick = tick, crashes = crashes, entries = {}}
-        for _, entry in ipairs(entries) do
-          local runs = {}
-          local old = previous and previous.entries[entry.id]
-          local longest = 0
-          for surface_name, networks in pairs(force.logistic_networks) do
-            if not core.is_sandbox_surface(game.get_surface(surface_name)) then
-              for _, network in pairs(networks) do
-                if network.valid and network.all_logistic_robots - network.available_logistic_robots >= entry.params.busy then
-                  local id = network.network_id
-                  local run = old and old[id]
-                  local ticks = run and run.network.valid and run.network == network and run.ticks + QUIET_SAMPLE or 0
-                  runs[id] = {network = network, ticks = ticks}
-                  longest = math.max(longest, ticks)
-                end
-              end
-            end
-          end
-          current.entries[entry.id] = runs
-          if longest >= entry.amounts[1] * MINUTE then core.unlock(force, entry) end
-        end
-        -- Legacy scalar had no network identity and cannot prove a partial streak. Earned IDs are untouched.
-        data.quiet_sky = current
-        data.quiet_ticks, data.quiet_crashes = nil, nil
-      end
-    end
-  end},
-}
+trackers["quiet-sky"] = {poll = require("scripts.network_streak")}
 
 local gas_list
 local function gases()
@@ -729,14 +575,23 @@ end
 trackers["nights"] = {
   poll = {every = 600, run = function(entries, core)
     local surface = main_surface()
-    if not surface or surface.always_day then return end
     local world = core.world()
-    local now, last = surface.daytime, world.last_daytime
-    world.last_daytime = now
-    if not last then return end
-    local passed = (last < 0.5 and now >= 0.5) or (now < last and (last < 0.5 or now >= 0.5))
-    if passed then
-      local total = add(world, "nights")
+    if not surface or surface.always_day or surface.freeze_daytime then
+      world.night_tick, world.last_daytime = nil, nil
+      return
+    end
+    local now, last, tick = surface.daytime, world.last_daytime, game.tick
+    local elapsed = world.night_tick and tick - world.night_tick
+    world.last_daytime, world.night_tick = now, tick
+    if not last or elapsed ~= 600 then return end
+    -- Infer complete turns as well as a crossing at 0.5. Reject a scripted
+    -- clock jump instead of treating a small backward step as an entire day.
+    local expected = elapsed / math.max(1, surface.ticks_per_day)
+    local turns = math.floor(expected + last - now + 0.5)
+    if math.abs(now + turns - last - expected) > 0.02 then return end
+    local passed = turns + math.floor(now - 0.5) - math.floor(last - 0.5)
+    if passed > 0 then
+      local total = add(world, "nights", passed)
       each(entries, function(entry) core.progress("world", entry, total) end)
     end
   end},
@@ -822,13 +677,9 @@ local function silo_force(event)
   if rocket and rocket.valid then return rocket.force end
 end
 
--- The cargo is read from the cargo pod when the launch is ordered (world.cargo_pods[pod unit number]) and
--- counted when that pod has left the surface. A rocket destroyed before it flies (a launch failure of
--- RocketExplosions2, a destroyed silo) never ascends: its cargo does not count. Records of pods that never
--- left are dropped after CARGO_TTL.
-local CARGO_TTL = 60 * 60 * 60
-
+-- Orders snapshot the attached pod. Only its departure earns the captured goals.
 trackers["cargo"] = {
+  prepare = rockets.prepare,
   events = {
     on_rocket_launch_ordered = function(event, entries, core)
       local rocket = event.rocket
@@ -837,32 +688,13 @@ trackers["cargo"] = {
       local inventory = pod.get_inventory(defines.inventory.cargo_unit)
       local force = silo_force(event)
       if not (inventory and force) then return end
-      local world = core.world()
-      local pending = world.cargo_pods or {}
-      world.cargo_pods = pending
-      for unit, record in pairs(pending) do
-        if record.tick < event.tick - CARGO_TTL then pending[unit] = nil end
-      end
-      local ids = {}
-      for _, entry in ipairs(entries) do
-        for _, item in ipairs(entry.params.items) do
-          if prototypes.item[item] and inventory.get_item_count(item) > 0 then
-            ids[entry.id] = true
-            break
-          end
-        end
-      end
-      if next(ids) then
-        pending[pod.unit_number] = {tick = event.tick, force = force.index, ids = ids}
-      end
+      rockets.capture(core.world(), pod, inventory, force, event.tick)
     end,
     on_cargo_pod_finished_ascending = function(event, entries, core)
       local pod = event.cargo_pod
-      local pending = core.world().cargo_pods
-      if not (event.launched_by_rocket and pending and pod and pod.valid and pod.unit_number) then return end
-      local record = pending[pod.unit_number]
+      if not (event.launched_by_rocket and pod and pod.valid and pod.unit_number) then return end
+      local record = rockets.depart(core.world(), pod, event.tick)
       if not record then return end
-      pending[pod.unit_number] = nil
       local force = game.forces[record.force]
       if not (force and force.valid) then return end
       for _, entry in ipairs(entries) do
@@ -889,14 +721,8 @@ trackers["launch-rate"] = {
     on_rocket_launched = function(event, entries, core)
       local force = silo_force(event)
       if not force then return end
-      local data = core.force_data(force.index)
-      local recent = {}
-      for _, tick in ipairs(data.launch_ticks or {}) do
-        if tick > event.tick - 216000 then table.insert(recent, tick) end
-      end
-      table.insert(recent, event.tick)
-      data.launch_ticks = recent
-      each(entries, function(entry) core.progress(force, entry, #recent) end)
+      local recent = rockets.count(core.force_data(force.index), event.tick, true)
+      each(entries, function(entry) core.progress(force, entry, recent) end)
     end,
   },
 }
@@ -921,7 +747,7 @@ trackers["silo-lost"] = {
   events = {
     on_entity_died = function(event, entries, core)
       local entity = event.entity
-      if entity.valid and entity.type == "rocket-silo" and #entity.force.players > 0 then
+      if entity.valid and entity.type == "rocket-silo" and entity.name ~= "ballistic-missile-silo" and #entity.force.players > 0 then
         each(entries, function(entry) core.unlock(entity.force, entry) end)
       end
     end,
@@ -949,7 +775,7 @@ trackers["deja-vu"] = {
       local player = player_of(event)
       if not player then return end
       local data = core.player_data(player.index)
-      local position, surface = player.position, player.surface_index
+      local position, surface = player.physical_position, player.physical_surface_index
       local last = data.last_death
       if last and last.surface == surface then
         local dx, dy = position.x - last.x, position.y - last.y
@@ -1075,7 +901,14 @@ local function reconcile_legendary(force, entries, core, eligible, only_collecti
   end
 end
 
+local legendary_by_fact = {}
 trackers["legendary"] = {
+  prepare = function(entry)
+    local fact = entry.params.fact
+    local bucket = legendary_by_fact[fact] or {}
+    bucket[#bucket + 1] = entry
+    legendary_by_fact[fact] = bucket
+  end,
   -- Reconcile aggregate achievements if the map's eligible set changed after the last event.
   poll = {every = MINUTE, run = function(entries, core)
     local eligible = legendary_collection()
@@ -1088,17 +921,21 @@ trackers["legendary"] = {
   custom = function()
     if not has_remote("AbandonedRuins-paranoidal", "get_on_legendary_event") then return nil end
     return {[remote.call("AbandonedRuins-paranoidal", "get_on_legendary_event")] = function(event, entries, core)
-      if type(event.fact) ~= "string" then return end
+      local matching = legendary_by_fact[event.fact]
+      if not matching then return end
       local player = player_of(event)
-      local force = event.force_index and game.forces[event.force_index] or (player and player.force)
+      local force = event.force_index and game.forces[event.force_index]
+      if not event.force_index and player then force = player.force end
       if not (force and force.valid) then return end
+      if player and player.force ~= force then player = nil end
       local member = event.member or event.kind
       local amount = tonumber(event.amount) or 1
-      local counted = {}   -- a counter shared by several entries grows once per event
-      for _, entry in ipairs(entries) do
+      local counted, eligible = {}, nil
+      for _, entry in ipairs(matching) do
         local params = entry.params
         if legendary_matches(params, event) then
-          local scope = params.scope == "player" and player or force
+          local scope = force
+          if params.scope == "player" then scope = player end
           if scope then
             local data = scope == player and core.player_data(player.index) or core.force_data(force.index)
             data.legendary = data.legendary or {}
@@ -1107,7 +944,8 @@ trackers["legendary"] = {
               local set = own[params.set] or {}
               own[params.set] = set
               if member then set[member] = true end
-              legendary_progress(scope, entry, set, params.all and legendary_collection(), core)
+              if params.all and eligible == nil then eligible = legendary_collection() or false end
+              legendary_progress(scope, entry, set, eligible, core)
             elseif params.sum then
               local key = (scope == player and "p" or "f") .. params.sum
               if not counted[key] then
@@ -1151,15 +989,16 @@ trackers["paint"] = {
 }
 
 trackers["belt-reverse"] = {
-  inputs = {
-    ["ReverseEntireBelt"] = function(event, entries, core)
+  custom = function()
+    local owner, method = "paranoidal-picker-tools", "get_belt_reversed_event"
+    if not has_remote(owner, method) then return end
+    return {[remote.call(owner, method)] = function(event, entries, core)
       local player = player_of(event)
-      local selected = player and player.selected
-      if not (selected and selected.valid and BELT_TYPES[selected.type]) then return end
+      if not (player and player.force.index == event.force_index and positive(event.length)) then return end
       local total = add(core.player_data(player.index), "reverses")
       each(entries, function(entry) core.progress(player, entry, total) end)
-    end,
-  },
+    end}
+  end,
 }
 
 trackers["chunks"] = {
@@ -1215,7 +1054,7 @@ local BOSS_KINDS = {
   {"^bm_fake_human_boss_", "human"},
 }
 
-local boss_kind_of, boss_kinds_total
+local boss_kind_of, boss_kinds_total, boss_filter
 local function boss_names()
   boss_kind_of, boss_kinds_total = {}, 0
   local names = {}
@@ -1286,7 +1125,8 @@ trackers["test-detonation"] = {
 
 trackers["bosses"] = {
   prepare = function()
-    if #boss_names() == 0 then return false end
+    boss_filter = name_filters(boss_names())
+    return #boss_filter > 0
   end,
   merge = function(entries, core, force)
     if current_boss_count(core.force_data(force.index).bosses or {}) >= boss_kinds_total then
@@ -1306,7 +1146,7 @@ trackers["bosses"] = {
       if killed >= boss_kinds_total then each(entries, function(entry) core.unlock(force, entry) end) end
     end,
   },
-  filters = {on_entity_died = function() return name_filters(boss_names()) end},
+  filters = {on_entity_died = function() return boss_filter end},
 }
 
 return trackers

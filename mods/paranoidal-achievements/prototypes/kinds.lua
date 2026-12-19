@@ -39,6 +39,7 @@ local function resolve_product(entry)
   local ok, reason = resolve_quality(entry)
   if not ok then return nil, reason end
   if entry.fluid then
+    if entry.quality then return nil, "fluids cannot have a quality filter" end
     local fluid = util.first(entry.fluid, util.fluid, true)
     if not fluid then return nil, "fluid is missing, hidden or not producible" end
     return target_of(fluid, "fluid")
@@ -273,7 +274,7 @@ kinds["dont-build"] = {
   type = "dont-build-entity-achievement",
   resolve = function(entry)
     local list = entity_list(entry.entities)
-    if #list == 0 then return nil, "nothing to avoid" end
+    if not list or #list == 0 then return nil, "nothing to avoid" end
     return {list = list, prototype = util.entity(list[1]), family = "entity", label = "", name_label = ""}
   end,
   apply = function(achievement, entry, target)

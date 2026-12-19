@@ -8,6 +8,9 @@ function M.assign(force_data, milestone)
 end
 
 function M.ensure(force_data)
+    -- A rebuilt list advances list_revision; new thresholds already use assign().
+    -- Reopening the GUI or paging through a long history must not rescan all IDs.
+    if force_data.identity_revision == (force_data.list_revision or 0) then return end
     local maximum = force_data.next_milestone_id or 0
     for _, list in ipairs({force_data.complete_milestones, force_data.incomplete_milestones}) do
         for _, milestone in ipairs(list) do
@@ -28,6 +31,7 @@ function M.ensure(force_data)
             used[id] = true
         end
     end
+    force_data.identity_revision = force_data.list_revision or 0
 end
 
 function M.find_complete(force_data, id)

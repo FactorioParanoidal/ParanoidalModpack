@@ -70,9 +70,7 @@ function M.merge(source_name, destination)
         remove_invalid_milestones_for_force(own)
         own.list_revision = (own.list_revision or 0) + 1
         identity.ensure(own)
-        backfill_completion_times(destination)
-        sort_milestones(own.complete_milestones)
-        for _, list in pairs(own.milestones_by_group) do sort_milestones(list) end
+        backfill_completion_times(destination) -- also orders the merged history and groups
     end
     clear_force(source_name)
     if not ignored then

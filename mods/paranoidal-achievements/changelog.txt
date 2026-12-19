@@ -8,6 +8,10 @@ Date: 2026-11-01
     - Clarify that Guard Breaker counts cleared sites, using the existing 56-tile radius around the deposit center.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod description names the renamed Paranoidal Rampant.
+  Changes:
+    - Page the Milestones editor without limiting export or selection to the visible page. Preserve unavailable targets and handle changes between single and repeatable research.
+    - Advance repeated goals by configured row, compact pending lists in one pass and share historical samples across thresholds. Keep inactive chains while their preset revision is unchanged.
+    - Cache Atlas catalogues, translate names for active searches, and refresh only open views. Invalidate merged-force snapshots and distinguish consumption and exact quality in the chronicle.
   Bugfixes:
     - Preserve repeated milestone histories, reject stale time edits, apply typed aliases and sandbox renames before counting, advance manual completions, and compose ordered preset addons consistently.
     - Count possible fractional products, retain quality badge tint, time full wind from an observed interval and replay an earned personal award for its offline recipient.

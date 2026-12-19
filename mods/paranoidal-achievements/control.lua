@@ -12,6 +12,7 @@
 local events = require("scripts.events")
 local identity = require("milestones.identity")
 local force_merge = require("milestones.force_merge")
+local unavailable = require("milestones.unavailable")
 
 require("milestones.commands")
 require("milestones.remote_interface")
@@ -68,7 +69,7 @@ local function milestones_on_init()
     if backfilled_anything then
         table.insert(storage.delayed_chat_messages, {"milestones.message_loaded_into_exiting_game"})
     end
-    remove_invalid_milestones_all_forces()
+    -- Newly initialised forces already filtered their records before backfilling.
 
     -- Initialize for existing players in existing save file
     for _, player in pairs(game.players) do
@@ -87,7 +88,7 @@ end
 
 events.on(defines.events.on_surface_created, function(event)
     local surface = game.get_surface(event.surface_index)
-    if surface and is_ignored_surface_name(surface.name) then return end
+    if not surface or is_ignored_surface_name(surface.name) then return end
     for _, force in pairs(game.forces) do
         local storage_force = storage.forces[force.name]
         if storage_force then
@@ -133,7 +134,11 @@ events.on(defines.events.on_player_changed_force, function(event)
 end)
 
 events.on(defines.events.on_forces_merged, function(event)
+    local source = storage.forces[event.source_name]
     force_merge.merge(event.source_name, event.destination)
+    if source and not is_ignored_force_name(event.source_name) and not is_ignored_force_name(event.destination.name) then
+        unavailable.merge(source, storage.forces[event.destination.name])
+    end
 end)
 
 events.on(defines.events.on_player_created, function(event)
@@ -154,6 +159,8 @@ events.on(defines.events.on_runtime_mod_setting_changed, function(event)
     local setting_name = event.setting
     if setting_name == "milestones_check_frequency" then
         storage.milestones_check_frequency_setting = settings.global["milestones_check_frequency"].value
+        reset_milestones_tracker()
+        for _, player in pairs(game.connected_players) do refresh_gui_for_player(player) end
     elseif setting_name == "milestones_compact_list"
         or setting_name == "milestones_list_by_group"
         or setting_name == "milestones_show_estimations"
@@ -165,9 +172,16 @@ end)
 local function milestones_on_configuration_changed(event)
     -- No version migrations: the storage of this mod is created by on_init in the current layout
     -- (the Milestones migrations up to 9.4.8 belonged to the old mod name).
+    storage.milestones_check_frequency_setting = settings.global["milestones_check_frequency"].value
     remove_ignored_forces()
     remove_ignored_surface_statistics()
-
+    initialize_alias_table() -- includes providers/qualities newly available in an unchanged preset
+    local recovered = {}
+    for name, own in pairs(storage.forces) do
+        if unavailable.reconcile(own) then recovered[name] = true end
+    end
+    remove_invalid_milestones_all_forces()
+    local revision = storage.milestones_revision or 0
     if next(event.mod_changes) ~= nil then
         fetch_remote_presets()
         -- on_load is called before on_configuration_changed so we have to redo add_remote_presets_to_preset_tables here
@@ -175,9 +189,14 @@ local function milestones_on_configuration_changed(event)
         local added_presets = reload_presets()
         upgrade_unmodified_preset(added_presets)
     end
-    remove_invalid_milestones_all_forces()
-    remove_invalid_aliases()
-    for _, storage_force in pairs(storage.forces) do identity.ensure(storage_force) end
+    for name, own in pairs(storage.forces) do
+        identity.ensure(own)
+        if revision ~= (storage.milestones_revision or 0) then
+            own.unavailable = nil -- replacement preset already merged and backfilled
+        elseif recovered[name] and game.forces[name] then
+            backfill_completion_times(game.forces[name])
+        end
+    end
     for _, player in pairs(game.players) do
         if storage.players[player.index] and storage.players[player.index].gui_version ~= 1 then
             reinitialize_player(player.index)
