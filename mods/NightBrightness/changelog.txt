@@ -4,6 +4,8 @@ Date: 2026-10-08
   Optimizations:
     - Calculate calendar season spans directly from the integer day boundaries instead of walking the season for each query.
   Bugfixes:
+    - Localise the debug season for each reader, including autumn. Keep the public fall identifier.
+    - Count complete short days between clock samples, ignore frozen-time edits and retain midnight crossings during settings changes. Estimate old calendars before restoring the default Clockwork day length.
     - Split the oldest changelog entries into their documented version sections.
     - Russian debug output displays the season in Russian instead of the internal English season ID. Calendar and brightness calculations are unchanged.
     - The first day after the start or a settings change used the non-seasonal baseline; the current season is applied at once.

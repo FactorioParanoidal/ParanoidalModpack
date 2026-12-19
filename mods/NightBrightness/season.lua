@@ -45,22 +45,15 @@ function M.midnights_since_start(tick, ticks_per_day, daytime)
   return math.max(0, math.floor(now - 0.5) - math.floor(start - 0.5))
 end
 
--- True if daytime passed midnight (0.5) going from last to now (daytime grows and wraps at 1).
--- A step back of less than half a day is a script setting the time back, not a wrap of the day.
-function M.passed_midnight(last, now)
-  if now >= last then return last < 0.5 and now >= 0.5 end
-  if last - now < 0.5 then return false end
-  return last < 0.5 or now >= 0.5
-end
-
--- True if daytime moved by itself from last to now in `ticks` ticks (within a small tolerance), false if a
--- script set it (freeplay sets 0.7 for the crash site at the start; console commands). Only time that
--- passed by itself counts for the calendar.
-M.TOLERANCE = 0.02
-function M.moved_by_itself(last, now, ticks, ticks_per_day, frozen)
-  local expected = frozen and 0 or ticks / math.max(1, ticks_per_day)
-  local difference = math.abs((now - last) % 1 - expected % 1)
-  return math.min(difference, 1 - difference) <= M.TOLERANCE
+-- Daytime wraps at noon, not at midnight. Use elapsed ticks only to disambiguate
+-- complete turns between samples, and reject jumps inconsistent with the surface clock.
+local TOLERANCE = 0.02
+function M.midnights_between(last, now, ticks, ticks_per_day, frozen)
+  if frozen or ticks <= 0 or ticks_per_day <= 0 then return 0 end
+  local missing = ticks / ticks_per_day - (now - last)
+  local turns = math.floor(missing + 0.5)
+  if math.abs(missing - turns) > TOLERANCE then return 0 end
+  return math.max(0, turns + math.floor(now - 0.5) - math.floor(last - 0.5))
 end
 
 -- Time of day as on the EvoUI clock: 0.5 is midnight 00:00, 0 is noon 12:00.
