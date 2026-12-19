@@ -5,6 +5,7 @@
 ---local _colors = require("__reskins-sprite-utils__.colors")
 ---```
 ---@class Reskins.SpriteUtils.Colors
+local util = require("util")
 local _colors = {}
 
 ---Table of hue, saturation, vibrance and alpha values between 0 and 1.
@@ -40,7 +41,7 @@ end
 ---Import the colors module and then use it to create a tint. If working with the Factorio Modding Tool Kit and Visual
 ---Studio Code, once the Lua workspace has loaded the color picker will be interactive and render correctly in game.
 ---```lua
----local colors = require("__reskins-sprites-utils__.colors")
+---local colors = require("__reskins-sprite-utils__.colors")
 ---
 ---local tahiti_blue = colors.from_argb("FF00C1DF")
 ---```
@@ -52,14 +53,21 @@ end
 function _colors.from_argb(hex)
 	if type(hex) ~= "string" then
 		error("Недопустимый тип: 'hex' должен быть строкой.")
-	elseif #hex ~= 8 then
-		error("Недопустимый формат: 'hex' должен содержать 8 символов.")
+	elseif #hex ~= 8 or hex:find("[^0-9a-fA-F]") then
+		error("Недопустимый формат: 'hex' должен содержать 8 шестнадцатеричных цифр.")
 	end
 	return util.color(hex:sub(3, 8) .. hex:sub(1, 2))
 end
 
 -- The following functions are adapted from work done by Maxreader, and implement the formulas for HSV/HSL to RGB and
 -- vice versa from https://en.wikipedia.org/wiki/HSL_and_HSV
+
+local function hue(r, g, b, max, range)
+	if range == 0 then return 0 end
+	if max == r then return ((g - b) / range * 60) % 360 end
+	if max == g then return (2 + (b - r) / range) * 60 end
+	return (4 + (r - g) / range) * 60
+end
 
 ---
 ---Converts the provided `tint` from RGBA to HSVA color space.
@@ -84,23 +92,9 @@ function _colors.rgba_to_hsva(tint)
 	local min = math.min(r, g, b)
 	local range = max - min
 
-	local h
-	if range == 0 then
-		h = 0
-	elseif max == r then
-		h = (g - b) / range * 60
-	elseif max == g then
-		h = (2 + (b - r) / range) * 60
-	elseif max == b then
-		h = (4 + (r - g) / range) * 60
-	end
-
-	if h < 0 then
-		h = h + 360
-	end
-
+	local h = hue(r, g, b, max, range)
 	local v = max
-	local s = range / max
+	local s = max == 0 and 0 or range / max
 
 	return {
 		h = h,
@@ -133,20 +127,7 @@ function _colors.rgba_to_hsla(tint)
 	local min = math.min(r, g, b)
 	local range = max - min
 
-	local h
-	if max == min then
-		h = 0
-	elseif max == r then
-		h = (g - b) / range * 60
-	elseif max == g then
-		h = (2 + (b - r) / range) * 60
-	elseif max == b then
-		h = (4 + (r - g) / range) * 60
-	end
-
-	if h < 0 then
-		h = h + 360
-	end
+	local h = hue(r, g, b, max, range)
 
 	local l = (min + max) / 2
 	local s = 0
@@ -226,7 +207,8 @@ end
 ---`r`, `g`, `b`, and `a` are all defined.
 ---
 ---`tint` may use either named fields (`r`, `g`, `b`, `a`) or positional fields (`[1]`, `[2]`, `[3]`, `[4]`).
----If any channel value exceeds 1, all channels are divided by 255.
+---If any channel value exceeds 1, all supplied channels are divided by 255.
+---An omitted alpha defaults to 1 after normalization.
 ---
 ---### Returns
 ---@return data.Color # A copy of `tint` with all channels normalized and defined.
@@ -240,19 +222,13 @@ end
 ---### Parameters
 ---@param tint data.Color # The color to normalize.
 function _colors.normalize(tint)
-	local n = {
-		r = math.max(tint.r or tint[1] or 0, 0),
-		g = math.max(tint.g or tint[2] or 0, 0),
-		b = math.max(tint.b or tint[3] or 0, 0),
-		a = math.max(tint.a or tint[4] or 1, 0),
+	local r, g, b = tint.r or tint[1] or 0, tint.g or tint[2] or 0, tint.b or tint[3] or 0
+	local alpha = tint.a or tint[4]
+	local divisor = math.max(r, g, b, alpha or 0) > 1 and 255 or 1
+	return {
+		r = clamp(r / divisor), g = clamp(g / divisor), b = clamp(b / divisor),
+		a = alpha == nil and 1 or clamp(alpha / divisor),
 	}
-
-	if math.max(n.r, n.g, n.b, n.a) > 1 then
-		for key, value in pairs(n) do
-			n[key] = clamp(value / 255)
-		end
-	end
-	return n
 end
 
 local function srgb_to_linear(channel)
@@ -274,7 +250,7 @@ end
 
 ---
 ---Simulates placing a semi-transparent `overlay` color on top of a `base` color using
----alpha compositing in linear light (sRGB gamma).
+---straight-alpha compositing in linear light (sRGB gamma).
 ---
 ---`base` and `overlay` are not required to be normalized beforehand.
 ---
@@ -296,14 +272,17 @@ function _colors.overlay(base, overlay)
 	local b = _colors.normalize(base)
 	local o = _colors.normalize(overlay)
 
-	local result = {}
-	for _, c in pairs({ "r", "g", "b" }) do
-		local b_lin = srgb_to_linear(b[c])
-		local o_lin = srgb_to_linear(o[c])
+	local back = b.a * (1 - o.a)
+	local total = o.a + back
+	if total == 0 then return { r = 0, g = 0, b = 0, a = 0 } end
+	if o.a == 0 then return b end
+	if back == 0 then return o end
 
-		result[c] = clamp(linear_to_srgb(o_lin * o.a + b_lin * (1 - o.a)))
+	local result = { a = clamp(total) }
+	for _, c in ipairs({ "r", "g", "b" }) do
+		local value = srgb_to_linear(o[c]) * o.a + srgb_to_linear(b[c]) * back
+		result[c] = clamp(linear_to_srgb(value / total))
 	end
-	result.a = clamp(o.a + b.a * (1 - o.a))
 	return result
 end
 
