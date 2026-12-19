@@ -14,6 +14,7 @@ Date: 01. 06. 2026
     - Paranoidal: train and roboport stack-size overrides moved to paranoidal-stack-sizes; the train startup setting, weights and other item properties are unchanged.
     - Updated Korean locale #524
   Bugfixes:
+    - Keep the current Base request indices, quickbar and recipe selectors in the logistics, pipette and bulk crafting tutorials.
     - Fixed crash when Space Age mod is enabled and Bob's MCI mod is not enabled #593
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
