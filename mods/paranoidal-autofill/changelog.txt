@@ -1,6 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.0
 Date: 2026-10-25
+  Changes:
+    - Transfer real fuel and ammunition stacks, including partial transfers. IC production modes use the base machine rule.
+    - Update researched choices after research and force changes. Keep unrelated rows and count fields during item edits.
+  Optimizations:
+    - Index rules by building, skip prototype indexing for players without rules and build recipe exclusions only for relevant products.
   Locale:
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Features:

@@ -54,14 +54,13 @@ local function enabled_rule(data, entity_name)
 end
 
 -- Returns true if something was moved.
-local function fill_entity(player, data, entity, quiet_missing)
+local function fill_entity(player, data, entity, quiet_missing, source)
 	local rule = enabled_rule(data, entity.name)
 	if not rule then return false end
-	local source = source_inventory(player)
+	source = source or source_inventory(player)
 	if not source then return false end
 	local moved, missing = fill.fill(entity, rule.items, source)
-	if quiet_missing then missing = {} end
-	show_result(player, entity, moved, missing)
+	if #moved > 0 or (not quiet_missing and #missing > 0) then show_result(player, entity, moved, missing) end
 	return #moved > 0
 end
 
@@ -73,19 +72,27 @@ local on_tick
 local listening = false
 
 local function update_tick_handler()
-	local needed = storage.pending ~= nil and next(storage.pending) ~= nil
+	local needed = (storage.pending ~= nil and next(storage.pending) ~= nil) or storage.pending_filters ~= nil
 	if needed == listening then return end
 	script.on_event(defines.events.on_tick, needed and on_tick or nil)
 	listening = needed
 end
 
 on_tick = function()
-	local pending = storage.pending
-	storage.pending = {}
-	for _, job in pairs(pending) do
+	local pending, filters = storage.pending, storage.pending_filters
+	storage.pending_filters = nil
+	if filters then
+		for index in pairs(filters) do
+			local player = game.get_player(index)
+			if player and player.connected then gui.refresh_filters(player, true) end
+		end
+	end
+	if pending[1] then storage.pending = {} end
+	for _, job in ipairs(pending) do
 		local entity = job.entity
 		local player = entity and entity.valid and game.get_player(job.player)
-		if player and player.connected then
+		if player and player.connected and entity.force == player.force
+			and entity.surface_index == player.physical_surface_index and not entity.to_be_deconstructed() then
 			local data = storage.players[player.index]
 			if data and data.on_build then
 				fill_entity(player, data, entity, false)
@@ -97,7 +104,7 @@ end
 
 local function on_built(event)
 	local entity = event.entity
-	if not (entity and entity.valid and event.player_index) then return end
+	if not (entity and entity.valid and event.player_index) or entity.type == 'entity-ghost' or entity.type == 'tile-ghost' then return end
 	local data = storage.players[event.player_index]
 	if not (data and data.on_build and enabled_rule(data, entity.name)) then return end
 	table.insert(storage.pending, { player = event.player_index, entity = entity })
@@ -124,14 +131,15 @@ local function refill(player)
 		end
 	end
 	local any = false
-	if #names > 0 then
+	local source = character.get_main_inventory()
+	if #names > 0 and source then
 		local found = character.surface.find_entities_filtered({
 			position = character.position, radius = character.reach_distance + 2,
 			name = names, force = character.force,
 		})
 		for _, entity in ipairs(found) do
 			if entity.valid and not entity.to_be_deconstructed() and character.can_reach_entity(entity) then
-				if fill_entity(player, data, entity, true) then any = true end
+				if fill_entity(player, data, entity, true, source) then any = true end
 			end
 		end
 	end
@@ -156,6 +164,7 @@ end)
 script.on_configuration_changed(function()
 	state.init()
 	compat.reset()
+	storage.pending_filters = nil
 	state.validate_all()
 	for _, player in pairs(game.players) do
 		gui.close(player)
@@ -177,11 +186,16 @@ end)
 
 script.on_event(defines.events.on_player_joined_game, function(event)
 	local player = game.get_player(event.player_index)
-	if player then gui.ensure_button(player) end
+	if player then
+		gui.ensure_button(player)
+		gui.refresh_filters(player, true)
+	end
 end)
 
 script.on_event(defines.events.on_player_removed, function(event)
+	state.invalidate(storage.players[event.player_index])
 	storage.players[event.player_index] = nil
+	if storage.pending_filters then storage.pending_filters[event.player_index] = nil end
 	-- A new player may reuse the index before the deferred pass.
 	local pending = storage.pending
 	if pending and pending[1] then
@@ -202,6 +216,29 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 		local player = game.get_player(event.player_index)
 		if player then gui.recreate_button(player) end
 	end
+end)
+
+-- A research reset can send many events in a single tick. Refresh only open
+-- learned pickers, once, after other mods have updated their recipe flags.
+local function queue_filters(player)
+	local data = storage.players and storage.players[player.index]
+	if not data or data.show == 'all' or not player.gui.screen[gui.FRAME] then return end
+	storage.pending_filters = storage.pending_filters or {}
+	storage.pending_filters[player.index] = true
+	update_tick_handler()
+end
+script.on_event({defines.events.on_research_finished, defines.events.on_research_reversed,
+	defines.events.on_technology_effects_reset, defines.events.on_forces_merged}, function(event)
+	local force = event.force or event.destination or event.research.force
+	for _, player in pairs(force.connected_players) do queue_filters(player) end
+end)
+script.on_event(defines.events.on_player_changed_force, function(event)
+	local player = game.get_player(event.player_index)
+	if player then queue_filters(player) end
+end)
+script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, function(event)
+	local player = game.get_player(event.player_index)
+	if player then gui.resize(player) end
 end)
 
 script.on_event(defines.events.on_built_entity, on_built)
