@@ -6,7 +6,7 @@ local function bob_electrolyser_animation_facing(directory, tier, tint, facing)
     layers = {
       -- Base
       {
-        filename = directory .. "/electrolyser-" .. tier .. "-base.png",
+        filename = directory .. "/electrolyser-" .. tier .. "-base-baked.png",
         x = 272 * facing,
         width = 272,
         height = 260,
@@ -17,23 +17,13 @@ local function bob_electrolyser_animation_facing(directory, tier, tint, facing)
       -- Mask
       {
         filename = directory .. "/electrolyser-" .. tier .. "-mask.png",
+        blend_mode = "additive",
         x = 272 * facing,
         width = 272,
         height = 260,
         frame_count = 1,
         shift = util.by_pixel(17, 0),
         tint = tint,
-        scale = 0.5,
-      },
-      -- Highlights
-      {
-        filename = directory .. "/electrolyser-" .. tier .. "-highlights.png",
-        x = 272 * facing,
-        width = 272,
-        height = 260,
-        frame_count = 1,
-        shift = util.by_pixel(17, 0),
-        blend_mode = "additive",
         scale = 0.5,
       },
       -- Shadow

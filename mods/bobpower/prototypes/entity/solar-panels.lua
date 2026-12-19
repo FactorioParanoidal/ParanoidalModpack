@@ -8,7 +8,7 @@ if settings.startup["bobmods-power-solar"].value == true then
     layers = {
       -- Base
       {
-        filename = "__base__/graphics/entity/solar-panel/solar-panel.png",
+        filename = "__bobpower__/graphics/solar-panel/solar-panel-baked.png",
         priority = "high",
         width = 230,
         height = 224,
@@ -18,21 +18,12 @@ if settings.startup["bobmods-power-solar"].value == true then
       -- Mask
       {
         filename = "__bobpower__/graphics/solar-panel/solar-panel-mask.png",
+        blend_mode = "additive",
         priority = "high",
         width = 230,
         height = 224,
         shift = util.by_pixel(-3, 3.5),
         tint = util.copy(bobmods.lib.standard_tier_colors[2]), -- T2
-        scale = 0.5,
-      },
-      -- Highlights
-      {
-        filename = "__bobpower__/graphics/solar-panel/solar-panel-highlights.png",
-        priority = "high",
-        width = 230,
-        height = 224,
-        shift = util.by_pixel(-3, 3.5),
-        blend_mode = "additive",
         scale = 0.5,
       },
       -- Shadow
@@ -81,7 +72,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__bobpower__/graphics/solar-panel-small/base/solar-panel-small.png",
+            filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-baked.png",
             priority = "high",
             width = 180,
             height = 150,
@@ -91,21 +82,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 180,
             height = 150,
             shift = util.by_pixel(5, 0.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[2]), -- T2
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-highlights.png",
-            priority = "high",
-            width = 180,
-            height = 150,
-            shift = util.by_pixel(5, 0.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -158,7 +140,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__bobpower__/graphics/solar-panel-large/base/solar-panel-large.png",
+            filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-baked.png",
             priority = "high",
             width = 308,
             height = 274,
@@ -168,21 +150,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 308,
             height = 274,
             shift = util.by_pixel(5, 3.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[2]), -- T2
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-highlights.png",
-            priority = "high",
-            width = 308,
-            height = 274,
-            shift = util.by_pixel(5, 3.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -235,7 +208,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__bobpower__/graphics/solar-panel-small/base/solar-panel-small.png",
+            filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-baked.png",
             priority = "high",
             width = 180,
             height = 150,
@@ -245,21 +218,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 180,
             height = 150,
             shift = util.by_pixel(5, 0.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[3]), -- T3
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-highlights.png",
-            priority = "high",
-            width = 180,
-            height = 150,
-            shift = util.by_pixel(5, 0.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -312,7 +276,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__base__/graphics/entity/solar-panel/solar-panel.png",
+            filename = "__bobpower__/graphics/solar-panel/solar-panel-baked.png",
             priority = "high",
             width = 230,
             height = 224,
@@ -322,21 +286,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel/solar-panel-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 230,
             height = 224,
             shift = util.by_pixel(-3, 3.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[3]), -- T3
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel/solar-panel-highlights.png",
-            priority = "high",
-            width = 230,
-            height = 224,
-            shift = util.by_pixel(-3, 3.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -389,7 +344,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__bobpower__/graphics/solar-panel-large/base/solar-panel-large.png",
+            filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-baked.png",
             priority = "high",
             width = 308,
             height = 274,
@@ -399,21 +354,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 308,
             height = 274,
             shift = util.by_pixel(5, 3.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[3]), -- T3
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-highlights.png",
-            priority = "high",
-            width = 308,
-            height = 274,
-            shift = util.by_pixel(5, 3.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -466,7 +412,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__bobpower__/graphics/solar-panel-small/base/solar-panel-small.png",
+            filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-baked.png",
             priority = "high",
             width = 180,
             height = 150,
@@ -476,21 +422,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 180,
             height = 150,
             shift = util.by_pixel(5, 0.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[4]), -- T4
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel-small/solar-panel-small-highlights.png",
-            priority = "high",
-            width = 180,
-            height = 150,
-            shift = util.by_pixel(5, 0.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -541,7 +478,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__base__/graphics/entity/solar-panel/solar-panel.png",
+            filename = "__bobpower__/graphics/solar-panel/solar-panel-baked.png",
             priority = "high",
             width = 230,
             height = 224,
@@ -551,21 +488,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel/solar-panel-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 230,
             height = 224,
             shift = util.by_pixel(-3, 3.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[4]), -- T4
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel/solar-panel-highlights.png",
-            priority = "high",
-            width = 230,
-            height = 224,
-            shift = util.by_pixel(-3, 3.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
@@ -617,7 +545,7 @@ if settings.startup["bobmods-power-solar"].value == true then
         layers = {
           -- Base
           {
-            filename = "__bobpower__/graphics/solar-panel-large/base/solar-panel-large.png",
+            filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-baked.png",
             priority = "high",
             width = 308,
             height = 274,
@@ -627,21 +555,12 @@ if settings.startup["bobmods-power-solar"].value == true then
           -- Mask
           {
             filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-mask.png",
+            blend_mode = "additive",
             priority = "high",
             width = 308,
             height = 274,
             shift = util.by_pixel(5, 3.5),
             tint = util.copy(bobmods.lib.standard_tier_colors[4]), -- T4
-            scale = 0.5,
-          },
-          -- Highlights
-          {
-            filename = "__bobpower__/graphics/solar-panel-large/solar-panel-large-highlights.png",
-            priority = "high",
-            width = 308,
-            height = 274,
-            shift = util.by_pixel(5, 3.5),
-            blend_mode = "additive",
             scale = 0.5,
           },
           -- Shadow
