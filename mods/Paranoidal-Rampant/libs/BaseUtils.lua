@@ -526,7 +526,9 @@ function baseUtils.recycleBases(universe)
 		if base then
 			local map = universe.maps[base.mapIndex]
             local belongs = map and base.mapGeneration == map.baseGeneration
-            if belongs then
+            -- Disabling new enemies stops assignment, not retirement. Do not
+            -- repair or reassign a live base while that feature is disabled.
+            if belongs and universe.NEW_ENEMIES then
                 chunkPropertyUtils.primaryCounts(base)
                 for chunk in pairs(base.chunks) do
                     local owner = getChunkBase(map, chunk)

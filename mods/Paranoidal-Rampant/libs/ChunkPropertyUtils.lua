@@ -4,6 +4,7 @@ end
 local chunkPropertyUtils = {}
 
 local constants = require("Constants")
+local chunkQueue = require("ChunkQueue")
 
 -- constants
 
@@ -375,6 +376,8 @@ function chunkPropertyUtils.setPathRating(map, chunk, value)
 end
 
 function chunkPropertyUtils.addDeathGenerator(map, chunk, value)
+    -- A saved route or a disbanding group can outlive its last known square.
+    if not chunkQueue.isLive(map, chunk) then return end
     map.chunkToDeathGenerator[chunk] = (map.chunkToDeathGenerator[chunk] or 0) + value
 end
 
@@ -408,7 +411,7 @@ end
 function chunkPropertyUtils.addSquadToChunk(map, chunk, squad)
     local chunkToSquad = map.chunkToSquad
 
-    if (chunk ~= -1) and (squad.chunk ~= chunk) then
+    if squad.chunk ~= chunk and chunkQueue.isLive(map, chunk) then
         chunkPropertyUtils.removeSquadFromChunk(map, squad)
         local squads = chunkToSquad[chunk]
         if not squads then
@@ -424,9 +427,9 @@ function chunkPropertyUtils.removeSquadsFromChunk(map, chunk)
     local chunkToSquad = map.chunkToSquad
     local squads = chunkToSquad[chunk]
 	if squads then
-		for groupNumber, squad in pairs(squads) do
-			squad.chunk = nil
-		end
+        for _, squad in pairs(squads) do
+            if squad.chunk == chunk then squad.chunk = nil end
+        end
 		chunkToSquad[chunk] = nil
 	end	
 end
@@ -436,10 +439,48 @@ function chunkPropertyUtils.removeSquadFromChunk(map, squad)
     local chunk = squad.chunk
     squad.chunk = nil
     local squads = chunkToSquad[chunk]
-    if squads then
+    if squads and squads[squad.groupNumber] == squad then
         squads[squad.groupNumber] = nil
         if next(squads) == nil then
             chunkToSquad[chunk] = nil
+        end
+    end
+end
+
+-- Older saves can have traces under -1 or a removed object, outside every
+-- live queue. Walk those two indices once, on the map's own resource turn.
+-- A saved cursor is a candidate, never permission to call next on a dead key.
+function chunkPropertyUtils.repairTraces(map)
+    local sweep = map.traceSweep or {}
+    map.traceSweep = sweep
+    local index = sweep.squads and map.chunkToSquad or map.chunkToDeathGenerator
+    for _ = 1, 16 do
+        local c = sweep.key
+        if not c or not index[c] then c = next(index) end
+        local following
+        if c then
+            following = next(index, c)
+            if not chunkQueue.isLive(map, c) then
+                if sweep.squads then
+                    -- Charge even a large bucket one member at a time. Never
+                    -- cancel the mission or erase an already updated binding.
+                    local bucket = index[c]
+                    local id, squad = next(bucket)
+                    if id then
+                        if squad.chunk == c then squad.chunk = nil end
+                        bucket[id] = nil
+                    end
+                    if next(bucket) then following = c else index[c] = nil end
+                else
+                    index[c] = nil
+                end
+            end
+        end
+        sweep.key = following
+        if not following then
+            if sweep.squads then map.traceSweep = true; return end
+            sweep.squads = true
+            index = map.chunkToSquad
         end
     end
 end

@@ -466,6 +466,12 @@ function mapProcessor.scanEnemyMap(map, tick)
 end
 
 function mapProcessor.scanResourceMap(map, tick)
+    -- Sleeping maps still receive resource turns, even with no live chunks.
+    -- Their normal active-map cleanup may never run again after a contraction.
+    if map.suspended and map ~= map.universe.activeMap then
+        chunkQueue.maintain(map, mapUtils.discardChunkState)
+    end
+    if map.traceSweep ~= true then chunkPropertyUtils.repairTraces(map) end
     if (map.nextProcessMap == tick) or (map.nextPlayerScan == tick) or
         (map.nextEnemyScan == tick) or (map.nextChunkProcess == tick)
     then
@@ -516,13 +522,12 @@ function mapProcessor.processActiveNests(universe, tick)
         universe.processActiveNestIterator = nil
     else
         universe.processActiveNestIterator = next(processActiveNest, chunk)
-        if chunkPack.tick < tick  then
-            local map = chunkPack.map
-            if (not map) or (not map.surface) or (not map.surface.valid)
-                    or universe.maps[map.surface.index] ~= map or not chunkQueue.isLive(map, chunk) then
-                processActiveNest[chunk] = nil
-                return
-            end
+        -- A retired map must not be pinned until the next activity deadline.
+        local map = chunkPack.map
+        if not map or not map.surface or not map.surface.valid
+                or universe.maps[map.surface.index] ~= map or not chunkQueue.isLive(map, chunk) then
+            processActiveNest[chunk] = nil
+        elseif chunkPack.tick < tick then
             processNestActiveness(map, chunk)
             if (getNestActiveness(map, chunk) == 0) and (getRaidNestActiveness(map, chunk) == 0) then
                 processActiveNest[chunk] = nil

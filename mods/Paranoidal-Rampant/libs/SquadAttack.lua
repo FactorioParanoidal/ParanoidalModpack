@@ -10,6 +10,7 @@ squadAttack.task = task
 local constants = require("Constants")
 local customAlerts = require("CustomAlerts")
 local mapUtils = require("MapUtils")
+local chunkQueue = require("ChunkQueue")
 local movementUtils = require("MovementUtils")
 local mathUtils = require("MathUtils")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
@@ -202,14 +203,18 @@ local function settleMove(map, squad)
         scoreFunction = scoreResourceLocationKamikaze
     end
 	
-	if chunk==-1 then	--bitters found unregistered chunk, and stopped on it... yes, this is really possible...
-		chunk = squad.prevChunk
-	end
-    addDeathGenerator(map, chunk, SQUAD_PATH_DEATH_PHEROMONE_GENERATOR_AMOUNT)			-- FIVE_DEATH_PHEROMONE_GENERATOR_AMOUNT
-    addSquadToChunk(map, chunk, squad)
-	if squad.prevChunk and (chunk == squad.prevChunk) then
-		--game.print("settleMove, chunk = squad.prevChunk ("..chunk.x..","..chunk.y..")")	-- debug
-	else	
+    -- The group may finish on unregistered ground. Keep the paid mission
+    -- and its real position, but never borrow a replacement at the old x/y.
+    if not chunkQueue.isLive(map, squad.prevChunk) then squad.prevChunk = -1 end
+    if squad.lastValidChunk and not chunkQueue.isLive(map, squad.lastValidChunk) then
+        squad.lastValidChunk = nil
+    end
+    if chunk == -1 then chunk = squad.prevChunk end
+    if chunk ~= -1 then
+        addDeathGenerator(map, chunk, SQUAD_PATH_DEATH_PHEROMONE_GENERATOR_AMOUNT)
+        addSquadToChunk(map, chunk, squad)
+    end
+    if chunk ~= squad.prevChunk then
 		if validFunction(map, chunk) then
 			squad.lastValidChunk = chunk
 		end	
@@ -223,10 +228,7 @@ local function settleMove(map, squad)
     local position
     local surface = map.surface
 
-	if squad.settleFirstChance 
-		and squad.lastValidChunk 
-		and ((squad.lastValidChunk.x == chunk.x) and (squad.lastValidChunk.y == chunk.y))
-		then
+    if squad.settleFirstChance and squad.lastValidChunk == chunk then
 		settleHere(map, group, squad, true)
 	elseif distance >= squad.maxDistance then
 		if getNestCount(map, chunk) == 0 then
@@ -1135,6 +1137,9 @@ function squadAttack.squadDispatch(map, squad)
     if not squad or (squad.nextCommandTick and game.tick < squad.nextCommandTick) then return end
     local group = squad.group
     if task.owns(map, squad, group) then
+        if squad.chunk and squad.chunk ~= -1 and not chunkQueue.isLive(map, squad.chunk) then
+            removeSquadFromChunk(map, squad)
+        end
 		local members
 		if not squad.detected then
 			members = group.members

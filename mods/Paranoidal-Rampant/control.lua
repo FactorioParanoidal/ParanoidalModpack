@@ -317,6 +317,7 @@ local function prepMap(surface, manual)
     map.chunkToPassable = {}
     map.chunkToPathRating = {}
     map.chunkToDeathGenerator = {}
+    map.traceSweep = true -- only inherited indices can contain retired traces
     map.chunkToDrained = {}
     map.chunkToVictory = {}
     map.chunkToActiveNest = {}
@@ -1736,7 +1737,7 @@ script.on_event(defines.events.on_tick,
                         local generated = processPendingChunks(universe, tick, not indexing.indexing)
                         processScanChunks(universe, generated)
                         universe.processedChunks = universe.processedChunks + PROCESS_QUEUE_SIZE
-                        if universe.NEW_ENEMIES then
+                        if universe.NEW_ENEMIES or (universe.bases and next(universe.bases)) then
                             recycleBases(universe, tick)
                         end
                         chunkProcessor.indexExistingChunks(indexing, tick)
