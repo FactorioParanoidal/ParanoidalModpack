@@ -1,104 +1,37 @@
--- Factorio 2.1: base assembler pipe pictures are tables in assembler-pictures.lua (assemblerpipes.lua was removed).
-local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
-local function assembler2pipepictures() return table.deepcopy(base_assembler_pictures.assembler2pipepictures) end
-if settings.startup["bobmods-mining-steamminingdrills"].value == true then
-  data:extend({
-    {
-      type = "item",
-      name = "bob-steam-mining-drill",
-      icon = "__base__/graphics/icons/burner-mining-drill.png",
-      icon_size = 64,
-      subgroup = "extraction-machine",
-      order = "a[items]-a[steam-mining-drill]",
-      place_result = "bob-steam-mining-drill",
-      stack_size = 50,
-      drop_sound = {
-        filename = "__base__/sound/item/drill-inventory-move.ogg",
-        volume = 0.8,
-      },
-      inventory_move_sound = {
-        filename = "__base__/sound/item/drill-inventory-move.ogg",
-        volume = 0.8,
-      },
-      pick_sound = {
-        filename = "__base__/sound/item/drill-inventory-pickup.ogg",
-        volume = 0.8,
-      },
-      weight = 10000,
+data.raw.item["burner-mining-drill"].weight = 10000
+if not settings.startup["bobmods-mining-steamminingdrills"].value then return end
+local series = require("prototypes.series")
+local base_pictures = require("__base__.prototypes.entity.assembler-pictures")
+local name = "bob-steam-mining-drill"
+local item = series.item(name, "__base__/graphics/icons/burner-mining-drill.png", 64, "a[items]-a[steam-mining-drill]")
+item.weight = 10000
+local recipe = series.recipe(name, 1, { series.ingredient("burner-mining-drill", 1), series.ingredient("pipe", 2) })
+local drill = util.copy(data.raw["mining-drill"]["burner-mining-drill"])
+drill.name, drill.icon, drill.icons, drill.icon_size = name, item.icon, nil, item.icon_size
+drill.minable = { mining_time = 0.3, result = name }
+drill.max_health, drill.energy_usage, drill.mining_speed = 200, "600kW", 2
+drill.resource_searching_radius = 1.99
+drill.radius_visualisation_picture = {
+  filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-radius-visualization.png", width = 10, height = 10,
+}
+drill.energy_source = {
+  type = "fluid", effectivity = 1, emissions_per_minute = { pollution = 25 },
+  fluid_box = {
+    volume = 200, production_type = "input-output", filter = "steam",
+    pipe_connections = {
+      { flow_direction = "input-output", position = { 0.5, 0.5 }, direction = defines.direction.east },
+      { flow_direction = "input-output", position = { -0.5, 0.5 }, direction = defines.direction.west },
     },
-
-    {
-      type = "recipe",
-      name = "bob-steam-mining-drill",
-      enabled = false,
-      energy_required = 1,
-      ingredients = {
-        { type = "item", name = "burner-mining-drill", amount = 1 },
-        { type = "item", name = "pipe", amount = 2 },
-      },
-      results = { { type = "item", name = "bob-steam-mining-drill", amount = 1 } },
-    },
-
-    util.merge({
-      data.raw["mining-drill"]["burner-mining-drill"],
-      {
-        name = "bob-steam-mining-drill",
-        icon = "__base__/graphics/icons/burner-mining-drill.png",
-        icon_size = 64,
-        minable = { mining_time = 0.3, result = "bob-steam-mining-drill" },
-        max_health = 200,
-        energy_usage = "600kW",
-        mining_speed = 2,
-      },
-    }),
-  })
-  bobmods.lib.tech.add_recipe_unlock("steam-power", "bob-steam-mining-drill")
-  data.raw["mining-drill"]["bob-steam-mining-drill"].resource_searching_radius = 1.99
-  data.raw["mining-drill"]["bob-steam-mining-drill"].radius_visualisation_picture = {
-    filename = "__base__/graphics/entity/electric-mining-drill/electric-mining-drill-radius-visualization.png",
-    width = 10,
-    height = 10,
-  }
-  data.raw["mining-drill"]["bob-steam-mining-drill"].energy_source = {
-    type = "fluid",
-    effectivity = 1,
-    emissions_per_minute = { pollution = 25 }, --fairly sure this scales, so it would be 5 at level 1 speed.
-    fluid_box = {
-      volume = 200,
-      pipe_connections = {
-        { flow_direction = "input-output", position = { 0.5, 0.5 }, direction = defines.direction.east },
-        { flow_direction = "input-output", position = { -0.5, 0.5 }, direction = defines.direction.west },
-      },
-      pipe_covers = pipecoverspictures(),
-      pipe_picture = assembler2pipepictures(),
-      production_type = "input-output",
-      filter = "steam",
-    },
-    burns_fluid = false,
-    scale_fluid_usage = false,
-    fluid_usage_per_tick = (4 / 60),
-    maximum_temperature = 765,
-    smoke = {
-      {
-        name = "light-smoke",
-        frequency = 10 / 32,
-        starting_vertical_speed = 0.08,
-        starting_frame_deviation = 60,
-      },
-    },
-  }
-
-  --Change all the animation speeds from 0.5 to 4 (mining speed increases from 0.25 to 2)
-  local drill = data.raw["mining-drill"]["bob-steam-mining-drill"]
-  for _, set in pairs({drill.graphics_set, drill.graphics_set_flipped}) do
-    for _, direction in pairs(set.animation) do
-      for _, layer in pairs(direction.layers) do layer.animation_speed = 4 end
-    end
-  end
-
-  if feature_flags["space_travel"] then
-    data.raw["mining-drill"]["bob-steam-mining-drill"].surface_conditions = {}
+    pipe_covers = pipecoverspictures(), pipe_picture = util.copy(base_pictures.assembler2pipepictures),
+  },
+  burns_fluid = false, scale_fluid_usage = false, fluid_usage_per_tick = 4 / 60, maximum_temperature = 765,
+  smoke = { { name = "light-smoke", frequency = 10 / 32, starting_vertical_speed = 0.08, starting_frame_deviation = 60 } },
+}
+for _, set in pairs({ drill.graphics_set, drill.graphics_set_flipped }) do
+  for _, direction in pairs(set.animation) do
+    for _, layer in ipairs(direction.layers) do layer.animation_speed = 4 end
   end
 end
-
-data.raw.item["burner-mining-drill"].weight = 10000
+if feature_flags["space_travel"] then drill.surface_conditions = {} end
+data:extend({ item, recipe, drill })
+bobmods.lib.tech.add_recipe_unlock("steam-power", name)

@@ -1,246 +1,129 @@
-data.raw.item["electric-mining-drill"].order = "a[items]-b-0[electric-mining-drill]"
+local base_name = "electric-mining-drill"
+data.raw.item[base_name].order = "a[items]-b-0[electric-mining-drill]"
+local folder = "__bobmining__/graphics/entity/electric-mining-drill/"
+local bodies = { "east", "north", "west" }
+local facings = { "east", "south", "west" }
+local vanilla = data.raw["mining-drill"][base_name]
 
-local function add_mining_drill_color_masks(object, root1, root2, direction, mask_color)
-  if root2 == "working_visualisations" then
-    local direction2 = direction .. "_animation"
-
-    local setindex = 0
-    if root1 == "graphics_set" then
-      setindex = 7
-    else
-      setindex = 13
-    end
-
-    if not object[root1][root2][setindex][direction2].layers then
-      local layerfixbase = util.copy(object[root1][root2][setindex][direction2])
-      object[root1][root2][setindex][direction2] = {
-        layers = { layerfixbase },
-      }
-    end
-    if direction == "south" then
-      local basegraphics = util.copy(object[root1][root2][setindex][direction2].layers[2])
-      basegraphics.filename = "__bobmining__/graphics/entity/electric-mining-drill/electric-mining-drill-"
-        .. direction
-        .. "-front-mask.png"
-      basegraphics.tint = mask_color
-      if root1 == "wet_mining_graphics_set" then
-        basegraphics.height = object.graphics_set.working_visualisations[7][direction2].layers[2].height
-        basegraphics.width = object.graphics_set.working_visualisations[7][direction2].layers[2].width
-        basegraphics.shift = object.graphics_set.working_visualisations[7][direction2].layers[2].shift
-      end
-      table.insert(object[root1][root2][setindex][direction2].layers, basegraphics)
-    else
-      local basegraphics = util.copy(object[root1][root2][setindex][direction2].layers[1])
-      basegraphics.filename = "__bobmining__/graphics/entity/electric-mining-drill/electric-mining-drill-"
-        .. direction
-        .. "-front-mask.png"
-      basegraphics.tint = mask_color
-      if root1 == "wet_mining_graphics_set" then
-        if object.graphics_set.working_visualisations[7][direction2].layers then
-          basegraphics.height = object.graphics_set.working_visualisations[7][direction2].layers[1].height
-          basegraphics.width = object.graphics_set.working_visualisations[7][direction2].layers[1].width
-          basegraphics.shift = object.graphics_set.working_visualisations[7][direction2].layers[1].shift
-        else
-          basegraphics.height = object.graphics_set.working_visualisations[7][direction2].height
-          basegraphics.width = object.graphics_set.working_visualisations[7][direction2].width
-          basegraphics.shift = object.graphics_set.working_visualisations[7][direction2].shift
+-- The output is in front on the south view, behind the cover on the others.
+-- Select the actual fascia by filename: other mods may insert lights, bases or masks.
+local function fascia(set, direction, wet)
+  local suffix = "electric-mining-drill-" .. direction:sub(1, 1):upper() .. (wet and "-wet" or "") .. "-front.png"
+  local field = direction .. "_animation"
+  for _, visual in ipairs(set.working_visualisations or {}) do
+    local animation = visual[field]
+    if animation then
+      for _, sprite in ipairs(animation.layers or { animation }) do
+        if sprite.filename and sprite.filename:sub(-#suffix) == suffix then
+          if not animation.layers then
+            animation = { layers = { sprite } }
+            visual[field] = animation
+          end
+          return animation.layers, sprite
         end
       end
-      table.insert(object[root1][root2][setindex][direction2].layers, basegraphics)
     end
-  else
-    local basegraphics = util.copy(object[root1][root2][direction].layers[1])
-    basegraphics.tint = mask_color
-    if root1 == "graphics_set" then
-      basegraphics.filename = "__bobmining__/graphics/entity/electric-mining-drill/electric-mining-drill-"
-        .. direction
-        .. "-mask.png"
-    else
-      basegraphics.filename = "__bobmining__/graphics/entity/electric-mining-drill/electric-mining-drill-"
-        .. direction
-        .. "-wet-mask.png"
-    end
-    table.insert(object[root1][root2][direction].layers, 2, basegraphics)
   end
 end
 
-local firsttint = { r = 1, g = 0.7, b = 0.1, a = 1 }
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "graphics_set",
-  "animation",
-  "east",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "graphics_set",
-  "animation",
-  "north",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "graphics_set",
-  "animation",
-  "west",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "wet_mining_graphics_set",
-  "animation",
-  "east",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "wet_mining_graphics_set",
-  "animation",
-  "north",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "wet_mining_graphics_set",
-  "animation",
-  "west",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "graphics_set",
-  "working_visualisations",
-  "east",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "graphics_set",
-  "working_visualisations",
-  "south",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "graphics_set",
-  "working_visualisations",
-  "west",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "wet_mining_graphics_set",
-  "working_visualisations",
-  "east",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "wet_mining_graphics_set",
-  "working_visualisations",
-  "south",
-  firsttint
-)
-add_mining_drill_color_masks(
-  data.raw["mining-drill"]["electric-mining-drill"],
-  "wet_mining_graphics_set",
-  "working_visualisations",
-  "west",
-  firsttint
-)
+local first_tint = { r = 1, g = 0.7, b = 0.1, a = 1 }
+local area_masks = {}
+local function mask(sprite, suffix)
+  local result = util.copy(sprite)
+  result.filename = folder .. "electric-mining-drill-" .. suffix .. "-mask.png"
+  result.tint = first_tint
+  area_masks[result.filename] = folder .. "large-mining-drill-" .. suffix .. "-mask.png"
+  return result
+end
 
-local function set_electric_mining_drill_animation_speed(object, animation_speed)
-  if object.animation_speed then
-    object.animation_speed = animation_speed
-  end
-  if object.shift_animation_waypoint_stop_duration then
-    object.shift_animation_waypoint_stop_duration = 195 / animation_speed
-  end
-  if object.shift_animation_transition_duration then
-    object.shift_animation_transition_duration = 30 / animation_speed
-  end
-  for index, value in pairs(object) do
-    if type(value) == "table" then
-      set_electric_mining_drill_animation_speed(value, animation_speed)
+local function install_masks(set, wet, reference)
+  if not set then return end
+  for _, direction in ipairs(bodies) do
+    local view = set.animation and set.animation[direction]
+    local layers = view and view.layers
+    if layers and layers[1] and layers[1].filename then
+      table.insert(layers, 2, mask(layers[1], direction .. (wet and "-wet" or "")))
     end
+  end
+  for _, direction in ipairs(facings) do
+    local layers, frame = fascia(set, direction, wet)
+    if frame then
+      if not wet then reference[direction] = frame end
+      local dry = reference[direction]
+      if dry then
+        -- Both sets share the dry mask geometry; keep the wet frame's timing.
+        local overlay = mask(frame, direction .. "-front")
+        overlay.width, overlay.height, overlay.shift = dry.width, dry.height, util.copy(dry.shift)
+        layers[#layers + 1] = overlay
+      end
+    end
+  end
+end
+local reference = {}
+install_masks(vanilla.graphics_set, false, reference)
+install_masks(vanilla.wet_mining_graphics_set, true, reference)
+
+-- Only walk actual animation nodes. Do not descend into frame_sequences, sounds,
+-- connectors or other unrelated payloads of each copied prototype.
+local function style(animation, speed, inputs)
+  if not animation then return end
+  if animation.animation_speed then animation.animation_speed = speed end
+  local large = area_masks[animation.filename]
+  if large then
+    animation.tint = inputs.tint
+    if inputs.large_area then animation.filename = large end
+  end
+  if animation.layers then
+    for _, child in ipairs(animation.layers) do style(child, speed, inputs) end
+  end
+end
+
+local function style_set(set, speed, inputs)
+  if not set then return end
+  if set.shift_animation_waypoint_stop_duration then set.shift_animation_waypoint_stop_duration = 195 / speed end
+  if set.shift_animation_transition_duration then set.shift_animation_transition_duration = 30 / speed end
+  local animation = set.animation
+  if animation and animation.north then
+    for _, direction in ipairs({ "north", "east", "south", "west" }) do style(animation[direction], speed, inputs) end
+  else
+    style(animation, speed, inputs)
+  end
+  for _, visual in ipairs(set.working_visualisations or {}) do
+    style(visual.animation, speed, inputs)
+    style(visual.north_animation, speed, inputs)
+    style(visual.east_animation, speed, inputs)
+    style(visual.south_animation, speed, inputs)
+    style(visual.west_animation, speed, inputs)
   end
 end
 
 function bobmods.mining.electric_mining_drill(inputs)
-  local mining_drill = util.copy(data.raw["mining-drill"]["electric-mining-drill"])
-  mining_drill.name = inputs.name
-  mining_drill.minable.result = inputs.name
-  mining_drill.icon = inputs.icon
-  mining_drill.max_health = inputs.max_health or 300
-
-  mining_drill.energy_usage = inputs.energy_usage or "100kW"
-  mining_drill.mining_speed = inputs.mining_speed or 0.5
-  mining_drill.module_slots = inputs.module_slots or 3
-  mining_drill.resource_searching_radius = inputs.resource_searching_radius or 2.49
-  mining_drill.circuit_wire_max_distance = inputs.circuit_wire_max_distance or default_circuit_wire_max_distance
-  mining_drill.next_upgrade = inputs.next_upgrade
-
-  mining_drill.energy_source.emissions_per_minute = inputs.emissions_per_minute or { pollution = 10 }
-
-  mining_drill.icons_positioning = {
-    {
-      inventory_index = defines.inventory.mining_drill_modules,
-      shift = { 0, 0.7 },
-    },
-  }
-  if inputs.module_slots == 5 or inputs.module_slots == 6 then
-    mining_drill.icons_positioning[1].max_icons_per_row = 3
+  local drill = util.copy(data.raw["mining-drill"][base_name])
+  drill.name = inputs.name
+  if drill.minable.results then
+    for _, product in ipairs(drill.minable.results) do
+      if product.type ~= "fluid" and product.name == base_name then product.name = inputs.name end
+    end
+  else
+    drill.minable.result = inputs.name
   end
-  if inputs.module_slots > 4 then
-    mining_drill.icons_positioning[1].multi_row_initial_height_modifier = -0.3
-  end
-
-  set_electric_mining_drill_animation_speed(mining_drill, inputs.animation_speed * 0.8)
-
-  mining_drill.graphics_set.animation.east.layers[2].tint = inputs.tint
-  mining_drill.graphics_set.animation.north.layers[2].tint = inputs.tint
-  mining_drill.graphics_set.animation.west.layers[2].tint = inputs.tint
-  mining_drill.graphics_set.working_visualisations[7].east_animation.layers[2].tint = inputs.tint
-  mining_drill.graphics_set.working_visualisations[7].south_animation.layers[3].tint = inputs.tint
-  mining_drill.graphics_set.working_visualisations[7].west_animation.layers[2].tint = inputs.tint
-  mining_drill.wet_mining_graphics_set.animation.east.layers[2].tint = inputs.tint
-  mining_drill.wet_mining_graphics_set.animation.north.layers[2].tint = inputs.tint
-  mining_drill.wet_mining_graphics_set.animation.west.layers[2].tint = inputs.tint
-  mining_drill.wet_mining_graphics_set.working_visualisations[13].east_animation.layers[2].tint = inputs.tint
-  mining_drill.wet_mining_graphics_set.working_visualisations[13].south_animation.layers[3].tint = inputs.tint
-  mining_drill.wet_mining_graphics_set.working_visualisations[13].west_animation.layers[2].tint = inputs.tint
-
-  if inputs.large_area == true then
-    mining_drill.graphics_set.animation.east.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-east-mask.png"
-    mining_drill.graphics_set.animation.north.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-north-mask.png"
-    mining_drill.graphics_set.animation.west.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-west-mask.png"
-    mining_drill.graphics_set.working_visualisations[7].east_animation.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-east-front-mask.png"
-    mining_drill.graphics_set.working_visualisations[7].south_animation.layers[3].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-south-front-mask.png"
-    mining_drill.graphics_set.working_visualisations[7].west_animation.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-west-front-mask.png"
-    mining_drill.wet_mining_graphics_set.animation.east.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-east-wet-mask.png"
-    mining_drill.wet_mining_graphics_set.animation.north.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-north-wet-mask.png"
-    mining_drill.wet_mining_graphics_set.animation.west.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-west-wet-mask.png"
-    mining_drill.wet_mining_graphics_set.working_visualisations[13].east_animation.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-east-front-mask.png"
-    mining_drill.wet_mining_graphics_set.working_visualisations[13].south_animation.layers[3].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-south-front-mask.png"
-    mining_drill.wet_mining_graphics_set.working_visualisations[13].west_animation.layers[2].filename =
-      "__bobmining__/graphics/entity/electric-mining-drill/large-mining-drill-west-front-mask.png"
-  end
-
-  if mods["Krastorio2"] then
-    mining_drill.fast_replaceable_group = "electric-mining-drill"
-  end
-
-  return mining_drill
+  if inputs.icon then drill.icon, drill.icons, drill.icon_size = inputs.icon, nil, inputs.icon_size or 64 end
+  drill.max_health = inputs.max_health or 300
+  drill.energy_usage = inputs.energy_usage or "100kW"
+  drill.mining_speed = inputs.mining_speed or 0.5
+  drill.module_slots = inputs.module_slots or 3
+  drill.resource_searching_radius = inputs.resource_searching_radius or 2.49
+  drill.circuit_wire_max_distance = inputs.circuit_wire_max_distance or default_circuit_wire_max_distance
+  drill.next_upgrade = inputs.next_upgrade
+  drill.energy_source.emissions_per_minute = inputs.emissions_per_minute or { pollution = 10 }
+  local layout = { inventory_index = defines.inventory.mining_drill_modules, shift = { 0, 0.7 } }
+  if drill.module_slots == 5 or drill.module_slots == 6 then layout.max_icons_per_row = 3 end
+  if drill.module_slots > 4 then layout.multi_row_initial_height_modifier = -0.3 end
+  drill.icons_positioning = { layout }
+  local speed = (inputs.animation_speed or 1) * 0.8
+  if speed <= 0 then speed = 0.8 end
+  style_set(drill.graphics_set, speed, inputs)
+  style_set(drill.wet_mining_graphics_set, speed, inputs)
+  if mods["Krastorio2"] then drill.fast_replaceable_group = base_name end
+  return drill
 end

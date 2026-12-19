@@ -1,175 +1,45 @@
-if settings.startup["bobmods-mining-miningaxes"].value == true then
-  data.raw.technology["steel-axe"].upgrade = true
-  data.raw.technology["steel-axe"].effects[1].modifier = 0.5
-
-  if mods["bobplates"] then
-    data.raw.technology["steel-axe"].localised_name = { "technology-name.bob-bronze-axe" }
-    data.raw.technology["steel-axe"].prerequisites = { "bob-alloy-processing" }
-    data.raw.technology["steel-axe"].research_trigger.item = "bob-bronze-alloy"
-
-    data:extend({
-      {
-        type = "technology",
-        name = "bob-steel-axe-2",
-        localised_name = { "technology-name.steel-axe" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 0.5,
-          },
-        },
-        prerequisites = { "steel-axe", "steel-processing" },
-        research_trigger = { type = "craft-item", item = "steel-plate", count = 50 },
-        upgrade = true,
-      },
-      {
-        type = "technology",
-        name = "bob-steel-axe-3",
-        localised_name = { "technology-name.bob-cobalt-steel-axe" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 0.5,
-          },
-        },
-        prerequisites = { "bob-steel-axe-2", "bob-cobalt-processing" },
-        research_trigger = { type = "craft-item", item = "bob-cobalt-steel-alloy", count = 50 },
-        upgrade = true,
-      },
-      {
-        type = "technology",
-        name = "bob-steel-axe-4",
-        localised_name = { "technology-name.bob-titanium-axe" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 0.5,
-          },
-        },
-        prerequisites = { "bob-steel-axe-3", "bob-titanium-processing" },
-        research_trigger = { type = "craft-item", item = "bob-titanium-plate", count = 50 },
-        upgrade = true,
-      },
-      {
-        type = "technology",
-        name = "bob-steel-axe-5",
-        localised_name = { "technology-name.bob-tungsten-axe" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 1,
-          },
-        },
-        prerequisites = { "bob-steel-axe-4", "bob-tungsten-processing" },
-        research_trigger = { type = "craft-item", item = "tungsten-carbide", count = 50 },
-        upgrade = true,
-      },
-    })
-  else
-    data:extend({
-      {
-        type = "technology",
-        name = "bob-steel-axe-2",
-        localised_name = { "", { "technology-name.steel-axe" }, " 2" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 0.5,
-          },
-        },
-        prerequisites = { "steel-axe" },
-        unit = {
-          count = 150,
-          ingredients = {
-            { "automation-science-pack", 1 },
-            { "logistic-science-pack", 1 },
-          },
-          time = 30,
-        },
-        upgrade = true,
-      },
-      {
-        type = "technology",
-        name = "bob-steel-axe-3",
-        localised_name = { "", { "technology-name.steel-axe" }, " 3" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 0.5,
-          },
-        },
-        prerequisites = { "bob-steel-axe-2" },
-        unit = {
-          count = 250,
-          ingredients = {
-            { "automation-science-pack", 1 },
-            { "logistic-science-pack", 1 },
-          },
-          time = 30,
-        },
-        upgrade = true,
-      },
-      {
-        type = "technology",
-        name = "bob-steel-axe-4",
-        localised_name = { "", { "technology-name.steel-axe" }, " 4" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 0.5,
-          },
-        },
-        prerequisites = { "bob-steel-axe-3" },
-        unit = {
-          count = 250,
-          ingredients = {
-            { "automation-science-pack", 1 },
-            { "logistic-science-pack", 1 },
-            { "chemical-science-pack", 1 },
-          },
-          time = 40,
-        },
-        upgrade = true,
-      },
-      {
-        type = "technology",
-        name = "bob-steel-axe-5",
-        localised_name = { "", { "technology-name.steel-axe" }, " 5" },
-        icon_size = 256,
-        icon = "__base__/graphics/technology/steel-axe.png",
-        effects = {
-          {
-            type = "character-mining-speed",
-            modifier = 1,
-          },
-        },
-        prerequisites = { "bob-steel-axe-4" },
-        unit = {
-          count = 250,
-          ingredients = {
-            { "automation-science-pack", 1 },
-            { "logistic-science-pack", 1 },
-            { "chemical-science-pack", 1 },
-            { "production-science-pack", 1 },
-          },
-          time = 50,
-        },
-        upgrade = true,
-      },
-    })
-  end
+if not settings.startup["bobmods-mining-miningaxes"].value then return end
+local series = require("prototypes.series")
+local base = data.raw.technology["steel-axe"]
+base.upgrade = true
+for _, effect in ipairs(base.effects or {}) do
+  if effect.type == "character-mining-speed" then effect.modifier = 0.5; break end
 end
+
+local materials = {
+  { "steel-axe", "steel-processing", "steel-plate" },
+  { "bob-cobalt-steel-axe", "bob-cobalt-processing", "bob-cobalt-steel-alloy" },
+  { "bob-titanium-axe", "bob-titanium-processing", "bob-titanium-plate" },
+  { "bob-tungsten-axe", "bob-tungsten-processing", "tungsten-carbide" },
+}
+if mods["bobplates"] then
+  base.localised_name = { "technology-name.bob-bronze-axe" }
+  local prerequisites = {}
+  for _, name in ipairs(base.prerequisites or {}) do
+    if name ~= "steel-processing" and name ~= "bob-alloy-processing" then prerequisites[#prerequisites + 1] = name end
+  end
+  prerequisites[#prerequisites + 1] = "bob-alloy-processing"
+  base.prerequisites = prerequisites
+  local trigger = base.research_trigger
+  if trigger and trigger.type == "craft-item" and trigger.item == "steel-plate" then trigger.item = "bob-bronze-alloy" end
+end
+
+local technologies, previous = {}, "steel-axe"
+for index, material in ipairs(materials) do
+  local level = index + 1
+  local tech = {
+    type = "technology", name = "bob-steel-axe-" .. level, upgrade = true,
+    icon_size = 256, icon = "__base__/graphics/technology/steel-axe.png",
+    prerequisites = { previous }, effects = { { type = "character-mining-speed", modifier = level == 5 and 1 or 0.5 } },
+  }
+  if mods["bobplates"] then
+    tech.localised_name = { "technology-name." .. material[1] }
+    tech.prerequisites[2] = material[2]
+    tech.research_trigger = { type = "craft-item", item = material[3], count = 50 }
+  else
+    tech.localised_name = { "", { "technology-name.steel-axe" }, " " .. level }
+    tech.unit = series.unit(index == 1 and 150 or 250, math.max(2, index), math.max(30, level * 10))
+  end
+  technologies[index], previous = tech, tech.name
+end
+data:extend(technologies)
