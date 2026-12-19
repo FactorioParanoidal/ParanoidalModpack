@@ -304,6 +304,7 @@ end
 local registries = raw["mod-data"] or {}
 local fmd = registries["automatic-cursed-fmd"]
 local normal_result = registries["ic-normal-result"]
+local retired = require("removals.retired-skins")
 local deleted_recipes, deleted_items, recycling_source = {}, {}, {}
 local recipe_count = 0
 for _, group in ipairs(groups) do
@@ -329,7 +330,7 @@ for _, group in ipairs(groups) do
             recipe_count = recipe_count + 1
         end
         for name, kind in pairs(group.entities) do
-            raw[kind][name] = nil
+            retired.remove(kind, name)
             if kind == "mining-drill" and fmd then fmd.data.drills[name] = nil end
         end
         for _, name in ipairs(group.extra.fluids or {}) do raw.fluid[name] = nil end

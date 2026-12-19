@@ -1,6 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
+  Graphics:
+    - Resolve shared Reskins icons in the atlas pass. Retire only unreferenced generated effects of removed machines, preserving dependencies of surviving skins.
+    - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
+    - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
   Changes:
+    - Bake induction furnace ports into both hull orientations, including the second input on tier 4. Keep shadows separate.
+    - Share C1 motion between the original and Reskins composite bodies for the butchery and three refugiums.
     - Unroll five rubber instead of four per roll. Four silver, gold or platinum wire coils now yield 12 wires instead of 16.
     - Strand casting machine IV uses 300 kW instead of 250 kW. Ceramic filtration recovers 180 of 200 coolant in four seconds instead of 160 in 3.5 seconds.
     - Tungsten casting powder batches yield 24 with cobalt, 26 with nickel or 28 with zinc, with unchanged inputs.
@@ -76,6 +82,10 @@ Version: 8.1.32
     - Paranoidal: Use the 18 unique pellet press shadow cells in the full 60-step atlas cycle and drop the superseded late induction shadow rules.
     - Paranoidal: Omit the empty north/south loader shell back patches and store one repeated tier-overlay cell per fluid boiler direction.
     - Paranoidal: Remove two unused transparent PNGs and the empty Beta 8 beacon layers. Use the Core empty image for the retained sprite placeholders and atlas aliases.
+    - Paranoidal: Keep menu overrides and atlas routes consistent with the final Reskins icon bakes.
+    - Paranoidal: Remove the casting machine highlight atlas redirect and its superseded packed texture after baking the exact frame sequence.
+    - Paranoidal: Keep the salination plant neutral bake split into static and animated portions, with an intact still frame for defect previews.
+    - Paranoidal: Split the new baked bases for the previously revised Reskins machines and retain their intact still previews for IC.
     - Use the perforated rubber icon for plain rubber, its recipes and recycling; retain recipe marks and remove the two superseded pack PNGs.
     - Use one titanium ingot image for all three smelting routes while retaining their Roman numerals.
     - Use the same sharp carbon base for all three purification recipes and remove the old 32 px PNG.

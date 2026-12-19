@@ -448,8 +448,6 @@ require("prototypes.tips-and-tricks.railway.railway")
 require("removals.tips-and-tricks")
 -- Иконки и цвет в трубах расплавов олова и хрома как в Beta 8.
 require("tweaks.custom.molten-tin-chrome-beta8")
--- Локальные иконки Reskins Library, включая слои рецептов и копии прототипов.
-require("tweaks.custom.reskins-library-icons")
 -- Картинка на конвейере/земле = итоговая иконка у согласованных сплавов и деталей; после всех замен иконок.
 require("tweaks.item.pictures-follow-icon")
 -- Factorio 2.1: отражение (F/V) всех машин с трубами, как в 2.0 (решение D30 «А»).
@@ -458,7 +456,7 @@ require("tweaks.entity.crafting-machine-mirroring")
 require("tweaks.entity.spawners-2-0")
 -- Factorio 2.1: у вагонов нет max_speed — поезд идёт со скоростью своих локомотивов (решение G22 «А»).
 require("tweaks.entity.wagon-max-speed-2-1")
--- Оптимизация атласов графики: после всех правок, создающих и копирующих прототипы и иконки.
+-- Атласы, локальные иконки Reskins и освобождение эффектов снятых с игры машин.
 require("tweaks.custom.graphics-atlas")
 -- Собственные изображения поверх оригинальных пакетов Reskins; после сравнения путей атласа.
 require("tweaks.custom.reskins-overrides")

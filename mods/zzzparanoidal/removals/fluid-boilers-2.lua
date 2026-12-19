@@ -40,7 +40,8 @@ for name, technology in pairs(data.raw.technology) do
 end
 for name in pairs(recipes) do data.raw.recipe[name] = nil end
 for name in pairs(technologies) do data.raw.technology[name] = nil end
+local retired = require("removals.retired-skins")
 for name in pairs(items) do
     data.raw.item[name] = nil
-    data.raw.boiler[name] = nil
+    retired.remove("boiler", name)
 end

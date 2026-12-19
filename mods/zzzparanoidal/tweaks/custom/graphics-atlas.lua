@@ -169,6 +169,12 @@ for old, target in pairs(pipe_graphics.icon_remap) do
 	if mods[target[2]] then remap[old] = target[1] end
 end
 
+-- Shared item artwork precedes file deduplication and downscaling. Compose
+-- the maps once instead of traversing all prototypes a second time.
+for old, target in pairs(require("tweaks.custom.reskins-library-icons")) do
+	remap[old] = remap[target] or target
+end
+
 local function fix_icon(t, key, size_key)
 	local size = t[size_key] or 64
 	local entry = D.icons[t[key] .. "|" .. size]
@@ -181,6 +187,9 @@ local function fix_icon(t, key, size_key)
 	inc("icons_downscaled")
 end
 
+-- Treat retained prototypes as roots. A shared death effect keeps its own
+-- redirected explosions and particles, even across a chain of references.
+local pending = require("removals.retired-skins").candidates()
 local visited = {}
 local function walk(t)
 	if visited[t] then return end
@@ -189,6 +198,11 @@ local function walk(t)
 	for key, value in pairs(t) do
 		local kind = type(value)
 		if kind == "string" then
+			local effect = pending[value]
+			if effect then
+				pending[value] = nil
+				walk(effect)
+			end
 			local target = remap[value]
 			if target then
 				t[key] = target
@@ -220,9 +234,13 @@ local function walk(t)
 end
 
 for _, prototypes in pairs(data.raw) do
-	for _, prototype in pairs(prototypes) do
-		walk(prototype)
+	for name, prototype in pairs(prototypes) do
+		if pending[name] ~= prototype then walk(prototype) end
 	end
+end
+for name, effect in pairs(pending) do
+	data.raw[effect.type][name] = nil
+	inc("retired_" .. effect.type)
 end
 
 local parts = {}
