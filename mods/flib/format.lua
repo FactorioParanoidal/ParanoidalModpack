@@ -28,21 +28,25 @@ local suffix_list = {
 function flib_format.number(amount, append_suffix, fixed_precision)
   local suffix = ""
   if append_suffix then
+    local magnitude = math.abs(amount)
     for _, data in ipairs(suffix_list) do
-      if math.abs(amount) >= data[2] then
+      if magnitude >= data[2] then
         amount = amount / data[2]
         suffix = " " .. data[1]
         break
       end
     end
     if not fixed_precision then
-      amount = math.floor(amount * 10) / 10
+      -- Truncate toward zero on both sides: a small deficit must not look
+      -- larger than the corresponding surplus.
+      amount = (amount < 0 and math.ceil(amount * 10) or math.floor(amount * 10)) / 10
+      if amount == 0 then amount = 0 end -- Do not display -0.
     end
   end
   local formatted, k = tostring(amount), nil
   if fixed_precision then
     -- Show the number with fixed width precision
-    local len_before = #tostring(math.floor(amount))
+    local len_before = #tostring(math.floor(math.abs(amount))) + (amount < 0 and 1 or 0)
     local len_after = math.max(0, fixed_precision - len_before - 1)
     formatted = string.format("%." .. len_after .. "f", amount)
   end
@@ -56,7 +60,7 @@ function flib_format.number(amount, append_suffix, fixed_precision)
   return formatted .. suffix
 end
 
---- Convert the given tick or game.tick into "[hh:]mm:ss" format.
+--- Convert the given tick or game.ticks_played into "[hh:]mm:ss" format.
 --- @param tick uint?
 --- @param include_leading_zeroes boolean?
 --- @return string

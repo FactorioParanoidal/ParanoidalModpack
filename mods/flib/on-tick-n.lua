@@ -64,7 +64,7 @@ end
 --- @param ident flib.OnTickNTaskID The identifier object for the task, as returned from `on-tick-n.add`.
 function on_tick_n.remove(ident)
   local flib = storage.__flib
-  local tick_list = flib.on_tick_n[ident.tick]
+  local tick_list = flib and flib.on_tick_n and flib.on_tick_n[ident.tick]
   if not tick_list or tick_list[ident.index] == nil then
     return false
   end
@@ -76,7 +76,12 @@ function on_tick_n.remove(ident)
 
   tick_list[ident.index] = nil
   if tick_tokens then tick_tokens[ident.index] = nil end
-
+  -- Ticks may be scheduled far in the future. Do not retain empty buckets
+  -- for cancelled work. The serial still protects a reused slot.
+  if table_size(tick_list) == 0 then
+    flib.on_tick_n[ident.tick] = nil
+    if tick_tokens then flib.on_tick_n_tokens[ident.tick] = nil end
+  end
   return true
 end
 

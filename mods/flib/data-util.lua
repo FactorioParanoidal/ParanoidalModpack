@@ -5,7 +5,21 @@
 --- @class flib_data_util
 local flib_data_util = {}
 
---- Copy a prototype, assigning a new name and minable properties.
+local function retarget_products(def, old_name, new_name)
+  if def.result == old_name then def.result = new_name end
+  if def.results then
+    for _, result in pairs(def.results) do
+      if result.name == old_name then
+        result.name = new_name
+      elseif not result.name and result[1] == old_name then
+        result[1] = new_name
+      end
+    end
+  end
+  if def.main_product == old_name then def.main_product = new_name end
+end
+
+--- Copy a prototype, retargeting its own products but not unrelated byproducts.
 --- @param prototype table
 --- @param new_name string string
 --- @param remove_icon? boolean
@@ -13,26 +27,12 @@ local flib_data_util = {}
 function flib_data_util.copy_prototype(prototype, new_name, remove_icon)
   if not prototype.type or not prototype.name then
     error("Недопустимый прототип: у прототипов должны быть свойства name и type.")
-    return --- @diagnostic disable-line
   end
   local p = table.deepcopy(prototype)
   p.name = new_name
-  if p.minable and p.minable.result then
-    p.minable.result = new_name
-  end
-  if p.place_result then
-    p.place_result = new_name
-  end
-  if p.result then
-    p.result = new_name
-  end
-  if p.results then
-    for _, result in pairs(p.results) do
-      if result.name == prototype.name then
-        result.name = new_name
-      end
-    end
-  end
+  if p.minable then retarget_products(p.minable, prototype.name, new_name) end
+  if p.place_result then p.place_result = new_name end
+  retarget_products(p, prototype.name, new_name)
   if remove_icon then
     p.icon = nil
     p.icon_size = nil
@@ -42,6 +42,18 @@ function flib_data_util.copy_prototype(prototype, new_name, remove_icon)
   return p
 end
 
+local function append_layers(icons, layers, default_size)
+  for _, layer in pairs(layers) do
+    if type(layer) ~= "table" or type(layer.icon) ~= "string" or layer.icon == "" then return false end
+    local size = layer.icon_size or default_size
+    if type(size) ~= "number" or size <= 0 then return false end
+    local copy = table.deepcopy(layer)
+    copy.icon_size = size
+    icons[#icons + 1] = copy
+  end
+  return true
+end
+
 --- Copy prototype.icon/icons to a new fully defined icons array, optionally adding new icon layers.
 ---
 --- Returns `nil` if the prototype's icons are incorrectly or incompletely defined.
@@ -49,49 +61,18 @@ end
 --- @param new_layers? data.IconData[]
 --- @return data.IconData[]|nil
 function flib_data_util.create_icons(prototype, new_layers)
-  if new_layers then
-    for _, new_layer in pairs(new_layers) do
-      if not new_layer.icon or not new_layer.icon_size then
-        return nil
-      end
-    end
-  end
-
+  local icons = {}
+  local default_size = defines.constant.default_icon_size
+  local size = prototype.icon_size or default_size
   if prototype.icons then
-    local icons = {}
-    for _, v in pairs(prototype.icons) do
-      -- Over define as much as possible to minimize weirdness: https://forums.factorio.com/viewtopic.php?f=25&t=81980
-      icons[#icons + 1] = {
-        icon = v.icon,
-        icon_size = v.icon_size or prototype.icon_size,
-        tint = v.tint,
-        scale = v.scale,
-        shift = v.shift,
-      }
-    end
-    if new_layers then
-      for _, new_layer in pairs(new_layers) do
-        icons[#icons + 1] = new_layer
-      end
-    end
-    return icons
-  elseif prototype.icon then
-    local icons = {
-      {
-        icon = prototype.icon,
-        icon_size = prototype.icon_size,
-        tint = { r = 1, g = 1, b = 1, a = 1 },
-      },
-    }
-    if new_layers then
-      for _, new_layer in pairs(new_layers) do
-        icons[#icons + 1] = new_layer
-      end
-    end
-    return icons
+    if not append_layers(icons, prototype.icons, size) or not icons[1] then return nil end
+  elseif type(prototype.icon) == "string" and prototype.icon ~= "" and type(size) == "number" and size > 0 then
+    icons[1] = { icon = prototype.icon, icon_size = size, tint = { r = 1, g = 1, b = 1, a = 1 } }
   else
     return nil
   end
+  if new_layers and not append_layers(icons, new_layers, default_size) then return nil end
+  return icons
 end
 
 local exponent_multipliers = {
@@ -130,7 +111,10 @@ local exponent_multipliers = {
 --- @return string?
 function flib_data_util.get_energy_value(energy_string)
   if type(energy_string) == "string" then
-    local v, _, exp, unit = string.match(energy_string, "([%-+]?[0-9]*%.?[0-9]+)((%D*)([WJ]))")
+    local v, exp, unit = string.match(energy_string, "^([%-+]?%d*%.?%d+)(%a*)([WJ])$")
+    if not v then
+      v, exp, unit = string.match(energy_string, "^([%-+]?%d*%.?%d+[eE][%-+]?%d+)(%a*)([WJ])$")
+    end
     local value = tonumber(v)
     if value and exp and exponent_multipliers[exp] then
       value = value * exponent_multipliers[exp]
@@ -165,7 +149,7 @@ function flib_data_util.build_sprite(name, position, filename, size, mods)
   return def
 end
 
---- An empty image. This image is 8x8 to facilitate usage with GUI styles.
+--- Transparent Core image, also used in GUI styles.
 flib_data_util.empty_image = "__core__/graphics/empty.png"
 
 --- A black image, for use with tool backgrounds. This image is 1x1.

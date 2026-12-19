@@ -20,8 +20,8 @@ flib_orientation.southwest = defines.direction.southwest / 16
 --- @return defines.direction
 function flib_orientation.to_direction(orientation, eight_way)
   local ways = eight_way and 8 or 4
-  local mod = eight_way and 1 or 2
-  return math.floor(orientation * ways + 0.5) % ways * mod --[[@as defines.direction]]
+  local step = 16 / ways
+  return math.floor(orientation * ways + 0.5) % ways * step --[[@as defines.direction]]
 end
 
 --- Returns the opposite orientation.

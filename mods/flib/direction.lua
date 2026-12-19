@@ -43,14 +43,10 @@ end
 --- @param round? boolean If true, round to the nearest `defines.direction`.
 --- @return defines.direction
 function flib_direction.from_positions(source, target, round)
-  local deg = math.deg(math.atan2(target.y - source.y, target.x - source.x))
-  local direction = (deg + 90) / 22.5
-  if direction < 0 then
-    direction = direction + 16
-  end
-  if round then
-    direction = flib_math.round(direction)
-  end
+  local dx = (target.x or target[1]) - (source.x or source[1])
+  local dy = (target.y or target[2]) - (source.y or source[2])
+  local direction = ((math.deg(math.atan2(dy, dx)) + 90) / 22.5) % 16
+  if round then direction = flib_math.round(direction) % 16 end
   return direction --[[@as defines.direction]]
 end
 

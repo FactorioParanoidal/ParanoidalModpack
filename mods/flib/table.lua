@@ -33,32 +33,38 @@ function flib_table.any_of(tbl, predicate)
   return false
 end
 
+local function equal(left, right, active)
+  if left == right then return true end
+  if type(left) ~= "table" or type(right) ~= "table" then return false end
+  if active[left] then return active[left] == right end
+  active[left] = right
+  for key, value in pairs(left) do
+    local other = right[key]
+    if value ~= other and not equal(value, other, active) then return false end
+  end
+  for key in pairs(right) do
+    if left[key] == nil then return false end
+  end
+  active[left] = nil
+  return true
+end
+
 --- Recursively compares two tables for inner equality. Does not compare metatables.
 --- @generic T: table
 --- @param tbl1 T
 --- @param tbl2 T
 --- @return boolean
 function flib_table.deep_compare(tbl1, tbl2)
-  if tbl1 == tbl2 then
-    return true
-  end
-  for k, v in pairs(tbl1) do
-    if type(v) == "table" and type(tbl2[k]) == "table" then
-      if not flib_table.deep_compare(v, tbl2[k]) then
-        return false
-      end
-    else
-      if v ~= tbl2[k] then
-        return false
-      end
-    end
-  end
-  for k in pairs(tbl2) do
-    if tbl1[k] == nil then
-      return false
-    end
-  end
-  return true
+  return tbl1 == tbl2 or equal(tbl1, tbl2, {})
+end
+
+local function copy(value, seen)
+  if type(value) ~= "table" then return value end
+  if seen[value] then return seen[value] end
+  local result = {}
+  seen[value] = result
+  for k, v in pairs(value) do result[copy(k, seen)] = copy(v, seen) end
+  return setmetatable(result, getmetatable(value))
 end
 
 --- Recursively copies the contents of a table into a new table. Does not create new copies of Factorio objects.
@@ -66,21 +72,22 @@ end
 --- @param tbl T
 --- @return T
 function flib_table.deep_copy(tbl)
-  local lookup_table = {}
-  local function _copy(tbl)
-    if type(tbl) ~= "table" then
-      return tbl
-    elseif lookup_table[tbl] then
-      return lookup_table[tbl]
+  return copy(tbl, {})
+end
+
+-- Only the result is mutated. Reuse its branches instead of recursively
+-- recopying all earlier inputs for every overlapping key. Back edges refer
+-- to the destination of the current merge, not a second copy of the root.
+local function merge_into(output, source, seen)
+  seen[source] = output
+  for key, value in pairs(source) do
+    local previous = rawget(output, key)
+    if type(value) == "table" and type(previous) == "table" and not seen[value] then
+      merge_into(previous, value, seen)
+    else
+      rawset(output, key, copy(value, seen))
     end
-    local new_table = {}
-    lookup_table[tbl] = new_table
-    for index, value in pairs(tbl) do
-      new_table[_copy(index)] = _copy(value)
-    end
-    return setmetatable(new_table, getmetatable(tbl))
   end
-  return _copy(tbl)
 end
 
 --- Recursively merges two or more tables.
@@ -105,19 +112,7 @@ end
 --- @return table<K, V>
 function flib_table.deep_merge(tables)
   local output = {}
-  for _, tbl in ipairs(tables) do
-    for k, v in pairs(tbl) do
-      if type(v) == "table" then
-        if type(output[k] or false) == "table" then
-          output[k] = flib_table.deep_merge({ output[k], v })
-        else
-          output[k] = flib_table.deep_copy(v)
-        end
-      else
-        output[k] = v
-      end
-    end
-  end
+  for _, tbl in ipairs(tables) do merge_into(output, tbl, {}) end
   return output
 end
 
@@ -150,7 +145,7 @@ end
 --- @return V
 function flib_table.get_or_insert(table, key, default_value)
   local value = table[key]
-  if not value then
+  if value == nil then
     table[key] = default_value
     return default_value
   end
@@ -165,7 +160,7 @@ end
 --- @return V
 function flib_table.get_or_insert_with(table, key, callback)
   local value = table[key]
-  if not value then
+  if value == nil then
     value = callback()
     table[key] = value
   end
@@ -238,15 +233,16 @@ end
 --- @generic K, V, R
 --- @param tbl table<K, V>
 --- @param reducer fun(acc: R, value: V, key: K): R
---- @param initial_value R? The initial value for the accumulator. If not provided or is falsy, the first value in the table will be used as the initial `accumulator` value and skipped as `key`. Calling `reduce()` on an empty table without an `initial_value` will cause a crash.
+--- @param initial_value R? A falsy seed uses the first entry as before. Empty input returns the supplied seed.
 --- @return R
 function flib_table.reduce(tbl, reducer, initial_value)
   local accumulator = initial_value
+  local seeded = not not initial_value
   for key, value in pairs(tbl) do
-    if accumulator then
+    if seeded then
       accumulator = reducer(accumulator, value, key)
     else
-      accumulator = value
+      accumulator, seeded = value, true
     end
   end
   return accumulator

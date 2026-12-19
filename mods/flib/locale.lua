@@ -38,9 +38,9 @@ function flib_locale.of_item(item)
   if item.place_result then
     local entity = flib_prototypes.get("entity", item.place_result) --[[@as data.EntityPrototype]]
     return entity.localised_name or { "entity-name." .. entity.name }
-  elseif item.place_as_equipment_result then
-    type_name = "equipment"
-    prototype = flib_prototypes.get("equipment", item.place_as_equipment_result) --[[@as data.PrototypeBase]]
+  elseif item.place_as_equipment_result and item.place_as_equipment_result ~= "" then
+    local equipment = flib_prototypes.get("equipment", item.place_as_equipment_result)
+    return equipment.localised_name or { "equipment-name." .. equipment.name }
   elseif item.place_as_tile then
     local tile_prototype = data.raw.tile[item.place_as_tile.result]
     -- Tiles with variations don't have a localised name
@@ -67,7 +67,7 @@ function flib_locale.of_recipe(recipe)
     return { "recipe-name." .. recipe.name }
   end
   local results = recipe.results
-  if (main_product and main_product == recipe.name) or (results and #results == 1 and results[1].name == recipe.name) then
+  if main_product == recipe.name or (not main_product and results and #results == 1 and results[1].name == recipe.name) then
     -- Keep the existing item lookup for incomplete or ambiguous main products.
     local fluid = false
     if type(results) == "table" then

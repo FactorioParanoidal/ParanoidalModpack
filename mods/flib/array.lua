@@ -32,8 +32,8 @@ end
 
 --- Performs a binary search of the array using the given comparator function. The array must be sorted in a manner
 --- compatible with the comparator and must not be modified during the search. The comparator should return `0` if the
---- element matches the target, a negative number if the element precedes the target, or a positive number if the
---- element succeeds the target.
+--- element matches the target, a positive number if the element precedes the target, or a negative number if the
+--- element succeeds the target (target minus element for an ascending array).
 ---
 --- ### Example
 ---
@@ -54,14 +54,14 @@ function flib_array.binary_search(array, comparator)
   while low <= high do
     local i = low + math.floor((high - low) / 2)
     local elem = array[i]
-    assert(elem, "Во время двоичного поиска обнаружен элемент nil; массив изменён или недопустим.")
+    assert(elem ~= nil, "Во время двоичного поиска обнаружен элемент nil; массив изменён или недопустим.")
     local res = comparator(elem)
     if res < 0 then
       high = i - 1
     elseif res > 0 then
       low = i + 1
     else
-      return i, array[i]
+      return i, elem
     end
   end
 end
@@ -85,7 +85,7 @@ function flib_array.eq(arr1, arr2)
   if len ~= #arr2 then
     return false
   end
-  for i = 1, #len do
+  for i = 1, len do
     if arr1[i] ~= arr2[i] then
       return false
     end
@@ -149,7 +149,7 @@ function flib_array.map(array, predicate)
     local new_value = predicate(array[i], i)
     if new_value == nil then
       error(
-        "Предикат flib_array.map вернул nil. Чтобы удалить элементы из массива, используйте flib_table.remove_if."
+        "Предикат flib_array.map вернул nil. Чтобы удалить элементы из массива, используйте flib_array.remove_if."
       )
     end
     array[i] = new_value
@@ -181,11 +181,25 @@ end
 --- @param array T[]
 --- @param predicate fun(element: T, i: integer): boolean
 function flib_array.remove_if(array, predicate)
-  for i = #array, 1, -1 do
+  -- Evaluate in reverse at the original indices, then compact the affected
+  -- suffix once rather than shifting it on every removal.
+  local n, first = #array, nil
+  for i = n, 1, -1 do
     if predicate(array[i], i) then
-      table.remove(array, i)
+      array[i] = nil
+      first = i
     end
   end
+  if not first then return end
+  local dest = first
+  for i = first + 1, n do
+    local value = array[i]
+    if value ~= nil then
+      array[dest] = value
+      dest = dest + 1
+    end
+  end
+  for i = dest, n do array[i] = nil end
 end
 
 --- Shallow copies an array.
@@ -200,6 +214,22 @@ function flib_array.shallow_copy(array)
   return new_arr
 end
 
+local function extract(array, start, stop, remove)
+  local n = #array
+  start, stop = start or 1, stop or n
+  stop = stop <= 0 and n + stop or math.min(n, stop)
+  if start < 1 or start > stop then return {} end
+
+  local output = {}
+  local count = stop - start + 1
+  for i = 1, count do output[i] = array[start + i - 1] end
+  if remove then
+    for i = stop + 1, n do array[i - count] = array[i] end
+    for i = n - count + 1, n do array[i] = nil end
+  end
+  return output
+end
+
 --- Returns a shallow copy of a portion of an array, selected from `start` to `end` inclusive.
 ---
 --- The original array **will not** be modified.
@@ -208,7 +238,7 @@ end
 ---
 --- ```lua
 --- local arr = {10, 20, 30, 40, 50, 60, 70, 80, 90}
---- local sliced = table.slice(arr, 3, 7) -- {30, 40, 50, 60, 70}
+--- local sliced = flib_array.slice(arr, 3, 7) -- {30, 40, 50, 60, 70}
 --- log(serpent.line(arr)) -- {10, 20, 30, 40, 50, 60, 70, 80, 90} (unchanged)
 --- ```
 --- @generic T
@@ -217,23 +247,7 @@ end
 --- @param stop number? Stop at this index. If zero or negative, will stop `n` items from the end of the array (default: `#arr`).
 --- @return T[] # A new array with the copied values.
 function flib_array.slice(array, start, stop)
-  local output = {}
-  local n = #array
-
-  start = start or 1
-  stop = stop or n
-  stop = stop <= 0 and (n + stop) or stop
-
-  if start < 1 or start > n then
-    return {}
-  end
-
-  local k = 1
-  for i = start, stop do
-    output[k] = array[i]
-    k = k + 1
-  end
-  return output
+  return extract(array, start, stop, false)
 end
 
 --- Excises and returns a portion of an array, selected from `start` to `end` inclusive.
@@ -244,7 +258,7 @@ end
 ---
 --- ```lua
 --- local arr = {10, 20, 30, 40, 50, 60, 70, 80, 90}
---- local spliced = table.splice(arr, 3, 7) -- {30, 40, 50, 60, 70}
+--- local spliced = flib_array.splice(arr, 3, 7) -- {30, 40, 50, 60, 70}
 --- log(serpent.line(arr)) -- {10, 20, 80, 90} (values were removed)
 --- ```
 --- @generic T
@@ -253,23 +267,7 @@ end
 --- @param stop number? Stop at this index. If zero or negative, will stop `n` items from the end of the array (default: `#arr`).
 --- @return T[] # A new array with the extracted values.
 function flib_array.splice(array, start, stop)
-  local output = {}
-  local n = #array
-
-  start = start or 1
-  stop = stop or n
-  stop = stop <= 0 and (n + stop) or stop
-
-  if start < 1 or start > n then
-    return {}
-  end
-
-  local k = 1
-  for _ = start, stop do
-    output[k] = table.remove(array, start)
-    k = k + 1
-  end
-  return output
+  return extract(array, start, stop, true)
 end
 
 return flib_array

@@ -65,7 +65,7 @@ local flib_prototypes = {}
 --- @overload fun(base_type: "tutorial"): data.TutorialDefinition[]
 --- @overload fun(base_type: "utility-constants"): data.UtilityConstants[]
 --- @overload fun(base_type: "utility-sounds"): data.UtilitySounds[]
---- @overload fun(base_type: "utility-sprites"): data.UtilitySounds[]
+--- @overload fun(base_type: "utility-sprites"): data.UtilitySprites[]
 --- @overload fun(base_type: "virtual-signal"): data.VirtualSignalPrototype[]
 function flib_prototypes.all(base_type)
   if not base_type then
@@ -81,9 +81,12 @@ function flib_prototypes.all(base_type)
   local result = {}
   local result_len = 0
   for prototype_type in pairs(defines.prototypes[base_type]) do
-    for _, prototype in pairs(data.raw[prototype_type] or {}) do
-      result_len = result_len + 1
-      result[result_len] = prototype
+    local group = data.raw[prototype_type]
+    if group then
+      for _, prototype in pairs(group) do
+        result_len = result_len + 1
+        result[result_len] = prototype
+      end
     end
   end
   return result
@@ -152,7 +155,7 @@ end
 --- @overload fun(base_type: "tutorial", name: string): data.TutorialDefinition?
 --- @overload fun(base_type: "utility-constants", name: string): data.UtilityConstants?
 --- @overload fun(base_type: "utility-sounds", name: string): data.UtilitySounds?
---- @overload fun(base_type: "utility-sprites", name: string): data.UtilitySounds?
+--- @overload fun(base_type: "utility-sprites", name: string): data.UtilitySprites?
 --- @overload fun(base_type: "virtual-signal", name: string): data.VirtualSignalPrototype?
 function flib_prototypes.find(base_type, name)
   if not base_type then
@@ -252,7 +255,7 @@ end
 --- @overload fun(base_type: "tutorial", name: string): data.TutorialDefinition
 --- @overload fun(base_type: "utility-constants", name: string): data.UtilityConstants
 --- @overload fun(base_type: "utility-sounds", name: string): data.UtilitySounds
---- @overload fun(base_type: "utility-sprites", name: string): data.UtilitySounds
+--- @overload fun(base_type: "utility-sprites", name: string): data.UtilitySprites
 --- @overload fun(base_type: "virtual-signal", name: string): data.VirtualSignalPrototype
 function flib_prototypes.get(base_type, name)
   local result = flib_prototypes.find(base_type, name)

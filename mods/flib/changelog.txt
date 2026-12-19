@@ -2,6 +2,11 @@
 Version: 0.17.2
 Date: 2026-06-25
   Changes:
+    - Paranoidal: advance dictionary batches only on accepted requests, handle empty dictionaries, recover interrupted work and clear cancelled progress without changing another mod's row.
+    - Paranoidal: build GUI elements without mutating templates, preserve independent tags on technology slots, ignore invalid elements and return tabs from the builder.
+    - Paranoidal: handle mixed coordinates, 16-step directions and oriented bounds. Scan large numeric sets without argument expansion and truncate signed SI quantities symmetrically.
+    - Paranoidal: linear array compaction and splicing, cycle-aware table operations, false-valued elements, queue iterator documentation and cleanup of cancelled tick buckets.
+    - Paranoidal: keep layered icons independent, retarget mined products, validate full energy strings, use equipment locale IDs and account for research cost multipliers. Index train composition and respect refused carriage rotation.
     - Paranoidal packaging: tests and the editable Aseprite source stay in the local development workspace, as in 0.16.5; game Lua modules and PNG resources are unchanged.
   Graphics:
     - Paranoidal: Point the existing empty_image helper at the Core empty image.
