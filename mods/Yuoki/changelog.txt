@@ -2,13 +2,25 @@
 Version: 9.0.0
 Date: 2026-10-24
   Optimizations:
+    - Register only retained Yuoki and Engines prototypes. Remove duplicate registrations, obsolete recipes, unused scripts and unreferenced graphics.
+    - Index only the resources and machines needed by Yuoki research. Reuse machine unlock sets and avoid copying unchanged recipe results.
     - Generate each UC-A2 exchange once, including one-way hand-ins. Register late recipes directly instead of snapshotting the entire recipe database twice.
+    - Paranoidal: split machine, farm, generator and science animations into fixed frames and compact C1 motion regions.
     - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
   Bugfixes:
+    - Restore the module slots of the high-pressure pump and DNA splicer. Point the Quantum Composer and Alien Infuser outlets south.
+    - Keep vanilla assembler upgrades separate from the Yuoki fabricator chain. Limit generator adjustments to Yuoki machines.
+    - Use Factorio 2.1 circuit and gate fields for the Vitduo wall and working lights for the Obninsk and Rheinsberg reactors.
     - Keep ingredient metadata, independent product rolls, typed sources and icon offsets in Yi helpers. Skip missing optional Bob ores and blood barrels.
     - Isolate heat producer multipliers and preserve resistances above the improvement cap.
     - Legacy migration helpers now retain filter qualities, skip managed requests and avoid deleting non-item signals. No save migration is scheduled.
+  Features:
+    - Replace 25 static tutorial images with 31 animated Tips and tricks diagrams using existing item and fluid icons. Keep previous tip unlocks and add chemistry, research, Obninsk, Rheinsberg and export lessons in English and Russian.
+    - Paranoidal: connect the advanced form press, smelter and farm to the circuit network and restore charge signals on the three Yuoki accumulators that used obsolete wire points.
   Graphics:
+    - Match the emulsion mixer, MOX mixer and red shaft icons to their products. Use Angels slag for the hand-in icon and inherit the rocket fuel icon.
+    - Recompress 187 PNGs with pingo, keeping frame sizes. Use the Core empty sprite for turret bases.
+    - Paranoidal: split the vertical ye_tfmw_generator-s animation into a still and one motion region.
     - Paranoidal: Replace 16 upscaled technology icons with frames from the matching Yuoki entity sprites.
     - Paranoidal: Use one identical icon PNG for the fish basin entity, item and recipe.
     - Paranoidal: Use the Core empty image for the transparent pipe windows and fluid backgrounds.

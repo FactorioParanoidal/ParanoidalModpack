@@ -20,16 +20,8 @@ data:extend({
 	},
 })
 
--- Seeded washing emulsion: the crystallisation line starts from Yuoki rich dust, not from stone alone.
-P.ingredients("y_emulsion", {
-	{ "y_steinmehl", 4 },
-	{ "y-richdust", 1 },
-	{ "water", 200, "fluid" },
-})
-P.result_amount("y_emulsion", "y_emulsion", 100)
-
 local function seed_recipe(name, ingredients, order)
-	table.insert(ingredients, { "steam", 100, "fluid" })
+	table.insert(ingredients, { "y-mechanical-force", 10, "fluid" })
 	data:extend({
 		{
 			type = "recipe",

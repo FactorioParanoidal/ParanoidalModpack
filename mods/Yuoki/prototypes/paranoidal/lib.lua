@@ -103,16 +103,4 @@ function P.entity(type_name, name)
 	return e
 end
 
--- First existing item of a list (data-final-fixes only: every mod is loaded by then).
-function P.first_item(names)
-	for _, n in ipairs(names) do
-		for t in pairs(defines.prototypes.item) do
-			if data.raw[t] and data.raw[t][n] then
-				return n
-			end
-		end
-	end
-	error("Yuoki (Paranoidal): не существует ни одного из этих предметов: " .. table.concat(names, ", "))
-end
-
 return P

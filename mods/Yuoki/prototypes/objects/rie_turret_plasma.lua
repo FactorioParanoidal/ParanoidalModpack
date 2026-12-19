@@ -1,4 +1,5 @@
-local function make_plasma_sounds(volume)
+local graphics = require("prototypes.entity.turret-graphics")
+local function make_plasma_sounds()
 	return {
 		{
 			filename = "__Yuoki__/sounds/plasma-1.ogg",
@@ -8,16 +9,10 @@ local function make_plasma_sounds(volume)
 			filename = "__Yuoki__/sounds/plasma-2.ogg",
 			volume = 0.85,
 		},
-		--[[
-	{
-		filename = "__base__/sound/fight/laser-3.ogg",
-		volume = 0.5
-	}
-	]]
 	}
 end
 
-turret_plasma = {
+local turret_plasma = {
 	filename = "__Yuoki__/graphics/entity/defense/turm_plasma_place.png",
 	priority = "medium",
 	width = 256,
@@ -117,7 +112,7 @@ data:extend({
 			return res
 		end)(),
 
-		graphics_set = blank_sprite,
+		graphics_set = graphics.base(),
 
 		attack_parameters = {
 			range = 35,
@@ -127,22 +122,6 @@ data:extend({
 			projectile_creation_distance = 1.39375,
 			projectile_center = { 0.0625, -0.0875 }, -- same as gun_turret_attack shift
 			damage_modifier = 1,
-			--[[
-			action =
-			{
-				{
-					type = "direct",
-					action_delivery =
-					{
-						{
-							type = "projectile",
-							projectile = "green-plasma",
-							starting_speed = 0.35,
-						},
-					}
-				}
-			},
-			]]
 			shell_particle = {
 				name = "shell-particle",
 				direction_deviation = 0.1,

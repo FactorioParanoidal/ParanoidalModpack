@@ -1,10 +1,9 @@
--- Paranoidal fork: "Tips and tricks" for Yuoki (user, 2026-10-26): how every Yuoki mechanic works, for a player who
--- has never seen the mod. Each tip unlocks when its technology is researched (no spoilers); pictures are static
--- language-neutral schemes in graphics/tips (simulations are not used: they crash in the build). Texts:
--- locale/*/tips.cfg. zzzparanoidal keeps the category "yuoki" in its tips cleanup (removals/tips-and-tricks.lua).
+-- Stable tip IDs preserve read status. Each lesson has a self-contained text in
+-- locale/*/tips.cfg and an animated diagram using the build's existing icons.
 local CATEGORY = "yuoki"
+local simulation = require("prototypes.paranoidal.tip-simulation")
 
--- name, tag, picture, technology that unlocks the tip
+-- name, tag, scene, technology that unlocks the tip
 local tips = {
 	{ "yuoki-intro", "[item=y-res1]", "intro", nil },
 	{ "yuoki-solar-dish", "[item=y-stirling-solar-dish]", "solar-dish", "yuoki-solar-dish" },
@@ -16,17 +15,22 @@ local tips = {
 	{ "yuoki-currencies", "[item=y_rwtechsign]", "currencies", "yuoki-electronics" },
 	{ "yuoki-archaeology", "[item=y-dirtwasher]", "archaeology", "yuoki-archaeology" },
 	{ "yuoki-transmutation", "[item=y-atomic-constructor]", "transmutation", "yuoki-transmutation" },
+	{ "yuoki-chemistry", "[item=y_catalyst_ft]", "chemistry", "yuoki-chemistry" },
 	{ "yuoki-crystallization", "[item=y-crystal-seed]", "crystallization", "yuoki-crystallization" },
 	{ "yuoki-smelting", "[item=y_smelter]", "smelting", "yuoki-smelting" },
 	{ "yuoki-storage", "[item=y_compensator_25]", "storage", "yuoki-accumulators" },
 	{ "yuoki-agronomy", "[item=ye_farm]", "agronomy", "yuoki-agronomy" },
+	{ "yuoki-research", "[item=yie_science_blue_gen]", "research", "yuoki-research-center" },
 	{ "yuoki-alien", "[item=y-quantrinum]", "alien", "yuoki-alien-technology" },
 	{ "yuoki-catalysis", "[item=y-crystal-cnd]", "centrifuge", "yuoki-catalytic-centrifuging" },
 	{ "yuoki-genetics", "[item=ye_dnasplicer]", "genetics", "yuoki-genetics" },
-	{ "yuoki-late-energy", "[item=ye_rheinsberg]", "nuclear", "yuoki-heavy-mf" },
+	{ "yuoki-late-energy", "[item=ye_sturbine]", "heavy", "yuoki-heavy-mf" },
+	{ "yuoki-obninsk", "[item=y-obninsk-reactor]", "obninsk", "yuoki-obninsk" },
+	{ "yuoki-rheinsberg", "[item=ye_rheinsberg]", "nuclear", "yuoki-rheinsberg" },
 	{ "yuoki-sol-ray", "[item=y_alien_solar2]", "sol-ray", "yuoki-solar" },
-	{ "yuoki-trade", "[item=y-stargate]", "trade", "yuoki-reputation" },
-	{ "yuoki-reverse-transmutation", "[item=y-unicomp-a2]", "transmutation", "yuoki-transmutation-2" },
+	{ "yuoki-trade", "[item=y-fame-gen]", "trade", "yuoki-reputation" },
+	{ "yuoki-exports", "[item=y-stargate]", "exports", "yuoki-trade" },
+	{ "yuoki-reverse-transmutation", "[item=y-unicomp-a2]", "reverse", "yuoki-transmutation-2" },
 	{ "yuoki-food-trade", "[item=ye_icemaker]", "food-trade", "yuoki-food-trade" },
 	{ "yuoki-defense", "[item=y_turret_laser22f12]", "defense", "yuoki-defense" },
 	{ "yuoki-repair", "[item=y-repair-durotal]", "repair", "yuoki-repair" },
@@ -36,7 +40,7 @@ local tips = {
 
 local list = { { type = "tips-and-tricks-item-category", name = CATEGORY, order = "c-y" } }
 for index, t in ipairs(tips) do
-	local name, tag, picture, technology = t[1], t[2], t[3], t[4]
+	local name, tag, scene, technology = t[1], t[2], t[3], t[4]
 	local trigger
 	if technology then
 		trigger = { type = "research", technology = technology }
@@ -55,7 +59,7 @@ for index, t in ipairs(tips) do
 		indent = technology and 1 or 0,
 		is_title = technology == nil,
 		tag = tag,
-		image = "__Yuoki__/graphics/tips/" .. picture .. ".png",
+		simulation = simulation(name, scene),
 		starting_status = "locked",
 		trigger = trigger,
 	}

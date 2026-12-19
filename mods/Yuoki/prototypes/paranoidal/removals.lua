@@ -6,22 +6,6 @@ for _, name in pairs(names) do
 	removed[name] = true
 end
 
--- Yuoki slag is the Angels slag in Paranoidal (as Yuoki 1.2.21 does in data-final-fixes); replace it before the
--- result rule below would delete every recipe that still yields y-slag.
-local function replace_in(list, old, new)
-	for _, entry in pairs(list or {}) do
-		if entry.name == old then
-			entry.name = new
-		end
-	end
-end
-if mods["angelsrefining"] then
-	for _, recipe in pairs(data.raw.recipe) do
-		replace_in(recipe.ingredients, "y-slag", "angels-slag")
-		replace_in(recipe.results, "y-slag", "angels-slag")
-	end
-end
-
 local keep_types = {
 	["recipe-category"] = true,
 	["item-subgroup"] = true,
@@ -42,15 +26,22 @@ for type_name, prototypes in pairs(data.raw) do
 	end
 end
 
--- Recipes that still yield a removed item or fluid have no purpose left.
-local orphan_recipes = {}
+-- Resolve slag before checking each product. Visit even the remaining results of
+-- an orphan: the result rows may also be used by another recipe.
+local angels, orphan_recipes = mods["angelsrefining"], {}
+local empty = {}
 for name, recipe in pairs(data.raw.recipe) do
-	for _, result in pairs(recipe.results or {}) do
-		if removed[result.name] then
-			orphan_recipes[#orphan_recipes + 1] = name
-			break
+	if angels then
+		for _, input in pairs(recipe.ingredients or empty) do
+			if input.name == "y-slag" then input.name = "angels-slag" end
 		end
 	end
+	local orphan = false
+	for _, result in pairs(recipe.results or empty) do
+		if angels and result.name == "y-slag" then result.name = "angels-slag" end
+		if removed[result.name] then orphan = true end
+	end
+	if orphan then orphan_recipes[#orphan_recipes + 1] = name end
 end
 for _, name in pairs(orphan_recipes) do
 	data.raw.recipe[name] = nil

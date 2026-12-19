@@ -65,7 +65,6 @@ data:extend({
 	{ type = "recipe-category", name = "yrcat_fluidhandle" }, --fluid handling
 	{ type = "recipe-category", name = "yrcat_icemaker" }, --Ice-Maker
 	{ type = "recipe-category", name = "yrcat_meat" }, --meat-category
-	{ type = "recipe-category", name = "yrcat_mfheatmotor_m" }, --electrical mf heater/erzeuger
 	{ type = "recipe-category", name = "yrcat_motor" }, --medium motor
 	{ type = "recipe-category", name = "yrcat_pump_2" }, --Medium Pump
 	{ type = "recipe-category", name = "yrcat_science" }, --Science-Way

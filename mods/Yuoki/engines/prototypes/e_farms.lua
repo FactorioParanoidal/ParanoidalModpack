@@ -4,6 +4,11 @@ data:extend({
 	{
 		type = "assembling-machine",
 		name = "ye_farm",
+		circuit_connector = circuit_connector_definitions.create_vector(universal_connector_template, {
+			{variation = 18, main_offset = util.by_pixel(51, 53)}, {variation = 18, main_offset = util.by_pixel(51, 53)},
+			{variation = 18, main_offset = util.by_pixel(51, 53)}, {variation = 18, main_offset = util.by_pixel(51, 53)},
+		}),
+		circuit_wire_max_distance = default_circuit_wire_max_distance,
 		icon_size = 64,
 		icon = "__Yuoki__/engines/graphics/entity/farm-icon.png",
 		flags = { "placeable-neutral", "placeable-player", "player-creation" },
@@ -428,59 +433,6 @@ data:extend({
 		subgroup = "yie_machinery2",
 	},
 
-	-- Smoker
-	{
-		type = "assembling-machine",
-		name = "ye_smoker",
-		icon_size = 32,
-		icon = "__Yuoki__/engines/graphics/entity/yie_smoker_icon.png",
-		flags = { "placeable-neutral", "placeable-player", "player-creation" },
-		minable = { hardness = 0.2, mining_time = 0.5, result = "ye_smoker" },
-		max_health = 250,
-		corpse = "big-remnants",
-		resistances = { { type = "physical", percent = 60 } },
-		collision_box = { { -1.2, -1.2 }, { 1.2, 1.2 } },
-		selection_box = { { -1.5, -1.5 }, { 1.5, 1.5 } },
-		fast_replaceable_group = "assembling-machine",
-		graphics_set = {
-			animation = {
-				layers = {
-					{
-						filename = "__Yuoki__/engines/graphics/entity/yie_smoker.png",
-						width = 320,
-						height = 320,
-						shift = { 0.875, 0 },
-						frame_count = 1,
-						animation_speed = 1,
-						scale = 0.5,
-					},
-				},
-			},
-		},
-		crafting_categories = { "yrcat_smoker" },
-		crafting_speed = 1,
-		energy_source = {
-			--type = "electric",
-			--usage_priority = "secondary-input",
-			--emissions = 0.04 / 2.5
-			type = "burner",
-			effectivity = 0.8,
-			fuel_inventory_size = 2,
-			emissions_per_minute = { pollution = 17.6 },
-			smoke = {
-				{ name = "smoke", position = { -0.75, -1.25 }, height = 1, deviation = { 0.1, 0.1 }, frequency = 75 },
-			},
-		},
-		energy_usage = "1100kW",
-		ingredient_count = 6,
-		module_specification = {
-			module_slots = 2,
-		},
-		allowed_effects = { "consumption", "speed", "productivity", "pollution" },
-		order = "a[atomics]",
-		subgroup = "yie_agromachinery",
-	},
-
 	{
 		type = "assembling-machine",
 		name = "ye_dnasplicer",
@@ -550,7 +502,7 @@ data:extend({
 		},
 		energy_usage = "800kW",
 		ingredient_count = 6,
-		module_specification = { module_slots = 2 },
+		module_slots = 2,
 		allowed_effects = { "consumption", "speed", "productivity", "pollution" },
 		order = "a[atomics]",
 		subgroup = "yie_agromachinery",

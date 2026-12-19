@@ -2,8 +2,6 @@
 -- in Yuoki/_notes/TECH-TREE.md). Every Yuoki recipe is disabled and unlocked here. Prerequisites listed below are
 -- the design anchors; derive_prerequisites() then adds, until a fixpoint, the build or Yuoki technology that unlocks
 -- each missing ingredient or crafting machine, and every unit gets the science packs of its prerequisites.
-local P = require("prototypes.paranoidal.lib")
-
 local R, G, B, PR, U, M, BIO = "automation-science-pack", "logistic-science-pack", "chemical-science-pack",
 	"production-science-pack", "utility-science-pack", "military-science-pack", "angels-token-bio"
 
@@ -144,7 +142,7 @@ local optional = {
 }
 local techs = {}
 
--- 256 px technology icons, neural upscale of the item icon (graphics/technology/<same file name>).
+-- Dedicated 256 px technology images keyed by the source item's filename.
 local tech_icon_files = {
 	"aqe-icon.png", "substation-h-icon.png", "farm-icon.png", "quantrinum_icon.png",
 	"dw.png", "mcb_icon.png", "neron_u3_32.png", "crystal_3.png", "icon_ftcat32.png", "crys_icon.png",
@@ -160,8 +158,9 @@ for _, file in ipairs(tech_icon_files) do
 	tech_icons[file] = "__Yuoki__/graphics/technology/" .. file
 end
 
+local icon_types = { "item", "repair-tool", "armor", "ammo", "capsule", "module", "tool" }
 local function icon_of(item_name)
-	for _, t in pairs({ "item", "repair-tool", "armor", "ammo", "capsule", "module", "tool" }) do
+	for _, t in ipairs(icon_types) do
 		local p = data.raw[t] and data.raw[t][item_name]
 		if p then
 			local file = type(p.icon) == "string" and p.icon:match("^__Yuoki__/.*/([^/]+)$")

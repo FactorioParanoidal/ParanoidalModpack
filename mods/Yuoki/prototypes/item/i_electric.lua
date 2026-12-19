@@ -1,181 +1,30 @@
+local function part(name, file, subgroup, order, fields)
+	local p = fields or {}
+	p.type, p.name, p.stack_size = "item", name, 250
+	p.icon, p.icon_size = "__Yuoki__/graphics/icons/" .. file, p.icon_size or 64
+	p.subgroup, p.order = subgroup, order
+	return p
+end
+
+local function accumulator(name, file, order, stack, weight)
+	local p = part(name, file, "y-energy-2", order)
+	p.place_result, p.stack_size, p.weight = name, stack, weight
+	return p
+end
+
 data:extend({
+	part("y_chip_plate", "chip_plate_base_icon.png", "y_parts_e", "a-0", {weight = 2 * kg}),
+	part("y_dotzetron", "dot-zetron_64.png", "y-parts", "a-0"),
+	part("y-battery-single-use1", "battery_2.png", "y-electric", "a-1"),
+	part("y-battery-single-use2", "battery_1.png", "y-electric", "a-2", {fuel_categories = {"chemical"}, fuel_value = "18MJ"}),
+	part("y-battery-single-use3", "battery_3.png", "y-electric", "a-3", {fuel_categories = {"chemical"}, fuel_value = "38MJ"}),
+	part("y_blocked_capa", "scd-icon.png", "y-electric", "a-4", {icon_size = 96}),
 	{
-		type = "item",
-		name = "y_chip_plate",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/chip_plate_base_icon.png",
-		subgroup = "y_parts_e",
-		order = "a-0",
-		stack_size = 250,
-		weight = 2 * kg,
+		type = "item", name = "y-substation-h", place_result = "y-substation-h",
+		icon = "__Yuoki__/graphics/entity/substation-h-icon.png", icon_size = 64, stack_size = 24,
+		subgroup = "y-lamps", order = "a[energy]-d[substation]-2", weight = 200 * kg,
 	},
-
-	{
-		type = "item",
-		name = "y_dotzetron",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/dot-zetron_64.png",
-		subgroup = "y-parts",
-		order = "a-0",
-		stack_size = 250,
-	},
-
-	{
-		type = "item",
-		name = "y-battery-single-use1",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/battery_2.png",
-		subgroup = "y-electric",
-		order = "a-1",
-		stack_size = 250,
-	},
-
-	{
-		type = "item",
-		name = "y-battery-single-use2",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/battery_1.png",
-		subgroup = "y-electric",
-		order = "a-2",
-		fuel_categories = {"chemical"},
-		fuel_value = "18MJ",
-		stack_size = 250,
-	},
-
-	{
-		type = "item",
-		name = "y-battery-single-use3",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/battery_3.png",
-		subgroup = "y-electric",
-		order = "a-3",
-		fuel_categories = {"chemical"},
-		fuel_value = "38MJ",
-		stack_size = 250,
-	},
-
-	{
-		type = "item",
-		name = "y_blocked_capa",
-		icon_size = 96,
-		icon = "__Yuoki__/graphics/icons/scd-icon.png",
-		subgroup = "y-electric",
-		order = "a-4",
-		stack_size = 250,
-	},
-
-	{
-		type = "item",
-		name = "y-substation-m",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/substation-icon.png",
-		subgroup = "y-lamps",
-		order = "a[energy]-d[substation]-1",
-		place_result = "y-substation-m",
-		stack_size = 25,
-	},
-
-	{
-		type = "item",
-		name = "y-substation-h",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/entity/substation-h-icon.png",
-		subgroup = "y-lamps",
-		order = "a[energy]-d[substation]-2",
-		place_result = "y-substation-h",
-		stack_size = 24,
-		weight = 200 * kg,
-	},
-
-	{
-		type = "item",
-		name = "y-accumulator-m",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/medium_accu_icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-1",
-		place_result = "y-accumulator-m",
-		stack_size = 50,
-	},
-
-	{
-		type = "item",
-		name = "y-accumulator-b",
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/accu_b_icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-3",
-		place_result = "y-accumulator-b",
-		stack_size = 30,
-	},
-
-	{
-		type = "item",
-		name = "y-ups-flywheel-b",
-		place_result = "y-ups-flywheel-b",
-		stack_size = 30,
-		icon_size = 96,
-		icon = "__Yuoki__/graphics/icons/accflywheel_icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-7",
-	},
-
-	{
-		type = "item",
-		name = "y-accumulator-m-t2",
-		place_result = "y-accumulator-m-t2",
-		stack_size = 50,
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/mcd-icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-2",
-		weight = 20 * kg,
-	},
-
-	{
-		type = "item",
-		name = "y-accumulator-b-t2",
-		place_result = "y-accumulator-b-t2",
-		stack_size = 25,
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/bcd-icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-4",
-	},
-
-	{
-		type = "item",
-		name = "y-accumulator-b-tx",
-		place_result = "y-accumulator-b-tx",
-		stack_size = 25,
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/aqe-icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-5",
-	},
-
-	-- Accumulator Crystal
-	{
-		type = "item",
-		name = "y-accumulator-crystal-m",
-		place_result = "y-accumulator-crystal-m",
-		stack_size = 25,
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/accu_crystal-m-icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-6",
-		weight = 40 * kg,
-	},
-
-	-- compensator 25
-	{
-		type = "item",
-		name = "y_compensator_25",
-		place_result = "y_compensator_25",
-		stack_size = 15,
-		icon_size = 64,
-		icon = "__Yuoki__/graphics/icons/compensator25-icon.png",
-		subgroup = "y-energy-2",
-		order = "ac-8",
-	},
+	accumulator("y-accumulator-b-tx", "aqe-icon.png", "ac-5", 25),
+	accumulator("y-accumulator-crystal-m", "accu_crystal-m-icon.png", "ac-6", 25, 40 * kg),
+	accumulator("y_compensator_25", "compensator25-icon.png", "ac-8", 15),
 })

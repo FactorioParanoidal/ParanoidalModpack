@@ -12,12 +12,13 @@ local currency = {
 }
 local no_quality_categories = { ["yuoki-stargate"] = true, ["yuoki-atomics"] = true }
 
+local finished_types = { "armor", "repair-tool", "ammo", "gun", "capsule" }
 local function finished(name)
 	local item = data.raw.item[name]
 	if item and (item.place_result or item.place_as_equipment_result) then
 		return true
 	end
-	for _, t in pairs({ "armor", "repair-tool", "ammo", "gun", "capsule" }) do
+	for _, t in ipairs(finished_types) do
 		if data.raw[t] and data.raw[t][name] then
 			return true
 		end
@@ -39,25 +40,27 @@ local stripped, locked = {}, {}
 for name in pairs(YUOKI_PARANOIDAL.owned_recipes) do
 	local recipe = data.raw.recipe[name]
 	if recipe then
-		local main = main_product(recipe)
-		if main and finished(main) and not currency[main] then
-			local kept = {}
-			for _, r in pairs(recipe.results or {}) do
-				if currency[r.name] and r.name ~= main then
-					stripped[#stripped + 1] = name .. ":" .. r.name
-				else
-					kept[#kept + 1] = r
+		local yields_currency, kept = false, nil
+		local results = recipe.results
+		for i, result in ipairs(results or {}) do
+			if currency[result.name] then
+				if not kept then
+					local main = main_product(recipe)
+					if not main or currency[main] or not finished(main) then
+						yields_currency = true
+						break
+					end
+					-- Copy only when actually dropping a by-product. Other recipes may share the list.
+					kept = {}
+					for j = 1, i - 1 do kept[j] = results[j] end
 				end
-			end
-			recipe.results = kept
-		end
-		local yields_currency = false
-		for _, r in pairs(recipe.results or {}) do
-			if currency[r.name] then
-				yields_currency = true
+				stripped[#stripped + 1] = name .. ":" .. result.name
+			elseif kept then
+				kept[#kept + 1] = result
 			end
 		end
-		if yields_currency or no_quality_categories[(recipe.categories or {"crafting"})[1]] then -- Factorio 2.1
+		if kept then recipe.results = kept end
+		if yields_currency or no_quality_categories[recipe.categories and recipe.categories[1]] then
 			recipe.allow_quality = false
 			locked[#locked + 1] = name
 		end

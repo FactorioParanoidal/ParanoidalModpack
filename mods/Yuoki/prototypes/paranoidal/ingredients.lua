@@ -50,7 +50,7 @@ local R = {
 		{ "y_structure_vessel", 34 }, { "bob-tungsten-pipe", 40 }, { "refined-concrete", 50 }, { "y-orange-stuff", 20 },
 		{ "y_rwtechsign", 200 } },
 	y_compensator_25 = { { "y-conductive-wire-1", 4 }, { "y-chip-2", 2 }, { "y_blocked_capa", 3 },
-		{ "y_structure_electric", 2 }, { "y_rwtechsign", 2 } },
+		{ "y_structure_electric", 2 }, { "y_rwtechsign", 2 }, { "bob-fast-accumulator-2", 1 } },
 	["y-substation-h"] = { { "bob-substation-4", 1 }, { "y-conductive-wire-1", 8 }, { "y-chip-2", 4 },
 		{ "y_quantrinum_infused", 1 }, { "y_rwtechsign", 3 } },
 	yie_science_blue_gen = { { "bob-lab-2", 1 }, { "ye_fassembly1", 1 }, { "yie_hard_metals", 10 },
@@ -62,8 +62,6 @@ local R = {
 		{ "bob-pump-3", 1 } },
 	ye_pool = { { "angels-bio-refugium-fish", 1 }, { "refined-concrete", 20 }, { "bob-pump-3", 2 }, { "y-chip-1", 4 } },
 	ye_canmachine = { { "bob-assembling-machine-4", 1 }, { "y-iron-case", 4 }, { "bob-pump-3", 2 }, { "y-chip-1", 4 } },
-	["y-electric-air-heater"] = { { "angels-air-filter-3", 2 }, { "y-heat-pipe", 4 }, { "y-basic-t1-mf", 2 },
-		{ "copper-cable", 7 } },
 
 	-- Yuoki components: one late product of the build each.
 	-- The insulated coil is added by zzzparanoidal when its prototype is registered,

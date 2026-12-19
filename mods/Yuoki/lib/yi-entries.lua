@@ -266,9 +266,11 @@ function item.bulk_retire(replacements)
 		if proto then
 			proto.hidden_in_factoriopedia, proto.subgroup = true, "other"
 			retired[name] = basic(proto.type)
-			log("Yi-Lib: Retired " .. name .. " in favor of " .. tostring(replacement))
+			local suffix = replacement == true and "" or " in favor of " .. tostring(replacement)
+			log("Yi-Lib: Retired " .. name .. suffix)
 		end
 	end
+	if not next(retired) then return end
 	for _, proto in pairs(raw.recipe) do
 		for _, product in ipairs(proto.results or {}) do
 			if retired[product.name] == (product.type or "item") then

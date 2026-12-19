@@ -17,18 +17,8 @@ lib.error = lib.error or {}
 require("__Yuoki__/lib/yi-entries")
 require("__Yuoki__/lib/yi-atomics")
 
--- Workaround for the turret direction images.
-blank_sprite = {
-	base_visualisation = {animation = {layers = {{
-		filename = "__Yuoki__/graphics/blank.png", priority = "high",
-		width = 1, height = 1, shift = {0, 0}, direction_count = 1,
-		frame_count = 1, line_length = 1, axially_symmetrical = false,
-	}}}},
-}
-
 -- Unspecified entries inherit the quality prototype's multiplier. The actual
 -- heat producers get a speed-linked dictionary later, before defects are added.
 function lib.get_quality_multiplier()
 	return {}
 end
-yi_energy_usage_quality_multiplier = lib.get_quality_multiplier()

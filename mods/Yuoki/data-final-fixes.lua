@@ -1,6 +1,7 @@
--- Recipes created below are Yuoki-owned as well (atomics for Bob/Angels ores, chunk hand-in, blood export).
--- Late generators add their own recipe IDs to the data-stage ownership set.
+-- In the build zzzparanoidal handles the shared animation pass after copying variants.
+if not mods["zzzparanoidal"] then require("__Yuoki__/gfx-c1") end
 
+-- Late generators register their own recipe IDs (chunks, Bob/Angels ores, blood export).
 require("prototypes.paranoidal.chunks") -- N4/F7 chunk items (declared late, see the file)
 
 require("prototypes.integration.bobores._all") -- Integration - Bob's Ores (atomics)
