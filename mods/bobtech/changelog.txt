@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
+  Graphics:
+    - Build independent dome layers for all three labs from one definition. Use the Base shadow directly, including without the Paranoidal atlas remap.
 Date: 01. 06. 2026
   Graphics:
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
@@ -8,6 +10,7 @@ Date: 01. 06. 2026
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Set item weights #553
   Bugfixes:
+    - Configure DiscoScience from available packs and labs, not enemy settings. Only add glass to the burner lab if supplied.
     - Made it easier to upgrade labs #541
   Changes:
     - Disallowed certain entities in space #551
