@@ -3,7 +3,7 @@ local ICONPATH = "__Bio_Industries_2__/graphics/icons/"
 
 -- If OwnlyMe's or Tral'a "Robot Tree Farm" mods are active, they will create variatons
 -- of our variations of tree prototypes. Remove them!
-local ignore_trees = BioInd.get_tree_ignore_list()
+local ignore_trees = BioInd.get_tree_ignore_list() or {}
 local removed = 0
 
 for name, _ in pairs(ignore_trees or {}) do
@@ -20,14 +20,9 @@ BI.Settings.BI_Game_Tweaks_Emissions_Multiplier = settings.startup["BI_Game_Twea
 
 ---- Game Tweaks ---- Tree
 if BI.Settings.BI_Game_Tweaks_Tree then
-    local new_results = {
-        {
-            type = "item",
-            name = "wood",
-            amount_min = 1,
-            amount_max = 6
-        }
-    }
+    local function wood_yield()
+        return { { type = "item", name = "wood", amount_min = 1, amount_max = 6 } }
+    end
 
     for tree_name, tree in pairs(data.raw["tree"] or {}) do
         if tree.minable and not ignore_trees[tree_name] then
@@ -49,25 +44,15 @@ if BI.Settings.BI_Game_Tweaks_Tree then
                     BioInd.writeDebug("Changing wood yield of %s to random value.", { tree.name })
                     tree.minable.mining_particle = "wooden-particle"
                     tree.minable.mining_time = 1.5
-                    tree.minable.results = new_results
-                    -- CONVERT RESULT TO RESULTS
-                else
-                    BioInd.writeDebug("Converting tree.minable.result to tree.minable.results!")
-                    tree.minable.mining_particle = "wooden-particle"
-                    tree.minable.results = {
-                        {
-                            type = "item",
-                            name = tree.minable.result,
-                            amount = tree.minable.count,
-                        }
-                    }
+                    tree.minable.results = wood_yield()
+                    tree.minable.result, tree.minable.count = nil, nil
                 end
                 --CHECK FOR RESULTS TABLE
             elseif tree.minable.results then
                 BioInd.writeDebug("Checking minable.results!")
                 for r, result in pairs(tree.minable.results) do
                     --CHECK FOR RESULT WOOD x 4
-                    if result.name == "wood" and result.amount == 4 then
+                    if result.type ~= "fluid" and result.name == "wood" and result.amount == 4 then
                         BioInd.writeDebug("Changing result %s: %s", { r, result }, "line")
                         result.amount = nil
                         result.amount_min = 1
@@ -76,11 +61,7 @@ if BI.Settings.BI_Game_Tweaks_Tree then
                 end
                 tree.minable.result = nil
                 tree.minable.count = nil
-                -- NEITHER RESULT NOR RESULTS EXIST -- CREATE RESULTS!
-            else
-                BioInd.writeDebug("Creating minable.results!")
-                tree.minable.results = new_results
-            end
+                end -- Never turn a deliberately empty tree into a wood source.
             BioInd.writeDebug("New minable.results: %s",
                 { tree.minable and tree.minable.results or "nil" }, "line")
         else
@@ -160,7 +141,7 @@ if BI.Settings.BI_Game_Tweaks_Player then
         -- Apply tweaks
         if found then
             for tweak_name, tweak in pairs(tweaks) do
-                if character[tweak_name] < tweak then
+                if character[tweak_name] == nil or character[tweak_name] < tweak then
                     BioInd.writeDebug("Changing %s from %s to %s", { tweak_name, character[tweak_name], tweak })
                     character[tweak_name] = tweak
                 end
@@ -182,34 +163,20 @@ end
 if BI.Settings.BI_Game_Tweaks_Bot then
     -- Logistic & Construction bots can't catch fire or be mined
     local function immunify(bot)
-        local can_insert = true
-        bot.flags = bot.flags or {}
-        bot.resistances = bot.resistances or {}
-        for f, flag in pairs(bot.flags) do
-            if flag == "not-flammable" then
-                can_insert = false
-                break
+        bot.flags = table.deepcopy(bot.flags or {})
+        thxbob.lib.safe_insert(bot.flags, "not-flammable")
+        local resistances, fire = {}, nil
+        for _, resistance in ipairs(bot.resistances or {}) do
+            if resistance.type ~= "fire" then
+                resistances[#resistances + 1] = resistance
+            elseif not fire then
+                fire = table.deepcopy(resistance)
             end
         end
-        if can_insert then
-            table.insert(bot.flags, "not-flammable")
-            BioInd.writeDebug("Added flag \"not-flammable\" to %s", { bot.name })
-        end
-
-        can_insert = true
-        for r, resistance in pairs(bot.resistances) do
-            if resistance.type == "fire" and resistance.percent ~= 100 then
-                BioInd.writeDebug("Change resistance against \"fire\" from %s to 100 %% for %s",
-                    { resistance.percent or "nil", bot.name })
-                bot.resistances[r] = { type = "fire", percent = 100 }
-                can_insert = false
-                break
-            end
-        end
-        if can_insert then
-            table.insert(bot.resistances, { type = "fire", percent = 100 })
-            BioInd.writeDebug("Added resistance against  \"fire\" to %s", { bot.name })
-        end
+        fire = fire or { type = "fire" }
+        fire.percent = 100
+        resistances[#resistances + 1] = fire
+        bot.resistances = resistances
 
         bot.minable = nil
         BioInd.writeDebug("Made  %s unminable", { bot.name })
@@ -285,24 +252,19 @@ if mods["Krastorio2"] or mods["Krastorio2-spaced-out"] then
     -- Recipes for making wood should also use/produce more seeds, seedlings, and water. It shouldn't
     -- be necessary to increase the input of ash and fertilizer in these recipes as they already
     -- require more wood/wood pulp.
-    local update = {
-        "wood", "bi-woodpulp",
-        "bi-seed", "tree-seed","seedling", "water"
-    }
-    local multiply = function(items)
-        for _, item in pairs(items) do
-            for _, updateItem in pairs(update) do
-                if item.name == updateItem then
-                    if item.amount then
-                        item.amount = item.amount * 4
-                    end
-                    if item.amount_min then
-                        item.amount_min = item.amount_min * 4
-                    end
-                    if item.amount_max then
-                        item.amount_max = item.amount_max * 4
-                    end
-                end
+    local update = { wood = true, ["bi-woodpulp"] = true, ["bi-seed"] = true,
+        ["tree-seed"] = true, seedling = true, water = true }
+    local function multiply(items)
+        if not items then return end
+        for i, row in ipairs(items) do
+            if update[row.name] then
+                local copy = table.deepcopy(row)
+                if copy.amount then copy.amount = copy.amount * 4 end
+                if copy.amount_min then copy.amount_min = copy.amount_min * 4 end
+                if copy.amount_max then copy.amount_max = copy.amount_max * 4 end
+                if copy.ignored_by_stats then copy.ignored_by_stats = copy.ignored_by_stats * 4 end
+                if copy.ignored_by_productivity then copy.ignored_by_productivity = copy.ignored_by_productivity * 4 end
+                items[i] = copy
             end
         end
     end
@@ -330,7 +292,7 @@ local AlienBiomes = data.raw.tile["vegetation-green-grass-3"] and
 -- been overwritten by some other mod, so we restore icons and localization and add
 -- place_as_tile again!
 local fertilizer = data.raw.item["fertilizer"]
-if not fertilizer.place_as_tile then
+if fertilizer and not fertilizer.place_as_tile then
     fertilizer.place_as_tile = {
         result = AlienBiomes and "vegetation-green-grass-3" or "grass-3",
         condition_size = 1,
@@ -367,13 +329,14 @@ end
 
 if BI.Settings.Bio_Cannon then
     local default_target_masks = data.raw["utility-constants"].default.default_trigger_target_mask_by_type
-    default_target_masks["unit-spawner"] = default_target_masks["unit-spawner"] or
-        { "common" } -- everything should have "common", unless there is specific reason not to
-    table.insert(default_target_masks["unit-spawner"], "Bio_Cannon_Ammo")
-
-    for w, worm in pairs(data.raw.turret) do
-        worm.trigger_target_mask = worm.trigger_target_mask or default_target_masks["turret"] or { "common" }
-        table.insert(worm.trigger_target_mask, "Bio_Cannon_Ammo")
+    local function cannon_mask(existing)
+        local mask = table.deepcopy(existing or { "common" })
+        thxbob.lib.safe_insert(mask, "Bio_Cannon_Ammo")
+        return mask
+    end
+    default_target_masks["unit-spawner"] = cannon_mask(default_target_masks["unit-spawner"])
+    for _, worm in pairs(data.raw.turret) do
+        worm.trigger_target_mask = cannon_mask(worm.trigger_target_mask or default_target_masks.turret)
     end
 end
 

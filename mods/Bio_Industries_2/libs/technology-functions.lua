@@ -1,7 +1,6 @@
 -- Factorio 2.1: a science pack can be of any item type (vanilla packs are plain items, mod packs may stay tools).
 local function is_science_pack(name)
-  local item_type = thxbob.lib.item.get_type(name)
-  return item_type ~= nil and item_type ~= "fluid"
+  return thxbob.lib.item.find_item(name) ~= nil
 end
 
 local BioInd = require('common')('Bio_Industries_2')
@@ -12,37 +11,29 @@ end
 
 local function add_new_science_pack(technology, pack, amount)
   if technology.unit and technology.unit.ingredients then
-    local addit = true
-    for i, ingredient in pairs(technology.unit.ingredients) do
-      if ingredient[1] == pack then
-        addit = false
-      end
+    for _, ingredient in ipairs(technology.unit.ingredients) do
+      if ingredient[1] == pack then return end
     end
-    if addit then
-      table.insert(technology.unit.ingredients, { pack, amount })
-    end
+    table.insert(technology.unit.ingredients, { pack, amount })
   end
 end
 
 local function add_science_pack(technology, pack, amount)
   if technology.unit and technology.unit.ingredients then
-    local addit = true
-    for i, ingredient in pairs(technology.unit.ingredients) do
+    for _, ingredient in ipairs(technology.unit.ingredients) do
       if ingredient[1] == pack then
-        addit = false
         ingredient[2] = ingredient[2] + amount
+        return
       end
     end
-    if addit then
-      table.insert(technology.unit.ingredients, { pack, amount })
-    end
+    table.insert(technology.unit.ingredients, { pack, amount })
   end
 end
 
 local function remove_science_pack(technology, pack)
   if technology.unit and technology.unit.ingredients then
-    for i, ingredient in pairs(technology.unit.ingredients) do
-      if ingredient[1] == pack then
+    for i = #technology.unit.ingredients, 1, -1 do
+      if technology.unit.ingredients[i][1] == pack then
         table.remove(technology.unit.ingredients, i)
       end
     end
@@ -175,8 +166,13 @@ end
 function thxbob.lib.tech.set_science_pack_count(technology, count)
   if type(technology) == "string" and data.raw.technology[technology] then
     local prototype = data.raw.technology[technology]
-    if prototype.unit then
+    if not prototype.unit then return end
+    if prototype.unit.count_formula ~= nil then
+      log("Not replacing the cost formula of " .. technology)
+    elseif type(count) == "number" and count > 0 and count % 1 == 0 then
       prototype.unit.count = count
+    else
+      log("Invalid science pack count for " .. technology)
     end
   else
     log(debug.traceback())
@@ -196,23 +192,15 @@ local function has_recipe_unlock(technology, recipe)
 end
 
 local function add_recipe_unlock(technology, recipe)
-  local addit = true
-  if not technology.effects then
-    technology.effects = {}
-  end
-  for i, effect in pairs(technology.effects) do
-    if effect.type == "unlock-recipe" and effect.recipe == recipe then
-      addit = false
-    end
-  end
-  if addit then
-    table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe })
-  end
+  if has_recipe_unlock(technology, recipe) then return end
+  technology.effects = technology.effects or {}
+  table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe })
 end
 
 local function remove_recipe_unlock(technology, recipe)
   if technology.effects then
-    for i, effect in pairs(technology.effects) do
+    for i = #technology.effects, 1, -1 do
+      local effect = technology.effects[i]
       if effect.type == "unlock-recipe" and effect.recipe == recipe then
         table.remove(technology.effects, i)
       end
@@ -270,25 +258,15 @@ function thxbob.lib.tech.remove_recipe_unlock(technology, recipe)
 end
 
 local function add_prerequisite(technology, prerequisite)
-  local addit = true
-  if technology.prerequisites then
-    for i, check in ipairs(technology.prerequisites) do
-      if check == prerequisite then
-        addit = false
-      end
-    end
-  else
-    technology.prerequisites = {}
-  end
-  if addit then
-    table.insert(technology.prerequisites, prerequisite)
-  end
+  if technology.name == prerequisite then return end
+  technology.prerequisites = technology.prerequisites or {}
+  thxbob.lib.safe_insert(technology.prerequisites, prerequisite)
 end
 
 local function remove_prerequisite(technology, prerequisite)
   if technology.prerequisites then
-    for i, check in ipairs(technology.prerequisites) do
-      if check == prerequisite then
+    for i = #technology.prerequisites, 1, -1 do
+      if technology.prerequisites[i] == prerequisite then
         table.remove(technology.prerequisites, i)
       end
     end
@@ -296,11 +274,12 @@ local function remove_prerequisite(technology, prerequisite)
 end
 
 local function replace_prerequisite(technology, old, new)
-  if technology.prerequisites then
-    for i, prerequisite in ipairs(technology.prerequisites) do
+  if technology.prerequisites and old ~= new and technology.name ~= new then
+    for _, prerequisite in ipairs(technology.prerequisites) do
       if prerequisite == old then
         remove_prerequisite(technology, old)
         add_prerequisite(technology, new)
+        return
       end
     end
   end
@@ -383,7 +362,7 @@ function thxbob.lib.tech.technology_icon_constant(technology_icon, constant_icon
   local yshift = y or 64
   if type(technology_icon) == "table" and technology_icon.icon and technology_icon.icon_size then
     local icons = {
-      technology_icon,
+      table.deepcopy(technology_icon),
       {
         icon = constant_icon,
         icon_size = 128,
@@ -394,32 +373,20 @@ function thxbob.lib.tech.technology_icon_constant(technology_icon, constant_icon
     return icons
   else
     log(debug.traceback())
-    log(technology_icon .. " not given in required table format")
+    log("Expected a technology icon with icon and icon_size")
   end
 end
 
 function thxbob.lib.tech.technology_line_icon_constant(technology_line, first, last, technology_icon, constant_icon)
-  local scale = 0.5
-  if type(technology_icon) == "table" and technology_icon.icon and technology_icon.icon_size then
-    for i = first, last do
-      local tech_name = technology_line .. "-" .. i
-      if data.raw.technology[tech_name] then
-        data.raw.technology[tech_name].icons = {
-          technology_icon,
-          {
-            icon = constant_icon,
-            icon_size = 128,
-            scale = scale,
-            shift = { 64 * scale, 64 * scale },
-          },
-        }
-      else
-        log(debug.traceback())
-        thxbob.lib.error.technology(tech_name)
-      end
+  for i = first, last do
+    local tech_name = technology_line .. "-" .. i
+    if data.raw.technology[tech_name] then
+      local icons = thxbob.lib.tech.technology_icon_constant(technology_icon, constant_icon)
+      if not icons then return end
+      data.raw.technology[tech_name].icons = icons
+    else
+      log(debug.traceback())
+      thxbob.lib.error.technology(tech_name)
     end
-  else
-    log(debug.traceback())
-    log(technology_icon .. " not given in required table format")
   end
 end

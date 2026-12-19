@@ -108,8 +108,8 @@ function thxbob.lib.error.ingredient(ingredient, name)
     return
   elseif not (type(ingredient.name) == "string") then
     log(name .. ".name variable not a string.")
-  elseif thxbob.lib.item.get_type(ingredient.name) == nil then
-    log(name .. ".name not a valid item of any type.")
+  elseif not thxbob.lib.item.exists(ingredient.type, ingredient.name) then
+    log(name .. " " .. ingredient.name .. " does not exist as " .. tostring(ingredient.type) .. ".")
   end
   if not (type(ingredient.amount) == "number") then
     log(name .. ".amount variable not a number.")
@@ -131,8 +131,8 @@ function thxbob.lib.error.result(result, name)
     return
   elseif not (type(result.name) == "string") then
     log(name .. ".name variable not a string.")
-  elseif thxbob.lib.item.get_type(result.name) == nil then
-    log(name .. ".name not a valid item of any type.")
+  elseif not thxbob.lib.item.exists(result.type, result.name) then
+    log(name .. " " .. result.name .. " does not exist as " .. tostring(result.type) .. ".")
   end
   if result.amount ~= nil then
     if type(result.amount) ~= "number" then

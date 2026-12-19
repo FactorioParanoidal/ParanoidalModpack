@@ -18,7 +18,6 @@ end
 
 
 BioInd.show("BI.Settings.BI_Easy_Bio_Gardens", BI.Settings.BI_Easy_Bio_Gardens)
-local ICONPATH = "__Bio_Industries_2__/graphics/icons/"
 local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local ICONPATH_PY = "__Bio_Industries_2__/graphics/icons/mod_py/"
@@ -713,42 +712,20 @@ if BI.Settings.BI_Game_Tweaks_Disassemble then
     end
 end
 
---- Enable Productivity in Recipes
+-- Only own recipes: never grant productivity to a recycling or third-party
+-- recipe merely because its name contains one of the BI prefixes.
 do
-    local patterns = {
-        "bi%-acid",
-        "bi%-battery",
-        "bi%-biomass%-%d",
-        "bi%-biomass%-conversion%-%d",
-        "bi%-cellulose%-%d",
-        "bi%-crushed%-stone%-%d",
-        "bi%-liquid%-air",
-        "bi%-logs%-%d",
-        "bi%-nitrogen",
-        "bi%-plastic%-%d",
-        "bi%-press%-wood",
-        "bi%-resin%-pulp",
-        "bi%-resin%-wood",
-        "bi%-seed%-%d",
-        "bi%-seedling%-%d",
-        "bi%-stone%-brick",
-        "bi%-sulfur",
-        "bi%-sulfur%-angels",
-        "bi%-wood%-from%-pulp",
-        "bi%-woodpulp",
-        -- Added for 0.17.49/0.18.17
-        "bi%-basic%-gas%-processing",
-    }
-    for recipe in pairs(data.raw.recipe) do
-        -- All patterns contain this literal, but need not match at the start of the name.
-        if type(recipe) ~= "string" or recipe:find("bi-", 1, true) then
-            for _, pattern in ipairs(patterns) do
-                if recipe:match(pattern) then
-                    BI_Functions.lib.allow_productivity(recipe)
-                    break
-                end
-            end
-        end
+    local allow = BI_Functions.lib.allow_productivity
+    for _, name in ipairs({
+        "bi-acid", "bi-battery", "bi-liquid-air", "bi-nitrogen", "bi-press-wood",
+        "bi-resin-pulp", "bi-resin-wood", "bi-stone-brick", "bi-sulfur", "bi-sulfur-angels",
+        "bi-wood-from-pulp", "bi-woodpulp", "bi-basic-gas-processing",
+    }) do allow(name) end
+    for prefix, levels in pairs({
+        biomass = 3, ["biomass-conversion"] = 4, cellulose = 2, logs = 4,
+        plastic = 2, seed = 4, seedling = 4,
+    }) do
+        for i = 1, levels do allow("bi-" .. prefix .. "-" .. i) end
     end
 end
 
@@ -772,9 +749,11 @@ local h_type
 for h_key, h_names in pairs(BI.hidden_entities.types) do
     h_type = BioInd.HE_map[h_key]
     for h_name, h in pairs(h_names) do
-        data.raw[h_type][h_name].resistances = resistances
-        BioInd.writeDebug("Added resistances to %s (%s): %s",
-            { h_name, h_type, data.raw[h_type][h_name].resistances })
+        local prototype = data.raw[h_type] and data.raw[h_type][h_name]
+        if prototype then
+            prototype.resistances = table.deepcopy(resistances)
+            BioInd.writeDebug("Added resistances to %s (%s): %s", { h_name, h_type, prototype.resistances })
+        end
     end
 end
 
@@ -785,9 +764,10 @@ local compound = BioInd.compound_entities["bi-arboretum"]
 local b = compound.base
 local r = compound.hidden.radar
 if b and r then
-    local resistances = data.raw[b.type][b.name].resistances
-    if resistances then
-        data.raw[r.type][r.name].resistances = util.table.deepcopy(resistances)
+    local base = data.raw[b.type] and data.raw[b.type][b.name]
+    local radar = data.raw[r.type] and data.raw[r.type][r.name]
+    if base and radar and base.resistances then
+        radar.resistances = table.deepcopy(base.resistances)
         BioInd.writeDebug("Copied resistances from %s to %s!", { b.name, r.name })
     end
 end
@@ -806,63 +786,52 @@ BioInd.writeDebug("OMNIFLUID Test! forbidden_boilers = %s", { forbidden_boilers 
 
 ------------------------------------------------------------------------------------
 -- If the Py-Suite is installed, we move our coal-processing unlocks to their techs!
-local check, set
-if mods["pyrawores"] then
-    -- Are all techs there?
-    check = true
+local function transfer_coal_unlocks(prefix)
+    local technologies, targets = data.raw.technology, {}
     for i = 1, 3 do
-        if not data.raw.technology["coal-mk0" .. i] then
-            check = false
-            break
-        end
+        local target = prefix .. i
+        if not technologies[target] then return false end
+        targets["bi-tech-coal-processing-" .. i] = target
     end
-
-    if check then
-        set = true
-        local unlocks = require("prototypes.Bio_Farm.coal_processing")
-        for i = 1, 3 do
-            for u, unlock in ipairs(unlocks[i]) do
-                thxbob.lib.tech.add_recipe_unlock("coal-mk0" .. i, unlock.recipe)
-                BioInd.writeDebug("Added recipe %s to unlocks of %s", { unlock.recipe, "coal-mk0" .. i })
+    -- Use the live list: compatibility recipes such as bi-pellet-coke-2 may
+    -- have been added after the original unlock lists were constructed.
+    for old, new in pairs(targets) do
+        local source = technologies[old]
+        if source then
+            for _, effect in ipairs(source.effects or {}) do
+                if effect.type == "unlock-recipe" then
+                    thxbob.lib.tech.add_recipe_unlock(new, effect.recipe)
+                else
+                    local target = technologies[new]
+                    target.effects = target.effects or {}
+                    table.insert(target.effects, table.deepcopy(effect))
+                end
             end
         end
     end
-end
--- PyRawOres has priority!
-if mods["pycoalprocessing"] and not set then
-    -- Are all techs there?
-    check = true
-    for i = 1, 3 do
-        if not data.raw.technology["coal-processing-" .. i] then
-            check = false
-            break
-        end
-    end
-
-    if check then
-        set = true
-        local unlocks = require("prototypes.Bio_Farm.coal_processing")
-        for i = 1, 3 do
-            for u, unlock in ipairs(unlocks[i]) do
-                thxbob.lib.tech.add_recipe_unlock("coal-processing-" .. i, unlock.recipe)
-                BioInd.writeDebug("Added recipe %s to unlocks of %s", { unlock.recipe, "coal-processing-" .. i })
+    for name, technology in pairs(technologies) do
+        if not targets[name] and technology.prerequisites then
+            local list, seen = {}, {}
+            for _, prerequisite in ipairs(technology.prerequisites) do
+                local target = targets[prerequisite] or prerequisite
+                if target ~= name and not seen[target] then
+                    seen[target] = true
+                    list[#list + 1] = target
+                end
             end
+            technology.prerequisites = list
         end
     end
+    for old in pairs(targets) do technologies[old] = nil end
+    return true
 end
-if set then
-    for i = 1, 3 do
-        data.raw.technology["bi-tech-coal-processing-" .. i] = nil
-        BioInd.writeDebug("Removed technology " .. "bi-tech-coal-processing-" .. i)
-    end
-end
+local transferred = mods["pyrawores"] and transfer_coal_unlocks("coal-mk0")
+if not transferred and mods["pycoalprocessing"] then transfer_coal_unlocks("coal-processing-") end
 
 -- Add glass to the bio nursery
 local glass = data.raw.item["glass"] and "glass" or data.raw.item["kr-glass"] and "kr-glass" or nil
-if glass then
-  table.insert(data.raw.recipe["bi-bio-greenhouse"].ingredients, {
-    type = "item", name = glass, amount = 10
-  })
+if glass and data.raw.recipe["bi-bio-greenhouse"] then
+    thxbob.lib.recipe.add_ingredient("bi-bio-greenhouse", { type = "item", name = glass, amount = 10 })
 end
 
 ------------------------------------------------------------------------------------

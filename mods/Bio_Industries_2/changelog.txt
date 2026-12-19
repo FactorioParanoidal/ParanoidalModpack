@@ -9,6 +9,9 @@ Version: 2.0.34
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
   Bugfixes:
+    - Preserve typed ingredients, returned container statistics, distinct product rolls, formula research costs and Recycler layer geometry in the standalone library.
+    - Avoid duplicate fire resistances and shared target masks. Only randomize the supported wood yield; retain unrelated tree drops.
+    - Apply recipe productivity directly to BI products instead of scanning obsolete module lists. Transfer live coal unlocks and prerequisites when Py provides the entire replacement series.
     - Discard orphaned terraformer radar links after a surface is cleared or deleted, even when both entities are already invalid.
     - Bio farm roof panels follow the farm's quality on construction, adoption and repair; connectors keep their existing reach and wires.
     - Tree growth keeps the quality of the planted seedling through to the adult tree, including direct growth from an actual bomb-planted seedling. New growth timers do not claim a replacement tree.
