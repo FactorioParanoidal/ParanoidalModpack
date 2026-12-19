@@ -1,6 +1,7 @@
 -------------------------------------------------------------------------------
 ---Class to help to build form
 ---@class Form : Object
+local course_locator = require("tutorial.Locator")
 Form = newclass(Object,function(base,classname)
   Object.init(base,classname)
   base:style()
@@ -364,6 +365,7 @@ end
 ---@param event LuaEvent
 function Form:event(event)
   if not(self:isOpened()) then return end
+  if event.action == "course-nav" then course_locator.move(event.item1); return end
   self:onFormEvent(event)
   self:onEvent(event)
 end
@@ -482,6 +484,7 @@ function Form:update(event)
     self:updateTopMenu(event)
   end
   self:onUpdate(event)
+  course_locator.refresh(flow_panel)
   self:updateLocation(event)
   if self.has_tips and User.getPreferenceSetting("display_tips") then
     self:updateTips("un tips")
@@ -598,6 +601,7 @@ end
 function Form:close(force)
   if not(self:isOpened()) and force ~= true then return end
   local flow_panel, content_panel, menu_panel = self:getPanel()
+  if self.classname == "HMProductionPanel" and course_locator.running(Player.native()) then course_locator.move("stop") end
   User.setCloseForm(self.classname, flow_panel.location)
   self:onClose()
   flow_panel.destroy()

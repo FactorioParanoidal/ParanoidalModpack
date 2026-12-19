@@ -2,6 +2,7 @@
 ---Class to build production panel
 ---@class ProductionPanel : FormModel
 local ModelImport = require("data.ModelImport")
+local controls = require("gui.ProductionControls")
 ProductionPanel = newclass(FormModel, function(base, classname)
 	FormModel.init(base, classname)
 	base.add_special_button = true
@@ -296,9 +297,7 @@ function ProductionPanel:updateIndexPanel(model)
 		scroll_table.style.maximal_height = top_lines * 40
 	end
 	local table_index = GuiElement.add(scroll_table, GuiTable("table_index"):column(GuiElement.getIndexColumnNumber()):style("helmod_table_list"))
-	local button = GuiElement.add(table_index, GuiButton(self.classname, "new-model"):sprite("menu", defines.sprites.add_table.black, defines.sprites.add_table.black):style(defines.styles.button.menu_actived_green):tooltip({"helmod_button.add-production-line" }))
-	button.style.width = 36
-	button.style.height = 36
+	controls.new_line(table_index, self.classname)
 
 	if table.size(models_by_owner) > 0 then
 		local i = 0
@@ -354,14 +353,8 @@ function ProductionPanel:updateSubMenuLeftPanel(model, block)
 	local button_spacing = 2
 
 	---add recipe
-	local group_selector = GuiElement.add(left_panel, GuiFlowH("group_selector"))
-	group_selector.style.horizontal_spacing = button_spacing
 	local block_id = block.id
-	GuiElement.add(group_selector, GuiButton("HMRecipeSelector", "OPEN", model.id, block_id):sprite("menu", defines.sprites.script.black, defines.sprites.script.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-recipe" }))
-	GuiElement.add(group_selector, GuiButton("HMTechnologySelector", "OPEN", model.id, block_id):sprite("menu", defines.sprites.education.black, defines.sprites.education.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-technology" }))
-	GuiElement.add(group_selector, GuiButton("HMRecipeCustomization", "OPEN", model.id, block_id):sprite("menu", defines.sprites.create.black, defines.sprites.create.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-customized-recipe" }))
-
-	--GuiElement.add(group_selector, GuiButton("HMArrangeModels", "OPEN", model.id, block_id):sprite("menu", defines.sprites.education.black, defines.sprites.education.black):style("helmod_button_menu_actived_green"):tooltip({"helmod_result-panel.add-button-technology" }))
+	controls.recipe_group(left_panel, model.id, block_id)
 
 	---delete button
 	local group_delete = GuiElement.add(left_panel, GuiFlowH("group_delete"))
@@ -439,24 +432,7 @@ function ProductionPanel:updateSubMenuLeftPanel(model, block)
 		GuiElement.add(group_tool, GuiButton(self.classname, "reset-production", model.id, block_id):sprite("menu", defines.sprites.reset.black, defines.sprites.reset.black):style("helmod_button_menu"):tooltip({ "helmod_button.reset-block-production" }))
 
 		---computing
-		local block_compunting = GuiElement.add(group_tool, GuiFlowH("block-computing"))
-		block_compunting.style.horizontal_spacing = 10
-		local default_compunting = ""
-		local items = {}
-		table.insert(items, { "helmod_label.compute-by-element" })
-		table.insert(items, { "helmod_label.compute-by-factory" })
-		table.insert(items, { "helmod_label.matrix-solver" })
-		if block.solver == true then
-			default_compunting = items[3]
-		elseif block.by_factory == true then
-			default_compunting = items[2]
-		else
-			default_compunting = items[1]
-		end
-
-		local selector = GuiElement.add(block_compunting, GuiDropDown(self.classname, "change-computing", model.id, block.id):items(items, default_compunting))
-		selector.style.font = "helmod_font_default"
-		selector.style.height = 32
+		controls.mode(group_tool, self.classname, model.id, block.id, block.solver == true and 3 or block.by_factory == true and 2 or 1)
 	end
 end
 
@@ -572,19 +548,7 @@ function ProductionPanel:updateSubMenuRightPanel(model, block)
 	---refresh control
 	GuiElement.add(group_action, GuiButton(self.classname, "refresh-model", model.id):sprite("menu", defines.sprites.refresh.black, defines.sprites.refresh.black):style("helmod_button_menu"):tooltip({ "helmod_result-panel.refresh-button" }))
 
-	local items = {}
-	local default_time = 1
-	for index, base_time in pairs(defines.constant.base_times) do
-		table.insert(items, base_time.tooltip)
-		if model.time == base_time.value then
-			default_time = base_time.tooltip
-		end
-	end
-
-	local group_time = GuiElement.add(right_panel, GuiFlowH("group_time"))
-	GuiElement.add(group_time, GuiLabel("label_time"):caption({ "helmod_data-panel.base-time", "" }):style("helmod_label_title_frame"))
-
-	GuiElement.add(group_time, GuiDropDown(self.classname, "change-time", model.id):items(items, default_time))
+	controls.time(right_panel, self.classname, model.id, model.time)
 end
 
 -------------------------------------------------------------------------------

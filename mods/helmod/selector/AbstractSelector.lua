@@ -5,6 +5,7 @@
 ---@extends #Form
 --
 
+local production_controls = require("gui.ProductionControls")
 AbstractSelector = newclass(FormModel,function(base,classname)
   FormModel.init(base,classname)
   base.auto_clear = false
@@ -663,7 +664,7 @@ function AbstractSelector:updateFilter(event)
     options_panel.visible = filter_options_visible ~= false
 
     if self.product_option then
-      GuiElement.add(options_panel, GuiSwitch(self.classname, "recipe-filter-switch"):state("left"):leftLabel({"helmod_recipe-edition-panel.filter-by-product"}):rightLabel({"helmod_recipe-edition-panel.filter-by-ingredient"}))
+      production_controls.recipe_filter(options_panel, self.classname, "left")
     end
 
     ---switch language
