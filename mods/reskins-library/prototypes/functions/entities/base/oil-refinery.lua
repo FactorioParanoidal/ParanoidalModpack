@@ -7,91 +7,21 @@
 -- below are drawn for. Paranoidal decision G18 "A" (2026-11-03): the refinery family keeps the 2.0 look with the
 -- tier colours, so the 2.0 files are kept as copies (Factorio 2.0.77, unchanged) in graphics/entity/base/oil-refinery/base-2.0/.
 
----Provides vanilla-style sprite definition for oil refinery `animation` field. See [Prototype/AssemblingMachine](https://wiki.factorio.com/Prototype/AssemblingMachine).
----@param tint data.Color
----@return table animation # [Types/Animation4Way](https://wiki.factorio.com/Types/Animation4Way)
+local pair = require("__reskins-library__.internal.baked-pair")
+local root = "__reskins-library__/graphics/entity/base/oil-refinery/"
+
 local function entity_animation(tint)
-	return reskins.lib.sprites.make_4way_animation_from_spritesheet({
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/base-2.0/oil-refinery.png",
-				width = 386,
-				height = 430,
-				shift = util.by_pixel(0, -7.5),
-				scale = 0.5,
-			},
-			-- Mask
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/oil-refinery-mask.png",
-				width = 386,
-				height = 430,
-				shift = util.by_pixel(0, -7.5),
-				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/oil-refinery-highlights.png",
-				width = 386,
-				height = 430,
-				shift = util.by_pixel(0, -7.5),
-				blend_mode = reskins.lib.settings.blend_mode,
-				scale = 0.5,
-			},
-			-- Shadow
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/base-2.0/oil-refinery-shadow.png",
-				width = 674,
-				height = 426,
-				shift = util.by_pixel(82.5, 26.5),
-				draw_as_shadow = true,
-				scale = 0.5,
-			},
-		},
-	})
+	local layers = pair(root .. "oil-refinery", tint, 386, 430, 0, -7.5)
+	layers[3] = {
+		filename = root .. "base-2.0/oil-refinery-shadow.png", width = 674, height = 426,
+		shift = util.by_pixel(82.5, 26.5), draw_as_shadow = true, scale = 0.5,
+	}
+	return reskins.lib.sprites.make_4way_animation_from_spritesheet({ layers = layers })
 end
 
----Provides vanilla-style sprite definition for oil refinery corpse `animation` field. See [Prototype/Corpse](https://wiki.factorio.com/Prototype/Corpse).
----@param tint data.Color
----@return data.RotatedAnimationVariations
 local function corpse_animation(tint)
-	---@type data.RotatedAnimation
-	local animation = {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/base-2.0/remnants/refinery-remnants.png",
-				width = 467,
-				height = 415,
-				direction_count = 1,
-				shift = util.by_pixel(-0.25, -0.25), --moved from -8.5 to -4.5
-				scale = 0.5,
-			},
-			-- Mask
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/remnants/refinery-remnants-mask.png",
-				width = 467,
-				height = 415,
-				direction_count = 1,
-				shift = util.by_pixel(-0.25, -0.25),
-				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-library__/graphics/entity/base/oil-refinery/remnants/refinery-remnants-highlights.png",
-				width = 467,
-				height = 415,
-				direction_count = 1,
-				shift = util.by_pixel(-0.25, -0.25),
-				blend_mode = reskins.lib.settings.blend_mode,
-				scale = 0.5,
-			},
-		},
-	}
-
-	return make_rotated_animation_variations_from_sheet(1, animation)
+	local layers = pair(root .. "remnants/refinery-remnants", tint, 467, 415, -0.25, -0.25, nil, nil, 1)
+	return make_rotated_animation_variations_from_sheet(1, { layers = layers })
 end
 
 -- Factorio 2.1: the working visualisations, the water reflection and the circuit connector of the base-game refinery
@@ -177,6 +107,8 @@ end
 ---@param tint? data.Color
 ---@param make_tier_labels? boolean
 function reskins.lib.apply_skin.oil_refinery(name, tier, tint, make_tier_labels)
+	local entity = data.raw["assembling-machine"][name]
+	if not entity then return end
 	---@type SetupStandardEntityInputs
 	local inputs = {
 		type = "assembling-machine",
@@ -189,12 +121,6 @@ function reskins.lib.apply_skin.oil_refinery(name, tier, tint, make_tier_labels)
 		tint = tint and tint or reskins.lib.tiers.get_tint(tier),
 	}
 
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		return
-	end
-
 	inputs.defer_to_data_updates = true -- angelspetrochem > 0.9.19 modifies icon in data-updates
 
 	reskins.lib.setup_standard_entity(name, tier, inputs)
@@ -206,8 +132,11 @@ function reskins.lib.apply_skin.oil_refinery(name, tier, tint, make_tier_labels)
 	corpse.animation = corpse_animation(inputs.tint)
 
 	-- Reskin entity
-	entity.graphics_set.animation = entity_animation(inputs.tint)
-	entity.graphics_set.working_visualisations = working_visualisations_2_0()
+	local graphics = {}
+	for key, value in pairs(entity.graphics_set or {}) do graphics[key] = value end
+	graphics.animation = entity_animation(inputs.tint)
+	graphics.working_visualisations = working_visualisations_2_0()
+	entity.graphics_set = graphics
 	entity.water_reflection = water_reflection_2_0()
 	entity.circuit_connector = circuit_connector_2_0()
 	entity.icons_positioning = nil

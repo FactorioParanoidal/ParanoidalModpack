@@ -12,7 +12,7 @@ reskins.lib.default_tint = "#9cdcfe"
 local util = require("util")
 
 ---Sets the hidden flag to true and optionally overrides the default value
----@param setting_type '"bool-setting"'|'"double-setting"'|'"int-setting"'|'"string-setting"'
+---@param setting_type '"bool-setting"'|'"double-setting"'|'"int-setting"'|'"string-setting"'|'"color-setting"'
 ---@param setting_name string
 ---@param override_value any
 function reskins.lib.setting_override(setting_type, setting_name, override_value)
@@ -22,7 +22,7 @@ function reskins.lib.setting_override(setting_type, setting_name, override_value
 		setting.hidden = true
 
 		-- Override the current value
-		if override_value then
+		if override_value ~= nil then
 			if setting_type == "bool-setting" then
 				setting.forced_value = override_value
 			else
@@ -77,7 +77,7 @@ data:extend({
 		setting_type = "startup",
 		order = "ca",
 		default_value = "rounded-rectangle",
-		allowed_values = { "chevron", "dots", "half-circle", "rectangle", "rounded-half-circle", "rounded-rectangle", "teardrop" },
+		allowed_values = require("__reskins-library__.internal.label-styles"),
 		localised_description = {
 			"",
 			{ "mod-setting-description.reskins-lib-icon-tier-labeling-style" },

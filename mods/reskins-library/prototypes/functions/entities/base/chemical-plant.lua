@@ -9,6 +9,8 @@
 ---@param tint? table # [Types/Color](https://wiki.factorio.com/Types/Color)
 ---@param make_tier_labels? boolean
 function reskins.lib.apply_skin.chemical_plant(name, tier, tint, make_tier_labels)
+	local entity = data.raw["assembling-machine"][name]
+	if not entity then return end
 	---@type SetupStandardEntityInputs
 	local inputs = {
 		type = "assembling-machine",
@@ -21,21 +23,14 @@ function reskins.lib.apply_skin.chemical_plant(name, tier, tint, make_tier_label
 		tint = tint and tint or reskins.lib.tiers.get_tint(tier),
 	}
 
-	---@type data.AssemblingMachinePrototype
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		return
-	end
-
 	reskins.lib.setup_standard_entity(name, tier, inputs)
+	local plants = reskins.lib.sprites.chemical_plants
+	data.raw.corpse[name .. "-remnants"].animation = plants.get_standard_remnants(inputs.tint)
 
-	-- Fetch corpse
-	local corpse = data.raw["corpse"][name .. "-remnants"]
-
-	-- Reskin corpse
-	corpse.animation = reskins.lib.sprites.chemical_plants.get_standard_remnants(inputs.tint)
-
-	-- Reskin entity
-	entity.graphics_set.animation = reskins.lib.sprites.chemical_plants.get_standard_animation(inputs.tint)
-	entity.graphics_set.working_visualisations = reskins.lib.sprites.chemical_plants.get_standard_working_visualisations()
+	-- A derived tier can still share its graphics_set with the source machine.
+	local graphics = {}
+	for key, value in pairs(entity.graphics_set or {}) do graphics[key] = value end
+	graphics.animation = plants.get_standard_animation(inputs.tint)
+	graphics.working_visualisations = plants.get_standard_working_visualisations()
+	entity.graphics_set = graphics
 end

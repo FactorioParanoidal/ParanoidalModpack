@@ -7,218 +7,148 @@ if ... ~= "__reskins-library__.api.prototypes" then
 	return require("__reskins-library__.api.prototypes")
 end
 
---- Provides methods for working with prototypes.
----
----### Examples
----```lua
----local _prototypes = require("__reskins-library__.api.prototypes")
----```
+local util = require("util")
+local effects = require("__reskins-library__.internal.skin-effects")
 ---@class Reskins.Lib.Prototypes
-local _prototypes = {}
+local prototypes = {}
 
----
----Gets the name of the first item found in `data.raw.items` from among the given list of names.
----
----### Parameters
----@param ... string # An ordered list of item names to check.
----### Returns
----@return string|nil # The name of the first item found.
-function _prototypes.get_name_of_first_item_that_exists(...)
-	for _, name in pairs({ ... }) do
-		if data.raw.item[name] then
-			return name
-		end
+---Search in caller order, even when optional candidates leave holes.
+---@param ... string
+---@return string?
+function prototypes.get_name_of_first_item_that_exists(...)
+	for i = 1, select("#", ...) do
+		local name = select(i, ...)
+		if data.raw.item[name] then return name end
 	end
 end
 
--- Filtering tables for rescale_entity
-local included_fields = {
-	["shift"] = true,
-	["scale"] = true,
-	["collision_box"] = true,
-	["selection_box"] = true,
-	["north_position"] = true,
-	["south_position"] = true,
-	["east_position"] = true,
-	["west_position"] = true,
-	["position"] = true,
-	["window_bounding_box"] = true,
-	["circuit_wire_connection_points"] = true,
+local coordinates = {
+	shift = true, collision_box = true, selection_box = true, window_bounding_box = true,
+	north_position = true, east_position = true, south_position = true, west_position = true,
+	position = true, circuit_wire_connection_points = true,
+}
+local skip = {
+	fluid_boxes = true, fluid_box = true, input_fluid_box = true, output_fluid_box = true,
+	energy_source = true, stripes = true, filenames = true,
 }
 
-local excluded_fields = {
-	["fluid_boxes"] = true,
-	["fluid_box"] = true,
-	["energy_source"] = true,
-	["input_fluid_box"] = true,
-}
+-- Coordinates frequently refer to shared utility tables. Leave those untouched.
+local function scaled(value, factor)
+	if type(value) == "number" then return value * factor end
+	if type(value) ~= "table" then return value end
+	local result = {}
+	for k, v in pairs(value) do result[k] = scaled(v, factor) end
+	return result
+end
 
----Resizes the given `prototype` by the given `scalar`.
----
----Recursively iterates through the given `prototype` and applies the given `scalar` to all the numeric values
----in the fields listed in `included_fields`.
----
----### Remarks
----`scalar` is recommended to be the ratio of the new tile and the original tile size.
----For example, if rescaling a 5 x 5 tile entity to a 3 x 3 tile entity, `scalar` should be `3 / 5`.
----
----### Examples
----```lua
------ Rescale the "big-electric-pole" by a factor of 2.
------ The resulting entity will have a 4 x 4 tile footprint, and sprite to match.
----prototype_tools.rescale_prototype(data.raw["electric-pole"]["big-electric-pole"], 2)
----
------ Rescale the "oil-refinery" by a factor of 3 / 5.
------ The resulting entity will have a 3 x 3 tile footprint, and sprite to match.
----prototype_tools.rescale_prototype(data.raw["assembling-machine"]["oil-refinery"], 3 / 5)
----```
----
----### Parameters
----@param entity_prototype any # The entity prototype to rescale.
----@param scalar double # The scale factor to resize the prototype by.
-function _prototypes.rescale_prototype(entity_prototype, scalar)
-	---
-	---Recursively scales all numeric values in the given `table`, regardless of depth.
-	---
-	---### Returns
-	---@return table # The rescaled table.
-	---
-	---### Parameters
-	---@param table table # The table to rescale.
-	local function rescale_table_recursively(table)
-		for key, value in pairs(table) do
-			if type(value) == "table" then
-				table[key] = rescale_table_recursively(value)
-			elseif type(value) == "number" then
-				table[key] = value * scalar
+local function resize(node, factor, seen)
+	if seen[node] then return end
+	seen[node] = true
+	local sprite = (node.filename or node.filenames or node.stripes) and (node.width or node.height or node.size)
+	if sprite or type(node.scale) == "number" then node.scale = (node.scale or 1) * factor end
+	for k, value in pairs(node) do
+		if coordinates[k] then
+			-- A sprite's position indexes pixels in the original file.
+			if not (sprite and k == "position") then node[k] = scaled(value, factor) end
+		elseif type(value) == "table" and not skip[k] then
+			if k == "points" and node.sprites then
+				node[k] = scaled(value, factor) -- CircuitConnectorDefinition
 			else
-				-- Do nothing.
-			end
-		end
-
-		return table
-	end
-
-	for key, value in pairs(entity_prototype) do
-		-- Because Factorio assumes the value of the scale field if left undefined,
-		-- we need to ensure it's defined. Use canon-typical violence.
-		if entity_prototype.filename or entity_prototype.stripes or entity_prototype.filenames then
-			entity_prototype.scale = entity_prototype.scale or 0.5
-		end
-
-		if included_fields[key] then
-			if type(value) == "table" then
-				entity_prototype[key] = rescale_table_recursively(util.copy(value))
-			elseif type(value) == "number" then
-				entity_prototype[key] = value * scalar
-			else
-				-- Do nothing.
-			end
-		elseif excluded_fields[key] then
-			-- Do nothing.
-		elseif type(value) == "table" then
-			_prototypes.rescale_prototype(value, scalar)
-
-			-- Scale is not a supported property of stripes, but will be added in child tables.
-			-- FIXME: This is a hacky solution to a problem of unused prototypes, and it would be better
-			-- to provide some context to the recursive calls so that scale is not added in the first place.
-			if key == "stripes" then
-				for _, stripe in pairs(value) do
-					stripe.scale = nil
-				end
+				resize(value, factor, seen)
 			end
 		end
 	end
 end
 
----Resizes a copy of the `CorpsePrototype` associated with the given `prototype` by the given
----`scalar`, and assigns the rescaled copy to `prototype`. The name of the rescaled copy is
----prefixed with "rescaled-".
----
----### Remarks
----`scalar` is recommended to be the ratio of the new tile and the original tile size.
----For example, if rescaling a 5 x 5 tile entity to a 3 x 3 tile entity, `scalar` should be `3 / 5`.
----
----### Examples
----```lua
------ Rescale the remnants of the "big-electric-pole" by a factor of 2.
------ The resulting entity will have a 4 x 4 tile footprint, and sprite to match.
----prototype_tools.rescale_remnants_of_prototype(data.raw["electric-pole"]["big-electric-pole"], 2)
----```
----
----### Parameters
----@param prototype data.EntityWithHealthPrototype # The entity with the remnants to rescale.
----@param scalar double # The scale factor to resize the prototype by.
----
----### See Also
----@see Reskins.Lib.Prototypes.rescale_prototype
-function _prototypes.rescale_remnants_of_prototype(prototype, scalar)
-	-- Check the entity exists
-	if not prototype then
-		return
+---Resize graphics and world coordinates in place, not texture rectangles or fluid boxes.
+---@param entity_prototype table
+---@param scalar number
+function prototypes.rescale_prototype(entity_prototype, scalar)
+	if scalar ~= 1 then resize(entity_prototype, scalar, {}) end
+end
+
+-- Preserve existing names for the first size but do not overwrite a different
+-- variant when multiple machines use the same source with different scales.
+local variants = {}
+local function resize_corpse(name, scalar)
+	local source = data.raw.corpse[name]
+	if not source then return name end
+	local by_size = variants[source] or {}
+	variants[source] = by_size
+	local known = by_size[scalar]
+	if known and data.raw.corpse[known.name] == known then return known.name end
+	local root = "rescaled-" .. name
+	local id = root
+	local suffix = 1
+	while data.raw.corpse[id] do
+		suffix = suffix + 1
+		id = root .. "-" .. suffix
 	end
+	local copy = util.copy(source)
+	copy.name = id
+	prototypes.rescale_prototype(copy, scalar)
+	data:extend({ copy })
+	by_size[scalar] = copy
+	return id
+end
 
-	-- Fetch remnant
-	local remnant_name = prototype.corpse
-
-	-- Create, rescale, and assign rescaled remnant
-	if remnant_name then
-		local remnant = data.raw.corpse[remnant_name]
-
-		if remnant then
-			local rescaled_remnant = util.copy(remnant)
-			rescaled_remnant.name = "rescaled-" .. rescaled_remnant.name
-
-			_prototypes.rescale_prototype(rescaled_remnant, scalar)
-			data:extend({ rescaled_remnant })
-
-			prototype.corpse = rescaled_remnant.name
-		end
+---@param prototype data.EntityWithHealthPrototype
+---@param scalar number
+function prototypes.rescale_remnants_of_prototype(prototype, scalar)
+	local corpse = prototype and prototype.corpse
+	if not corpse then return end
+	if type(corpse) == "string" then
+		prototype.corpse = resize_corpse(corpse, scalar)
+	else
+		local names = {}
+		for i, name in ipairs(corpse) do names[i] = resize_corpse(name, scalar) end
+		prototype.corpse = names
 	end
 end
 
----@alias ParticleType
----| "tiny-stone"
----| "small"
----| "small-stone"
----| "medium"
----| "medium-long"
----| "medium-stone"
----| "big"
----| "big-stone"
----| "big-tint"
+---@alias ParticleType "tiny-stone"|"small"|"small-stone"|"medium"|"medium-long"|"medium-stone"|"big"|"big-stone"|"big-tint"
+local function tint_pictures(pictures, tint)
+	if not pictures then return end
+	if pictures.sheet then
+		tint_pictures(pictures.sheet, tint)
+	elseif pictures.sheets or pictures.layers or pictures[1] then
+		for _, child in ipairs(pictures.sheets or pictures.layers or pictures) do tint_pictures(child, tint) end
+	elseif not pictures.draw_as_shadow then
+		pictures.tint = util.copy(tint)
+	end
+end
 
-local particle_types = {
-	["tiny-stone"] = "stone-particle-tiny",
-	["small"] = "metal-particle-small",
-	["small-stone"] = "stone-particle-small",
-	["medium"] = "metal-particle-medium",
-	["medium-long"] = "long-metal-particle-medium",
-	["medium-stone"] = "stone-particle-medium",
-	["big"] = "metal-particle-big",
-	["big-stone"] = "stone-particle-big",
-	["big-tint"] = "metal-particle-big-tint",
-}
-
--- This is doing a few things.
--- 1. Copies an existing particle prototype..
--- 2. Tints the particle prototype.
--- 3. Adds the new prototype to the data table.
--- 4. Replaces the particle on the explosion prototype with the new particle, based on a given key.
-function _prototypes.create_particle_by_duplication(name, source_entity_name, source_particle_name, tint)
-	---@type data.ParticlePrototype
-	local particle = util.copy(data.raw["optimized-particle"][source_entity_name .. "-" .. source_particle_name])
-
+---Create a particle only; the explosion link belongs to the calling skin.
+---@return data.ParticlePrototype?
+function prototypes.create_particle_by_duplication(name, source_entity_name, source_particle_name, tint)
+	local source = data.raw["optimized-particle"][source_entity_name .. "-" .. source_particle_name]
+	if not source then return nil end
+	local particle = util.copy(source)
 	particle.name = "ar-" .. name .. "-" .. source_particle_name .. "-tinted"
-	particle.pictures.sheet.tint = tint
-
-	data:extend({ particle })
-
+	tint_pictures(particle.pictures, tint)
+	effects.extend(name, particle)
 	return particle
 end
 
-function _prototypes.create_explosion() end
+-- These two entry points historically accepted a no-argument call as a no-op.
+local function duplicate_attachment(name, inputs, kind, field, prefix, suffix)
+	if not name or not inputs then return end
+	local target = data.raw[inputs.type] and data.raw[inputs.type][name]
+	if not target then return end
+	local original = inputs.base_entity_name .. suffix
+	local attachment = util.copy(assert(data.raw[kind][original], "Не найден прототип " .. kind .. ": " .. original))
+	attachment.name = prefix .. name .. suffix
+	effects.extend(name, attachment)
+	target[field] = attachment.name
+	return attachment
+end
 
-function _prototypes.create_remnant() end
+function prototypes.create_explosion(name, inputs)
+	return duplicate_attachment(name, inputs, "explosion", "dying_explosion", "ar-", "-explosion")
+end
 
-return _prototypes
+function prototypes.create_remnant(name, inputs)
+	return duplicate_attachment(name, inputs, "corpse", "corpse", "", "-remnants")
+end
+
+return prototypes

@@ -3,190 +3,32 @@
 --
 -- See LICENSE.md in the project directory for license information.
 
----Provides vanilla-style sprite definition for underground belt corpse `animation` field. See [Prototype/Corpse](https://wiki.factorio.com/Prototype/Corpse).
----@param tint table # [Types/Color](https://wiki.factorio.com/Types/Color)
----@return table animation # [Types/RotatedAnimation](https://wiki.factorio.com/Types/RotatedAnimation)
-local function corpse_animation(tint)
-	return {
-		layers = {
-			-- Base
-			{
-				filename = "__reskins-library__/graphics/entity/base/underground-belt/remnants/underground-belt-remnants-baked.png",
-				width = 156,
-				height = 144,
-				direction_count = 8,
-				shift = util.by_pixel(10.5, 3),
-				scale = 0.5,
-			},
-			-- Mask
-			{
-				filename = "__reskins-library__/graphics/entity/base/underground-belt/remnants/underground-belt-remnants-mask.png",
-				blend_mode = "additive",
-				width = 156,
-				height = 144,
-				direction_count = 8,
-				tint = tint,
-				shift = util.by_pixel(10.5, 3),
-				scale = 0.5,
-			},
-		},
-	}
+local setup = require("__reskins-library__.prototypes.functions.entities.base.belt-common")
+local util = require("util")
+local prefix = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-"
+local patch = "__base__/graphics/entity/express-underground-belt/express-underground-belt-structure-"
+
+local function sheet(filename, y)
+	return { filename = filename .. ".png", priority = "extra-high", width = 192, height = 192, y = y, scale = 0.5 }
 end
 
----Provides vanilla-style sprite definition for underground belt `structure` field. See [Prototype/UndergroundBelt](https://wiki.factorio.com/Prototype/UndergroundBelt).
----@param tint table # [Types/Color](https://wiki.factorio.com/Types/Color)
----@return table structure # [UndergroundBelt structure](https://wiki.factorio.com/Prototype/UndergroundBelt#structure)
-local function entity_structure(tint)
-	return {
-		direction_in = {
-			sheets = {
-				-- Base
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-baked.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192,
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
-					blend_mode = "additive",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192,
-					tint = tint,
-					scale = 0.5,
-				},
-			},
-		},
-		direction_out = {
-			sheets = {
-				-- Base
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-baked.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
-					blend_mode = "additive",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					tint = tint,
-					scale = 0.5,
-				},
-			},
-		},
-		direction_in_side_loading = {
-			sheets = {
-				-- Base
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-baked.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192 * 3,
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-mask.png",
-					blend_mode = "additive",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					y = 192 * 3,
-					tint = tint,
-					scale = 0.5,
-				},
-			},
-		},
-		direction_out_side_loading = {
-			sheets = {
-				-- Base
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-side-out-base.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					scale = 0.5,
-				},
-				-- Mask
-				{
-					filename = "__reskins-library__/graphics/entity/base/underground-belt/underground-belt-structure-side-out-mask-baked.png",
-					priority = "extra-high",
-					width = 192,
-					height = 192,
-					tint = tint,
-					scale = 0.5,
-				},
-			},
-		},
-		back_patch = {
-			sheet = {
-				filename = "__base__/graphics/entity/express-underground-belt/express-underground-belt-structure-back-patch.png",
-				priority = "extra-high",
-				width = 192,
-				height = 192,
-				scale = 0.5,
-			},
-		},
-		front_patch = {
-			sheet = {
-				filename = "__base__/graphics/entity/express-underground-belt/express-underground-belt-structure-front-patch.png",
-				priority = "extra-high",
-				width = 192,
-				height = 192,
-				scale = 0.5,
-			},
-		},
-	}
+local function opening(tint, y)
+	local mask = sheet(prefix .. "mask", y)
+	mask.blend_mode, mask.tint = "additive", util.copy(tint)
+	return { sheets = { sheet(prefix .. "baked", y), mask } }
 end
 
----Reskins the named underground-belt with vanilla-style underground belt sprites and color masking, and sets up appropriate corpse, explosion, and particle prototypes
----@param name string # [Prototype name](https://wiki.factorio.com/PrototypeBase#name)
----@param tier integer # 1-6 are supported, 0 to disable
----@param tint? table # [Types/Color](https://wiki.factorio.com/Types/Color)
----@param make_tier_labels? boolean
----@param reskin_vanilla_entity? boolean
 function reskins.lib.apply_skin.underground_belt(name, tier, tint, make_tier_labels, reskin_vanilla_entity)
-	---@type SetupStandardEntityInputs
-	local inputs = {
-		type = "underground-belt",
-		icon_name = "underground-belt",
-		base_entity_name = "underground-belt",
-		mod = "lib",
-		group = "base",
-		particles = { ["medium"] = 3, ["small"] = 2 },
-		tier_labels = make_tier_labels or false,
-		tint = tint and tint or reskins.lib.tiers.get_belt_tint(tier),
+	local entity, color = setup("underground-belt", name, tier, tint, make_tier_labels, reskin_vanilla_entity)
+	if not entity then return end
+	-- The side exit is baked differently: its mask uses normal blending.
+	local side_mask = sheet(prefix .. "side-out-mask-baked")
+	side_mask.tint = util.copy(color)
+	entity.structure = {
+		direction_in = opening(color, 192), direction_out = opening(color),
+		direction_in_side_loading = opening(color, 3 * 192),
+		direction_out_side_loading = { sheets = { sheet(prefix .. "side-out-base"), side_mask } },
+		back_patch = { sheet = sheet(patch .. "back-patch") },
+		front_patch = { sheet = sheet(patch .. "front-patch") },
 	}
-
-	local entity = data.raw[inputs.type][name]
-	if not entity then
-		return
-	end
-
-	if reskin_vanilla_entity == false then
-		if inputs.tier_labels then reskins.lib.tiers.add_tier_labels_to_prototype_by_reference(tier, entity) end
-		return
-	end
-
-	reskins.lib.setup_standard_entity(name, tier, inputs)
-
-	-- Fetch corpse
-	local corpse = data.raw["corpse"][name .. "-remnants"]
-
-	-- Reskin corpse
-	corpse.animation = corpse_animation(inputs.tint)
-
-	-- Reskin entity
-	entity.structure = entity_structure(inputs.tint)
 end

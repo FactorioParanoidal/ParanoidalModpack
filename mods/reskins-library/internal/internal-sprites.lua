@@ -6,22 +6,19 @@
 ---
 ---Creates a `SpriteVariations` object with `num_variations` using the the sprite variations
 ---under the given folder in an Artisanal Reksins mod, with the given `sprite_name`.
----Provide a `tint` to include a light layer.
+---Set `is_light` to include a light layer; `tint` overrides its default color.
 ---
 ---Convenience method. Expects files at `reskins[mod_key].directory .. "/graphics/icons/{folder}/{sprite_name}/{sprite_name}.png"`.
 ---
 ---### Examples
 ---
 ---```
------ Create 5 sprite variations for the "shot" item in Bob's Warfare mod.
----local sprite_variations = reskins._internal.create_sprite_variations("bobs", "warfare/components", "shot", 5)
+----- Four variations of Bob's thorium ore with their light layers.
+---local sprite_variations = reskins.internal.create_sprite_variations("bobs", "ores/ores", "bob-thorium-ore", 4, true)
 ---```
 ---
 ---### Remarks
----Images are expected to be named `{sprite_name}-#.png`, where `#` is the variation number, except the
----first, which is `{sprite_name}.png`.
----
----For example, `shot.png`, `shot-2.png`, `shot-3.png`, `shot-4.png`, `shot-5.png`.
+---The first file is `{sprite_name}.png`, followed by `{sprite_name}-1.png`, `-2.png`, etc.
 ---
 ---
 ---### Parameters
