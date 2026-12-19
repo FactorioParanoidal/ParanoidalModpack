@@ -41,25 +41,17 @@ local evo = force.get_evolution_factor(surface)
 return format_evolution(evo) 
 end
 
+local suffix = {"", "k", "m", "g", "t"}
 function shortnumberstring(number)
-    local steps = {
-        {1,""},
-        {1e3,"k"},
-        {1e6,"m"},
-        {1e9,"g"},
-        {1e12,"t"},
-    }
-    for _,b in ipairs(steps) do
-        if b[1] <= number+1 then
-            steps.use = _
-        end
+    local tier = 1
+    while tier < #suffix and math.abs(number) >= 1000 do
+        tier, number = tier + 1, number / 1000
     end
-    local result = string.format("%.1f", number / steps[steps.use][1])
-    if tonumber(result) >= 1e3 and steps.use < #steps then
-        steps.use = steps.use + 1
-        result = string.format("%.1f", tonumber(result) / 1e3)
+    local text = string.format("%.1f", number)
+    if tier < #suffix and math.abs(tonumber(text)) >= 1000 then
+        tier, text = tier + 1, string.format("%.1f", number / 1000)
     end
-    return result .. steps[steps.use][2]
+    return text .. suffix[tier]
 end
 
 function my_format_number(number, maxed)
@@ -104,11 +96,8 @@ function square_area( origin, radius )
 end
 
 function get_area_center(area)
-local x1 = area.left_top.x
-local y1 = area.left_top.y
-local x2 = area.right_bottom.x
-local y2 = area.right_bottom.y
-return {x= math.floor(x1 + x2) /2,y= math.floor(y1 + y2) /2}
+    local a, b = to_table(area.left_top or area[1]), to_table(area.right_bottom or area[2])
+    return {x = (a.x + b.x) / 2, y = (a.y + b.y) / 2}
 end
 
 -- Get an area given a position and distance.
@@ -143,10 +132,8 @@ return {x=pos.x+math.random(-dist,dist),y=pos.y+math.random(-dist,dist)}
 end
 
 --------------------------------------------------------------------------------------
-function distance( pos1, pos2 )
-	local dx = pos2.x - pos1.x
-	local dy = pos2.y - pos1.y
-	return( math.sqrt(dx*dx+dy*dy) )
+function distance(pos1, pos2)
+    return math.sqrt(distance_squared(pos1, pos2))
 end
 
 --------------------------------------------------------------------------------------
@@ -175,7 +162,7 @@ function get_pos_near_from_aproach(pos, from, dist,rnd )
 	if len < 0.001 then x, y = pos.x + dist, pos.y
 		else x, y = pos.x + dx/len*dist, pos.y + dy/len*dist end
 	
-	if rnd then 
+	if rnd and rnd >= 1 then
 		x=x+ math.random(rnd)*RandomNegPos()
 		y=y+ math.random(rnd)*RandomNegPos()
 		end
@@ -186,9 +173,9 @@ end
 
 --------------------------------------------------------------------------------------
 function surface_area(surf)
-	local x1, y1, x2, y2 = 0,0,0,0
-	
+	local x1, y1, x2, y2
 	for chunk in surf.get_chunks() do
+		if not x1 then x1, y1, x2, y2 = chunk.x, chunk.y, chunk.x, chunk.y end
 		if chunk.x < x1 then
 			x1 = chunk.x
 		elseif chunk.x > x2 then
@@ -201,7 +188,8 @@ function surface_area(surf)
 		end
 	end
 	
-	return( {{x1*32-8,y1*32-8},{x2*32+40,y2*32+40}} )
+	if not x1 then return {{-8, -8}, {40, 40}} end
+	return {{x1*32-8,y1*32-8},{x2*32+40,y2*32+40}}
 end
 
 --------------------------------------------------------------------------------------
@@ -211,15 +199,12 @@ function iif( cond, val1, val2 )
 	end
 end
 
---take a random item from not indexed table , removing it or not
-function take_one_from_table(tab, remov)
-local taken 
-if #tab>0 then 
-	local r = math.random(#tab)
-	taken = tab[r]
-	if remov then table.remove(tab,r) end
-	end
-return taken
+-- Take a random array element, optionally removing it.
+function take_one_from_table(tab, remove)
+    if #tab == 0 then return end
+    local index = math.random(#tab)
+    if remove then return table.remove(tab, index) end
+    return tab[index]
 end
 
 
@@ -243,7 +228,7 @@ function Sort_a_Table(t, order)
     local i = 0
     return function()
         i = i + 1
-        if keys[i] then
+        if keys[i] ~= nil then
             return keys[i], t[keys[i]]
         end
     end
@@ -273,7 +258,15 @@ function del_list(list, obj)
 end
 --------------------------------------------------------------------------------------
 function del_list2(list, list2)
-	for i, obj2 in pairs(list2) do del_list(list, obj2) end
+    -- As with repeated del_list calls, consume one occurrence per request.
+    local remaining, out = {}, 0
+    for _, obj in pairs(list2) do remaining[obj] = (remaining[obj] or 0) + 1 end
+    for i = 1, #list do
+        local value = list[i]
+        if (remaining[value] or 0) > 0 then remaining[value] = remaining[value] - 1
+        else out = out + 1; list[out] = value end
+    end
+    for i = #list, out + 1, -1 do list[i] = nil end
 end
 --------------------------------------------------------------------------------------
 function in_list(list, obj)
@@ -296,17 +289,23 @@ end
 
 --------------------------------------------------------------------------------------
 function concat_lists(list1, list2)
-	-- add list2 into list1 , do not avoid duplicates...
-	for i, obj in pairs(list2) do
-		table.insert(list1,obj)
-	end
+    if list1 == list2 then
+        for i = 1, #list2 do list1[#list1 + 1] = list2[i] end
+    else
+        for _, obj in pairs(list2) do list1[#list1 + 1] = obj end
+    end
 end
 
 function concat_lists_no_dup(list1, list2)
-	-- add list2 into list1 , Avoiding duplicates...
-	for i, obj in pairs(list2) do
-		add_list(list1,obj)
-	end
+    if list1 == list2 then return end
+    local present = {}
+    for _, value in pairs(list1) do present[value] = true end
+    for _, value in pairs(list2) do
+        if not present[value] then
+            present[value] = true
+            list1[#list1 + 1] = value
+        end
+    end
 end
 
 function get_table_keys(list)
@@ -319,10 +318,10 @@ function test_relational_operation(val1,op,val2)
 local r
 if op=='=' then r=val1==val2
 elseif op=='>' then r=val1>val2
-elseif op=='>=' then r=val1>=val2
+elseif op=='>=' or op=='≥' then r=val1>=val2
 elseif op=='<' then r=val1<val2
-elseif op=='<=' then r=val1<=val2
-elseif op=='~=' then r=val1<=val2
+elseif op=='<=' or op=='≤' then r=val1<=val2
+elseif op=='~=' or op=='≠' or op=='!=' then r=val1~=val2
 end
 return r
 end

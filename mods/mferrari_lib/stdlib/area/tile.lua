@@ -1,133 +1,77 @@
---- Tile module
---- <p>A tile represents a 1x1 area on a surface in factorio
--- @module Tile
-
-require 'stdlib/core'
-require 'stdlib/area/position'
-require 'stdlib/area/chunk'
-
+local Position = require '__mferrari_lib__/stdlib/area/position'
+local Chunk = require '__mferrari_lib__/stdlib/area/chunk'
 Tile = {}
+local Tile = Tile
+local floor = math.floor
+local neighbours = {{0,-1}, {1,-1}, {1,0}, {1,1}, {0,1}, {-1,1}, {-1,0}, {-1,-1}}
 
---- Calculates the tile coordinates for the position given
---  @param position to calculate the tile for
---  @return the tile position
 function Tile.from_position(position)
-    position = Position.to_table(position)
-    return {x =  math.floor(position.x), y = math.floor(position.y)}
+    local x, y = Position.xy(position)
+    return {x = floor(x), y = floor(y)}
 end
 
---- Converts a tile position to the area it contains
--- @param tile_pos to convert to an area
--- @return area that tile is valid for
-function Tile.to_area(tile_pos)
-    fail_if_missing(tile_pos, "missing tile_pos argument")
-    tile_pos = Tile.from_position(tile_pos)
-
-    return { left_top = tile_pos, right_bottom = Position.offset(tile_pos, 1, 1) }
+function Tile.to_area(position)
+    local tile = Tile.from_position(position)
+    return {left_top = tile, right_bottom = Position.offset(tile, 1, 1)}
 end
 
-
-
---- Creates a list of tile positions for all adjacent tiles (N, E, S, W) or (N, NE, E, SE, S, SW, W, NW) if diagonal is true
--- @param surface to examine for adjacent tiles
--- @param position the center tile position, to search around
--- @param diagonal (optional: defaults to false) whether to include diagonal tiles
--- @param tile_name (optional) whether to restrict adjacent tiles to one particular tile name (e.g 'water-tile')
--- @param different_tile (optional) whether to restrict adjacent tiles if different than this tile name (e.g 'water-tile')
--- @return list of tile positions adjacent to the given position
+--- Clockwise from north. As in the original API, a positive name filter
+-- takes precedence over the exclusion filter.
 function Tile.adjacent(surface, position, diagonal, tile_name, different_tile)
-    fail_if_missing(surface, "missing surface argument")
-    fail_if_missing(position, "missing position argument")
-
-    local offsets = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}}
-    if diagonal then
-        offsets = {{0, 1}, {1, 1}, {1, 0}, {-1, 1}, {-1, 0}, {-1, -1}, {0, -1}, {1, -1}}
-    end
-    local adjacent_tiles = {}
-    for _, offset in pairs(offsets) do
-        local adj_pos = Position.add(position, offset)
-        if tile_name then
-            local tile = surface.get_tile(adj_pos.x, adj_pos.y)
-            if tile and tile.valid and tile.name == tile_name then
-                table.insert(adjacent_tiles, adj_pos)
-            end
-        elseif different_tile then
-            local tile = surface.get_tile(adj_pos.x, adj_pos.y)
-            if tile and tile.valid and tile.name ~= different_tile then
-                table.insert(adjacent_tiles, adj_pos)
-            end
-		else
-            table.insert(adjacent_tiles, adj_pos)
+    fail_if_missing(surface, 'missing surface argument')
+    local x, y = Position.xy(position)
+    local result = {}
+    for i = 1, 8, diagonal and 1 or 2 do
+        local offset = neighbours[i]
+        local tx, ty = x + offset[1], y + offset[2]
+        local include = true
+        if tile_name or different_tile then
+            local tile = surface.get_tile(tx, ty)
+            include = tile and tile.valid and ((tile_name and tile.name == tile_name) or
+                (not tile_name and tile.name ~= different_tile))
         end
+        if include then result[#result + 1] = {x = tx, y = ty} end
     end
-    return adjacent_tiles
+    return result
 end
 
-
-
-
-
-
---- Gets user data from the tile, stored in a mod's global data.
---- <p> The data will persist between loads</p>
---  @param surface the surface to look up data for
---  @param tile_pos the tile coordinates to look up data for
---  @param default_value (optional) to set and return if no data exists
---  @return the data, or nil if no data exists for the chunk
-function Tile.get_data(surface, tile_pos, default_value)
-    fail_if_missing(surface, "missing surface argument")
-    fail_if_missing(tile_pos, "missing tile_pos argument")
-    if not storage._tile_data then
-        if not default_value then return nil end
-        storage._tile_data = {}
-    end
-    local chunk_idx = Chunk.get_index(surface, Chunk.from_position(tile_pos))
-    if not storage._tile_data[chunk_idx] then
-        if not default_value then return nil end
-        storage._tile_data[chunk_idx] = {}
-    end
-
-    local chunk_tiles = storage._tile_data[chunk_idx]
-    if not chunk_tiles then return nil end
-
-    local idx = Tile.get_index(tile_pos)
-    local val = chunk_tiles[idx]
-    if not val then
-        chunk_tiles[idx] = default_value
-        val = default_value
-    end
-
-    return val
+-- Preserve the existing x-major 0..1023 index within a chunk.
+function Tile.get_index(position)
+    local x, y = Position.xy(position)
+    return (floor(x) % 32) * 32 + floor(y) % 32
 end
 
---- Sets user data on the tile, stored in a mod's global data.
---- <p> The data will persist between loads</p>
---  @param surface the surface to look up data for
---  @param tile_pos the chunk coordinates to look up data for
---  @param data the data to set (or nil to erase the data for the tile)
---  @return the previous data associated with the tile, or nil if the tile had no previous data
-function Tile.set_data(surface, tile_pos, data)
-    fail_if_missing(surface, "missing surface argument")
-    fail_if_missing(tile_pos, "missing tile_pos argument")
-    if not storage._tile_data then storage._tile_data = {} end
-
-    local chunk_idx = Chunk.get_index(surface, Chunk.from_position(tile_pos))
-    if not storage._tile_data[chunk_idx] then storage._tile_data[chunk_idx] = {} end
-
-    local chunk_tiles = storage._tile_data[chunk_idx]
-    local idx = Tile.get_index(tile_pos)
-    local prev = chunk_tiles[idx]
-    chunk_tiles[idx] = data
-
-    return prev
+local function bucket(surface, position, create)
+    local chunk = Chunk.from_position(position)
+    local index = (create and Chunk.get_index or Chunk.find_index)(surface, chunk)
+    if index == nil then return end
+    local tiles = storage._tile_data
+    local values = tiles and tiles[index]
+    if not values and create then
+        if not tiles then tiles = {}; storage._tile_data = tiles end
+        values = {}
+        tiles[index] = values
+    end
+    return values, index
 end
 
---- Calculates and returns a stable, deterministic integer id for the given tile_pos
---- <p> Tile id will not change once calculated</p>
---- <p> Tile ids are only unique for the chunk they are in, they may repeat across a surface.<p>
---  @param tile_pos
---  @return the tile index
-function Tile.get_index(tile_pos)
-    fail_if_missing(tile_pos, "missing tile_pos argument")
-    return bit32.band(bit32.bor(bit32.lshift(bit32.band(tile_pos.x, 0x1F), 5), bit32.band(tile_pos.y, 0x1F)), 0x3FF)
+function Tile.get_data(surface, position, default)
+    local values = bucket(surface, position, default ~= nil)
+    if not values then return end
+    local idx = Tile.get_index(position)
+    local value = values[idx]
+    if value == nil and default ~= nil then values[idx], value = default, default end
+    return value
 end
+
+function Tile.set_data(surface, position, value)
+    local values, chunk = bucket(surface, position, value ~= nil)
+    if not values then return end
+    local idx = Tile.get_index(position)
+    local previous = values[idx]
+    values[idx] = value
+    if value == nil and not next(values) then storage._tile_data[chunk] = nil end
+    return previous
+end
+
+return Tile

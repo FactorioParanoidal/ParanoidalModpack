@@ -1,39 +1,37 @@
+-- name, maximum, independent chance, potion-only chance
+local rewards = {
+    {"advanced-circuit", 3, 0.60},
+    {"productivity-module-2", 3, 0.50}, {"productivity-module-3", 2, 0.25},
+    {"efficiency-module-2", 3, 0.50}, {"efficiency-module-3", 2, 0.25},
+    {"speed-module-2", 3, 0.50}, {"speed-module-3", 2, 0.25},
+}
+local potions = {
+    {"rpg_level_up_potion", 2, 0.20, 0.10}, {"rpg_amnesia_potion", 1, 0.15, 0.10},
+    {"rpg_small_xp_potion", 3, 0.50, 0.30}, {"rpg_big_xp_potion", 2, 0.20, 0.05},
+    {"rpg_speed_potion", 2, 0.20, 0.10}, {"rpg_crafting_potion", 2, 0.20, 0.10},
+}
 
+local function add(list, entry, maximum)
+    list[#list + 1] = {type = "item", name = entry[1], amount_min = 1,
+        amount_max = maximum or entry[2], independent_probability = maximum and entry[4] or entry[3]}
+end
+
+local function with_potions(list, maximum)
+    local capsules = data.raw.capsule
+    if capsules then
+        for _, entry in ipairs(potions) do
+            if capsules[entry[1]] then add(list, entry, maximum) end
+        end
+    end
+    return list
+end
 
 function get_mf_Loot(single)
-    local Loot=	{ 
-    --	{ item = "msi_portable_technology_data", probability = 0.2, count_min = 1, count_max = 1 },	
-        { type = "item", name = "advanced-circuit",  amount_min = 1,  amount_max = 3,  independent_probability = 0.60 }	,
-        { type = "item", name = "productivity-module-2",  amount_min = 1,  amount_max = 3,  independent_probability = 0.50 }	,
-        { type = "item", name = "productivity-module-3",  amount_min = 1,  amount_max = 2,  independent_probability = 0.25 }	,
-        { type = "item", name = "efficiency-module-2",  amount_min = 1,  amount_max = 3,  independent_probability = 0.50 }	,
-        { type = "item", name = "efficiency-module-3",  amount_min = 1,  amount_max = 2,  independent_probability = 0.25 }	,
-        { type = "item", name = "speed-module-2",  amount_min = 1,  amount_max = 3,  independent_probability = 0.50 }	,
-        { type = "item", name = "speed-module-3",  amount_min = 1,  amount_max = 2,  independent_probability = 0.25 }	,
-        }
-    if data.raw.capsule['rpg_level_up_potion'] then
-        table.insert ( Loot , {type = "item", name = "rpg_level_up_potion",  amount_min = 1,  amount_max = 2,  independent_probability = 0.20})
-        table.insert ( Loot , {type = "item", name = "rpg_amnesia_potion",  amount_min = 1,  amount_max = 1,  independent_probability = 0.15})
-        table.insert ( Loot , {type = "item", name = "rpg_small_xp_potion",  amount_min = 1,  amount_max = 3,  independent_probability = 0.50})
-        table.insert ( Loot , {type = "item", name = "rpg_big_xp_potion",  amount_min = 1,  amount_max = 2,  independent_probability = 0.20})
-        table.insert ( Loot , {type = "item", name = "rpg_speed_potion",  amount_min = 1,  amount_max = 2,  independent_probability = 0.20})
-        table.insert ( Loot , {type = "item", name = "rpg_crafting_potion",  amount_min = 1,  amount_max = 2,  independent_probability = 0.20})
-        end
-     return Loot	
+    local loot = {}
+    for _, entry in ipairs(rewards) do add(loot, entry) end
+    return with_potions(loot)
 end
-   
-
 
 function get_mf_loot_rpg_potion(max)
-    max=max or 1
-    local Loot=	{}
-    if data.raw.capsule['rpg_level_up_potion'] then
-        table.insert ( Loot , {type = "item", name = "rpg_level_up_potion",  amount_min = 1,  amount_max = max,  independent_probability = 0.10})
-        table.insert ( Loot , {type = "item", name = "rpg_amnesia_potion",  amount_min = 1,  amount_max = max,  independent_probability = 0.10})
-        table.insert ( Loot , {type = "item", name = "rpg_small_xp_potion",  amount_min = 1,  amount_max = max,  independent_probability = 0.30})
-        table.insert ( Loot , {type = "item", name = "rpg_big_xp_potion",  amount_min = 1,  amount_max = max,  independent_probability = 0.05})
-        table.insert ( Loot , {type = "item", name = "rpg_speed_potion",  amount_min = 1,  amount_max = max,  independent_probability = 0.10})
-        table.insert ( Loot , {type = "item", name = "rpg_crafting_potion",  amount_min = 1,  amount_max = max,  independent_probability = 0.10})
-        end
-     return Loot	
+    return with_potions({}, max or 1)
 end

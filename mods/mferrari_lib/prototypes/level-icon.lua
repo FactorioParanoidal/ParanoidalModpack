@@ -5,7 +5,7 @@
 local function level_icons(prototype, level, mark)
   local icons = prototype.icons and table.deepcopy(prototype.icons)
     or {{icon = prototype.icon, icon_size = prototype.icon_size or 64}}
-  if level and level >= 1 and level <= 10 then
+  if type(level) == "number" and level >= 1 and level <= 10 and level % 1 == 0 then
     icons[#icons + 1] = {icon = "__base__/graphics/icons/signal/signal_" .. (level < 10 and level or "A") .. ".png",
       icon_size = 64, scale = 0.25, shift = {5, -10}}
   end

@@ -1,44 +1,33 @@
--- SPECIAL TURRET / no ammo / power 
-
-function mf_fake_human_add_turrets(base_name,dmg_multiplier,hp_multiplier) 
-
-  local function add_ammo_turret(name)
-  if data.raw["ammo-turret"][name] then 
-    local gun_turret = table.deepcopy(data.raw["ammo-turret"][name])
-    gun_turret.name=base_name ..'_'..name
-   -- gun_turret.flags = {"placeable-player", "placeable-enemy", "not-repairable"}
-    gun_turret.hidden = true
-    gun_turret.attack_parameters.ammo_consumption_modifier = 0 -- does not consume ammo
-    gun_turret.attack_parameters.damage_modifier = 1 + dmg_multiplier
-    gun_turret.max_health = gun_turret.max_health * hp_multiplier
-    data:extend({gun_turret})
-  end
-  end
-
-  local function add_electric_turret(name)
-    if data.raw["electric-turret"][name] then   
-    local laser_turret = table.deepcopy(data.raw["electric-turret"][name])
-    laser_turret.name=base_name ..'_'..name
-   -- laser_turret.flags = {"placeable-player", "placeable-enemy", "not-repairable"}
-    laser_turret.attack_parameters.ammo_type.energy_consumption = "0kJ"
-    laser_turret.attack_parameters.damage_modifier = 3 * dmg_multiplier
-    laser_turret.max_health = laser_turret.max_health * hp_multiplier
-    laser_turret.hidden = true
-    laser_turret.energy_source =
-        {
-          type = "void",
-          buffer_capacity = "15MJ",
-          input_flow_limit = "7MW",
-          drain = "1MW",
-          usage_priority = "primary-input"
-        }
-    data:extend({laser_turret})
+-- Enemy-only copies. Never mutate the source gun, ammo or energy source.
+function mf_fake_human_add_turrets(base_name, damage, health)
+  local batch = {}
+  local function add(kind, id, electric)
+    local source = data.raw[kind] and data.raw[kind][id]
+    local name = base_name .. '_' .. id
+    if not source or data.raw[kind][name] then return end
+    local turret = table.deepcopy(source)
+    turret.name, turret.hidden = name, true
+    turret.max_health = turret.max_health * health
+    local attack = turret.attack_parameters
+    if electric then
+      local ammo = attack.ammo_type
+      if ammo then
+        if ammo[1] then
+          for _, variant in ipairs(ammo) do variant.energy_consumption = '0kJ' end
+        else ammo.energy_consumption = '0kJ' end
       end
+      attack.damage_modifier = 3 * damage
+      turret.energy_source = {type = 'void'}
+    else
+      attack.ammo_consumption_modifier = 0
+      attack.damage_modifier = 2 * damage
     end
-
-local turrets = {"gun-turret","railgun-turret","rocket-turret"}
-for _,name in pairs(turrets) do add_ammo_turret(name) end
-
-local turrets = {"laser-turret","tesla-turret"}
-for _,name in pairs(turrets) do add_electric_turret(name) end
+    batch[#batch+1] = turret
+  end
+  add('ammo-turret', 'gun-turret', false)
+  add('ammo-turret', 'railgun-turret', false)
+  add('ammo-turret', 'rocket-turret', false)
+  add('electric-turret', 'laser-turret', true)
+  add('electric-turret', 'tesla-turret', true)
+  if #batch > 0 then data:extend(batch) end
 end

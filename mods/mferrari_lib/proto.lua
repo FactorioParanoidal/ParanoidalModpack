@@ -1,238 +1,207 @@
--- Factorio 2.1: a science pack can be of any item type (vanilla packs are plain items, mod packs may stay tools).
-local function is_science_pack(name)
-  for item_type in pairs(defines.prototypes.item) do
-    if data.raw[item_type] and data.raw[item_type][name] then return true end
-  end
-  return false
-end
+require("__mferrari_lib__.logic")
+colors = require("__mferrari_lib__.colors")
 
-require ("__mferrari_lib__.logic")
-colors = require ("__mferrari_lib__.colors")
-
-function dLog(what) -- data log
-    log(serpent.block(what))
-    end
-
-
+function dLog(what) log(serpent.block(what)) end
 
 function make_composite_icon_rb(icon1, tint1, icon2, tint2)
-return {
-	{icon=icon1,icon_size = 64, icon_mipmaps = 4, tint=tint1},
-	{icon=icon2,icon_size = 64, icon_mipmaps = 4, tint=tint2,priority="medium",shift={8,8},scale=0.3}}
+    return {{icon = icon1, icon_size = 64, tint = tint1},
+        {icon = icon2, icon_size = 64, tint = tint2, shift = {8, 8}, scale = 0.3}}
 end
 
+local function prerequisite_set(name, stop, seen)
+    if not name or name == stop or seen[name] then return end
+    seen[name] = true
+    local tech = data.raw.technology[name]
+    if tech and tech.prerequisites then
+        for _, parent in ipairs(tech.prerequisites) do prerequisite_set(parent, stop, seen) end
+    end
+end
 
-function replace_and_disable_technology(from_tech,to_tech)
-if data.raw.technology[from_tech] and data.raw.technology[to_tech] then
-    data.raw.technology[from_tech].enabled=false
-    data.raw.technology[from_tech].visible_when_disabled=false
-    for k,tech in pairs(data.raw.technology) do
-        if tech.prerequisites then
-            for i,prereq in pairs(tech.prerequisites) do
-                if prereq == from_tech then tech.prerequisites[i]=to_tech end
+-- A replacement may itself be gated by the removed tech. Its own chain
+-- must inherit the old parents instead of gaining an edge back to itself.
+local function disable(name, replacement)
+    local techs = data.raw.technology
+    local old = techs[name]
+    if not old or name == replacement or (replacement and not techs[replacement]) then return end
+    local ancestors = {}
+    prerequisite_set(replacement, name, ancestors)
+    old.enabled, old.visible_when_disabled = false, false
+    for id, tech in pairs(techs) do
+        local before = tech.prerequisites
+        if id ~= name and before and in_list(before, name) then
+            local after, seen = {}, {[id] = true, [name] = true}
+            local function append(parent)
+                if not seen[parent] then after[#after + 1], seen[parent] = parent, true end
+            end
+            for _, parent in ipairs(before) do
+                if parent ~= name then append(parent)
+                elseif replacement and not ancestors[id] then append(replacement)
+                elseif old.prerequisites then
+                    for _, inherited in ipairs(old.prerequisites) do append(inherited) end
                 end
             end
+            tech.prerequisites = after
         end
-  end
+    end
 end
 
-
-function disable_tech_and_trim_dependencies(tech_name)
-if data.raw.technology[tech_name] then
-    local raw_tech = data.raw.technology[tech_name]
-    raw_tech.enabled=false
-    raw_tech.visible_when_disabled=false
-    local prerequisites = raw_tech.prerequisites
-
-    for k,tech in pairs(data.raw.technology) do
-        if tech.prerequisites then
-            for i,prereq in pairs(tech.prerequisites) do
-                if prereq == tech_name then 
-                    del_list(tech.prerequisites,prereq)
-                    concat_lists_no_dup(tech.prerequisites,prerequisites)
-                    end
-                end
-            end
-        end
-  end
+function replace_and_disable_technology(from_tech, to_tech)
+    if to_tech then disable(from_tech, to_tech) end
 end
-
-
-
+function disable_tech_and_trim_dependencies(tech_name) disable(tech_name) end
 
 function add_technology_prerequisite(technology, prerequisite)
-    if not data.raw.technology[technology].prerequisites then data.raw.technology[technology].prerequisites={} end
-    if not in_list(data.raw.technology[technology].prerequisites, prerequisite) then
-        table.insert(data.raw.technology[technology].prerequisites,prerequisite)
-        end
-    end
-    
-    function remove_technology_prerequisite(technology, prerequisite)
-    if data.raw.technology[technology] and data.raw.technology[technology].prerequisites then 
-    del_list(data.raw.technology[technology].prerequisites, prerequisite) 
-    end
-    end
-    
+    local tech = data.raw.technology[technology]
+    if not tech or not prerequisite or prerequisite == technology then return end
+    tech.prerequisites = tech.prerequisites or {}
+    add_list(tech.prerequisites, prerequisite)
+end
 
-    function remove_recipe_unlock(technology, recipe)
-      if data.raw.technology[technology] and data.raw.technology[technology].effects and data.raw.recipe[recipe] then
-        for i, effect in pairs(data.raw.technology[technology].effects) do
-          if effect.type == "unlock-recipe" and effect.recipe == recipe then 
-            table.remove(data.raw.technology[technology].effects,i)
-            break
+function remove_technology_prerequisite(technology, prerequisite)
+    local tech = data.raw.technology[technology]
+    if not (tech and tech.prerequisites) then return end
+    for i = #tech.prerequisites, 1, -1 do
+        if tech.prerequisites[i] == prerequisite then table.remove(tech.prerequisites, i) end
+    end
+end
+
+function remove_recipe_unlock(technology, recipe)
+    local tech = data.raw.technology[technology]
+    if not (tech and tech.effects) then return end
+    -- Also remove dangling references after a recipe was deleted.
+    for i = #tech.effects, 1, -1 do
+        local effect = tech.effects[i]
+        if effect.type == "unlock-recipe" and effect.recipe == recipe then table.remove(tech.effects, i) end
+    end
+end
+
+function add_recipe_unlock(technology, recipe)
+    local tech = data.raw.technology[technology]
+    if not tech then log("Technology " .. technology .. " does not exist."); return end
+    if not data.raw.recipe[recipe] then log("Recipe " .. recipe .. " does not exist."); return end
+    tech.effects = tech.effects or {}
+    for _, effect in ipairs(tech.effects) do
+        if effect.type == "unlock-recipe" and effect.recipe == recipe then return end
+    end
+    tech.effects[#tech.effects + 1] = {type = "unlock-recipe", recipe = recipe}
+end
+
+local function matches(ingredient, selector)
+    local name = ingredient.name or ingredient[1]
+    if type(selector) == "string" then return name == selector end
+    return name == selector.name and (not selector.type or selector.type == (ingredient.type or "item"))
+end
+
+function remove_raw_ingredient(raw, selector)
+    if not raw then return end
+    for i = #raw, 1, -1 do
+        if matches(raw[i], selector) then table.remove(raw, i) end
+    end
+end
+
+function remove_recipe_ingredient(recipe_name, ingredients)
+    local recipe = data.raw.recipe[recipe_name]
+    if not (recipe and recipe.ingredients) then return end
+    if type(ingredients) == "string" or ingredients.name then
+        remove_raw_ingredient(recipe.ingredients, ingredients)
+    else
+        for _, selector in pairs(ingredients) do remove_raw_ingredient(recipe.ingredients, selector) end
+    end
+end
+
+-- Factorio 2.1: packs can be items, tools or other item subtypes. Trigger
+-- technologies have no unit, and may not acquire one via a pack helper.
+local function packs(technology)
+    local tech = data.raw.technology[technology]
+    return tech and tech.unit and tech.unit.ingredients
+end
+
+local function adjust(technology, pack, amount)
+    local list = packs(technology)
+    if not list then return end
+    for i, ingredient in ipairs(list) do
+        if not pack or matches(ingredient, pack) then
+            local key = ingredient.amount ~= nil and "amount" or 2
+            local value = pack and amount or ingredient[key] + amount
+            if value > 0 and value ~= ingredient[key] then
+                local updated = table.deepcopy(ingredient)
+                updated[key] = value
+                list[i] = updated
             end
-          end
         end
     end
+end
+function update_science_pack_amount(technology, amount) adjust(technology, nil, amount) end
+function change_science_pack_amount(technology, pack, amount) adjust(technology, pack, amount) end
+function remove_science_pack(technology, pack) remove_raw_ingredient(packs(technology), pack) end
 
+function add_new_science_pack(technology, pack, amount)
+    local list = packs(technology)
+    if not list then
+        if not data.raw.technology[technology] then log("Technology " .. technology .. " does not exist.") end
+        return
+    end
+    for _, ingredient in ipairs(list) do if matches(ingredient, pack) then return end end
+    for kind in pairs(defines.prototypes.item) do
+        if data.raw[kind] and data.raw[kind][pack] then
+            list[#list + 1] = {pack, amount or 1}
+            return
+        end
+    end
+    log("Science pack " .. pack .. " does not exist.")
+end
 
-function remove_recipe_ingredient(recipe_name, ingredient)
-  if type(ingredient) == "string" then ingredient = {ingredient} end
-      if data.raw.recipe[recipe_name] and data.raw.recipe[recipe_name].ingredients then
-        for i=#data.raw.recipe[recipe_name].ingredients,1,-1 do 
-           local ing = data.raw.recipe[recipe_name].ingredients[i]
-            if in_list(ingredient, ing.name) then 
-              table.remove(data.raw.recipe[recipe_name].ingredients,i)
-              end
-          end
-        end
-  end
+local function is_sprite(node)
+    return (node.size or node.width and node.height) and (node.filename or node.stripes or node.filenames)
+end
 
+local function visit(node, seen, process)
+    if seen[node] then return end
+    seen[node] = true
+    process(node)
+    for _, part in pairs(node) do
+        if type(part) == "table" then visit(part, seen, process) end
+    end
+end
 
-    function add_recipe_unlock(technology, recipe)
-      if data.raw.technology[technology] and data.raw.recipe[recipe] then
-        local addit = true
-        if not data.raw.technology[technology].effects then
-          data.raw.technology[technology].effects = {}
+function hack_tint(array, tint, check_runtime, only_layer_tint)
+    visit(array, {}, function(node)
+        if is_sprite(node) and (not check_runtime or node.apply_runtime_tint) and (not only_layer_tint or node.tint) then
+            node.tint = tint
+            if node.apply_runtime_tint then node.apply_runtime_tint = false end
         end
-        for i, effect in pairs(data.raw.technology[technology].effects) do
-          if effect.type == "unlock-recipe" and effect.recipe == recipe then addit = false end
-        end
-        if addit then table.insert(data.raw.technology[technology].effects,{type = "unlock-recipe", recipe = recipe}) end
-      else
-        if not data.raw.technology[technology] then
-          log("Technology " .. technology .. " does not exist.")
-        end
-        if not data.raw.recipe[recipe] then
-          log("Recipe " .. recipe .. " does not exist.")
-        end
-      end
-    end
-    
-    function update_science_pack_amount(technology, amount)
-      if data.raw.technology[technology] then
-        local new ={}	
-        for i, ingredient in pairs(data.raw.technology[technology].unit.ingredients) do
-            table.insert (new,{ingredient[1], ingredient[2] + amount})
-        end
-        data.raw.technology[technology].unit.ingredients = new
-        end
-    end
-    
-    
-    function change_science_pack_amount(technology, pack, amount)
-      if data.raw.technology[technology] then
-        for i, ingredient in pairs(data.raw.technology[technology].unit.ingredients) do
-            if ingredient[1]==pack then ingredient[2]=amount end
-            end
-        end
-    end
-    
-    
-    function add_new_science_pack(technology, pack, amount)
-      if data.raw.technology[technology] and is_science_pack(pack) then
-        local addit = true
-        for i, ingredient in pairs(data.raw.technology[technology].unit.ingredients) do
-          if ingredient[1] == pack or ingredient.name == pack then addit = false end
-        end
-        if addit then table.insert(data.raw.technology[technology].unit.ingredients,{pack, amount}) end
-      else
-        if not data.raw.technology[technology] then
-          log("Technology " .. technology .. " does not exist.")
-        end
-        if not is_science_pack(pack) then
-          log("Science pack " .. pack .. " does not exist.")
-        end
-      end
-    end
-    
-    function remove_science_pack(technology, pack)
-      if data.raw.technology[technology] and data.raw.technology[technology].unit and data.raw.technology[technology].unit.ingredients and is_science_pack(pack) then
-        local ingredients = table.deepcopy(data.raw.technology[technology].unit.ingredients)
-        for i=#ingredients,1,-1 do
-            local ingredient = ingredients[i]
-            if ingredient[1] == pack or ingredient.name == pack then table.remove(data.raw.technology[technology].unit.ingredients,i) end
-        end
-        end
-    end
-    
-    
-    function remove_raw_ingredient(raw, name)
-      if raw then
-        for i=#raw,1,-1 do 
-          if raw[i][1] == name or raw[i].name == name then table.remove(raw,i) end
-        end
-        end
-    end
+    end)
+end
 
+local function scale_vector(vector, factor)
+    if vector.x ~= nil then vector.x, vector.y = vector.x * factor, vector.y * factor
+    else vector[1], vector[2] = vector[1] * factor, vector[2] * factor end
+end
 
-----------------
- 
-local is_sprite = function(array)
-    return ((array.width and array.height) or (array.size)) and (array.filename or array.stripes or array.filenames)
-  end
-  
-  function hack_tint(array, tint,check_runtime, only_layer_tint)
-    for k, v in pairs (array) do
-      if type(v) == "table" then
-        if is_sprite(v) then
-          if (not check_runtime) or v.apply_runtime_tint then
-              if (not only_layer_tint) or v.tint then
-              v.tint = tint
-              if v.apply_runtime_tint then v.apply_runtime_tint = false end
-              end
-            --[[if v.hr_version then
-              v.hr_version.apply_runtime_tint = false
-              v.hr_version.tint = tint
-            end]]
-          end
-        end
-        hack_tint(v, tint, check_runtime)
-      end
+function hack_scale(array, scale, skip_shift)
+    if scale == 1 then return end
+    -- Shifts can be shared even by two distinct layers of the same sprite.
+    local scaled = {}
+    local function vector(v)
+        if not v or scaled[v] then return end
+        scaled[v] = true
+        scale_vector(v, scale)
     end
-  end
-  
-  function hack_scale(array, scale, skip_shift)
-    for k, v in pairs (array) do
-      if type(v) == "table" then
-        if is_sprite(v) then
-          v.scale = (v.scale or 1) * scale
-          if v.shift then
-              if not skip_shift then v.shift[1], v.shift[2] = v.shift[1] * scale, v.shift[2] * scale end
-              end
+    visit(array, {}, function(node)
+        if is_sprite(node) then
+            node.scale = (node.scale or 1) * scale
+            if not skip_shift then vector(node.shift) end
         end
-        if v.source_offset then
-          v.source_offset[1] = v.source_offset[1] * scale
-          v.source_offset[2] = v.source_offset[2] * scale
-        end
-        if v.projectile_center then
-          v.projectile_center[1] = v.projectile_center[1] * scale
-          v.projectile_center[2] = v.projectile_center[2] * scale
-        end
-        if v.projectile_creation_distance then
-          v.projectile_creation_distance = v.projectile_creation_distance * scale
-        end
-        hack_scale(v, scale, skip_shift)
-      end
-    end
-  end
-  
-    
-  function scale_box(box, scale)
-    box[1][1] = box[1][1] * scale/2
-    box[1][2] = box[1][2] * scale/2
-    box[2][1] = box[2][1] * scale/2
-    box[2][2] = box[2][2] * scale/2
+        vector(node.source_offset)
+        vector(node.projectile_center)
+        if node.projectile_creation_distance then node.projectile_creation_distance = node.projectile_creation_distance * scale end
+    end)
+end
+
+function scale_box(box, scale)
+    if not box then return end
+    -- Historical API takes twice the desired factor.
+    scale_vector(box.left_top or box[1], scale / 2)
+    scale_vector(box.right_bottom or box[2], scale / 2)
     return box
-  end
- 
+end

@@ -1,206 +1,88 @@
---- Position module
--- @module Position
+--- Position module. Keep the global API for older consumers.
+require '__mferrari_lib__/stdlib/core'
+local direction = require '__mferrari_lib__/lib_direction'
+Position = {_epsilon = 1.19e-07}
+local Position = Position
 
-Position = {}
+-- Unpack both Factorio position formats without allocating temporary tables.
+local function xy(pos)
+    if not pos then error('missing position argument', 3) end
+    if pos.x ~= nil then return pos.x, pos.y end
+    return pos[1], pos[2]
+end
+Position.xy = xy
 
-require 'stdlib/core'
-
-
---- Creates a table representing the position from x and y
--- @param x x-position
--- @param y y-position
--- @return Position
 function Position.construct(x, y)
-    fail_if_missing(x, "missing x position argument")
-    fail_if_missing(y, "missing y position argument")
-    return { x = x, y = y }
+    fail_if_missing(x, 'missing x position argument')
+    fail_if_missing(y, 'missing y position argument')
+    return {x = x, y = y}
 end
 
---- Creates a position that is a copy of the given position
--- @param pos the position to copy
--- @return Position
+function Position.to_table(pos)
+    local x, y = xy(pos)
+    if pos.x ~= nil then return pos end
+    return {x = x, y = y}
+end
+
 function Position.copy(pos)
-    fail_if_missing(pos, "missing position argument")
-    pos = Position.to_table(pos)
-    return { x = pos.x, y = pos.y }
+    local x, y = xy(pos)
+    return {x = x, y = y}
 end
 
---- Creates a position that is offset by x,y coordinate pair
--- @param pos the position to offset
--- @param x the amount to offset the position in the x direction
--- @param y the amount to offset the position in the y direction
--- @return a new position, offset by the x,y coordinates
-function Position.offset(pos, x, y)
-    fail_if_missing(pos, "missing position argument")
-    fail_if_missing(x, "missing x-coordinate value")
-    fail_if_missing(y, "missing y-coordinate value")
-
-    if #pos == 2 then
-        return { x = pos[1] + x, y = pos[2] + y }
-    else
-        return { x = pos.x + x, y = pos.y + y }
-    end
+function Position.offset(pos, dx, dy)
+    local x, y = xy(pos)
+    return {x = x + dx, y = y + dy}
 end
 
---- Adds 2 positions
--- @param pos1 the first position
--- @param pos2 the second position
--- @return a new position
-function Position.add(pos1, pos2)
-    fail_if_missing(pos1, "missing first position argument")
-    fail_if_missing(pos2, "missing second position argument")
+function Position.add(a, b) return Position.offset(a, xy(b)) end
 
-    pos1 = Position.to_table(pos1)
-    pos2 = Position.to_table(pos2)
-    return { x = pos1.x + pos2.x, y = pos1.y + pos2.y}
+function Position.subtract(a, b)
+    local dx, dy = xy(b)
+    return Position.offset(a, -dx, -dy)
 end
 
---- Subtracts 2 positions
--- @param pos1 the first position
--- @param pos2 the second position
--- @return a new position
-function Position.subtract(pos1, pos2)
-    fail_if_missing(pos1, "missing first position argument")
-    fail_if_missing(pos2, "missing second position argument")
-
-    pos1 = Position.to_table(pos1)
-    pos2 = Position.to_table(pos2)
-    return { x = pos1.x - pos2.x, y = pos1.y - pos2.y }
+function Position.translate(pos, heading, distance)
+    fail_if_missing(heading, 'missing direction argument')
+    fail_if_missing(distance, 'missing distance argument')
+    local x, y = direction.components(heading, distance)
+    if x then return Position.offset(pos, x, y) end
 end
 
---- Translates a position in the given direction
--- @param pos the position to translate
--- @param direction in which direction to translate (see defines.direction)
--- @param distance distance of the translation
--- @return the translated position
-function Position.translate(pos, direction, distance)
-    fail_if_missing(pos, "missing position argument")
-    fail_if_missing(direction, "missing direction argument")
-    fail_if_missing(distance, "missing distance argument")
-
-    pos = Position.to_table(pos)
-
-    if direction == defines.direction.north then
-        return { x = pos.x, y = pos.y - distance }
-    elseif direction == defines.direction.northeast then
-        return { x = pos.x + distance, y = pos.y - distance }
-    elseif direction == defines.direction.east then
-        return { x = pos.x + distance, y = pos.y }
-    elseif direction == defines.direction.southeast then
-        return { x = pos.x + distance, y = pos.y + distance }
-    elseif direction == defines.direction.south then
-        return { x = pos.x, y = pos.y + distance }
-    elseif direction == defines.direction.southwest then
-        return { x = pos.x - distance, y = pos.y + distance }
-    elseif direction == defines.direction.west then
-        return { x = pos.x - distance, y = pos.y }
-    elseif direction == defines.direction.northwest then
-        return { x = pos.x - distance, y = pos.y - distance }
-    end
-end
-
---- Expands a position to a square area
--- @param pos the position to expand into an area
--- @param radius half the side length of the area
--- @return a bounding box
 function Position.expand_to_area(pos, radius)
-    fail_if_missing(pos, "missing position argument")
-    fail_if_missing(radius, "missing radius argument")
-
-    if #pos == 2 then
-        return { left_top = { x = pos[1] - radius, y = pos[2] - radius }, right_bottom = { x = pos[1] + radius, y = pos[2] + radius } }
-    end
-    return { left_top = { x = pos.x - radius, y = pos.y - radius}, right_bottom = { x = pos.x + radius, y = pos.y + radius } }
+    local x, y = xy(pos)
+    return {left_top = {x = x - radius, y = y - radius}, right_bottom = {x = x + radius, y = y + radius}}
 end
 
---- Calculates the Euclidean distance squared between two positions, useful when sqrt is not needed
--- @param pos1 the first position
--- @param pos2 the second position
--- @return the square of the Euclidean distance
-function Position.distance_squared(pos1, pos2)
-    fail_if_missing(pos1, "missing first position argument")
-    fail_if_missing(pos2, "missing second position argument")
-
-    pos1 = Position.to_table(pos1)
-    pos2 = Position.to_table(pos2)
-    local axbx = pos1.x - pos2.x
-    local ayby = pos1.y - pos2.y
-    return axbx * axbx + ayby * ayby
+local function delta(a, b)
+    local x, y = xy(a)
+    local u, v = xy(b)
+    return x - u, y - v
 end
 
---- Calculates the Euclidean distance between two positions
--- @param pos1 the first position
--- @param pos2 the second position
--- @return the square of the Euclidean distance
-function Position.distance(pos1, pos2)
-    fail_if_missing(pos1, "missing first position argument")
-    fail_if_missing(pos2, "missing second position argument")
-
-    return math.sqrt(Position.distance_squared(pos1, pos2))
+function Position.distance_squared(a, b)
+    local x, y = delta(a, b)
+    return x * x + y * y
 end
 
---- Calculates the manhatten distance between two positions
--- @param pos1 the first position
--- @param pos2 the second position
--- @return the square of the Euclidean distance
-function Position.manhattan_distance(pos1, pos2)
-    fail_if_missing(pos1, "missing first position argument")
-    fail_if_missing(pos2, "missing second position argument")
-    pos1 = Position.to_table(pos1)
-    pos2 = Position.to_table(pos2)
+function Position.distance(a, b) return math.sqrt(Position.distance_squared(a, b)) end
 
-    return math.abs(pos2.x - pos1.x) + math.abs(pos2.y - pos1.y)
+function Position.manhattan_distance(a, b)
+    local x, y = delta(a, b)
+    return math.abs(x) + math.abs(y)
 end
 
--- see: https://en.wikipedia.org/wiki/Machine_epsilon
-Position._epsilon = 1.19e-07
-
---- Whether 2 positions are equal
--- @param pos1 the first position
--- @param pos2 the second position
--- @return true if positions are equal
-function Position.equals(pos1, pos2)
-    if not pos1 or not pos2 then return false end
-    -- optimize for a shallow equality check first
-    if pos1 == pos2 then return true end
-
-    local epsilon = Position._epsilon
-    local abs = math.abs
-    if #pos1 == 2 and #pos2 == 2 then
-        return abs(pos1[1] - pos2[1]) < epsilon and abs(pos1[2] - pos2[2]) < epsilon
-    elseif #pos1 == 2 and #pos2 == 0 then
-        return abs(pos1[1] - pos2.x) < epsilon and abs(pos1[2] - pos2.y) < epsilon
-    elseif #pos1 == 0 and #pos2 == 2 then
-        return abs(pos1.x - pos2[1]) < epsilon and abs(pos1.y - pos2[2]) < epsilon
-    elseif #pos1 == 0 and #pos2 == 0 then
-        return abs(pos1.x - pos2.x) < epsilon and abs(pos1.y - pos2.y) < epsilon
-    end
-
-    return false
+function Position.equals(a, b)
+    if not a or not b then return false end
+    if a == b then return true end
+    local x, y = xy(a)
+    local u, v = xy(b)
+    if not (x and y and u and v) then return false end
+    return math.abs(x - u) < Position._epsilon and math.abs(y - v) < Position._epsilon
 end
 
---- Converts a position in the array format to a position in the table format
--- @param pos_arr the position to convert
--- @return a converted position, { x = pos_arr[1], y = pos_arr[2] }
-function Position.to_table(pos_arr)
-    fail_if_missing(pos_arr, "missing position argument")
-
-    if #pos_arr == 2 then
-        return { x = pos_arr[1], y = pos_arr[2] }
-    end
-    return pos_arr
-end
-
---- Converts a position to a string
--- @param pos the position to convert
--- @return string representation of pos
 function Position.tostring(pos)
-    fail_if_missing(pos, "missing position argument")
-    if #pos == 2 then
-        return "Position {x = " .. pos[1] .. ", y = " .. pos[2] .. "}"
-    else
-        return "Position {x = " .. pos.x .. ", y = " .. pos.y .. "}"
-    end
+    local x, y = xy(pos)
+    return 'Position {x = '..x..', y = '..y..'}'
 end
 
 return Position

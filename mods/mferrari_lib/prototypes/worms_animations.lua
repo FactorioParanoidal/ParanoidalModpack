@@ -1,6 +1,6 @@
 require ("__base__.prototypes.entity.worm-animations")
 
-function mf_worm_corpse(name, scale, tint, order_char, icon)
+local function make_corpse(name, scale, tint, order_char, icon, animation)
   local tab = {}
   order_char = order_char or "a"
   tab.type = "corpse"
@@ -15,7 +15,7 @@ function mf_worm_corpse(name, scale, tint, order_char, icon)
   tab.flags = {"placeable-neutral", "placeable-off-grid", "building-direction-8-way", "not-repairable", "not-on-map"}
   tab.hidden_in_factoriopedia = true
   tab.final_render_layer = "lower-object-above-shadow"
-  tab.animation = worm_die_animation(scale, tint)
+  tab.animation = animation(scale, tint)
   tab.decay_animation = worm_decay_animation(scale, tint)
   tab.decay_frame_transition_duration = 6 * 60
   tab.ground_patch =
@@ -29,10 +29,13 @@ function mf_worm_corpse(name, scale, tint, order_char, icon)
   return tab
 end
 
-function mf_worm_corpse_burrowed(name, scale, tint, order_char)
-  local tab = mf_worm_corpse(name, scale, tint, order_char)
+function mf_worm_corpse(name, scale, tint, order_char, icon)
+  return make_corpse(name, scale, tint, order_char, icon, worm_die_animation)
+end
+
+function mf_worm_corpse_burrowed(name, scale, tint, order_char, icon)
+  local tab = make_corpse(name, scale, tint, order_char, icon, worm_die_burrowed_animation)
   tab.name = tab.name .. "-burrowed"
   tab.order = tab.order .. "-burrowed"
-  tab.animation = worm_die_burrowed_animation(scale, tint)
   return tab
 end

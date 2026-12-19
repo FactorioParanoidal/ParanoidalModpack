@@ -1,1012 +1,418 @@
+require('__mferrari_lib__/runtime/transfers')
+require('__mferrari_lib__/runtime/blueprint')
 
-
-local paranoidal_debug = require("paranoidal-debug-chat")
-
-function Log(what)
-helpers.write_file("mf_log.log", serpent.block(what), true)
-end
-
+local random, floor, ceil = math.random, math.floor, math.ceil
+function Log(what) helpers.write_file('mf_log.log', serpent.block(what), true) end
 
 function glow_on_entity(entity, scale, tint)
-local render = rendering.draw_sprite{
-        sprite = "mf_glow",
-        target = entity,
-        surface = entity.surface,
-        tint = tint or {r = 1, g = 1, b = 1},
-        x_scale = scale,
-        y_scale = scale,
-        render_layer = "radius-visualization",
-        --time_to_live = length,
-      }
+    return rendering.draw_sprite{sprite = 'mf_glow', target = entity, surface = entity.surface,
+        tint = tint or {r = 1, g = 1, b = 1}, x_scale = scale, y_scale = scale, render_layer = 'radius-visualization'}
 end
-
 function light_on_entity(entity, scale, tint, intensity)
-local render = rendering.draw_light{
-        sprite = "mf_glow",
-        target = entity,
-        surface = entity.surface,
-        tint = tint,
-        x_scale = scale,
-        y_scale = scale,
-        render_mode = "additive",
-		intensity =intensity or 0.8,
-        --time_to_live = length,
-      }
+    return rendering.draw_light{sprite = 'mf_glow', target = entity, surface = entity.surface,
+        color = tint, scale = scale, intensity = intensity or 0.8}
 end
 
-
-
--- Create a random direction vector to look in
 function GetRandomVector(v)
-v=v or 3
-    local randVec = {x=0,y=0}   
-    while ((randVec.x == 0) and (randVec.y == 0)) do
-        randVec.x = math.random(-v,v)
-        randVec.y = math.random(-v,v)
-    end
-    return randVec
+    local extent = math.max(1, floor(math.abs(v or 3)))
+    local x, y
+    repeat x, y = random(-extent, extent), random(-extent, extent) until x ~= 0 or y ~= 0
+    return {x = x, y = y}
 end
-
 function validade_or_remove_from_list(entities)
-	for x=#entities,1,-1 do 
-		local ent = entities[x]
-		if not (ent and ent.valid) then table.remove(entities,x) end
-		end
+    local kept = 0
+    for i = 1, #entities do
+        local e = entities[i]
+        if e and e.valid then kept = kept + 1; entities[kept] = e end
+    end
+    for i = #entities, kept + 1, -1 do entities[i] = nil end
 end
 
-
-
-function remove_forbidden_items_from_player(player,forbidden)
-local character = player.character
-if not (character and character.valid) then return end
-if type(forbidden)=="string" then forbidden={forbidden} end
-local invs = {defines.inventory.character_main, defines.inventory.character_trash}
-for _,name in pairs (forbidden) do
-	for __, inv in pairs (invs) do
-		local I = character.get_inventory(inv)
-		local count = I.get_item_count(name)
-		if count>0 then I.remove{name=name, count=count} end
-		end
-	end
+function safe_vehicle_teleport(vehicle, surface, position)
+    if not (vehicle and vehicle.valid) or (vehicle.type ~= 'car' and vehicle.type ~= 'spider-vehicle') then return false end
+    local pos = surface.find_non_colliding_position(vehicle.name, position, 50, 1)
+    return vehicle.teleport(pos or position, surface)
 end
-
-function remove_forbidden_items_from_spider(vehicle,forbidden)
-if not (vehicle and vehicle.valid) then return end
-if type(forbidden)=="string" then forbidden={forbidden} end
-local invs = {defines.inventory.spider_trunk,defines.inventory.spider_trash}
-for _,name in pairs (forbidden) do
-	for __, inv in pairs (invs) do
-		local I = vehicle.get_inventory(inv)
-		local count = I.get_item_count(name)
-		if count>0 then I.remove{name=name, count=count} end
-		end
-	end
+function safe_player_teleport(player, surface, position)
+    if not (player and player.valid) then return false end
+    local character = player.character
+    local name = character and character.valid and character.name or 'character'
+    local pos = surface.find_non_colliding_position(name, position, 50, 1)
+    return player.teleport(pos or position, surface)
 end
-
-
-
-
-function safe_vehicle_teleport(vehicle,surface,position)
-if vehicle.valid and in_list({"car","spider-vehicle"},vehicle.type) then
-local pos = surface.find_non_colliding_position(vehicle.name, position, 50, 1) --zero was freezing game if no tiles 
-if pos then vehicle.teleport(pos, surface) else vehicle.teleport(position, surface) end
-end
-end
-
-
-function safe_player_teleport(player,surface,position)
-local pos = surface.find_non_colliding_position("character", position, 50, 1) --zero was freezing game if no tiles 
-if pos then player.teleport(pos, surface) else player.teleport(position, surface) end
-end
-
-
 function get_player_char_surface(player)
-if player and player.character and player.character.valid then return player.character.surface 
-else return player.surface end
+    if not (player and player.valid) then return end
+    local character = player.character
+    return character and character.valid and character.surface or player.surface
+end
+function get_gps_tag(position, surface)
+    local pos = to_table(position)
+    return '[gps=' .. floor(pos.x) .. ',' .. floor(pos.y) .. (surface and ',' .. surface.name or '') .. ']'
 end
 
-function get_gps_tag(position,surface)
-	local r = '[gps='..math.floor(position.x)..','..math.floor(position.y)
-	if surface then r=r..','..surface.name end
-	r=r..']'
-	return r	
-	end
-	
-
-function get_localised_name(name,ico_first)
-local lname = ''
-local ico = ''
-if prototypes.item[name]   then lname = prototypes.item[name].localised_name ico='[img=item/'..name..']'
- elseif prototypes.equipment[name] then lname = prototypes.equipment[name].localised_name  ico='[img=item/'..name..']' 
- elseif prototypes.fluid[name]  then lname = prototypes.fluid[name].localised_name  ico='[img=fluid/'..name..']'  
- elseif prototypes.entity[name] then lname = prototypes.entity[name].localised_name ico='[img=entity/'..name..']' 
- elseif prototypes.space_location[name] then lname = prototypes.space_location[name].localised_name ico='[space-location='..name..']' 
+local function localised(name)
+    local item = prototypes.item[name]
+    if item then return item.localised_name, '[img=item/' .. name .. ']' end
+    local equipment = prototypes.equipment[name]
+    if equipment then
+        local item_result = equipment.take_result
+        return equipment.localised_name, item_result and '[img=item/' .. item_result.name .. ']' or ''
+    end
+    local fluid = prototypes.fluid[name]
+    if fluid then return fluid.localised_name, '[img=fluid/' .. name .. ']' end
+    local entity = prototypes.entity[name]
+    if entity then return entity.localised_name, '[img=entity/' .. name .. ']' end
+    local location = prototypes.space_location[name]
+    if location then return location.localised_name, '[space-location=' .. name .. ']' end
+    return '', ''
 end
-
-
-if not ico_first then
-	return  lname, ico
-	else return ico, lname end
+function get_localised_name(name, icon_first)
+    local caption, icon = localised(name)
+    if icon_first then return icon, caption end
+    return caption, icon
 end
+function get_localized_name(name) return get_localised_name(name) end
 
-function get_localized_name(name) -- just until all mods fix this typo
-return get_localised_name(name)
-end	
-
-
-function check_container_for_items(container,items)
-local has_all =true
-for k=1,#items do 
-	if container.get_item_count(items[k].name)<items[k].count then has_all=false break end
-	end
-return has_all 		
-end
-
-
-function remove_items_from_container(container,items)
-for k=1,#items do 
-	container.remove_item(items[k])
-	end	
-end
-
-
-function check_container_for_items_pay_part(container,items)
-local paid_all =true
-local paid=0
-for k=#items,1,-1 do
-	local count = items[k].count
-	local removed = container.remove_item(items[k])
-	paid = paid + removed
-	if removed==count then
-		table.remove(items,k)
-		else
-		paid_all=false 
-		if removed>0 then
-			items[k].count = items[k].count - removed
-			end		
-		end
-	end
-return paid_all, paid
-end
-
-
-function clear_chest(chest, inventory_type)
-if not inventory_type then inventory_type=defines.inventory.chest end
-local inv = chest.get_inventory(inventory_type)
-if inv then inv.clear() end
-end
-
-function transfer_inventory_loose (entity_a, entity_b, inventory_type)
-    local inv_a = entity_a.get_inventory(inventory_type)
-    if inv_a then
-        local contents = inv_a.get_contents()
-        for _, stack in pairs(contents) do
-            entity_b.insert(stack)
-        end
+function GetPositionAtDistance(surface, from, distance, name)
+    if distance <= 0 then return surface.find_non_colliding_position(name, from, 1, 1) end
+    for _ = 1, 20 do
+        local x, y = random(distance, distance * 2), random(distance, distance * 2)
+        if random(2) == 1 then x = -x end
+        if random(2) == 1 then y = -y end
+        local position = surface.find_non_colliding_position(name, {x = from.x + x, y = from.y + y}, distance, 1)
+        if position then return position end
     end
 end
-
-function transfer_quipment_grid_from_entities(entity_a, entity_b)
-local grid_a = entity_a.grid
-local grid_b = entity_b.grid
-local t
-if grid_a and grid_b then
-	t=0
-	local eq = grid_a.equipment
-	for x=1,#eq do 
-		local e=eq[x]
-		local pos = e.position
-		local name= e.name
-		local added = grid_b.put{name=name, position=pos}
-		if added then 
-			t=t+1
-			if e.type=='battery-equipment' then added.energy = e.energy end
-			if e.type=='energy-shield-equipment' then added.shield = e.shield end
-			grid_a.take{equipment=e}
-			end
-		end
-	end
-return t
-end
-
---respects quality
-function transfer_inventory (entity_a, entity_b, inventory_type, inventory_type_b, filters)
-local tqt = 0
-    local inv_a = entity_a.get_inventory(inventory_type)
-    local inv_b = entity_b.get_inventory(inventory_type_b or inventory_type)
-    if inv_a and inv_b then
-        local contents = inv_a.get_contents()
-        for _, stack in pairs(contents) do
-            if (not filters) or (in_list(filters, stack.name)) then
-				local qt = inv_b.insert(stack)
-				tqt = tqt + qt
-				if qt>0 then inv_a.remove({name=stack.name, count=qt, quality=stack.quality}) end
-				end
+local function nearby(players, surface, position, radius, want_characters)
+    local result = {}
+    if radius < 0 then return result end
+    local limit = radius * radius
+    for _, player in pairs(players) do
+        local body = player.character
+        if body and body.valid and body.surface == surface and distance_squared(position, body.position) <= limit then
+            result[#result + 1] = want_characters and body or player
         end
     end
-return tqt	
+    return result
 end
-
-
-function transfer_fluid (entity_a, entity_b)
-local fluids = entity_a.get_fluid_contents()
-local name,amt,name_b
-for n,a in pairs (fluids) do
-	name=n
-	amt=a
-	break
-	end
-local fluids_b = entity_b.get_fluid_contents()
-for n,a in pairs (fluids_b) do
-	name_b=n
-	break
-	end
-local transfered=0
-if name and amt and ((not name_b) or name==name_b) then
-	if transfered > 0 then entity_b.extract_fluid{name=name,amount=transfered} end -- Factorio 2.1: remove_fluid{} renamed (0 here: no-op as before)
-	transfered = entity_b.insert_fluid({name=name,amount=amt})
-	if transfered > 0 then entity_a.extract_fluid{name=name,amount=transfered} end
-	end
-
-return name, transfered	
+function get_players_near_position(surface, position, radius)
+    return nearby(game.connected_players, surface, position, radius, false)
 end
-
-
-
-
-
-
-function GetPositionAtDistance(surface,from,distance,name)
-local pX, pY, position
-for t=1,20 do 
-	local x = math.random(distance, distance*2)
-	local y = math.random(distance, distance*2)
-	if math.random(2)==1 then x=x*-1 end
-	if math.random(2)==1 then y=y*-1 end
-	pX = from.x+x
-	pY = from.y+y
-	position = surface.find_non_colliding_position(name, {x=pX,y=pY}, distance, 1)
-	if position~=nil then break end
+function get_players_near_object(object, radius, force, characters)
+    if not (object and object.valid) then return {} end
+    return nearby((force or game).connected_players, object.surface, object.position, radius, characters)
 end
-
-return position
-end
-
-
-function get_players_near_position(surface,pos,howfar)
-local pls={}
-	for p, player in pairs(game.connected_players) do
-		if player and player.valid and player.character and player.character.valid and surface==player.character.surface then
-			if distance(pos,player.character.position)<=howfar then table.insert(pls,player) end
-			end
-	end
-return pls
-end
-
-
-function get_players_near_object(object,howfar,force, want_characters)
-local pls={}
-local CP = game.connected_players
-if force then CP = force.connected_players end
-if object and object.valid then
-	for p, player in pairs(CP) do
-		if player and player.valid and player.character and player.character.valid and object.surface==player.character.surface then
-			if distance(object.position,player.character.position)<=howfar then 
-				if want_characters then table.insert(pls,player.character)
-					else table.insert(pls,player) end
-				end
-			end
-		end
-	end
-return pls
-end
-
-
-
-function get_pos_near_enemy_nest(surface,spawn,pforce)
-	local enemy = surface.find_nearest_enemy{position=spawn, max_distance=500, force=pforce}
-	if enemy then
-		local f = enemy.force
-		local nests = surface.find_entities_filtered{type='unit-spawner', position=enemy.position, radius=300, force=f, limit=5}
-		if #nests>0 then 
-			local near_nest = get_random_pos_near(nests[math.random(#nests)].position,30)
-			spawn = surface.find_non_colliding_position('assembling-machine-1', near_nest, 64, 1) or spawn
-			end
-		end
-return spawn 
-end
-
-
-
-
---- @class FlyingTextOptions
---- @field color Color?
---- @field position MapPosition?
---- @field sound LuaPlayer.play_sound_param?
-
---- @param player LuaPlayer
---- @param text LocalisedString
---- @param options FlyingTextOptions?
-function flying_text_with_sound(player, text, options)
-  options = options or {}
-  options.sound = options.sound or { path = "utility/cannot_build" }
-  player.create_local_flying_text({
-    color = options.color,
-    create_at_cursor = not options.position,
-    position = options.position,
-    text = text,
-  })
-  player.play_sound(options.sound)
-end
-
-
-function entity_flying_text(entity, text, color,time_to_live)
-if not color then color=colors.lightred end
-rendering.draw_text{text=text,use_rich_text=true,color = color, surface=entity.surface, time_to_live=time_to_live or 80,
-		target={entity=entity, offset={-2+math.random()*4,-3 + math.random()*2}}} 
-end
-
-function surface_flying_text(surface, position, text, options)
- options = options or {}
-  options.sound = options.sound or "utility/cannot_build"
-  options.color = options.color or colors.lightred
-  rendering.draw_text{text=text,use_rich_text=true,color = options.color, surface=surface, time_to_live=options.time_to_live or 80,
-  target=position} 
-  surface.play_sound{path=options.sound, position=position}
-end
-
-
-
-
-function create_things_around(surface,things,how_many, position,radius, force)
-local ents={}
-for x=1,how_many do 
-	local name = things[math.random(#things)]
-	local p = surface.find_non_colliding_position(name, get_random_pos_near(position,radius),radius,2)
-	if p then 
-		local e = surface.create_entity{name=name, position=p, force=force}
-		table.insert(ents,e)
-		end
-	end
-if #ents>0 then return ents	end
-end
-
-
 function count_players_on_surface(surface, force)
-local look_on = force or game
-local c = 0
-for _,p in pairs (look_on.connected_players) do
-	if p.character and p.character.valid and surface==p.character.surface then c = c +1 end
-	end
-return c
+    local count = 0
+    for _, player in pairs((force or game).connected_players) do
+        local body = player.character
+        if body and body.valid and body.surface == surface then count = count + 1 end
+    end
+    return count
+end
+function get_pos_near_enemy_nest(surface, spawn, force)
+    local enemy = surface.find_nearest_enemy{position = spawn, max_distance = 500, force = force}
+    if not enemy then return spawn end
+    local nests = surface.find_entities_filtered{type = 'unit-spawner', position = enemy.position, radius = 300, force = enemy.force, limit = 5}
+    if #nests == 0 then return spawn end
+    local near = get_random_pos_near(nests[random(#nests)].position, 30)
+    return surface.find_non_colliding_position('assembling-machine-1', near, 64, 1) or spawn
 end
 
-
-
-
-function prepare_spidertron(spider,ammo)
-if ammo then spider.insert(ammo) end
-if script.active_mods['Krastorio2'] or script.active_mods['Krastorio2-spaced-out'] then spider.insert{name='kr-dt-fuel-cell', count=5} end
+function flying_text_with_sound(player, text, options)
+    options = options or {}
+    player.create_local_flying_text{color = options.color, create_at_cursor = not options.position,
+        surface = options.surface, position = options.position, time_to_live = options.time_to_live, text = text}
+    local sound = options.sound or {path = 'utility/cannot_build'}
+    player.play_sound(type(sound) == 'string' and {path = sound} or sound)
 end
-
-
-function validate_cost_items(list) --validate item list
-for i=1,#list do 
-	if (not prototypes.item[list[i].name]) or 
-		list[i].name=="lithium" then 
-		return false end
-	end
-return true
+function entity_flying_text(entity, text, color, duration)
+    return rendering.draw_text{text = text, use_rich_text = true, color = color or colors.lightred, surface = entity.surface,
+        time_to_live = duration or 80, target = {entity = entity, offset = {-2 + random() * 4, -3 + random() * 2}}}
 end
-
-
-
-
--- Give XP to team - RPGSystem
-function GrantXP(forcename,XP)
-	if remote.interfaces["RPG"] then
-		remote.call("RPG","TeamXP",forcename,XP)
-		end
+function surface_flying_text(surface, position, text, options)
+    options = options or {}
+    local render = rendering.draw_text{text = text, use_rich_text = true, color = options.color or colors.lightred,
+        surface = surface, time_to_live = options.time_to_live or 80, target = position}
+    surface.play_sound{path = options.sound or 'utility/cannot_build', position = position}
+    return render
 end
-function GrantXPPerc(forcename,XPPerc)
-	if remote.interfaces["RPG"] then
-		remote.call("RPG","TeamXPPerc",forcename,XPPerc)
-		end
+function mf_print(recipient, message, color, icon)
+    recipient.print({'', icon or '', '[font=default-large-bold]', message, '[/font]'}, {color = color})
 end
-	
-	
-
-function forbidden_construction_give_back_item(event, message, color)
-	if not color then color=colors.lightred end
-	local entity = event.entity
-		if entity.type=='entity-ghost' or entity.type=='tile-ghost' then return end
-	
-		if event.name==defines.events.script_raised_built and entity.name=="rsc-silo-stage2" then 
-			entity.surface.spill_item_stack{position=entity.position,stack={name="rsc-excavation-site"}, enable_looted=false}
-			if message then mf_print(entity.force,message,color) end
-	
-		elseif event.robot then 
-			if event.stack then entity.surface.spill_item_stack{position=entity.position, stack=event.stack, enable_looted=false} end
-			
-		elseif event.consumed_items and event.player_index then --and event.stack.valid_for_read
-			local contents = event.consumed_items.get_contents()   --name	:: string	count	quality	:: QualityID	
-			local player=game.players[event.player_index]
-			for _,stack in pairs(contents) do
-				if player.character and player.character.valid then
-					player.insert(stack)
-					else
-					entity.surface.spill_item_stack{position=entity.position, stack=stack, enable_looted=false}
-					end
-				end
-			if message then	mf_print(player,message,color) end
-			end
-	if entity.valid then entity.destroy() end			
-	end
-
-
-function mf_print(to_who,message, color, icon)
-icon=icon or ""	
-message={"", icon, "[font=default-large-bold]", message, "[/font]"}
-to_who.print(message,{color=color})
-end	
-
-
 function alert_force_with_sound(force, text, sound, color, icon)
-force.play_sound{path=sound or 'mf_sound_alert'}
-mf_print(force,text, color or colors.lightred, icon)
+    force.play_sound{path = sound or 'mf_sound_alert'}
+    mf_print(force, text, color or colors.lightred, icon)
 end
 
+function create_things_around(surface, things, count, position, radius, force)
+    if #things == 0 then return end
+    local entities = {}
+    for _ = 1, count do
+        local name = things[random(#things)]
+        local pos = surface.find_non_colliding_position(name, get_random_pos_near(position, radius), math.max(1, radius), 2)
+        if pos then
+            local entity = surface.create_entity{name = name, position = pos, force = force}
+            if entity then entities[#entities + 1] = entity end
+        end
+    end
+    if #entities > 0 then return entities end
+end
+function prepare_spidertron(spider, ammo)
+    if ammo then spider.insert(ammo) end
+    if (script.active_mods.Krastorio2 or script.active_mods['Krastorio2-spaced-out']) and prototypes.item['kr-dt-fuel-cell'] then
+        spider.insert{name = 'kr-dt-fuel-cell', count = 5}
+    end
+end
+function validate_cost_items(items)
+    for _, item in ipairs(items) do
+        if not prototypes.item[item.name] or item.name == 'lithium' then return false end
+    end
+    return true
+end
+function GrantXP(force, amount)
+    local api = remote.interfaces.RPG
+    if api and api.TeamXP then remote.call('RPG', 'TeamXP', force, amount) end
+end
+function GrantXPPerc(force, percent)
+    local api = remote.interfaces.RPG
+    if api and api.TeamXPPerc then remote.call('RPG', 'TeamXPPerc', force, percent) end
+end
+function Get_XP_ratio(base) return ceil(base * ceil(game.forces.enemy.get_evolution_factor() * 100)) end
 
-
-function translate_element_icon(element_icon, make_it_a_tag)
-	if element_icon then
-		local icon
-		local name 
-		local typ   
-	if element_icon.type and element_icon.type=='virtual' then 
-			name=element_icon.name
-			typ="virtual"
-			icon ='virtual-signal/'..element_icon.name 
-		elseif element_icon.type then 
-			name=element_icon.name
-			typ=element_icon.type
-			icon =element_icon.type..'/'..element_icon.name 
-		elseif element_icon.name then
-			name=element_icon.name
-			typ="item"			
-			icon ='item/'..element_icon.name
-		else
-			name=element_icon
-			typ="item"				
-			icon ='item/'..element_icon
-		end
-	if make_it_a_tag then 
-		return {type=typ,name=name, quality=element_icon.quality}
-		else return icon
-		end
-	end
-	end
-
-
---based on evolution factor
-function Get_XP_ratio(base)
-	local progress = math.ceil(game.forces.enemy.get_evolution_factor()*100)
-	return math.ceil(base * progress)
-	end
-
-
-
-
-
-
-function add_gui_text_list_for_items(tab_gui, items) --requires a tab with 3 columns
-for a=1,#items do 
-	local n, i = get_localized_name(items[a].name)
-	tab_gui.add{type="label", caption=format_number(items[a].count)}
-	tab_gui.add{type="label", caption=i}
-	tab_gui.add{type="label", caption=n}
-	end
+function translate_element_icon(signal, as_tag)
+    if not signal then return end
+    local name, kind, quality
+    if type(signal) == 'string' then name, kind = signal, 'item'
+    else name, kind, quality = signal.name, signal.type or 'item', signal.quality end
+    if not name then return end
+    if as_tag then return {type = kind, name = name, quality = quality} end
+    return (kind == 'virtual' and 'virtual-signal' or kind) .. '/' .. name
+end
+function add_gui_text_list_for_items(gui, items)
+    for _, item in ipairs(items) do
+        local caption, icon = get_localised_name(item.name)
+        gui.add{type = 'label', caption = format_number(item.count)}
+        gui.add{type = 'label', caption = icon}
+        gui.add{type = 'label', caption = caption}
+    end
 end
 
+-- A LocalisedString has at most twenty parameters. Keep both leaves and
+-- parents bounded, including lists too large for a single row of groups.
 function get_text_list_for_required_items(items)
-	local List = {""}
-	local sublist ={""}
-	local count = 0
-	for a=1,#items do 
-		count=count+1
-		local n, i = get_localised_name(items[a].name)
-		concat_lists (List, {'\n' .. items[a].count .. i .. ' ',n})
-	if count>8 then  -- more then 20 crashes the game
-		table.insert (sublist,List)
-		List = {""}
-		count=0
-		end	
-	end
-	if #items>8 then 
-		if #sublist>1 then table.insert (sublist,List) end
-		return sublist 
-	else return List end
+    local parts = {''}
+    for _, item in ipairs(items) do
+        local name, icon = get_localised_name(item.name)
+        parts[#parts + 1], parts[#parts + 2] = '\n' .. item.count .. icon .. ' ', name
+    end
+    while #parts > 21 do
+        local folded = {''}
+        for i = 2, #parts, 20 do
+            folded[#folded + 1] = {'', table.unpack(parts, i, math.min(i + 19, #parts))}
+        end
+        parts = folded
+    end
+    return parts
 end
-
 function get_icons_values_for_required_items_indexed(items)
-local txt = ''
-for name, count in pairs(items) do
-	txt=txt.. count .. '[item='..name ..']' 
-	end
-return txt
+    local out = {}
+    for name, count in pairs(items) do out[#out + 1] = count .. '[item=' .. name .. ']' end
+    return table.concat(out)
 end
 function get_icons_values_for_required_items(items)
-local txt = ''
-for a=1,#items do 
-	txt=txt.. items[a].count .. '[item='..items[a].name ..']' 
-    if a<#items then txt=txt..',' end 
-	end
-return txt
+    local out = {}
+    for i, item in ipairs(items) do out[i] = item.count .. '[item=' .. item.name .. ']' end
+    return table.concat(out, ',')
 end
 
-function GetRandonRepairItems(force,nitems,add_this,always_add_this,mp,cap_stack)
-	local function add_recipe(force,item,items) 
-	if force.recipes[item] and force.recipes[item].enabled then table.insert(items,item) end
-	end
-if not mp then mp=1 end
-if not nitems then nitems=4 end
-local items = {} 
-local list = {"repair-pack","copper-cable","iron-gear-wheel","electronic-circuit","stone-brick","pipe","steel-plate","iron-stick",
-			"engine-unit",'plastic-bar','concrete','advanced-circuit','processing-unit','battery',"low-density-structure",  
-			-- modded items
-			'warponium-plate',
-			'stone-tablet','iron-beam','motor','glass','electric-motor','silicon',
-			--IR3
-			'copper-pipe','copper-repair-tool','bronze-repair-tool','steel-repair-tool','copper-beam','copper-gear-wheel','tin-gear-wheel','copper-piston','iron-piston',
-			'iron-plate-heavy','gold-cable','gold-foil','lead-plate-special','carbon-foil','chromium-rod','chromium-piston','chromium-plate-heavy','chromium-window',
-			--EI
-			'ei_insulated-wire','ei_steel-machanical-parts','ei_copper-beam','ei_copper-machanical-parts','ei_iron-beam','ei_iron-machanical-parts',
-			'ei_gold-plate','ei_lead-plate','ei_glass','ei_ceramic',
-			--K2
-			'kr-imersium-plate','kr-ai-core','kr-automation-core','kr-electronic-components','kr-steel-gear-wheel', 'kr-steel-beam','kr-energy-control-unit',
-			--SA
-			"lithium-plate", "carbon-fiber", "tungsten-plate", "supercapacitor"
-			}
-for k=1,#list do add_recipe(force,list[k],items) end
-if add_this then for a=1,#add_this do table.insert(items,add_this[a]) end end
-local repairs = {}
-for a=1,nitems do	
-	local quant= math.ceil(math.random(100, 300) * mp)
-	local it = math.random(#items)
-	if cap_stack then quant = math.min(quant, prototypes.item[items[it]].stack_size) end 
-	table.insert(repairs, {name=items[it], count=quant})
-	table.remove(items, it)
-	if #items<1 then break end
-	end
-if always_add_this then  for a=1,#always_add_this do table.insert(repairs, always_add_this[a]) end end
-
-return repairs, get_icons_values_for_required_items(repairs), get_text_list_for_required_items(repairs)
-end
-
-
-function get_the_nearest_entity(entities,position)
-if #entities>0 then 
-local ent=entities[1]
-local dist=distance(ent.position, position)
-for _,e in pairs(entities) do 
-    if distance(e.position, position)<dist then 
-		ent=e
-		dist = distance(ent.position, position)
-		end
-	end
-return ent, dist
-end
-end
-
-
-
-function entity_shock_hazard(entity,radius,quant,anything)
-if entity and entity.valid then 
-local enemy 
-if anything then
-	enemy = entity.surface.find_entities_filtered{position=entity.position, radius=radius}
-	else
-	enemy = entity.surface.find_enemy_units(entity.position, radius, entity.force)
-	end
-for k=#enemy,1,-1 do 
-	if (not enemy[k].destructible) then table.remove(enemy,k) end
-	end
-if #enemy>0 then
-for x=1,quant do
-	local target = enemy[math.random(#enemy)]
-	if entity and entity.valid and target and target.valid and target.destructible and target.health and target.health>0 then
-		entity.surface.create_entity{name = 'electric-beam', position=entity.position, source = entity ,target=target.position, duration=40}
-		end
-	end
-end
-end
-end
-
-
-function surface_spill_stack_list (surface,position,stack_list, loot, force)
-for _,stack in pairs (stack_list) do
-	surface.spill_item_stack{position=position, stack=stack, enable_looted=loot, force=force}
-	end
-end
-
-
-function spill_items_from_container(entity,define_inventory)
-local inv = entity.get_inventory(define_inventory) 
-    if inv and inv.valid then 
-	for i = 1, #inv do
-		local stack = inv[i]
-		if stack and stack.valid and stack.valid_for_read then 
-			entity.surface.spill_item_stack{position=entity.position, stack=stack, enable_looted=true, force=entity.force}
-			end
-		end
-	end
-end
-
-function secure_destroy_spill_items(entity,define_inventory)
-spill_items_from_container(entity,define_inventory)
-entity.destroy()
-end
-
-
-function safe_build(name,surface,position,force)
-local pos = surface.find_non_colliding_position(name, position, 0, 1)
-if pos then
-	return surface.create_entity{name = name, position = pos, force=force} 
-end
-end
-
-
-
-
-function get_SA_space_locations(planet_only)
-local names={}
-local text={}
-for location, space_location in pairs (prototypes.space_location) do
-	if not space_location.hidden then
-	if (not planet_only) or game.planets[location] then
-	table.insert(names, location)
-	table.insert(text,  {"","[space-location=" .. location.."]",space_location.localised_name}) -- 
-	end	end end
-return names,text
-end
-
-
-
-
-
-
--- about_tiles  = {remove_tiles={}, replace_tiles={original=replace_for}, holes=0.1(%))
--- about_entity = {non_minable_all=true,indestructible_all=true,indestructibles[name]=true,non_minables[name]=true,replace_entities={original=replace_for}}
-function mf_build_blueprint (blueprint, surface, center,force,direction,about_tiles,about_entity,noerrorlog,check_terrain)
-local replaced = {}
-local all_ents = {}
-local bp = surface.create_entity({name="item-on-ground",position=center,force=force,stack={name="blueprint"}})
-	if bp == nil then
-		if not noerrorlog then paranoidal_debug.print("Не удалось создать чертёж по координатам " .. center.x .. " , " .. center.y) end
-		return
-	end
-if bp.stack.import_stack(blueprint) ~= 0 then
-   if not noerrorlog then paranoidal_debug.print('Ошибка библиотеки событий: не удалось загрузить строку чертежа') end
-   return
-   end
-local ghosts, retry
-local tiles_to_correct = {}
-for t=1,2 do
-		ghosts = bp.stack.build_blueprint{
-		surface=surface,
-		force=force,
-		position=center,
-		build_mode =defines.build_mode.superforced,
-		direction=direction,
-		skip_fog_of_war=false
-		}
-		if #ghosts <1 then 
-			if not noerrorlog then paranoidal_debug.print('Ошибка библиотеки событий: в чертеже нет призраков для постройки') end
-			--return
-			elseif check_terrain and t==1 then
-				for _,g in pairs (ghosts) do 
-					if g.type=="tile-ghost" then  ---places a landfill on water etc	
-						if surface.get_tile(g.position.x, g.position.y).collides_with("is_object") then 
-							table.insert(tiles_to_correct,{name = 'landfill', position=g.position})
-							retry=true
-							end
-						end
-					end
-			end
-
-		if retry and t==1 then 
-			for _,g in pairs (ghosts) do g.destroy() end 
-			surface.set_tiles(tiles_to_correct)	
-		else break 
-		end
-		
-		end --retry
-	
-	--priority - rails
-	local ordered_ghosts = {}
-	for g=#ghosts,1,-1 do 
-		if not (ghosts[g] and ghosts[g].valid) then 
-			table.remove(ghosts,g)
-			elseif ghosts[g].ghost_name=='straight-rail' then 
-			table.insert (ordered_ghosts,ghosts[g])
-			table.remove(ghosts,g)
-			end 
-		end
-		
-	concat_lists(ordered_ghosts, ghosts)
-	
-	
-	-- REvive ghosts
-	for k,v in pairs(ordered_ghosts) do
-		if v.valid then
-			if about_tiles then
-				if about_tiles.holes and about_tiles.holes[v.ghost_name] then if math.random()<about_tiles.holes[v.ghost_name] then v.destroy() end end
-				if v and v.valid and about_tiles.remove_tiles and in_list(about_tiles.remove_tiles, v.ghost_name) then v.destroy() end
-				if v and v.valid and about_tiles.replace_tiles and  about_tiles.replace_tiles[v.ghost_name] then 
-					local p = v.position
-					local n = v.ghost_name
-					v.destroy()
-					surface.set_tiles({{name = about_tiles.replace_tiles[n], position=p}})
-					end
-				end
-			
-
-
-			if v.valid then 
-				local res,en=v.revive()
-				if not res then
-				for _,e in pairs(surface.find_entities_filtered{
-					area=v.bounding_box,
-					name=v.name,
-					invert=true
-					}) do e.destroy() end
-					if v.revive()==nil then 
-						if not noerrorlog then paranoidal_debug.print('Ошибка библиотеки событий: не удалось восстановить призрак чертежа') end
-						end
-				else
-				
-				
-				if en and en.valid and about_entity then
-					if about_entity.replace_entities and about_entity.replace_entities[en.name] then 
-						local p = en.position
-						local n = en.name
-						en.destroy()
-						en = surface.create_entity({name=about_entity.replace_entities[n], position=p, force = force})
-						table.insert (replaced, en)
-						else
-						table.insert (all_ents, en)
-						end
-					if about_entity.non_minable_all or (about_entity.non_minables and about_entity.non_minables[en.name]) then en.minable_flag=false end -- Factorio 2.1: LuaEntity::minable is read-only
-					if about_entity.indestructible_all or (about_entity.indestructibles and about_entity.indestructibles[en.name]) then en.destructible=false end
-					end				
-				
-				end
-				end
-			end
-		end	
-bp.destroy()	
-return replaced, all_ents
-end
-
-
-
-
-function create_resource_near_entity(entity,area,resource, increase_amount)
-local surface = entity.surface
-local empty = {}
-local same_ore = {}
-local tiles = surface.find_tiles_filtered{area = area}
-for _,tile in pairs(tiles) do 
-	if not Area.inside(entity.bounding_box, tile.position) then
-		local ore = surface.find_entities_filtered{type="resource",position={x=tile.position.x+0.5,y=tile.position.y+0.5} ,radius=0.5}  
-		if #ore==0 then table.insert(empty,tile.position) elseif ore[1].name==resource then table.insert(same_ore,ore[1]) end
-		end
-	end
-if #empty>0 then 
-	local pos = empty[math.random(#empty)]
-	local new_o = surface.create_entity({name=resource, position=pos, amount=increase_amount + math.random(10)})
-	create_stone_particles(surface, 25, new_o.position)
-elseif #same_ore>0 then
-	local ore = same_ore[math.random(#same_ore)]
-	ore.amount=ore.amount+increase_amount + math.random(10)
-	create_stone_particles(surface, 25, ore.position)
-end
-end
-
-
-function get_chunks_from_positions(positions)
-local visited = {}    
-local chunks = {}
-    for _, pos in pairs(positions) do 
-        local C = Chunk.from_position(pos)
-        local key = C.x .. "," .. C.y
-        if not visited[key] then
-            visited[key] = true
-            table.insert(chunks, C)
-            end   
-        end
-return chunks
-end 
-
-
-
-
-function limit_text_with_icons(text, max_chars)
-    if not text or max_chars <= 0 then return "" end
-
-    -- Trim
-    text = text:match("^%s*(.-)%s*$")
-
-    local result = {}
-    local count = 0
-    local i = 1
-    local len = #text
-
-    while i <= len do
-        if count >= max_chars then break end
-
-        local char = text:sub(i, i)
-
-        -- Detecta bloco [...]
-        if char == "[" then
-            local close_pos = text:find("%]", i)
-
-            if close_pos then
-                local content = text:sub(i + 1, close_pos - 1)
-
-                -- Bloco válido (tem "=")
-                if content:find("=") then
-                    -- Agora conta como 2 caracteres
-                    if count + 2 > max_chars then break end
-
-                    table.insert(result, text:sub(i, close_pos))
-                    count = count + 2
-                    i = close_pos + 1
-                else
-                    -- Não é bloco válido → caractere normal
-                    table.insert(result, char)
-                    count = count + 1
-                    i = i + 1
-                end
-            else
-                -- "[" sem fechamento
-                table.insert(result, char)
-                count = count + 1
-                i = i + 1
-            end
-        else
-            table.insert(result, char)
-            count = count + 1
-            i = i + 1
-        end
-    end
-
-    return table.concat(result)
-end
-
-
-
-function calculate_movement_vector(pos1, pos2, duration_seconds,addXY)
-    -- 1. Converter segundos para ticks (Factorio roda a 60fps/60tps)
-    local total_ticks = duration_seconds * 60
-    
-    -- Caso o tempo seja 0, evita divisão por zero
-    if total_ticks <= 0 then return {x = 0, y = 0} end
-
-    -- 2. Calcular a distância total em cada eixo
-    local dx = pos2.x - pos1.x
-    local dy = pos2.y - pos1.y
-
-    -- 3. Retornar o vetor de deslocamento por tick
-	if addXY then 
-   	return {
-         x=dx / total_ticks,
-         y=dy / total_ticks
-    }
-	else
-    return {
-         dx / total_ticks,
-         dy / total_ticks
-    }
-	end
-end
-
--- Chart area for a force
-function ChartArea(force, position, chunkDist, surface)
-    force.chart(surface,
-        {{position.x-(32*chunkDist),
-        position.y-(32*chunkDist)},
-        {position.x+(32*chunkDist),
-        position.y+(32*chunkDist)}})
-end
-
-
-function stretch_sprite_to_size( gui, size)
-gui.style.width =  size
-gui.style.height = size
-gui.style.stretch_image_to_widget_size = true
-end
-
-
-
-function build_tile_around_entity(entity, tile_name, radius, adjust_L, adjust_R)
-adjust_L=adjust_L or 0
-adjust_R=adjust_R or 0
-local surface = entity.surface
-local bb=entity.bounding_box
-local area = {
-	left_top = {x = math.ceil(bb.left_top.x - radius)-1 + adjust_L, y = math.ceil(bb.left_top.y - radius)-1 + adjust_L},
-	right_bottom = {x = math.ceil(bb.right_bottom.x + radius)-1 + adjust_R, y = math.ceil(bb.right_bottom.y + radius)-1 + adjust_R}
+local repair_items = {
+    'repair-pack', 'copper-cable', 'iron-gear-wheel', 'electronic-circuit', 'stone-brick', 'pipe', 'steel-plate', 'iron-stick',
+    'engine-unit', 'plastic-bar', 'concrete', 'advanced-circuit', 'processing-unit', 'battery', 'low-density-structure',
+    'warponium-plate', 'stone-tablet', 'iron-beam', 'motor', 'glass', 'electric-motor', 'silicon',
+    -- IR3
+    'copper-pipe', 'copper-repair-tool', 'bronze-repair-tool', 'steel-repair-tool', 'copper-beam', 'copper-gear-wheel',
+    'tin-gear-wheel', 'copper-piston', 'iron-piston', 'iron-plate-heavy', 'gold-cable', 'gold-foil', 'lead-plate-special',
+    'carbon-foil', 'chromium-rod', 'chromium-piston', 'chromium-plate-heavy', 'chromium-window',
+    -- Exotic Industries, Krastorio and Space Age
+    'ei_insulated-wire', 'ei_steel-machanical-parts', 'ei_copper-beam', 'ei_copper-machanical-parts', 'ei_iron-beam',
+    'ei_iron-machanical-parts', 'ei_gold-plate', 'ei_lead-plate', 'ei_glass', 'ei_ceramic', 'kr-imersium-plate',
+    'kr-ai-core', 'kr-automation-core', 'kr-electronic-components', 'kr-steel-gear-wheel', 'kr-steel-beam', 'kr-energy-control-unit',
+    'lithium-plate', 'carbon-fiber', 'tungsten-plate', 'supercapacitor',
 }
-AddTile(tile_name,area,surface)
-end
-
-
-function get_randon_diagonal_distance(pos,distance)
-local orientation = math.random(8)
-local x=pos.x
-local y=pos.y
-if orientation==1 then y=y-distance
-elseif orientation==2 then y=y-distance/1.5   x=x+distance/1.5
-elseif orientation==3 then  x=x+distance
-elseif orientation==4 then y=y+distance/1.5   x=x+distance/1.5
-elseif orientation==5 then y=y+distance
-elseif orientation==6 then y=y+distance/1.5   x=x-distance/1.5			
-elseif orientation==7 then x=x-distance			
-elseif orientation==8 then y=y-distance/1.5   x=x-distance/1.5
-end
-return {x=x,y=y}
-end
-
-
-function apply_proportional_damage_on_area(surface, position, radius, damage, except, force, dmg_type, no_friend, create_scorchmark)
-    dmg_type = dmg_type or "impact"
-    force = force or game.forces.enemy
-    
-    -- 1. Efeitos de Ambiente (Scorchmark e Decorativos)
-    if create_scorchmark then
-        -- Cria a marca de queimado média no centro
-        surface.create_entity{
-            name = "medium-scorchmark", 
-            position = position, 
-            force = "neutral"
-        }
-        
-        -- Destrói decorativos (grama, pedras, etc) no raio da explosão
-        surface.destroy_decoratives{
-            area = {
-                {position.x - radius, position.y - radius},
-                {position.x + radius, position.y + radius}
-            }
-        }
+function GetRandonRepairItems(force, nitems, extras, fixed, multiplier, cap_stack)
+    local candidates, repairs = {}, {}
+    local recipes = force.recipes
+    for _, name in ipairs(repair_items) do
+        local recipe = recipes[name]
+        if recipe and recipe.enabled and prototypes.item[name] then candidates[#candidates + 1] = name end
     end
+    if extras then
+        for _, name in ipairs(extras) do if prototypes.item[name] then candidates[#candidates + 1] = name end end
+    end
+    for i = 1, math.min(nitems or 4, #candidates) do
+        local count = ceil(random(100, 300) * (multiplier or 1))
+        local name = table.remove(candidates, random(#candidates))
+        if cap_stack then count = math.min(count, prototypes.item[name].stack_size) end
+        repairs[i] = {name = name, count = count}
+    end
+    if fixed then for _, item in ipairs(fixed) do repairs[#repairs + 1] = table.deepcopy(item) end end
+    return repairs, get_icons_values_for_required_items(repairs), get_text_list_for_required_items(repairs)
+end
 
-    -- 2. Busca de entidades para dano
-    local things = surface.find_entities_filtered{position = position, radius = radius}
-    
-    for _, e in pairs(things) do 
-        if e and e.valid and e.health and e.destructible and e.force then
-            if (not except) or except ~= e then 
-                if (not no_friend) or e.force ~= force then
-                    
-                    -- CALCULO DE DANO PROPORCIONAL
-                    local dist = math.sqrt((e.position.x - position.x)^2 + (e.position.y - position.y)^2)
-                    local final_damage = damage
-                    local half_radius = radius * 0.5
-                    
-                    if dist > half_radius then
-                        -- Cálculo: 100% de dano até metade do raio, decaindo até 25% na borda
-                        local ratio = (dist - half_radius) / (radius - half_radius)
-                        local damage_multiplier = 1.0 - (ratio * 0.75) 
-                        
-                        if damage_multiplier < 0.25 then damage_multiplier = 0.25 end
-                        final_damage = damage * damage_multiplier
-                    end
+function get_the_nearest_entity(entities, position)
+    local best, minimum
+    for _, entity in pairs(entities) do
+        if entity.valid then
+            local d = distance_squared(entity.position, position)
+            if not minimum or d < minimum then best, minimum = entity, d end
+        end
+    end
+    if best then return best, math.sqrt(minimum) end
+end
+function entity_shock_hazard(entity, radius, count, anything)
+    if not (entity and entity.valid) then return end
+    local surface, pos = entity.surface, entity.position
+    local targets = anything and surface.find_entities_filtered{position = pos, radius = radius}
+        or surface.find_enemy_units(pos, radius, entity.force)
+    local size = 0
+    for _, target in ipairs(targets) do
+        if target.valid and target.destructible then size = size + 1; targets[size] = target end
+    end
+    if size == 0 then return end
+    for _ = 1, count do
+        local target = targets[random(size)]
+        if entity.valid and target.valid and target.destructible and target.health and target.health > 0 then
+            surface.create_entity{name = 'electric-beam', position = pos, source = entity, target = target.position, duration = 40}
+        end
+    end
+end
+function safe_build(name, surface, position, force, radius)
+    -- A zero radius asks Factorio for an unbounded search, not an exact fit.
+    local pos = surface.find_non_colliding_position(name, position, math.max(1, radius or 50), 1)
+    if pos then return surface.create_entity{name = name, position = pos, force = force} end
+end
+function get_SA_space_locations(planet_only)
+    local names, text = {}, {}
+    for name, proto in pairs(prototypes.space_location) do
+        if not proto.hidden and (not planet_only or game.planets[name]) then
+            names[#names + 1] = name
+            text[#text + 1] = {'', '[space-location=' .. name .. ']', proto.localised_name}
+        end
+    end
+    return names, text
+end
 
-                    -- Aplica o dano via Script (ignora triggers de protótipo)
-                    e.damage(final_damage, force, dmg_type) 
-                end
+-- Collect the resource index once, not one native radius search per tile.
+function create_resource_near_entity(entity, area, resource, amount)
+    local surface, box = entity.surface, entity.bounding_box
+    local rows, empty, matching = {}, {}, {}
+    for _, ore in pairs(surface.find_entities_filtered{area = area, type = 'resource'}) do
+        local p = ore.position
+        local x, y = floor(p.x), floor(p.y)
+        local row = rows[y]
+        if not row then row = {}; rows[y] = row end
+        row[x] = row[x] or ore
+    end
+    local a, b = box.left_top, box.right_bottom
+    for _, tile in pairs(surface.find_tiles_filtered{area = area}) do
+        local p = tile.position
+        if p.x < a.x or p.x >= b.x or p.y < a.y or p.y >= b.y then
+            local ore = rows[p.y] and rows[p.y][p.x]
+            if not ore then empty[#empty + 1] = p
+            elseif ore.name == resource then matching[#matching + 1] = ore end
+        end
+    end
+    local ore
+    if #empty > 0 then
+        local pos = empty[random(#empty)]
+        ore = surface.create_entity{name = resource, position = pos, amount = amount + random(10)}
+    elseif #matching > 0 then
+        ore = matching[random(#matching)]
+        ore.amount = ore.amount + amount + random(10)
+    end
+    if ore and ore.valid then create_stone_particles(surface, 25, ore.position) end
+    return ore
+end
+function get_chunks_from_positions(positions)
+    local seen, chunks = {}, {}
+    for _, position in pairs(positions) do
+        local x, y = floor((position.x or position[1]) / 32), floor((position.y or position[2]) / 32)
+        local row = seen[y]
+        if not row then row = {}; seen[y] = row end
+        if not row[x] then
+            row[x] = true
+            chunks[#chunks + 1] = {x = x, y = y}
+        end
+    end
+    return chunks
+end
+
+-- Lua 5.2 has no utf8 library. Advance across complete code points and keep
+-- the existing two-character cost for an indivisible [kind=value] tag.
+function limit_text_with_icons(text, max_chars)
+    if not text or max_chars <= 0 then return '' end
+    text = text:match('^%s*(.-)%s*$')
+    local i, spent = 1, 0
+    while i <= #text and spent < max_chars do
+        local last
+        if text:byte(i) == 91 then last = text:match('^%[[^%[%]=]+=[^%[%]]*%]()', i) end
+        if last then
+            if spent + 2 > max_chars then break end
+            i, spent = last, spent + 2
+        else
+            i, spent = i + 1, spent + 1
+            while i <= #text and text:byte(i) >= 128 and text:byte(i) < 192 do i = i + 1 end
+        end
+    end
+    return text:sub(1, i - 1)
+end
+
+function calculate_movement_vector(a, b, seconds, named)
+    local ticks = seconds * 60
+    local x, y = 0, 0
+    if ticks > 0 then x, y = (b.x - a.x) / ticks, (b.y - a.y) / ticks end
+    if named then return {x = x, y = y} end
+    return {x, y}
+end
+function ChartArea(force, position, chunks, surface)
+    force.chart(surface, GetAreaAroundPos(position, 32 * chunks))
+end
+function stretch_sprite_to_size(gui, size)
+    gui.style.width, gui.style.height = size, size
+    gui.style.stretch_image_to_widget_size = true
+end
+function build_tile_around_entity(entity, tile_name, radius, adjust_L, adjust_R)
+    local bb = entity.bounding_box
+    local function edge(p, offset, adjustment)
+        return {x = ceil(p.x + offset) - 1 + adjustment, y = ceil(p.y + offset) - 1 + adjustment}
+    end
+    AddTile(tile_name, {left_top = edge(bb.left_top, -radius, adjust_L or 0),
+        right_bottom = edge(bb.right_bottom, radius, adjust_R or 0)}, entity.surface)
+end
+local directions = {{0,-1}, {1,-1}, {1,0}, {1,1}, {0,1}, {-1,1}, {-1,0}, {-1,-1}}
+function get_randon_diagonal_distance(pos, distance)
+    local d = directions[random(8)]
+    if d[1] ~= 0 and d[2] ~= 0 then distance = distance / 1.5 end
+    return {x = pos.x + d[1] * distance, y = pos.y + d[2] * distance}
+end
+function apply_proportional_damage_on_area(surface, position, radius, damage, except, force, dmg_type, no_friend, scorchmark)
+    dmg_type, force = dmg_type or 'impact', force or game.forces.enemy
+    if scorchmark then
+        surface.create_entity{name = 'medium-scorchmark', position = position, force = 'neutral'}
+        surface.destroy_decoratives{area = GetAreaAroundPos(position, radius)}
+    end
+    local half = radius * 0.5
+    local limit = half * half
+    for _, entity in pairs(surface.find_entities_filtered{position = position, radius = radius}) do
+        if entity.valid and entity ~= except and entity.health and entity.destructible then
+            local owner = entity.force
+            if not no_friend or (owner ~= force and not force.get_friend(owner)) then
+                local d2 = distance_squared(entity.position, position)
+                local final = damage
+                if half > 0 and d2 > limit then final = damage * math.max(0.25, 1 - (math.sqrt(d2) - half) / half * 0.75) end
+                entity.damage(final, force, dmg_type)
             end
-        end 
-    end 
+        end
+    end
 end

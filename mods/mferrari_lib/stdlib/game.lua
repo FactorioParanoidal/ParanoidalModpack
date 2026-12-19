@@ -12,14 +12,12 @@ end
 -- @return the number of players who received the message. Offline players are not counted as having received the message.
 function Game.print_all(msg, condition)
     local num = 0
-    for _, player in pairs(game.players) do
-        if player.valid then
-            if condition == nil or select(2, pcall(condition, player)) then
-                player.print(msg)
-                if player.connected then
-                    num = num + 1
-                end
-            end
+    for _, player in pairs(game.connected_players) do
+        local ok, allowed = true, true
+        if condition ~= nil then ok, allowed = pcall(condition, player) end
+        if ok and allowed then
+            player.print(msg)
+            num = num + 1
         end
     end
     return num

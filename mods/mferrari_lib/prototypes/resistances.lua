@@ -46,7 +46,7 @@ local Resistances = {
 	  
 }
 
-if mods["Cold_biters"] then
+if mods["Cold_biters"] and data.raw["damage-type"].cold then
 	table.insert(Resistances.boss_fire_only,{type = "cold", decrease = 20, percent = 70})
 	table.insert(Resistances.boss_fireworm,{type = "cold", decrease = -20, percent = -100})
 	end

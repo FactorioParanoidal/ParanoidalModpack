@@ -1,5 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.6
+  Changes:
+    - Paranoidal: isolate generated attacks, loot and resistances. Respect fire cluster sizes, explicit weakness types and infantry options; distinguish boss death sounds and normal and boss nest settings.
+    - Separate market item and fluid calculations, use the expected named output and cache unresolved dependencies per pass. Do not edit the caller's exclusion list.
+    - Share the builders for blast effects, underground nests and melee attacks with their respective variants. Keep the existing entity IDs and optional integrations.
+    - Paranoidal: update the embedded stdlib for 2.1, including mixed position formats, 16 directions, lazy clipped area iterators, negative chunk and tile coordinates, surface bounds, false values in storage and time units. Keep existing chunk IDs and tile indices.
   Locale:
     - Internal blueprint creation and revival errors are logged and shown in chat only with paranoidal-debug-chat enabled. Existing caller suppression and return values are preserved.
     - Russian hardcoded player-facing text: 22 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.

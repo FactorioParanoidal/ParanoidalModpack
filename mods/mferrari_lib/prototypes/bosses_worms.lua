@@ -27,7 +27,7 @@ data:extend(
     max_health = 500000 * boss_hp_multiplier,
     order="b-b-f",
     subgroup="enemies",
-    resistances = resistances.boss_fireworm,
+    resistances = table.deepcopy(resistances.boss_fireworm),
     healing_per_tick = 0.02,
     collision_box = {{-4, -4}, {4, 4}},
     selection_box = {{-4, -4}, {4, 4}},
@@ -86,7 +86,6 @@ data:extend(
       lead_target_for_projectile_speed = 0.2* 0.75 * 1.5 * 1.5, -- this is same as particle horizontal speed of flamethrower fire stream
       ammo_type =
       {
-        category = "biological",
         action =
         {
           type = "direct",
@@ -94,7 +93,6 @@ data:extend(
           {
             type = "stream",
             stream = "mf-cluster-fire-projectile-big-t",
-            duration = 100,
             source_offset = {0.15, -0.5}
           }
         }

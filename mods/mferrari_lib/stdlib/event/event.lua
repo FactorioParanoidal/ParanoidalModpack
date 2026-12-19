@@ -1,121 +1,77 @@
---- Event module
--- @module Event
+require '__mferrari_lib__/stdlib/core'
+local Game = require '__mferrari_lib__/stdlib/game'
+Event = {_registry = {}, core_events = {init = -1, load = -2, configuration_changed = -3}}
+local Event = Event
+local core = Event.core_events
 
-require 'stdlib/core'
-require 'stdlib/game'
+local function initialize() Event.dispatch{name = core.init, tick = game.tick} end
+local function load_state() Event.dispatch{name = core.load, tick = -1} end
+local function change(data) Event.dispatch{name = core.configuration_changed, tick = game.tick, data = data} end
 
-Event = {
-    _registry = {},
-    core_events = {
-        init = -1,
-        load = -2,
-        configuration_changed = -3,
-        _register = function(id)
-            if id == Event.core_events.init then
-                script.on_init(function()
-                    Event.dispatch({name = Event.core_events.init, tick = game.tick})
-                end)
-            elseif id == Event.core_events.load then
-                script.on_load(function()
-                    Event.dispatch({name = Event.core_events.load, tick = -1})
-                end)
-            elseif id == Event.core_events.configuration_changed then
-                script.on_configuration_changed(function(data)
-                    Event.dispatch({name = Event.core_events.configuration_changed, tick = game.tick, data = data})
-                end)
+local function subscribe(id, enabled)
+    if id == core.init then script.on_init(enabled and initialize or nil)
+    elseif id == core.load then script.on_load(enabled and load_state or nil)
+    elseif id == core.configuration_changed then script.on_configuration_changed(enabled and change or nil)
+    else script.on_event(id, enabled and Event.dispatch or nil) end
+end
+
+function core._register(id) subscribe(id, true) end
+
+-- Copy on subscription changes, not on dispatch. A callback can remove itself
+-- or register another handler without skipping its neighbour in this event.
+local function replace(id, handler, remove)
+    fail_if_missing(id, 'missing event id')
+    local previous = Event._registry[id]
+    if not previous and (remove or not handler) then return end
+    local next_list = {}
+    if handler then
+        if previous then
+            for i = 1, #previous do
+                local fn = previous[i]
+                if not remove or fn ~= handler then next_list[#next_list + 1] = fn end
             end
         end
-    }
-}
-
---- Registers a function for a given event
--- @param event or array containing events to register
--- @param handler Function to call when event is triggered
--- @return #Event
-function Event.register(event, handler)
-    fail_if_missing(event, "missing event argument")
-
-    if type(event) == "number" then
-        event = {event}
+        if not remove then next_list[#next_list + 1] = handler end
     end
-
-    for _, event_id in pairs(event) do
-        fail_if_missing(event_id, "missing event id")
-        if handler == nil then
-            Event._registry[event_id] = nil
-            script.on_event(event_id, nil)
-        else
-            if not Event._registry[event_id] then
-                Event._registry[event_id] = {}
-
-                if event_id >= 0 then
-                    script.on_event(event_id, Event.dispatch)
-                else
-                    Event.core_events._register(event_id)
-                end
-            end
-            table.insert(Event._registry[event_id], handler)
-        end
+    if #next_list == 0 then
+        Event._registry[id] = nil
+        subscribe(id, false)
+    else
+        if not previous then subscribe(id, true) end
+        Event._registry[id] = next_list
     end
+end
+
+local function modify(event, handler, remove)
+    fail_if_missing(event, 'missing event argument')
+    if type(event) == 'table' then
+        for _, id in pairs(event) do replace(id, handler, remove) end
+    else replace(event, handler, remove) end
     return Event
 end
 
---- Calls the registerd handlers
--- @param event LuaEvent as created by game.raise_event
-function Event.dispatch(event)
-    fail_if_missing(event, "missing event argument")
-    if Event._registry[event.name] then
-        for _, handler in pairs(Event._registry[event.name]) do
-            local metatbl = { __index = function(tbl, key) if key == '_handler' then return handler else return rawget(tbl, key) end end }
-            setmetatable(event, metatbl)
-            local success, err = pcall(handler, event)
-            if not success then
-                -- may be nil in on_load
-                if _G.game then
-                    if Game.print_all(err) == 0 then
-                        -- no players received the message, force a real error so someone notices
-                        error(err)
-                    end
-                else
-                    -- no way to handle errors cleanly when the game is not up
-                    error(err)
-                end
-                return
-            end
-            if err then
-                return
-            end
-        end
-    end
-end
-
---- Removes the handler from the event
--- @param event event or array containing events to remove the handler
--- @param handler to remove
--- @return #Event
+function Event.register(event, handler) return modify(event, handler, false) end
 function Event.remove(event, handler)
-    fail_if_missing(event, "missing event argument")
-    fail_if_missing(handler, "missing handler argument")
+    fail_if_missing(handler, 'missing handler argument')
+    return modify(event, handler, true)
+end
 
-    if type(event) == "number" then
-        event = {event}
-    end
-
-    for _, event_id in pairs(event) do
-        fail_if_missing(event_id, "missing event id")
-        if Event._registry[event_id] then
-            for i=#Event._registry[event_id], 1, -1 do
-                if Event._registry[event_id][i] == handler then
-                    table.remove(Event._registry[event_id], i)
-                end
-            end
-            if #Event._registry[event_id] == 0 then
-                Event._registry[event_id] = nil
-                script.on_event(event_id, nil)
-            end
+function Event.dispatch(event)
+    fail_if_missing(event, 'missing event argument')
+    local handlers = Event._registry[event.input_name or event.name]
+    if not handlers then return end
+    local previous = rawget(event, '_handler')
+    for i = 1, #handlers do
+        local handler = handlers[i]
+        rawset(event, '_handler', handler)
+        local success, stop = pcall(handler, event)
+        rawset(event, '_handler', previous)
+        if not success then
+            if not game or Game.print_all(tostring(stop)) == 0 then error(stop, 0) end
+            return
         end
+        if stop then return end
     end
-    return Event
 end
 
 return Event

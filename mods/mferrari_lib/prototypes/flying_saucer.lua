@@ -4,27 +4,14 @@ require("__mferrari_lib__/prototypes/flying_saucer_animation")
 local level_icons = require("__mferrari_lib__/prototypes/level-icon")
 
 
-local sprite_fields = {
-    "upper_part",
-    "lower_part",
-    "upper_part_shadow",
-    "lower_part_shadow",
-    "upper_part_water_reflection",
-    "lower_part_water_reflection",
-    "joint",
-    "joint_shadow",
-}
-
-
-
 local movement_speed = 10
--- invisible spider legs
+-- No leg, foot or reflected torso should survive the change of vehicle.
+local legs = {}
 for n = 1, 8 do
 	local spider_leg = table.deepcopy(data.raw["spider-leg"]["spidertron-leg-"..n])
 	spider_leg.name = 'spidertron-invisible-leg-'..n
-	for _, field in pairs(sprite_fields) do
-        spider_leg.graphics_set[field] = nil
-		end
+	spider_leg.graphics_set = {}
+	spider_leg.water_reflection = nil
 	spider_leg.localised_name = {"entity-name.spidertron-leg"}
 	spider_leg.working_sound = nil
 	spider_leg.collision_box = nil
@@ -34,8 +21,9 @@ for n = 1, 8 do
 	spider_leg.walking_sound_volume_modifier = 0
 	spider_leg.initial_movement_speed = 0.06 * movement_speed
     spider_leg.movement_acceleration = 0.03 * movement_speed
-	data:extend({spider_leg})	
-	end
+	legs[n] = spider_leg
+end
+data:extend(legs)
 
 
 
@@ -47,11 +35,22 @@ local boss_dmg_multiplier = mf_dmg_multiplier or 1
 
 
 
+local template = table.deepcopy(data.raw['spider-vehicle'].spidertron)
+template.icon = path .. 'graphics/entity/flying_saucer/flying_saucer_ico.png'
+template.icons, template.icon_size = nil, 32
+template.factoriopedia_simulation, template.water_reflection = nil, nil
+template.graphics_set = {animation = flying_saucer_animation()}
+template.minimap_representation = {filename = template.icon, flags = {'icon'}, size = {32, 32}, scale = 1.6}
+template.selected_minimap_representation = table.deepcopy(template.minimap_representation)
+for i, leg in ipairs(legs) do
+    local spec = template.spider_engine.legs[i]
+    spec.leg = leg.name
+    spec.leg_hit_the_ground_trigger, spec.leg_hit_the_ground_when_attacking_trigger = nil, nil
+end
+
 local function add_flying_saucer(k)
-local flyind_saucer = table.deepcopy(data.raw["spider-vehicle"].spidertron)
-flyind_saucer.name="maf_flying_saucer_"..k 
-flyind_saucer.icon= path .."graphics/entity/flying_saucer/flying_saucer_ico.png"
-flyind_saucer.icon_size=32
+local flyind_saucer = table.deepcopy(template)
+flyind_saucer.name="maf_flying_saucer_"..k
 flyind_saucer.max_health = (20000 * k^boss_hp_variant) * boss_hp_multiplier/boss_hp_variant
 -- Paranoidal: the ten saucers had one icon and one name; the level on both tells them apart in the entity lists
 -- (turret priority targets)
@@ -65,14 +64,6 @@ flyind_saucer.height = 2
 flyind_saucer.corpse ="big-remnants"
 flyind_saucer.dying_explosion = "nuke-explosion"
 flyind_saucer.minable=nil
---flyind_saucer.hide_resistances = false
-flyind_saucer.minimap_representation =
-    {
-      filename = path .."graphics/entity/flying_saucer/flying_saucer_ico.png",
-      flags = {"icon"},
-      size = {32, 32},
-      scale = 1.6
-    }
 flyind_saucer.resistances = {
 	  {type = "fire", percent = 30+k*5},
 	  --{type = "cold", percent = 80+k},
@@ -84,16 +75,6 @@ flyind_saucer.resistances = {
       {type = "laser", percent = -50+k*5},
 	  {type = "electric", percent = -50+k*5},
 	  }
-for L=1,8 do 
-	flyind_saucer.spider_engine.legs[L].leg='spidertron-invisible-leg-'..L
-	flyind_saucer.spider_engine.legs[L].leg_hit_the_ground_trigger=nil
-	end
-	
-flyind_saucer.graphics_set.base_animation = nil
-flyind_saucer.graphics_set.shadow_base_animation = nil
-flyind_saucer.graphics_set.animation = flying_saucer_animation()
-flyind_saucer.graphics_set.shadow_animation = nil
-flyind_saucer.graphics_set.eye_light= nil
 flyind_saucer.guns = {"spidertron-rocket-launcher-1", "spidertron-rocket-launcher-2","flying-saucer-laser-cannon" } -- "tank-flamethrower"
 flyind_saucer.working_sound = {sound = {{filename = path.."sounds/ufo.ogg",volume = 1.0}}}
 
@@ -149,8 +130,8 @@ data:extend({
   {
     type = "ammo",
     name = "flying-saucer-laser-ammo",
-    icon = "__base__/graphics/icons/flamethrower-ammo.png",
-    icon_size = 64,
+    icon = path .. "graphics/entity/flying_saucer/laser-cannon.png",
+    icon_size = 32,
     ammo_category = "flying-saucer-laser",
     ammo_type =
     {

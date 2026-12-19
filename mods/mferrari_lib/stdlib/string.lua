@@ -1,71 +1,39 @@
---- String module
--- @module string
-
---- Returns a copy of the string with any leading or trailing whitespace from the string removed.
--- @param s the string to remove leading or trailing whitespace from
--- @return a copy of the string without leading or trailing whitespace
-function string.trim(s)
-    return (s:gsub("^%s*(.-)%s*$", "%1"))
+--- Plain substring helpers. Pattern matching is opt-in for split only.
+function string.trim(value)
+    local first = value:find('%S')
+    if not first then return '' end
+    local last = value:match('.*()%S')
+    return value:sub(first, last)
 end
 
---- Tests if a string starts with a given substring
--- @param s the string to check for the start substring
--- @param start the substring to test for
--- @return true if the start substring was found in the string
-function string.starts_with(s, start)
-    return string.find(s, start, 1, true) == 1
+function string.starts_with(value, prefix)
+    return value:sub(1, #prefix) == prefix
 end
 
---- Tests if a string ends with a given substring
--- @param s the string to check for the end substring
--- @param ends the substring to test for
--- @return true if the end substring was found in the string
-function string.ends_with(s, ends)
-    return #s >= #ends and string.find(s, ends, #s - #ends + 1, true) and true or false
+function string.ends_with(value, suffix)
+    return #suffix == 0 or value:sub(-#suffix) == suffix
 end
 
---- Tests if a string contains a given substring
--- @param s the string to check for the substring
--- @param ends the substring to test for
--- @return true if the substring was found in the string
-function string.contains(s, ends)
-    return s and string.find(s, ends) ~= nil
+function string.contains(value, part)
+    return value ~= nil and value:find(part, 1, true) ~= nil
 end
 
---- Tests whether a string is empty
--- @param s the string to test
-function string.is_empty(s)
-    return s == nil or s == ''
-end
+function string.is_empty(value) return value == nil or value == '' end
 
---- Splits a string into a table
--- <p>
--- <b>Note:</b> Empty split substrings are not included in the resulting table.
--- For example, string.split('foo.bar...', '.', false) results in the table {'foo', 'bar'}
--- @param s the string to split
--- @param sep (optional) the separator to use. The period character, `.`, is the default separator.
--- @param pattern whether to interpret the separator as a lua pattern or plaintext for the string split
--- @return the table
-function string.split(s, sep, pattern)
-    local sep, fields = sep or ".", {}
-    sep = sep ~= "" and sep or "."
-    sep = not pattern and string.gsub(sep, "([^%w])", "%%%1") or sep
-
-    local fields = {}
-    local start_idx, end_idx = string.find(s, sep)
-    local last_find = 1
-    local len = string.len(sep)
-    while start_idx do
-        local substr = string.sub(s, last_find, start_idx - 1)
-        if string.len(substr) > 0 then
-            table.insert(fields, string.sub(s, last_find, start_idx - 1))
-        end
-        last_find = end_idx + 1
-        start_idx, end_idx = string.find(s, sep, end_idx + 1)
+--- Empty fields are omitted. Keep the start of the field separate from the
+-- search cursor: a zero-width pattern has to advance without eating a byte.
+function string.split(value, separator, pattern)
+    if not separator or separator == '' then separator = '.' end
+    local fields, start, cursor = {}, 1, 1
+    while cursor <= #value + 1 do
+        local first, last = value:find(separator, cursor, not pattern)
+        if not first then break end
+        if first > start then fields[#fields + 1] = value:sub(start, first - 1) end
+        start = last + 1
+        cursor = math.max(start, first + 1)
     end
-    local substr = string.sub(s, last_find)
-    if string.len(substr) > 0 then
-        table.insert(fields, string.sub(s, last_find))
-    end
+    if start <= #value then fields[#fields + 1] = value:sub(start) end
     return fields
 end
+
+return string
