@@ -3,6 +3,8 @@ Version: 3.2.2
 Date: 2025-11-25
   Features:
     - Paranoidal: replay supported home-force alerts during full isolation. The base-alert journal can leave the sandbox and open a known location after restoring the player's normal state.
+  Optimizations:
+    - Clear an empty inventory snapshot in one operation; nonempty inventories still copy the actual stacks.
   Compatibility:
     - Paranoidal: the optional dependency and the Factorissimo tip check follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
@@ -47,8 +49,6 @@ Date: 2025-11-25
     - Paranoidal: research sync of all forces skips forces without a Sandbox instead of stopping at the first one.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
-  Optimizations:
-    - Clear an empty inventory snapshot in one operation; nonempty inventories still copy the actual stacks.
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.1
 Date: 2025-10-24

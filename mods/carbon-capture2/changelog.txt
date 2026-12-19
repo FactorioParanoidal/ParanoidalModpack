@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.4
   Optimizations:
+    - Split the first air filter into C1 layers while retaining its animation repeats.
     - Keep a single sampling subscription through registry rebuilds and read each machine position once per status or chunk check.
   Changes:
     - Remove migrations for saves from before the Factorio 2.1 port.

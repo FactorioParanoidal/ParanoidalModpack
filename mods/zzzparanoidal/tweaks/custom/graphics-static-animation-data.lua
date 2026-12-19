@@ -20,13 +20,13 @@ local sources = {
         reference = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-A-baked-gfx-reference.png",
     },
     ["__angelsrefininggraphics__/graphics/entity/clarifier/clarifier-base.png"] = {
-        width = 374, height = 365, frames = 64, columns = 8,
+        width = 374, height = 365, frames = 64, columns = 8, crop = {4, 45, 323, 269},
         static = "__angelsrefininggraphics__/graphics/entity/clarifier/clarifier-base-gfx-static.png",
         animation = "__angelsrefininggraphics__/graphics/entity/clarifier/clarifier-base-gfx-animation.png",
         reference = "__angelsrefininggraphics__/graphics/entity/clarifier/clarifier-base-gfx-reference.png",
     },
     ["__angelsrefininggraphics__/graphics/entity/ore-sorting-facility/ore-sorting-facility-base.png"] = {
-        width = 449, height = 458, frames = 40, columns = 10,
+        width = 449, height = 458, frames = 40, columns = 10, crop = {62, 0, 340, 381},
         static = "__angelsrefininggraphics__/graphics/entity/ore-sorting-facility/ore-sorting-facility-base-gfx-static.png",
         animation = "__angelsrefininggraphics__/graphics/entity/ore-sorting-facility/ore-sorting-facility-base-gfx-animation.png",
         reference = "__angelsrefininggraphics__/graphics/entity/ore-sorting-facility/ore-sorting-facility-base-gfx-reference.png",
@@ -45,6 +45,7 @@ local sources = {
     },
     ["__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base.png"] = {
         width = 200, height = 199, frames = 60, columns = 10,
+        crop = {14, 28, 173, 157},
         static = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base-gfx-static.png",
         animation = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base-gfx-animation.png",
         reference = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base-gfx-reference.png",
@@ -69,6 +70,7 @@ local sources = {
     },
     ["__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-idle-animation-flipped.png"] = {
         width = 288, height = 310, frames = 36, columns = 6,
+        crop = {15, 3, 273, 226},
         static = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-idle-animation-flipped-gfx-static.png",
         animation = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-idle-animation-flipped-gfx-animation.png",
         reference = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-idle-animation-flipped-gfx-reference.png",
@@ -104,19 +106,19 @@ local sources = {
         reference = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-A-gfx-reference.png",
     },
     ["__ic-more-qualities__/graphics/entity/refine-workshop/refine-workshop.png"] = {
-        width = 214, height = 226, frames = 32, columns = 8,
+        width = 214, height = 226, frames = 32, columns = 8, crop = {39, 0, 118, 99},
         static = "__ic-more-qualities__/graphics/entity/refine-workshop/refine-workshop-gfx-static.png",
         animation = "__ic-more-qualities__/graphics/entity/refine-workshop/refine-workshop-gfx-animation.png",
         reference = "__ic-more-qualities__/graphics/entity/refine-workshop/refine-workshop-gfx-reference.png",
     },
     ["__bobmining__/graphics/entity/water-miner/water-miner-horsehead.png"] = {
-        width = 206, height = 202, frames = 40, columns = 8,
+        width = 206, height = 202, frames = 40, columns = 8, crop = {11, 0, 195, 165},
         static = "__bobmining__/graphics/entity/water-miner/water-miner-horsehead-gfx-static.png",
         animation = "__bobmining__/graphics/entity/water-miner/water-miner-horsehead-gfx-animation.png",
         reference = "__bobmining__/graphics/entity/water-miner/water-miner-horsehead-gfx-reference.png",
     },
     ["__angelsrefininggraphics__/graphics/entity/salination-plant/salination-plant-base.png"] = {
-        width = 484, height = 540, frames = 36, columns = 6,
+        width = 484, height = 540, frames = 36, columns = 6, crop = {77, 22, 375, 408},
         static = "__angelsrefininggraphics__/graphics/entity/salination-plant/salination-plant-base-gfx-static.png",
         animation = "__angelsrefininggraphics__/graphics/entity/salination-plant/salination-plant-base-gfx-animation.png",
         reference = "__angelsrefininggraphics__/graphics/entity/salination-plant/salination-plant-base-gfx-reference.png",

@@ -23,6 +23,14 @@ local function replace(node)
       base.repeat_count = (node.frame_sequence and #node.frame_sequence or node.frame_count) * (node.repeat_count or 1)
       base.frame_sequence = nil
       animation.filename = path .. "-gfx-animation.png"
+      local shift, k = node.shift or {0, 0}, (node.scale or 1) / 32
+      if path == source .. "pellet-press/pellet-press-base" then
+        animation.width, animation.height = 173, 157
+        animation.shift = {shift[1]+0.5*k, shift[2]+7*k}
+      elseif path == source .. "induction-furnace/induction-furnace-idle-animation-flipped" then
+        animation.width, animation.height = 273, 226
+        animation.shift = {shift[1]+7.5*k, shift[2]-39*k}
+      end
       for key in pairs(node) do node[key] = nil end
       node.layers = { base, animation }
     end

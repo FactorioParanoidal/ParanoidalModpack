@@ -1,5 +1,12 @@
 local hit_effects = require("__base__.prototypes.entity.hit-effects")
 
+-- On the front arc of the fixed frame, not on the water outlet at the corner.
+local connector = circuit_connector_definitions.create_single(universal_connector_template,
+  {variation = 26, main_offset = util.by_pixel(0, 115), shadow_offset = util.by_pixel(4, 119)})
+local function connectors()
+  return table.deepcopy({connector, connector, connector, connector})
+end
+
 data:extend({
   {
     type = "item",
@@ -18,6 +25,8 @@ data:extend({
   {
     type = "mining-drill",
     name = "angels-thermal-bore",
+    circuit_connector = connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icons = angelsmods.functions.add_number_icon_layer({
       {
         icon = "__angelsrefininggraphics__/graphics/icons/thermal-extractor.png",
@@ -112,6 +121,8 @@ data:extend({
   {
     type = "mining-drill",
     name = "angels-thermal-extractor",
+    circuit_connector = connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icons = angelsmods.functions.add_number_icon_layer({
       {
         icon = "__angelsrefininggraphics__/graphics/icons/thermal-extractor.png",

@@ -9,6 +9,7 @@ local M = {}
 local DIRECTIONS = {"north", "east", "south", "west"}
 local EXCLUDED_FILES = {"mask", "shadow", "integration", "reflection", "empty.png"}
 local EXCEPTIONS = require("prototypes.defect-look-layers")
+local reskins_sheets = mods["reskins-angels"] and require("__reskins-angels__/prototypes/functions/split-entity-animation")
 local CONTAINERS = {container = true, ["logistic-container"] = true, ["linked-container"] = true,
     ["proxy-container"] = true}
 
@@ -63,7 +64,12 @@ end
 local function collect(value, out, index)
     if type(value) ~= "table" then return end
     if value.layers then
-        for _, layer in ipairs(value.layers) do collect(layer, out, index) end
+        local frame = reskins_sheets and reskins_sheets.first_frame(value)
+        if frame then
+            add_frame(frame, out, index)
+        else
+            for _, layer in ipairs(value.layers) do collect(layer, out, index) end
+        end
     elseif value.filename or value.filenames or value.stripes then
         add_frame(value, out, index)
     elseif value[1] then

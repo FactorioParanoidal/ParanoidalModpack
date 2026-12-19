@@ -2,7 +2,10 @@
 Version: 2.0.5
 Date: 04.06.2026
   Optimizations:
+    - Align compact pellet press and flipped idle furnace sheets in standalone mode.
     - Skip the empty data-updates override flush after recycling is updated.
+  Features:
+    - Paranoidal: add circuit network support to the two available sintering ovens (internal tiers 4 and 5).
   Bugfixes:
     - Remove the redundant direct nitrogen prerequisite of battery III when silver smelting supplies it, including the Petrochem substitution.
     - Use the existing names of the resin casting pattern and both molds in their recipes.

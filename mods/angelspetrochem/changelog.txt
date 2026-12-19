@@ -6,6 +6,8 @@ Version: 2.0.3
     - Skip the second empty override flush after the recipe tint pass in ordinary builds.
     - Register identical Bob fluid conversions and the thorium-cell recipe closure once; skip the empty data-updates flush after recycling is updated.
 Date: 04.06.2026
+  Features:
+    - Paranoidal: add a circuit connector to the flare stack for optional overflow control and to the fast burner reactor for temperature and fuel monitoring.
   Locale:
     - Localise the fuel list in the petrochem introduction using the shared tips helper.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.

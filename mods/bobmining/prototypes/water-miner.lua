@@ -26,7 +26,7 @@ local function geometry(drill)
     -- The pack splits the full frame later, after Reskins and the IC variants.
     head.filename = root .. "horsehead-gfx-static.png"
     head.frame_count, head.repeat_count, head.line_length = 1, 40, 1
-    head = { layers = { head, horsehead("-gfx-animation", 206, 202, -4, -24) } }
+    head = { layers = { head, horsehead("-gfx-animation", 195, 165, -1.25, -33.25) } }
   end
   local shadow = horsehead("-shadow", 309, 82, 17.75, 14.5)
   shadow.draw_as_shadow = true

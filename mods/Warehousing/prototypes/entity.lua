@@ -179,20 +179,14 @@ data:extend({
 			},
 		},
 		circuit_wire_max_distance = default_circuit_wire_max_distance,
-		circuit_wire_connection_point =
-		{
-			shadow =
-			{
-				red = {82/32, 22/32},
-				green = {64/32, 22/32}
+		-- The logistic storehouses copy this 3×3 prototype and its single connector direction.
+		circuit_connector = {{
+			points = {
+				shadow = {red = {82/32, 22/32}, green = {64/32, 22/32}},
+				wire = {red = {32/32, -22/32}, green = {14/32, -22/32}},
 			},
-			wire =
-			{
-				red = {32/32, -22/32},
-				green = {14/32, -22/32}
-			}
-		},
-		circuit_connector_sprites = connectorSprite({23/32, -22/32}, {73/32, 22/32}),
+			sprites = connectorSprite({23/32, -22/32}, {73/32, 22/32}),
+		}},
 	},
 })
 

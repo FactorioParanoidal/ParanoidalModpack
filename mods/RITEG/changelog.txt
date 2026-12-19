@@ -3,6 +3,8 @@ Version: 2.0.2
   Changes:
     - Remove the global missing-ingredient scrubber; leave other mods’ recipes to their owners.
 Date: 2026-09-10
+  Graphics:
+    - Paranoidal: Recompress the glow PNG losslessly.
   Bugfixes:
     - Reviving a generator starts its normal decay service; repeated notifications keep its age, power and existing light.
     - Kept live generator age and energy through configuration changes without duplicating glow or heating parts.

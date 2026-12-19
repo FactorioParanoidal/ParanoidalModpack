@@ -68,12 +68,19 @@ function intel.origin(map,sq)
     if d then return d.site end
 end
 
-local function witness(sq,air,site)
+local function witness(sq,air,site,patrol)
     local members = sq.group.members
+    local first,second
     for i=1,min(#members,12) do
         local e=members[i]
-        if roles.member(sq,e,air) and (not site or near(e.position,site,80)) then return e end
+        if roles.member(sq,e,air) and (not site or near(e.position,site,80)) then
+            if not patrol then return e end
+            if not first then first=e
+            elseif not second then second=e
+            else return first,second,e end
+        end
     end
+    return first,second
 end
 
 -- Keep the direction coarse: a memory of the eastern approach from this
@@ -184,6 +191,21 @@ function intel.bias(map,b,d,r,air,size,tick,profile)
 end
 
 local function learn(map,b,d,w,p,tick)
+    if p.corrects then
+        -- The same ground assault took its observed objective after the
+        -- casualty report. Amend only the surviving entry, never resurrect
+        -- it, renew its lifetime or send a second lesson to the neighbour.
+        for _,n in ipairs(b.lessons) do
+            if n.tick==p.corrects and n.group==p.group and n.strike==p.strike and n.seat==d.id
+                and not n.air and n.force==p.force and n.cover==p.cover and tick<n.untilTick then
+                n.value=0
+                life.count(b,'repulses',-1)
+                life.count(b,'costly')
+                break
+            end
+        end
+        return
+    end
     local result=p.hit and (p.lost*3<w.size and 1 or 0) or -1
     local value,profile,side=result,w.profile or 'line',direction(d,p)
     local list,slot,oldest=b.lessons
@@ -201,6 +223,7 @@ local function learn(map,b,d,w,p,tick)
         untilTick=p.tick+EXPERIENCE,retry=p.tick+(value < -1 and 7200 or 3600),aa=p.aa}
     share(map,b,d,n)
     list[slot]=n
+    if result<0 and not w.air then w.repulsed=p.tick end
     life.count(b,result<0 and 'repulses' or result>0 and 'gains' or 'costly')
 end
 
@@ -208,7 +231,9 @@ end
 -- group centroid. Only a valuable kill or the actual objective is a gain.
 function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     local w=sq.watch
-    if not w or not sq.onTheWay or (w.learned and (not w.role or w.contact))
+    if not w or not sq.onTheWay then return end
+    local late=hit and w.repulsed and not sq.retreated and not w.mixed and w.site and w.site.entity==target
+    if (w.learned and not late and (not w.role or w.contact))
         or not target or not target.valid or target.surface~=map.surface
         or not map.universe.activePlayerForceSet[force] or target.force.name~=force
         or not roles.member(sq,unit,w.air) or not near(unit.position,target.position,64) then return end
@@ -232,6 +257,14 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     if localFight and w.role and not w.signal and not w.contact then
         w.signal={x=p.x,y=p.y,force=force,tick=tick}
     end
+    if late and intel.current(map,r,tick) then
+        -- Still require the ordinary live relay. A kill elsewhere, a lost
+        -- witness or a replacement at this address cannot change the result.
+        w.outcome={x=p.x,y=p.y,force=force,tick=tick,cover=r.cover,group=sq.groupNumber,
+            strike=w.issued,corrects=w.repulsed}
+        w.repulsed=nil
+        return
+    end
     if w.learned or w.mixed or (hit and target~=r.entity and (credit or 0)<2) then return end
     local outcome=w.outcome
     if outcome and (outcome.force~=force or not near(outcome,p,64)) then return end
@@ -253,24 +286,39 @@ function intel.cover(map,r)
         type=TURRETS,force=map.universe.activePlayerForces,limit=5}
 end
 
-local function observe(map,sq,w,eye,tick)
-    local p=eye.position
-    local best,score
-    local targets=map.surface.find_entities_filtered{position=p,radius=42,force=map.universe.activePlayerForces,
+local function observe(map,sq,w,tick)
+    local patrol=w.courier and sq.goal and sq.goal.kind=='approach'
+    local first,second,third=witness(sq,w.air,nil,patrol)
+    if not first then return end
+    local a,b,c=first.position,second and second.position,third and third.position
+    -- One capped query, not one per scout. Account for the spread of a
+    -- patrol, never for a distant straggler. An actual member must still
+    -- be within 42 tiles and that same member must carry the report home.
+    local radius=42
+    if b then
+        local span=(a.x-b.x)^2+(a.y-b.y)^2
+        if c then span=max(span,(a.x-c.x)^2+(a.y-c.y)^2) end
+        radius=radius+min(12,math.sqrt(span))
+    end
+    local best,score,eye,p
+    local targets=map.surface.find_entities_filtered{position=a,radius=radius,force=map.universe.activePlayerForces,
         type=LOOK,limit=16}
     for _,e in ipairs(targets) do
-        if permitted(map,e) and near(p,e.position,42) then
+        local pos=e.position
+        local from=near(a,pos,42) and a or (b and near(b,pos,42) and b) or (c and near(c,pos,42) and c)
+        if from and permitted(map,e) then
             local value=guns[e.type] and 1 or roles.power(e.type) and 3 or 2
             if not best or value>score or (value==score and e.unit_number<best.unit_number) then
-                best,score=e,value
+                best,score,p=e,value,from
+                eye=from==a and first or from==b and second or third
             end
         end
     end
     if not best then return end
     local q=best.position
-    local c=not w.air and life.at(map,p.x,p.y)
+    local tile=not w.air and life.at(map,p.x,p.y)
     return {base=w.base,seat=w.seat,source=sq.groupNumber,air=w.air,number=best.unit_number,entity=best,
-        fromTile=c,fromRevision=c and c.passRevision,
+        fromTile=tile,fromRevision=tile and tile.passRevision,
         x=q.x,y=q.y,fromX=p.x,fromY=p.y,kind=best.type,force=best.force.name,cover=intel.cover(map,q),
         tile=life.at(map,q.x,q.y),turret=guns[best.type],seen=tick,expires=tick+LIFE,witness=eye}
 end
@@ -317,8 +365,19 @@ local function relay(map,b,d,sq,w,tick)
     end
 end
 
--- Existing one-squad iterator only. Six bounded scans per deployment, one
--- optional cover query each. A sighting needs its original surviving witness.
+-- Dispatch and the rotating sampler share the same six looks. An arrival
+-- on a sampling tick must never pay for the same query twice.
+local function look(map,b,sq,w,tick)
+    w.scans=w.scans+1
+    w.lastLook=tick
+    local r=observe(map,sq,w,tick)
+    if not r then return end
+    w.seen,w.packet,w.arrival=true,r,tick+(w.air and 90 or 150)
+    w.site=w.site or r
+    life.count(b,'observed')
+end
+
+-- Existing one-squad iterator. A sighting needs its original surviving witness.
 function intel.step(map,sq,tick)
     local w=sq.watch
     if not w or not sq.onTheWay or tick<w.next then return end
@@ -333,19 +392,18 @@ function intel.step(map,sq,tick)
     if pending then relay(map,b,d,sq,w,tick) end
     if not scan or w.packet then return end
     local dest=w.aim or sq.goal
-    if dest and not w.woken and not near(sq.group.position,dest,w.survey and 32 or 128) and (w.survey or w.scans>=2) then
-        w.scanAfter=tick+(w.survey and 30 or 120); return
+    local approach=w.courier and dest and dest.kind=='approach'
+    if dest and not w.woken then
+        -- Spend the scout's remaining looks in the last stretch, including
+        -- one on arrival. Sampling on the long march used up the allowance.
+        local radius=w.survey and 32 or approach and (w.scans==5 and dest.reach or 80) or 128
+        if (w.survey or w.scans>=2) and not near(sq.group.position,dest,radius) then
+            w.scanAfter=tick+((w.survey or approach) and 30 or 120); return
+        end
     end
     -- Without a waypoint, spread the remaining budget over a long march.
-    w.scanAfter=tick+((not dest and not w.woken) and min(2400,240*2^w.scans) or 240)
-    w.scans=w.scans+1
-    local eye=witness(sq,w.air)
-    if not eye then return end
-    local r=observe(map,sq,w,eye,tick)
-    if not r then return end
-    w.seen,w.packet,w.arrival=true,r,tick+(w.air and 90 or 150)
-    w.site=w.site or r
-    life.count(b,'observed')
+    w.scanAfter=tick+(approach and 90 or (not dest and not w.woken) and min(2400,240*2^w.scans) or 240)
+    look(map,b,sq,w,tick)
 end
 
 function intel.finish(map,sq)
@@ -395,6 +453,15 @@ function intel.home(map,sq,tick)
         sq.goal=nil
         sq.disbandTick=tick
         return true
+    end
+    -- A scout can cross the entire visible part of an outpost between
+    -- samples. Look before goalMove drops its approach and starts an attack.
+    local g=sq.goal
+    if not w.seen and w.scans<6 and w.lastLook~=tick and sq.onTheWay and g and g.kind=='approach'
+        and not g.courier and tick<g.untilTick and near(sq.group.position,g,g.reach)
+        and gates.attackAllowed(map,tick) then
+        w.scanAfter=tick+240
+        look(map,b,sq,w,tick)
     end
     if w.packet and not sq.returningScout then
         sq.returningScout=true

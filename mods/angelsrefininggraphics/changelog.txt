@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Graphics:
+    - Paranoidal: replace full motion sheets for clarifying, sorting, flotation cell idle and salination with C1 regions.
     - Paranoidal: Remove the redundant flotation-cell copy of the clarifier pipe shadow patch.
     - Paranoidal: replaced 12 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal: added accepted holed static bases, animation overlays and intact reference frames for clarifier, ore sorting and salination. Exact original geometry is preserved; original sheets are retained. Lossless pingo output is adopted only for individual PNGs saving more than 5% with identical RGBA pixels; zzzparanoidal integrates the layers after reskins.

@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.5
 Date: 29.06.2025
+  Graphics:
+    - Paranoidal: Recompress one PNG losslessly.
+  Features:
+    - Paranoidal: connect the Data Processing Center to the native lab circuit network.
   Changes:
     - Paranoidal packaging: moved stray Git metadata, sample hooks and object files out of the mod root into the local archive; game files and migrations are unchanged.
   Bugfixes:

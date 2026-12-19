@@ -4,6 +4,10 @@ Version: 9.1.5
     - Reuse open frames during quality panel refreshes and read the viewer's force once when listing control post orders.
     - Skip mode twin and beacon surface searches when no such entities exist; still migrate and rebuild the scheduler on configuration changes.
     - Rebuild defect silhouettes in one search per surface instead of one per grade, retaining grade and smoke order.
+  Graphics:
+    - Paranoidal: use a compact motion sheet for the refining workshop, retaining its intact preview.
+    - Paranoidal: use the intact frame of a split Angel machine body for one defect silhouette instead of collecting the two animation layers separately.
+    - Paranoidal: Recompress one PNG losslessly.
   Locale:
     - Each quality-control technology lists its own change to random defects and distinguishes them from defects inherited from ingredients.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
@@ -22,7 +26,7 @@ Date: 2026. 10. 14
     - A negative dynamic upgrade bonus can reduce a tier's chance to zero, but never below zero; the first-roll multiplier is unchanged.
     - Respect the individual minimum yield when draining infinite tiles. Read fluid-powered drill emissions for the existing defect pollution surcharge.
     - Ordinary crafting cancellations apply defects to the actual return before the engine merges or spills it. When a return splits into several grades, the extra stacks are delivered from a private receipt; no same-name stock is searched. Queue re-admission retains its separate surplus accounting.
-    - Control posts keep a blocked quality roll for the next attempt. A full input can pay for its own same-grade result; refused writes no longer consume candidates or material.
+    - Control posts keep a blocked quality roll for the next attempt. An unnumbered full stack can pay for its own same-grade result. A partially consumed stack with an item number is not reconstructed; if no other slot can take the result, the post waits without consuming inputs or material.
     - Public get_refinement_completed_event reports a completed successful improvement from a defect quality, with item, source/target quality, amount, force and surface. Furnace and partly-used-item paths report only committed results, never pass/reset/failure or an unfinished roll; native mining/death flush a finished furnace attempt before removal. Existing repair costs, outcomes and timing are unchanged.
     - Workshop resource warnings refresh during sustained starvation through the existing scheduler, honor personal opt-out, and remove only the workshop-resource icon on recovery. Refinement, item quality, resource costs and timing are unchanged.
     - Preserve fluid amount and temperature when changing production modes in Factorio 2.1, including connected fluid networks; restore each shared segment once without duplicating fluid left in pipes.

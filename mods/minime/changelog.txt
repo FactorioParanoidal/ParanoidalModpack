@@ -3,6 +3,8 @@ Version: 2.0.19
   Changes:
     - Paranoidal: isolate shared sprite and gun layers, retain bounding-box orientation and angular offsets, honor opt-outs and keep armor animations dense. Apply the collision setting independently of graphics size.
     - Separate pre-death and gun events, reduce event wrapper and initialization work, and use current force research instead of a stale cache. Keep ownership of private surfaces explicit, including queued deletion and restoration.
+  Graphics:
+    - Paranoidal: Retire two unused character selector design images; all three icon schemes remain available.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.

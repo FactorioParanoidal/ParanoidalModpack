@@ -18,6 +18,9 @@ return function(raw)
                     * (node.repeat_count or 1)
                 base.frame_sequence = nil
                 animation.filename = source .. "-gfx-animation.png"
+                animation.width, animation.height = 118, 99
+                local shift, k = node.shift or {0, 0}, (node.scale or 1) / 32
+                animation.shift = {shift[1] - 9*k, shift[2] - 63.5*k}
                 for key in pairs(node) do node[key] = nil end
                 node.layers = {base, animation}
             end

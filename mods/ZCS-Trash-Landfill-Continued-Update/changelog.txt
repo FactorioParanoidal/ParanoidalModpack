@@ -12,6 +12,9 @@ Date: 26.08.2025
     - Paranoidal local fork: a configuration change no longer resets the slot pointer and timer of registered landfills.
     - Paranoidal local fork: build events are filtered by name; script_raised_revive is handled.
     - Paranoidal local fork: only a period change re-anchors the timers.
+  Optimizations:
+    - Reuse the selected stack and avoid checking waiting landfills twice during a due pass. Keep the same slot order and consumption deadlines.
+    - Skip the registry walk while every landfill is waiting for its deadline. Building a landfill or changing the period still wakes the worker in time.
   Changes:
     - Paranoidal local fork: container open/close sounds and stone impact category; recipe takes 10 s.
     - Paranoidal local fork: setting descriptions state the actual pollution formula.
@@ -47,9 +50,6 @@ Date: 26.08.2025
     - Sin dependencias duras: funciona en vanilla, con Quality, con Space Age, o con ambos.
     - Entidad `container` estándar; `surface.pollute` y eventos 2.0.
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
-  Optimizations:
-    - Reuse the selected stack and avoid checking waiting landfills twice during a due pass. Keep the same slot order and consumption deadlines.
-    - Skip the registry walk while every landfill is waiting for its deadline. Building a landfill or changing the period still wakes the worker in time.
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.6
 Date: 04.04.2025

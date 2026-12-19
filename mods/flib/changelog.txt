@@ -9,6 +9,7 @@ Date: 2026-06-25
     - Paranoidal: keep layered icons independent, retarget mined products, validate full energy strings, use equipment locale IDs and account for research cost multipliers. Index train composition and respect refused carriage rotation.
     - Paranoidal packaging: tests and the editable Aseprite source stay in the local development workspace, as in 0.16.5; game Lua modules and PNG resources are unchanged.
   Graphics:
+    - Paranoidal: Recompress one PNG losslessly.
     - Paranoidal: Point the existing empty_image helper at the Core empty image.
     - Paranoidal: graphics/slots.png and thumbnail.png are the smaller recompressed files of the build; the upstream images have not changed since 0.16.5.
   Locale:

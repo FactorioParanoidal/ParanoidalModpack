@@ -4,6 +4,7 @@ Version: 2.1.1
     - Remove migrations for saves from before the Factorio 2.1 port.
 Date: 06. 06. 2026
   Graphics:
+    - Paranoidal: Recompress seven PNGs losslessly.
     - Paranoidal: Trim the unused rows of the plasma projectile texture atlas without moving its source rectangles.
     - Paranoidal: replaced 2 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Bugfixes:

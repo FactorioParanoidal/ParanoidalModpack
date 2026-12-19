@@ -4,6 +4,7 @@ Date: 01. 06. 2026
   Optimizations:
     - Generate regular and area drill tiers, oil pumps, water wells and axe technologies from their individual progression data. Build each pump's own geometry before registration.
     - Limit drill animation changes to graphics and select front masks by the corresponding frame rather than a fixed visualisation index.
+    - Use a compact motion region for the optional water miner horsehead.
     - Use the newly built drill base directly for the dry graphics set, copying only for the wet set.
   Bugfixes:
     - Resolve water well item names from the prefixed entities and clarify steam power in the Russian tooltip.

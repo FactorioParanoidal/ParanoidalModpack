@@ -3,6 +3,9 @@ Version: 9.3.0
 Date: 2026.11.16
   Changes:
     - В тяжёлом режиме с новыми врагами и приказами колоний разведчики возвращаются с донесениями. Перехват может сорвать следующий удар. Потери и смена обороны влияют на выбор подхода.
+    - Разведчики оставляют время на осмотр у цели. Об аванпосте может доложить и боец с края группы, если он сам его видел и вернулся.
+    - Если понёсший тяжёлые потери отряд всё же уничтожил разведанную цель, выживший свидетель может уточнить исход: это дорогая победа, а не поражение.
+    - При совместном наступлении отряды завершают подход перед укреплением, чтобы успеть оценить оборону и получить приказ на штурм до боя за стену.
     - Колонии расходуют местный запас на развитие и согласованные удары уже собранных отрядов. Состав отряда, живые чемпионы и суперульи меняют решения. Авиация разведывает берега, поддерживает наступление и учитывает замеченный огонь ПВО.
     - В /rampantAIReport добавлены сведения о разведке, запасах и операциях. Необязательная настройка темпа задерживает только начало новых операций. В классическом режиме эти тактики не действуют.
     - В /rampantAIReport видны фоновые проверки врагов, построек и ресурсов на поверхности. Отчёт отличает полный обход очереди от чтения её хвоста после загрузки или уплотнения.
@@ -32,6 +35,7 @@ Date: 2026.11.16
     - Super-hive auras drawn before the rename belong to RampantFixed; they are dropped too when the aura changes.
   Graphics:
     - Самопитающийся нагреватель использует штатный лист и Lua-дескриптор Space Age; удалена его локальная графика, которая использовалась только при доступном DLC.
+    - Removed four leftover sprite sheets for the retired acid-splash-purple corpse. Active acid effects are unchanged.
     - Nests, hives and super-hives of any size keep the colour mask on the body: the sprite shifts of the vanilla nest are made for its normal size and did not grow with the nest, so on a big super-hive the mask slid down and to the right (on a small nest the other way).
     - A dying nest and its remains keep the size of the nest (they always had the normal size) and the faction colour of the body (only the mask kept its colour).
     - Champions and hour bosses leave a corpse as big as they are (x1.15 and x1.4): the corpse of their unit gets one hidden enlarged copy per kind. Ordinary units keep their corpses; the glow and the removal of the corpse are unchanged.

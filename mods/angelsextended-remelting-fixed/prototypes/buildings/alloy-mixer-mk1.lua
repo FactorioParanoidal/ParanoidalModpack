@@ -5,21 +5,15 @@ data:extend({
 		name = "alloy-mixer",
 		icons = {
 			{
-				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-base.png",
+				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-base-normal-baked.png",
 				icon_size = 64,
 				icon_mipmaps = 4,
 			},
 			{
-				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-mask.png",
+				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-mask-normal-baked.png",
 				icon_size = 64,
 				icon_mipmaps = 4,
 				tint = util.color("595959"),
-			},
-			{
-				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-highlights.png",
-				icon_size = 64,
-				icon_mipmaps = 4,
-				blend_mode = "additive",
 			},
 			{
 				icon = "__angelsextended-remelting-fixed__/graphics/icons/num_1.png",
@@ -56,21 +50,15 @@ data:extend({
 		name = "alloy-mixer",
 		icons = {
 			{
-				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-base.png",
+				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-base-normal-baked.png",
 				icon_size = 64,
 				icon_mipmaps = 4,
 			},
 			{
-				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-mask.png",
+				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-mask-normal-baked.png",
 				icon_size = 64,
 				icon_mipmaps = 4,
 				tint = util.color("595959"),
-			},
-			{
-				icon = "__reskins-angels__/graphics/icons/smelting/induction-furnace/induction-furnace-icon-highlights.png",
-				icon_size = 64,
-				icon_mipmaps = 4,
-				blend_mode = "additive",
 			},
 			{
 				icon = "__angelsextended-remelting-fixed__/graphics/icons/num_1.png",

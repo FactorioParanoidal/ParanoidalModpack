@@ -58,8 +58,14 @@ local function MakeLocomotive()
 end
 
 
+-- A common front-corner mount for both priorities in the stock charger housing.
+local charger_connector = circuit_connector_definitions.create_single(universal_connector_template,
+	{variation = 18, main_offset = util.by_pixel(30, 25), shadow_offset = util.by_pixel(34, 29)})
+
 local base_charger = {
 	type = "furnace",
+	circuit_connector = {charger_connector, charger_connector, charger_connector, charger_connector},
+	circuit_wire_max_distance = furnace_circuit_wire_max_distance,
 	icon_size = 32,
 	corpse = "medium-remnants",
 	dying_explosion = "medium-explosion",

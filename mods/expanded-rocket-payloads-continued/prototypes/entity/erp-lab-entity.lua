@@ -2,6 +2,8 @@ data:extend({
   {
     type = "lab",
     name = "erp-lab",
+    circuit_connector = table.deepcopy(circuit_connector_definitions["lab"]),
+    circuit_wire_max_distance = lab_circuit_wire_max_distance,
     icon = "__base__/graphics/icons/lab.png",
     icon_size = 64,
     flags = { "player-creation", "placeable-player", "player-creation" },

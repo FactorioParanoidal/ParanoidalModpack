@@ -634,20 +634,25 @@ local function goalMove(map, squad, group, chunk, groupPosition)
 	local stepChunk, stepDirection, nextStepChunk, nextStepDirection = scoreNeighborsForRetreat(chunk,
 		getNeighborChunks(map, x, y), scoreGoalLocation, map, squad, tick)
 	local targetPosition = universe.position
-	local position
 	if (distance < 72) or (stepChunk == -1) then
 		-- close, or no registered chunk around (water, unscanned land): straight there
 		targetPosition.x = goal.x
 		targetPosition.y = goal.y
-		position = findMovementPosition(map.surface, targetPosition)
-	elseif (nextStepChunk ~= -1) then
-		positionFromDirectionAndFlat(stepDirection, groupPosition, targetPosition)
-		positionFromDirectionAndFlat(nextStepDirection, targetPosition, universe.position2)
-		position = findMovementPosition(map.surface, universe.position2)
 	else
 		positionFromDirectionAndFlat(stepDirection, groupPosition, targetPosition)
-		position = findMovementPosition(map.surface, targetPosition)
+		if nextStepChunk ~= -1 then
+			positionFromDirectionAndFlat(nextStepDirection, targetPosition, universe.position2)
+			targetPosition = universe.position2
+		end
 	end
+    -- Finish the approach outside the defended building. Otherwise a final
+    -- move into the wall can consume the whole fight before the forward
+    -- cover check and the operation's attack_area order ever get a turn.
+    if goal.operation and goal.final and (targetPosition.x-goal.x)^2+(targetPosition.y-goal.y)^2 < 24^2 then
+        local offset=24/distance -- inside reach 36, with room for collision correction
+        targetPosition.x,targetPosition.y=goal.x-dx*offset,goal.y-dy*offset
+    end
+	local position = findMovementPosition(map.surface, targetPosition)
 	if not position then
         if not squad.external and distance >= 72 and stepChunk ~= -1 and nextStepChunk == -1 then
             field.edgeRefused(map, squad, chunk, stepChunk, tick)

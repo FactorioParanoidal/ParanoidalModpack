@@ -6,6 +6,11 @@ local function refugium_animation(sheet)
   base.filename = path .. "-gfx-static.png"
   base.frame_count, base.line_length, base.repeat_count = 1, 1, sheet.frame_count
   sheet.filename = path .. "-gfx-animation.png"
+  if path == "__angelsbioprocessinggraphics__/graphics/entity/bio-refugium/bio-refugium-fish" then
+    sheet.width, sheet.height, sheet.shift = 166, 191, util.by_pixel(-24, 1.5)
+  elseif path == "__angelsbioprocessinggraphics__/graphics/entity/bio-refugium/bio-refugium-puffer" then
+    sheet.width, sheet.height, sheet.shift = 122, 158, util.by_pixel(2, -37)
+  end
   return { layers = { base, sheet } }
 end
 

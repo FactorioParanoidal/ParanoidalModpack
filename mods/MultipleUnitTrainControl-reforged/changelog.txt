@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-29
+  Optimizations:
+    - Read the carriage list once per planning or fuel pass and refresh it after replacement. Skip sorting and transfer planning for already balanced fuel and burnt results.
+    - Skip ranking locomotives for evenly divisible fuel and spent fuel totals. Reuse the burnt-result inventory within a pass.
+    - Index the first opposing unpaired locomotive of each base type without changing pair order or reasons.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
@@ -39,7 +43,3 @@ Date: 2026-10-29
     - Paranoidal: toggling the label setting or a player joining no longer stops the game: when the whole force (or nobody) shows the labels, nil was written as their player list, which Factorio 2.1.24 rejects; an empty list is written instead.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
-  Optimizations:
-    - Read the carriage list once per planning or fuel pass and refresh it after replacement. Skip sorting and transfer planning for already balanced fuel and burnt results.
-    - Skip ranking locomotives for evenly divisible fuel and spent fuel totals. Reuse the burnt-result inventory within a pass.
-    - Index the first opposing unpaired locomotive of each base type without changing pair order or reasons.

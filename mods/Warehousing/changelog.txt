@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 2024-12-10
+  Features:
+    - Paranoidal: restored native circuit connections on the 3×3 storehouse and all five logistic variants at their original socket position. The 6×6 warehouses are unchanged.
   Locale:
     - Corrected the Russian warehouse description for both capacity modes and logistic storage.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

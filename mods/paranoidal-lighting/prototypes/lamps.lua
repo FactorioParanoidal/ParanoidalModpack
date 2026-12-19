@@ -109,6 +109,9 @@ data:extend({
 
   -- Walkable floor panel: blocks building on top, not players or vehicles.
   electric_lamp(FLOOR, "floor-lamp.png", {
+    circuit_connector = circuit_connector_definitions.create_single(universal_connector_template,
+      {variation = 26, main_offset = util.by_pixel(19, 9), shadow_offset = util.by_pixel(21, 11)}),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     collision_mask = {layers = {item = true, water_tile = true, meltable = true}},
     energy_usage_per_tick = "10kW",
     fast_replaceable_group = "large-lamp",

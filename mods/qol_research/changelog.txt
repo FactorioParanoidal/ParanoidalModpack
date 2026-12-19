@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.4.2
+  Graphics:
+    - Paranoidal: Recompress one PNG losslessly.
   Bugfixes:
     - Bounded the effective flat-plus-research bonus by the existing effect ladder and report the applied ceiling without rewriting saved inputs.
     - Applied multi-digit research ordinals and preserved distinct category, tier and ordinal order keys.

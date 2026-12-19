@@ -1,3 +1,6 @@
+local connector = circuit_connector_definitions.create_single(universal_connector_template,
+  {variation = 22, main_offset = util.by_pixel(-21, 21), shadow_offset = util.by_pixel(-16, 25)})
+
 data:extend({
   {
     type = "item",
@@ -12,6 +15,8 @@ data:extend({
   {
     type = "furnace",
     name = "angels-flare-stack",
+    circuit_connector = {connector, connector, connector, connector},
+    circuit_wire_max_distance = furnace_circuit_wire_max_distance,
     icon = "__angelspetrochemgraphics__/graphics/icons/flare-stack.png",
     icon_size = 64,
     flags = { "placeable-neutral", "placeable-player", "player-creation" },

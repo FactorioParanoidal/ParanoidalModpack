@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 2025-11-21
+  Features:
+    - Paranoidal: add native circuit control to standard and low-priority battery chargers at all three tiers, keeping power priorities unchanged.
   Locale:
     - EN/RU battery-return warnings describe the failed return, not an unconfirmed battery loss: the same handler also runs when a locomotive is only marked for deconstruction. Battery handling and event registration are unchanged.
     - Fuel recognition and lost battery-pack warnings are Russian. The unrecognised fuel identifier is written to the log; battery handling is unchanged.

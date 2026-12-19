@@ -54,6 +54,9 @@ data:extend{{
 }, {
     type = "lab",
     name = "big-lab",
+    circuit_connector = circuit_connector_definitions.create_single(universal_connector_template,
+        {variation = 18, main_offset = util.by_pixel(143, 126), shadow_offset = util.by_pixel(147, 132), show_shadow = true}),
+    circuit_wire_max_distance = 12,
     icon = "__BigLabFork__/biglab.png",
     icon_size = 32,
     flags = {"placeable-player", "player-creation"},
