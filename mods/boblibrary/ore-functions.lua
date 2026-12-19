@@ -1,89 +1,32 @@
-if not bobmods.lib.resource then
-  bobmods.lib.resource = {}
-end
-
+bobmods.lib.resource = bobmods.lib.resource or {}
 bobmods.lib.resource_autoplace = require("resource-autoplace")
+local resource = bobmods.lib.resource
 local tile_sounds = require("__base__.prototypes.tile.tile-sounds")
 
-local stone_driving_sound = {
-  sound = {
-    filename = "__base__/sound/driving/vehicle-surface-stone.ogg",
-    volume = 0.8,
-    advanced_volume_control = {
-      fades = {
-        fade_in = {
-          curve_type = "cosine",
-          from = { control = 0.5, volume_percentage = 0.0 },
-          to = {
-            1.5,
-            100.0,
+-- Bob's vehicles use different fade thresholds and oil volume from Base.
+local function driving_sound(surface)
+  return {
+    sound = {
+      filename = "__base__/sound/driving/vehicle-surface-" .. surface .. ".ogg",
+      volume = 0.8,
+      advanced_volume_control = {
+        fades = {
+          fade_in = {
+            curve_type = "cosine",
+            from = { control = 0.5, volume_percentage = 0.0 },
+            to = { control = 1.5, volume_percentage = 100.0 },
           },
         },
       },
     },
-  },
-  fade_ticks = 6,
-}
-
-local oil_driving_sound = {
-  sound = {
-    filename = "__base__/sound/driving/vehicle-surface-oil.ogg",
-    volume = 0.8,
-    advanced_volume_control = {
-      fades = {
-        fade_in = {
-          curve_type = "cosine",
-          from = { control = 0.5, volume_percentage = 0.0 },
-          to = {
-            1.5,
-            100.0,
-          },
-        },
-      },
-    },
-  },
-  fade_ticks = 6,
-}
-
-function bobmods.lib.resource.create_autoplace(inputs)
-  local autoplace = { control = inputs.control or inputs.name }
-  local richness = inputs.richness or 1
-  local size = inputs.size and inputs.size or 1.2
-  autoplace.sharpness = 1
-  autoplace.richness_multiplier = 1250 * richness
-  autoplace.richness_base = 8 * richness
-  autoplace.richness_multiplier_distance_bonus = 20
-  autoplace.coverage = size / 600
-
-  autoplace.peaks = {}
-  if inputs.starting_area == 1 then
-    autoplace.starting_area_size = 5500 * size / 600
-    autoplace.starting_area_amount = 1300 * size
-  end
-  if inputs.starting_area then
-    table.insert(
-      autoplace.peaks,
-      bobmods.lib.resource.autoplace_peak({
-        starting_area = 1,
-        noise = { layer = inputs.name, octaves = -0.85, persistance = 0.4 },
-      })
-    )
-  end
-  table.insert(
-    autoplace.peaks,
-    bobmods.lib.resource.autoplace_peak({
-      starting_area = 0,
-      noise = { layer = inputs.name, octaves = -0.85, persistance = 0.4 },
-    })
-  )
-  return autoplace
+    fade_ticks = 6,
+  }
 end
 
-function bobmods.lib.resource.autoplace_peak(inputs)
-  local peak = {}
-  if inputs.influence then
-    influence = inputs.influence
-  end
+-- The peak helpers are a compatibility interface for old ore definitions.
+-- Keep their input format separate from Factorio's AutoplaceSpecification.
+function resource.autoplace_peak(inputs)
+  local peak = { influence = inputs.influence }
   if inputs.starting_area ~= nil then
     peak.starting_area_weight_optimal = inputs.starting_area
     peak.starting_area_weight_range = 0
@@ -92,605 +35,348 @@ function bobmods.lib.resource.autoplace_peak(inputs)
   if inputs.noise then
     peak.noise_layer = inputs.noise.layer
     peak.noise_octaves_difference = inputs.noise.octaves
-    peak.noise_persistence = inputs.noise.persistance
+    peak.noise_persistence = inputs.noise.persistence or inputs.noise.persistance
   end
   return peak
 end
 
-function bobmods.lib.resource.add_autoplace_peak(inputs)
-  table.insert(data.raw.resource[inputs.resource].autoplace.peaks, bobmods.lib.resource.autoplace_peak(inputs))
+function resource.create_autoplace(inputs)
+  local richness, size = inputs.richness or 1, inputs.size or 1.2
+  local autoplace = {
+    control = inputs.control or inputs.name,
+    sharpness = 1,
+    richness_multiplier = 1250 * richness,
+    richness_base = 8 * richness,
+    richness_multiplier_distance_bonus = 20,
+    coverage = size / 600,
+    peaks = {},
+  }
+  if inputs.starting_area == 1 then
+    autoplace.starting_area_size = 5500 * size / 600
+    autoplace.starting_area_amount = 1300 * size
+  end
+  local noise = { layer = inputs.name, octaves = -0.85, persistence = 0.4 }
+  if inputs.starting_area == true or inputs.starting_area == 1 then
+    autoplace.peaks[1] = resource.autoplace_peak({ starting_area = 1, noise = noise })
+  end
+  autoplace.peaks[#autoplace.peaks + 1] = resource.autoplace_peak({ starting_area = 0, noise = noise })
+  return autoplace
 end
 
-function bobmods.lib.resource.add_result(resource, item_in)
+function resource.add_autoplace_peak(inputs)
+  local ore = data.raw.resource[inputs.resource]
+  local peaks = ore and ore.autoplace and ore.autoplace.peaks
+  if not peaks then
+    log("Cannot add a legacy peak to " .. tostring(inputs.resource) .. " without a peak specification")
+    return
+  end
+  peaks[#peaks + 1] = resource.autoplace_peak(inputs)
+end
+
+local function mining_results(name)
+  local ore = type(name) == "string" and data.raw.resource[name]
+  if not ore then
+    bobmods.lib.error.resource(name)
+  elseif not ore.minable then
+    log("Resource " .. name .. " is not minable.")
+  else
+    bobmods.lib.minable_result_check(ore.minable)
+    return ore.minable.results
+  end
+end
+
+function resource.add_result(name, item_in)
   local item = bobmods.lib.item.result(item_in)
-  if item and type(resource) == "string" and data.raw.resource[resource] and bobmods.lib.item.get_type(item.name) then
-    bobmods.lib.minable_result_check(data.raw.resource[resource].minable)
-    bobmods.lib.item.add_new(data.raw.resource[resource].minable.results, item)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.resource(resource)
-  end
+  if not item then return end
+  local results = mining_results(name)
+  if results then bobmods.lib.item.add_new(results, item) end
 end
 
-function bobmods.lib.resource.remove_result(resource, item)
-  if type(resource) == "string" and type(item) == "string" and data.raw.resource[resource] then
-    bobmods.lib.minable_result_check(data.raw.resource[resource].minable)
-    bobmods.lib.item.remove(data.raw.resource[resource].minable.results, item)
-  else
-    log(debug.traceback())
-    bobmods.lib.error.resource(resource)
+function resource.remove_result(name, item)
+  if type(item) ~= "string" then
     bobmods.lib.error.item(item)
+    return
   end
+  local results = mining_results(name)
+  if results then bobmods.lib.item.remove(results, item) end
 end
 
-function bobmods.lib.resource.stage_counts(stages, mult)
-  local stage_counts = {}
-  local stage = stages
-  while stage > 0 do
-    stage = stage - 1
-    table.insert(stage_counts, mult * (2 ^ stage))
-  end
-  return stage_counts
+function resource.stage_counts(stages, mult)
+  local counts = {}
+  for i = 1, stages do counts[i] = mult * 2 ^ (stages - i) end
+  return counts
 end
 
-function bobmods.lib.resource.sprite(inputs)
-  local filename
-  local width = 128
-  local height = 128
-  local frame_count = 8
-  local variation_count = 8
-  local scale = 0.5
-  if inputs.width then
-    width = inputs.width
-  end
-  if inputs.height then
-    height = inputs.height
-  end
-  if inputs.frame_count then
-    frame_count = inputs.frame_count
-  end
-  if inputs.variation_count then
-    variation_count = inputs.variation_count
-  end
-  if inputs.scale then
-    scale = inputs.scale
-  end
-  if inputs.filename then
-    filename = inputs.filename
-  else
-    filename = "__boblibrary__/graphics/entity/ores/ore-1.png"
-    width = 128
-    height = 128
-    frame_count = 8
-    variation_count = 8
-    scale = 0.5
-    if inputs.sheet == 2 then
-      filename = "__boblibrary__/graphics/entity/ores/ore-2.png"
-    end
-    if inputs.sheet == 3 then
-      filename = "__boblibrary__/graphics/entity/ores/ore-3.png"
-    end
-    if inputs.sheet == 4 then
-      filename = "__boblibrary__/graphics/entity/ores/ore-4.png"
-    end
-    if inputs.sheet == 5 then
-      filename = "__boblibrary__/graphics/entity/liquid.png"
-      width = 75
-      height = 61
-      frame_count = 4
-      variation_count = 1
-    end
-    if inputs.sheet == 6 then
-      filename = "__boblibrary__/graphics/entity/ores/ore-5.png"
-    end
-  end
+local graphics = "__boblibrary__/graphics/"
+local ore_types = { 1, 2, 3, 4, [6] = 5 }
 
-  local sheet = {
-    filename = filename,
-    priority = "extra-high",
-    width = width,
-    height = height,
-    frame_count = frame_count,
-    variation_count = variation_count,
-    tint = inputs.tint,
-    scale = scale,
-  }
-
-  return {
-    sheet = sheet,
-  }
-end
-
-function bobmods.lib.resource.effect(inputs)
-  local filename
-  local width = 128
-  local height = 128
-  local frame_count = 8
-  local variation_count = 8
-  local scale = 0.5
-  if inputs.width then
-    width = inputs.width
-  end
-  if inputs.height then
-    height = inputs.height
-  end
-  if inputs.frame_count then
-    frame_count = inputs.frame_count
-  end
-  if inputs.variation_count then
-    variation_count = inputs.variation_count
-  end
-  if inputs.scale then
-    scale = inputs.scale
-  end
-  if inputs.filename then
-    filename = inputs.filename
-  else
-    filename = "__boblibrary__/graphics/entity/ores/ore-5-glow.png"
-    width = 128
-    height = 128
-    frame_count = 8
-    variation_count = 8
-    scale = 0.5
-  end
-
-  local sheet = {
-    filename = filename,
-    priority = "extra-high",
-    width = width,
-    height = height,
-    frame_count = frame_count,
-    variation_count = variation_count,
-    tint = inputs.tint,
-    scale = scale,
-    blend_mode = "additive",
-    flags = { "light" },
-  }
-
-  return {
-    sheet = sheet,
-  }
-end
-
-function bobmods.lib.resource.create_item(inputs)
-  data:extend({
-    {
-      type = "item",
-      name = inputs.name,
-      subgroup = inputs.subgroup or "raw-resource",
-      order = "b-d[" .. inputs.name .. "]",
-      stack_size = inputs.stack_size or 200,
-      drop_sound = inputs.drop_sound,
-      inventory_move_sound = inputs.inventory_move_sound,
-      pick_sound = inputs.pick_sound,
-      weight = inputs.weight or 5000,
-    },
-  })
-  if inputs.icon then
-    data.raw.item[inputs.name].icon = inputs.icon
-    data.raw.item[inputs.name].icon_size = inputs.icon_size or 32
-  elseif inputs.icons then
-    data.raw.item[inputs.name].icons = table.deepcopy(inputs.icons)
-    data.raw.item[inputs.name].icon_size = inputs.icon_size
-  else
-    data.raw.item[inputs.name].icons = bobmods.lib.resource.create_icon(inputs)
-  end
-
-  if inputs.create_variations then
-    local type = 1
-    if inputs.sprite and inputs.sprite.sheet then
-      if inputs.sprite.sheet >= 1 and inputs.sprite.sheet <= 4 then
-        type = inputs.sprite.sheet
-      elseif inputs.sprite.sheet == 6 then
-        type = 5
-      end
-    end
-    data.raw.item[inputs.name].pictures = {}
-    for i = 16, 1, -1 do --do it 16 times
-      table.insert(
-        data.raw.item[inputs.name].pictures,
-        bobmods.lib.resource.get_icon_variation_single(type, inputs.tint)
-      )
-    end
-  end
-end
-
-function bobmods.lib.resource.create(inputs)
-  local sprite = {}
-  local minimum = 35
-  local normal = 350
-  if inputs.sprite then
-    sprite = inputs.sprite
-  end
-  sprite.tint = inputs.tint
-  if inputs.minimum then
-    minimum = inputs.minimum
-  elseif inputs.autoplace and inputs.autoplace.richness_base then
-    minimum = inputs.autoplace.richness_base * 5
-  end
-  if inputs.normal then
-    normal = inputs.normal
-  elseif inputs.autoplace and inputs.autoplace.richness_base then
-    normal = inputs.autoplace.richness_base * 50
-  end
-
-  if minimum < 1 then
-    minimum = 1
-  end
-  if normal < 1 then
-    normal = 1
-  end
-
-  local sheet = bobmods.lib.resource.sprite(sprite)
-  data:extend({
-    {
-      type = "resource",
-      name = inputs.name,
-      flags = { "placeable-neutral" },
-      category = inputs.category,
-      subgroup = inputs.subgroup,
-      order = "b-d-" .. inputs.name,
-      minimum = minimum,
-      normal = normal,
-      highlight = inputs.highlight,
-      resource_patch_search_radius = inputs.resource_patch_search_radius,
-      infinite = inputs.infinite,
-      collision_box = inputs.collision_box or { { -0.1, -0.1 }, { 0.1, 0.1 } },
-      selection_box = inputs.selection_box or { { -0.5, -0.5 }, { 0.5, 0.5 } },
-      stages = sheet,
-      stage_counts = inputs.stage_counts
-        or bobmods.lib.resource.stage_counts(sheet.sheet.variation_count, inputs.stage_mult or 100),
-      map_color = inputs.map_color,
-      minable = {
-        mining_particle = inputs.particle,
-        mining_time = inputs.mining_time or 2,
-      },
-      factoriopedia_simulation = { init = make_resource(inputs.name) },
-    },
-  })
-  if inputs.walking_sound == "oil" then
-    data.raw.resource[inputs.name].walking_sound = tile_sounds.walking.oil({})
-  else
-    data.raw.resource[inputs.name].walking_sound = tile_sounds.walking.ore
-  end
-  if inputs.driving_sound == "oil" then
-    data.raw.resource[inputs.name].driving_sound = oil_driving_sound
-  else
-    data.raw.resource[inputs.name].driving_sound = stone_driving_sound
-  end
-  if inputs.disable_map_grid then
-    data.raw.resource[inputs.name].map_grid = false
-  end
-  if inputs.infinite then
-    local infinite_depletion_amount = inputs.infinite_depletion_amount or 10
-    data.raw.resource[inputs.name].infinite_depletion_amount = infinite_depletion_amount
-  end
-  if inputs.icon then
-    data.raw.resource[inputs.name].icon = inputs.icon
-    data.raw.resource[inputs.name].icon_size = inputs.icon_size or 32
-  elseif inputs.icons then
-    data.raw.resource[inputs.name].icons = table.deepcopy(inputs.icons)
-    data.raw.resource[inputs.name].icon_size = inputs.icon_size
-  else
-    data.raw.resource[inputs.name].icons = bobmods.lib.resource.create_icon(inputs)
-  end
-
-  if inputs.required_fluid then
-    data.raw.resource[inputs.name].minable.required_fluid = inputs.required_fluid
-    data.raw.resource[inputs.name].minable.fluid_amount = inputs.fluid_amount or 10
-  end
-
-  if inputs.effect then
-    local effect = inputs.effect
-    effect.tint = inputs.tint
-    data.raw.resource[inputs.name].stages_effect = bobmods.lib.resource.effect(effect)
-    data.raw.resource[inputs.name].effect_animation_period = inputs.effect.animation_period or 5
-    data.raw.resource[inputs.name].effect_animation_period_deviation = inputs.effect.animation_period_deviation or 1
-    data.raw.resource[inputs.name].effect_darkness_multiplier = inputs.effect.darkness_multiplier or 3.6
-    data.raw.resource[inputs.name].min_effect_alpha = inputs.effect.min_alpha or 0.2
-    data.raw.resource[inputs.name].max_effect_alpha = inputs.effect.max_alpha or 0.3
-  end
-end
-
-function bobmods.lib.resource.create_icon(inputs)
-  local icon = { icon = "__boblibrary__/graphics/icons/ore-1.png", tint = inputs.tint, icon_size = 32 }
-  if inputs.sprite then
-    if inputs.sprite.sheet == 2 then
-      icon.icon = "__boblibrary__/graphics/icons/ore-2.png"
-    end
-    if inputs.sprite.sheet == 3 then
-      icon.icon = "__boblibrary__/graphics/icons/ore-3.png"
-    end
-    if inputs.sprite.sheet == 4 then
-      icon.icon = "__boblibrary__/graphics/icons/ore-4.png"
-    end
-    if inputs.sprite.sheet == 5 then
-      icon.icon = "__boblibrary__/graphics/icons/liquid.png"
-    end
-    if inputs.sprite.sheet == 6 then
-      icon.icon = "__boblibrary__/graphics/icons/ore-5.png"
-    end
-  end
-  return { icon }
-end
-
-function bobmods.lib.resource.create_particle(inputs)
-  data:extend({
-    {
-      type = "optimized-particle",
-      name = inputs.name,
-      life_time = 180,
-      pictures = {
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-1.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 5,
-          height = 5,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-2.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 7,
-          height = 5,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-3.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 6,
-          height = 7,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-4.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 9,
-          height = 8,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-5.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 5,
-          height = 5,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-6.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 6,
-          height = 4,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-7.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 7,
-          height = 8,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-8.png",
-          priority = "extra-high",
-          tint = inputs.tint,
-          width = 6,
-          height = 5,
-          frame_count = 1,
-        },
-      },
-      shadows = {
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-1.png",
-          priority = "extra-high",
-          width = 5,
-          height = 5,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-2.png",
-          priority = "extra-high",
-          width = 7,
-          height = 5,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-3.png",
-          priority = "extra-high",
-          width = 6,
-          height = 7,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-4.png",
-          priority = "extra-high",
-          width = 9,
-          height = 8,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-5.png",
-          priority = "extra-high",
-          width = 5,
-          height = 5,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-6.png",
-          priority = "extra-high",
-          width = 6,
-          height = 4,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-7.png",
-          priority = "extra-high",
-          width = 7,
-          height = 8,
-          frame_count = 1,
-        },
-        {
-          filename = "__boblibrary__/graphics/entity/ores/ore-particle-shadow-8.png",
-          priority = "extra-high",
-          width = 6,
-          height = 5,
-          frame_count = 1,
-        },
-      },
-    },
-  })
-end
-
-function bobmods.lib.resource.generate_data_stage(inputs)
-  if inputs.name then
-    if not inputs.particle then
-      inputs.particle = inputs.name .. "-particle"
-      bobmods.lib.resource.create_particle({ name = inputs.particle, tint = inputs.tint })
-    end
-
-    if inputs.item and inputs.item.create then
-      if not inputs.items then
-        inputs.items = {}
-      end
-      local item = {
-        name = inputs.name,
-        icon = inputs.icon,
-        icons = inputs.icons,
-        icon_size = inputs.icon_size,
-        subgroup = inputs.item.subgroup,
-        stack_size = inputs.item.stack_size,
-        tint = inputs.tint,
-        create_variations = inputs.item.create_variations,
-        weight = inputs.item.weight,
-      }
-      if inputs.drop_sound then
-        if inputs.drop_sound.filename and inputs.drop_sound.volume then
-          item.drop_sound = inputs.drop_sound
-        else
-          log(inputs.name .. " has incorrectly formatted sound specifications")
-        end
-      else
-        item.drop_sound = { filename = "__base__/sound/item/resource-inventory-move.ogg", volume = 0.8 }
-      end
-      if inputs.inventory_move_sound then
-        if inputs.inventory_move_sound.filename and inputs.inventory_move_sound.volume then
-          item.inventory_move_sound = inputs.inventory_move_sound
-        else
-          log(inputs.name .. " has incorrectly formatted sound specifications")
-        end
-      else
-        item.inventory_move_sound = { filename = "__base__/sound/item/resource-inventory-move.ogg", volume = 0.8 }
-      end
-      if inputs.pick_sound then
-        if inputs.pick_sound.filename and inputs.pick_sound.volume then
-          item.pick_sound = inputs.pick_sound
-        else
-          log(inputs.name .. " has incorrectly formatted sound specifications")
-        end
-      else
-        item.pick_sound = { filename = "__base__/sound/item/resource-inventory-pickup.ogg", volume = 0.6 }
-      end
-      if inputs.sprite then
-        item.sprite = inputs.sprite
-      end
-      bobmods.lib.resource.create_item(item)
-      table.insert(inputs.items, { name = inputs.name, amount = 1 })
-    end
-
-    if inputs.autoplace == nil then
-      inputs.autoplace = bobmods.lib.resource.create_autoplace({
-        control = inputs.name or inputs.name,
-        name = inputs.name,
-        starting_area = true,
-        size = 1,
-        richness = 1,
-      })
-    elseif type(inputs.autoplace) == "table" then
-      if inputs.autoplace.create then
-        local autoplace = bobmods.lib.resource.create_autoplace({
-          control = inputs.autoplace.control or inputs.name,
-          name = inputs.name,
-          starting_area = inputs.autoplace.starting_area,
-          size = inputs.autoplace.size,
-          richness = inputs.autoplace.richness,
-        })
-        inputs.autoplace = autoplace
-      end
-    end
-
-    bobmods.lib.resource.create(inputs)
-
-    if inputs.items then
-      for i, item in pairs(inputs.items) do
-        bobmods.lib.resource.add_result(inputs.name, item)
-      end
-    end
-  end
-end
-
-function bobmods.lib.resource.generate_autoplace_control(control)
-  if not data.raw["autoplace-control"][control] then
-    data:extend({
-      {
-        type = "autoplace-control",
-        name = control,
-        richness = true,
-        order = "b-d-" .. control,
-        category = "resource",
-      },
-    })
-    data.raw["map-gen-presets"].default["rich-resources"].basic_settings.autoplace_controls[control] =
-      { richness = "very-good" }
-    data.raw["map-gen-presets"].default["rail-world"].basic_settings.autoplace_controls[control] =
-      { frequency = 0.33333333333, size = 3 }
-    data.raw["map-gen-presets"].default["ribbon-world"].basic_settings.autoplace_controls[control] =
-      { frequency = 3, size = 0.5, richness = 2 }
-  end
-end
-
-function bobmods.lib.resource.generate_updates_stage(inputs)
-  if data.raw.resource[inputs.name] and inputs.autoplace then
-    local control = inputs.name
-    if type(inputs.autoplace) == "table" and inputs.autoplace.control then
-      control = inputs.autoplace.control
-      log(inputs.autoplace.control)
-    end
-    bobmods.lib.resource.generate_autoplace_control(control)
-    data.raw["autoplace-control"][control].localised_name =
-      { "", "[entity=" .. inputs.name .. "] ", { "entity-name." .. inputs.name } }
-
-    if inputs.autoplace ~= "control-only" then
-      data.raw.resource[inputs.name].autoplace = inputs.autoplace
-    end
-
-    if data.raw["autoplace-control"][control] then
-      if inputs.planets and type(inputs.planets) == "table" then
-        for i, world in pairs(inputs.planets) do
-          if type(world) == "string" and data.raw.planet[world] then
-            data.raw.planet[world].map_gen_settings.autoplace_controls[control] = {}
-            data.raw.planet[world].map_gen_settings.autoplace_settings.entity.settings[inputs.name] = {}
-            --log(inputs.name .. " added to planet " .. world)
-          end
-        end
-      else
-        log(inputs.name .. " default add to base planet")
-        data.raw.planet.nauvis.map_gen_settings.autoplace_controls[control] = {}
-        data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings[inputs.name] = {}
-      end
+-- Built-in sheets have fixed dimensions. Only an external sheet can supply
+-- its own geometry. Do not write an ore's tint back into a shared descriptor.
+local function make_sheet(inputs, tint, glow)
+  local custom = inputs.filename
+  local liquid = not custom and not glow and inputs.sheet == 5
+  local filename = custom
+  if not filename then
+    if glow then
+      filename = graphics .. "entity/ores/ore-5-glow.png"
+    elseif liquid then
+      filename = graphics .. "entity/liquid.png"
     else
-      log(control .. " autoplace control not found")
+      filename = graphics .. "entity/ores/ore-" .. (ore_types[inputs.sheet] or 1) .. ".png"
     end
+  end
+  local sheet = {
+    filename = filename,
+    priority = "extra-high",
+    width = custom and inputs.width or (liquid and 75 or 128),
+    height = custom and inputs.height or (liquid and 61 or 128),
+    frame_count = custom and inputs.frame_count or (liquid and 4 or 8),
+    variation_count = custom and inputs.variation_count or (liquid and 1 or 8),
+    tint = tint or inputs.tint,
+    scale = custom and inputs.scale or 0.5,
+  }
+  if glow then
+    sheet.blend_mode = "additive"
+    sheet.flags = { "light" }
+  end
+  return { sheet = sheet }
+end
+
+function resource.sprite(inputs, tint)
+  return make_sheet(inputs, tint, false)
+end
+
+function resource.effect(inputs, tint)
+  return make_sheet(inputs, tint, true)
+end
+
+function resource.create_icon(inputs)
+  local sheet = inputs.sprite and inputs.sprite.sheet
+  local name = sheet == 5 and "liquid" or ("ore-" .. (ore_types[sheet] or 1))
+  return { { icon = graphics .. "icons/" .. name .. ".png", tint = inputs.tint, icon_size = 32 } }
+end
+
+local function set_icon(prototype, inputs)
+  if inputs.icon then
+    prototype.icon = inputs.icon
+    prototype.icon_size = inputs.icon_size or 32
+  elseif inputs.icons then
+    prototype.icons = table.deepcopy(inputs.icons)
+    prototype.icon_size = inputs.icon_size
+  else
+    prototype.icons = resource.create_icon(inputs)
   end
 end
 
-function bobmods.lib.resource.generate(inputs)
-  bobmods.lib.resource.generate_data_stage(inputs)
-  bobmods.lib.resource.generate_updates_stage(inputs)
+function resource.create_item(inputs)
+  local item = {
+    type = "item",
+    name = inputs.name,
+    subgroup = inputs.subgroup or "raw-resource",
+    order = "b-d[" .. inputs.name .. "]",
+    stack_size = inputs.stack_size or 200,
+    drop_sound = inputs.drop_sound,
+    inventory_move_sound = inputs.inventory_move_sound,
+    pick_sound = inputs.pick_sound,
+    weight = inputs.weight or 5000,
+  }
+  set_icon(item, inputs)
+  if inputs.create_variations then
+    local kind = ore_types[inputs.sprite and inputs.sprite.sheet] or 1
+    item.pictures = {}
+    for i = 1, 16 do
+      item.pictures[i] = resource.get_icon_variation_single(kind, inputs.tint)
+    end
+  end
+  data:extend({ item })
+end
+
+function resource.create(inputs)
+  local richness = type(inputs.autoplace) == "table" and inputs.autoplace.richness_base
+  local stages = resource.sprite(inputs.sprite or {}, inputs.tint)
+  local ore = {
+    type = "resource",
+    name = inputs.name,
+    flags = { "placeable-neutral" },
+    category = inputs.category,
+    subgroup = inputs.subgroup,
+    order = "b-d-" .. inputs.name,
+    minimum = math.max(1, inputs.minimum or (richness or 7) * 5),
+    normal = math.max(1, inputs.normal or (richness or 7) * 50),
+    highlight = inputs.highlight,
+    resource_patch_search_radius = inputs.resource_patch_search_radius,
+    infinite = inputs.infinite,
+    collision_box = inputs.collision_box or { { -0.1, -0.1 }, { 0.1, 0.1 } },
+    selection_box = inputs.selection_box or { { -0.5, -0.5 }, { 0.5, 0.5 } },
+    stages = stages,
+    stage_counts = inputs.stage_counts or resource.stage_counts(stages.sheet.variation_count, inputs.stage_mult or 100),
+    map_color = inputs.map_color,
+    minable = { mining_particle = inputs.particle, mining_time = inputs.mining_time or 2 },
+    factoriopedia_simulation = { init = make_resource(inputs.name) },
+    walking_sound = inputs.walking_sound == "oil" and tile_sounds.walking.oil({}) or tile_sounds.walking.ore,
+    driving_sound = driving_sound(inputs.driving_sound == "oil" and "oil" or "stone"),
+  }
+  if inputs.disable_map_grid then ore.map_grid = false end
+  if inputs.infinite then ore.infinite_depletion_amount = inputs.infinite_depletion_amount or 10 end
+  set_icon(ore, inputs)
+  if inputs.required_fluid then
+    ore.minable.required_fluid = inputs.required_fluid
+    ore.minable.fluid_amount = inputs.fluid_amount or 10
+  end
+  local effect = inputs.effect
+  if effect then
+    ore.stages_effect = resource.effect(effect, inputs.tint)
+    ore.effect_animation_period = effect.animation_period or 5
+    ore.effect_animation_period_deviation = effect.animation_period_deviation or 1
+    ore.effect_darkness_multiplier = effect.darkness_multiplier or 3.6
+    ore.min_effect_alpha = effect.min_alpha or 0.2
+    ore.max_effect_alpha = effect.max_alpha or 0.3
+  end
+  data:extend({ ore })
+end
+
+local particle_sizes = { { 5, 5 }, { 7, 5 }, { 6, 7 }, { 9, 8 }, { 5, 5 }, { 6, 4 }, { 7, 8 }, { 6, 5 } }
+local function particle_sprite(prefix, index, size, tint)
+  return {
+    filename = graphics .. "entity/ores/ore-particle-" .. prefix .. index .. ".png",
+    priority = "extra-high",
+    tint = tint,
+    width = size[1],
+    height = size[2],
+    frame_count = 1,
+  }
+end
+
+function resource.create_particle(inputs)
+  local pictures, shadows = {}, {}
+  for i, size in ipairs(particle_sizes) do
+    pictures[i] = particle_sprite("", i, size, inputs.tint)
+    shadows[i] = particle_sprite("shadow-", i, size)
+  end
+  data:extend({ {
+    type = "optimized-particle", name = inputs.name, life_time = 180, pictures = pictures, shadows = shadows,
+  } })
+end
+
+local function move_sound()
+  return { filename = "__base__/sound/item/resource-inventory-move.ogg", volume = 0.8 }
+end
+
+function resource.generate_data_stage(inputs)
+  if not inputs.name then return end
+  if not inputs.particle then
+    inputs.particle = inputs.name .. "-particle"
+    resource.create_particle({ name = inputs.particle, tint = inputs.tint })
+  end
+  local item = inputs.item
+  if item and item.create then
+    resource.create_item({
+      name = inputs.name,
+      icon = inputs.icon,
+      icons = inputs.icons,
+      icon_size = inputs.icon_size,
+      subgroup = item.subgroup,
+      stack_size = item.stack_size,
+      tint = inputs.tint,
+      sprite = inputs.sprite,
+      create_variations = item.create_variations,
+      weight = item.weight,
+      drop_sound = inputs.drop_sound or move_sound(),
+      inventory_move_sound = inputs.inventory_move_sound or move_sound(),
+      pick_sound = inputs.pick_sound or { filename = "__base__/sound/item/resource-inventory-pickup.ogg", volume = 0.6 },
+    })
+    inputs.items = inputs.items or {}
+    inputs.items[#inputs.items + 1] = { type = "item", name = inputs.name, amount = 1 }
+  end
+  local placement = inputs.autoplace
+  if placement == nil then
+    inputs.autoplace = resource.create_autoplace({ name = inputs.name, starting_area = true, size = 1 })
+  elseif type(placement) == "table" and placement.create then
+    inputs.autoplace = resource.create_autoplace({
+      name = inputs.name,
+      control = placement.control,
+      starting_area = placement.starting_area,
+      size = placement.size,
+      richness = placement.richness,
+    })
+  end
+  resource.create(inputs)
+  if inputs.items then
+    for _, result in pairs(inputs.items) do resource.add_result(inputs.name, result) end
+  end
+end
+
+local function preset_control(presets, name, control, defaults)
+  local preset = presets and presets[name]
+  local settings = preset and preset.basic_settings
+  if not settings then return end
+  settings.autoplace_controls = settings.autoplace_controls or {}
+  local controls = settings.autoplace_controls
+  if not controls[control] then controls[control] = defaults end
+end
+
+function resource.generate_autoplace_control(control)
+  if data.raw["autoplace-control"][control] then return end
+  data:extend({ {
+    type = "autoplace-control", name = control, richness = true, order = "b-d-" .. control, category = "resource",
+  } })
+  local presets = data.raw["map-gen-presets"].default
+  preset_control(presets, "rich-resources", control, { richness = "very-good" })
+  preset_control(presets, "rail-world", control, { frequency = 0.33333333333, size = 3 })
+  preset_control(presets, "ribbon-world", control, { frequency = 3, size = 0.5, richness = 2 })
+end
+
+local function add_to_planet(world, name, control)
+  local planet = data.raw.planet[world]
+  local map = planet and planet.map_gen_settings
+  if not map then return end
+  map.autoplace_controls = map.autoplace_controls or {}
+  if not map.autoplace_controls[control] then map.autoplace_controls[control] = {} end
+  -- A planet with no entity filter already allows resources by default.
+  local entity = map.autoplace_settings and map.autoplace_settings.entity
+  if not entity then return end
+  entity.settings = entity.settings or {}
+  if not entity.settings[name] then entity.settings[name] = {} end
+end
+
+local function autoplace_specification(name, control, placement)
+  if placement.probability_expression ~= nil or not placement.peaks then return placement end
+  -- The old default generator describes density via richness and coverage.
+  -- 2.1 requires a probability expression; let Core register the patch set.
+  local starting = false
+  for _, peak in pairs(placement.peaks) do
+    if peak.starting_area_weight_optimal == 1 then starting = true end
+  end
+  return bobmods.lib.resource_autoplace.resource_autoplace_settings({
+    name = name,
+    autoplace_control_name = control,
+    base_density = (placement.richness_base or 8) * (placement.coverage or 1 / 600) * 600,
+    has_starting_area_placement = starting,
+  })
+end
+
+function resource.generate_updates_stage(inputs)
+  local ore, placement = data.raw.resource[inputs.name], inputs.autoplace
+  if not ore or not placement then return end
+  local control = type(placement) == "table" and placement.control or inputs.name
+  resource.generate_autoplace_control(control)
+  local prototype = data.raw["autoplace-control"][control]
+  if not prototype.localised_name then
+    prototype.localised_name = { "", "[entity=" .. inputs.name .. "] ", { "entity-name." .. inputs.name } }
+  end
+  if type(placement) == "table" then
+    ore.autoplace = autoplace_specification(inputs.name, control, placement)
+  end
+  if type(inputs.planets) == "table" then
+    for _, world in pairs(inputs.planets) do
+      if type(world) == "string" then add_to_planet(world, inputs.name, control) end
+    end
+  else
+    add_to_planet("nauvis", inputs.name, control)
+  end
+end
+
+function resource.generate(inputs)
+  resource.generate_data_stage(inputs)
+  resource.generate_updates_stage(inputs)
 end

@@ -1,155 +1,83 @@
-if not bobmods.lib.error then
-  bobmods.lib.error = {}
-end
+bobmods.lib.error = bobmods.lib.error or {}
+local report = bobmods.lib.error
 
-function bobmods.lib.error.technology(technology, name, desc)
-  if name == nil then
-    name = "Technology"
-  end
-  if desc == nil then
-    desc = name
-  end
-  if technology == nil then
-    log(name .. " variable not passed")
-  elseif type(technology) == "table" then
-    log(name .. " variable is a table.")
-  elseif not (type(technology) == "string") then
-    log(name .. " variable not a string.")
-  elseif not data.raw.technology[technology] then
-    log(desc .. " " .. technology .. " does not exist.")
-  end
-end
-
-function bobmods.lib.error.recipe(recipe, name, desc)
-  if name == nil then
-    name = "Recipe"
-  end
-  if desc == nil then
-    desc = name
-  end
-  if recipe == nil then
-    log(name .. " variable not passed")
-  elseif type(recipe) == "table" then
-    log(name .. " variable is a table.")
-  elseif not (type(recipe) == "string") then
-    log(name .. " variable not a string.")
-  elseif not data.raw.recipe[recipe] then
-    log(desc .. " " .. recipe .. " does not exist.")
-  end
-end
-
-function bobmods.lib.error.resource(resource, name, desc)
-  if name == nil then
-    name = "Resource"
-  end
-  if desc == nil then
-    desc = name
-  end
-  if resource == nil then
-    log(name .. " variable not passed")
-  elseif type(resource) == "table" then
-    log(name .. " variable is a table.")
-  elseif not (type(resource) == "string") then
-    log(name .. " variable not a string.")
-  elseif not data.raw.resource[resource] then
-    log(desc .. " " .. resource .. " does not exist.")
-  end
-end
-
-function bobmods.lib.error.item(item, name)
-  if name == nil then
-    name = "Item"
-  end
-  if item == nil then
-    log(name .. " variable not passed")
-  elseif type(item) == "table" then
-    log(name .. " variable is a table.")
-  elseif not (type(item) == "string") then
-    log(name .. " variable not a string.")
+-- These functions explain a failed operation. A malformed argument must not
+-- raise a second error and obscure the caller's original diagnostic.
+local function has_name(value, label)
+  if type(value) == "string" then return true end
+  if value == nil then
+    log(label .. " variable not passed")
+  elseif type(value) == "table" then
+    log(label .. " variable is a table.")
   else
-    local item_type = bobmods.lib.item.get_type(item)
-    if not item_type then
-      log(name .. " " .. item .. " not a valid item of any type.")
+    log(label .. " variable not a string.")
+  end
+  return false
+end
+
+local function prototype_error(kind, default_label)
+  return function(value, name, desc)
+    local label = tostring(name or default_label)
+    if has_name(value, label) and not (data.raw[kind] and data.raw[kind][value]) then
+      log(tostring(desc or label) .. " " .. value .. " does not exist.")
     end
   end
 end
 
-function bobmods.lib.error.item_of_type(item, item_type_in, name)
-  if name == nil then
-    name = "Item"
-  end
-  if item == nil then
-    log(name .. " variable not passed")
-  elseif type(item) == "table" then
-    log(name .. " variable is a table.")
-  elseif not (type(item) == "string") then
-    log(name .. " variable not a string.")
-  else
-    local item_type = bobmods.lib.item.get_type(item)
-    if not item_type then
-      log(name .. " " .. item .. " does not exist.")
-    elseif item_type ~= item_type_in then
-      log(name .. " " .. item .. " is of type: " .. item_type .. ", expected: " .. item_type_in)
-    end
+report.technology = prototype_error("technology", "Technology")
+report.recipe = prototype_error("recipe", "Recipe")
+report.resource = prototype_error("resource", "Resource")
+
+function report.item(item, name)
+  local label = tostring(name or "Item")
+  if has_name(item, label) and not bobmods.lib.item.get_type(item) then
+    log(label .. " " .. item .. " not a valid item of any type.")
   end
 end
 
-function bobmods.lib.error.ingredient(ingredient, name)
-  if name == nil then
-    name = "Ingredient"
-  end
-  if ingredient == nil then
-    log(name .. " variable not passed")
-    return
-  elseif type(ingredient) ~= "table" then
-    log(name .. " variable not a table")
-    return
-  elseif not (type(ingredient.name) == "string") then
-    log(name .. ".name variable not a string.")
-  elseif bobmods.lib.item.get_type(ingredient.name) == nil then
-    log(name .. ".name not a valid item of any type.")
-  end
-  if not (type(ingredient.amount) == "number") then
-    log(name .. ".amount variable not a number.")
-  end
-  if not (ingredient.type == "item" or ingredient.type == "fluid") then
-    log(name .. ".type not a valid ingredient item type")
+function report.item_of_type(item, expected, name)
+  local label = tostring(name or "Item")
+  if not has_name(item, label) then return end
+  local actual = bobmods.lib.item.get_type(item)
+  if not actual then
+    log(label .. " " .. item .. " does not exist.")
+  elseif actual ~= expected then
+    log(label .. " " .. item .. " is of type: " .. actual .. ", expected: " .. tostring(expected))
   end
 end
 
-function bobmods.lib.error.result(result, name)
-  if name == nil then
-    name = "Result"
+local function number_field(entry, key, label)
+  if type(entry[key]) ~= "number" then log(label .. "." .. key .. " variable not a number.") end
+end
+
+local function check_entry(entry, label, kind)
+  if type(entry) ~= "table" then
+    log(label .. (entry == nil and " variable not passed" or " variable not a table"))
+    return false
   end
-  if result == nil then
-    log(name .. " variable not passed")
-    return
-  elseif type(result) ~= "table" then
-    log(name .. " variable not a table")
-    return
-  elseif not (type(result.name) == "string") then
-    log(name .. ".name variable not a string.")
-  elseif bobmods.lib.item.get_type(result.name) == nil then
-    log(name .. ".name not a valid item of any type.")
+  local valid_type = entry.type == "item" or entry.type == "fluid"
+  if type(entry.name) ~= "string" then
+    log(label .. ".name variable not a string.")
+  elseif valid_type and not bobmods.lib.item.exists(entry.type, entry.name) then
+    log(label .. " " .. entry.name .. " does not exist as " .. entry.type .. ".")
   end
+  if not valid_type then log(label .. ".type not a valid " .. kind .. " item type") end
+  return true
+end
+
+function report.ingredient(ingredient, name)
+  local label = tostring(name or "Ingredient")
+  if check_entry(ingredient, label, "ingredient") then number_field(ingredient, "amount", label) end
+end
+
+function report.result(result, name)
+  local label = tostring(name or "Result")
+  if not check_entry(result, label, "result") then return end
   if result.amount ~= nil then
-    if type(result.amount) ~= "number" then
-      log(name .. ".amount variable not a number.")
-    end
+    number_field(result, "amount", label)
   else
-    if not (type(result.amount_min) == "number") then
-      log(name .. ".amount_min variable not a number.")
-    end
-    if not (type(result.amount_max) == "number") then
-      log(name .. ".amount_max variable not a number.")
-    end
+    number_field(result, "amount_min", label)
+    number_field(result, "amount_max", label)
   end
-  if result.independent_probability then -- Factorio 2.1: was probability
-    if not (type(result.independent_probability) == "number") then
-      log(name .. ".independent_probability not a number")
-    end
-  end
-  if not (result.type == "item" or result.type == "fluid") then
-    log(name .. ".type not a valid result item type")
-  end
+  if result.independent_probability ~= nil then number_field(result, "independent_probability", label) end
 end

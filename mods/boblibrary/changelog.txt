@@ -1,8 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Changes:
+    - Paranoidal: share canister conversion, retain existing container attributes and recognize both filling recipe IDs. Match missing counterparts to the known volume and use Base quality restrictions on new pairs.
+    - Paranoidal: consolidate ore sheets, particle pairs, item variations and placement. Keep explicit map settings, accept variation sounds and translate default legacy placement into Core expressions.
+    - Paranoidal: unify argument diagnostics and protect them against malformed types.
   Optimizations:
-    - Reuse temporary ingredient lists and duplicate indexes within each cleanup pass, and skip copying absent optional fluid box lists.
+    - Normalize ingredient lists only when cleanup has to rebuild a recipe. Reuse typed name indexes and skip copying unrelated rows during replacement.
     - Skip empty ingredient arrays during recipe cleanup and allocate duplicate indexes only for the item and fluid types encountered.
     - Stop searching at the first matching machine or resource category, existing recipe unlock or prerequisite.
     - Skip the item subtype scan when resolving a known fluid; the existing fluid-first result on a name collision is unchanged.
@@ -15,6 +19,9 @@ Date: 01. 06. 2026
     - Added function bobmods.lib.tech.global_replace_prerequisite #569
   Bugfixes:
     - Paranoidal: preserve recipe ingredient constraints, remove adjacent matching rows, and correct recycling yield and diagnostics.
+    - Keep product rolls separate, distinguish fluid and item namespaces, convert all item subtypes and retain container statistics and quality restrictions on replacement.
+    - Merge array entries by full value instead of partial field matches. Use Recycler's layer scaling and retain shifts and other icon metadata.
+    - Preserve research cost formulas and remove all matching prerequisites, unlocks and pack entries. Handle unminable resources without indexing a missing table.
     - Keep returned empty containers out of production statistics when converting existing barrel recipes to Bob canisters.
     - Paranoidal: keep liquid canisters separate from gas bottles, and preserve ore icon layers and explicit autoplace controls.
     - Changed table_merge function to check values not just keys #544

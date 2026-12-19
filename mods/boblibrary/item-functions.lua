@@ -1,371 +1,225 @@
-if not bobmods.lib.item then
-  bobmods.lib.item = {}
+bobmods.lib.item = bobmods.lib.item or {}
+local item = bobmods.lib.item
+
+-- Item and fluid IDs have independent namespaces, even for blueprint parameters.
+-- Do not cache misses: other mods can register more prototypes between calls.
+function item.find_item(name)
+  if data.raw.item and data.raw.item[name] then return data.raw.item[name], "item" end
+  for kind in pairs(defines.prototypes.item) do
+    local group = data.raw[kind]
+    if group and group[name] then return group[name], kind end
+  end
 end
 
-function bobmods.lib.item.get_type(name) --returns actual item type
-  local item_type = nil
-  if type(name) == "string" then
-    -- Fluids take precedence over every item subtype, even on a name collision.
-    if data.raw.fluid and data.raw.fluid[name] then return "fluid" end
-    for type_name, _ in pairs(defines.prototypes["item"]) do
-      if data.raw[type_name] and data.raw[type_name][name] then
-        item_type = type_name
-      end
-    end
-  else
+function item.exists(kind, name)
+  if kind == "fluid" then return data.raw.fluid ~= nil and data.raw.fluid[name] ~= nil end
+  return kind == "item" and item.find_item(name) ~= nil
+end
+
+function item.get_type(name)
+  if type(name) ~= "string" then
     log("Item name is not a string")
-  end
-  return item_type
-end
-
-function bobmods.lib.item.get_basic_type(name) --returns fluid for fluid, item for all other types.
-  local item_type = bobmods.lib.item.get_type(name)
-  if not (item_type == "fluid" or item_type == nil) then
-    item_type = "item"
-  end
-  return item_type
-end
-
-function bobmods.lib.item.get_basic_type_simple(name) --assumes type is item, even if the item doesn't exist
-  local item_type = "item"
-  if data.raw.fluid[name] then
-    item_type = "fluid"
-  end
-  return item_type
-end
-
-function bobmods.lib.item.ingredient_simple(inputs) --doesn't care if the item actually exists or not, returns if a valid ingredient structure can be determined.
-  local item = {}
-
-  if type(inputs) == "table" then
-    if inputs.name and type(inputs.name) == "string" then
-      item.name = inputs.name
-    else
-      log(debug.traceback())
-      log("Unable to determine an ingredient name")
-      return nil
-    end
-
-    if inputs.amount and type(inputs.amount) == "number" then
-      item.amount = inputs.amount
-    else
-      log(debug.traceback())
-      log("Unable to determine an ingredient amount")
-      return nil
-    end
-
-    if inputs.type == "item" or inputs.type == "fluid" then
-      item.type = inputs.type
-    else
-      log(debug.traceback())
-      log("Unable to determine an ingredient type")
-      return nil
-    end
-
-    if item.type == "item" then
-      if type(item.amount) ~= "number" or item.amount < 1 then
-        item.amount = 1
-      else
-        item.amount = math.floor(item.amount)
-      end
-      item.quality_change = inputs.quality_change
-      item.quality_min = inputs.quality_min
-      item.quality_max = inputs.quality_max
-      item.spoil_weight = inputs.spoil_weight
-    else
-      item.temperature = inputs.temperature
-      item.minimum_temperature = inputs.minimum_temperature
-      item.maximum_temperature = inputs.maximum_temperature
-      item.fluidbox_index = inputs.fluidbox_index
-      item.fluidbox_multiplier = inputs.fluidbox_multiplier
-      local indexes = inputs.optional_fluidbox_indexes
-      if indexes ~= nil then item.optional_fluidbox_indexes = table.deepcopy(indexes) end
-    end
-
-    item.ignored_by_stats = inputs.ignored_by_stats
-
-    return item
-  else
-    log(debug.traceback())
     return nil
   end
+  if item.exists("fluid", name) then return "fluid" end
+  local _, kind = item.find_item(name)
+  return kind
 end
 
-function bobmods.lib.item.ingredient(inputs) --returns a valid ingredient only if the item exists.
-  local item = bobmods.lib.item.ingredient_simple(inputs)
-  if item then
-    return item
-  else
+function item.get_basic_type(name)
+  local kind = item.get_type(name)
+  if kind == "fluid" or kind == nil then return kind end
+  return "item"
+end
+
+function item.get_basic_type_simple(name)
+  return item.exists("fluid", name) and "fluid" or "item"
+end
+
+-- The cleanup pass can inspect a row without allocating a normalized copy.
+-- It runs before later mods' final fixes, so shape alone must not resolve IDs.
+function item.ingredient_shape(row)
+  if type(row) ~= "table" then return false end
+  if type(row.name) ~= "string" then return false, "Unable to determine an ingredient name" end
+  if type(row.amount) ~= "number" then return false, "Unable to determine an ingredient amount" end
+  if row.type ~= "item" and row.type ~= "fluid" then return false, "Unable to determine an ingredient type" end
+  return true
+end
+
+function item.ingredient_simple(row)
+  local valid, message = item.ingredient_shape(row)
+  if not valid then
     log(debug.traceback())
-    bobmods.lib.error.ingredient(inputs)
+    if message then log(message) end
     return nil
   end
+  local copy = table.deepcopy(row)
+  if copy.type == "item" then copy.amount = math.max(1, math.floor(copy.amount)) end
+  return copy
 end
 
---Same as ingredient, but has support for amount_min, amount_max and probability
-function bobmods.lib.item.result_simple(inputs)
-  local item = {}
+function item.ingredient(row)
+  local copy = item.ingredient_simple(row)
+  if copy and item.exists(copy.type, copy.name) then return copy end
+  log(debug.traceback())
+  bobmods.lib.error.ingredient(row)
+  return nil
+end
 
-  if type(inputs) == "table" then
-    if inputs.name and type(inputs.name) == "string" then
-      item.name = inputs.name
-    else
-      log(debug.traceback())
-      log("Unable to determine a result name")
-      return nil
+function item.result_simple(row)
+  if type(row) ~= "table" or type(row.name) ~= "string" then
+    log(debug.traceback())
+    log("Unable to determine a result name")
+    return nil
+  end
+  local copy = table.deepcopy(row)
+  copy.type = copy.type or item.get_basic_type_simple(copy.name)
+  if copy.independent_probability == nil then copy.independent_probability = copy.probability end
+  copy.probability = nil
+  if (copy.type ~= "item" and copy.type ~= "fluid")
+      or (copy.independent_probability ~= nil and type(copy.independent_probability) ~= "number") then
+    log(debug.traceback())
+    bobmods.lib.error.result(copy)
+    return nil
+  end
+  if type(copy.amount) == "number" then
+    copy.amount_min, copy.amount_max = nil, nil
+    if copy.type == "item" then copy.amount = copy.amount < 0 and 1 or math.floor(copy.amount) end
+  elseif type(copy.amount_min) == "number" and type(copy.amount_max) == "number" then
+    copy.amount = nil
+    if copy.type == "item" then
+      copy.amount_min = math.max(0, math.floor(copy.amount_min))
+      copy.amount_max = math.max(0, math.ceil(copy.amount_max))
     end
+  else
+    log(debug.traceback())
+    log("Unable to determine a result amount")
+    return nil
+  end
+  return copy
+end
 
-    if inputs.amount and type(inputs.amount) == "number" then
-      item.amount = inputs.amount
-    elseif inputs.amount_min and inputs.amount_max then
-      item.amount_min = inputs.amount_min
-      item.amount_max = inputs.amount_max
-    else
-      log(debug.traceback())
-      log("Unable to determine a result amount")
-      return nil
-    end
+function item.result(row)
+  local copy = item.result_simple(row)
+  if copy and item.exists(copy.type, copy.name) then return copy end
+  log(debug.traceback())
+  bobmods.lib.error.result(row)
+  return nil
+end
 
-    -- Factorio 2.1: product probability was renamed to independent_probability (2.0 name still accepted
-    -- as input), shared_probability added.
-    if inputs.independent_probability or inputs.probability then
-      item.independent_probability = inputs.independent_probability or inputs.probability
-    end
-    item.shared_probability = inputs.shared_probability
+local function same_product(row, product)
+  return type(row) == "table" and row.name == product.name
+    and (row.type or item.get_basic_type_simple(row.name)) == product.type
+end
 
-    if inputs.type then
-      item.type = inputs.type
-    else
-      item.type = bobmods.lib.item.get_basic_type_simple(item.name)
-    end
+-- A second product can have its own roll or share one with other rows. Summing
+-- amounts or averaging probabilities changes the distribution, not just its mean.
+local function deterministic(row)
+  return row.amount ~= nil and row.independent_probability == nil
+    and row.shared_probability == nil and row.extra_count_fraction == nil
+end
 
-    if item.type == "item" then
-      if item.amount then
-        if item.amount < 0 then
-          item.amount = 1
-        else
-          item.amount = math.floor(item.amount)
-        end
-      end
-      if item.amount_min then
-        if type(item.amount_min) ~= "number" or item.amount_min < 1 then
-          item.amount_min = 0
-        else
-          item.amount_min = math.floor(item.amount_min)
-        end
-      end
-      if item.amount_max then
-        if type(item.amount_max) ~= "number" or item.amount_max < 1 then
-          item.amount_max = 1
-        else
-          item.amount_max = math.ceil(item.amount_max)
+local function combine_fixed(left, right)
+  if not same_product(left, right) or not deterministic(left) or not deterministic(right) then return nil end
+  local amount = left.amount + right.amount
+  if left.type == "item" and amount > 65535 then return nil end
+  local stats, productivity = left.ignored_by_stats, left.ignored_by_productivity
+  local other_stats, other_productivity = right.ignored_by_stats, right.ignored_by_productivity
+  -- Compare all non-additive fields, including quality, freshness, temperature
+  -- and optional fluidbox indices. Both rows are private normalized copies.
+  left.amount, left.ignored_by_stats, left.ignored_by_productivity = nil, nil, nil
+  right.amount, right.ignored_by_stats, right.ignored_by_productivity = nil, nil, nil
+  if not table.compare(left, right) then return nil end
+  left.amount = amount
+  if stats or other_stats then left.ignored_by_stats = (stats or 0) + (other_stats or 0) end
+  if productivity or other_productivity then
+    left.ignored_by_productivity = (productivity or 0) + (other_productivity or 0)
+  end
+  return left
+end
+
+function item.combine(first, second)
+  local left, right = item.result(first), item.result(second)
+  if left and right then return combine_fixed(left, right) end
+end
+
+function item.add(list, input)
+  local product = item.result(input)
+  if type(list) ~= "table" or not product then return end
+  if deterministic(product) then
+    for i, current in ipairs(list) do
+      if same_product(current, product) then
+        local left = item.result_simple(current)
+        local merged = left and combine_fixed(left, table.deepcopy(product))
+        if merged then
+          list[i] = merged
+          return
         end
       end
     end
-    if item.type == "fluid" then
-      item.fluidbox_index = inputs.fluidbox_index
-      item.temperature = inputs.temperature
-      item.fluidbox_multiplier = inputs.fluidbox_multiplier
-      item.optional_fluidbox_indexes = inputs.optional_fluidbox_indexes
-    else
-      item.extra_count_fraction = inputs.extra_count_fraction
-      item.percent_spoiled = inputs.percent_spoiled
-      -- Factorio 2.1 item product fields
-      item.always_fresh = inputs.always_fresh
-      item.reset_freshness_on_craft = inputs.reset_freshness_on_craft
-      item.affected_by_quality = inputs.affected_by_quality
-      item.quality_change = inputs.quality_change
-      item.quality_min = inputs.quality_min
-      item.quality_max = inputs.quality_max
-    end
-
-    item.ignored_by_stats = inputs.ignored_by_stats
-    item.ignored_by_productivity = inputs.ignored_by_productivity
-    item.show_details_in_recipe_tooltip = inputs.show_details_in_recipe_tooltip
   end
+  list[#list + 1] = product
+end
 
-  if
-    type(item.name) == "string"
-    and (type(item.amount) == "number" or (type(item.amount_min) == "number" and type(item.amount_max) == "number"))
-    and (item.independent_probability == nil or type(item.independent_probability) == "number")
-    and (item.type == "item" or item.type == "fluid")
-  then
-    return item
-  else
+function item.add_new(list, input)
+  local product = item.result(input)
+  if type(list) ~= "table" or not product then return end
+  for _, current in ipairs(list) do
+    if same_product(current, product) then return end
+  end
+  list[#list + 1] = product
+end
+
+function item.remove(list, name)
+  if type(list) ~= "table" or type(name) ~= "string" then
     log(debug.traceback())
-    bobmods.lib.error.result(item)
-    return nil
+    bobmods.lib.error.item(name)
+    return
+  end
+  for i = #list, 1, -1 do
+    if type(list[i]) == "table" and list[i].name == name then table.remove(list, i) end
   end
 end
 
-function bobmods.lib.item.result(inputs) --returns a valid result only if the item exists.
-  local item = bobmods.lib.item.result_simple(inputs)
-  if item then
-    return item
-  else
+function item.set(list, input)
+  local product = item.result(input)
+  if type(list) ~= "table" or not product then return end
+  for i, current in ipairs(list) do
+    if same_product(current, product) then
+      list[i] = product
+      for j = #list, i + 1, -1 do
+        if same_product(list[j], product) then table.remove(list, j) end
+      end
+      return
+    end
+  end
+  list[#list + 1] = product
+end
+
+local function item_or_fluid(name)
+  if type(name) == "string" then
+    return item.find_item(name) or (data.raw.fluid and data.raw.fluid[name])
+  end
+  log(debug.traceback())
+  bobmods.lib.error.item(name)
+end
+
+function item.hide(name)
+  local prototype = item_or_fluid(name)
+  if prototype then prototype.hidden = true end
+end
+
+function item.hide_entity(kind, name)
+  if type(kind) ~= "string" or type(name) ~= "string" then
     log(debug.traceback())
-    bobmods.lib.error.result(inputs)
-    return nil
+    bobmods.lib.error.item(name)
+    return
   end
+  local group = data.raw[kind]
+  if group and group[name] then group[name].hidden = true end
 end
 
-function bobmods.lib.item.combine(item1_in, item2_in)
-  local item = {}
-  local item1 = bobmods.lib.item.result(item1_in)
-  local item2 = bobmods.lib.item.result(item2_in)
-
-  if item1 and item2 then
-    item.name = item1.name
-    item.type = item1.type
-
-    if item1.amount and item2.amount then
-      item.amount = item1.amount + item2.amount
-    elseif item1.amount_min and item1.amount_max and item2.amount_min and item2.amount_max then
-      item.amount_min = item1.amount_min + item2.amount_min
-      item.amount_max = item1.amount_max + item2.amount_max
-    elseif item1.amount_min and item1.amount_max and item2.amount then
-      item.amount_min = item1.amount_min + item2.amount
-      item.amount_max = item1.amount_max + item2.amount
-    elseif item1.amount and item2.amount_min and item2.amount_max then
-      item.amount_min = item1.amount + item2.amount_min
-      item.amount_max = item1.amount + item2.amount_max
-    end
-
-    local p1, p2 = item1.independent_probability, item2.independent_probability
-    if p1 and p2 then
-      item.independent_probability = (p1 + p2) / 2
-    elseif p1 then
-      item.independent_probability = (p1 + 1) / 2
-    elseif p2 then
-      item.independent_probability = (p2 + 1) / 2
-    end
-
-    if item1.ignored_by_productivity and item2.ignored_by_productivity then
-      item.ignored_by_productivity = item1.ignored_by_productivity + item2.ignored_by_productivity
-    elseif item1.ignored_by_productivity then
-      item.ignored_by_productivity = item1.ignored_by_productivity
-    elseif item2.ignored_by_productivity then
-      item.ignored_by_productivity = item2.ignored_by_productivity
-    end
-
-    if item1.ignored_by_stats and item2.ignored_by_stats then
-      item.ignored_by_stats = item1.ignored_by_stats + item2.ignored_by_stats
-    elseif item1.ignored_by_stats then
-      item.ignored_by_stats = item1.ignored_by_stats
-    elseif item2.ignored_by_stats then
-      item.ignored_by_stats = item2.ignored_by_stats
-    end
-
-    item.fluidbox_index = item1.fluidbox_index or item2.fluidbox_index
-
-    return item
-  else
-    return nil
-  end
-end
-
-function bobmods.lib.item.add(list, item_in) --increments amount if exists
-  local item = bobmods.lib.item.result(item_in)
-  if type(list) == "table" and item then
-    local addit = true
-    for i, object in pairs(list) do
-      if object.name == item.name then
-        addit = false
-        list[i] = bobmods.lib.item.combine(object, item)
-      end
-    end
-    if addit then
-      table.insert(list, item)
-    end
-  end
-end
-
-function bobmods.lib.item.add_new(list, item_in) --ignores if exists
-  local item = bobmods.lib.item.result(item_in)
-  if type(list) == "table" and item then
-    local addit = true
-    for i, object in pairs(list) do
-      local basic_object = bobmods.lib.item.result(object)
-      if basic_object and item.name == basic_object.name then
-        addit = false
-      end
-    end
-    if addit then
-      table.insert(list, item)
-    end
-  end
-end
-
-function bobmods.lib.item.remove(list, item)
-  if type(list) == "table" and type(item) == "string" then
-    for i = #list, 1, -1 do
-      local object = list[i]
-      if type(object) == "table" and object.name == item then
-        table.remove(list, i)
-      end
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.item(item)
-  end
-end
-
-function bobmods.lib.item.set(list, item_in)
-  local item = bobmods.lib.item.result(item_in)
-  if type(list) == "table" and item then
-    local addit = true
-    for i, object in pairs(list) do
-      if object.name == item.name then
-        list[i] = item
-        addit = false
-      end
-    end
-    if addit then
-      table.insert(list, item)
-    end
-  end
-end
-
-function bobmods.lib.item.hide(item_name)
-  if type(item_name) == "string" then
-    local item = data.raw.item[item_name] or data.raw.fluid[item_name]
-    if item then
-      item.hidden = true
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.item(item_name)
-  end
-end
-
-function bobmods.lib.item.hide_entity(type_name, entity_name)
-  if type(type_name) == "string" and type(entity_name) == "string" then
-    local entities = data.raw[type_name]
-    if entities then
-      local entity = entities[entity_name]
-      if entity then
-        entity.hidden = true
-      end
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.item(entity_name)
-  end
-end
-
-function bobmods.lib.item.set_subgroup(item_name, subgroup)
-  if type(item_name) == "string" and type(subgroup) == "string" then
-    local item = data.raw.item[item_name]
-    if item then
-      item.subgroup = subgroup
-    else
-      item = data.raw.fluid[item_name]
-      if item then
-        item.subgroup = subgroup
-      end
-    end
-  else
-    log(debug.traceback())
-    bobmods.lib.error.item(item_name)
-  end
+function item.set_subgroup(name, subgroup)
+  local prototype = item_or_fluid(name)
+  if prototype and type(subgroup) == "string" then prototype.subgroup = subgroup end
 end

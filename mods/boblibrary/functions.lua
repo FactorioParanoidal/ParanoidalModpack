@@ -1,86 +1,56 @@
 --- Searches table for given value
 --- Returns index if found, nil otherwise
-local function table_find(table1, value)
-  for index, value_1 in pairs(table1) do
-    if type(value) == "table" then
-      local is_table_same = true
-
-      -- Iterate inner table
-      for _, inner_value in pairs(value) do
-        if not table_find(value_1, inner_value) then
-          is_table_same = false
-        end
-      end
-
-      -- Table is same as value table, thus the value is found
-      if is_table_same then
-        return index
-      end
-    else
-      if value_1 == value then
-        return index
-      end
+local function table_find(list, value)
+  for index, current in pairs(list) do
+    if current == value or (type(current) == "table" and type(value) == "table" and table.compare(current, value)) then
+      return index
     end
   end
-
-  return nil
 end
 
 -- Inserts the new item into the table only if it doesn't already exist. (Index optional.)
 function bobmods.lib.safe_insert(array, new_item, index)
-  if not table_find(array, new_item) then
+  if table_find(array, new_item) == nil then
     if index then
-      table.insert(array, index, new_item)
+      table.insert(array, math.min(index, #array + 1), new_item)
     else
       table.insert(array, new_item)
     end
   end
 end
 
---- Safely inserts new items when index is numerical, replaces non-numeric matching indices
-local function safe_insert_and_replace(array, new_item, index)
-  if type(index) == "number" then
-    bobmods.lib.safe_insert(array, new_item, index)
-  else
-    array[index] = new_item
-  end
-end
-
---- Merges table2's contents into table1.
---- This will append non-existing values and replace values with matching non-numeric key
-function bobmods.lib.table_merge(table1, table2)
-  for index, value in pairs(table2) do
-    if type(value) == "table" then
-      if type(table1[index]) == "table" then
-        bobmods.lib.table_merge(table1[index], table2[index])
-      else
-        safe_insert_and_replace(table1, util.table.deepcopy(table2[index]), index)
+-- Numeric keys denote complete list entries, not fields to merge by position.
+function bobmods.lib.table_merge(target, source)
+  for key, value in pairs(source) do
+    if type(key) == "number" then
+      if table_find(target, value) == nil then
+        target[#target + 1] = type(value) == "table" and table.deepcopy(value) or value
       end
+    elseif type(value) == "table" and type(target[key]) == "table" then
+      bobmods.lib.table_merge(target[key], value)
     else
-      safe_insert_and_replace(table1, value, index)
+      target[key] = type(value) == "table" and table.deepcopy(value) or value
     end
   end
 end
 
 function bobmods.lib.minable_result_check(object)
-  if object then
-    if object.results == nil then
-      object.results = {}
-    end
-
-    if object.result then
-      local item = bobmods.lib.item.ingredient({ type = "item", name = object.result, amount = 1 })
-      if object.count then
-        item.amount = object.count
-        object.count = nil
-      end
-      bobmods.lib.item.add_new(object.results, item)
-
-      object.result = nil
-    end
-  else
-    log(object .. " does not exist.")
+  if type(object) ~= "table" then
+    log("Cannot change results: resource has no minable definition.")
+    return nil
   end
+  object.results = object.results or {}
+  if object.result then
+    local row = { type = "item", name = object.result, amount = object.count or 1 }
+    -- An ore may be declared before its product; conversion is not validation.
+    local found = false
+    for _, existing in ipairs(object.results) do
+      if existing.name == row.name and existing.type ~= "fluid" then found = true; break end
+    end
+    if not found then object.results[#object.results + 1] = row end
+    object.result, object.count = nil, nil
+  end
+  return object.results
 end
 
 function bobmods.lib.belt_speed_ips(ips)
@@ -92,15 +62,15 @@ end
 --Example use bobmods.lib.icons_from_item(data.raw.item.wood)
 function bobmods.lib.icons_from_item(item)
   if item and type(item) == "table" then
-    local icons = {}
+    local icons
     if item.icons then
-      icons = item.icons
+      icons = table.deepcopy(item.icons)
     elseif item.icon then
       icons = { { icon = item.icon, icon_size = item.icon_size or 64 } }
     else
       icons = nil
       log(debug.traceback())
-      log(item.name .. " has no valid icons.")
+      log(tostring(item.name) .. " has no valid icons.")
     end
     return icons
   end
