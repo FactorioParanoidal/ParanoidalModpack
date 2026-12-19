@@ -10,6 +10,7 @@ local constants = require("Constants")
 local baseUtils = require("BaseUtils")
 local mapUtils = require("MapUtils")
 local chunkQueue = require("ChunkQueue")
+local chunkPropertyUtils = require("ChunkPropertyUtils")
 local CHUNK_SIZE = constants.CHUNK_SIZE
 local changeEntityAndUpdateDynamicRates = baseUtils.changeEntityAndUpdateDynamicRates
 local getDynamicRates = baseUtils.getDynamicRates
@@ -49,8 +50,8 @@ local function scanGenerated(map, x, y, tick, refresh)
         end
     else
         local fresh = chunkUtils.createChunk(x, y)
-        chunk = chunkUtils.initialScan(fresh, map, tick)
-        if chunk == -1 then
+        chunk = chunkUtils.initialScan(fresh, map, tick, fresh)
+        if chunk == -1 or not chunkPropertyUtils.canAssign(map, fresh, fresh) then
             mapUtils.discardChunkState(map, fresh)
         else
             local column = map[x]
@@ -157,8 +158,9 @@ function chunkProcessor.processPendingMutations(universe)
                 and base.changingEntities and base.mapGeneration == map.baseGeneration
                 and entity and entity.valid and entity.surface == map.surface and entity.force.name == "enemy" then
             local chunk = mapUtils.getChunkByPosition(map, entity.position)
-            if chunk ~= -1 and (not job.chunk or job.chunk == chunk) and map.chunkToBase[chunk] == base
-                    and base.chunks[chunk] and base.countsByCentre and not base.pendingCentres then
+            if chunk ~= -1 and (not job.chunk or job.chunk == chunk) and job.ownerEpoch == chunk.ownerEpoch
+                    and chunkPropertyUtils.getChunkBase(map, chunk) == base and base.chunks[chunk]
+                    and base.countsByCentre and not base.pendingCentres then
                 if lastBase ~= base then
                     lastBase, rates = base, getDynamicRates(base)
                 end

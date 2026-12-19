@@ -55,7 +55,6 @@ local hasSpaceAgeMod = script.active_mods["space-age"]
 require("remote_interface")
 
 -- constants
-local BASE_CHANGING_CHANCE = constants.BASE_CHANGING_CHANCE
 
 local AI_SETTLER_COST = constants.AI_SETTLER_COST
 
@@ -146,8 +145,7 @@ local victoryScent = pheromoneUtils.victoryScent
 
 local createSquad = unitGroupUtils.createSquad
 
-local createBase = baseUtils.createBase
-local findNearbyBase = baseUtils.findNearbyBase
+local resolveBase = baseUtils.resolveBase
 
 local processActiveNests = mapProcessor.processActiveNests
 
@@ -176,7 +174,6 @@ local tRemove = table.remove
 local surfaceState = {}
 local sSub = string.sub
 local ShowNewBaseAligments = baseUtils.ShowNewBaseAligments
-local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
 
 local mMax = math.max
 local mMin = math.min
@@ -961,15 +958,7 @@ local function onEnemyBaseBuild(event)
         if (chunk ~= -1) then
             local base
             if universe.NEW_ENEMIES then
-				local thisIsRampantEnemy = false
-                base = findNearbyBase(map, chunk, constants.MAXIMUM_BASE_RADIUS, BASE_CHANGING_CHANCE)
-                if not base then
-					thisIsRampantEnemy = map.hasNonmoddedBiters and thisIsNewEnemyPosition(universe, chunk.x, chunk.y)
-                    base = createBase(map,
-                                      chunk,
-                                      event.tick,
-									  thisIsRampantEnemy)
-                end
+                base = resolveBase(map, chunk, event.tick, "build")
 				if map.hasNonmoddedBiters and base and base.thisIsRampantEnemy then					
 					if needReplacement(map, entity) then	-- if change this, look also chunkUtils.initialScan
 						entity = upgradeEntity(entity,

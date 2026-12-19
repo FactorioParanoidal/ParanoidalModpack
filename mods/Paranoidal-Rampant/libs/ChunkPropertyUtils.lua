@@ -132,8 +132,26 @@ function chunkPropertyUtils.setNestCount(map, chunk, count)
     end
 end
 
+-- Only scanGenerated lends the exact, still unpublished object to initialScan.
+-- An empty slot alone is never permission to reattach a retired chunk.
+function chunkPropertyUtils.canAssign(map, chunk, preparing)
+    if not chunk or chunk == -1 or not map.surface.valid or map.universe.maps[map.surface.index] ~= map then
+        return false
+    end
+    local column = map[chunk.x]
+    local live = column and column[chunk.y]
+    if preparing then return preparing == chunk and not live end
+    return live == chunk
+end
+
+local function currentBase(map, base)
+    return base and base.mapGeneration == map.baseGeneration and base.mapIndex == map.surface.index
+        and map.universe.bases[base.id] == base
+end
+
 function chunkPropertyUtils.getChunkBase(map, chunk)
-   return map.chunkToBase[chunk]
+    local base = map.chunkToBase[chunk]
+    if currentBase(map, base) then return base end
 end
 
 -- A legacy base must finish its ordinary centre scans before its totals
@@ -154,13 +172,38 @@ function chunkPropertyUtils.removeChunkBase(map, chunk, base)
     chunkPropertyUtils.finishCentreScan(base, chunk)
     if base.chunkFactions then base.chunkFactions[chunk] = nil end
     base.factionsTotal = nil
-    if owner == base then map.chunkToBase[chunk] = nil end
+    if owner == base then
+        map.chunkToBase[chunk] = nil
+        -- A queued mutation cannot survive an A -> B -> A round trip.
+        chunk.ownerEpoch = (chunk.ownerEpoch or 0) + 1
+        chunk.nextMutationTick = nil
+    end
 end
 
-function chunkPropertyUtils.setChunkBase(map, chunk, base)
+local function oweCentre(base, chunk)
+    base.pendingCentres = base.pendingCentres or {}
+    base.pendingCentres[chunk] = true
+    base.factionsTotal = nil
+end
+
+-- Only createBase can supply a not-yet-published base. Repair, growth and
+-- events must use a registered owner and a published chunk.
+function chunkPropertyUtils.setChunkBase(map, chunk, base, preparing, creating)
+    if not chunkPropertyUtils.canAssign(map, chunk, preparing) then return end
+    if creating then
+        if creating ~= base or base.id ~= map.universe.baseId or map.universe.bases[base.id]
+                or base.mapIndex ~= map.surface.index or base.mapGeneration ~= map.baseGeneration then return end
+    elseif not currentBase(map, base) then return end
     local previous = map.chunkToBase[chunk]
-    if previous and previous ~= base then
-        local unknown = not previous.countsByCentre or not previous.thisIsRampantEnemy
+    if previous == base then
+        if base.chunks[chunk] then return base end
+        -- Restoring a missing reverse link is not a census of an empty centre.
+        if base.thisIsRampantEnemy and not chunkPropertyUtils.primaryCounts(base)[chunk] then
+            oweCentre(base, chunk)
+        end
+    elseif previous then
+        local unknown = not currentBase(map, previous) or not previous.chunks[chunk]
+            or not previous.countsByCentre or not previous.thisIsRampantEnemy
             or (previous.pendingCentres and previous.pendingCentres[chunk])
         local counts = not unknown and previous.chunkFactions[chunk]
         chunkPropertyUtils.removeChunkBase(map, chunk, previous)
@@ -168,15 +211,12 @@ function chunkPropertyUtils.setChunkBase(map, chunk, base)
             local primary = chunkPropertyUtils.primaryCounts(base)
             primary[chunk] = counts or nil
             base.factionsTotal = nil
-            if unknown then
-                base.pendingCentres = base.pendingCentres or {}
-                base.pendingCentres[chunk] = true
-            end
+            if unknown then oweCentre(base, chunk) else chunkPropertyUtils.finishCentreScan(base, chunk) end
         end
-        chunk.nextMutationTick = nil
     end
     map.chunkToBase[chunk] = base
     base.chunks[chunk] = true
+    return base
 end
 
 -- Only centres count for faction statistics. Old intersection counts are derived

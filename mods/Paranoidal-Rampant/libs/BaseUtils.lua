@@ -144,7 +144,6 @@ function baseUtils.findNearbyBase(map, chunk, maxDistance, baseChangingChance)
 
  	local closest = MAGIC_MAXIMUM_NUMBER	
 	local foundBase = getChunkBase(map, chunk)
-	if foundBase and foundBase.mapGeneration ~= map.baseGeneration then foundBase = nil end
 	if not foundBase then
 		if baseChangingChance and (mRandom() < baseChangingChance) then
 			return nil
@@ -537,7 +536,7 @@ function baseUtils.recycleBases(universe)
                         setChunkBase(map, chunk, base)
                     elseif owner ~= base then
                         chunkPropertyUtils.removeChunkBase(map, chunk, base)
-                        owner.chunks[chunk] = true
+                        setChunkBase(map, chunk, owner)
                     end
                 end
             end
@@ -1263,13 +1262,8 @@ function baseUtils.processBase(chunk, map, tick, base)
     base.tick = tick
 end
 
-function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy)
-	if not tick then
-        return nil
-    end
-	if not chunk then
-        return nil
-    end
+function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy, preparing)
+    if not tick or not chunkPropertyUtils.canAssign(map, chunk, preparing) then return nil end
 		
 	local universe = map.universe
     local x = chunk.x
@@ -1335,12 +1329,28 @@ function baseUtils.createBase(map, chunk, tick, thisIsRampantEnemy)
         id = universe.baseId
 		, chunkFactions = {}, countsByCentre = true, factionsTotal = nil, changingEntities = false, tier = tier, tierHandicap = tierHandicap, newAlignmentAndSteps = nil
     }
+    if not setChunkBase(map, chunk, base, preparing, base) then return nil end
     universe.baseId = universe.baseId + 1
-
-    setChunkBase(map, chunk, base)
-
     universe.bases[base.id] = base
     return base
+end
+
+-- All three discovery paths make exactly one choice. An existing base joins
+-- a build only at registration, after any replacement of the actual entity.
+function baseUtils.resolveBase(map, chunk, tick, origin, factions, preparing)
+    if not chunkPropertyUtils.canAssign(map, chunk, preparing) then return end
+    local base = baseUtils.findNearbyBase(map, chunk, constants.MAXIMUM_BASE_RADIUS, constants.BASE_CHANGING_CHANCE)
+    if base then
+        if origin == "build" then return base end
+        return setChunkBase(map, chunk, base, preparing)
+    end
+    local rampant
+    if origin == "scan" then
+        rampant = factions ~= nil or chunkPropertyUtils.thisIsNewEnemyPosition(map.universe, chunk.x, chunk.y)
+    else
+        rampant = map.hasNonmoddedBiters and chunkPropertyUtils.thisIsNewEnemyPosition(map.universe, chunk.x, chunk.y)
+    end
+    return baseUtils.createBase(map, chunk, tick, rampant, preparing)
 end
 
 function baseUtils.findNewBaseAligment(map, chunk)

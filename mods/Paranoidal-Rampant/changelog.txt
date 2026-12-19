@@ -2,6 +2,7 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - Назначение территории при разведке и постройке использует один выбор базы. При смене хозяина известный состав гнёзд переходит к новой базе, неизвестный проверяется заново. Устаревшие заявки на мутацию не оживают при возврате территории.
     - Surface-specific wave overrides are local to that map. The global default still applies where there is no local override. Invalid sizes and fractional group counts are rejected.
     - Reinforcements include axial neighbours. Growing bases are sampled without replacement; high temperament no longer masks the growth roll with migration.
     - Settlers use a smaller footprint near player buildings but no longer destroy rail infrastructure or poles to test a site. Each confirmed build costs one builder; repeated orders share the same mission limit.
