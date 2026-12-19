@@ -6,8 +6,9 @@ mf_dmg_multiplier = settings.startup["bm-enemy-damage-multiplier"].value
 --optional mods
 require "__mferrari_lib__/prototypes/loot"
 require "__mferrari_lib__/prototypes/bosses_projectiles"
-require "__mferrari_lib__/prototypes/bosses"
+-- Assemble the optional units before the boss nest collects its spawn table.
 require "__mferrari_lib__/prototypes/bosses_armoured"
+require "__mferrari_lib__/prototypes/bosses"
 require "__mferrari_lib__/prototypes/bosses_worms"
 require "__mferrari_lib__/prototypes/flying_saucer"
 require "__mferrari_lib__/prototypes/sounds"

@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
+  Changes:
+    - Paranoidal: build giant variants and their remains from the same family definitions. Keep level markers, distinct attacks and the event-only placement of worms. Prepare optional armoured units before assembling the boss spawn table.
+    - Allow the first enemy Spidertron launcher to take the configured small nuclear rockets without changing player weapons. Apply the damage setting to the electric pulse.
   Features:
     - Paranoidal: mirror enabled team event warnings into fully isolated Blueprint Sandboxes without changing event selection or when monsters spawn.
   Locale:
@@ -30,6 +33,9 @@ Version: 2.1.2
     - Paranoidal fork: Russian locale for the peaceful setting and the new alert messages
   Bugfixes:
     - Track revived silo sites with the same name filter as ordinary builds, without counting or triggering the same placement twice.
+    - Paranoidal: preserve registered planets across setting changes, honour surface and force exclusions in queued attacks, and cancel queued waves on destroy_all. Register copied silos without a second build attack.
+    - Use local evolution for abduction and leviathan commanders. Suppress failed squad announcements and reject stale Spidertron targets after force or surface changes.
+    - Refill launchers from the spider ammunition inventory, count rockets spent before reloading, and reserve small nuclear missiles for equipped boss Spidertrons.
     - Select random events and ordinary soldier tiers using the target surface, including silo and tree events.
     - Prune invalid silos even without an attack and dispatch supported spidertron and ultimate boss silo events.
     - Service the earliest due swarm wave without increasing the per-tick wave budget.

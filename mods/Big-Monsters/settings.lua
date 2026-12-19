@@ -1,376 +1,60 @@
-data:extend({
-	{
-		type = "int-setting",
-		name = "bm-event-days",
-		setting_type = "runtime-global",
-		default_value = 6,
-		minimum_value = 0,
-		maximum_value = 20,
-		order = "a",
-	},
+local definitions = {}
+local function setting(kind, name, order, default, min, max, scope)
+  definitions[#definitions+1] = {
+    type = kind .. '-setting', name = name, order = order, default_value = default,
+    minimum_value = min, maximum_value = max, setting_type = scope or 'runtime-global'
+  }
+end
 
-	{
-		type = "double-setting",
-		name = "bm-invasion-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.1,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b2",
-	},
-	{
-		type = "double-setting",
-		name = "bm-soldiers-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.05,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b3",
-	},
-	{
-		type = "double-setting",
-		name = "bm-gleba-invaders-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.15,
-		minimum_value = 0,
-		maximum_value = 0.8,
-		order = "b4",
-	},
-	{
-		type = "double-setting",
-		name = "bm-worms-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.7,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b5",
-	},
-	{
-		type = "double-setting",
-		name = "bm-biterzilla-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.3,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b6",
-	},
-	{
-		type = "double-setting",
-		name = "bm-spidertron-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.8,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b7",
-	},
-	{
-		type = "double-setting",
-		name = "bm-volcano-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.6,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b8",
-	},
+-- The pack overrides some defaults in settings-final-fixes, not saved values.
+setting('int', 'bm-event-days', 'a', 6, 0, 20)
+local function threshold(name, order, default, max)
+  setting('double', 'bm-' .. name .. '-min_evo', order, default, 0, max or 0.9)
+end
+threshold('invasion', 'b2', 0.1)
+threshold('soldiers', 'b3', 0.05)
+threshold('gleba-invaders', 'b4', 0.15, 0.8)
+threshold('worms', 'b5', 0.7)
+threshold('biterzilla', 'b6', 0.3)
+threshold('spidertron', 'b7', 0.8)
+threshold('volcano', 'b8', 0.6)
+setting('double', 'bm-volcano-max_evo', 'b8b', 1, 0, 1)
+threshold('demolisher', 'b8s', 0.8)
+threshold('flying-saucer', 'b9', 0.8, 0.95)
 
-	{
-		type = "double-setting",
-		name = "bm-volcano-max_evo",
-		setting_type = "runtime-global",
-		default_value = 1,
-		minimum_value = 0,
-		maximum_value = 1,
-		order = "b8b",
-	},
+local function chance(name, order, default, max, kind)
+  setting(kind or 'int', 'bm-' .. name .. '-chance', order, default, 0, max or 80)
+end
+chance('swarm', 'c1', 100, 100)
+setting('double', 'bm-swarm-max_evo', 'c1b', 1, 0.5, 1)
+chance('invasion', 'c2', 30)
+chance('soldiers', 'c3', 30)
+chance('gleba-invaders', 'c3', 20)
+chance('worms', 'c4', 40)
+chance('biterzilla', 'c5a', 30)
+chance('spidertron', 'c5b', 18)
+chance('demolisher', 'c5s', 10)
+chance('volcano', 'c6', 15)
+chance('flying-saucer', 'c9', 12, 80, 'double')
+setting('bool', 'bm-enable-silo-attack', 'd1', true)
 
-	{
-		type = "double-setting",
-		name = "bm-demolisher-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.8,
-		minimum_value = 0,
-		maximum_value = 0.9,
-		order = "b8s",
-	},
+setting('double', 'bm-enemy-hp-multiplier', 'm1a', 1, 0.2, 10, 'startup')
+setting('double', 'bm-big-enemy-hp-multiplier', 'm1b', 1, 0.2, 10, 'startup')
+setting('double', 'bm-big-enemy-hp-variant', 'm1c', 1, 0.2, 4, 'startup')
+setting('double', 'bm-worm-enemy-hp-multiplier', 'm1d', 1, 0.2, 10, 'startup')
+setting('double', 'bm-enemy-damage-multiplier', 'm2', 1, 0.5, 10, 'startup')
 
-	{
-		type = "double-setting",
-		name = "bm-flying-saucer-min_evo",
-		setting_type = "runtime-global",
-		default_value = 0.8,
-		minimum_value = 0,
-		maximum_value = 0.95,
-		order = "b9",
-	},
+setting('bool', 'bm-show-alerts', 's1', true)
+setting('bool', 'bm-play-sound-alert', 's1', true)
+setting('bool', 'bm-show-cameras', 's2', true)
+setting('bool', 'bm-allow-nuker', 's5', true)
+setting('bool', 'bm-spidertron-nuke', 's6', false)
+setting('int', 'bm-difficulty-level', 'u', 1, 1, 10)
+chance('tree-events', 'w', 1, 100, 'double')
+setting('bool', 'bm-spawn_near_nests', 'y', false)
+setting('bool', 'bm-spawn_on_sa_planets', 'z', false)
+setting('bool', 'bm-events-when-peaceful', 'z-peaceful', false)
+setting('bool', 'bm_draggable_camera', 'c', false, nil, nil, 'runtime-per-user')
+setting('int', 'bm_camera_size', 'c', 230, 230, 700, 'runtime-per-user')
 
-	{
-		type = "int-setting",
-		name = "bm-swarm-chance",
-		setting_type = "runtime-global",
-		default_value = 100,
-		minimum_value = 0,
-		maximum_value = 100,
-		order = "c1",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-swarm-max_evo",
-		setting_type = "runtime-global",
-		default_value = 1,
-		minimum_value = 0.5,
-		maximum_value = 1,
-		order = "c1b",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-invasion-chance",
-		setting_type = "runtime-global",
-		default_value = 30,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c2",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-soldiers-chance",
-		setting_type = "runtime-global",
-		default_value = 30,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c3",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-gleba-invaders-chance",
-		setting_type = "runtime-global",
-		default_value = 20,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c3",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-worms-chance",
-		setting_type = "runtime-global",
-		default_value = 40,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c4",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-biterzilla-chance",
-		setting_type = "runtime-global",
-		default_value = 30,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c5a",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-spidertron-chance",
-		setting_type = "runtime-global",
-		default_value = 18,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c5b",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-demolisher-chance",
-		setting_type = "runtime-global",
-		default_value = 10,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c5s",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-volcano-chance",
-		setting_type = "runtime-global",
-		default_value = 15,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c6",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-flying-saucer-chance",
-		setting_type = "runtime-global",
-		default_value = 12,
-		minimum_value = 0,
-		maximum_value = 80,
-		order = "c9",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-enable-silo-attack",
-		setting_type = "runtime-global",
-		default_value = true,
-		order = "d1",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-enemy-hp-multiplier",
-		setting_type = "startup",
-		default_value = 1,
-		minimum_value = 0.2,
-		maximum_value = 10,
-		order = "m1a",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-big-enemy-hp-multiplier",
-		setting_type = "startup",
-		default_value = 1,
-		minimum_value = 0.2,
-		maximum_value = 10,
-		order = "m1b",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-big-enemy-hp-variant",
-		setting_type = "startup",
-		default_value = 1,
-		minimum_value = 0.2,
-		maximum_value = 4,
-		order = "m1c",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-worm-enemy-hp-multiplier",
-		setting_type = "startup",
-		default_value = 1,
-		minimum_value = 0.2,
-		maximum_value = 10,
-		order = "m1d",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-enemy-damage-multiplier",
-		setting_type = "startup",
-		default_value = 1,
-		minimum_value = 0.5,
-		maximum_value = 10,
-		order = "m2",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-show-alerts",
-		setting_type = "runtime-global",
-		default_value = true,
-		order = "s1",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-play-sound-alert",
-		setting_type = "runtime-global",
-		default_value = true,
-		order = "s1",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-show-cameras",
-		setting_type = "runtime-global",
-		default_value = true,
-		order = "s2",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-allow-nuker",
-		setting_type = "runtime-global",
-		default_value = true,
-		order = "s5",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-spidertron-nuke",
-		setting_type = "runtime-global",
-		default_value = false,
-		order = "s6",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm-difficulty-level",
-		setting_type = "runtime-global",
-		default_value = 1,
-		minimum_value = 1,
-		maximum_value = 10,
-		order = "u",
-	},
-
-	{
-		type = "double-setting",
-		name = "bm-tree-events-chance",
-		setting_type = "runtime-global",
-		default_value = 1.0,
-		minimum_value = 0.0,
-		maximum_value = 100,
-		order = "w",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-spawn_near_nests",
-		setting_type = "runtime-global",
-		default_value = false,
-		order = "y",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-spawn_on_sa_planets",
-		setting_type = "runtime-global",
-		default_value = false,
-		order = "z",
-	},
-
-	{
-		type = "bool-setting",
-		name = "bm-events-when-peaceful",
-		setting_type = "runtime-global",
-		default_value = false,
-		order = "z-peaceful",
-	},
-
-	-- per player
-	{
-		type = "bool-setting",
-		name = "bm_draggable_camera",
-		setting_type = "runtime-per-user",
-		default_value = false,
-		order = "c",
-	},
-
-	{
-		type = "int-setting",
-		name = "bm_camera_size",
-		setting_type = "runtime-per-user",
-		minimum_value = 230,
-		maximum_value = 700,
-		default_value = 230,
-		order = "c",
-	},
-})
+data:extend(definitions)
