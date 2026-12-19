@@ -470,11 +470,26 @@ function chunkUtils.mapScanResourceChunk(chunk, map)
     setPathRating(map, chunk, waterTiles + neutral_path_rating(surface, universe))
 end
 
-function chunkUtils.mapScanEnemyChunk(chunk, map)
+function chunkUtils.mapScanEnemyChunk(chunk, map, wakeOnly)
     if not chunkPropertyUtils.canAssign(map, chunk) then return end
     local universe = map.universe
-    local buildingHiveTypeLookup = universe.buildingHiveTypeLookup	
+    local buildingHiveTypeLookup = universe.buildingHiveTypeLookup
     local buildings = map.surface.find_entities_filtered(universe.filteredEntitiesEnemyStructureQuery)
+    -- A reserved visit to a sleeping map is a wake probe, not permission to
+    -- level up a lone turret or spend RNG. Use the same query and ownership
+    -- rules as the full scan. Generation refreshes retain their old contract.
+    if wakeOnly then
+        local wake
+        for i = 1, #buildings do
+            local b = buildings[i]
+            if b.valid and b.type == "unit-spawner" and not isForeign(b.name) and ownsCentre(chunk, b)
+                    and not (universe.rollbackTargets and universe.rollbackTargets[b.unit_number]) then
+                wake = true
+                break
+            end
+        end
+        if not wake then return end
+    end
     local counts = map.chunkScanCounts
 
     local FactionCounts, hasSpawner
@@ -597,19 +612,20 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
 	end
 end
 
+function chunkUtils.queuePassScan(map, chunk)
+    local pending = map.universe.chunkToPassScan
+    local index = map.surface.index
+    local key = "x"..chunk.x.."y"..chunk.y.."m"..index
+    if not pending[key] or pending[key][4] ~= chunk then
+        pending[key] = {chunk.x, chunk.y, index, chunk}
+    end
+end
+
 function chunkUtils.entityForPassScan(map, entity)
     local overlapArray = getEntityOverlapChunks(map, entity, 1)
-
     for i=1,#overlapArray do
         local chunk = overlapArray[i]
-        if (chunk ~= -1) then
-            local pending = map.universe.chunkToPassScan
-            local index = map.surface.index
-            local key = "x"..chunk.x.."y"..chunk.y.."m"..index
-            if not pending[key] or pending[key][4] ~= chunk then
-                pending[key] = {chunk.x, chunk.y, index, chunk}
-            end
-        end
+        if chunk ~= -1 then chunkUtils.queuePassScan(map, chunk) end
     end
 end
 

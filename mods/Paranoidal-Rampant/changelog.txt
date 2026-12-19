@@ -2,6 +2,8 @@
 Version: 9.3.0
 Date: 2026.11.16
   Changes:
+    - На нескольких поверхностях фоновые проверки ресурсов чередуются вместо длинных серий. Веса карт и объём одного обхода сохранены.
+    - Индексация, поиск противников и проверка построек регулярно получают ход даже вдали от активного фронта. Новые чанки и уточнение проходимости делят свободные места в очереди.
     - Назначение территории при разведке и постройке использует один выбор базы. При смене хозяина известный состав гнёзд переходит к новой базе, неизвестный проверяется заново. Устаревшие заявки на мутацию не оживают при возврате территории.
     - Surface-specific wave overrides are local to that map. The global default still applies where there is no local override. Invalid sizes and fractional group counts are rejected.
     - Reinforcements include axial neighbours. Growing bases are sampled without replacement; high temperament no longer masks the growth roll with migration.

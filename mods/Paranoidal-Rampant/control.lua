@@ -172,6 +172,7 @@ local mRandom = math.random
 local tRemove = table.remove
 
 local surfaceState = {}
+surfaceState.work = require("libs/SurfaceWork")
 local sSub = string.sub
 local ShowNewBaseAligments = baseUtils.ShowNewBaseAligments
 
@@ -279,6 +280,8 @@ local function prepMap(surface, manual)
 
     universe.baseGeneration = (universe.baseGeneration or 0) + 1
     map.baseGeneration = universe.baseGeneration
+    map.resourceTicket = nil
+    if universe.resourceSurface == surfaceIndex then universe.resourceTurns = 0 end
     -- Only maps already present in an old save may adopt untagged builder arrivals.
     map.requireBuilderGeneration = true
     map.processedChunks = 0
@@ -1282,7 +1285,7 @@ local function onSurfaceDeleted(event)
         superHives.retireSurface(universe, surfaceIndex)
         squadCompression.retireSurface(universe, surfaceIndex)
     end
-    if universe.resourceSurface == surfaceIndex then universe.resourceSurface = nil end
+    if oldMap then surfaceState.work.retire(universe, surfaceIndex) end
     if (universe.mapIterator == surfaceIndex) or universe.activeMap == oldMap then
         universe.mapIterator, universe.activeMap = nil, nil
     end
@@ -1294,6 +1297,7 @@ local function onSurfaceDeleted(event)
     if universe.colonySurface==surfaceIndex then aiBrain.colony.invalidate(universe,game.tick) end
     if oldMap then aiBrain.field.forgetMap(oldMap) end
 	universe.maps[surfaceIndex] = nil
+    if not next(universe.maps) then universe.resourceRound = nil end
 	--game.print("onSurfaceDeleted: surfaceIndex =".. tostring(surfaceIndex))	-- debug
 	-- bases and squads will be deleted by baseUtils.recycleBases and squadAttack.cleanSquads
 end
@@ -1677,20 +1681,9 @@ local function nextTickMap(maps, cursor)
     end
 end
 
--- A separate bounded turn prevents the 8/16-tick phases from locking to
--- one surface. Weight long queues, but cap the wait imposed on smaller maps.
 function surfaceState.scanResources(u, tick)
-    local key = u.resourceSurface
-    local map = key and u.maps[key]
-    if not map or (u.resourceTurns or 0) <= 0 then
-        key, map = next(u.maps, map and key or nil)
-        if not map then key, map = next(u.maps) end
-        if not map then return end
-        u.resourceSurface = key
-        u.resourceTurns = map.suspended and 1 or math.min(8, math.max(1, math.ceil(#map.processQueue / 128)))
-    end
-    u.resourceTurns = u.resourceTurns - 1
-    scanResourceMap(map, tick)
+    local map = surfaceState.work.resource(u)
+    if map then scanResourceMap(map, tick) end
 end
 
 script.on_event(defines.events.on_tick,
@@ -1722,8 +1715,7 @@ script.on_event(defines.events.on_tick,
                     end
                     if not map then
                         if pick == 0 then
-                            processPendingChunks(universe, tick)
-                            processScanChunks(universe)
+                            processScanChunks(universe, processPendingChunks(universe, tick))
                             recycleBases(universe, tick)
                         end
                         processPendingMutations(universe)
@@ -1735,13 +1727,14 @@ script.on_event(defines.events.on_tick,
 					
 
                     if (pick == 0) then
-                        processPendingChunks(universe, tick)
-                        processScanChunks(universe)
+                        local indexing = surfaceState.work.survey(universe, map, "indexTurn", tick)
+                        local generated = processPendingChunks(universe, tick, not indexing.indexing)
+                        processScanChunks(universe, generated)
                         universe.processedChunks = universe.processedChunks + PROCESS_QUEUE_SIZE
                         if universe.NEW_ENEMIES then
                             recycleBases(universe, tick)
                         end
-                        chunkProcessor.indexExistingChunks(map, tick)
+                        chunkProcessor.indexExistingChunks(indexing, tick)
                         cleanUpMapTables(map, tick)
                     elseif (pick == 1) then
 						if (tick % 16) == 1 then	-- every 16 ticks; hunting chances are rescaled in MapProcessor
@@ -1759,10 +1752,10 @@ script.on_event(defines.events.on_tick,
 							surfaceState.scanResources(universe, tick)
 						end
                     elseif (pick == 5) then
-                        scanEnemyMap(map, tick)
+                        scanEnemyMap(surfaceState.work.survey(universe, map, "enemyTurn", tick), tick)
                         processSpawners(map, tick)
                     elseif (pick == 6) then
-                        scanPlayerMap(map, tick)		
+                        scanPlayerMap(surfaceState.work.survey(universe, map, "buildingTurn", tick), tick)
                         processNests(map, tick)			
                     elseif (pick == 7) then
 						processGrowingBases(universe, tick)

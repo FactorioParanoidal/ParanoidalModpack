@@ -15,11 +15,23 @@ local CHUNK_SIZE = constants.CHUNK_SIZE
 local changeEntityAndUpdateDynamicRates = baseUtils.changeEntityAndUpdateDynamicRates
 local getDynamicRates = baseUtils.getDynamicRates
 
+-- Tagged jobs keep a surface index and generation, not a retired map graph.
+-- Continue to read the old map reference for untagged worlds and saved work.
+local function pendingFor(data, map)
+    if data.generation then return data.generation == map.baseGeneration end
+    return data.map == map
+end
+
 function chunkProcessor.queueGeneratedChunk(map, x, y)
-    local key = "x"..x.."y"..y.."m"..map.surface.index
+    local index = map.surface.index
+    local key = "x"..x.."y"..y.."m"..index
     local pending = map.universe.pendingChunks
-    if not pending[key] or pending[key].map ~= map then
-        pending[key] = {x = x, y = y, map = map}
+    if not pending[key] or not pendingFor(pending[key], map) then
+        if map.baseGeneration then
+            pending[key] = {x = x, y = y, index = index, generation = map.baseGeneration}
+        else
+            pending[key] = {x = x, y = y, map = map}
+        end
     end
 end
 
@@ -28,13 +40,7 @@ function chunkProcessor.cancelGeneratedChunk(map, x, y)
     map.universe.pendingChunks[key] = nil
 end
 
-function chunkProcessor.queuePassScan(map, chunk)
-    local key = "x"..chunk.x.."y"..chunk.y.."m"..map.surface.index
-    local pending = map.universe.chunkToPassScan
-    if not pending[key] or pending[key][4] ~= chunk then
-        pending[key] = {chunk.x, chunk.y, map.surface.index, chunk}
-    end
-end
+chunkProcessor.queuePassScan = chunkUtils.queuePassScan
 
 local function scanGenerated(map, x, y, tick, refresh)
     local area = map.universe.area
@@ -83,13 +89,22 @@ function chunkProcessor.indexExistingChunks(map, tick)
             -- on_chunk_generated, if pending, owns the delayed RSO scan.
             local key = "x"..x.."y"..y.."m"..map.surface.index
             local pending = map.universe.pendingChunks[key]
-            if not pending or pending.map ~= map then scanGenerated(map, x, y, tick, false) end
+            if not pending or not pendingFor(pending, map) then scanGenerated(map, x, y, tick, false) end
         end
     end
 end
 
-function chunkProcessor.processPendingChunks(universe, tick)
+function chunkProcessor.processPendingChunks(universe, tick, spareIndex)
+    -- Factorio iterates these non-numeric keys in insertion order. A repeated
+    -- request keeps its place. Reserve up to two existing pass jobs; lend any
+    -- spare slots to generation only when the eight-slot indexer is idle.
     local pending = universe.pendingChunks
+    local limit = 2
+    if spareIndex and next(pending) then
+        local passes = universe.chunkToPassScan
+        local key = next(passes)
+        if not key then limit = 4 elseif not next(passes, key) then limit = 3 end
+    end
     local visited = 0
     for key, data in pairs(pending) do
         local map, x, y
@@ -97,6 +112,9 @@ function chunkProcessor.processPendingChunks(universe, tick)
             local surface = key.surface
             map = surface and surface.valid and universe.maps[surface.index]
             x, y = key.area.left_top.x, key.area.left_top.y
+        elseif data.generation then
+            map, x, y = universe.maps[data.index], data.x, data.y
+            if map and not pendingFor(data, map) then map = nil end
         else
             map, x, y = data.map, data.x, data.y
         end
@@ -106,11 +124,15 @@ function chunkProcessor.processPendingChunks(universe, tick)
             scanGenerated(map, x, y, tick, true)
         end
         visited = visited + 1
-        if visited >= 2 then break end
+        if visited >= limit then break end
     end
+    return visited
 end
 
-function chunkProcessor.processScanChunks(universe)
+function chunkProcessor.processScanChunks(universe, generated)
+    -- Stale entries count against the same budget. Never accrue burst credit.
+    local limit = generated and (4 - generated) or 2
+    if limit <= 0 then return end
     local area = universe.area
     local top, bottom = area[1], area[2]
     local visited = 0
@@ -130,7 +152,7 @@ function chunkProcessor.processScanChunks(universe)
             end
         end
         visited = visited + 1
-        if visited >= 2 then break end
+        if visited >= limit then break end
     end
 end
 
