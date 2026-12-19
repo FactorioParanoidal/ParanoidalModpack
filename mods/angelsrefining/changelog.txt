@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
+  Changes:
+    - Handle scalar tip items and localised separators. Bind the typed 2.1 widget fields, use one-based request slots and orient the inserter preview during setup.
   Locale:
     - Clarified that the Shown automatic barreling mode does not guarantee visible recipes.
     - Ore sorting tips insert the effective tin, quartz, lead and nickel item IDs instead of hidden aliases.
