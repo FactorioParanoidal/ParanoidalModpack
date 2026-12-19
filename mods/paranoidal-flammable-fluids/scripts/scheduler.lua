@@ -136,11 +136,8 @@ local function bind_legacy(sched)
   storage.flo_ignitions_bound = true
 end
 
-local function idle_cleanup()
-  storage.sched = nil
-  storage.checked = nil
-  storage.checked_n = nil
-end
+-- A cooldown belongs to the damaged store, not to the last unrelated scheduled task.
+-- Expired checks are reclaimed by core.check_cooldown without keeping on_tick active.
 
 -- Each FIFO holds flat segments, one per original due tick. Within a segment the
 -- original bucket index breaks ties, even when both classes arrive interleaved.
@@ -235,7 +232,8 @@ end
 on_tick = function(event)
   local sched = storage.sched
   local tick = event.tick
-  if sched then
+  if sched or storage.flo_ready then
+    sched = sched or {}
     bind_legacy(sched)
     local bucket = sched[tick]
     sched[tick] = nil
@@ -247,6 +245,7 @@ on_tick = function(event)
       for t in pairs(sched) do
         if t <= tick then stale[#stale + 1] = t end
       end
+      table.sort(stale)
       for _, t in ipairs(stale) do
         local old = sched[t]
         sched[t] = nil
@@ -254,10 +253,8 @@ on_tick = function(event)
       end
     end
 
-    if not M.pending() then idle_cleanup() end
-  else
-    idle_cleanup()
   end
+  if not M.pending() then storage.sched = nil end
   M.sync()
 end
 

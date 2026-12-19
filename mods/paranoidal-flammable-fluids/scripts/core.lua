@@ -8,7 +8,7 @@ local M = {}
 FO.core = M
 
 local processing = false -- true while our own explosion/fuse damages entities
-local active_fuse -- incident of any synchronous chain reactions during the current effect
+local active_fuse, active_depth -- incident and branch depth of synchronous chain reactions
 local silenced = nil      -- unit number of an entity we kill ourselves after its explosion (die())
 
 ---Run fn with chain reactions queued instead of recursing.
@@ -30,23 +30,24 @@ function M.settings()
 end
 
 function M.current_fuse()
-  return active_fuse
+  return active_fuse, active_depth
 end
 
-function M.guarded_fuse(run, fn, ...)
-  local previous = active_fuse
-  active_fuse = run
+function M.guarded_fuse(run, depth, fn, ...)
+  local previous, previous_depth = active_fuse, active_depth
+  active_fuse, active_depth = run, depth
   M.guarded(fn, ...)
-  active_fuse = previous
+  active_fuse, active_depth = previous, previous_depth
 end
 
 ---Kill an entity whose explosion was already handled: its on_entity_died must not explode it again
 ---(volatile contents would otherwise trigger a second explosion).
 function M.die_silently(entity)
   if not entity.valid then return end
+  local previous = silenced
   silenced = entity.unit_number
   entity.die()
-  silenced = nil
+  silenced = previous
 end
 
 ---Per-entity cooldown for repeated damage events (fire damages every tick). Expired entries are
@@ -86,14 +87,9 @@ end
 ---Entities connected through pipes (pipe-connectable entities only).
 function M.fluid_neighbours(entity)
   local out = {}
-  -- Factorio 2.1: LuaEntity::neighbours was removed; fluidbox_neighbours has the same shape (per fluid box a list)
-  local ok, neighbours = pcall(function() return entity.fluidbox_neighbours end)
-  if ok and type(neighbours) == "table" then
-    for _, list in pairs(neighbours) do
-      if type(list) == "table" then
-        for _, n in pairs(list) do out[#out + 1] = n end
-      end
-    end
+  -- 2.1 groups neighbours by box. Fuse visits are deduplicated by incident, not by box.
+  for _, list in pairs(entity.fluidbox_neighbours) do
+    for _, n in pairs(list) do out[#out + 1] = n end
   end
   return out
 end
@@ -123,8 +119,9 @@ function M.record(entity, content, catastrophe)
     amount = content.amount or 0,
     fraction = content.fraction or 0,
     damage_type = content.damage_type or "fire",
-    neighbours = M.fluid_neighbours(entity),
+    neighbours = not C.CONTAINER_INVENTORIES[entity.type] and M.fluid_neighbours(entity) or nil,
     fuse_run = active_fuse,
+    chain = active_depth,
     catastrophe = catastrophe or nil,
     what = entity.localised_name,
   }
@@ -214,7 +211,7 @@ end
 ---Explode now (inside the guard). The caller has reserved an explosion slot.
 function M.run(rec, source)
   rec.fuse_run = rec.fuse_run or {}
-  M.guarded_fuse(rec.fuse_run, explode, rec, M.settings(), source)
+  M.guarded_fuse(rec.fuse_run, rec.chain, explode, rec, M.settings(), source)
 end
 
 ---Explode now if possible, otherwise on a later tick (chain reaction or busy tick).
@@ -256,7 +253,7 @@ local function accident(entity, content, no_fire, event)
     M.dispatch(rec, entity)
   end
 
-  if tox then
+  if tox and entity.valid then
     local surface, pos = entity.surface, entity.position
     local cloud
     for _ = 1, math.max(1, math.min(4, math.floor(size + 0.5))) do
@@ -269,8 +266,8 @@ end
 
 function M.on_entity_died(event)
   local entity = event.entity
-  if silenced and entity.unit_number == silenced then return end
-  local thermal_content = FO.thermal.on_died(entity)
+  if not entity.valid or (silenced and entity.unit_number == silenced) then return end
+  local thermal_content, spilled = FO.thermal.on_died(entity)
   local entity_type = entity.type
 
   -- a burning tank always ends in a catastrophe, whatever killed it
@@ -285,18 +282,19 @@ function M.on_entity_died(event)
   local ignited = chance ~= nil and chance >= math.random()
 
   if C.CONTAINER_INVENTORIES[entity_type] then
-    if ignited then FO.cook.on_died(entity, event) end
+    if ignited then FO.cook.on_died(entity, event) else FO.cook.stop(entity) end
     return
   end
   if entity_type == "pump" then return end
 
+  -- A noncombustible spill has nil content too: never read the refilled segment in its place.
   local content = thermal_content
-  if not ignited then
-    content = content or FO.fluids.measure(entity)
-    if not (content and content.volatile) then return end
-  end
-  content = content or FO.fluids.measure(entity)
-  local protected = FO.protection.entity(entity) -- fire safety turret nearby: no fire, no explosion
+  if not spilled then content = FO.fluids.measure(entity) end
+  local volatile = content and content.volatile
+  if not ignited and not volatile then return end
+  local machine = entity_type == "assembling-machine" or entity_type == "furnace"
+  if not machine and not volatile and (not content or content.energy <= C.MIN_ENERGY) then return end
+  local protected = FO.protection.entity(entity)
   local exploded = false
   if not protected and content and (content.volatile or content.energy > C.MIN_ENERGY) then
     local catastrophe = entity_type == "storage-tank" and content.energy >= C.CATASTROPHE_ENERGY
@@ -306,14 +304,15 @@ function M.on_entity_died(event)
     M.dispatch(rec, entity)
     exploded = true
   end
-  if ignited and (entity_type == "assembling-machine" or entity_type == "furnace") then
+  if ignited and machine and entity.valid then
     accident(entity, content, exploded or protected, event)
   end
 end
 
 function M.on_entity_damaged(event)
-  if not C.HEAT_DAMAGE[event.damage_type.name] or event.final_health <= 0 then return end
+  if event.final_health <= 0 then return end -- entity type and heat source are native filters
   local entity = event.entity
+  if not entity.valid then return end
   if entity.type == "storage-tank" then
     if FO.tanks.is_burning(entity) or not M.check_cooldown(entity.unit_number) then return end
     FO.tanks.ignite(entity, M.cause_of(event))

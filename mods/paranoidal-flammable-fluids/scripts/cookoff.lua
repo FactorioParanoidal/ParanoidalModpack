@@ -55,27 +55,40 @@ function M.classify(name)
   return result
 end
 
----Explosive stacks of a store and their total power (MJ).
-local function scan(entity)
-  local list, total = {}, 0
+-- Ignition needs a threshold only. Death needs aggregate yields. Only an actual pop
+-- builds the ordered list for a uniform choice among inventory/name/quality entries.
+local function scan(entity, mode)
+  local list = mode == "pop" and {} or nil
+  local total, fire, fling_count = 0, 0, 0
   local inventories = C.CONTAINER_INVENTORIES[entity.type]
-  if not inventories then return list, total end
+  if not inventories then return 0, 0, 0, list end
   for _, inventory_name in ipairs(inventories) do
     local inventory = entity.get_inventory(defines.inventory[inventory_name])
     if inventory then
       for _, content in pairs(inventory.get_contents()) do
         local class = M.classify(content.name)
         if class then
-          list[#list + 1] = {
-            inventory = inventory, name = content.name, quality = content.quality,
-            count = content.count, power = class[1], class = class[2],
-          }
-          total = total + class[1] * content.count
+          if list then
+            list[#list + 1] = {
+              inventory = inventory, name = content.name, quality = content.quality,
+              count = content.count, power = class[1], class = class[2],
+            }
+          else
+            local energy = class[1] * content.count
+            total = total + energy
+            if mode == "ignite" then
+              if total >= 1 then return total end
+            elseif class[2] == "fire" then
+              fire = fire + energy
+            elseif class[2] == "fling" then
+              fling_count = fling_count + content.count
+            end
+          end
         end
       end
     end
   end
-  return list, total
+  return total, fire, fling_count, list
 end
 
 local function forget(id)
@@ -103,8 +116,7 @@ function M.start(entity)
   local id = entity.unit_number
   if not id or (storage.cook and storage.cook[id]) then return end
   if not FO.core.check_cooldown(id) then return end
-  local _, total = scan(entity)
-  if total < 1 then return end
+  if scan(entity, "ignite") < 1 then return end
   if FO.protection.entity(entity) then return end
   storage.cook = storage.cook or {}
   local ignition = FO.sched.next_ignition()
@@ -127,16 +139,16 @@ local function pop(task)
     return
   end
 
-  local list = scan(entity)
+  local _, _, _, list = scan(entity, "pop")
   if #list == 0 or FO.protection.entity(entity) then -- emptied or now covered by a fire safety turret
-    forget(task.id)
+    M.stop(entity)
     return
   end
   local pick = list[math.random(#list)]
   local batch = math.min(pick.count, 1 + math.floor(st.pops / 5))
   local removed = pick.inventory.remove { name = pick.name, count = batch, quality = pick.quality }
   if removed == 0 then
-    forget(task.id)
+    M.stop(entity)
     return
   end
   st.pops = st.pops + 1
@@ -182,6 +194,7 @@ function M.stop(entity)
   local id = entity.unit_number
   if not (id and storage.cook and storage.cook[id]) then return false end
   forget(id)
+  FO.alerts.cookoff_stopped(entity)
   return true
 end
 
@@ -189,19 +202,13 @@ end
 function M.stop_area(surface_index, position, radius)
   local cook = storage.cook
   if not cook then return 0 end
-  local n, r2 = 0, radius * radius
+  local n = 0
   for id, st in pairs(cook) do
     local entity = st.entity
     if not entity.valid then
       cook[id] = nil
-    elseif entity.surface_index == surface_index then
-      local p = entity.position
-      local dx, dy = p.x - position.x, p.y - position.y
-      local reach = radius + entity.get_radius()
-      if dx * dx + dy * dy <= reach * reach then
-        cook[id] = nil
-        n = n + 1
-      end
+    elseif FO.fx.in_reach(entity, surface_index, position, radius) and M.stop(entity) then
+      n = n + 1
     end
   end
   if next(cook) == nil then storage.cook = nil end
@@ -213,14 +220,8 @@ function M.on_died(entity, event)
   local id = entity.unit_number
   if id then forget(id) end
   if FO.protection.entity(entity) then return end
-  local list, total = scan(entity)
+  local total, fire, fling_count = scan(entity, "death")
   if total < 1 then return end
-
-  local fire, fling_count = 0, 0
-  for _, stack in ipairs(list) do
-    if stack.class == "fire" then fire = fire + stack.power * stack.count end
-    if stack.class == "fling" then fling_count = fling_count + stack.count end
-  end
   local surface, pos = entity.surface, entity.position
   for _ = 1, math.min(10, fling_count) do fling(surface, pos) end
 
@@ -231,7 +232,6 @@ function M.on_died(entity, event)
     fraction = 1,
     damage_type = fire * 2 > total and "fire" or "explosion",
   })
-  rec.neighbours = nil
   rec.cause = FO.core.cause_of(event)
   FO.core.dispatch(rec, entity)
 end

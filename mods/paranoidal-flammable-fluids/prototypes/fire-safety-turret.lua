@@ -129,18 +129,17 @@ local CHAIN_TYPES = {"stream", "projectile", "artillery-projectile", "explosion"
 
 local function scan(roots)
 	local found = {sticker = {}, ["smoke-with-trigger"] = {}}
-	local seen_tables, seen_protos = {}, {}
+	local seen_tables, followed = {}, {}
 	local walk
 	local function follow(name)
+		-- All referenced entity classes are resolved together, including misses and cycles.
+		if followed[name] then return end
+		followed[name] = true
 		for _, kind in ipairs(CHAIN_TYPES) do
 			local proto = data.raw[kind] and data.raw[kind][name]
 			if proto then
 				if found[kind] then found[kind][name] = true end
-				local key = kind .. "/" .. name
-				if not seen_protos[key] then
-					seen_protos[key] = true
-					walk(proto)
-				end
+				walk(proto)
 			end
 		end
 	end
@@ -192,13 +191,13 @@ local function harmful(s)
 	local damage = s.damage_per_tick
 	if damage and (damage.amount or 0) > 0 then return true end
 	if s.spread_fire then return true end
-	for _, key in ipairs({"target_movement_modifier", "target_movement_modifier_from", "vehicle_speed_modifier",
-		"vehicle_speed_modifier_from"}) do
-		if s[key] and s[key] < 1 then return true end
-	end
-	for _, key in ipairs({"vehicle_friction_modifier", "vehicle_friction_modifier_from"}) do
-		if s[key] and s[key] > 1 then return true end
-	end
+	-- The base modifier supplies a missing endpoint; two explicit endpoints override it.
+	local movement = s.target_movement_modifier or 1
+	local speed = s.vehicle_speed_modifier or 1
+	local friction = s.vehicle_friction_modifier or 1
+	if math.min(s.target_movement_modifier_from or movement, s.target_movement_modifier_to or movement) < 1 then return true end
+	if math.min(s.vehicle_speed_modifier_from or speed, s.vehicle_speed_modifier_to or speed) < 1 then return true end
+	if math.max(s.vehicle_friction_modifier_from or friction, s.vehicle_friction_modifier_to or friction) > 1 then return true end
 	return false
 end
 

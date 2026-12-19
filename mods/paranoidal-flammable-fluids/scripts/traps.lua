@@ -37,10 +37,13 @@ local function trigger(trap, player)
   local surface = trap.surface
   local area = { { trap.x - trap.half, trap.y - trap.half }, { trap.x + trap.half, trap.y + trap.half } }
 
-  local tanks = {}
+  local tanks, first_tank = {}, nil
   for _, tank in pairs(surface.find_entities_filtered { area = area, type = "storage-tank" }) do
     local content = FO.fluids.measure(tank)
-    if content and content.energy >= C.TANK_MIN_ENERGY and FO.tanks.is_tank(tank) then tanks[#tanks + 1] = tank end
+    if content and content.energy >= C.TANK_MIN_ENERGY and FO.tanks.is_tank(tank) then
+      first_tank = first_tank or tank
+      tanks[#tanks + 1] = tank.position
+    end
   end
   if #tanks == 0 then return end -- already drained or destroyed: the trap is disarmed
 
@@ -49,15 +52,18 @@ local function trigger(trap, player)
   for _, pipe in pairs(surface.find_entities_filtered { area = area, type = { "pipe", "pipe-to-ground" } }) do
     local content = FO.fluids.measure(pipe)
     if content and content.energy >= C.FUSE_MIN_ENERGY then
-      local nearest = math.huge
-      for _, tank in ipairs(tanks) do nearest = math.min(nearest, distance2(pipe.position, tank.position)) end
+      local nearest, p = math.huge, pipe.position
+      for _, tank in ipairs(tanks) do
+        nearest = math.min(nearest, distance2(p, tank))
+        if start_distance and nearest <= start_distance then break end
+      end
       if not start_distance or nearest > start_distance then start, start_distance = pipe, nearest end
     end
   end
 
   FO.ach.player("flo-trap", player)
   if not start then
-    FO.tanks.ignite(tanks[1], { "flo-cause.trap" })
+    FO.tanks.ignite(first_tank, { "flo-cause.trap" })
     return
   end
   -- smouldering before it catches fire
@@ -76,40 +82,60 @@ FO.sched.register("trap", function(task)
   FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" }, alert = true, run = run })
 end)
 
+local function visitors()
+  local by_surface = {}
+  for _, player in pairs(game.connected_players) do
+    local character = player.character
+    if character and character.valid then
+      local index = character.surface_index
+      local list = by_surface[index]
+      if not list then list = {}; by_surface[index] = list end
+      local p = character.position
+      list[#list + 1] = { x = p.x, y = p.y, player = player }
+    end
+  end
+  return by_surface
+end
+
 local function check()
   local traps = storage.traps
-  if traps then
-    for i = #traps, 1, -1 do
-      local trap = traps[i]
-      if not trap.surface.valid then
-        table.remove(traps, i)
-      else
+  if not traps then M.sync(); return end
+  local players, changed = visitors(), false
+  -- Preserve reverse trigger order and the first player on overlapping approaches.
+  -- Tombstones keep the array dense even if a trigger causes another trap to be appended.
+  for i = #traps, 1, -1 do
+    local trap = traps[i]
+    if not trap.surface.valid then
+      traps[i], changed = false, true
+    else
+      local list = players[trap.surface.index]
+      if list then
         local reach = trap.half + C.TRAP_MARGIN
-        local index = trap.surface.index
-        for _, player in pairs(game.connected_players) do
-          local character = player.character
-          if character and character.valid and character.surface.index == index then
-            local pos = character.position
-            if math.abs(pos.x - trap.x) <= reach and math.abs(pos.y - trap.y) <= reach then
-              table.remove(traps, i)
-              trigger(trap, player)
-              break
-            end
+        for _, p in ipairs(list) do
+          if math.abs(p.x - trap.x) <= reach and math.abs(p.y - trap.y) <= reach then
+            traps[i], changed = false, true
+            trigger(trap, p.player)
+            break
           end
         end
       end
     end
-    if #traps == 0 then storage.traps = nil end
   end
-  M.sync()
+  if not changed then return end
+  local n = 0
+  for i = 1, #traps do
+    if traps[i] then n = n + 1; traps[n] = traps[i] end
+  end
+  for i = n + 1, #traps do traps[i] = nil end
+  if n == 0 then storage.traps = nil; M.sync() end
 end
 
+local subscribed = false
 function M.sync()
-  if storage.traps and next(storage.traps) ~= nil then
-    script.on_nth_tick(C.TRAP_INTERVAL, check)
-  else
-    script.on_nth_tick(C.TRAP_INTERVAL, nil)
-  end
+  local want = storage.traps ~= nil and next(storage.traps) ~= nil
+  if want == subscribed then return end
+  subscribed = want
+  script.on_nth_tick(C.TRAP_INTERVAL, want and check or nil)
 end
 
 return M

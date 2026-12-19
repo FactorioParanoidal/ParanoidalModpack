@@ -29,25 +29,32 @@ local function gps(surface, pos)
 end
 
 -- Owners' players; for neutral/enemy property (ruins) everybody.
-local function players_of(force)
-  local list = force and force.valid and force.connected_players
-  if not list or #list == 0 then list = game.connected_players end
-  return list
+local function audience(force)
+  if not (force and force.valid) then return nil end
+  local name = force.name
+  if name ~= "neutral" and name ~= "enemy" and name ~= "AbandonedRuins:enemy" then return force end
 end
 
--- One alert per kind and chunk per C.ALERT_COOLDOWN.
-local function fresh(kind, surface, pos)
+local function players_of(force)
+  local owner = audience(force)
+  return owner and owner.connected_players or game.connected_players
+end
+
+-- Do not suppress a second team's warning or broadcast an offline team's location.
+local function fresh(kind, surface, pos, force)
   local seen = storage.alert_seen
   if not seen then
     seen = { n = 0 }
     storage.alert_seen = seen
   end
   local tick = game.tick
-  local key = string.format("%s:%d:%d:%d", kind, surface.index, math.floor(pos.x / 32), math.floor(pos.y / 32))
+  local owner = audience(force)
+  local key = string.format("%s:%d:%d:%d:%d", kind, owner and owner.index or 0, surface.index,
+    math.floor(pos.x / 32), math.floor(pos.y / 32))
   local last = seen[key]
   if last and tick - last < C.ALERT_COOLDOWN then return false end
   seen[key] = tick
-  seen.n = seen.n + 1
+  if not last then seen.n = seen.n + 1 end
   if seen.n > 200 and tick >= (storage.alert_next_purge or 0) then
     storage.alert_next_purge = tick + C.ALERT_COOLDOWN -- no repeated rebuild during a burst
     local fresh_seen = { n = 0 }
@@ -70,6 +77,11 @@ local function alert(players, target, kind, message)
   end
 end
 
+local function remove(players, entity, kind, message)
+  local filter = { entity = entity, type = defines.alert_type.custom, icon = icon(kind), message = message }
+  for _, player in pairs(players) do player.remove_alert(filter) end
+end
+
 local function say(players, message)
   for _, player in pairs(players) do player.print(message) end
 end
@@ -82,7 +94,7 @@ local function relay(force, surface, position, message)
 end
 
 function M.explosion(rec, flame)
-  if not enabled() or not fresh("fire", rec.surface, rec.position) then return end
+  if not enabled() or not fresh("fire", rec.surface, rec.position, rec.force) then return end
   local players = players_of(rec.force)
   local message = { "flo-alert.fire", rec.what or { "flo-alert.unknown" }, rec.cause or { "flo-cause.unknown" } }
   alert(players, flame, "fire", message)
@@ -96,9 +108,7 @@ end
 function M.refresh_tank(entity, ticks_left)
   if not (entity and entity.valid) then return end
   local players = players_of(entity.force)
-  for _, player in pairs(players) do
-    player.remove_alert { entity = entity, type = defines.alert_type.custom, icon = ICONS.tank }
-  end
+  remove(players, entity, "tank")
   if enabled() then
     alert(players, entity, "tank", { "flo-alert.tank", entity.localised_name, math.ceil(ticks_left / 60) })
   end
@@ -122,9 +132,7 @@ end
 
 local function tank_out(entity, key)
   local players = players_of(entity.force)
-  for _, player in pairs(players) do
-    player.remove_alert { entity = entity, type = defines.alert_type.custom, icon = ICONS.tank }
-  end
+  remove(players, entity, "tank")
   if not enabled() then return end
   say(players, { "", { key, entity.localised_name }, " ", gps(entity.surface, entity.position) })
 end
@@ -133,12 +141,16 @@ function M.tank_saved(entity)
   tank_out(entity, "flo-alert.tank-saved")
 end
 
-function M.tank_extinguished(entity)
-  tank_out(entity, "flo-alert.tank-extinguished")
+function M.tank_extinguished(entity, by_water)
+  tank_out(entity, by_water and "flo-alert.tank-doused" or "flo-alert.tank-extinguished")
+end
+
+function M.cookoff_stopped(entity)
+  remove(players_of(entity.force), entity, "cookoff", { "flo-alert.cookoff", entity.localised_name })
 end
 
 function M.cookoff(entity)
-  if not enabled() or not fresh("cookoff", entity.surface, entity.position) then return end
+  if not enabled() or not fresh("cookoff", entity.surface, entity.position, entity.force) then return end
   local players = players_of(entity.force)
   local message = { "flo-alert.cookoff", entity.localised_name }
   alert(players, entity, "cookoff", message)
@@ -147,7 +159,7 @@ function M.cookoff(entity)
 end
 
 function M.toxic(entity, cloud)
-  if not enabled() or not fresh("toxic", entity.surface, entity.position) then return end
+  if not enabled() or not fresh("toxic", entity.surface, entity.position, entity.force) then return end
   local players = players_of(entity.force)
   local message = { "flo-alert.toxic", entity.localised_name }
   alert(players, cloud, "toxic", message)
@@ -156,7 +168,7 @@ function M.toxic(entity, cloud)
 end
 
 function M.pipe(entity, fluid)
-  if not enabled() or not fresh("pipe-heat", entity.surface, entity.position) then return end
+  if not enabled() or not fresh("pipe-heat", entity.surface, entity.position, entity.force) then return end
   local players = players_of(entity.force)
   local message = { "flo-alert.pipe-heat", entity.localised_name,
     prototypes.fluid[fluid.name].localised_name, math.floor(fluid.temperature + 0.5) }

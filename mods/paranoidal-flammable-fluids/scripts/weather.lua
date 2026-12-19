@@ -9,13 +9,13 @@ FO.weather = M
 local cache_tick, cache = -1, {}
 
 function M.slowdown(surface)
-  if not remote.interfaces["paranoidal-rain"] then return 1 end
   local tick = game.tick
   if cache_tick ~= tick then cache_tick, cache = tick, {} end
   local index = surface.index
   local value = cache[index]
   if value == nil then
-    value = remote.call("paranoidal-rain", "hazard_slowdown", index) or 1
+    local rain = remote.interfaces["paranoidal-rain"]
+    value = rain and rain.hazard_slowdown and remote.call("paranoidal-rain", "hazard_slowdown", index) or 1
     if type(value) ~= "number" or value < 1 then value = 1 end
     cache[index] = value
   end

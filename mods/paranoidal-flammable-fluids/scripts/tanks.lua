@@ -16,7 +16,13 @@ function M.is_burning(entity)
   return id ~= nil and storage.tanks ~= nil and storage.tanks[id] ~= nil
 end
 
-function M.ignite(entity, cause, fuse_run)
+local function forget(id)
+  local tanks = storage.tanks
+  tanks[id] = nil
+  if next(tanks) == nil then storage.tanks = nil end
+end
+
+function M.ignite(entity, cause, fuse_run, chain)
   if not entity.valid then return end
   local id = entity.unit_number
   if not id then return end
@@ -34,35 +40,36 @@ function M.ignite(entity, cause, fuse_run)
   local duration = settings.global["flo-tank-burn-time"].value * 60
   local tick = game.tick
   local ignition = FO.sched.next_ignition()
+  if not fuse_run then fuse_run, chain = FO.core.current_fuse() end
   tanks[id] = { entity = entity, start = tick, finish = tick + duration, initial = content.energy, updates = 0,
-    ignition = ignition, fuse_run = fuse_run or FO.core.current_fuse() }
+    ignition = ignition, fuse_run = fuse_run, chain = chain, sampled = tick, alert_tick = tick + 60 }
   FO.alerts.tank(entity, duration, cause)
   FO.sched.schedule(1, { kind = "tank", id = id, ignition = ignition })
 end
 
+local function record(st, content, cause)
+  local rec = FO.core.record(st.entity, content, true)
+  rec.cause = cause
+  -- A second incident can kill a tank already burning from another branch.
+  if st.fuse_run then rec.fuse_run, rec.chain = st.fuse_run, st.chain end
+  return rec
+end
+
 local function catastrophe(id, st, content)
   local entity = st.entity
-  storage.tanks[id] = nil
-  if next(storage.tanks) == nil then storage.tanks = nil end
-  local rec = FO.core.record(entity, content, true)
-  rec.cause = { "flo-cause.overheat" }
-  rec.fuse_run = st.fuse_run or rec.fuse_run
-  FO.core.run(rec, entity)
+  forget(id)
+  FO.core.run(record(st, content, { "flo-cause.overheat" }), entity)
   FO.core.die_silently(entity) -- the explosion is done: its death must not explode volatile contents again
 end
 
 ---Killed while burning: use the common explosion dispatch.
 function M.burning_tank_died(entity, event)
   local st = storage.tanks[entity.unit_number]
-  storage.tanks[entity.unit_number] = nil
-  if next(storage.tanks) == nil then storage.tanks = nil end
+  forget(entity.unit_number)
   if FO.protection.entity(entity) then return end
   local content = FO.fluids.measure(entity)
   if not content or content.energy <= C.MIN_ENERGY then return end
-  local rec = FO.core.record(entity, content, true)
-  rec.cause = FO.core.cause_of(event)
-  rec.fuse_run = st.fuse_run or rec.fuse_run
-  FO.core.dispatch(rec, entity)
+  FO.core.dispatch(record(st, content, FO.core.cause_of(event)), entity)
 end
 
 local function update(task)
@@ -71,23 +78,20 @@ local function update(task)
   if not (st and task.ignition and task.ignition == st.ignition) then return end
   local entity = st.entity
   if not entity.valid then -- mined or removed by a script
-    tanks[task.id] = nil
-    if next(tanks) == nil then storage.tanks = nil end
+    forget(task.id)
     return
   end
 
   local content = FO.fluids.measure(entity)
   local energy = content and content.energy or 0
   if energy < math.max(C.TANK_MIN_ENERGY, st.initial * C.TANK_SAVED_FRACTION) then -- drained in time
-    tanks[task.id] = nil
-    if next(tanks) == nil then storage.tanks = nil end
+    forget(task.id)
     FO.alerts.tank_saved(entity)
     FO.ach.near("flo-tank-saved", entity.surface, entity.position, 100)
     return
   end
   if FO.protection.entity(entity) then -- put out by a fire safety turret: no achievement
-    tanks[task.id] = nil
-    if next(tanks) == nil then storage.tanks = nil end
+    forget(task.id)
     FO.alerts.tank_extinguished(entity)
     return
   end
@@ -95,9 +99,13 @@ local function update(task)
   local tick = game.tick
   if not task.overheated then
     -- Rain slows the countdown, not the wait for an explosion slot after it has ended.
+    -- The first update runs after one tick, later ones can be delayed by a backlog.
+    -- Older saves lack sampled; approximate only that first interval by the old cadence.
+    local elapsed = tick - (st.sampled or (st.updates == 0 and st.start or tick - C.TANK_UPDATE))
+    st.sampled = tick
     local slowdown = FO.weather.slowdown(entity.surface)
     if slowdown > 1 then
-      local delay = math.floor(C.TANK_UPDATE * (1 - 1 / slowdown) + 0.5)
+      local delay = elapsed * (1 - 1 / slowdown)
       st.start = st.start + delay
       st.finish = st.finish + delay
     end
@@ -152,9 +160,8 @@ function M.extinguish(entity)
   local tanks = storage.tanks
   local id = entity.unit_number
   if not (tanks and id and tanks[id]) then return false end
-  tanks[id] = nil
-  if next(tanks) == nil then storage.tanks = nil end
-  FO.alerts.tank_extinguished(entity)
+  forget(id)
+  FO.alerts.tank_extinguished(entity, true)
   return true
 end
 
@@ -165,12 +172,7 @@ function M.extinguish_area(surface_index, position, radius)
   local found = {}
   for _, st in pairs(tanks) do
     local entity = st.entity
-    if entity.valid and entity.surface_index == surface_index then
-      local p = entity.position
-      local dx, dy = p.x - position.x, p.y - position.y
-      local reach = radius + entity.get_radius()
-      if dx * dx + dy * dy <= reach * reach then found[#found + 1] = entity end
-    end
+    if FO.fx.in_reach(entity, surface_index, position, radius) then found[#found + 1] = entity end
   end
   for i = 1, #found do M.extinguish(found[i]) end
   return #found

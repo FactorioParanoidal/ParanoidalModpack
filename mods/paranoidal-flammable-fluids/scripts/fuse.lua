@@ -9,7 +9,7 @@ FO.fuse = M
 
 ---Light the fuse on an entity (each entity burns once per fire).
 function M.ignite(entity, chain, cause, run)
-  if not (entity and entity.valid) then return end
+  if not (entity and entity.valid) or C.FUSE_STOP_TYPES[entity.type] then return end
   run = run or {}
   local id = entity.unit_number
   if id then
@@ -32,8 +32,9 @@ local function step(task)
   if FO.protection.entity(entity) then return end
   local run = task.run or {}
   if entity.unit_number then run[entity.unit_number] = true end
+  local chain = task.chain or 0
   if entity_type == "storage-tank" and FO.tanks.is_tank(entity) then
-    FO.tanks.ignite(entity, task.cause or { "flo-cause.fuse" }, run)
+    FO.tanks.ignite(entity, task.cause or { "flo-cause.fuse" }, run, chain)
     return
   end
 
@@ -41,7 +42,6 @@ local function step(task)
   if not content or content.energy < C.FUSE_MIN_ENERGY then return end
 
   local surface, pos = entity.surface, entity.position
-  local chain = task.chain or 0
   local flame = surface.create_entity { name = "oil-fire-flame", position = pos, force = "neutral" }
   if chain % 4 == 0 then surface.create_entity { name = "explosion", position = pos } end
   if task.alert and flame then FO.alerts.trap(flame) end
@@ -49,7 +49,7 @@ local function step(task)
   local neighbours = FO.core.fluid_neighbours(entity) -- read first: the pipe may die below
   local cfg = FO.core.settings()
   local damage = cfg.d_mult * (content.energy * 10) ^ cfg.d_pow
-  if damage > 0 then FO.core.guarded_fuse(run, scorch, entity, damage, "fire") end
+  if damage > 0 then FO.core.guarded_fuse(run, chain, scorch, entity, damage, "fire") end
 
   for _, neighbour in ipairs(neighbours) do
     if neighbour.valid then M.ignite(neighbour, chain + 1, task.cause, run) end

@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-01
+  Bugfixes:
+    - Carry fuse branch depth through delayed explosions and overheating tanks. Use the actual elapsed heating interval in rain and keep store cooldowns independent of unrelated task completion.
+    - Base hot-pipe spills and volatile thresholds on the amount extracted from the failed storage. Resolve previous furnace recipe names before examining their fluids.
+    - Separate fire alerts by team, clear stopped cook-off alerts and distinguish dousing a tank from a turret intervention. Reindex silently moved turrets at service and include gradually worsening sticker effects.
+  Optimizations:
+    - Filter heat damage by store and damage type, short-circuit ignition scans, sum explosive yields without a stack list and index exposed pipes on first area dousing.
+    - Reuse turret target positions, group trap visitors by surface, compact spent traps in one pass and apply fluid defaults only to named prototypes.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.

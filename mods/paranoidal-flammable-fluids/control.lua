@@ -60,10 +60,15 @@ local function death_filters()
   return filters
 end
 
-local function type_filters(types)
+-- AND binds tighter than OR: (store A AND fire) OR (store A AND explosion) OR ...
+-- Gunfire on a vehicle and heat damage to units need not cross into Lua.
+local function damage_filters()
   local filters = {}
-  for _, entity_type in ipairs(types) do
-    filters[#filters + 1] = { filter = "type", type = entity_type, mode = "or" }
+  for _, entity_type in ipairs(C.DAMAGE_EVENT_TYPES) do
+    for damage_type in pairs(C.HEAT_DAMAGE) do
+      filters[#filters + 1] = { filter = "type", type = entity_type, mode = "or" }
+      filters[#filters + 1] = { filter = "damage-type", type = damage_type, mode = "and" }
+    end
   end
   return filters
 end
@@ -82,7 +87,7 @@ local BUILT_EVENTS = { E.on_built_entity, E.on_robot_built_entity, E.script_rais
 -- Event handlers are not saved: register in on_init and on_load (filters come from prototypes).
 local function register()
   script.on_event(E.on_entity_died, FO.core.on_entity_died, death_filters())
-  script.on_event(E.on_entity_damaged, FO.core.on_entity_damaged, type_filters(C.DAMAGE_EVENT_TYPES))
+  script.on_event(E.on_entity_damaged, FO.core.on_entity_damaged, damage_filters())
 
   local turrets = FO.safety.names()
   local built_names = FO.thermal.names()
@@ -153,10 +158,11 @@ remote.add_interface("flammable_oils", {
     local pipe = FO.thermal.extinguish(entity)
     return tank or cook or pipe
   end,
-  -- Water poured on a spot: every burning tank and cooking store reaching into radius; returns their number.
+  -- Count affected tanks, stores and hot pipes, including entities reaching into the radius.
   extinguish_area = function(surface_index, position, radius)
-    if type(surface_index) ~= "number" or not position or type(radius) ~= "number" then return 0 end
+    if type(surface_index) ~= "number" or type(position) ~= "table" or type(radius) ~= "number" or radius < 0 then return 0 end
     local p = { x = position.x or position[1], y = position.y or position[2] }
+    if type(p.x) ~= "number" or type(p.y) ~= "number" then return 0 end
     return FO.tanks.extinguish_area(surface_index, p, radius) + FO.cook.stop_area(surface_index, p, radius)
       + FO.thermal.extinguish_area(surface_index, p, radius)
   end,
