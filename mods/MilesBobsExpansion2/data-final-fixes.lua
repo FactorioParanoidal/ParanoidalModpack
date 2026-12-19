@@ -1,4 +1,5 @@
 require "util"
+if not mods["zzzparanoidal"] then require("__MilesBobsExpansion2__/gfx-c1") end
 
 -- 2.0: графика electronics-4/5. Своя (assembling-machine-2.png) была со старыми 1.1-размерами
 -- → в 2.0 текстура кривая. Наследуем graphics_set рабочей bob-electronics-machine-3 (футпринт

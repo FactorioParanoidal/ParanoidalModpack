@@ -1,5 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.6.1
+  Graphics:
+    - Paranoidal: use compact C1 animations for assembling machines 8 and 9.
+  Features:
+    - Paranoidal: connect electronics machines 4 and 5 and the electric steel furnace to the circuit network.
   Bugfixes:
     - Paranoidal: electronics tiers 4 and 5 follow Bob's electronics-machine setting; the independent electric steel furnace uses Automation 2 when the family is off.
     - Electronics machines 4 and 5 require chemical science packs again, preserving the science tier of electronics machine 3.

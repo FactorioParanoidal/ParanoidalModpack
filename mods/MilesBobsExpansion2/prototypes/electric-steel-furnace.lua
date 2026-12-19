@@ -18,6 +18,8 @@ data:extend(
   {
     type = "furnace",
     name = "electric-steel-furnace",
+    circuit_connector = table.deepcopy(circuit_connector_definitions["steel-furnace"]),
+    circuit_wire_max_distance = furnace_circuit_wire_max_distance,
     icon = "__base__/graphics/icons/steel-furnace.png",
     icon_size = 32,
     flags = { "placeable-neutral", "placeable-player", "player-creation" },

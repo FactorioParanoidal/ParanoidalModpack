@@ -1,6 +1,13 @@
 -- Factorio 2.1: base assembler pipe pictures are tables in assembler-pictures.lua (assemblerpipes.lua was removed).
 local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
 local function assembler3pipepictures() return table.deepcopy(base_assembler_pictures.assembler3pipepictures) end
+
+-- Both 2×2 tiers use the same front corner, clear of their fluid port.
+local electronics_connector = circuit_connector_definitions.create_single(universal_connector_template,
+  {variation = 22, main_offset = util.by_pixel(-21, 21), shadow_offset = util.by_pixel(-17, 24)})
+local function electronics_connectors()
+  return table.deepcopy({electronics_connector, electronics_connector, electronics_connector, electronics_connector})
+end
 require "util"
 
 
@@ -20,6 +27,8 @@ data:extend(
   {
     type = "assembling-machine",
     name = "electronics-machine-4",
+    circuit_connector = electronics_connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icon = "__MilesBobsExpansion2__/graphics/icons/electronics-machine-4.png",
     icon_size = 64,
     flags = {"placeable-neutral", "placeable-player", "player-creation"},
@@ -255,6 +264,8 @@ data:extend(
   {
     type = "assembling-machine",
     name = "electronics-machine-5",
+    circuit_connector = electronics_connectors(),
+    circuit_wire_max_distance = default_circuit_wire_max_distance,
     icon = "__MilesBobsExpansion2__/graphics/icons/electronics-machine-5.png",
     icon_size = 64,
     flags = {"placeable-neutral", "placeable-player", "player-creation"},

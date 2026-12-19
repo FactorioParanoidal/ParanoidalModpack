@@ -1,5 +1,7 @@
 -- Frame width, height, count, columns; motion x, y, width, height.
 local sheets = {
+    ["__MilesBobsExpansion2__/graphics/assembling-machine/assembling-machine-8.png"] = {192, 256, 60, 10, 10, 55, 173, 178},
+    ["__MilesBobsExpansion2__/graphics/assembling-machine/assembling-machine-9.png"] = {192, 256, 60, 10, 11, 46, 170, 180},
     ["__Bio_Industries_2__/graphics/entities/bio_cokery/cokery_anim.png"] = {256, 256, 16, 8, 49, 26, 148, 158},
     ["__aai-industry__/graphics/entity/burner-assembling-machine/burner-assembling-machine.png"] = {214, 226, 32, 8, 41, 1, 89, 123},
     ["__zzzparanoidal-start-bnl__/graphics/entity/crash-site-assembling-machine/hr-crash-site-assembling-machine-1-repaired.png"] = {282, 182, 20, 5, 140, 0, 134, 75},
