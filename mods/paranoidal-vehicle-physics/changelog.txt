@@ -9,6 +9,7 @@ Date: 2026-11-01
     - One mod instead of Vehicle Physics 2.0.4 (OwnlyMe), VehicleSnap 2.0.3 (Zaflis) and Shield FX 2.0.1 (OwnlyMe), with one rewritten control script. Drift, tire marks, dust, sounds, angle snapping and shield effects behave as before.
     - Prototype, setting, hotkey and shortcut names are unchanged (hover-smoke, drifting-tire-marks, vehphy-*, shield-effect*, VehicleSnap-toggle, VehicleSnap-shortcut, vehphy-tiremarks-duration, VehicleSnap_amount, SFX_alternate_effect), so saved setting values carry over.
   Optimizations:
+    - Keep the existing save tables and tick order, separating snapping, driving and shield effects. Filter shield events by owner type and final damage in the engine.
     - Read the position of a parked car once per tick and reuse its zero drift. Never steer without a driver.
     - The tick handler runs only while someone drives a car or a shield effect is shown; the three mods used to run every tick or every second tick permanently.
     - The hard-surface check under a moving car is one tile count with a name filter instead of reading every tile in a 1.5-tile radius.
@@ -17,6 +18,8 @@ Date: 2026-11-01
     - Unused Shield FX graphics (research icons, squares, combinator pictures) are not shipped.
     - Graphics and thumbnail recompressed (pingo -s4 -quality=45): 501 -> 243 KB, sprites worst 45.9 dB, thumbnail 33.8 dB, names and dimensions unchanged.
   Bugfixes:
+    - Re-anchor drift after a vehicle transfer. Release driverless vehicles and retire flashes on the previous surface without attempting cross-surface smoke teleportation.
+    - Use circular steering differences across north and prevent reverse acceleration from the forward braking correction. Excluded hovercraft keep their own stop triggers.
     - A car no longer stores a Lua function in storage for its one-tick start delay (vehicle_physics); a save made in that tick could fail.
     - A car whose driver leaves during that delay no longer stays in the physics without a driver.
     - The squeal and dirt sound volume no longer becomes NaN when reversing (it fell back to the loudest value).

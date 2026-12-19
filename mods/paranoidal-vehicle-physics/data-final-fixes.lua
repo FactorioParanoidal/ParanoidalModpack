@@ -1,6 +1,7 @@
--- Cars other than tanks lose their stop trigger: the drift physics replaces the engine's stop effect (vehicle_physics).
+-- Only vehicles actually handled by drift replace the engine's stop effect.
+local vehicles = require("vehicles")
 for name, car in pairs(data.raw.car) do
-	if not name:find("tank", 1, true) then
+	if vehicles.tracked(name) and not vehicles.tank(name) then
 		car.stop_trigger = nil
 	end
 end
