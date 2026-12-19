@@ -6,6 +6,43 @@ local function visible(t, proto)
 end
 M.visible = visible
 
+-- The depth of a visible node and the wave of a planned step are both the
+-- longest prerequisite chain in an induced subgraph. Keep the same DFS order
+-- without exhausting the Lua call stack on long chains introduced by mods.
+local function levels(pre, roots, include, back_edge)
+  local depth, finished, cycles, active = {}, {}, {}, {}
+  local stack, cursor, best = {}, {}, {}
+  for _,root in ipairs(roots) do
+    if not depth[root] then
+      local top = 1
+      stack[1], cursor[1], best[1], active[root] = root, 1, 1, true
+      while top > 0 do
+        local n = stack[top]
+        local parent = pre[n] and pre[n][cursor[top]]
+        if not parent then
+          depth[n], active[n] = best[top], nil
+          finished[#finished+1] = n
+          top = top - 1
+          if top > 0 then best[top] = math.max(best[top], depth[n] + 1) end
+        else
+          cursor[top] = cursor[top] + 1
+          if include[parent] then
+            if active[parent] then
+              cycles[parent] = true
+              best[top] = math.max(best[top], back_edge + 1)
+            elseif depth[parent] then best[top] = math.max(best[top], depth[parent] + 1)
+            else
+              top = top + 1
+              stack[top], cursor[top], best[top], active[parent] = parent, 1, 1, true
+            end
+          end
+        end
+      end
+    end
+  end
+  return depth, finished, cycles
+end
+
 -- is_pack(item): true for real science packs; other research ingredients (module parts, data)
 -- only define an era when a technology has no science pack at all.
 function M.build(source, is_pack)
@@ -49,20 +86,11 @@ function M.build(source, is_pack)
       end
     end
   end
-  local active = {}
-  local function depth(name)
-    local n = g.nodes[name]
-    if n.depth then return n.depth end
-    if active[name] then g.cycles[name] = true; return 0 end
-    active[name] = true
-    local d = 1
-    for _, p in ipairs(n.parents) do d = math.max(d, depth(p) + 1) end
-    active[name] = nil
-    n.depth = d
-    return d
-  end
+  local depth, _, cycles = levels(g.pre, g.names, g.nodes, 0)
+  g.cycles = cycles
   for _, name in ipairs(g.names) do
-    local d = depth(name)
+    local d = depth[name]
+    g.nodes[name].depth = d
     g.max_depth = math.max(d, g.max_depth)
     g.layers[d] = g.layers[d] or {}
     table.insert(g.layers[d], name)
@@ -104,6 +132,7 @@ function M.build(source, is_pack)
     g.pack_rank[item], science[item] = i, is_pack(item)
   end
   local by_key = {}
+  g.by_key = by_key
   local function era(key, item, order)
     if not by_key[key] then
       by_key[key] = { key = key, item = item, order = order, layers = {}, depths = {}, names = {} }
@@ -182,23 +211,35 @@ end
 
 function M.chain(g, selected)
   local seen = {}
-  local function visit(name)
-    if seen[name] or not g.nodes[name] then return end
-    seen[name] = true
-    for _, p in ipairs(g.nodes[name].parents) do visit(p) end
+  if not selected then return seen end
+  local stack = {selected}
+  seen[selected] = true
+  while #stack > 0 do
+    local n = table.remove(stack)
+    -- Hidden prerequisites can be inspected from the right panel. They have
+    -- no own card, but their visible neighbours should still be navigable.
+    for _,p in ipairs(g.pre[n] or {}) do
+      if g.nodes[p] and not seen[p] then seen[p] = true; stack[#stack+1] = p end
+    end
   end
-  if selected then
-    visit(selected)
-    for _, c in ipairs(g.nodes[selected] and g.nodes[selected].children or {}) do seen[c] = true end
-  end
+  for _,c in ipairs(g.post[selected] or {}) do if g.nodes[c] then seen[c] = true end end
   return seen
 end
 
--- Researched set, read once per refresh so later graph walks touch only Lua tables.
-function M.snapshot(force)
-  local done = {}
-  for name, t in pairs(force.technologies) do if t.researched then done[name] = true end end
-  return done
+-- Optionally capture visibility in this same pass, not once per card or tick.
+function M.snapshot(force, g)
+  local done, disabled, stale, count = {}, g and {}, false, 0
+  for name, t in pairs(force.technologies) do
+    if t.researched then done[name] = true end
+    if g then
+      local enabled = t.enabled
+      if not enabled then disabled[name] = true end
+      local shown = not t.prototype.hidden and (enabled or t.visible_when_disabled)
+      if shown then count = count + 1 end
+      if shown ~= (g.nodes[name] ~= nil) then stale = true end
+    end
+  end
+  return done, disabled, g and (stale or count ~= #g.names)
 end
 
 function M.same_members(a, b)
@@ -222,7 +263,8 @@ function M.remaining(g, done, name, mark)
   if done[name] then return 0 end
   mark.stamp = (mark.stamp or 0) + 1
   local stamp, seen, count = mark.stamp, mark.seen, 0
-  local stack = { name }
+  local stack = mark.stack
+  stack[1] = name
   seen[name] = stamp
   while #stack > 0 do
     local n = table.remove(stack)
@@ -234,56 +276,60 @@ function M.remaining(g, done, name, mark)
   return count
 end
 
-function M.marker() return { seen = {}, stamp = 0 } end
+function M.marker() return { seen = {}, stack = {}, stamp = 0 } end
 
--- Plan to research `target`: unresearched closure split into waves.
--- Wave 1 = everything whose prerequisites are researched now.
-function M.plan(g, force, target, done)
-  local techs = force.technologies
-  if not techs[target] or done[target] then return nil end
-  local set, order = {}, {}
+-- The path highlight and cancellation policy need membership, not scores,
+-- sorted waves, unit costs or access to the entire force technology table.
+function M.closure(g, target, done, order)
+  local set = {}
+  if not target or done[target] or not g.pre[target] then return set end
   local stack = { target }
   set[target] = true
   while #stack > 0 do
     local n = table.remove(stack)
-    order[#order + 1] = n
+    if order then order[#order+1] = n end
     for _, p in ipairs(g.pre[n] or {}) do
       if not done[p] and not set[p] then set[p] = true; stack[#stack + 1] = p end
     end
   end
-  local wave = {}
-  local active, finished, cyclic = {}, {}, false
-  local function w(n)
-    if wave[n] then return wave[n] end
-    if active[n] then cyclic = true; return 1 end
-    active[n] = true
-    local v = 1
-    for _, p in ipairs(g.pre[n] or {}) do if set[p] then v = math.max(v, w(p) + 1) end end
-    active[n] = nil
-    wave[n] = v
-    finished[#finished + 1] = n
-    return v
-  end
+  return set
+end
+
+-- Wave 1 = everything whose prerequisites are researched now. Queue filling
+-- needs the same priority order but not the cost or presentation lists.
+function M.plan(g, force, target, done, queue_only)
+  local techs = force.technologies
+  if not techs[target] or done[target] then return nil end
+  local order = {}
+  local set = M.closure(g, target, done, order)
+  local wave, finished, cycles = levels(g.pre, order, set, 1)
+  local cyclic = next(cycles) ~= nil
   local plan = { target = target, set = set, count = #order, waves = {}, ready = {},
     triggers = {}, blocked = {}, cost = {}, score = {}, wave = wave, order = {} }
   local cost = {}
   for _, n in ipairs(order) do
-    local k = w(n)
-    plan.waves[k] = plan.waves[k] or {}
-    table.insert(plan.waves[k], n)
+    local k = wave[n]
+    if not queue_only then
+      plan.waves[k] = plan.waves[k] or {}
+      table.insert(plan.waves[k], n)
+      plan.max_wave = math.max(plan.max_wave or 0, k)
+    end
     local t = techs[n]
-    if not t.enabled then plan.blocked[#plan.blocked + 1] = n
-    elseif t.prototype.research_trigger then
+    if not t or not t.enabled then plan.blocked[#plan.blocked + 1] = n
+    elseif g.trigger[n] then
       if k == 1 then plan.triggers[#plan.triggers + 1] = n end
     else
       plan.order[#plan.order + 1] = n
-      local units = t.research_unit_count
-      for _, i in ipairs(t.research_unit_ingredients or {}) do
-        cost[i.name] = (cost[i.name] or 0) + i.amount * units
+      if not queue_only then
+        local units = t.research_unit_count
+        for _, i in ipairs(t.research_unit_ingredients or {}) do
+          cost[i.name] = (cost[i.name] or 0) + i.amount * units
+        end
       end
     end
   end
   -- Score: how many path technologies depend on this one (transitively).
+  local seen, stack = {}, {}
   for i = #finished, 1, -1 do
     local n, only, branch = finished[i], nil, cyclic
     if not branch then
@@ -298,11 +344,12 @@ function M.plan(g, force, target, done)
       plan.score[n] = only and (1 + plan.score[only]) or 0
     else
       -- Distinct children can reach the same descendant; never sum their scores.
-      local seen, count, s = { [n] = true }, 0, { n }
-      while #s > 0 do
-        local c = table.remove(s)
+      local count = 0
+      seen[n], stack[1] = i, n
+      while #stack > 0 do
+        local c = table.remove(stack)
         for _, child in ipairs(g.post[c] or {}) do
-          if set[child] and not seen[child] then seen[child] = true; count = count + 1; s[#s + 1] = child end
+          if set[child] and seen[child] ~= i then seen[child] = i; count = count + 1; stack[#stack+1] = child end
         end
       end
       plan.score[n] = count
@@ -313,9 +360,10 @@ function M.plan(g, force, target, done)
     if plan.score[a] ~= plan.score[b] then return plan.score[a] > plan.score[b] end
     return a < b
   end
+  table.sort(plan.order, better)
+  if queue_only then return plan end
   for _, list in pairs(plan.waves) do table.sort(list, better) end
   -- Eligible technologies were collected during costing. Wave 1 is the sorted prefix.
-  table.sort(plan.order, better)
   for _, n in ipairs(plan.order) do
     if wave[n] ~= 1 then break end
     plan.ready[#plan.ready + 1] = n
@@ -332,12 +380,16 @@ end
 
 -- ctx (optional) = { g = graph, done = snapshot }: avoids per-call API tables on large refreshes.
 function M.status(force, name, queue_index, ctx)
-  local t = force.technologies[name]
-  if not t then return "disabled" end
-  if ctx then
-    if ctx.done[name] then return "done" end
-  elseif t.researched then return "done" end
-  if not t.enabled or not force.research_enabled then return "disabled" end
+  local t
+  if ctx and ctx.disabled then
+    if ctx.done[name] then return 'done' end
+    if not ctx.g.pre[name] or ctx.disabled[name] or not ctx.active then return 'disabled' end
+  else
+    t = force.technologies[name]
+    if not t then return 'disabled' end
+    if ctx and ctx.done[name] or not ctx and t.researched then return 'done' end
+    if not t.enabled or not force.research_enabled then return 'disabled' end
+  end
   local i = queue_index and queue_index[name]
   if not queue_index then
     for k, q in ipairs(force.research_queue or {}) do if q.name == name then i = k; break end end

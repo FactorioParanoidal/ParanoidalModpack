@@ -6,7 +6,7 @@ local M = {}
 
 -- Unlock text format: one name per line, so a match can name the recipe or item it came from.
 -- Also invalidate old unlock text when recipes change owners without a version bump.
-local UNLOCK_FORMAT = 3
+local UNLOCK_FORMAT = 4
 local BUDGET = 32 -- requests per player per call (every 15 ticks)
 local SCAN = 256  -- technologies looked at per call, requests or not
 
@@ -28,7 +28,7 @@ end
 local function unlock_string(t, recipes, items, fluids)
   local groups, seen, group = {""}, {}, nil
   for _, effect in ipairs(t.prototype.effects or {}) do
-    if effect.type == "unlock-recipe" then
+    if not effect.hidden and effect.type == "unlock-recipe" then
       recipes = recipes or prototypes.recipe
       local key = "recipe/" .. effect.recipe
       local recipe = not seen[key] and recipes[effect.recipe]
@@ -55,7 +55,7 @@ local function unlock_string(t, recipes, items, fluids)
           end
         end
       end
-    elseif effect.type == "give-item" then
+    elseif not effect.hidden and effect.type == "give-item" then
       local key = "item/" .. effect.item
       if not seen[key] then
         items = items or prototypes.item
@@ -76,77 +76,78 @@ function M.unlock_string(t)
   return ls
 end
 
-local function fields(s)
-  if s.unlock_format == UNLOCK_FORMAT and s.translations and s.pending and s.request_index
-    and s.unlock_index and s.unlock_pending and s.unlock_texts and s.unlock_raw then return end
-  s.translations = s.translations or {}; s.pending = s.pending or {}; s.request_index = s.request_index or 1
-  s.unlock_index = s.unlock_index or 1; s.unlock_pending = s.unlock_pending or {}
-  s.unlock_texts = s.unlock_texts or {}; s.unlock_raw = s.unlock_raw or {}
+-- Changing locale discards everything. A new graph keeps the name dictionary,
+-- but invalidates unlock ownership and all outstanding request IDs.
+function M.reset(s, keep_names)
+  if not keep_names then s.translations = {} end
+  s.pending, s.unlock_pending = {}, nil
+  s.request_index, s.unlock_index = 1, 1
+  s.unlock_texts, s.unlock_raw = {}, {}
+  s.retry, s.translation_failures = {}, 0
+  s.unlock_format = UNLOCK_FORMAT
+end
+
+local function bind(s, g)
   if s.unlock_format ~= UNLOCK_FORMAT then
-    s.unlock_format = UNLOCK_FORMAT
-    s.unlock_index = 1; s.unlock_pending = {}; s.unlock_texts = {}; s.unlock_raw = {}
-  end
+    for n,text in pairs(s.translations or {}) do s.translations[n] = G.lower(text) end
+    s.translations = s.translations or {}
+    M.reset(s, true)
+  elseif s.names_serial ~= g.serial then M.reset(s, true) end
+  s.names_serial = g.serial
 end
 
--- Forget all translations (the player's language changed).
-function M.reset(s)
-  s.translations = {}; s.pending = {}; s.request_index = 1
-  s.unlock_index = 1; s.unlock_pending = {}; s.unlock_texts = {}; s.unlock_raw = {}
+local function failed(s, job)
+  if job.retried then s.translation_failures = s.translation_failures + 1
+  else job.retried = true; s.retry[#s.retry+1] = job end
 end
 
--- Background translation: runs for every connected player from joining the game, window open or not.
--- Technology names first, then the unlock texts. When the graph is rebuilt both walks restart and skip
--- what is already known.
+-- One native batch per player and step, with a separate cap on scanning names
+-- that produce no request. A transient failure gets one retry, never a busy loop.
 function M.step(p, s)
-  fields(s)
   local force = p.force
   local g = Goal.graph(force)
-  local technologies
+  bind(s, g)
   local names = g.names
-  if s.names_serial ~= g.serial then
-    s.names_serial = g.serial; s.request_index = 1; s.unlock_index = 1
-  end
-  local budget, scan = BUDGET, SCAN
-  while budget > 0 and scan > 0 do
-    local n = names[s.request_index]
-    if not n then break end
-    s.request_index = s.request_index + 1; scan = scan - 1
-    if not s.translations[n] then
-      budget = budget - 1
-      technologies = technologies or force.technologies
-      local id = p.request_translation(technologies[n].localised_name)
-      if id then s.pending[id] = n end
+  if s.unlock_index > #names and #s.retry == 0 then return g, false end
+  local technologies, recipes, items, fluids = force.technologies
+  local strings, jobs = {}, {}
+  for i = 1, SCAN do
+    if #strings == BUDGET then break end
+    local name, unlock, job
+    if s.request_index <= #names then
+      name = names[s.request_index]; s.request_index = s.request_index + 1
+    elseif s.unlock_index <= #names then
+      name = names[s.unlock_index]; s.unlock_index = s.unlock_index + 1; unlock = true
+    elseif #s.retry > 0 then
+      job = table.remove(s.retry); name, unlock = job.name, job.unlock
+    else break end
+    local ls
+    if unlock then
+      ls, recipes, items, fluids = unlock_string(technologies[name], recipes, items, fluids)
+    elseif not s.translations[name] then ls = technologies[name].localised_name end
+    if ls then
+      strings[#strings+1] = ls
+      jobs[#jobs+1] = job or {name=name, unlock=unlock}
     end
   end
-  if names[s.request_index] then return g end
-  -- Reuse read-only prototype views only inside this unlock batch. Nothing escapes the step.
-  local recipes, items, fluids
-  while budget > 0 and scan > 0 do
-    local n = names[s.unlock_index]
-    if not n then break end
-    s.unlock_index = s.unlock_index + 1; scan = scan - 1
-    if not s.unlock_texts[n] then
-      technologies = technologies or force.technologies
-      local ls
-      ls, recipes, items, fluids = unlock_string(technologies[n], recipes, items, fluids)
-      if ls then
-        budget = budget - 1
-        local id = p.request_translation(ls)
-        if id then s.unlock_pending[id] = n end
-      end
+  if #strings > 0 then
+    local ids = p.request_translations(strings)
+    for i,job in ipairs(jobs) do
+      local id = ids[i]
+      if id then s.pending[id] = job else failed(s, job) end
     end
   end
-  return g
+  return g, s.unlock_index <= #names or #s.retry > 0
 end
 
--- Share of the translation done, 0..100; 100 only when everything is requested and answered.
 function M.percent(p, s, stepped_graph)
-  if not stepped_graph then fields(s) end
-  local total = #(stepped_graph or Goal.graph(p.force)).names
+  local g = stepped_graph or Goal.graph(p.force)
+  bind(s, g)
+  local total = #g.names
   if total == 0 then return 100 end
   local requested = math.min(s.request_index - 1, total) + math.min(s.unlock_index - 1, total)
-  local waiting = table_size(s.pending) + table_size(s.unlock_pending)
-  if requested >= 2 * total and waiting == 0 then return 100 end
+  local waiting = table_size(s.pending) + #s.retry
+  if requested >= 2 * total and waiting == 0 then return 100, s.translation_failures end
   return math.min(99, math.floor(math.max(0, requested - waiting) * 100 / (2 * total)))
 end
 
@@ -154,7 +155,7 @@ end
 function M.match(s, n, query)
   if string.find(G.lower(n), query, 1, true) then return true end
   local name = s.translations and s.translations[n]
-  if name and string.find(G.lower(name), query, 1, true) then return true end
+  if name and string.find(name, query, 1, true) then return true end
   local text = s.unlock_texts and s.unlock_texts[n]
   if not text then return false end
   local at = string.find(text, query, 1, true)
@@ -169,29 +170,19 @@ function M.match(s, n, query)
   return line ~= "" and line or true
 end
 
--- Always consume the answer. Names only need folding here if the caller can schedule a refresh;
--- unlock texts also need their folded form for future searches.
+-- The UI displays the native technology name. Only unlock matches need the
+-- raw translation to display the original case of the matched line.
 function M.translated(s, e, skip_match)
-  local name = s.pending and s.pending[e.id]
-  if name then
-    s.pending[e.id] = nil
-    if e.translated then
-      s.translations[name] = e.result
-      if not skip_match then return G.lower(e.result) end
-    end
-    return nil
-  end
-  name = s.unlock_pending and s.unlock_pending[e.id]
-  if name then
-    s.unlock_pending[e.id] = nil
-    if e.translated then
-      -- Stored lower-cased for matching and raw for showing the matched name with its case.
-      local text = G.lower(e.result)
-      s.unlock_texts[name] = text; s.unlock_raw[name] = e.result
-      return text
-    end
-  end
-  return nil
+  if s.unlock_format ~= UNLOCK_FORMAT then return end
+  local job = s.pending[e.id]
+  if not job then return end
+  s.pending[e.id] = nil
+  if not e.translated then failed(s, job); return nil, #s.retry > 0 end
+  local text = G.lower(e.result)
+  if job.unlock then
+    s.unlock_texts[job.name], s.unlock_raw[job.name] = text, e.result
+  else s.translations[job.name] = text end
+  if not skip_match then return text end
 end
 
 return M

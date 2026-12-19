@@ -52,14 +52,19 @@ function M.bonuses(t)
     elseif e.type == "nothing" then
       text = e.effect_description
     elseif e.type == "give-item" then
-      text = {"ptt.effect-give-item", named("item", e.item, prototypes.item[e.item]), e.count or 1}
+      local item = named('item', e.item, prototypes.item[e.item])
+      if e.quality and e.quality ~= 'normal' and prototypes.quality[e.quality] then
+        item = {'', item, ' (', prototypes.quality[e.quality].localised_name, ')'}
+      end
+      text = {'ptt.effect-give-item', item, e.count or 1}
     elseif e.type == "change-recipe-productivity" then
       text = {"modifier-description.change-recipe-productivity",
-        named("recipe", e.recipe, prototypes.recipe[e.recipe]), "+" .. number(e.change or 0, true)}
+        named('recipe', e.recipe, prototypes.recipe[e.recipe]), (e.change >= 0 and '+' or '') .. number(e.change, true)}
     elseif e.type == "unlock-quality" then
       text = {"modifier-description.unlock-quality", named("quality", e.quality, prototypes.quality[e.quality])}
     elseif e.type == "unlock-space-location" then
-      text = {"modifier-description.space-location-discovery", e.space_location or ""}
+      local location = prototypes.space_location[e.space_location]
+      text = {'modifier-description.space-location-discovery', location and location.localised_name or e.space_location}
     elseif type(e.modifier) == "number" then
       local value = number(e.modifier, PERCENT[e.type])
       text = {"?", {"modifier-description." .. key_of(e), value}, {"", e.type, ": +", value}}
@@ -72,9 +77,12 @@ function M.bonuses(t)
 end
 
 function M.recipes(t)
-  local list = {}
+  local list, seen = {}, {}
   for _, e in ipairs(t.prototype.effects or {}) do
-    if e.type == "unlock-recipe" and prototypes.recipe[e.recipe] then list[#list + 1] = e.recipe end
+    if not e.hidden and e.type == 'unlock-recipe' and not seen[e.recipe] and prototypes.recipe[e.recipe] then
+      seen[e.recipe] = true
+      list[#list+1] = e.recipe
+    end
   end
   return list
 end
