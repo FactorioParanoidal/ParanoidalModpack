@@ -189,7 +189,7 @@ end
 
 ---@param event GUIEventData
 local function handle_gui_event(event)
-    if not event.element then return end
+    if not event.element or not event.element.valid then return end
 
     -- GUI events always have an associated player
     local player = game.get_player(event.player_index)  ---@cast player -nil
@@ -290,7 +290,7 @@ local player_events = {
     -- Translation events
     defines.events.on_player_joined_game,
     defines.events.on_player_locale_changed,
-    defines.events.on_string_translated,
+    -- Raw replies are not GUI actions and must not reset player input timeouts.
     lib.translator.on_player_dictionaries_ready,
 
     -- Keyboard shortcuts
@@ -396,7 +396,7 @@ script.on_event(player_events, handle_player_event)
 local game_events = {
     defines.events.on_player_created,
     defines.events.on_player_removed,
-    defines.events.on_tick,
+    -- util.dictionary owns on_tick only while its translation queue is active.
     defines.events.on_singleplayer_init,
     defines.events.on_multiplayer_init,
     defines.events.on_research_finished,

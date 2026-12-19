@@ -15,7 +15,7 @@ local RECIPES_PER_ROW = 6
 ---@field annotation LocalisedString?
 ---@field applicable_values float[]?
 ---@field temperature float?
----@field translations TranslationTables
+---@field translations TranslationTables?
 ---@field recipe_groups RecipeDialogGroups
 
 ---@alias RelevantRecipe {proto: FPRecipePrototype, enabled: boolean}
@@ -288,7 +288,7 @@ local function create_recipe_group_box(modal_data, relevant_group)
         -- Figure out the translated name here so search doesn't have to repeat the work for every character
         local translations = modal_data.translations
         local translated_name = (translations) and translations["recipe"][recipe_name] or nil
-        translated_name = (translated_name) and helpers.multilingual_to_lower(translated_name) or recipe_name
+        translated_name = helpers.multilingual_to_lower(translated_name or recipe_name)
         recipe_buttons[{name=recipe_name, translated_name=translated_name, hidden=recipe_proto.hidden}] = button_recipe
     end
 end
@@ -349,6 +349,9 @@ end
 local function apply_recipe_filter(player, search_term)
     local modal_data = lib.globals.modal_data(player)  ---@as RecipeDialogModalData
     local disabled, hidden = modal_data.filters.disabled, modal_data.filters.hidden
+    local translations = lib.globals.player_table(player).translation_tables
+    local refresh_names = translations ~= modal_data.translations
+    modal_data.translations = translations
 
     local any_recipe_visible = false
     for _, group in ipairs(modal_data.modal_elements.groups) do
@@ -359,11 +362,15 @@ local function apply_recipe_filter(player, search_term)
             local recipe_name = recipe_data.name
             local recipe_enabled = group_data.recipes[recipe_name].enabled
 
-            -- Can only get to this if translations are complete, as the textfield is disabled otherwise
-            local found = (search_term == recipe_name) or string.find(recipe_data.translated_name, search_term, 1, true)
+            if refresh_names then
+                local text = translations and translations.recipe[recipe_name]
+                recipe_data.translated_name = helpers.multilingual_to_lower(text or recipe_name)
+            end
+            local found = search_term == "" or search_term == recipe_name
+                or string.find(recipe_data.translated_name, search_term, 1, true) ~= nil
             local visible = found and (disabled or recipe_enabled) and (hidden or not recipe_data.hidden) or false
 
-            button.visible = visible
+            if button.visible ~= visible then button.visible = visible end
             any_group_recipe_visible = any_group_recipe_visible or visible
         end
 
