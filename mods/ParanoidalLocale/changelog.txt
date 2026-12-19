@@ -2,7 +2,10 @@
 Version: 1.26.0
   Compatibility:
     - Followed the droid package replacement in the optional dependency and Russian mod name and description.
+    - Clarified the Russian steam drill tooltip and manual mining research; translated Bob's Mining settings.
   Bugfixes:
+    - Исправлены ссылки на газы и описание скважины. Переведены связки названий культур, семян и топлива; убраны неверные проценты влажности для деревьев и садов.
+    - Updated Ukrainian refining tip references to the active ore, slag and water prototype IDs.
     - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:
     - Added the Russian mod name and description for Paranoidal Tooltip.
