@@ -15,6 +15,7 @@ function W.close(player)
 end
 
 function W.open(player, lb)
+  if not (player and lb and lb.e.valid and lb.e.force == player.force) then return end
   W.close(player)
   local refs = {}
   local frame = player.gui.screen.add({ type = "frame", name = NAME, direction = "vertical" })
@@ -71,7 +72,7 @@ function W.refresh(player)
   if not t then return end
   local lb = storage.lb[t.unit]
   local r = t.refs
-  if not (lb and lb.e.valid and r.slider.valid) then
+  if not (lb and lb.e.valid and lb.e.force == player.force and r.slider.valid) then
     W.close(player)
     return
   end
@@ -81,10 +82,11 @@ function W.refresh(player)
   end
   r.slider.enabled = (lb.mode == 1)
   if lb.mode == 1 then r.slider.slider_value = math.floor(lb.w / 1e5 + 0.5) end
-  r.cur.caption = U.power(lb.cur or 0)
+  r.cur.caption = U.power(lb.mode == 1 and lb.w or lb.cur or 0)
   local ds = lb.did and storage.dist[lb.did]
   local lead = ds and storage.tr[ds.lead]
-  if not (lead and lb.eei and lb.eei.valid and engine.network_key(lb.eei.electric_network) == ds.out_net) then ds, lead = nil, nil end
+  if not (lead and lead.e.valid and lead.e.force == player.force and lb.eei and lb.eei.valid
+      and ds.out_net and engine.bank_network(lb.eei) == ds.out_net) then ds, lead = nil, nil end
   local working = (lb.cur or 0) > 0 and lb.eei and lb.eei.valid and lb.eei.energy > 0
   r.st_sprite.sprite = working and "utility/status_working" or "utility/status_yellow"
   r.st_label.caption = working and { "ppd-gui.lb-working" } or { "ppd-gui.lb-idle" }
@@ -100,7 +102,10 @@ function W.refresh(player)
   r.r_with.caption = U.pct(ds.r)
   local bank = ds.bank_rate
   local load = ds.Lnow
-  local ready = bank and load and bank <= load and ds.bank_sample and ds.bank_sample.tick == ds.t
+  local sample = ds.bank_sample
+  local ready = bank and load and bank <= load and sample and sample.tick == ds.t
+    and sample.net and sample.net.valid and sample.rev == storage.rebuilds and sample.lead == lead.unit
+    and lb.eei.electric_network and lb.eei.electric_network.parent_network == sample.net
   local base = ready and load - bank
   r.r_without.caption = base and U.pct(base / ds.N) or "—"
   local msg, level
@@ -132,8 +137,8 @@ function W.on_click(player, el, tags)
   end
   local t = state.player(player.index).lb
   local lb = t and storage.lb[t.unit]
-  if not lb then return false end
-  if a == "lb-mode" then
+  if not (lb and lb.e.valid and lb.e.force == player.force) then return false end
+  if a == "lb-mode" and (tags.mode == 1 or tags.mode == 2 or tags.mode == 3) then
     lb.mode = tags.mode
     W.refresh(player)
     return true
@@ -145,8 +150,9 @@ function W.on_value(player, el, tags)
   if tags.ppd ~= "lb-slider" then return false end
   local t = state.player(player.index).lb
   local lb = t and storage.lb[t.unit]
-  if not lb then return false end
+  if not (lb and lb.e.valid and lb.e.force == player.force and lb.mode == 1) then return false end
   lb.w = el.slider_value * 1e5
+  t.refs.cur.caption = U.power(lb.w)
   return true
 end
 

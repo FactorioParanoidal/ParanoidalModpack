@@ -10,17 +10,23 @@ local LIMIT_POLES = 2000
 -- Walk physical copper connectors of this force and surface. The two sides of
 -- an open switch are different vertices, even if its body is reachable twice.
 local function walk(start, limit, goal)
-  local seen, queue, poles, counted = {}, {}, {}, {}
-  local head = 1
+  local seen, queue, poles = {}, {}, {}
+  local head, truncated = 1, false
+  local force, surface = start.force, start.surface
   local function add(e, port, prev)
-    if #queue >= limit or not e.valid or e.force ~= start.force or e.surface ~= start.surface then return end
-    if e.type ~= "electric-pole" and e.type ~= "power-switch" then return end
-    local u = e.unit_number
-    local ports = seen[u] or {}
-    if ports[port] then return end
-    ports[port], seen[u] = true, ports
-    queue[#queue+1] = {e=e, port=port, prev=prev}
-    if e.type == "electric-pole" and not counted[u] then poles[#poles+1], counted[u] = e, true end
+    if not e.valid or e.force ~= force or e.surface ~= surface then return end
+    local kind, u = e.type, e.unit_number
+    if kind ~= "electric-pole" and kind ~= "power-switch" then return end
+    local ports = seen[u]
+    if ports == true or (ports and ports[port]) then return end
+    if #queue >= limit then truncated = true; return end
+    if kind == "electric-pole" then
+      poles[#poles+1], seen[u] = e, true
+    else
+      ports = ports or {}
+      ports[port], seen[u] = true, ports
+    end
+    queue[#queue+1] = {e=e, port=port, prev=goal and prev}
   end
   add(start, copper)
   local left, right = defines.wire_connector_id.power_switch_left_copper, defines.wire_connector_id.power_switch_right_copper
@@ -44,7 +50,7 @@ local function walk(start, limit, goal)
     end
     head = head + 1
   end
-  return poles
+  return poles, nil, truncated
 end
 
 local function area_of(pole)
@@ -54,8 +60,8 @@ local function area_of(pole)
 end
 
 function M.show_district(player, m)
-  if not (m.pout and m.pout.valid) then return end
-  local poles = walk(m.pout, LIMIT_POLES)
+  if not (m and m.e.valid and player.force == m.e.force and m.pout and m.pout.valid) then return end
+  local poles, _, truncated = walk(m.pout, LIMIT_POLES)
   local c = S.COLORS[m.color or 1]
   local fill = { r = c.r * 0.25, g = c.g * 0.25, b = c.b * 0.25, a = 0.25 }
   local n = 0
@@ -69,25 +75,25 @@ function M.show_district(player, m)
       n = n + 1
     end
   end
-  player.create_local_flying_text({ text = { "ppd-flying.district", engine.name_of(m), n }, position = m.e.position, surface = m.e.surface })
+  local text = { "ppd-flying.district", engine.name_of(m), n }
+  if truncated then text = { "", text, "…" } end
+  player.create_local_flying_text({ text = text, position = m.e.position, surface = m.e.surface })
 end
 
 -- the copper path from the input bushing to the output bushing
 function M.find_wire(player, m)
-  if not (m.pin and m.pin.valid and m.pout and m.pout.valid) then return end
-  local _, path = walk(m.pin, LIMIT_POLES * 5, m.pout)
-  local steps = 0
+  if not (m and m.e.valid and player.force == m.e.force and m.pin and m.pin.valid and m.pout and m.pout.valid) then return end
+  local _, path, truncated = walk(m.pin, LIMIT_POLES * 5, m.pout)
   if not path then
-    player.create_local_flying_text({ text = { "ppd-flying.no-path" }, position = m.e.position, surface = m.e.surface })
+    player.create_local_flying_text({ text = { truncated and "ppd-flying.path-limit" or "ppd-flying.no-path", LIMIT_POLES * 5 }, position = m.e.position, surface = m.e.surface })
     return
   end
   for i = 1, math.min(5000, #path - 1) do
     local node, prev = path[i], path[i+1]
     rendering.draw_line({ color = { 1, 0.3, 0.2 }, width = 4, from = prev, to = node, surface = node.surface,
       time_to_live = 900, players = { player }, forces = {m.e.force} })
-    steps = steps + 1
   end
-  player.create_local_flying_text({ text = { "ppd-flying.path", steps }, position = m.e.position, surface = m.e.surface })
+  player.create_local_flying_text({ text = { "ppd-flying.path", #path - 1 }, position = m.e.position, surface = m.e.surface })
 end
 
 ---------------------------------------------------------------- energy map (chart layer)
@@ -96,7 +102,7 @@ local function players_list()
   local list = {}
   for pi in pairs(storage.emap_players) do
     local p = game.get_player(pi)
-    if p then
+    if p and p.connected then
       local f = p.force.index
       list[f] = list[f] or {}
       list[f][#list[f] + 1] = p
@@ -178,12 +184,15 @@ end
 
 -- called every 60 ticks: redraw one district (round robin) while somebody has the map on
 function M.tick()
-  if next(storage.emap_players) == nil then return end
+  if not next(storage.emap_players) then
+    if next(storage.emap) then M.clear_all() end
+    return
+  end
   local plist = players_list()
-  if not next(plist) then return end
+  if not next(plist) then M.clear_all(); return end
   local key = storage.emap_cursor
   if key ~= nil and storage.dist[key] == nil then key = nil end
-  key = next(storage.dist, key)
+  key = next(storage.dist, key) or next(storage.dist)
   storage.emap_cursor = key
   for did, objs in pairs(storage.emap) do
     if not storage.dist[did] then

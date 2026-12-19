@@ -6,6 +6,7 @@ Date: 2026-11-12
     - Research Cascade power transmission after T-80 to supply two or more separate lower-tier districts. Trunks in the total-load green zone earn up to 3/4/5 % on transit based on the share of green districts earning a bonus. Direct load still qualifies separately.
     - Publishes get_managed_interval_event after 3600 consecutive controller-measured ticks in a working green-zone district with positive non-transit consumption and net saving. Invalid samples, bypasses, loops and discontinuities reset the interval; energy formulas are unchanged.
   Optimizations:
+    - Reuse Dispatcher district and advisory rows, sort precomputed hourly readings and select the top producers and consumers without sorting the entire network. Share circuit output handling between meters and transformers.
     - Share the top-consumer reading between viewers of the same transformer during one refresh. The bypass tooltip explains when the controller stops feeding the district after rewiring.
     - Unregister old bushing IDs when relocating poles.
     - Check wire origins before repairing transformer links, without repeating no-op connects and disconnects or delaying repairs. Compare converter network membership without building a sorted signature each period.
@@ -34,6 +35,9 @@ Date: 2026-11-12
     - Placed transformers move their bushing poles to the new tips on load and keep their wires.
   Bugfixes:
     - Pass numbers as strings in regulation effects and transformer tooltips to prevent prototype loading errors.
+    - Include all qualities in grid readings. Split history intervals at the five-second boundaries and share the automatic feedback correction across banks on a district.
+    - Refresh live names and readings in the automation queue and map. Expose all 500 journal slots in pages and estimate drill relief on the selected input bus.
+    - Track cloned parts and blueprint connections, guard controls by force, keep other death-ghost tags, and use startup values in transformer tooltips and regulation upgrades.
     - Separate copper terminals from power-exchange networks, validate district commands and restore blueprint switch ports. Scope map overlays by force, retire the last frame and combine bounded force histories. Base load-bank advice and grid readings on their stated interval; correct tutorial availability, example settings and name sort direction.
     - Allocate a separate helper surface on a name collision. Only hide or retire surfaces created for that district; keep healthy legacy helpers and preserve surviving buffers when repairing them.
     - Ignore destruction notifications for non-entities even when their identifier matches a transformer, load bank or meter.

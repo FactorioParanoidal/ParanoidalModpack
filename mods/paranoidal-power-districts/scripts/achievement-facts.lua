@@ -5,7 +5,8 @@ function M.get_event() return event end
 function M.reset(record) if record then record.achievement_interval = nil end end
 function M.sample(lead, members, group, tick, status, enabled, nominal, fraction, draw, saving, period)
   local dt = lead._dt
-  local valid = enabled and not group.bypass and not group.loop and not group.conv and status == "zone"
+  local valid = enabled and #members == #group.units and lead.unit == group.lead
+    and not group.bypass and not group.loop and not group.conv and status == "zone"
     and nominal > 0 and fraction > 0 and draw > 0 and lead._achievement_lt ~= nil
     and dt > 0 and dt <= period * 2 and tick - lead._achievement_lt == dt
   local supplied = 0
@@ -17,7 +18,12 @@ function M.sample(lead, members, group, tick, status, enabled, nominal, fraction
     end
   end
   if not valid or supplied <= 0 then M.reset(lead);return end
-  local signature = table.concat(group.units, ",")
+  -- Group membership is immutable until the next topology rebuild.
+  local signature = group.interval_signature
+  if not signature then
+    signature = table.concat(group.units, ",")
+    group.interval_signature = signature
+  end
   local interval = lead.achievement_interval
   if not interval or interval.force ~= lead.force or interval.district ~= lead.did
     or interval.signature ~= signature or interval.last_tick ~= lead._achievement_lt then

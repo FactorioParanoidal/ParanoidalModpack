@@ -53,12 +53,15 @@ function M.on_pole_built(pole, player)
   local pp = pole.position
   for i, c in ipairs(conns) do
     local o = c.target.owner.position
-    targets[i] = { con = c.target, origin = c.origin, d = (o.x - pp.x) ^ 2 + (o.y - pp.y) ^ 2 }
+    targets[i] = { con = c.target, origin = c.origin, index = i, d = (o.x - pp.x) ^ 2 + (o.y - pp.y) ^ 2 }
   end
   for _, x in ipairs(targets) do con.disconnect_from(x.con, x.origin) end
   local nets = {}
   for _, x in ipairs(targets) do
-    x.id = x.con.owner.electric_network_id
+    -- Switches have two independent copper terminals. The body alone cannot
+    -- identify which physical subnetwork the detached wire belonged to.
+    local sub = x.con.electric_network
+    x.id = sub and sub.id
     if x.id then nets[x.id] = true end
   end
   local forbid = {}
@@ -73,7 +76,10 @@ function M.on_pole_built(pole, player)
       end
     end
   end
-  table.sort(targets, function(x, y) return x.d < y.d end)
+  table.sort(targets, function(x, y)
+    if x.d == y.d then return x.index < y.index end
+    return x.d < y.d
+  end)
   local joined = {}
   local blocked
   for _, x in ipairs(targets) do
@@ -88,9 +94,8 @@ function M.on_pole_built(pole, player)
         end
       end
     end
-    if ok then
-      con.connect_to(x.con, false, x.origin)
-      if x.id then joined[x.id] = true end
+    if ok and (con.connect_to(x.con, false, x.origin) or con.is_connected_to(x.con, x.origin)) and x.id then
+      joined[x.id] = true
     end
   end
   if blocked then

@@ -7,6 +7,7 @@ local S = require("shared")
 local state = require("scripts.state")
 local build = require("scripts.build")
 local journal = require("scripts.journal")
+local circuit = require("scripts.circuit")
 local U = require("scripts.util")
 
 local M = {}
@@ -149,14 +150,14 @@ local function automation(t, by_in, groups_of_in)
           ns.low = ns.low or t
           if a.shed and t - ns.low >= 180 and t - (ns.act or -1e9) >= 180 then
             -- shed the next district in the queue
-            local rank = {}
-            for i, did in ipairs(a.queue) do rank[did] = i end
-            local best, best_rank
+            local rank = state.shed_ranks(a.queue)
+            local best, first
             for _, g in ipairs(groups_of_in[net] or {}) do
               local lead = tr[g.lead]
-              if lead and not lead.off and not lead.shed and (lead.prio == 3 or (lead.prio == 2 and lead.can_shed)) then
-                local r = rank[lead.did] or (1e6 + (lead.prio == 3 and 0 or 1e5) + lead.did)
-                if not best_rank or r < best_rank then best, best_rank = g, r end
+              local ds = lead and st.dist[lead.did]
+              if lead and not lead.off and not lead.shed and not (ds and ds.status == "off_circuit")
+                and state.can_shed(lead) and (not first or state.shed_before(lead, first, rank)) then
+                best, first = g, lead
               end
             end
             if best then
@@ -206,12 +207,13 @@ local function automation(t, by_in, groups_of_in)
           end
         end
       end
+      if not sat or not f.has_auto then ns.high, ns.low = nil, nil end
       if not f.has_auto then
         -- without the research nothing stays shed
         for _, g in ipairs(groups_of_in[net] or {}) do
           for _, u in ipairs(g.units) do
             local m = tr[u]
-            if m then m.shed = nil end
+            if m then m.shed, m.shed_load = nil, nil end
           end
         end
       end
@@ -248,10 +250,20 @@ local function bank_network(e, cache)
   end
   return key
 end
+M.bank_network = bank_network
+
+local function set_bank(lb, w)
+  if lb.cur == w then return end
+  lb.cur = w
+  local pt = w / 60
+  lb.eei.power_usage = pt
+  lb.eei.electric_buffer_size = max(pt * 4, 1)
+end
 
 local function load_banks()
   local st = storage
-  local cache = {}
+  if not next(st.lb) then st.meter_banks = nil; return end
+  local cache, auto = {}, {}
   st.meter_banks = {}
   for unit, lb in pairs(st.lb) do
     local e = lb.e
@@ -260,25 +272,28 @@ local function load_banks()
     elseif build.ensure_load_bank(lb) then
       lb.did = st.out2did[bank_network(lb.eei, cache)]
       if lb.did then st.meter_banks[lb.did] = true end
-      local w = 0
       if lb.mode == 1 then
-        w = lb.w
+        set_bank(lb, lb.w)
       elseif lb.mode == 2 then
         local v = e.get_signal({ type = "virtual", name = "signal-W" }, RED, GREEN)
-        w = U.clamp(v * 1000, 0, S.LOAD_BANK_MAX)
+        set_bank(lb, U.clamp(v * 1000, 0, S.LOAD_BANK_MAX))
       else
         local ds = lb.did and st.dist[lb.did]
-        if ds and ds.N > 0 and not ds.off and ds.status ~= "limit" and ds.status ~= "noinput" then
-          -- half a step towards the lower zone border + 1 % (the effect shows one period later; a full step would
-          -- swing); converges to (target - machines) when the bank draws fully
-          w = U.clamp((lb.cur or 0) + 0.5 * (ds.lo * 1.01 * ds.N - ds.Lnow) * 60, 0, S.LOAD_BANK_MAX)
+        if ds and ds.N and ds.N > 0 and not ds.off and ds.status ~= "limit" and ds.status ~= "noinput" then
+          local banks = auto[lb.did]
+          if not banks then banks = {}; auto[lb.did] = banks end
+          banks[#banks + 1] = lb
+        else
+          set_bank(lb, 0)
         end
       end
-      lb.cur = w
-      local pt = w / 60
-      lb.eei.power_usage = pt
-      lb.eei.electric_buffer_size = max(pt * 4, 1)
     end
+  end
+  -- A single feedback step per district, not one full correction per bank.
+  for did, banks in pairs(auto) do
+    local ds = st.dist[did]
+    local step = 0.5 * (ds.lo * 1.01 * ds.N - ds.Lnow) * 60 / #banks
+    for _, lb in ipairs(banks) do set_bank(lb, U.clamp((lb.cur or 0) + step, 0, S.LOAD_BANK_MAX)) end
   end
 end
 
@@ -291,8 +306,14 @@ local function gather_one(unit, m, t, P, cache)
     return
   end
   local pin, pout = m.pin, m.pout
-  if not (pin and pin.valid and pout and pout.valid and m.ein and m.ein.valid and m.eout and m.eout.valid) then
-    if not build.ensure_parts(m) then return end
+  if not (pin and pin.valid and pout and pout.valid and m.ein and m.ein.valid and m.eout and m.eout.valid
+    and m.ain and m.ain.valid and m.aout and m.aout.valid) then
+    if not build.ensure_parts(m) then
+      if m.gathered then storage.topo_dirty = true end
+      m.gathered, m.feed_net, m.load_net = false, nil, nil
+      achievement_facts.reset(m)
+      return
+    end
     pin, pout = m.pin, m.pout
   end
   local a, b = pin.electric_network, pout.electric_network
@@ -304,11 +325,15 @@ local function gather_one(unit, m, t, P, cache)
     storage.topo_dirty = true
   end
   local period_no = floor(t / P)
-  if (period_no + unit) % 30 == 0 then
-    if m.ain and m.ain.valid and m.aout and m.aout.valid then build.check_links(m) else build.ensure_parts(m) end
+  if (period_no + unit) % 30 == 0 and m.link_period ~= period_no then
+    build.check_links(m)
+    m.link_period = period_no
   end
   -- wire marks: every period while a bushing has no wire (the icon goes at once), else every 5th period
-  if m.win ~= true or m.wout ~= true or (period_no + unit) % 5 == 1 then M.update_marks(m) end
+  if m.win ~= true or m.wout ~= true or ((period_no + unit) % 5 == 1 and m.mark_period ~= period_no) then
+    M.update_marks(m)
+    m.mark_period = period_no
+  end
   m.gathered = true
 end
 
@@ -327,7 +352,7 @@ function M.gather_slice(t)
   if n == 0 then return end
   local P = st.period
   local per = math.ceil(n / P)
-  local i, cache = st.oi or 1, {}
+  local i, cache = st.oi or 1, per > 1 and {} or nil
   local tr = st.tr
   for _ = 1, per do
     if i > n then i = 1 end
@@ -390,7 +415,9 @@ local function rebuild(t, conv_nets)
     local inn, out = m.feed_net, m.load_net
     if m.gathered and tr[unit] then
       local bypass = (inn == nil or out == nil or inn == out)
+      m.bypass = bypass
       if bypass then
+        m.loop = false
         list[#list + 1] = { key = "b" .. unit, units = { unit }, lead = unit, bypass = true }
       else
         local g = groups[out]
@@ -460,7 +487,7 @@ local function rebuild(t, conv_nets)
       end
       lead = tr[g.lead]
       if #g.units > 1 or lead.did == nil then g.multi = true end
-      if used_did[lead.did] then
+      if not lead.did or used_did[lead.did] then
         local did, dnum = state.new_did(lead.force)
         lead.did, lead.dnum = did, dnum
         if lead.name then lead.name = lead.name .. " 2" end
@@ -481,7 +508,7 @@ local function rebuild(t, conv_nets)
             m.tap, m.tap_auto = lead.tap, lead.tap_auto
             build.apply_limits(m)
           end
-          if lead.shed and not m.shed then m.shed, m.shed_load = lead.shed, lead.shed_load end
+          m.shed, m.shed_load = lead.shed, lead.shed_load
         end
         if m.loop then g.loop = true end
       end
@@ -582,38 +609,8 @@ end
 
 local SIGNALS = { "signal-L", "signal-P", "signal-B", "signal-D", "signal-S", "signal-A" }
 
-local function write_signals(m, values)
-  local cache = m.sigc
-  if cache and values then
-    local same = true
-    for i = 1, 6 do
-      if cache[i] ~= values[i] then
-        same = false
-        break
-      end
-    end
-    if same then return end
-  end
-  local cb = m.e.get_or_create_control_behavior()
-  if not cb then return end
-  if cb.sections_count == 0 then cb.add_section() end
-  local sec = cb.get_section(1)
-  if not sec then return end
-  if values then
-    local filters = {}
-    for i = 1, 6 do
-      filters[i] = { value = { type = "virtual", name = SIGNALS[i], quality = "normal" }, min = values[i] }
-    end
-    sec.filters = filters
-  else
-    sec.filters = {}
-  end
-  m.sigc = values
-end
-
 function M.clear_signals(m)
-  write_signals(m, nil)
-  m.sigc = nil
+  circuit.publish(m, SIGNALS, false)
 end
 
 -- Status lamp on the front (0.2.1): the colour of the status diode (green - all right, yellow - out of the green zone
@@ -656,7 +653,8 @@ M.lamp = lamp
 local function set_status(m, status)
   if m.status == status then
     -- transformers of 0.2.0 saves and ones whose marks were rebuilt get the lamp on the next pass
-    if not (m.lamp_lens and m.lamp_lens.valid) then lamp(m, status) end
+    if not (m.lamp_lens and m.lamp_lens.valid and m.lamp_halo and m.lamp_halo.valid
+      and m.lamp_light and m.lamp_light.valid) then lamp(m, status) end
     return false
   end
   m.status = status
@@ -735,30 +733,36 @@ end
 
 ---------------------------------------------------------------- districts
 
+local function close_slot(lead)
+  if (lead.n5 or 0) == 0 then return end
+  local v = lead.a5 / lead.n5
+  lead.a5, lead.n5 = 0, 0
+  push(lead.h5, v)
+  lead.a60, lead.n60 = (lead.a60 or 0) + v, (lead.n60 or 0) + 1
+  if lead.n60 < 12 then return end
+  local v60 = lead.a60 / lead.n60
+  push(lead.h60, v60)
+  lead.a60, lead.n60 = 0, 0
+  lead.a600, lead.n600 = (lead.a600 or 0) + v60, (lead.n600 or 0) + 1
+  if lead.n600 >= 10 then
+    push(lead.h600, lead.a600 / lead.n600)
+    lead.a600, lead.n600 = 0, 0
+  end
+end
+
 local function history(lead, r, dt, t)
-  lead.a5 = (lead.a5 or 0) + r * dt
-  lead.n5 = (lead.n5 or 0) + dt
-  local slot = floor(t / 300)
-  if lead.s5 ~= slot then
-    if lead.s5 and lead.n5 > 0 then
-      local v = lead.a5 / lead.n5
-      push(lead.h5, v)
-      lead.a60 = (lead.a60 or 0) + v
-      lead.n60 = (lead.n60 or 0) + 1
-      if lead.n60 >= 12 then
-        local v60 = lead.a60 / lead.n60
-        push(lead.h60, v60)
-        lead.a60, lead.n60 = 0, 0
-        lead.a600 = (lead.a600 or 0) + v60
-        lead.n600 = (lead.n600 or 0) + 1
-        if lead.n600 >= 10 then
-          push(lead.h600, lead.a600 / lead.n600)
-          lead.a600, lead.n600 = 0, 0
-        end
-      end
-    end
-    lead.s5 = slot
-    lead.a5, lead.n5 = 0, 0
+  -- The reading describes [t-dt, t), not the bucket that contains t. Split
+  -- non-dividing periods at the boundary, and never backfill a long absence.
+  local start = t - min(dt, 2 * storage.period)
+  while start < t do
+    local slot = floor(start / 300)
+    if lead.s5 ~= slot then close_slot(lead); lead.s5 = slot end
+    local boundary = (slot + 1) * 300
+    local stop = min(t, boundary)
+    lead.a5 = (lead.a5 or 0) + r * (stop - start)
+    lead.n5 = (lead.n5 or 0) + (stop - start)
+    if stop == boundary then close_slot(lead); lead.s5 = slot + 1 end
+    start = stop
   end
 end
 
@@ -808,7 +812,8 @@ local function bypass_group(g, t)
     journal.add(m.force, "wire", "alarm", { "ppd-journal.bypass", name_of(m) }, m)
   end
   journal.current(m, { "ppd-journal.bypass", name_of(m) })
-  if m.sig then write_signals(m, { 0, 0, 0, 0, 6, 0 }) end
+  if m.sig then circuit.publish(m, SIGNALS, false, 0, 0, 0, 0, 6, 0)
+  elseif m.sigc then M.clear_signals(m) end
   if m.label then drop_label(m) end
 end
 
@@ -816,17 +821,19 @@ function M.process(g, t)
   if g.bypass then return bypass_group(g, t) end
   local st = storage
   local tr = st.tr
-  local members = {}
+  local members, lead = {}, nil
   for _, u in ipairs(g.units) do
     local m = tr[u]
-    if m and m.e.valid and m.ein and m.ein.valid and m.eout and m.eout.valid then members[#members + 1] = m end
+    if m and m.e.valid and m.ein and m.ein.valid and m.eout and m.eout.valid and m.gathered ~= false then
+      members[#members + 1] = m
+      if u == g.lead then lead = m end
+    end
   end
   if #members == 0 then
     for _, unit in ipairs(g.units) do achievement_facts.reset(tr[unit]) end
     return
   end
-  local lead = tr[g.lead]
-  if not (lead and lead.e.valid) then lead = members[1] end
+  lead = lead or members[1]
   local f = state.force(lead.force)
   local has_auto = f.has_auto
 
@@ -839,6 +846,7 @@ function M.process(g, t)
     else
       m.cond_off = false
     end
+    if m.shed and (not has_auto or not state.can_shed(lead)) then m.shed, m.shed_load = nil, nil end
     -- District-wide precedence is manual > automatic > circuit, regardless of member order.
     if m.off then off = "off_manual"
     elseif m.shed and off ~= "off_manual" then off = "off_auto"
@@ -1082,9 +1090,6 @@ function M.process(g, t)
   end
   f.saved = f.saved + saved_j
   f.saved_acc = (f.saved_acc or 0) + saved_sum
-  -- The managed-district achievement still requires direct load and direct net savings.
-  achievement_facts.sample(lead, members, g, t, status, direct_zone, N, fr, drate, saved_j - transit_saved, st.period)
-
   -- district summary for the windows, the advisor and the load banks
   local prev = ds.status
   ds.did, ds.lead, ds.force, ds.units = lead.did, lead.unit, lead.force, g.units
@@ -1111,7 +1116,8 @@ function M.process(g, t)
       local stats = net.statistics
       if stats and stats.valid then
         local amount = stats.get_input_count(S.LOAD_BANK_EEI)
-        if previous and previous.net == net and previous.rev == st.rebuilds and previous.lead == lead.unit
+        if previous and previous.net and previous.net.valid and previous.net == net
+          and previous.rev == st.rebuilds and previous.lead == lead.unit
           and previous.tick == lead._achievement_lt and t > previous.tick and amount >= previous.amount then
           ds.bank_rate = (amount - previous.amount) / (t - previous.tick)
         end
@@ -1126,7 +1132,7 @@ function M.process(g, t)
   ds.out_net = g.key
   ds.dem, ds.boosting, ds.tap = dem_all or ds.dem, boosting, lead.tap or 0
   if zone then ds.zone_since = ds.zone_since or t else ds.zone_since = nil end
-  history(lead, r, members[1]._dt, t)
+  history(lead, r, lead._dt, t)
 
   local alert_key = ACTIVE_ALERT_KEYS[status]
   local alert_message = alert_key and { alert_key, name_of(lead) } or nil
@@ -1186,13 +1192,15 @@ function M.process(g, t)
     if m.win == false then s = "nowire_in" elseif m.wout == false then s = "nowire_out" end
     set_status(m, s)
     if m.sig then
-      write_signals(m, { pct, floor(L * 0.06 + 0.5), floor((m.b or 0) * 1000 + 0.5), floor(d_kw + 0.5),
-        M.STATUS[s].code, floor(A * 100 + 0.5) })
+      circuit.publish(m, SIGNALS, false, pct, L * 0.06, (m.b or 0) * 1000, d_kw, M.STATUS[s].code, A * 100)
     elseif m.sigc then
       M.clear_signals(m)
     end
     if m.label then drop_label(m) end
   end
+  -- Listeners can change the world synchronously: publish only after committing
+  -- the district snapshot, and do not touch the member entities afterwards.
+  achievement_facts.sample(lead, members, g, t, status, direct_zone, N, fr, drate, saved_j - transit_saved, st.period)
 end
 
 function M.on_tick(t)

@@ -49,22 +49,27 @@ function G.bar_color(bar, c)
   bar.style.color = { r = c[1], g = c[2], b = c[3] }
 end
 
--- replace all children of a flow with label lines; each item { msg, level }
+-- Reuse advisory rows across refreshes; each item { msg, level }.
 local LEVEL_SPRITE = { ok = "utility/status_working", warn = "utility/status_yellow", bad = "utility/status_not_working" }
 function G.lines(parent, items, width)
-  parent.clear()
-  for _, it in ipairs(items) do
-    local row = parent.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "top"
-    row.style.horizontal_spacing = 6
-    if it.level then
-      local s = row.add({ type = "sprite", sprite = LEVEL_SPRITE[it.level] or LEVEL_SPRITE.warn })
-      s.style.top_margin = 3
+  local rows = parent.children
+  if rows[1] and not rows[1].ppd_text then parent.clear(); rows = {} end
+  for i, it in ipairs(items) do
+    local row = rows[i]
+    if not row then
+      row = parent.add({ type = "flow", direction = "horizontal" })
+      row.style.vertical_align = "top"
+      row.style.horizontal_spacing = 6
+      row.add({ type = "sprite", name = "ppd_level", sprite = LEVEL_SPRITE.warn }).style.top_margin = 3
+      local l = row.add({ type = "label", name = "ppd_text" })
+      l.style.single_line = false
+      if width then l.style.maximal_width = width end
     end
-    local l = row.add({ type = "label", caption = it.msg })
-    l.style.single_line = false
-    if width then l.style.maximal_width = width end
+    row.ppd_level.visible = it.level ~= nil
+    if it.level then row.ppd_level.sprite = LEVEL_SPRITE[it.level] or LEVEL_SPRITE.warn end
+    row.ppd_text.caption = it.msg
   end
+  for i = #rows, #items + 1, -1 do rows[i].destroy() end
 end
 
 return G

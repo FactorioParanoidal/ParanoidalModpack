@@ -31,28 +31,47 @@ end
 -- power from J/tick
 function U.tpower(j) return U.power(j * 60) end
 
--- Network consumption in J/tick, averaged over the last minute by the engine.
-function U.minute_load(stats, omit)
-  local query = { category = "input", precision_index = defines.flow_precision_index.one_minute }
-  local load = 0
-  if omit then
-    -- Include all qualities of ordinary consumers; the hidden transformer inputs
-    -- are excluded by prototype name, not by a possibly stale district id.
-    for quality, counts in pairs(stats.input_quality_counts) do
-      for name in pairs(counts) do
-        if not omit[name] then
-          query.name = {name = name, quality = quality}
-          load = load + stats.get_flow_count(query)
-        end
+-- A string FlowStatisticsID means normal quality only. Read each quality once,
+-- combine by prototype for display, and never keep LuaFlowStatistics between passes.
+local function flow(stats, category, precision, omit, totals)
+  if not (stats and stats.valid) then return 0 end
+  local counts = category == "input" and stats.input_quality_counts or stats.output_quality_counts
+  local id = {}
+  local query = {category = category, precision_index = precision, name = id}
+  local total = 0
+  for quality, names in pairs(counts) do
+    id.quality = quality
+    for name in pairs(names) do
+      if not (omit and omit[name]) then
+        id.name = name
+        local value = stats.get_flow_count(query)
+        total = total + value
+        if totals and value > 0 then totals[name] = (totals[name] or 0) + value end
       end
     end
-  else
-    for name in pairs(stats.input_counts) do
-      query.name = name
-      load = load + stats.get_flow_count(query)
-    end
   end
-  return load
+  return total
+end
+
+function U.minute_load(stats, omit)
+  return flow(stats, "input", defines.flow_precision_index.one_minute, omit)
+end
+
+-- The total includes the tail; the UI needs only three to six sorted rows.
+function U.top_flow(stats, category, precision, limit, omit)
+  local totals, top = {}, {}
+  local total = flow(stats, category, precision, omit, totals)
+  for name, value in pairs(totals) do
+    local i = #top + 1
+    while i > 1 do
+      local prev = top[i - 1]
+      if prev.v > value or (prev.v == value and prev.name < name) then break end
+      if i <= limit then top[i] = prev end
+      i = i - 1
+    end
+    if i <= limit then top[i] = {name = name, v = value} end
+  end
+  return top, total
 end
 
 function U.energy(j)

@@ -1,6 +1,7 @@
 -- Building, repairing and removing transformers and load banks with their hidden parts.
 local S = require("shared")
 local state = require("scripts.state")
+local circuit = require("scripts.circuit")
 local util = require("__core__/lualib/util")
 
 local M = {}
@@ -187,8 +188,16 @@ function M.size_buffers(m)
   local cap = top * (2 * storage.period + 10)
   m.cap = cap
   m.idle = tier.nominal * S.IDLE * (f.amorphous and S.AMORPHOUS or 1) / 60
-  if m.ein and m.ein.valid then m.ein.electric_buffer_size = cap end
-  if m.eout and m.eout.valid then m.eout.electric_buffer_size = cap end
+  if m.ein and m.ein.valid then
+    m.ein.electric_buffer_size = cap
+    if m.ie_last and m.ie_last > cap then m.ie_last = cap end
+  end
+  if m.eout and m.eout.valid then
+    m.eout.electric_buffer_size = cap
+    -- A smaller buffer is not delivered energy. Keep only the measurable part
+    -- of the last output baseline after a period/research change.
+    if m.lo and m.lo > cap then m.lo = cap end
+  end
   M.apply_limits(m)
 end
 
@@ -202,7 +211,7 @@ end
 function M.set_rate(m, rate)
   if rate < 0 then rate = 0 elseif rate > m.max_rate then rate = m.max_rate end
   local old = m.rate
-  if old and math.abs(rate - old) <= old * 0.001 + 1 then return end
+  if old and old <= m.max_rate and ((rate == 0) == (old == 0)) and math.abs(rate - old) <= old * 0.001 + 1 then return end
   m.rate = rate
   if m.ein and m.ein.valid then m.ein.input_flow_limit = rate end
 end
@@ -230,10 +239,12 @@ function M.ensure_parts(m)
   local tier = S.TIERS[m.tier]
   -- a recreated bushing loses its "plug here" icon with it: m.win/m.wout = nil makes the next check redraw it
   if not (m.pin and m.pin.valid) then
+    if storage.bush and m.pin_unit then storage.bush[m.pin_unit] = nil end
     m.pin = make(surface, S.POLE_IN, offset(pos, S.TIP_IN), force)
     m.win = nil
   end
   if not (m.pout and m.pout.valid) then
+    if storage.bush and m.pout_unit then storage.bush[m.pout_unit] = nil end
     m.pout = make(surface, S.POLE_OUT, offset(pos, S.TIP_OUT), force)
     m.wout = nil
   end
@@ -256,7 +267,8 @@ function M.ensure_parts(m)
         break
       end
     end
-    ensure_chunk(alt, pos)
+    ensure_chunk(alt, apin)
+    if math.floor(apin.x / 32) ~= math.floor(apout.x / 32) then ensure_chunk(alt, apout) end
   end
   if not (m.ain and m.ain.valid) then m.ain = make(alt, S.POLE_ALT, apin, force) end
   if not (m.aout and m.aout.valid) then m.aout = make(alt, S.POLE_ALT, apout, force) end
@@ -287,7 +299,9 @@ function M.ensure_parts(m)
   if held then
     m.ein.energy = math.min(held.input, m.ein.electric_buffer_size)
     m.eout.energy = math.min(held.output, m.eout.electric_buffer_size)
-    m.ie_last = m.ein.energy
+    m.ie_last, m.lo = m.ein.energy, m.eout.energy
+    m.lt = game.tick
+    m.achievement_interval = nil
     m.move_buffers = nil
   end
   local wires = m.move_wires
@@ -329,7 +343,7 @@ local function apply_tags(m, tags)
   if t.guard ~= nil then m.guard = t.guard and true or false end
   if t.msg == "all" or t.msg == "alarms" or t.msg == "none" then m.msg = t.msg end
   m.sig = t.sig and true or false
-  if type(t.cond) == "table" then m.cond = t.cond end
+  if type(t.cond) == "table" then m.cond = circuit.condition(t.cond) end
   local taps = state.force(m.force).taps or 0
   if type(t.tap) == "number" then m.tap = math.max(-taps, math.min(taps, math.floor(t.tap + 0.5))) end
   m.tap_auto = t.tap_auto and true or false
@@ -369,15 +383,24 @@ end
 -- bushing pole unit_number -> its transformer and side (blueprint wires between two transformers)
 function M.register_bushings(m)
   storage.bush = storage.bush or {}
-  if m.pin and m.pin.valid then storage.bush[m.pin.unit_number] = { u = m.unit, s = "i" } end
-  if m.pout and m.pout.valid then storage.bush[m.pout.unit_number] = { u = m.unit, s = "o" } end
+  if m.pin and m.pin.valid then
+    m.pin_unit = m.pin.unit_number
+    storage.bush[m.pin_unit] = { u = m.unit, s = "i" }
+  end
+  if m.pout and m.pout.valid then
+    m.pout_unit = m.pout.unit_number
+    storage.bush[m.pout_unit] = { u = m.unit, s = "o" }
+  end
 end
 
 function M.destroy_parts(m)
-  for _, k in ipairs({ "pin", "pout" }) do
-    local p = m[k]
-    if p and p.valid and storage.bush then storage.bush[p.unit_number] = nil end
+  if storage.bush then
+    local pin = m.pin_unit or (m.pin and m.pin.valid and m.pin.unit_number)
+    local pout = m.pout_unit or (m.pout and m.pout.valid and m.pout.unit_number)
+    if pin then storage.bush[pin] = nil end
+    if pout then storage.bush[pout] = nil end
   end
+  m.pin_unit, m.pout_unit = nil, nil
   for _, k in ipairs({ "pin", "pout", "ain", "aout", "ein", "eout" }) do
     local x = m[k]
     if x and x.valid then x.destroy() end
@@ -481,30 +504,19 @@ end
 
 -- our combinators output only what the script writes: drop sections that came from a blueprint, a pasted vanilla
 -- combinator or anything else (removing a section never touches a shared logistic group)
-function M.reset_signals(entity)
-  local cb = entity.valid and entity.get_control_behavior()
-  if not cb then return end
-  for i = cb.sections_count, 1, -1 do pcall(cb.remove_section, i) end
-  cb.enabled = true
-end
+M.reset_signals = circuit.reset
 
 function M.add_load_bank(entity, tags)
   local unit = entity.unit_number
   if storage.lb[unit] then return storage.lb[unit] end
   M.reset_signals(entity)
-  local eei = entity.surface.create_entity({ name = S.LOAD_BANK_EEI, position = entity.position, force = entity.force,
-    create_build_effect_smoke = false })
-  if eei then
-    eei.destructible = false
-    eei.power_usage = 0
-    eei.electric_buffer_size = 1
-  end
   local t = tags and tags.ppd
   if type(t) ~= "table" then t = {} end
-  local lb = { e = entity, eei = eei, unit = unit, force = entity.force.index,
+  local lb = { e = entity, unit = unit, force = entity.force.index,
     mode = (t.mode == 1 or t.mode == 2 or t.mode == 3) and t.mode or 1,
     w = type(t.w) == "number" and math.max(0, math.min(S.LOAD_BANK_MAX, t.w)) or 0, cur = 0 }
   storage.lb[unit] = lb
+  M.ensure_load_bank(lb)
   script.register_on_object_destroyed(entity)
   return lb
 end
@@ -523,13 +535,11 @@ function M.ensure_load_bank(lb)
   lb.eei = e.surface.create_entity({ name = S.LOAD_BANK_EEI, position = e.position, force = e.force, create_build_effect_smoke = false })
   if lb.eei then
     lb.eei.destructible = false
-    if lb.move_energy then
-      local power = (lb.cur or 0) / 60
-      lb.eei.power_usage = power
-      lb.eei.electric_buffer_size = math.max(power * 4, 1)
-      lb.eei.energy = math.min(lb.move_energy, lb.eei.electric_buffer_size)
-      lb.move_energy = nil
-    end
+    local power = (lb.cur or 0) / 60
+    lb.eei.power_usage = power
+    lb.eei.electric_buffer_size = math.max(power * 4, 1)
+    lb.eei.energy = math.min(lb.move_energy or 0, lb.eei.electric_buffer_size)
+    lb.move_energy = nil
   end
   return lb.eei ~= nil
 end

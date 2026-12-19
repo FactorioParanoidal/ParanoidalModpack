@@ -3,6 +3,7 @@ local state = require("scripts.state")
 
 local M = {}
 local MAX = 500
+M.capacity = MAX
 local ICON = { type = "virtual", name = "signal-lightning" }
 local JOURNAL_ONLY = {
   ["ppd-journal.zone-in"] = true,
@@ -29,8 +30,10 @@ function M.add(force_index, kind, level, msg, m, entity)
   if setting == "none" or (setting == "alarms" and level ~= "alarm") then return end
   local force = game.forces[force_index]
   if not force then return end
-  local already_shown = m and m.current_alert_message
-    and serpent.line(m.current_alert_message) == serpent.line(msg)
+  local current = m and m.current_alert_message
+  local already_shown = current and current[1] == msg[1] and current[3] == msg[3]
+    and (current[2] == msg[2] or (type(current[2]) == "table" and type(msg[2]) == "table"
+      and current[2][1] == "ppd-name.default" and msg[2][1] == current[2][1] and current[2][2] == msg[2][2]))
   for _, player in pairs(force.connected_players) do
     if ent and ent.valid and not already_shown then player.add_custom_alert(ent, ICON, msg, true) end
     if setting == "all" then player.print({ "", "[img=virtual-signal/signal-lightning] ", msg }, { skip = defines.print_skip.if_visible }) end
@@ -38,11 +41,12 @@ function M.add(force_index, kind, level, msg, m, entity)
 end
 
 function M.clear_alerts(m, message)
-  if not (m and m.e and m.e.valid) then return end
-  local force = game.forces[m.force]
-  if not force then return end
-  for _, player in pairs(force.players) do
-    player.remove_alert({ entity = m.e, type = defines.alert_type.custom, icon = ICON, message = message })
+  if not m then return end
+  local force = m.e and m.e.valid and game.forces[m.force]
+  if force then
+    for _, player in pairs(force.players) do
+      player.remove_alert({ entity = m.e, type = defines.alert_type.custom, icon = ICON, message = message })
+    end
   end
   if not message or message == m.current_alert_message then
     m.current_alert_message, m.current_alert_key, m.current_alert_tick = nil, nil, nil
@@ -91,6 +95,8 @@ function M.list(force_index, kind, limit)
   local f = state.force(force_index)
   local out = {}
   local n = math.min(f.jn, MAX)
+  limit = limit or MAX
+  if limit <= 0 then return out end
   for i = 0, n - 1 do
     local idx = (f.jn - 1 - i) % MAX + 1
     local e = f.journal[idx]

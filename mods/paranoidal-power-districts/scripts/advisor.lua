@@ -21,7 +21,10 @@ local function combos()
       COMBOS[#COMBOS + 1] = { n = (a.nominal + b.nominal) / 60, label = { "", "Т-", a.key, " + Т-", b.key }, tiers = { i, j } }
     end
   end
-  table.sort(COMBOS, function(x, y) return x.n < y.n end)
+  table.sort(COMBOS, function(x, y)
+    if x.n ~= y.n then return x.n < y.n end
+    return #x.tiers < #y.tiers -- prefer a single transformer for the same nominal
+  end)
   return COMBOS
 end
 
@@ -151,20 +154,16 @@ function M.district(ds)
 end
 
 -- top consumers of a district network (5 s average), excluding hidden parts
+local hidden_inputs = { [S.METER_EEI] = true }
+for _, tier in ipairs(S.TIERS) do hidden_inputs[tier.eei_in] = true end
 function M.top_consumers(m, count)
   local pole = m.pout
   if not (pole and pole.valid) then return {} end
-  local stats = pole.electric_network_statistics
-  if not stats then return {} end
-  local list = {}
-  for name in pairs(stats.input_counts) do
-    local v = stats.get_flow_count({ name = name, category = "input", precision_index = defines.flow_precision_index.five_seconds })
-    if v > 0 then list[#list + 1] = { name = name, v = v } end
+  local top = U.top_flow(pole.electric_network_statistics, "input", defines.flow_precision_index.five_seconds, count, hidden_inputs)
+  for _, row in ipairs(top) do
+    if row.name == S.LOAD_BANK_EEI then row.name = S.LOAD_BANK end
   end
-  table.sort(list, function(a, b) return a.v > b.v end)
-  local out = {}
-  for i = 1, math.min(count, #list) do out[i] = list[i] end
-  return out
+  return top
 end
 
 return M

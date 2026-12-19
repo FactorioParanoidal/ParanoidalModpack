@@ -60,8 +60,8 @@ surface.always_day = true
 
 function S.fail(message)
   if S.err then return end
-  S.err = tostring(message)
-  pcall(log, "ppd tips simulation: " .. S.err)
+  S.err = type(message) == "table" and message or tostring(message)
+  pcall(log, {"", "ppd tips simulation: ", S.err})
   pcall(rendering.draw_text, {text = {"ppd-tips-sim.error", S.err}, surface = surface, target = S.cam or {0, 0},
     color = {1, 0.35, 0.35}, scale = 1.5, alignment = "center"})
 end
@@ -140,8 +140,8 @@ end
 
 -- Copper wires
 function S.wire(a, b)
-  local ok = a.get_wire_connector(COPPER, true).connect_to(b.get_wire_connector(COPPER, true), false)
-  if not ok then error("no wire " .. a.name .. " - " .. b.name) end
+  local from, to = a.get_wire_connector(COPPER, true), b.get_wire_connector(COPPER, true)
+  if not from.is_connected_to(to) and not from.connect_to(to, false) then error("no wire " .. a.name .. " - " .. b.name) end
 end
 function S.unwire(a, b)
   a.get_wire_connector(COPPER, true).disconnect_from(b.get_wire_connector(COPPER, true))
@@ -465,6 +465,9 @@ simulations.matching = simulation([=[
 S.run(function()
   S.camera({0.5, 0}, 1.35)
   S.board(-40, -24, 40, 24)
+  -- These three illustrated solutions and the accompanying text describe
+  -- the default width; a different startup width can make 52 MW fit directly.
+  K.hw = 0.10
   local MAX, LOAD, MORE, TAP = 100, 52, 76, 2
   local X0, X1 = -8.5, 15.5
   local function px(mw) return X0 + (X1 - X0) * math.min(mw, MAX) / MAX end
@@ -495,7 +498,7 @@ S.run(function()
   local title = S.text({0.5, -6.6}, "", {scale = 0.85})
   local note = S.text({0.5, 6.5}, "", {scale = 0.75, font = "default", color = {1, 0.9, 0.55}})
   local PHASE = 330
-  local load, shown = LOAD, LOAD
+  local shown = LOAD
   S.stats.phases, S.stats.verdicts = {}, {}
   local function set_row(row, mw, tap, split)
     local N = K.tiers[row.key].nominal * (1 + K.tap_step * tap)
@@ -575,6 +578,7 @@ S.run(function()
   if not acc_proto then error("no " .. ACC) end
   local source = acc_proto.electric_energy_source_prototype
   local A = source.get_output_flow_limit("normal") * 60 / 1e6 * ACC_N   -- MW
+  local charge_limit = source.get_input_flow_limit("normal") * 60 / 1e6 * ACC_N
   local EMAX = source.buffer_capacity / 1e6 * ACC_N                     -- MJ
   local tr = S.still(KEY, {-15, -5}, {-18, -7})
   local spots = {}
@@ -613,12 +617,11 @@ S.run(function()
   local ask_mean = (PEAK_N * PEAK_S + DIP_N * (CYCLE_S - PEAK_S)) * EACH / CYCLE_S
   local avg = ask_mean
   local avg_wo = (LIM * PEAK_S + DIP_N * EACH * (CYCLE_S - PEAK_S)) / CYCLE_S
-  local E, game_s = EMAX, 0
+  local E = EMAX
   S.stats.give, S.stats.charge, S.stats.min_avg, S.stats.max_avg, S.stats.max_wo = 0, 0, 2, 0, 0
   S.tick = function(t)
     local dt = SPEED / 60
-    game_s = game_s + dt
-    local peak = (game_s % CYCLE_S) >= CYCLE_S - PEAK_S  -- the dip first
+    local peak = ((t - 2) * SPEED) % (CYCLE_S * 60) >= (CYCLE_S - PEAK_S) * 60  -- the dip first
     local n = peak and PEAK_N or DIP_N
     S.switch(machines, n)
     if t % 300 == 0 then S.feed(machines) end
@@ -628,10 +631,13 @@ S.run(function()
       flow = -math.min(A, D - LIM, E / dt)
       T = LIM
     else
-      flow = math.min(A, LIM - D, (EMAX - E) / dt)
+      flow = math.min(charge_limit, LIM - D, (EMAX - E) / dt)
       T = D + flow
     end
     E = math.max(0, math.min(EMAX, E + flow * dt))
+    if t % 6 == 0 then
+      for _, acc in ipairs(accs) do acc.energy = E * 1e6 / ACC_N end
+    end
     avg = S.average(avg, T, SPEED)
     avg_wo = S.average(avg_wo, math.min(D, LIM), SPEED)
     local s = S.status(avg / N, T / N, N, avg)
@@ -662,7 +668,7 @@ S.run(function()
     result.text = {"ppd-tips-sim.smooth-result", cz, S.pct(avg / N), {"ppd-status." .. (zone and "zone" or s)},
       zone and {"ppd-tips-sim.bonus-short", S.pct(S.bonus(KEY, true))} or ""}
     without.text = {"ppd-tips-sim.smooth-without", S.pct(avg_wo / N), {"ppd-status." .. s_wo}, S.pct(LIM / (PEAK_N * EACH))}
-    if t % 15 == 0 then
+    if t % 30 == 0 then
       ask[#ask + 1], take[#take + 1] = D, T
       if #ask > POINTS then table.remove(ask, 1) table.remove(take, 1) end
       local k = #ask

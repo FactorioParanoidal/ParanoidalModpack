@@ -87,7 +87,9 @@ end
 local function connect(m, side, con)
   local pole = m[side == "i" and "pin" or "pout"]
   if not (pole and pole.valid and con and con.valid) then return false end
-  return pole.get_wire_connector(copper, true).connect_to(con, false, PLAYER)
+  local source = pole.get_wire_connector(copper, true)
+  if not (source and source.valid) or source == con then return false end
+  return source.is_connected_to(con, PLAYER) or source.connect_to(con, false, PLAYER)
 end
 
 local function add_pending(surface, x, y, entry)
@@ -119,16 +121,27 @@ local function resolve(m, wires)
   local e = m.e
   local surface, pos = e.surface, e.position
   local best, best_n, best_signature, tied = nil, 0, nil, false
-  local has_wire = false
+  local usable = {}
+  for _, w in ipairs(wires) do
+    if valid_wire(w) and prototypes.entity[w.n] and (not w.q or prototypes.quality[w.q]) then
+      usable[#usable + 1] = w
+    end
+  end
+  if #usable == 0 then return true end
+  local observations = {}
   for v = 1, 8 do
     local n, signature = 0, {}
-    for _, w in ipairs(wires) do
-      if valid_wire(w) then
-        has_wire = true
+    for i, w in ipairs(usable) do
+      local cache = observations[i]
+      if not cache then cache = {}; observations[i] = cache end
+      do
         local x, y = transform(v, w.x, w.y)
         x, y = pos.x + x, pos.y + y
         signature[#signature + 1] = ("%.6f:%.6f:%s:%s:%s:%s:%s:%s"):format(x, y, w.s, w.t or "", w.n, w.q or "", w.kind or "", w.port or "")
-        if endpoint(e, x, y, w) or endpoint(e, x, y, w, true) then n = n + 1 end
+        -- Reflections of an axis-aligned wire often probe the same point.
+        local k = signature[#signature]
+        if cache[k] == nil then cache[k] = (endpoint(e, x, y, w) or endpoint(e, x, y, w, true)) ~= nil end
+        if cache[k] then n = n + 1 end
       end
     end
     if n >= best_n and n > 0 then
@@ -138,19 +151,14 @@ local function resolve(m, wires)
       elseif id ~= best_signature then tied = true end
     end
   end
-  if tied then return false end
-  if not best then return not has_wire end
-  for _, w in ipairs(wires) do
-    if valid_wire(w) then
-      local x, y = transform(best, w.x, w.y)
-      x, y = pos.x + x, pos.y + y
-      local part = endpoint(e, x, y, w)
-      local con = part and connector(part, w)
-      if con then
-        connect(m, w.s, con)
-      elseif not part then
-        add_pending(surface, x, y, { u = m.unit, s = w.s, n = w.n, t = w.t, q = w.q, kind = w.kind, port = w.port, x = x, y = y })
-      end
+  if tied or not best then return false end
+  for _, w in ipairs(usable) do
+    local x, y = transform(best, w.x, w.y)
+    x, y = pos.x + x, pos.y + y
+    local part = endpoint(e, x, y, w)
+    local con = part and connector(part, w)
+    if not con or not connect(m, w.s, con) then
+      add_pending(surface, x, y, { u = m.unit, s = w.s, n = w.n, t = w.t, q = w.q, kind = w.kind, port = w.port, x = x, y = y })
     end
   end
   return true
@@ -189,14 +197,15 @@ function M.on_built(entity)
   local keep = {}
   for _, w in ipairs(l) do
     local m = storage.tr[w.u]
-    if m and m.e.valid and m.e.surface == entity.surface then
+    if m and m.e.valid and m.e.surface == entity.surface and game.tick - (w.tick or 0) < KEEP then
       if matches(entity, w.x or p.x, w.y or p.y, w, m.e.force) then
         local con = connector(entity, w)
-        if con then connect(m, w.s, con) end -- actual endpoint: never substitute the other port
+        if not con or not connect(m, w.s, con) then keep[#keep + 1] = w end -- never substitute the other port
       else keep[#keep + 1] = w end
     end
   end
   s[k] = (#keep > 0) and keep or nil
+  if not next(s) then storage.pending[si] = nil end
 end
 
 -- A moved body is no longer an anchor for its old blueprint coordinates.
@@ -205,8 +214,13 @@ function M.forget(unit, si)
     for i = #entries, 1, -1 do if entries[i].u == unit then table.remove(entries, i) end end
     if #entries == 0 then storage.pending[si][k] = nil end
   end
+  if storage.pending[si] and not next(storage.pending[si]) then storage.pending[si] = nil end
   local unknown = storage.bp_ambiguous and storage.bp_ambiguous[si]
-  if unknown then unknown[unit] = nil end
+  if unknown then
+    unknown[unit] = nil
+    if not next(unknown) then storage.bp_ambiguous[si] = nil end
+    if not next(storage.bp_ambiguous) then storage.bp_ambiguous = nil end
+  end
 end
 
 -- drop wires whose pole never came, and ambiguous restores that never gained a witness

@@ -102,6 +102,25 @@ function M.bonus_mult(f)
   return f.mult or ((1 + 0.1 * (f.eff or 0)) * BONUS_MULT)
 end
 
+-- Shared by the actuator, the ordered list and the drill. Never encode priority
+-- in a numeric district ID: IDs keep growing even after old districts disappear.
+function M.shed_ranks(queue)
+  local ranks = {}
+  for i, did in ipairs(queue) do ranks[did] = i end
+  return ranks
+end
+
+function M.can_shed(lead)
+  return lead.prio == 3 or (lead.prio == 2 and lead.can_shed)
+end
+
+function M.shed_before(a, b, ranks)
+  local ra, rb = ranks[a.did], ranks[b.did]
+  if ra ~= rb then return (ra or math.huge) < (rb or math.huge) end
+  if a.prio ~= b.prio then return a.prio > b.prio end
+  return a.did < b.did
+end
+
 function M.new_did(force_index)
   storage.did_counter = storage.did_counter + 1
   local f = M.force(force_index)
