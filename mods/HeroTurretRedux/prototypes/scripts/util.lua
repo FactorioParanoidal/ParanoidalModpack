@@ -1,5 +1,3 @@
-log("Hero Turrets Util (Whipped up from Liborio utils)")
-
 local local_starts_with = function(str, start) return str ~=nil and start ~=nil and str:sub(1, #start) == start end
 local local_ends_with = function(str, ending) return str ~=nil and ending ~=nil and (ending == "" or str:sub(-#ending) == ending) end
 local local_index_of = function(str, f_str) return string.find(str, f_str, 1, true) end
@@ -11,7 +9,7 @@ local local_is_valid = function(entity) return type(entity)=="table" or type(ent
 
 
 local local_convert_to_string = function (arg)
-	ToString = function(arg)
+	local function ToString(arg)
 		local res=""
 		if type(arg)=="table" then
 			res="{"
@@ -27,46 +25,15 @@ local local_convert_to_string = function (arg)
 	return ToString(arg) 
 end
 
-local local_get_name_for = function(item, prefix, suffix)
-        local result
-        if prefix == nil and suffix == nil then suffix = "" end
-        if type(item) == "string" then item = { localised_name = item } end
-        if item.localised_name then
-            if type(item.localised_name) == "table" then
-                result = item.localised_name[1]
-            else
-                result = item.localised_name
-                if prefix ~= nil then
-                    if suffix ~= nil then
-                        return {"recipe-name.concatenationstrings",prefix,result,suffix} 	
-                    else
-                        return {"recipe-name.concatenationstring",prefix,result} 
-                    end
-                elseif suffix ~= nil then
-                    return {"recipe-name.concatenationstring",result,suffix} 				
-                else
-                    return {"recipe-name.defaultstring",result} 
-                end
-            end
-    
-        elseif item.place_result then
-            result = 'entity-name.'..item.place_result
-        elseif item.placed_as_equipment_result then
-            result = 'equipment-name.'..item.placed_as_equipment_result
-        else
-            result = 'item-name.'..item.name
-        end
-        if prefix ~= nil then
-            if suffix ~= nil then
-                return { "recipe-name.concatenationstrings",prefix,{ result},suffix} 	
-            else
-                return {"recipe-name.concatenationstring",prefix,{result}} 
-            end
-        elseif suffix ~= nil then
-            return {"recipe-name.concatenationstring",{result},suffix} 				
-        else
-            return {"recipe-name.defaultstring",{result}} 
-        end
+local function local_get_name_for(item, prefix, suffix, entity)
+    -- A LocalisedString may include parameters, concatenation or fallbacks.
+    local text = type(item) == 'string' and item or item.localised_name
+    if not text then
+        if item.place_result then text = entity and entity.localised_name or {'entity-name.' .. item.place_result}
+        elseif item.place_as_equipment_result then text = {'equipment-name.' .. item.place_as_equipment_result}
+        else text = {'item-name.' .. item.name} end
+    end
+    return {'', prefix or '', text, suffix or ''}
 end
 
 local local_table_index_of = function(table, value)
@@ -84,21 +51,14 @@ local local_is_int = function(n) return (type(n) == "number") and(math.floor(n) 
 
 
 local local_table_remove = function(tble, value)
-    local new_table = { }
-    if tble ~= nil then
-        if local_is_int(value) == true then
-            table.remove(tble, value)
-        else
-            for k, v in next, tble do 
-                if v ~= value then
-                    table.insert(new_table, v)
-                end
-
-            end
-        end
+    if not tble then return {} end
+    if local_is_int(value) then
+        if value > 0 and value <= #tble then table.remove(tble, value) end
+        return tble
     end
-    tble = new_table
-    return tble
+    local kept = {}
+    for _, v in pairs(tble) do if v ~= value then kept[#kept+1] = v end end
+    return kept
 end
 -- Entity
 
@@ -108,7 +68,7 @@ local local_get_entity_size = function(entity)
         local size = {
                 entity.prototype.selection_box["right_bottom"]["x"] - entity.prototype.selection_box["left_top"]["x"],
                 entity.prototype.selection_box["right_bottom"]["y"] - entity.prototype.selection_box["left_top"]["y"]}
-		if entity.direction == 0 or entity.direction == 4 then return size end
+		if entity.direction == defines.direction.north or entity.direction == defines.direction.south then return size end
 		return { size[2],size[1]}
 	end
 	return {1,1} 
@@ -137,26 +97,18 @@ local local_is_valid_and_persistant = function(entity)
     return not entity.to_be_deconstructed(entity.force)
   end
 
--- previously was "local_find_recipes_for"... but it was overwritten by one below. Not sure what it is used for
-local local_find_recipes_for_force = function(name, force)
-    if force == nil then force = game.players[1].force end
-    local recipes = { }
-        for _,r in pairs(force.recipes) do
-        if r.name == name then 
-            table.insert(recipes,r)
+local function local_find_recipes_for(name, force)
+    local result = {}
+    for _,recipe in pairs(force and force.recipes or data.raw.recipe) do
+        local products = force and recipe.products or recipe.results
+        for _,p in pairs(products or {}) do
+            if p.name == name and (p.type or 'item') == 'item' then
+                result[#result+1] = recipe
+                break
+            end
         end
     end
-    return recipes
-end
-
-local local_find_recipes_for = function(name, force)
----@diagnostic disable-next-line: assign-type-mismatch
-    local p = data.raw[name]
-    local ret = {}
-    if p~=nil then 
-    table.insert(ret,p)
-    end
-    return ret
+    return result
 end
 
 local local_trim = function(s)
@@ -179,23 +131,14 @@ end
 
 ---Parses out the custom csv table. If it returns nil, then use the default damage table 
 local local_parseCustomRankTable = function(csvString)
-	local custom = local_split(csvString,",")
-	local rankTable = {}
-
-
-	local success = true
-	for _,v in pairs(custom) do
-		local num = tonumber(v)
-		if num ~= nil then 
-			table.insert(rankTable,math.abs(num))
-		else
-			success = false 
-		end	
-	end
-
-	if not success then return nil end
-
-	return rankTable
+    -- Unlike names, equal adjacent numbers denote distinct ranks.
+    local values = {}
+    for field in (csvString .. ','):gmatch('([^,]*),') do
+        local number = tonumber(field)
+        if not number or number ~= number or math.abs(number) == math.huge then return nil end
+        values[#values+1] = math.abs(number)
+    end
+    return values
 end
 
 

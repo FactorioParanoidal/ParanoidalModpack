@@ -118,6 +118,12 @@ end
 -- Priority targets of a turret or a turret ghost, by index. No upper bound: the zzzparanoidal panel "Priority by
 -- groups" fills lists of a few thousand entries (was cut at 1000).
 local function priority_targets(entity)
+	-- The native array preserves the whole list in one read. Older ghosts may
+	-- only expose indexed access; artillery has no priority editor at all.
+	if entity.type ~= 'entity-ghost' then
+		if entity.type == 'artillery-turret' then return {} end
+		return entity.priority_targets
+	end
 	local targets = {}
 	local index = 1
 	while true do
@@ -229,15 +235,43 @@ local function restore_fluids(entity, fluids)
 	end
 end
 
+local function ammo_inventory(entity)
+	if entity.type == 'artillery-turret' then return entity.get_inventory(defines.inventory.artillery_turret_ammo) end
+	if entity.type == 'ammo-turret' then return entity.get_inventory(defines.inventory.turret_ammo) end
+end
+
+local function release_ammo(buffer, inventory, surface, position, force)
+	if not buffer then return end
+	for i = 1, #buffer do
+		local stack = buffer[i]
+		if stack.valid_for_read then
+			if inventory and inventory.valid and i <= #inventory then inventory[i].transfer_stack(stack) end
+			if stack.valid_for_read then
+				surface.spill_item_stack{position=position, stack=stack, force=force, drop_full_stack=true}
+			end
+		end
+	end
+	buffer.destroy()
+end
+
+-- Only synchronous callbacks can see a pending replacement. A raised build
+-- must not seed approximate counters over the exact ones being transferred.
+local replacing = {}
+
 -- Replaces a turret by another prototype at the same place. Ammo stacks (with partial magazines and
 -- quality), health, wires, circuit settings and priority targets are kept. keep_counters = false
 -- resets kills and damage (demotion). new_direction (optional) turns the new turret (zzzparanoidal turret rotation).
 local function replace_turret(entity, new_name, keep_counters, new_direction)
+	if not entity.can_be_destroyed() then return nil end
 	local surface, position, force = entity.surface, entity.position, entity.force
 	local direction, orientation, quality = new_direction or entity.direction, entity.orientation, entity.quality
 	local health, max_health = entity.health, entity.max_health
 	local kills, damage = entity.kills, entity.damage_dealt
 	local last_user = entity.last_user
+	local charge = entity.electric_buffer_size and entity.energy
+	local promote = keep_counters and entity.name ~= new_name
+	local upgrade, upgrade_quality = entity.get_upgrade_target()
+	local deconstruct = entity.to_be_deconstructed()
 	-- zzzparanoidal turret deployment: a working turret stays working after the replacement;
 	-- a still deploying one gets the full delay again.
 	local deploy = not entity.disabled_by_script and remote.interfaces["paranoidal_turret_deploy"]
@@ -249,7 +283,6 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 
 	-- Script creation (without fast_replace) can overlap the original. Do not publish
 	-- the new entity or touch the original until creation succeeds: nil is a safe no-op.
-	if not entity.can_be_destroyed() then return nil end
 	local fluids = carried_fluids(entity)
 	local new_entity = surface.create_entity({
 		name = new_name, position = position, force = force, direction = direction,
@@ -263,54 +296,68 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 		return nil
 	end
 
-	local ammo, buffer = entity.get_inventory(defines.inventory.turret_ammo), nil
+	local ammo, buffer = ammo_inventory(entity), nil
+	local dest = ammo_inventory(new_entity)
+	if ammo and dest then
+		if ammo.supports_filters() and dest.supports_filters() then
+			for i = 1, math.min(#ammo, #dest) do
+				local filter = ammo.get_filter(i)
+				if filter then dest.set_filter(i, filter) end
+			end
+		end
+		if ammo.supports_bar() and dest.supports_bar() then dest.set_bar(math.min(ammo.get_bar(), #dest+1)) end
+	end
 	if ammo and not ammo.is_empty() then
 		buffer = game.create_inventory(#ammo)
 		for i = 1, #ammo do
-			if ammo[i].valid_for_read then buffer[i].transfer_stack(ammo[i]) end
+			if ammo[i].valid_for_read and not buffer[i].transfer_stack(ammo[i]) then
+				new_entity.destroy()
+				restore_fluids(entity, fluids)
+				release_ammo(buffer, ammo, surface, position, force)
+				return nil
+			end
 		end
 	end
+	if health ~= max_health and not (promote and max_health_on_rank) then
+		new_entity.health = math.min(health, new_entity.max_health)
+	end
+	if charge then new_entity.energy = math.min(charge, new_entity.electric_buffer_size or charge) end
+	if entity.type == 'artillery-turret' then new_entity.artillery_auto_targeting = entity.artillery_auto_targeting end
+	new_entity.destructible, new_entity.minable_flag, new_entity.operable = entity.destructible, entity.minable_flag, entity.operable
+	if not entity.rotatable then new_entity.rotatable = false end
+	new_entity.kills = keep_counters and kills or 0
+	new_entity.damage_dealt = keep_counters and damage or 0
+	restore_targets(new_entity, targets)
+	if ignore_unprioritised ~= nil then new_entity.ignore_unprioritised_targets = ignore_unprioritised end
+	restore_control(new_entity, control)
+	if last_user then new_entity.last_user = last_user end
 
 	if not entity.destroy({raise_destroy = true}) then
-		new_entity.destroy()
-		restore_fluids(entity, fluids)
-		if buffer then
-			for i = 1, #buffer do
-				if buffer[i].valid_for_read then ammo[i].transfer_stack(buffer[i]) end
-			end
-			buffer.destroy()
-		end
+		if new_entity.valid then new_entity.destroy() end
+		if entity.valid then restore_fluids(entity, fluids) end
+		release_ammo(buffer, ammo, surface, position, force)
 		return nil
 	end
-
-	if deploy then remote.call("paranoidal_turret_deploy", "skip_next", new_name) end
-	-- Keep the public event order: original destroyed, replacement built.
+	if not new_entity.valid then
+		if surface.valid then release_ammo(buffer, nil, surface, position, force)
+		elseif buffer then buffer.destroy() end
+		return nil
+	end
+	release_ammo(buffer, dest, surface, position, force)
+	restore_wires(new_entity, wires)
+	-- zzzparanoidal pairs these two events to transfer deployment and group data.
+	local id = new_entity.unit_number
+	replacing[id] = true
+	if deploy then remote.call('paranoidal_turret_deploy', 'skip_next', new_name) end
 	script.raise_script_built({entity = new_entity})
-	if deploy then remote.call("paranoidal_turret_deploy", "skip_next", nil) end
-	if new_entity and new_entity.valid then
-		if not max_health_on_rank and health ~= max_health then new_entity.health = health end
-		new_entity.kills = keep_counters and kills or 0
-		new_entity.damage_dealt = keep_counters and damage or 0
-		if last_user then new_entity.last_user = last_user end
-		local inventory = buffer and new_entity.get_inventory(defines.inventory.turret_ammo)
-		if inventory then
-			for i = 1, math.min(#buffer, #inventory) do
-				if buffer[i].valid_for_read then inventory[i].transfer_stack(buffer[i]) end
-			end
-		end
-		restore_targets(new_entity, targets)
-		if ignore_unprioritised ~= nil then new_entity.ignore_unprioritised_targets = ignore_unprioritised end
-		restore_wires(new_entity, wires)
-		restore_control(new_entity, control)
+	if deploy then remote.call('paranoidal_turret_deploy', 'skip_next', nil) end
+	replacing[id] = nil
+	if not new_entity.valid then return nil end
+	if deconstruct then new_entity.order_deconstruction(force)
+	elseif upgrade and upgrade.valid and (upgrade.name ~= new_name or upgrade_quality ~= quality) then
+		new_entity.order_upgrade{force=force, target={name=upgrade.name, quality=upgrade_quality}}
 	end
-	if buffer then
-		-- Anything that did not fit goes on the ground instead of disappearing.
-		for i = 1, #buffer do
-			if buffer[i].valid_for_read then surface.spill_item_stack({position = position, stack = buffer[i], force = force}) end
-		end
-		buffer.destroy()
-	end
-	return new_entity
+	return new_entity.valid and new_entity or nil
 end
 M.replace_turret = replace_turret
 
@@ -346,16 +393,22 @@ local function on_entity_died(event)
 		if ranks_up[turret_type] then check_rank(cause, kill_multiplier[turret_type]) end
 	end
 	-- A dying ranked turret: keep its priority targets for the base-turret ghost.
+	local entity = event.entity
+	if not entity.valid or not ranked[entity.name] then return end
 	runtime_settings()
 	if allow_ghost_rank then return end
-	local entity = event.entity
-	if entity.valid and ranked[entity.name] and entity.unit_number then
-		local ignore_unprioritised = nil
-		if entity.type ~= "artillery-turret" then ignore_unprioritised = entity.ignore_unprioritised_targets end
-		state().dying_targets[entity.unit_number] = {
-			targets = priority_targets(entity), ignore_unprioritised = ignore_unprioritised,
-		}
+	local s = state()
+	-- A script may interrupt a death before the matching post event. Never
+	-- retain the old list of prototypes beyond the next batch of deaths.
+	if s.dying_tick ~= event.tick then
+		if next(s.dying_targets) then s.dying_targets = {} end
+		s.dying_tick = event.tick
 	end
+	local ignore
+	if entity.type ~= 'artillery-turret' then ignore = entity.ignore_unprioritised_targets end
+	s.dying_targets[entity.unit_number] = {
+		targets=priority_targets(entity), ignore_unprioritised=ignore, control=control_settings(entity),
+	}
 end
 
 -- A ranked turret's ghost becomes the base turret's ghost (unless ranked ghosts are allowed).
@@ -381,43 +434,53 @@ local function on_post_entity_died(event)
 		local ok, value = pcall(function() return ghost.ignore_unprioritised_targets end)
 		if ok then ignore_unprioritised = value end
 	end
-	local wires = wire_connections(ghost)
-	ghost.destroy()
-	local new_ghost = surface.create_entity({
-		name = "entity-ghost", inner_name = info.base, position = position, force = force,
-		direction = direction, quality = quality,
-	})
-	if not (new_ghost and new_ghost.valid) then return end
+	local wires, plan = wire_connections(ghost), ghost.insert_plan
+	local original = ghost.ghost_name
+	local params = {name='entity-ghost', inner_name=info.base, position=position, force=force,
+		direction=direction, quality=quality, tags=ghost.tags}
+	if not ghost.destroy() then return end
+	local new_ghost = surface.create_entity(params)
+	if not (new_ghost and new_ghost.valid) then
+		params.inner_name = original
+		new_ghost = surface.create_entity(params)
+		if not (new_ghost and new_ghost.valid) then return end
+	end
+	if plan and next(plan) then new_ghost.insert_plan = plan end
+	if saved and saved.control then restore_control(new_ghost, saved.control) end
 	restore_targets(new_ghost, targets)
 	if ignore_unprioritised ~= nil then pcall(function() new_ghost.ignore_unprioritised_targets = ignore_unprioritised end) end
 	restore_wires(new_ghost, wires)
 end
 
 -- A ranked turret that is built keeps at least the kills of its rank (Beta 8).
-local function exact_tags(event)
-	if event.tags then return event.tags end
+local function valid_count(n) return type(n) == 'number' and n >= 0 and n < math.huge end
+local function exact_tags(event, name)
 	local items = event.consumed_items
 	if items and items.valid then
 		for i = 1, #items do
 			local stack = items[i]
-			if stack.valid_for_read and stack.type == "item-with-tags" then return stack.tags end
+			if stack.valid_for_read and stack.type == 'item-with-tags' and stack.name:sub(-10) == '-with-tags' then
+				local place = stack.prototype.place_result
+				if place and place.name == name and valid_count(stack.tags.kills) then return stack.tags end
+			end
 		end
 	end
-	return nil
+	if event.tags and valid_count(event.tags.kills) then return event.tags end
 end
 
 local function on_built(event)
 	local entity = event.entity
 	if not (entity and entity.valid) then return end
-	if exact_counter then
-		local tags = exact_tags(event)
-		if tags and tags.kills then
-			entity.kills = tags.kills
-			if damage_counter and tags.damage_dealt then entity.damage_dealt = tags.damage_dealt end
+	if replacing[entity.unit_number] then return end
+	local info = ranked[entity.name]
+	if exact_counter and (info or ladders[entity.name]) then
+		local tags = exact_tags(event, entity.name)
+		if tags then
+			entity.kills = math.min(MAX_COUNTER, math.floor(tags.kills))
+			if damage_counter and valid_count(tags.damage_dealt) then entity.damage_dealt = tags.damage_dealt end
 			return
 		end
 	end
-	local info = ranked[entity.name]
 	if not info or not kill_table[info.rank] then return end
 	local multiplier = kill_multiplier[entity.type] or 1
 	entity.kills = math.min(MAX_COUNTER, math.max(kill_table[info.rank] * multiplier, entity.kills or 0))
@@ -428,14 +491,18 @@ end
 local function on_mined(event)
 	local entity, buffer = event.entity, event.buffer
 	if not (entity and entity.valid and buffer and buffer.valid) then return end
-	local kills = entity.kills
-	if not kills or kills <= 0 then return end
+	if not (ranked[entity.name] or ladders[entity.name]) then return end
+	local kills, damage = entity.kills, damage_counter and entity.damage_dealt or 0
+	if kills == 0 and damage == 0 then return end
+	local products = entity.prototype.mineable_properties.products
+	local drop = products and products[1] and products[1].name
 	for i = 1, #buffer do
 		local stack = buffer[i]
-		if stack.valid_for_read and stack.type == "item-with-tags" then
-			stack.set_tag("kills", kills)
-			stack.custom_description = kills .. " Kills"
-			if damage_counter and entity.damage_dealt then stack.set_tag("damage_dealt", entity.damage_dealt) end
+		if stack.valid_for_read and stack.name == drop and stack.type == 'item-with-tags' then
+			stack.set_tag('kills', kills)
+			stack.custom_description = {'heroturrets.kills', kills}
+			if damage_counter then stack.set_tag('damage_dealt', damage) end
+			return
 		end
 	end
 end
