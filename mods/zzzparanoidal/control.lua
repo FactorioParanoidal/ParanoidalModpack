@@ -135,7 +135,7 @@ end)
 
 script.on_load(function() --без дропа эволюции потому что game недоступен
 	fluid_output_wake.register_dolly()
-	-- configure_picker_dollies()
+	lab_productivity.on_load()
 end)
 
 -- Пожарные турели переехали в paranoidal-flammable-fluids (он рисует свои стволы): убрать старые стволы

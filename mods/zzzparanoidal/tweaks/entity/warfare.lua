@@ -67,16 +67,17 @@ paralib.bobmods.lib.recipe.set_ingredients("bob-sniper-turret-1", {
 	{ type = "item", name = "steel-plate", amount = 5 },
 })
 --###############################################################################################
---Фикс легкихтурелей
-data.raw["ammo-turret"]["w93-scattergun-turret"].attack_parameters.range = 18
-data.raw["ammo-turret"]["w93-scattergun-turret"].attack_parameters.damage_modifier = 2.0
-data.raw["ammo-turret"]["w93-scattergun-turret"].attack_parameters.min_range = 0
-data.raw["ammo-turret"]["w93-scattergun-turret"].attack_parameters.turn_range = 1
-paralib.bobmods.lib.recipe.set_ingredients("w93-scattergun-turret", {
-	{ type = "item", name = "iron-gear-wheel", amount = 20 },
-	{ type = "item", name = "gun-turret", amount = 1 },
-	{ type = "item", name = "stone-brick", amount = 50 },
-})
+local scattergun = data.raw["ammo-turret"]["w93-scattergun-turret"]
+if scattergun then
+	local attack = scattergun.attack_parameters
+	attack.range, attack.damage_modifier = 18, 2.0
+	attack.min_range, attack.turn_range = 0, 1
+	paralib.bobmods.lib.recipe.set_ingredients("w93-scattergun-turret", {
+		{ type = "item", name = "iron-gear-wheel", amount = 20 },
+		{ type = "item", name = "gun-turret", amount = 1 },
+		{ type = "item", name = "stone-brick", amount = 50 },
+	})
+end
 --###############################################################################################
 --Фикс простых турелей
 -- Баланс урона первых турелей (решение пользователя 2026-11-06): базовая ×2.0, тиры Боба выше.
@@ -86,7 +87,8 @@ data.raw["ammo-turret"]["bob-gun-turret-3"].attack_parameters.damage_modifier = 
 data.raw["ammo-turret"]["bob-gun-turret-4"].attack_parameters.damage_modifier = 5.0
 data.raw["ammo-turret"]["bob-gun-turret-5"].attack_parameters.damage_modifier = 6.5
 --###############################################################################################
---Фикс модульных турелей
+-- W93 — необязательная зависимость. Остальные семейства от неё не зависят.
+if mods["scattergun_turret"] then
 data.raw["ammo-turret"]["w93-hmg-turret"].attack_parameters.turn_range = 1
 data.raw["ammo-turret"]["w93-hmg-turret"].attack_parameters.damage_modifier = 3.0
 data.raw["ammo-turret"]["w93-hmg-turret"].attack_parameters.cooldown = 5
@@ -159,6 +161,7 @@ data.raw["ammo-turret"]["w93-rocket-turret2"].attack_parameters.turn_range = 0.5
 data.raw["ammo-turret"]["w93-rocket-turret2"].attack_parameters.cooldown = 60
 data.raw["ammo-turret"]["w93-rocket-turret2"].attack_parameters.range = 95
 data.raw["ammo-turret"]["w93-rocket-turret2"].attack_parameters.min_range = 55
+end
 
 --Фикс злых снайперов из Big Monsters
 for i = 1, 10 do

@@ -73,6 +73,6 @@ for _, tip in pairs(data.raw["tips-and-tricks-item"] or {}) do
 	tip.localised_description = replace_description(tip.localised_description)
 end
 
--- JSON item-migration переносит старые запасы и типизированные ссылки движка 1:1.
--- Самостоятельные angels-bio-resin / angels-liquid-resin не затрагиваются.
+-- Здесь заменены только ссылки в прототипах. Перенос старых запасов bob-resin
+-- требует отдельной миграции сохранения. Самостоятельные angels-bio-resin / angels-liquid-resin не затрагиваются.
 data.raw.item[old_name] = nil

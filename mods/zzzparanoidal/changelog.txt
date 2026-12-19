@@ -5,6 +5,8 @@ Version: 8.1.32
     - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
     - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
   Changes:
+    - Match Bob's product names and ranged amounts in paralib. Handle absent prerequisites, malformed lists and missing recipes without indexing nil.
+    - Keep the legacy Extended Angels washer outlet compatible with 2.1; the active four-tier adjustment remains separate.
     - Bake induction furnace ports into both hull orientations, including the second input on tier 4. Keep shadows separate.
     - Share C1 motion between the original and Reskins composite bodies for the butchery and three refugiums.
     - Unroll five rubber instead of four per roll. Four silver, gold or platinum wire coils now yield 12 wires instead of 16.
@@ -43,6 +45,7 @@ Version: 8.1.32
   Compatibility:
     - Standard Paranoidal no longer ships Angel's Industries or its graphics pack. Kept the used menu rows, platinum component icons, the existing inserter recipe chain and the blue-deuterium palette.
   Bugfixes:
+    - Validate hex digits in the alert arrow tint, update existing robot fire resistance without losing flat reduction, and keep W93 turret tweaks optional.
     - Restore the 300 °C spent coolant output of fast insulated wire coil casting so it needs cooling before filtration.
     - Require strand casting II for alloy smelting III so its fast invar, cobalt steel and gunmetal rolls have the required machine and coolant technology.
     - Require the sources of orbital data for assembling machines VIII-IX and power armor IV-V, depleted uranium plates for machine IX, advanced circuits for the first vehicle roboport and the cokery for charcoal. Unlock the lighted Yuoki substation alongside the standard one.
@@ -69,6 +72,8 @@ Version: 8.1.32
     - Request Freeplay victory separately for each force, even after Continue. Convert the pack’s known obsolete vehicle sound overrides without changing the native materials of unrelated entities.
     - Destroyed plain and logistic memory units no longer spill their item buffers when item-drop is enabled.
   Optimizations:
+    - Apply identical artillery attacks only once per shared gun in each pass, keeping separate entity statistics and independent guns.
+    - Poll lab productivity only while at least one lab GUI is open. Resume from saved viewers, including hidden zero bonuses.
     - Keep the fluid-output wake registry position current after a Dolly move, so a subsequent silent production-mode replacement stays tracked.
     - Skip loader reconciliation searches when all shell and worker prototype counts are zero; nonempty maps retain the original reconciliation order.
     - Allocate the fluid-output wake removal list only when a machine drops out.

@@ -55,21 +55,22 @@ local templates = {
     ["angels-chemical-void"] = "angels-chemical-void-angels-gas-compressed-air",
     ["angels-water-void"] = "angels-water-void-clowns-water-radioactive-waste",
 }
-local function index_void(recipe, present)
+-- A reused recipe ID can remove the last witness for a different fluid.
+-- Count references so this only touches the two recipes involved.
+local present = {}
+for category in pairs(port.voids) do present[category] = {} end
+local function index_void(recipe, delta)
     local fluids = present[bobmods.lib.recipe.get_category(recipe)]
-    if fluids and recipe.ingredients then
-        for _, ingredient in pairs(recipe.ingredients) do
-            if ingredient.type == "fluid" and ingredient.name then fluids[ingredient.name] = true end
+    if not (fluids and recipe.ingredients) then return end
+    for _, ingredient in pairs(recipe.ingredients) do
+        if ingredient.type == "fluid" and ingredient.name then
+            local name = ingredient.name
+            local count = (fluids[name] or 0) + delta
+            fluids[name] = count > 0 and count or nil
         end
     end
 end
-local function collect_voids()
-    local present = {}
-    for category in pairs(port.voids) do present[category] = {} end
-    for _, recipe in pairs(data.raw.recipe) do index_void(recipe, present) end
-    return present
-end
-local present = collect_voids()
+for _, recipe in pairs(data.raw.recipe) do index_void(recipe, 1) end
 for category, names in pairs(port.voids) do
     for _, name in ipairs(names) do
         if not present[category][name] then
@@ -80,12 +81,12 @@ for category, names in pairs(port.voids) do
             recipe.localised_name = {"recipe-name." .. category, {"fluid-name." .. name}}
             recipe.icons = table.deepcopy(fluid.icons)
             recipe.icon, recipe.icon_size = fluid.icon, fluid.icon_size
-            recipe.crafting_machine_tint = {primary = fluid.base_color, secondary = fluid.flow_color}
+            recipe.crafting_machine_tint = {primary = table.deepcopy(fluid.base_color), secondary = table.deepcopy(fluid.flow_color)}
             recipe.order = fluid.order
-            local replaced = data.raw.recipe[recipe.name] ~= nil
+            local previous = data.raw.recipe[recipe.name]
+            if previous then index_void(previous, -1) end
             data:extend({recipe})
-            -- An overwritten recipe may have been the last witness for another fluid.
-            if replaced then present = collect_voids() else index_void(recipe, present) end
+            index_void(recipe, 1)
         end
     end
 end
@@ -97,10 +98,12 @@ local merged = {
     ["angels-uranium-fuel-cell"] = "uranium-fuel-cell",
 }
 local function replace_products(products)
-    for _, product in pairs(products or {}) do
+    if not products then return end
+    for _, product in pairs(products) do
         if (product.type or "item") == "item" then
-            if merged[product.name] then product.name = merged[product.name] end
-            if merged[product[1]] then product[1] = merged[product[1]] end
+            local key = product.name and "name" or product.item and "item" or 1
+            local name = merged[product[key]]
+            if name then product[key] = name end
         end
     end
 end
@@ -110,16 +113,26 @@ for _, recipe in pairs(data.raw.recipe) do
     if merged[recipe.result] then recipe.result = merged[recipe.result] end
     if merged[recipe.main_product] then recipe.main_product = merged[recipe.main_product] end
 end
-for _, prototypes in pairs(data.raw) do
-    for _, prototype in pairs(prototypes) do
-        if prototype.minable then
-            replace_products(prototype.minable.results)
-            if merged[prototype.minable.result] then prototype.minable.result = merged[prototype.minable.result] end
+local function replace_drops(group)
+    if not group then return end
+    for _, prototype in pairs(group) do
+        local mining = prototype.minable
+        if mining then
+            replace_products(mining.results)
+            if merged[mining.result] then mining.result = merged[mining.result] end
         end
-        for _, loot in pairs(prototype.loot or {}) do
-            if merged[loot.item] then loot.item = merged[loot.item] end
-        end
+        -- 2.1 loot is an array of ItemProductPrototype (name, not item).
+        replace_products(prototype.loot)
+    end
+end
+for kind in pairs(defines.prototypes.entity) do replace_drops(data.raw[kind]) end
+replace_drops(data.raw.tile)
+replace_drops(data.raw["asteroid-chunk"])
+for kind in pairs(defines.prototypes.item) do
+    for _, prototype in pairs(data.raw[kind] or {}) do
         if merged[prototype.burnt_result] then prototype.burnt_result = merged[prototype.burnt_result] end
+        if merged[prototype.spoil_result] then prototype.spoil_result = merged[prototype.spoil_result] end
+        replace_products(prototype.rocket_launch_products)
     end
 end
 -- Recipe IDs for the nine solid-fuel methods are retained: machines keep their chosen method.

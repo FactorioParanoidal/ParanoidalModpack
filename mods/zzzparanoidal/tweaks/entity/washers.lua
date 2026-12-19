@@ -1,17 +1,21 @@
-if mods.angelsrefining and mods.extendedangels then
-	local washing_fluid_box = {
-		production_type = "output",
-		pipe_covers = pipecoverspictures(),
-		base_level = 1,
-		pipe_connections = { { type = "output", position = { -3, 0 } } },
-	}
+-- Legacy Extended Angels entry point. The current build handles tiers 1–4 in
+-- early-fluid-compatibility-beta8; do not install a second outlet twice.
+if not (mods.angelsrefining and mods.extendedangels) then return end
 
-	--добавляем в промывочные машины 3-4 дополнительный порт для сероводорода, который не добавляет Oberhaul
-	if data.raw["assembling-machine"]["angels-washing-plant-3"] then
-		table.insert(data.raw["assembling-machine"]["angels-washing-plant-3"].fluid_boxes, washing_fluid_box)
-	end
-	if data.raw["assembling-machine"]["angels-washing-plant-4"] then
-		table.insert(data.raw["assembling-machine"]["angels-washing-plant-4"].fluid_boxes, washing_fluid_box)
+for tier = 3, 4 do
+	local machine = data.raw["assembling-machine"]["angels-washing-plant-" .. tier]
+	local boxes = machine and machine.fluid_boxes
+	if boxes then
+		local template, count = nil, 0
+		for _, box in ipairs(boxes) do
+			if box.production_type == "output" then template, count = box, count + 1 end
+		end
+		if count == 1 then
+			local outlet = table.deepcopy(template)
+			outlet.pipe_connections = {
+				{ flow_direction = "output", position = { -2, -2 }, direction = defines.direction.west },
+			}
+			boxes[#boxes + 1] = outlet
+		end
 	end
 end
-

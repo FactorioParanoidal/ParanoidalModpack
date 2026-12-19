@@ -3,6 +3,20 @@ local M = {}
 local NAME = "pd_lab_productivity"
 local REFRESH_TICKS = 12
 local events = defines.events
+local refresh
+local subscribed = false
+
+local function set_refresh(enabled)
+	if subscribed == enabled then return end
+	script.on_nth_tick(REFRESH_TICKS, enabled and refresh or nil)
+	subscribed = enabled
+end
+
+-- Restore the conditional subscription without touching game or writing storage.
+function M.on_load()
+	local viewers = storage.pd_lab_productivity_viewers
+	set_refresh(viewers ~= nil and next(viewers) ~= nil)
+end
 
 local function opened_lab(player)
 	if player.opened_gui_type ~= defines.gui_type.entity then return end
@@ -14,6 +28,7 @@ local function stop(index, player)
 	local viewers = storage.pd_lab_productivity_viewers
 	if not viewers or viewers[index] == nil then return end
 	viewers[index] = nil
+	if not next(viewers) then set_refresh(false) end
 	local panel = player and player.gui.relative[NAME]
 	if panel then panel.destroy() end
 end
@@ -51,6 +66,7 @@ local function track(player, lab)
 	end
 	storage.pd_lab_productivity_viewers = storage.pd_lab_productivity_viewers or {}
 	update(player, lab, storage.pd_lab_productivity_viewers)
+	set_refresh(true)
 end
 
 local function sync_player(player)
@@ -61,10 +77,10 @@ function M.sync()
 	for _, player in pairs(game.connected_players) do sync_player(player) end
 end
 
-local function refresh()
-	-- No player or entity scans: only recheck players who opened a lab, including at 0%.
+refresh = function()
+	-- Zero is a live subscription even though its panel is hidden.
 	local viewers = storage.pd_lab_productivity_viewers
-	if not viewers then return end
+	if not viewers or not next(viewers) then return set_refresh(false) end
 	for index in pairs(viewers) do
 		local player = game.get_player(index)
 		local lab = player and player.connected and opened_lab(player)
@@ -93,7 +109,6 @@ function M.install()
 	on(events.on_player_joined_game, function(e) sync_player(game.get_player(e.player_index)) end)
 	on(events.on_player_left_game, function(e) stop(e.player_index, game.get_player(e.player_index)) end)
 	on(events.on_player_removed, function(e) stop(e.player_index) end)
-	script.on_nth_tick(REFRESH_TICKS, refresh)
 end
 
 return M

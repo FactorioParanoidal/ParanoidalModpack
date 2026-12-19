@@ -115,7 +115,7 @@ local base_stats = {
 	{"artillery-turret", "mirv-launcher", {entity = {inventory_size = 1, automated_ammo_count = 1, ammo_stack_limit = 5, manual_range_modifier = 1000000, turret_rotation_speed = 1, disable_automatic_firing = false}, attack = {type = "projectile", ammo_category = "mirv-launcher", cooldown = 900, range = 1000, movement_slow_down_factor = 0, range_mode = "center-to-center"}}},
 }
 
-local function apply_full_stats(prototype_type, name, stats)
+local function apply_full_stats(prototype_type, name, stats, gun_writes)
 	local prototype = data.raw[prototype_type] and data.raw[prototype_type][name]
 	if not prototype then
 		return
@@ -143,6 +143,15 @@ local function apply_full_stats(prototype_type, name, stats)
 		else
 			prototype[field] = table.deepcopy(value)
 		end
+	end
+	-- Башня и вагон могут писать в одну и ту же пушку. Внутри этого прохода
+	-- сравниваем исходные параметры, но не разделяем копии между разными пушками.
+	local previous = gun_writes[attack]
+	if gun and not stats.attack.fluids and not rampant then
+		if previous and table.compare(previous, stats.attack) then return end
+		gun_writes[attack] = stats.attack
+	elseif previous then
+		gun_writes[attack] = nil
 	end
 	for _, field in ipairs(attack_fields) do
 		attack[field] = nil
@@ -172,8 +181,9 @@ local function apply_full_stats(prototype_type, name, stats)
 end
 
 return function()
+	local gun_writes = {}
 	for _, record in ipairs(base_stats) do
-		apply_full_stats(record[1], record[2], record[3])
+		apply_full_stats(record[1], record[2], record[3], gun_writes)
 	end
 	-- W93 scattergun 1.1: первые два исследования давали основанию по +10%.
 	if data.raw["ammo-turret"]["w93-scattergun-turret"] then
