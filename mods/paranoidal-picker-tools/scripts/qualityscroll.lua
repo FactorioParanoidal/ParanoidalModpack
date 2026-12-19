@@ -57,21 +57,21 @@ local function cycle_quality(event, direction)
     if not current then return end
 
     -- Scan the inventory once; swap the real stack so quality and item state stay intact.
-    local available = {}
+    local name, count, best, target = stack.name, #quality_names, #quality_names, nil
     for i = 1, #inventory do
         local slot = inventory[i]
-        if slot.valid_for_read and slot.name == stack.name and not available[slot.quality.name] then
-            available[slot.quality.name] = slot
+        if slot.valid_for_read and slot.name == name then
+            local index = quality_indices[slot.quality.name]
+            if index and index ~= current then
+                local distance = (direction * (index - current)) % count
+                if distance < best then
+                    best, target = distance, slot
+                    if best == 1 then break end
+                end
+            end
         end
     end
-    for step = 1, #quality_names do
-        local index = (current - 1 + direction * step) % #quality_names + 1
-        local target = available[quality_names[index]]
-        if target then
-            stack.swap_stack(target)
-            return
-        end
-    end
+    if target then stack.swap_stack(target) end
 end
 
 events.on('picker-quality-cycle-next', function(event) cycle_quality(event, 1) end)

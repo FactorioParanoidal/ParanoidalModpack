@@ -11,25 +11,22 @@ local function new_player_data(player)
     return {index = player.index, name = player.name, force = player.force.name}
 end
 
-local function init_players()
+local function remember_player(player)
     storage.players = storage.players or {}
-    for index, player in pairs(game.players) do
-        if not storage.players[index] then
-            storage.players[index] = new_player_data(player)
-        end
+    local pdata = storage.players[player.index]
+    if not pdata then
+        storage.players[player.index] = new_player_data(player)
+    else
+        pdata.name, pdata.force = player.name, player.force.name
     end
 end
-events.on('on_init', init_players)
-events.on(defines.events.on_player_created, init_players)
-events.on(defines.events.on_player_changed_force, function(event)
-    local player = game.get_player(event.player_index)
+events.on('on_init', function()
     storage.players = storage.players or {}
-    local pdata = storage.players[event.player_index]
-    if not pdata then
-        pdata = new_player_data(player)
-        storage.players[event.player_index] = pdata
-    end
-    pdata.force = player.force.name
+    for _, player in pairs(game.players) do remember_player(player) end
+end)
+events.on({defines.events.on_player_created, defines.events.on_player_changed_force}, function(event)
+    local player = game.get_player(event.player_index)
+    if player then remember_player(player) end
 end)
 events.on(defines.events.on_player_removed, function(event)
     storage.players[event.player_index] = nil
@@ -62,6 +59,10 @@ require('scripts/dollies')      -- Even Pickier Dollies
 --))
 
 --(( Remote Interfaces ))--
-remote.add_interface(script.mod_name, require('utils/interface')) --))
+local interface = require('utils/interface')
+-- Allocate after Dollies. Subscribers receive one event per completed segment, not per key press or tile.
+local belt_reversed = script.generate_event_name()
+function interface.get_belt_reversed_event() return belt_reversed end
+remote.add_interface(script.mod_name, interface) --))
 
 events.finish()

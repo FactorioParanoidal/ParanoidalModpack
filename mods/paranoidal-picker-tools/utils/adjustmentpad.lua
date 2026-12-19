@@ -47,8 +47,8 @@ end
 
 function Pad.remove_gui(player, frame_name, flow_name)
     flow_name = flow_name or 'picker'
-    local main_flow = lib.get_or_create_main_left_flow(player, flow_name)
-    return main_flow[frame_name] and main_flow[frame_name].destroy()
+    local main_flow = player.gui.left[flow_name .. '_main_flow']
+    if main_flow and main_flow[frame_name] then main_flow[frame_name].destroy() end
 end
 
 function Pad.get_or_create_adjustment_pad(player, pad_name, flow_name) -- return gui
@@ -81,7 +81,7 @@ function Pad.get_or_create_adjustment_pad(player, pad_name, flow_name) -- return
         flow.add {
             type = 'textfield',
             name = pad_name .. '_text_box',
-            text = 0,
+            text = '0',
             style = 'adjustment_pad_text_style',
             lose_focus_on_confirm = true,
             numeric = true,

@@ -1,24 +1,19 @@
--------------------------------------------------------------------------------
---[Player Searchlight]--
--------------------------------------------------------------------------------
---Code originally modified from Searching-flashlights, by RK84
+-- Player Searchlight, originally adapted from Searching-flashlights by RK84.
 local events = require('utils/events')
 local lib = require('utils/lib')
-local atan2, pi, floor = math.atan2, math.pi, math.floor
+local atan2, floor, turns = math.atan2, math.floor, 8 / math.pi
 
-local function orient_players(event)
-    local player, pdata = lib.get_player(event.player_index)
-    local character = player.character
-    if character and (pdata.last_sel_tick or 0) <= (game.tick - 10) and player.selected and not player.vehicle and not player.walking_state.walking then
-        if player.mod_settings['picker-search-light'].value then
-            --Code optimization by GotLag
-            local ppos, spos = player.position, player.selected.position
-            local dx = ppos.x - spos.x
-            local dy = spos.y - ppos.y
-            local orientation = (atan2(dx, dy) / pi + 1) / 2
-            character.direction = floor(orientation * 16 + 0.5) % 16
-            pdata.last_sel_tick = game.tick
-        end
-    end
-end
-events.on(defines.events.on_selected_entity_changed, orient_players)
+events.on(defines.events.on_selected_entity_changed, function(event)
+    local player, data = lib.get_player(event.player_index)
+    if event.tick - (data.last_sel_tick or 0) < 10 then return end
+    local selected = player.selected
+    if not selected or not player.mod_settings['picker-search-light'].value then return end
+    local body = player.character
+    if not body or player.controller_type ~= defines.controllers.character or player.vehicle or body.walking_state.walking then return end
+    if body.surface_index ~= selected.surface_index then return end
+    local from, to = body.position, selected.position
+    local dx, dy = to.x - from.x, from.y - to.y
+    if dx == 0 and dy == 0 then return end
+    body.direction = floor(atan2(dx, dy) * turns + 0.5) % 16
+    data.last_sel_tick = event.tick
+end)

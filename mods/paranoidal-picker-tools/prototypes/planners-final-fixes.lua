@@ -1,7 +1,13 @@
 
-if mods["tile-upgrade-planner-muluna"] then
-	table.insert(data.raw["selection-tool"]["tile-upgrade-planner"].flags,"only-in-cursor")
-	table.insert(data.raw["selection-tool"]["tile-upgrade-planner"].flags,"not-stackable")
+local tile_planner = mods["tile-upgrade-planner-muluna"] and (data.raw["selection-tool"] or {})["tile-upgrade-planner"]
+if tile_planner then
+    local flags = tile_planner.flags or {}
+    tile_planner.flags = flags
+    for _, required in ipairs({"only-in-cursor", "not-stackable"}) do
+        local present = false
+        for _, flag in ipairs(flags) do if flag == required then present = true; break end end
+        if not present then flags[#flags + 1] = required end
+    end
 end
 
 -- Sorting for the Picker Blueprint Menu

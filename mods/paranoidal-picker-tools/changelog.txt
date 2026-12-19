@@ -8,6 +8,7 @@ Version: 9.0.0
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Bugfixes:
+    - Follow actual belt and underground connections including short loaders; stop at side feeds, foreign ends and failed rotations. Expose one get_belt_reversed_event notification per completed segment. Player creation no longer rescans existing players.
     - Cancel stale blueprint counts on cursor changes, player removal and disabling the counter. Share the preview tick handler and stop counting at zero buildable copies.
     - Cycle planners with Alt+P by default, leaving Alt+Q to the crafting queue toggle.
     - Cycling planners preserves the cursor item and the last planner if the next tool cannot be issued.

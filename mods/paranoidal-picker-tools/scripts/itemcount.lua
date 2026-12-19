@@ -1,212 +1,150 @@
--------------------------------------------------------------------------------
---[[Item Count]] -- from Yemto's Item Count (yemtositemcount) by Yemto
--------------------------------------------------------------------------------
--- Shows how many of the held item the player has; for a blueprint, how many times it can be built
--- from the main inventory. Setting names are the ones of the original mod.
+-- Item Count, based on yemtositemcount by Yemto. Counts use the main
+-- inventory only, plus the held stack for an ordinary item.
 local events = require('utils/events')
-
 local GUI_NAME = 'total_item_count'
 local SUFFIXES = {'', 'k', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No'}
-local PLANNERS = {['deconstruction-planner'] = true, ['upgrade-planner'] = true}
-local GROUP_SEPARATOR = {['1,247'] = ',', ['1.247'] = '.', ['1 247'] = ' '}
+local SEPARATORS = {['1,247'] = ',', ['1.247'] = '.', ['1 247'] = ' '}
+local DISABLED = 'yemtositemcount-disable-mod'
+local PLANNERS = 'yemtositemcount-disable-blueprint-items'
+local REMOTE = 'yemtositemcount-disable-artillery-remote'
+local FORMAT = 'yemtositemcount-number-format'
 
-local function set_caption(player, caption)
+local function display(player, value)
     local center = player.gui.center
     local label = center[GUI_NAME]
+    if not value then
+        if label then label.destroy() end
+        return
+    end
+    local caption = value .. ' '
     if not label then
-        label = center.add {type = 'label', name = GUI_NAME, caption = '0', ignored_by_interaction = true}
+        label = center.add {type = 'label', name = GUI_NAME, caption = caption, ignored_by_interaction = true}
         label.style.font = 'default-bold'
-    end
-    label.caption = caption
-end
-
-local function remove_gui(player)
-    local label = player.gui.center[GUI_NAME]
-    if label then
-        label.destroy()
+    elseif label.caption ~= caption then
+        label.caption = caption
     end
 end
 
-local function get_blueprint_record(player)
-    local record = player.cursor_record
-    if record and record.valid then
-        record = record.type == 'blueprint-book' and record.get_selected_record(player) or record
-        if record and record.valid and record.type == 'blueprint' then
-            return record
-        end
-    end
-    return nil
-end
-
-local function get_book_stack(stack)
-    local index = stack and stack.valid_for_read and stack.is_blueprint_book and stack.active_index
-    if index then
-        local book_inv = stack.get_inventory(defines.inventory.item_main)
-        if book_inv and index <= #book_inv then
-            local book_stack = book_inv[index]
-            return book_stack.valid and book_stack or nil
-        end
-    end
-    return nil
-end
-
-local function is_blacklisted(settings, stack)
-    local name = stack.name
-    if PLANNERS[name] then
-        return settings['yemtositemcount-disable-blueprint-items'].value
-    end
-    if name == 'artillery-targeting-remote' then
-        return settings['yemtositemcount-disable-artillery-remote'].value
-    end
-    return false
-end
-
-local function format_number(settings, num)
-    local f = settings['yemtositemcount-number-format'].value
-    local separator = GROUP_SEPARATOR[f]
+local function format_number(options, number)
+    local mode = options[FORMAT].value
+    local separator = SEPARATORS[mode]
     if separator then
-        local text = tostring(num):reverse():gsub('(%d%d%d)', '%1' .. separator):reverse():gsub('^[^0-9]+', '')
+        local text = tostring(number):reverse():gsub('(%d%d%d)', '%1' .. separator):reverse():gsub('^[^0-9]+', '')
         return text
     end
-    if f == '1,2k' or f == '1.2k' then
-        local c = 1
-        while num > 1000 and c < #SUFFIXES do
-            num = num / 1000
-            c = c + 1
-        end
-        local text = tostring(math.floor(num * 10) / 10):gsub('([^0-9]+)', f == '1,2k' and ',' or '.')
-        return text .. SUFFIXES[c]
+    if mode ~= '1,2k' and mode ~= '1.2k' then return tostring(number) end
+    local index = 1
+    while number >= 1000 and index < #SUFFIXES do
+        number = number / 1000
+        index = index + 1
     end
-    return tostring(num)
+    local text = tostring(math.floor(number * 10) / 10)
+    if mode == '1,2k' then text = text:gsub('%.', ',') end
+    return text .. SUFFIXES[index]
 end
 
-local function count_from_cost(player, settings, cost_to_build, inventory)
-    inventory = inventory or player.get_inventory(defines.inventory.character_main)
-    if not inventory then
-        return ''
+local function blueprint_record(player)
+    local record = player.cursor_record
+    while record and record.valid and record.type == 'blueprint-book' do
+        record = record.get_selected_record(player)
     end
+    if record and record.valid and record.type == 'blueprint' then return record end
+end
+
+local function active_stack(player)
+    local stack = player.cursor_stack
+    while stack and stack.valid_for_read do
+        if not stack.is_blueprint_book then return stack end
+        local index = stack.active_index
+        if not index then return end
+        local book = stack.get_inventory(defines.inventory.item_main)
+        if not book or index < 1 or index > #book then return end
+        stack = book[index]
+    end
+end
+
+local function copies(player, options, blueprint)
+    local inventory = player.get_main_inventory()
+    if not inventory or not blueprint.is_blueprint_setup() then return end
     local count
-    for _, required in pairs(cost_to_build) do
-        local times = inventory.get_item_count({name = required.name, quality = required.quality}) / required.count
-        if count == nil or times < count then
-            count = times
-            if count < 1 then break end -- no complete copy can be built
+    for _, part in ipairs(blueprint.cost_to_build) do
+        if part.count > 0 then
+            local have = inventory.get_item_count {name = part.name, quality = part.quality}
+            if have < part.count then return 'x0' end
+            local n = math.floor(have / part.count)
+            if not count or n < count then count = n end
         end
     end
-    if type(count) ~= 'number' then
-        return ''
-    end
-    return 'x' .. format_number(settings, math.floor(count))
+    if count then return 'x' .. format_number(options, count) end
 end
 
-local function count_held(player, settings, stack)
-    local inventory = player.get_inventory(defines.inventory.character_main)
-    if not inventory then
-        return ''
-    end
-    if stack.is_blueprint or stack.is_blueprint_book then
-        -- cost_to_build errors for some stacks (a book without an active blueprint)
-        local ok, material = pcall(function()
-            return stack.cost_to_build
-        end)
-        if not ok or type(material) ~= 'table' then
-            return ''
-        end
-        return count_from_cost(player, settings, material, inventory)
-    end
-    return format_number(settings, stack.count + inventory.get_item_count({name = stack.name, quality = stack.quality}))
+local function held(player, options)
+    local stack = active_stack(player)
+    if not stack then return end
+    if stack.is_blueprint then return copies(player, options, stack) end
+    if (stack.is_deconstruction_item or stack.is_upgrade_item) and options[PLANNERS].value then return end
+    if stack.name == 'artillery-targeting-remote' and options[REMOTE].value then return end
+    local inventory = player.get_main_inventory()
+    if not inventory then return end
+    local have = inventory.get_item_count {name = stack.name, quality = stack.quality}
+    return format_number(options, stack.count + have)
 end
 
--- Players whose blueprint preview is still loading: player index -> true. Kept in storage, and on_tick is
--- registered only while it is not empty (also in on_load), so every peer, including a joining client, runs the
--- same per-tick GUI updates.
-local wait_for_blueprint
-
-local function stop_waiting_if_empty()
-    if not (storage.preview_queue and next(storage.preview_queue)) then
+-- Preview records cannot supply a cost yet. Persist just the waiters so
+-- joining peers can restore the same subscription without reading game on load.
+local wait_for_preview
+local function cancel(index)
+    local queue = storage.preview_queue
+    if not (queue and queue[index]) then return end
+    queue[index] = nil
+    if not next(queue) then
         storage.preview_queue = nil
         script.on_event(defines.events.on_tick, nil)
     end
 end
 
-local function cancel_preview(index)
-    local queue = storage.preview_queue
-    if queue and queue[index] then
-        queue[index] = nil
-        stop_waiting_if_empty()
-    end
-end
-
-wait_for_blueprint = function()
-    local preview_queue = storage.preview_queue or {}
-    for pid in pairs(preview_queue) do
-        local player = game.get_player(pid)
-        local blueprint = player and not player.mod_settings['yemtositemcount-disable-mod'].value
-            and get_blueprint_record(player)
-        if not blueprint then
-            -- the player is gone or no longer holds a blueprint
-            preview_queue[pid] = nil
-        elseif not blueprint.is_preview then
-            preview_queue[pid] = nil
-            set_caption(player, count_from_cost(player, player.mod_settings, blueprint.cost_to_build) .. ' ')
-        end
-    end
-    stop_waiting_if_empty()
-end
-
 local function refresh(event)
-    local player = game.get_player(event.player_index)
-    if not player then return end
-    local settings = player.mod_settings
-    if settings['yemtositemcount-disable-mod'].value then
-        cancel_preview(event.player_index)
-        remove_gui(player)
-        return
+    local index = event.player_index
+    local player = game.get_player(index)
+    if not (player and player.connected) then return cancel(index) end
+    local options = player.mod_settings
+    if options[DISABLED].value then
+        cancel(index)
+        return display(player)
     end
-
-    local blueprint = get_blueprint_record(player)
+    local blueprint = blueprint_record(player)
     if blueprint and blueprint.is_preview then
         local queue = storage.preview_queue
         if not queue or not next(queue) then
             queue = {}
             storage.preview_queue = queue
-            script.on_event(defines.events.on_tick, wait_for_blueprint)
+            script.on_event(defines.events.on_tick, wait_for_preview)
         end
-        queue[event.player_index] = true
-        return
+        queue[index] = queue[index] or game.tick
+        return display(player)
     end
-    cancel_preview(event.player_index)
-    if blueprint then
-        set_caption(player, count_from_cost(player, settings, blueprint.cost_to_build) .. ' ')
-        return
-    end
+    cancel(index)
+    if blueprint then return display(player, copies(player, options, blueprint)) end
+    display(player, held(player, options))
+end
 
-    local cursor = player.cursor_stack
-    local stack = get_book_stack(cursor) or cursor
-    if stack and stack.valid_for_read and not is_blacklisted(settings, stack) then
-        set_caption(player, count_held(player, settings, stack) .. ' ')
-    else
-        remove_gui(player)
+wait_for_preview = function(event)
+    for index, since in pairs(storage.preview_queue) do
+        -- A remote library can take a long time. Retain the old boolean queue
+        -- format on load and upgrade it on the next writable tick.
+        if since == true then since = event.tick; storage.preview_queue[index] = since end
+        if event.tick - since < 60 or event.tick % 30 == 0 then refresh {player_index = index} end
     end
 end
 
-events.on({
-    defines.events.on_player_cursor_stack_changed,
-    defines.events.on_player_main_inventory_changed,
-    defines.events.on_player_ammo_inventory_changed,
-    defines.events.on_player_armor_inventory_changed
-}, refresh)
-
-events.on(defines.events.on_player_removed, function(event)
-    cancel_preview(event.player_index)
-end)
-
+events.on({defines.events.on_player_cursor_stack_changed, defines.events.on_player_main_inventory_changed,
+    defines.events.on_player_ammo_inventory_changed, defines.events.on_player_armor_inventory_changed,
+    defines.events.on_player_configured_blueprint, defines.events.on_player_joined_game}, refresh)
+events.on({defines.events.on_player_removed, defines.events.on_player_left_game}, function(event) cancel(event.player_index) end)
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)
-    if event.setting == 'yemtositemcount-disable-mod' and event.player_index then refresh(event) end
+    local key = event.setting
+    if event.player_index and (key == DISABLED or key == FORMAT or key == REMOTE or key == PLANNERS) then refresh(event) end
 end)
-
 events.on('on_load', function()
-    if storage.preview_queue and next(storage.preview_queue) then
-        script.on_event(defines.events.on_tick, wait_for_blueprint)
-    end
+    if storage.preview_queue and next(storage.preview_queue) then script.on_event(defines.events.on_tick, wait_for_preview) end
 end)

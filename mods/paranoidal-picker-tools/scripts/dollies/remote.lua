@@ -40,6 +40,9 @@ return function (event_id)
             local proto = prototypes.entity[entity_name]
             if not proto then return false end
 
+            if distance ~= nil and (type(distance) ~= 'number' or distance ~= distance or math.abs(distance) == math.huge) then
+                return false
+            end
             storage.oblong_names[entity_name] = distance or 0.5
             return true
         end,
