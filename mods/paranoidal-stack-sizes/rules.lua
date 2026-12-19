@@ -7,7 +7,7 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
     for kind in pairs(item_types) do
         for name, item in pairs(raw[kind] or {}) do
             local key = kind .. "/" .. name
-            plan[key] = {kind = kind, name = name, item = item, size = item.stack_size, source = "declared"}
+            plan[key] = {name = name, item = item, size = item.stack_size, source = "declared"}
             keys[#keys + 1] = key
         end
     end
@@ -15,13 +15,15 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
     local function setting(name)
         return startup[name] and startup[name].value
     end
-    local function set(kind, name, size, source, action)
-        local entry = plan[kind .. "/" .. name]
+    local function assign(entry, size, source, action)
         if not entry then return end -- Optional integrations may refer to absent prototypes.
         assert(type(size) == "number" and size >= 1 and size % 1 == 0, "Недопустимое правило размера стопки: " .. source)
         if action == "minimum" then size = math.max(entry.size, size)
         elseif action == "maximum" then size = math.min(entry.size, size) end
         entry.size, entry.source = size, source
+    end
+    local function set(kind, name, size, source, action)
+        assign(plan[kind .. "/" .. name], size, source, action)
     end
     local function triggered(spec)
         if not spec then return true end
@@ -82,8 +84,11 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
             for _, flag in pairs(entry.item.flags or {}) do
                 if flag == "not-stackable" then not_stackable = true break end
             end
-            if not not_stackable then
-                set(entry.kind, entry.name, selected.stack_size, "restack-" .. selected.type)
+            -- Restored 2.1 matches must not shrink a stack that older saves
+            -- could already contain. Later explicit pack rules remain authoritative.
+            local new_match = selected.reverse or selected.native_ammo
+            if not not_stackable and not (new_match and selected.stack_size < entry.size) then
+                assign(entry, selected.stack_size, "restack-" .. selected.type)
             end
         end
     end
@@ -99,7 +104,7 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
         local entry = plan[rule.kind .. "/" .. rule.name]
         if entry and entry.source == "declared" then
             local parent = assert(plan[rule.kind .. "/" .. rule.parent], "Не найден родительский элемент для размера стопки: " .. rule.parent)
-            set(rule.kind, rule.name, parent.size, "inherited-" .. rule.parent)
+            assign(entry, parent.size, "inherited-" .. rule.parent)
         end
     end
     groups(C.exceptions)
@@ -116,17 +121,11 @@ function M.apply(raw, item_types, active_mods, startup, triggers, snapshot, requ
             changed = changed + 1
         end
         sources[entry.source] = (sources[entry.source] or 0) + 1
-        -- Drop the finished planning row but preserve the public dictionary's sorted insertion order.
+        -- The audit owns the finished row. Never retain prototype references or
+        -- write a 1.1 result inventory field to the 2.1 rocket silo.
         plan[key] = nil
-        audit[key] = {stack_size = entry.size, source = entry.source}
-        local launch = snapshot.launch_products[entry.name]
-        local selected = snapshot.categories[entry.name]
-        if launch and selected and selected.stack_size > 0 and launch > entry.size then
-            local silo = raw["rocket-silo"] and raw["rocket-silo"]["rocket-silo"]
-            if silo and silo.rocket_result_inventory_size then
-                silo.rocket_result_inventory_size = math.max(silo.rocket_result_inventory_size, math.ceil(launch / entry.size))
-            end
-        end
+        entry.stack_size, entry.size, entry.item, entry.name = entry.size, nil, nil, nil
+        audit[key] = entry
     end
     return {count = #keys, changed = changed, sources = sources, items = audit}
 end
