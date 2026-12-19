@@ -5,7 +5,10 @@ Version: 9.0.0
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-30
+  Bugfixes:
+    - Pick placing items across all item types in stable order. Ignore recycling and impossible products for repair unlocks and preserve offsets inside repair pack icons.
   Optimizations:
+    - Apply the pack's recipe signal rule during the producer scan and when making the repair recipes.
     - Reuse cumulative charging queue lengths within a multi-robot draw on large networks, with the same queue weights, random draws and retries.
     - Index producers and research unlocks only for the selected logistic robot items when building wreck repair recipes.
     - Refresh the Air traffic readings in place when the row count stays the same. Keep the per-panel calculations after each scan and rebuild the labels when the network appears or disappears.

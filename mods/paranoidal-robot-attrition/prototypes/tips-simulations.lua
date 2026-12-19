@@ -50,7 +50,7 @@ local surface = game.surfaces[1]
 local sim = game.simulation
 local MOD = "paranoidal-robot-attrition"
 local force = game.forces.player
-local pending, wrecks, remnants = {}, {}, nil
+local pending, wrecks, remnants = {}, {}, {}
 S = {t = 0, stats = {first = {}, crashes = 0, booms = 0, quiet = 0, detonated = 0, ignited = 0, wrecks = 0, collected = 0}}
 sim.hide_cursor = true
 surface.always_day = true
@@ -113,11 +113,12 @@ function S.num(x, digits)
   local m = 10 ^ digits
   local v = math.floor(math.abs(x) * m + 0.5)
   local whole, frac = math.floor(v / m), v - math.floor(v / m) * m
+  local prefix = (x < 0 and v ~= 0 and "-" or "") .. tostring(whole)
   if digits > 0 and frac ~= 0 then
     local f = string.format("%0" .. digits .. "d", frac):gsub("0+$", "")
-    return {"", tostring(whole), {"pra-tips-sim.dec"}, f}
+    return {"", prefix, {"pra-tips-sim.dec"}, f}
   end
-  return tostring(whole)
+  return prefix
 end
 function S.pct(r) return tostring(math.floor(r * 100 + 0.5)) .. " %" end
 
@@ -231,7 +232,10 @@ function S.feed(net)
     local inventory = net.storage.get_inventory(defines.inventory.chest)
     if inventory.count_empty_stacks() < 16 then
       for _, item in ipairs(inventory.get_contents()) do
-        if item.name ~= K.wreck then inventory.remove{name = item.name, count = item.count, quality = item.quality} end
+        -- Leave a supply for the repair scene, not an ever-growing stock that
+        -- would eventually stop construction robots collecting new wrecks.
+        local keep = item.name == K.wreck and prototypes.item[K.wreck].stack_size or 0
+        if item.count > keep then inventory.remove{name = item.name, count = item.count - keep, quality = item.quality} end
       end
     end
   end
@@ -283,7 +287,7 @@ function S.crashed(event)
     S.event("fire")
   end
   S.circle(at, 0.9, {1, 0.3, 0.2, 1}, 100, 3)
-  pending[#pending + 1] = {t = S.t + 1, at = at, event = event}
+  pending[#pending + 1] = {t = S.t + 1, at = at, event = {detonated = event.detonated, covered = event.covered}}
   local wreck = event.wreck
   if wreck and wreck.valid then
     S.stats.wrecks = S.stats.wrecks + 1
@@ -293,11 +297,20 @@ function S.crashed(event)
       parts[#parts + 1] = "[item=" .. item.name .. "]" .. (item.count > 1 and ("×" .. item.count) or "") .. " "
     end
     local label = S.text({at.x, at.y - 1.3}, parts, {scale = 1, font = "default"})
-    wrecks[#wrecks + 1] = {e = wreck, label = label}
+    wrecks[script.register_on_object_destroyed(wreck)] = label
     if S.on_wreck then S.on_wreck(wreck, items, event) end
   end
   if S.on_crash then S.on_crash(event, at) end
 end
+
+script.on_event(defines.events.on_object_destroyed, function(event)
+  local label = wrecks[event.registration_number]
+  if not label then return end
+  wrecks[event.registration_number] = nil
+  if label.valid then label.destroy() end
+  S.stats.collected = S.stats.collected + 1
+  S.event("collected")
+end)
 
 -- A tick after a crash: did the mod's crash explosion go off (Swarm safety removes it)?
 function S.watch()
@@ -305,7 +318,8 @@ function S.watch()
     local p = pending[i]
     if S.t >= p.t then
       table.remove(pending, i)
-      local boom = surface.count_entities_filtered{name = K.explosion, position = p.at, radius = 2} > 0
+      local boom = not p.event.covered and surface.count_entities_filtered{
+        name = K.explosion, position = p.at, radius = 2, limit = 1} > 0
       if boom then
         S.stats.booms = S.stats.booms + 1
         S.event("boom")
@@ -319,22 +333,10 @@ function S.watch()
   -- Remnants (dead robots, also those hit by an explosion or fire; destroyed belts) go 2-4 s later: cosmetic, the
   -- wreck of the mod stays until it is picked up
   if S.t % 120 == 0 then
-    local now = {}
+    for _, corpse in ipairs(remnants) do if corpse.valid then corpse.destroy() end end
+    remnants = {}
     for _, corpse in ipairs(surface.find_entities_filtered{type = "corpse"}) do
-      if corpse.name:find("remnants", 1, true) then
-        local key = string.format("%.2f,%.2f,%s", corpse.position.x, corpse.position.y, corpse.name)
-        if remnants and remnants[key] then corpse.destroy() else now[key] = true end
-      end
-    end
-    remnants = now
-  end
-  for i = #wrecks, 1, -1 do
-    local w = wrecks[i]
-    if not w.e.valid then
-      if w.label.valid then w.label.destroy() end
-      table.remove(wrecks, i)
-      S.stats.collected = S.stats.collected + 1
-      S.event("collected")
+      if corpse.name:find("remnants", 1, true) then remnants[#remnants + 1] = corpse end
     end
   end
 end
@@ -405,7 +407,8 @@ S.run(function()
     elseif phase == "c" then
       if t % 30 == 0 then S.trim(net, BASE) end
       local _, all = S.busy(net)
-      if (all <= BASE and age >= 120) or age >= 1200 then
+      if all <= BASE and age >= 120 then
+        S.top_up(net, BASE)
         phase, since = "a", t
         S.want(net, "electronic-circuit", 1000)
         S.stats.cycles = S.stats.cycles + 1
@@ -476,6 +479,9 @@ S.run(function()
     end
   end
   S.tick = function(t)
+    if t % 600 == 0 then
+      for id, last in pairs(drained) do if t - last > 600 then drained[id] = nil end end
+    end
     for i, net in ipairs(nets) do
       if t % 300 == 0 then
         S.feed(net)
@@ -648,7 +654,7 @@ S.run(function()
       for _, robot in ipairs(n and n.logistic_robots or {}) do
         local cargo = robot.get_inventory(defines.inventory.robot_cargo)
         if cargo and not cargo.is_empty() and cargo[1].name ~= PHASES[index].item then
-          cargo[1].set_stack{name = PHASES[index].item, count = cargo[1].count}
+          cargo[1].set_stack{name = PHASES[index].item, count = cargo[1].count, quality = cargo[1].quality}
         end
       end
       S.top_up(net, ROBOTS)
@@ -707,7 +713,7 @@ S.run(function()
   S.stats.boom_off, S.stats.boom_on, S.stats.quiet_off, S.stats.quiet_on = 0, 0, 0, 0
   S.after_crash = function(p, boom)
     if boom then S.rings(p.at, K.crash_rings, {1, 0.75, 0.3, 1}, 120) end
-    if safe then
+    if p.event.covered then
       if boom then S.stats.boom_on = S.stats.boom_on + 1 else S.stats.quiet_on = S.stats.quiet_on + 1 S.event("safe-crash") end
     else
       if boom then S.stats.boom_off = S.stats.boom_off + 1 else S.stats.quiet_off = S.stats.quiet_off + 1 end
@@ -758,12 +764,18 @@ S.run(function()
   block(X0, 0.6, 7.6, {"pra-tips-sim.chart-tier"}, tiers)
   -- Quality: quality_k / (quality_k + level)
   local qualities = {}
-  for _, name in ipairs({"normal", "uncommon", "rare", "epic", "legendary"}) do
-    local q = prototypes.quality[name]
-    if q and not q.hidden then
-      qualities[#qualities + 1] = {value = K.quality_k / (K.quality_k + math.max(0, q.level)), label = "[quality=" .. name .. "]",
-        color = {0.75, 0.55, 1, 1}}
-    end
+  -- Keep the five-bar footprint, but sample the actual chain, including
+  -- its strongest tier. Defects share the same level as the first bar.
+  local visible, q = {}, prototypes.quality.normal
+  while q do
+    if not q.hidden then visible[#visible + 1] = q end
+    q = q.next
+  end
+  local n = math.min(5, #visible)
+  for i = 1, n do
+    local tier = visible[1 + math.floor((i - 1) * (#visible - 1) / math.max(n - 1, 1))]
+    qualities[i] = {value = K.quality_k / (K.quality_k + tier.level), label = "[quality=" .. tier.name .. "]",
+      color = {0.75, 0.55, 1, 1}}
   end
   block(X0 + 8.4, 0.6, 7.4, {"pra-tips-sim.chart-quality"}, qualities)
   S.text({X0 + 7.9, 6.9}, {"pra-tips-sim.chart-note"}, {scale = 0.48, font = "default", color = S.GREY})
@@ -797,17 +809,16 @@ S.run(function()
       state.color = busy <= limit and S.GREEN or S.RED
     end
     crash_text.text = {"pra-tips-sim.crashed", S.stats.crashes, S.stats.collected}
-    -- bars grow at the start of each cycle, one block after another
+    -- Once all bars are fully extended, keep the same render objects until the next cycle.
+    if c > (#blocks - 1) * 45 + 60 then return end
     for i, b in ipairs(blocks) do
       local f = math.max(0, math.min(1, (c - (i - 1) * 45) / 60))
       for j, bar in ipairs(b.bars) do
         local r = b.rects[j]
         local h = BAR_H * math.min(bar.value, bar.max or 1) / (bar.max or 1) * f
         r.r.left_top = {r.cx - r.half, r.base - h}
-        if bar.max then
-          r.value.text = {"", "×", S.num(bar.value, 0)}
-        else
-          r.value.text = S.pct(bar.value)
+        if c == 0 then
+          r.value.text = bar.max and {"", "×", S.num(bar.value, 0)} or S.pct(bar.value)
         end
         r.value.target = {r.cx, r.base - h - 0.3}
       end
