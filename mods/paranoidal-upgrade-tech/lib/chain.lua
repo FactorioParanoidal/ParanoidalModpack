@@ -41,7 +41,7 @@ end
 
 -- Checks the description before anything is created: every mistake here is a mistake in chains.lua.
 local function validate(description)
-    if type(description.name) ~= "string" then fail("chain without a name") end
+    if type(description.name) ~= "string" or description.name == "" then fail("chain without a name") end
     if not description.icons then fail("chain '%s' has no icons", description.name) end
     local expected = 1
     for index, tier in ipairs(description.tiers or {}) do
@@ -49,14 +49,21 @@ local function validate(description)
         if tier.first ~= expected then
             fail("%s starts at level %s, expected %d (levels must follow each other)", where, tostring(tier.first), expected)
         end
-        if tier.last ~= "infinite" and (type(tier.last) ~= "number" or tier.last < tier.first) then
-            fail("%s: last level must be a number >= first or \"infinite\"", where)
+        if tier.last ~= "infinite" and (type(tier.last) ~= "number" or tier.last % 1 ~= 0 or tier.last < tier.first) then
+            fail("%s: last level must be an integer >= first or \"infinite\"", where)
         end
         if tier.last == "infinite" and index ~= #description.tiers then
             fail("%s: only the last tier may be infinite", where)
         end
         if (tier.count == nil) == (tier.count_formula == nil) then
             fail("%s: set exactly one of count and count_formula", where)
+        end
+        if tier.count ~= nil then
+            if type(tier.count) ~= "number" or tier.count < 1 or tier.count % 1 ~= 0 then
+                fail("%s: count must be a positive integer", where)
+            end
+        elseif type(tier.count_formula) ~= "string" or not tier.count_formula:find("%S") then
+            fail("%s: count_formula must be a non-empty expression", where)
         end
         if not (tier.effects and tier.effects[1]) then fail("%s has no effects", where) end
         if not (tier.ingredients and tier.ingredients[1]) then fail("%s has no ingredients", where) end
@@ -79,7 +86,12 @@ function chain.build(description)
     for _, tier in ipairs(description.tiers) do
         local name = chain.tier_name(description, tier)
         local prerequisites = copy_list(tier.prerequisites)
-        if previous then table.insert(prerequisites, 1, previous) end
+        local linked = false
+        for _, prerequisite in ipairs(prerequisites) do
+            if prerequisite == name then fail("%s requires itself", name) end
+            if prerequisite == previous then linked = true end
+        end
+        if previous and not linked then table.insert(prerequisites, 1, previous) end
         local max_level
         if tier.last == "infinite" then
             max_level = "infinite"
