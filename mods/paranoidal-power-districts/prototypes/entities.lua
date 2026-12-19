@@ -34,22 +34,25 @@ local CIRCUIT_POINTS = { CP, CP, CP, CP }
 local function mw(n)
   return { "", n, " ", { "ppd-unit.mw" } }
 end
-local function num(whole, frac)
-  if not frac then return tostring(whole) end
-  return { "", tostring(whole), { "ppd-unit.dec" }, tostring(frac) }
+local function num(value)
+  local hundredths = math.floor(value * 100 + 0.5)
+  local whole, frac = math.floor(hundredths / 100), hundredths % 100
+  if frac == 0 then return tostring(whole) end
+  return { "", tostring(whole), { "ppd-unit.dec" }, (string.format("%02d", frac):gsub("0$", "")) }
 end
+
+local width = settings.startup["ppd-zone-half-width"].value / 100
+local multiplier = settings.startup["ppd-bonus-multiplier"].value
 
 local function tooltip_fields(t)
   local n = t.nominal / 1e6
   local idle = n * S.IDLE
-  local idle_whole = math.floor(idle)
-  local idle_frac = math.floor((idle - idle_whole) * 10 + 0.5)
   return {
     { name = { "ppd-tooltip.nominal" }, value = mw(tostring(n)) },
-    { name = { "ppd-tooltip.zone" }, value = { "", tostring(math.floor(n * 0.9 + 0.5)), "–", tostring(math.floor(n * 1.1 + 0.5)), " ", { "ppd-unit.mw" } } },
-    { name = { "ppd-tooltip.bonus" }, value = { "", "+", tostring(math.floor(t.bonus * 100 + 0.5)), " %" } },
+    { name = { "ppd-tooltip.zone" }, value = { "", num(n * (1 - width)), "–", num(n * (1 + width)), " ", { "ppd-unit.mw" } } },
+    { name = { "ppd-tooltip.bonus" }, value = { "", "+", num(t.bonus * 100 * multiplier), " %" } },
     { name = { "ppd-tooltip.limit" }, value = mw(tostring(math.floor(n * S.LIMIT + 0.5))) },
-    { name = { "ppd-tooltip.idle" }, value = { "", num(idle_whole, idle_frac ~= 0 and idle_frac or nil), " ", { "ppd-unit.mw" } } },
+    { name = { "ppd-tooltip.idle" }, value = mw(num(idle)) },
   }
 end
 
@@ -77,6 +80,8 @@ for _, t in ipairs(S.TIERS) do
     activity_led_light_offsets = { { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 } },
     circuit_wire_connection_points = CIRCUIT_POINTS,
     circuit_wire_max_distance = 9,
+    localised_description = {"ppd-tooltip.connection", num(t.nominal / 1e6 * (1 - width)),
+      num(t.nominal / 1e6 * (1 + width)), num(t.bonus * 100 * multiplier)},
     custom_tooltip_fields = tooltip_fields(t),
     resistances = { { type = "fire", percent = 80 } },
     -- the hum of the vanilla substation

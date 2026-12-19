@@ -1,4 +1,5 @@
 local S = require("shared")
+local initial_width = settings.startup["ppd-zone-half-width"].value
 
 local function packs(n)
   local list = { "automation-science-pack", "logistic-science-pack", "chemical-science-pack",
@@ -61,9 +62,9 @@ for i = 1, S.EFFICIENCY_LEVELS do
     icons = overlay("productivity", "320"), note = { "ppd-tech.efficiency" }, upgrade = true }
 end
 list[#list + 1] = tech { name = S.TECH.regulation .. 1, prereq = { S.TECH.efficiency .. 2 }, count = 200, packs = 3,
-  icons = overlay("range", "160"), note = { "ppd-tech.regulation", "15" }, upgrade = true }
+  icons = overlay("range", "160"), note = { "ppd-tech.regulation", tostring(initial_width + 5) }, upgrade = true }
 list[#list + 1] = tech { name = S.TECH.regulation .. 2, prereq = { S.TECH.regulation .. 1, "utility-science-pack" }, count = 400, packs = 5,
-  icons = overlay("range", "320"), note = { "ppd-tech.regulation", "20" }, upgrade = true }
+  icons = overlay("range", "320"), note = { "ppd-tech.regulation", tostring(initial_width + 10) }, upgrade = true }
 
 -- 0.2.0: taps and the automatic tap changer, amorphous cores, short overload, power metering
 local function constant(file, key)
