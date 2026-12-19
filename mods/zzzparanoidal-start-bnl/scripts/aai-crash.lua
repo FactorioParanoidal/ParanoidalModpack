@@ -2,6 +2,7 @@
 -- contents of the AAI wrecks.
 local config = require("shipwreck-config")
 local quality = require("scripts.quality")
+local util = require("scripts.util")
 local M = {}
 
 local function vector(orientation, length)
@@ -24,7 +25,7 @@ local function fill(state, entity)
     for _, entry in ipairs(spec.items) do
         local count = quality.roll(entry)
         if count > 0 and quality.available(entry[1]) then
-            entity.insert({name = entry[1], count = count, quality = quality.of(state, entry[1])})
+            util.supply(entity, entry[1], count, quality.of(state, entry[1]))
         end
     end
 end
@@ -34,12 +35,15 @@ end
 local PROBE = "aai-big-ship-wreck-1"
 local LAND_TRIES = 30
 
+local probe = prototypes.entity[PROBE]
+local offsets = {{0, 0}}
+if probe then
+    local a, b = probe.collision_box.left_top, probe.collision_box.right_bottom
+    offsets = {{0, 0}, {a.x, a.y}, {b.x, a.y}, {a.x, b.y}, {b.x, b.y}}
+end
+
 local function on_land(surface, p)
-    local probe = prototypes.entity[PROBE]
-    if not probe then return true end
-    local box = probe.collision_box
-    for _, o in ipairs({{0, 0}, {box.left_top.x, box.left_top.y}, {box.right_bottom.x, box.left_top.y},
-        {box.left_top.x, box.right_bottom.y}, {box.right_bottom.x, box.right_bottom.y}}) do
+    for _, o in ipairs(offsets) do
         local tile = surface.get_tile(p.x + o[1], p.y + o[2])
         if not tile.valid or tile.collides_with("water_tile") then return false end
     end
@@ -53,7 +57,8 @@ local function land_position(surface, part, min_radius)
     for i = 1, LAND_TRIES do
         local radius = part.radius * (1 + (i - 1) / 10)
         local try_position = vector(math.random(), min_radius + (radius - min_radius) * math.random())
-        local position = surface.find_non_colliding_position(PROBE, try_position, part.radius, 1)
+        local position = probe and surface.find_non_colliding_position(PROBE, try_position, part.radius, 1) or nil
+        if not probe then position = try_position end
         first = first or position or try_position
         if position and on_land(surface, position) then return position end
     end

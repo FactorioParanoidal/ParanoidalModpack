@@ -45,7 +45,7 @@ end
 
 scheduler.handler("night-freeze", function(job)
     local surface = game.get_surface(job.surface)
-    if not surface then return end
+    if not surface or surface.freeze_daytime then return end
     surface.daytime = 0.5
     surface.freeze_daytime = true
     scheduler.after(math.floor(surface.ticks_per_day / 2), "night-thaw", job)
@@ -67,12 +67,15 @@ local function storm_over(force)
     return not tech or tech.researched
 end
 
+local radar_names = {}
+for _, name in ipairs(config.radars) do
+    local prototype = prototypes.entity[name]
+    if prototype and prototype.type == "radar" then radar_names[#radar_names + 1] = name end
+end
+
 local function radars(surface, force)
-    local names = {}
-    for _, name in ipairs(config.radars) do
-        if prototypes.entity[name] then names[#names + 1] = name end
-    end
-    return surface.find_entities_filtered({name = names, force = force})
+    if not radar_names[1] then return {} end
+    return surface.find_entities_filtered({name = radar_names, force = force})
 end
 
 local function lightning_claim(radar, handoff)
@@ -116,7 +119,9 @@ scheduler.handler("storm-stop", function(job)
     for _, radar in pairs(job.claims or job.jammed or {}) do
         if radar.valid and not lightning_claim(radar, true) then radar.disabled_by_script = false end
     end
-    scheduler.after(util.int(cfg.magnetic_storm.every), "storm-start", {surface = job.surface})
+    if game.get_surface(job.surface) and not storm_over(util.player_force()) then
+        scheduler.after(util.int(cfg.magnetic_storm.every), "storm-start", {surface = job.surface})
+    end
 end)
 
 -- rich vein ----------------------------------------------------------------------------------
@@ -126,7 +131,7 @@ local function rarest_ore(surface, center)
         local prototype = prototypes.entity[name]
         if prototype and prototype.type == "resource" then
             -- A tie keeps the earlier ore; zero cannot be beaten.
-            local count = surface.count_entities_filtered({name = name, position = center, radius = 160, limit = best_count or 2000})
+            local count = surface.count_entities_filtered({name = name, position = center, radius = 160, limit = best_count})
             if count == 0 then return name end
             if not best_count or count < best_count then best, best_count = name, count end
         end
@@ -226,8 +231,10 @@ function M.start(surface, landing)
     local name = s.name
     local params = {}
     if name == "long-night" then
+        if surface.freeze_daytime then s.name = nil; return end
         scheduler.at(next_midnight(surface), "night-freeze", {surface = surface.index, left = cfg.long_night.nights})
     elseif name == "magnetic-storm" then
+        if not radar_names[1] or storm_over(util.player_force()) then s.name = nil; return end
         scheduler.after(util.int(cfg.magnetic_storm.every), "storm-start", {surface = surface.index})
         params = {{"technology-name." .. cfg.magnetic_storm.until_technology}}
     elseif name == "rich-vein" then

@@ -165,6 +165,10 @@ local function on_click(event)
         too_hot(player, target) -- an empty hand would open it
         return
     end
+    if name ~= EMPTY and not WATER[name] and not (M.start_fires() and is_fuel(name)) then
+        too_hot(player, target)
+        return
+    end
     local in_reach = util.distance(character.position, position) <= player.reach_distance
     if name == EMPTY then
         if in_reach and surface.get_tile(position.x, position.y).collides_with("water_tile") then
@@ -177,12 +181,14 @@ local function on_click(event)
     if WATER[name] then
         if not in_reach then return end
         drop_empty(player, take_one(player))
+        -- Quenching a wreck also wets the ground. Remove ordinary flames
+        -- first so a wet spot cannot silently consume their steam effects.
+        fire.put_out(surface, position, cfg.radius, true)
         if M.start_fires() then
             if fire.quench_area(surface, position, cfg.radius) > 0 then
                 if target and player.opened == target then player.opened = nil end -- the click also opened the wreck
             end
         end
-        fire.put_out(surface, position, cfg.radius, true)
         local oils = remote.interfaces["flammable_oils"]
         if oils and oils.extinguish_area then
             remote.call("flammable_oils", "extinguish_area", surface.index, position, cfg.radius)
@@ -190,7 +196,7 @@ local function on_click(event)
         fire.steam(surface, position, 1, 4, "bnl-steam-small")
         return
     end
-    if is_fuel(name) and in_reach and M.start_fires() and burning_here(surface, target, position) then
+    if in_reach and burning_here(surface, target, position) then
         drop_empty(player, take_one(player))
         if player.opened == target then player.opened = nil end
         flare_up(player, surface, target and target.valid and target.position or position)
@@ -200,10 +206,7 @@ local function on_click(event)
 end
 
 -- The start fires are on: the fire watch runs or something burns (storage only, see events.lua).
-function M.start_fires()
-    local s = storage.bnl and storage.bnl.fire
-    return s ~= nil and (s.watching == true or s.ticking == true)
-end
+M.start_fires = fire.active
 
 events.on("bnl-douse", on_click)
 events.dynamic(defines.events.on_gui_opened, fire.on_gui_opened, M.start_fires)

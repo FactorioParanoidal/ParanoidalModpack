@@ -43,17 +43,41 @@ local function target_near(surface, center, range)
     return nil
 end
 
+-- Only promised one-off deliveries have a fallback. Insurance drops still
+-- consume their scheduled slot; a biofarm waits for its original recipient.
+local function undelivered(surface, position, data)
+    local recipient = data and data.recipient
+    if recipient then
+        if recipient.valid then wait_for_biofarm_site(recipient) end
+        return
+    end
+    local stacks = data and data.items and data.items.stacks
+    if not (surface and stacks) then return end
+    for _, stack in ipairs(stacks) do
+        if util.item_exists(stack.name) then
+            local q = stack.quality or "normal"
+            surface.spill_item_stack({position = position, enable_looted = true, allow_belts = false,
+                stack = {name = stack.name, count = stack.count, quality = prototypes.quality[q] and q or "normal"}})
+        end
+    end
+end
+falling.lost.pod = undelivered
+
 -- Announces a pod and launches it after the warning; items = {name, min, max}, {list = {entries}}
 -- or {stacks = {{name, count, quality}}} (a reward rolled in advance, scripts/loot.lua).
 function M.drop(surface, center, items, range, message, recipient)
     local target = target_near(surface, center, range or cfg.distance) or target_near(surface, center, {8, 30})
-    if not target then return false end
-    falling.warn(surface, target, "pod", WARNING + 150)
-    falling.shadow(surface, target, "pod", game.tick + WARNING + config.falling.flight)
+    if not target then
+        if items.stacks then undelivered(surface, center, {items = items}) end
+        return false
+    end
+    local launch = scheduler.due(game.tick + WARNING)
+    falling.warn(surface, target, "pod", launch - game.tick + config.falling.flight + 30)
+    falling.shadow(surface, target, "pod", launch + config.falling.flight)
     util.say({message or "bnl.pod-incoming", util.gps(target, surface)})
     scheduler.after(WARNING, "pod-launch", {surface = surface.index, target = target, items = items,
         recipient = recipient, player = recipient and recipient.index})
-    falling.sound_before(surface, target, game.tick + WARNING)
+    falling.sound_before(surface, target, launch)
     return true
 end
 
@@ -62,40 +86,27 @@ scheduler.handler("pod-launch", function(job)
     if recipient and not recipient.valid then return end
     local surface = game.get_surface(job.surface)
     local launched = surface and falling.launch(surface, job.target, "pod", {items = job.items, recipient = recipient})
-    if recipient and not launched then wait_for_biofarm_site(recipient) end
+    if not launched then undelivered(surface, job.target, job) end
 end)
 
 falling.landers.pod = function(surface, position, data)
     local recipient = data and data.recipient
     if recipient and not recipient.valid then return end
     local spot = surface.find_non_colliding_position(CHEST, position, 6, 0.5)
-    if not spot then
-        if recipient then wait_for_biofarm_site(recipient) end
-        return
-    end
+    if not spot then return undelivered(surface, position, data) end
     util.clear(surface, util.area(spot, 1))
     local chest = surface.create_entity({name = CHEST, position = spot, force = recipient and recipient.force or "player",
         create_build_effect_smoke = false})
-    if not chest then
-        if recipient then wait_for_biofarm_site(recipient) end
-        return
-    end
+    if not chest then return undelivered(surface, position, data) end
     local items = data and data.items
     if items and items.stacks then
         for _, stack in ipairs(items.stacks) do
-            if util.item_exists(stack.name) then
-                local q = prototypes.quality[stack.quality or "normal"] and stack.quality or "normal"
-                local n = chest.insert({name = stack.name, count = stack.count, quality = q})
-                if n < stack.count then
-                    surface.spill_item_stack({position = spot, stack = {name = stack.name, count = stack.count - n, quality = q},
-                        enable_looted = true, allow_belts = false})
-                end
-            end
+            util.supply(chest, stack.name, stack.count, stack.quality)
         end
         items = nil
     end
     for _, entry in ipairs(items and (items.list or {items}) or {}) do
-        if util.item_exists(entry[1]) then chest.insert({name = entry[1], count = util.int({entry[2], entry[3]})}) end
+        if util.item_exists(entry[1]) then util.supply(chest, entry[1], util.int({entry[2], entry[3]})) end
     end
     if items and items[1] == "bnl-advertising-flyer" then
         util.say({"bnl.flyer-pod", {"bnl.flyer-" .. math.random(4)}, util.gps(spot, surface)})
@@ -129,7 +140,7 @@ scheduler.handler("pod", function()
     local s = state()
     if not s or s.ended then return end
     local surface = game.get_surface(s.surface)
-    if not surface then return end
+    if not surface then finish("insurance-end"); return end
     s.index = s.index + 1
     local contents = pick_contents()
     if contents then
@@ -191,7 +202,8 @@ end
 
 events.on(defines.events.on_research_finished, function(event)
     local s = state()
-    if s and event.research.name == cfg.end_technology and not s.ended then finish("insurance-cancelled") end
+    if s and not s.ended and event.research.name == cfg.end_technology
+        and event.research.force == util.player_force() then finish("insurance-cancelled") end
 end)
 
 -- The biologist's big bio farm, delivered near the player at config.pods.biofarm_tick.
@@ -202,8 +214,7 @@ function M.schedule_biofarm(player)
 end
 
 local function delivery_location(player)
-    local body = player.character
-    if not (body and body.valid) then body = player.cutscene_character end
+    local body = util.body(player)
     if body and body.valid then return body.surface, body.position end
     -- LuaPlayer.character can be nil for a disconnected player with a physical controller.
     if player.physical_controller_type == defines.controllers.character then

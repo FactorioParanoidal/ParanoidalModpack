@@ -29,7 +29,9 @@ end
 
 function M.init()
     -- late_rules: the map knows late players (older maps get it once in M.migrate)
-    storage.bnl.professions = storage.bnl.professions or {chosen = {}, open = {}, late = {}, late_rules = true}
+    storage.bnl.professions = storage.bnl.professions or {late_rules = true}
+    local s = storage.bnl.professions
+    s.chosen, s.open, s.late = s.chosen or {}, s.open or {}, s.late or {}
 end
 
 local function is_late(s, index)
@@ -110,18 +112,12 @@ end
 
 -- The player's character; during the vanilla crash cutscene (the choice opens at once) it is kept
 -- aside as cutscene_character and player.character is nil.
-local function body(player)
-    local character = player.character
-    if character and character.valid then return character end
-    character = player.cutscene_character
-    if character and character.valid then return character end
-    return nil
-end
+local body = util.body
 
 local function spill(player, stack)
     local character = body(player)
-    local surface = character and character.surface or player.surface
-    surface.spill_item_stack({position = character and character.position or player.position, stack = stack,
+    local surface = character and character.surface or player.physical_surface
+    surface.spill_item_stack({position = character and character.position or player.physical_position, stack = stack,
         enable_looted = true, allow_belts = false})
 end
 
@@ -179,8 +175,8 @@ end
 -- without an inventory and the cargo held by the fire of a burning wreck) into a pool {name, count, quality}.
 local function collect_wreck_ammo()
     local pool, total = {}, 0
-    local function add(name, count, quality_name)
-        pool[#pool + 1] = {name = name, count = count, quality = quality_name or "normal"}
+    local function add(name, count, quality_name, health, ammo)
+        pool[#pool + 1] = {name = name, count = count, quality = quality_name or "normal", health = health, ammo = ammo}
         total = total + count
     end
     for _, item in ipairs(start_wrecks()) do
@@ -193,7 +189,7 @@ local function collect_wreck_ammo()
                     for i = 1, #inventory do
                         local stack = inventory[i]
                         if stack.valid_for_read and stack.type == "ammo" then
-                            add(stack.name, stack.count, stack.quality.name)
+                            add(stack.name, stack.count, stack.quality.name, stack.health, stack.ammo)
                             stack.clear()
                         end
                     end
@@ -212,23 +208,32 @@ end
 -- Returns what did not fit (or nil).
 local function give_stack(player, stack)
     if stack.count <= 0 then return nil end
+    if not util.item_exists(stack.name) then return stack end
+    if not prototypes.quality[stack.quality or "normal"] then stack.quality = "normal" end
     local inserted = insert(player, stack)
     if inserted < stack.count then
-        return {name = stack.name, count = stack.count - inserted, quality = stack.quality}
+        return {name = stack.name, count = stack.count - inserted, quality = stack.quality,
+            health = stack.health, ammo = inserted == 0 and stack.ammo or nil}
     end
     return nil
 end
 
 -- No guard remains: return the reserve to the crash site, not to an arbitrary
 -- player who may later be assigned a former guard's index.
-local function return_ammo(s)
+local function return_ammo(s, pool)
+    if pool then
+        s.ammo_returns = s.ammo_returns or {}
+        for _, stack in ipairs(pool) do s.ammo_returns[#s.ammo_returns + 1] = stack end
+    end
+    if not s.ammo_returns then return end
     local ship = storage.shipwreck and storage.shipwreck.ship
     local position, surface = util.ship_position(), game.surfaces.nauvis
     if ship and ship.valid then position, surface = ship.position, ship.surface end
     if not (surface and surface.valid) then return end
     local remain = {}
-    for _, stack in ipairs(s.ammo_pool) do
-        if util.item_exists(stack.name) and prototypes.quality[stack.quality] then
+    for _, stack in ipairs(s.ammo_returns) do
+        if util.item_exists(stack.name) then
+            if not prototypes.quality[stack.quality or "normal"] then stack.quality = "normal" end
             local dropped = surface.spill_item_stack({position = position, stack = stack,
                 enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
             for _, item in ipairs(dropped) do
@@ -237,7 +242,25 @@ local function return_ammo(s)
         end
         if stack.count > 0 then remain[#remain + 1] = stack end
     end
-    s.ammo_pool = remain[1] and remain or nil
+    -- Keep failed returns out of the next guard's allocation. A later join or
+    -- configuration change can recover a missing surface/item without polling.
+    s.ammo_returns = remain[1] and remain or nil
+end
+
+local function release_reserve(s, index, player)
+    local reserve = s.guard_reserve and s.guard_reserve[index]
+    if not reserve then return end
+    s.guard_reserve[index] = nil
+    if not player then return_ammo(s, reserve); return end
+    local total = 0
+    for _, stack in ipairs(reserve) do
+        local left = give_stack(player, stack)
+        total = total + stack.count - (left and left.count or 0)
+        if left then
+            if util.item_exists(left.name) then spill(player, left) else return_ammo(s, {left}) end
+        end
+    end
+    player.print({"bnl.guard-ammo", total}, {color = util.CHAT_COLOR})
 end
 
 -- The pool goes to the guards in equal shares, the remainder to the first one.
@@ -250,19 +273,38 @@ local function share_ammo()
         local player = game.get_player(index)
         if player and player.valid then guards[#guards + 1] = player end
     end
-    if not guards[1] then
-        return_ammo(s)
-        return
-    end
     local pool = s.ammo_pool
     s.ammo_pool = nil
+    if not guards[1] then
+        return_ammo(s, pool)
+        return
+    end
+    -- A choice counts at the sharing deadline, but probation still gates
+    -- delivery. A removed/timed-out player's share goes back to the crash.
+    local waiting = {}
+    for index, key in pairs(s.pending or {}) do
+        if cfg.list[key] and cfg.list[key].wreck_ammo and not is_late(s, index) and game.get_player(index) then
+            waiting[#waiting + 1] = index
+        end
+    end
+    local recipients = #guards + #waiting
+    if #waiting > 0 then s.guard_reserve = s.guard_reserve or {} end
     s.ammo_shared = true
     local got, rest = {}, {}
     for _, stack in ipairs(pool) do
-        local part = math.floor(stack.count / #guards)
+        local part = math.floor(stack.count / recipients)
+        if part > 0 then
+            for _, index in ipairs(waiting) do
+                local reserve = s.guard_reserve[index] or {}
+                reserve[#reserve + 1] = {name = stack.name, count = part, quality = stack.quality, health = stack.health}
+                s.guard_reserve[index] = reserve
+            end
+        end
         for i, player in ipairs(guards) do
-            local count = part + (i == 1 and stack.count - part * #guards or 0)
-            local left = give_stack(player, {name = stack.name, count = count, quality = stack.quality})
+            local count = part + (i == 1 and stack.count - part * recipients or 0)
+            -- Only the leading magazine can be partly spent.
+            local left = give_stack(player, {name = stack.name, count = count, quality = stack.quality,
+                health = stack.health, ammo = i == 1 and stack.ammo or nil})
             got[i] = (got[i] or 0) + count
             if left then
                 rest[#rest + 1] = left
@@ -274,7 +316,9 @@ local function share_ammo()
     for _, stack in ipairs(rest) do
         local left = give_stack(guards[1], stack)
         got[1] = got[1] + stack.count - (left and left.count or 0)
-        if left then spill(guards[1], left) end
+        if left then
+            if util.item_exists(left.name) then spill(guards[1], left) else return_ammo(s, {left}) end
+        end
     end
     for i, player in ipairs(guards) do
         player.print({"bnl.guard-ammo", got[i] or 0}, {color = util.CHAT_COLOR})
@@ -342,6 +386,7 @@ local function apply(player, key, late)
     give(player, items)
     if spec.wreck_ammo then
         local s = state()
+        release_reserve(s, player.index, player)
         if not s.ammo_shared then
             s.guards = s.guards or {}
             s.guards[#s.guards + 1] = player.index
@@ -352,7 +397,7 @@ local function apply(player, key, late)
     local ship = ship_state and ship_state.ship
     for _, entry in ipairs(spec.ship_items or {}) do
         if util.item_exists(entry[1]) then
-            if ship and ship.valid then ship.insert({name = entry[1], count = entry[2]}) else give(player, {entry}) end
+            if ship and ship.valid then util.supply(ship, entry[1], entry[2]) else give(player, {entry}) end
         end
     end
     if spec.repair_packs and ship_state then
@@ -396,7 +441,7 @@ end
 
 function M.choose(player, key)
     local s = state()
-    if not (s and cfg.list[key]) or s.chosen[player.index] then return end
+    if not (s and player and player.valid and M.enabled() and cfg.list[key]) or s.chosen[player.index] then return end
     s.chosen[player.index] = key
     s.open[player.index] = nil
     local frame = player.gui.screen[FRAME]
@@ -441,6 +486,9 @@ scheduler.handler("profession-probation", function(job)
     local late = is_late(s, job.player)
     if not (player and player.valid) or (not late and util.since_landing() > config.probation.give_up) then
         s.pending[job.player] = nil
+        s.forfeited = s.forfeited or {}
+        s.forfeited[job.player] = true
+        release_reserve(s, job.player)
         return
     end
     local wait = player.connected and util.probation_left(player) or config.probation.check
@@ -457,7 +505,8 @@ end)
 function M.retire(index)
     local s = state()
     if not s then return end
-    for _, field in ipairs({"chosen", "open", "late", "pending", "watered"}) do
+    release_reserve(s, index)
+    for _, field in ipairs({"chosen", "open", "late", "pending", "watered", "forfeited"}) do
         if s[field] then s[field][index] = nil end
     end
     for i = #(s.guards or {}), 1, -1 do
@@ -476,8 +525,10 @@ end
 local function on_click(event)
     local element = event.element
     if not (element and element.valid) then return end
-    local key = element.tags and element.tags.bnl_profession
-    if key then M.choose(game.get_player(event.player_index), key) end
+    local s = state()
+    if not (s and s.open and s.open[event.player_index]) then return end
+    local key = element.tags.bnl_profession
+    if key and element.get_mod() == script.mod_name then M.choose(game.get_player(event.player_index), key) end
 end
 
 events.on(defines.events.on_gui_click, on_click)
@@ -509,14 +560,20 @@ end
 function M.migrate()
     local s = state()
     -- Disabled professions must leave the old state untouched, including the migration marker.
-    if not M.enabled() or s.late_rules then return end
+    if not M.enabled() then return end
+    if s.ammo_returns then return_ammo(s) end
+    if not (s.chosen and s.open and s.late) then M.init() end
+    if s.late_rules then return end
     s.late_rules = true
-    s.late = s.late or {}
     local late = util.since_landing() > cfg.window
     local reopened, mechanics = 0, 0
     for index, key in pairs(s.chosen) do
         if key == "passenger" then
             s.chosen[index] = nil
+            if s.pending and s.pending[index] then
+                s.pending[index] = nil
+                scheduler.cancel("profession-probation", function(job) return job.player == index end)
+            end
             if late then s.late[index] = true end
             reopened = reopened + 1
         end
@@ -537,7 +594,26 @@ end
 
 -- Resume a deferred migration as soon as professions are enabled, without requiring a rejoin.
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)
-    if event.setting == "bnl-start-professions" then M.migrate() end
+    if event.setting ~= "bnl-start-professions" then return end
+    local s = state()
+    if not s then return end
+    if M.enabled() then
+        M.migrate()
+        for _, player in pairs(game.connected_players) do
+            if not s.chosen[player.index] and not player.gui.screen[FRAME] then
+                if not M.allowed(player) then M.mark_late(player) end
+                M.show(player)
+            end
+        end
+    else
+        for index in pairs(s.open or {}) do
+            local player = game.get_player(index)
+            local frame = player and player.gui.screen[FRAME]
+            if frame then frame.destroy() end
+        end
+        s.open = {}
+        if s.paused then s.paused = nil; game.tick_paused = false end
+    end
 end)
 
 -- Hook of the local test mod (pd-port21-diag only): late choice, migration and the mechanic's RPG levels.

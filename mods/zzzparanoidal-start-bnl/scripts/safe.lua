@@ -99,7 +99,9 @@ end
 
 local function open(s, name)
     local safe = s.entity
-    s.open = true
+    if s.open then return end
+    s.open, s.polling = true, false
+    scheduler.cancel("safe-poll")
     safe.operable = true
     safe.minable_flag = true
     safe.destructible = true
@@ -118,8 +120,8 @@ end
 local function nearest_name(safe)
     local best, best_d
     for _, player in pairs(game.connected_players) do
-        if player.surface == safe.surface then
-            local d = util.distance(player.position, safe.position)
+        if player.physical_surface == safe.surface then
+            local d = util.distance(player.physical_position, safe.position)
             if not best_d or d < best_d then best, best_d = player, d end
         end
     end
@@ -131,7 +133,7 @@ local function check(s)
     local safe = s.entity
     local values = values_of(safe)
     if not values then
-        s.hits = {}
+        if s.hits and next(s.hits) then s.hits = {} end
         return
     end
     if all_right(values, s.code) then
@@ -173,7 +175,9 @@ scheduler.handler("safe-poll", function()
         return
     end
     if not (s.entity and s.entity.valid) then
-        s.polling = false
+        s.polling, s.entity = false, nil
+        events.refresh()
+        goals.refresh(true)
         return
     end
     check(s)
@@ -191,8 +195,10 @@ local function on_selected(event)
     local s = state()
     if not (s and s.entity) or s.open then return end
     if not s.entity.valid then
-        s.open = true
+        s.entity, s.polling = nil, false
+        scheduler.cancel("safe-poll")
         events.refresh()
+        goals.refresh(true)
         return
     end
     local player = game.get_player(event.player_index)
@@ -215,7 +221,7 @@ end)
 
 -- The note of engineer #7 (a capsule): reading it gives the last digit of the code.
 events.on(defines.events.on_player_used_capsule, function(event)
-    if event.item.name ~= NOTE then return end
+    if event.item.name ~= NOTE or not (storage.bnl and storage.bnl.journal) then return end
     local s = state()
     local player = game.get_player(event.player_index)
     local code = s and s.code

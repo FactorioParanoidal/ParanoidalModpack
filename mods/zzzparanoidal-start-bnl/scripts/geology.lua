@@ -13,7 +13,8 @@ local cfg = config.geology
 
 local function chosen(index)
     local p = storage.bnl and storage.bnl.professions
-    return p and p.chosen[index]
+    if not p or (p.pending and p.pending[index]) or (p.forfeited and p.forfeited[index]) then return nil end
+    return p.chosen[index]
 end
 
 -- Icon of a resource: its first mining product.
@@ -82,21 +83,35 @@ end
 function M.prospect()
     local s = storage.bnl
     if not s or s.prospected then return end
-    s.prospected = true
     local surface = util.nauvis()
     if not surface then return end
+    s.prospected = true
     local force = util.player_force()
     local center = util.ship_position()
     util.chart(force, surface, center, cfg.chart_radius)
-    for _, name in ipairs(ore_names()) do
-        for radius = cfg.ring, cfg.chart_radius, cfg.ring do
-            local candidates = surface.find_entities_filtered({name = name, position = center, radius = radius})
-            local found = candidates[1] and surface.get_closest(center, candidates)
-            if found then
-                tags.set("ore-" .. name, force, surface, found.position, name, resource_icon(name))
-                break
+    -- One native search per ring, not per ring and resource prototype.
+    -- Keep native nearest selection and the original sorted tag order.
+    local remaining, found = ore_names(), {}
+    for radius = cfg.ring, cfg.chart_radius, cfg.ring do
+        if not remaining[1] then break end
+        local groups, missing = {}, {}
+        for _, ore in pairs(surface.find_entities_filtered({name = remaining, position = center, radius = radius})) do
+            local group = groups[ore.name]
+            if not group then group = {}; groups[ore.name] = group end
+            group[#group + 1] = ore
+        end
+        for _, name in ipairs(remaining) do
+            if groups[name] then
+                found[name] = surface.get_closest(center, groups[name])
+            else
+                missing[#missing + 1] = name
             end
         end
+        remaining = missing
+    end
+    for _, name in ipairs(ore_names()) do
+        local ore = found[name]
+        if ore then tags.set("ore-" .. name, force, surface, ore.position, name, resource_icon(name)) end
     end
     M.reveal()
 end
@@ -106,6 +121,7 @@ local function on_mined(event)
     local profession = chosen(event.player_index)
     if not profession then return end
     local entity = event.entity
+    if not (entity and entity.valid) then return end
     local kind = entity.type
     if not ((kind == "resource" and profession == "geologist") or (kind == "tree" and profession == "biologist")) then
         return

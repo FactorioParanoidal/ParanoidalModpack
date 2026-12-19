@@ -152,8 +152,8 @@ function M.setup(entity)
     entity.power_production = 0
     entity.electric_buffer_size = cfg.power_mw * 1000000 / 60 * 3
     local rec = {entity = entity, repaired = false}
-    rec.light = rendering.draw_light({sprite = "utility/light_medium", scale = 2.5, intensity = 0.8,
-        color = {r = 1, g = 0.35, b = 0.1}, target = {entity = entity, offset = {1.2, -0.8}}, surface = entity.surface})
+    rec.light = rendering.draw_light({sprite = "utility/light_medium", scale = cfg.glow.scale[1], intensity = cfg.glow.intensity[1],
+        color = {r = 1, g = 0.35, b = 0.1}, target = {entity = entity, offset = cfg.glow.offset}, surface = entity.surface})
     rec.label = rendering.draw_text({text = "", surface = entity.surface, target = {entity = entity, offset = {0, -3.6}},
         color = {r = 1, g = 0.6, b = 0.2}, scale = 1.2, alignment = "center", only_in_alt_mode = true})
     s.reactor = rec
@@ -167,7 +167,10 @@ function M.cool(rec)
     if rec.light and rec.light.valid then rec.light.destroy() end
     if rec.label and rec.label.valid then rec.label.destroy() end
     if not entity.valid then return end
-    if rdr() then remote.call(RDR, "set_source", entity, 0) end
+    if rdr() then
+        remote.call(RDR, "set_source", entity, 0)
+        remote.call(RDR, "set_source", entity, 0, nil, nil, MELTDOWN_KEY)
+    end
     entity.power_production = 0
     entity.minable_flag = true
     entity.destructible = true
@@ -211,7 +214,11 @@ scheduler.handler("reactor", function(_, tick)
     end
     entity.power_production = p * 1000000 / 60
     if rec.label and rec.label.valid then
-        rec.label.text = rec.repaired and {"bnl.reactor-label", string.format("%.2f", p)} or {"bnl.reactor-label-broken"}
+        local value = rec.repaired and string.format("%.2f", p) or false
+        if rec.displayed ~= value then
+            rec.label.text = value and {"bnl.reactor-label", value} or {"bnl.reactor-label-broken"}
+            rec.displayed = value
+        end
     end
     glow(rec)
     start_smoke(rec) -- also for a compartment set up before the smoke existed

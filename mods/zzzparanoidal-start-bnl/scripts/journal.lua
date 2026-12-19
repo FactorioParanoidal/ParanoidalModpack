@@ -16,6 +16,11 @@ function M.init()
     storage.bnl.journal = storage.bnl.journal or {entries = {}}
 end
 
+function M.retire(index)
+    local journal = storage.bnl and storage.bnl.journal
+    if journal and journal.hint_given then journal.hint_given[index] = nil end
+end
+
 local function clock(tick)
     local s = math.floor(tick / 60)
     return string.format("%d:%02d:%02d", math.floor(s / 3600), math.floor(s / 60) % 60, s % 60)
@@ -84,17 +89,24 @@ end
 -- Current goals of a player (scripts/goals.lua sets it): a list of captions, shown pinned on top.
 M.goals = nil
 
-local function fill(frame, player)
+local function fill(frame, player, lines)
     -- child lookup by name sees direct children only: frame > inner frame > scroll pane
     local inner = frame.bnl_journal_inner
     local list = inner and inner.bnl_journal_scroll
     if not list then return end
-    list.clear()
-    local lines = M.goals and player and M.goals(player)
-    if lines and lines[1] then
-        local box = list.add({type = "frame", style = "inside_deep_frame", direction = "vertical"})
+    -- Goal values change during the landing. History is append-only: leave
+    -- existing rows (including the reader's scroll position) in place.
+    local box = list.bnl_journal_goals
+    if not box then
+        list.clear() -- old journal layout, or a new window
+        box = list.add({type = "frame", name = "bnl_journal_goals", style = "inside_deep_frame", direction = "vertical"})
         box.style.padding = 8
         box.style.horizontally_stretchable = true
+    end
+    lines = lines or (M.goals and player and M.goals(player))
+    box.visible = lines ~= nil and lines[1] ~= nil
+    box.clear()
+    if box.visible then
         box.add({type = "label", caption = {"bnl.goal-title"}})
         for _, caption in ipairs(lines) do
             local label = box.add({type = "label", caption = caption})
@@ -103,12 +115,15 @@ local function fill(frame, player)
         end
     end
     local entries = state().entries
-    for i = #entries, 1, -1 do
+    local shown = list.tags.bnl_entries or 0
+    if shown == #entries then return end
+    for i = #entries, shown + 1, -1 do
         local entry = entries[i]
-        local row = list.add({type = "flow", direction = "horizontal"})
+        local row = list.add({type = "flow", direction = "horizontal", index = 2 + #entries - i})
         row.style.top_margin = 6
         row.style.horizontal_spacing = 8
-        if sealed(entry) then
+        local has_seal = sealed(entry)
+        if has_seal then
             local seal = row.add({type = "sprite", sprite = "bnl-seal", resize_to_sprite = false})
             seal.style.width = 48
             seal.style.height = 48
@@ -118,8 +133,9 @@ local function fill(frame, player)
         text.add({type = "label", caption = {"", "[font=default-bold]", clock(entry.tick), "  ", entry.title, "[/font]"}})
         local body = text.add({type = "label", caption = body_caption(entry.text)})
         body.style.single_line = false
-        body.style.maximal_width = sealed(entry) and 504 or 560
+        body.style.maximal_width = has_seal and 504 or 560
     end
+    list.tags = {bnl_entries = #entries}
 end
 
 function M.open(player)
@@ -153,10 +169,10 @@ function M.open(player)
 end
 
 -- The goals changed: the button exists, an open journal shows them.
-function M.refresh(player)
+function M.refresh(player, lines)
     button(player)
     local frame = player.gui.screen[FRAME]
-    if frame and frame.bnl_journal_inner then fill(frame, player) end
+    if frame and frame.bnl_journal_inner then fill(frame, player, lines) end
 end
 
 function M.close(player)
@@ -173,9 +189,15 @@ function M.add(key, params, opts)
     }
     local entries = state().entries
     entries[#entries + 1] = entry
-    for _, player in pairs(game.players) do
-        button(player)
-        if player.gui.screen[FRAME] then fill(player.gui.screen[FRAME], player) end
+    if not (opts and opts.defer) then
+        for _, player in pairs(game.connected_players) do
+            if opts and opts.open then
+                button(player)
+                M.open(player)
+            else
+                M.refresh(player)
+            end
+        end
     end
     if not (opts and opts.silent) then
         local journal = state()
@@ -186,15 +208,13 @@ function M.add(key, params, opts)
             journal.hint_given[player.index] = true
         end
     end
-    if opts and opts.open then
-        for _, player in pairs(game.connected_players) do M.open(player) end
-    end
     return entry
 end
 
 local function on_click(event)
     local element = event.element
-    if not (element and element.valid) then return end
+    if not (element and element.valid) or (element.name ~= BUTTON and element.name ~= "bnl_journal_close") then return end
+    if element.get_mod() ~= script.mod_name then return end
     local player = game.get_player(event.player_index)
     if element.name == BUTTON then
         if player.gui.screen[FRAME] then M.close(player) else M.open(player) end
@@ -205,14 +225,14 @@ end
 
 local function on_closed(event)
     local element = event.element
-    if element and element.valid and element.name == FRAME then element.destroy() end
+    if element and element.valid and element.name == FRAME and element.get_mod() == script.mod_name then element.destroy() end
 end
 
 local function on_joined(event)
     local s = storage.bnl
     if not (s and s.journal and s.journal.entries[1]) then return end
     local player = game.get_player(event.player_index)
-    if player then button(player) end
+    if player then M.refresh(player) end
 end
 
 events.on(defines.events.on_gui_click, on_click)

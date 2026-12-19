@@ -69,6 +69,8 @@ local function to_receiver(entity)
         end
     end
     receiver.health = receiver.max_health * health
+    receiver.energy = math.min(entity.energy, receiver.electric_buffer_size or entity.energy)
+    receiver.disabled_by_script = entity.disabled_by_script
     if not entity.destroy({raise_destroy = true}) then
         receiver.destroy()
         return entity
@@ -78,26 +80,36 @@ local function to_receiver(entity)
 end
 
 local function on_built(event)
-    local entity = event.entity
+    local entity = event.entity or event.destination
     local s = state()
-    if not (s and entity and entity.valid and entity.name == NAME) then return end
+    if not (s and entity and entity.valid and entity.name == NAME) or s.beacon == entity then return end
     if s.sent then
         util.say({"bnl.distress-again"}, nil, entity.force)
-        if s.replied then to_receiver(entity) end
+        if s.replied then
+            to_receiver(entity)
+        else
+            -- Rebuilt after transmission, before the reply. The original SOS
+            -- still owns the time and reward; the replacement also goes quiet.
+            s.receivers = s.receivers or {}
+            s.receivers[entity.unit_number] = entity
+        end
         return
     end
-    if s.beacon and s.beacon.valid and s.beacon ~= entity then clear_label(s) end
+    if s.beacon then
+        clear_label(s)
+        scheduler.cancel("distress-check")
+    end
     s.beacon = entity
     s.powered = 0
     s.on_air = false
     util.say({"bnl.distress-built"}, false, entity.force)
     show_progress(s, entity)
-    if not scheduler.has("distress-check") then scheduler.after(cfg.check_interval, "distress-check") end
+    scheduler.after(cfg.check_interval, "distress-check")
     goals.refresh()
 end
 
 local filter = {{filter = "name", name = NAME}}
-for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive"}) do
+for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive", "on_entity_cloned"}) do
     events.on(defines.events[id], on_built, filter)
 end
 
@@ -105,7 +117,13 @@ scheduler.handler("distress-check", function()
     local s = state()
     local beacon = s and s.beacon
     if not (beacon and beacon.valid) or s.sent then
-        if s then clear_label(s) end
+        if s then
+            clear_label(s)
+            if not s.sent then
+                s.beacon, s.powered, s.on_air = nil, 0, false
+                goals.refresh()
+            end
+        end
         return
     end
     if beacon.status == defines.entity_status.working then
@@ -132,12 +150,18 @@ end)
 
 scheduler.handler("distress-reply", function()
     local s = state()
+    if not s or s.replied then return end
     s.replied = true
     journal.add("distress-reply", nil, {open = true})
     local beacon = s.beacon
     if beacon and beacon.valid then
         s.beacon = to_receiver(beacon)
         if s.beacon ~= beacon and s.beacon and s.beacon.valid then util.say({"bnl.distress-receiver"}, false) end
+    end
+    local receivers = s.receivers
+    s.receivers = nil
+    for _, extra in pairs(receivers or {}) do
+        if extra.valid then to_receiver(extra) end
     end
     local surface = game.get_surface(s.surface or 1)
     if surface and s.position then
@@ -146,6 +170,7 @@ scheduler.handler("distress-reply", function()
     end
     goals.act_later()
     goals.refresh()
+    goals.wake()
 end)
 
 -- Severance pay: one pod with several kinds of items next to the beacon.
@@ -154,7 +179,7 @@ scheduler.handler("distress-severance", function()
     local surface = s and game.get_surface(s.surface or 1)
     if not (surface and s.position) then return end
     local beacon = s.beacon
-    local center = beacon and beacon.valid and util.pos(beacon.position) or s.position
+    local center = beacon and beacon.valid and beacon.surface == surface and util.pos(beacon.position) or s.position
     local reward = loot.get("severance")
     pods.drop(surface, center, {stacks = reward.items}, cfg.severance_distance, "bnl.pod-severance-" .. reward.key)
 end)

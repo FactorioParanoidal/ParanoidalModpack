@@ -150,11 +150,21 @@ local function retire_player(index)
     scheduler.cancel("capsule-kit", owned)
     scheduler.cancel("profession-probation", owned)
     scheduler.cancel("pod-biofarm", owned)
+    scheduler.cancel("goals-brief-fire", owned)
     pods.retire_biofarm(index)
     professions.retire(index)
+    goals.retire(index)
+    journal.retire(index)
+    local fires = storage.bnl.fire
+    if fires and fires.hot then fires.hot[index] = nil end
 end
 
-events.on(defines.events.on_player_removed, function(event) retire_player(event.player_index) end)
+events.on(defines.events.on_player_removed, function(event)
+    retire_player(event.player_index)
+    local s = storage.shipwreck
+    if s and s.watch then s.watch[event.player_index] = nil end
+    update_tick()
+end)
 
 events.on(defines.events.on_player_created, function(event)
     -- Older maps may already contain an abandoned record under a newly assigned index.
@@ -165,7 +175,10 @@ events.on(defines.events.on_player_created, function(event)
     if not (player and storage.bnl) then return end
     capsules.on_player_created(player)
     -- without professions a player joining after the landing gets the water at once
-    if storage.bnl.landing_tick and not professions.enabled() then professions.give_water(player) end
+    if storage.bnl.landing_tick and not professions.enabled() then
+        professions.give_water(player)
+        if fire.active() then goals.brief(player) end
+    end
     intro.on_player_created(player)
 end)
 

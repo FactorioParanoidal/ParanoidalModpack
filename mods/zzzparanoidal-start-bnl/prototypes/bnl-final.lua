@@ -11,9 +11,11 @@ local shipwreck = require("shipwreck-config")
 
 local names = {[shipwreck.ship] = true}
 for name in pairs(shipwreck.wrecks) do names[name] = true end
-for kind in pairs({container = true, ["simple-entity"] = true, ["simple-entity-with-owner"] = true}) do
-    for name, wreck in pairs(data.raw[kind] or {}) do
-        if names[name] then
+for _, kind in ipairs({"container", "simple-entity", "simple-entity-with-owner"}) do
+    local group = data.raw[kind] or {}
+    for name in pairs(names) do
+        local wreck = group[name]
+        if wreck then
             wreck.max_health = (wreck.max_health or 10)
                 * (name == shipwreck.ship and config.ship_health_multiplier or config.wreck_health_multiplier)
             if kind == "container" and name ~= shipwreck.ship then
@@ -25,12 +27,21 @@ end
 
 local RECORDER, RECORDER_LAB = "bnl-flight-recorder", "salvaged-lab"
 for name, lab in pairs(data.raw.lab or {}) do
-    local inputs = {}
-    for _, input in ipairs(lab.inputs or {}) do
-        if input ~= RECORDER then inputs[#inputs + 1] = input end
+    local inputs = lab.inputs or {}
+    local found = 0
+    for _, input in ipairs(inputs) do
+        if input == RECORDER then found = found + 1 end
     end
-    if name == RECORDER_LAB then inputs[#inputs + 1] = RECORDER end
-    lab.inputs = inputs
+    local expected = name == RECORDER_LAB and 1 or 0
+    if found ~= expected then
+        -- A cloned lab can still share this list with its template.
+        local copy = {}
+        for _, input in ipairs(inputs) do
+            if input ~= RECORDER then copy[#copy + 1] = input end
+        end
+        if expected == 1 then copy[#copy + 1] = RECORDER end
+        lab.inputs = copy
+    end
 end
 
 for _, character in pairs(data.raw.character or {}) do
@@ -40,8 +51,9 @@ for _, character in pairs(data.raw.character or {}) do
         if category == "hand-crafting" then present = true end
     end
     if not present then
-        categories[#categories + 1] = "hand-crafting"
-        character.crafting_categories = categories
+        local copy = {table.unpack(categories)}
+        copy[#copy + 1] = "hand-crafting"
+        character.crafting_categories = copy
     end
 end
 

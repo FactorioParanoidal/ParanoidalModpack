@@ -54,7 +54,7 @@ function M.place(surface, state_)
     if not turret then return end
     local ammo = cfg.ammo
     if util.item_exists(ammo[1]) then
-        turret.insert({name = ammo[1], count = ammo[2], quality = state_ and quality.of(state_, ammo[1]) or "normal"})
+        util.supply(turret, ammo[1], ammo[2], state_ and quality.of(state_, ammo[1]) or "normal")
     end
     local s = {entity = turret, position = util.pos(spot), surface = surface.index, name = math.random(#NAMES)}
     storage.bnl.turret = s
@@ -93,11 +93,17 @@ function M.on_destroyed(registration)
     if found then
         s.entity = found
         watch(s)
-        if s.veteran then plate(s) end
+        if s.veteran then
+            plate(s)
+        elseif util.since_landing() < cfg.max_time and not scheduler.has("turret") then
+            -- A rank replacement may cross the poll before its destroy event.
+            scheduler.after(1, "turret")
+        end
         return
     end
     s.dead = true
     scheduler.cancel("turret")
+    if s.veteran then tags.remove("turret") end
     if s.label and s.label.valid then s.label.destroy() end
     util.say({"bnl.turret-fallen", title(s, util.player_force()), util.gps(s.position, surface)})
 end

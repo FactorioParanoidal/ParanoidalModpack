@@ -5,5 +5,9 @@ if assembler and data.raw["recipe-category"].electronics then
     for _, category in ipairs(assembler.crafting_categories) do
         if category == "electronics" then present = true end
     end
-    if not present then table.insert(assembler.crafting_categories, "electronics") end
+    if not present then
+        local categories = {table.unpack(assembler.crafting_categories)}
+        categories[#categories + 1] = "electronics"
+        assembler.crafting_categories = categories
+    end
 end

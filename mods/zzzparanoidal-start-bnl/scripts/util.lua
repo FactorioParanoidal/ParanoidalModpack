@@ -30,7 +30,7 @@ end
 
 function M.int(range)
     if type(range) == "number" then return range end
-    if range[2] <= range[1] then return range[1] end
+    if not range[2] or range[2] <= range[1] then return range[1] end
     return math.random(range[1], range[2])
 end
 
@@ -82,6 +82,26 @@ end
 
 function M.entity_exists(name)
     return prototypes.entity[name] ~= nil
+end
+
+-- Plain rewards only. Never change a pre-rolled reward in storage, and
+-- never silently truncate it if a mod changes the item or chest stack size.
+function M.supply(entity, name, count, quality, inventory)
+    if count <= 0 or not prototypes.item[name] then return end
+    local stack = {name = name, count = count, quality = quality and prototypes.quality[quality] and quality or "normal"}
+    local inserted = (inventory or entity).insert(stack)
+    if inserted < count then
+        stack.count = count - inserted
+        entity.surface.spill_item_stack({position = entity.position, stack = stack,
+            enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+    end
+end
+
+function M.body(player)
+    local character = player.character
+    if character and character.valid then return character end
+    character = player.cutscene_character
+    if character and character.valid then return character end
 end
 
 -- Rotating texts: a message has several variants "bnl.<base>-1..n" (locale), one is picked at random
