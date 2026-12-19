@@ -1,148 +1,31 @@
+local packs = {"automation-science-pack", "logistic-science-pack", "chemical-science-pack",
+  "production-science-pack", "utility-science-pack"}
+
+-- Each technology owns its ingredients and effects: later OV and the pack's
+-- chemical research layer replace these independently. Glass is optional.
+local function polymer(id, count, pack_count, prerequisites, recipes)
+  local ingredients, effects = {}, {}
+  for i = 1, pack_count do ingredients[i] = {packs[i], 1} end
+  for i, recipe in ipairs(recipes) do effects[i] = {type = "unlock-recipe", recipe = recipe} end
+  return {
+    type = "technology", name = "plastic-" .. id,
+    icon = "__base__/graphics/technology/plastics.png", icon_size = 256,
+    prerequisites = prerequisites, effects = effects,
+    unit = {count = count, ingredients = ingredients, time = 30},
+  }
+end
+
 data:extend({
-  {
-    type = "technology",
-    name = "plastic-abs",
-    icon = "__base__/graphics/technology/plastics.png",
-    icon_size = 256,
-    icon_mipmaps = 4,
-    prerequisites =
-    {
-      "angels-plastic-3",
-      "angels-nitrogen-processing-2",
-      "angels-advanced-chemistry-5"
-    },
-    effects =
-    {
-      {
-        type = "unlock-recipe",
-        recipe = "liquid-plastic-abs"
-      }
-    },
-    unit =
-    {
-      count = 75,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack",   1 },
-        { "chemical-science-pack",   1 },
-        { "production-science-pack", 1 },
-        { "utility-science-pack",    1 },
-        --{"alien-science-pack", 1}
-      },
-      time = 30
-    },
-    --order = ""
-  },
-  {
-    type = "technology",
-    name = "plastic-pvc",
-    icon = "__base__/graphics/technology/plastics.png",
-    icon_size = 256,
-    icon_mipmaps = 4,
-    prerequisites =
-    {
-      "angels-plastic-2",
-      "angels-chlorine-processing-2"
-    },
-    effects =
-    {
-      {
-        type = "unlock-recipe",
-        recipe = "liquid-plastic-pvc"
-      },
-    },
-    unit =
-    {
-      count = 75,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack",   1 },
-        { "chemical-science-pack",   1 }
-      },
-      time = 30
-    },
-    --order = ""
-  },
-  {
-    type = "technology",
-    name = "plastic-pmma",
-    icon = "__base__/graphics/technology/plastics.png",
-    icon_size = 256,
-    icon_mipmaps = 4,
-    prerequisites =
-    {
-      "angels-nitrogen-processing-2",
-      "angels-advanced-chemistry-2"
-    },
-    effects =
-    {
-      {
-        type = "unlock-recipe",
-        recipe = "pmma-synthesis"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "liquid-plastic-pmma"
-      },
-      --	   {
-      --	     type = "unlock-recipe",
-      --		 recipe = "pmma-glass"
-      --	   }
-    },
-    unit =
-    {
-      count = 100,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack",   1 },
-        { "chemical-science-pack",   1 },
-        { "production-science-pack", 1 },
-        { "utility-science-pack",    1 },
-        --{"alien-science-pack", 1}
-      },
-      time = 30
-    },
-    --order = ""
-  },
-  {
-    type = "technology",
-    name = "plastic-pc",
-    icon = "__base__/graphics/technology/plastics.png",
-    icon_size = 256,
-    icon_mipmaps = 4,
-    prerequisites =
-    {
-      "angels-advanced-chemistry-5",
-      "angels-chlorine-processing-1"
-    },
-    effects =
-    {
-      {
-        type = "unlock-recipe",
-        recipe = "pc-synthesis"
-      },
-      {
-        type = "unlock-recipe",
-        recipe = "liquid-plastic-pc"
-      },
-      --	   {
-      --	     type = "unlock-recipe",
-      --		 recipe = "pc-glass"
-      --	   }
-    },
-    unit =
-    {
-      count = 75,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack",   1 },
-        { "chemical-science-pack",   1 },
-        { "production-science-pack", 1 },
-        { "utility-science-pack",    1 },
-        --{"alien-science-pack", 1}
-      },
-      time = 30
-    },
-    --order = ""
-  },
+  polymer("abs", 75, 5,
+    {"angels-plastic-3", "angels-nitrogen-processing-2", "angels-advanced-chemistry-5"},
+    {"liquid-plastic-abs"}),
+  polymer("pvc", 75, 3,
+    {"angels-plastic-2", "angels-chlorine-processing-2"},
+    {"liquid-plastic-pvc"}),
+  polymer("pmma", 100, 5,
+    {"angels-nitrogen-processing-2", "angels-advanced-chemistry-2"},
+    {"pmma-synthesis", "liquid-plastic-pmma"}),
+  polymer("pc", 75, 5,
+    {"angels-advanced-chemistry-5", "angels-chlorine-processing-1"},
+    {"pc-synthesis", "liquid-plastic-pc"}),
 })

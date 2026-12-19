@@ -194,7 +194,7 @@ data:extend({
     icons = angelsmods.functions.create_liquid_recipe_icon(
       { { icon = "__paranoidal-petrochem__/graphics/icons/raw/chloroprene.png", icon_size = 72 } }, "CClH"),
     crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-chlorobutadiene"),
-    order = "d[acetylene-diomerisation]",
+    order = "d[vinyl-acetlyene-chlorination]",
   },
 }) --[[
 ==Rubber Solidification==
@@ -422,9 +422,9 @@ data:extend({
     {
       { type = "fluid", name = "liquid-rubber-masterbatch", amount = 35 },
     },
+    crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-masterbatch"),
     order = "ya",
   },
-  crafting_machine_tint = angelsmods.functions.get_fluid_recipe_tint("liquid-rubber-masterbatch"),
   --70masterbatch rubber+4sulfur -> 90pre-rubber (liquid) -1chemplant 1
   {
     type = "recipe",
