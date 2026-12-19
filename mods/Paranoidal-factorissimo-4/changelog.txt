@@ -92,6 +92,7 @@ Date: 2026-11-16
     - Kept workshop inspection highlights without dimming the floor while the power station panel is shown.
     - Factory blueprints distinguish copies, cuts and death recovery. Copies, including older blueprints with only an ID tag, cannot unpack the original. Building from a packed item uses its own interior even when a ghost references another factory.
   Optimizations:
+    - Build the eight local platform animations in one pass without duplicating their layers. Keep the 32-step timing and private copies of DLC layers.
     - Avoid resetting map generation for consecutive factory interiors on the same floor when all settings still match. Restore changed settings as before.
     - Skip full steam plant searches in unclassified rooms without boilers. Skip further checks for zero generation while still verifying every nonzero reading.
     - Check construction helper ownership by index. Reuse the live upgrade target when rechecking waiting orders without changing the shared probe budget or queue order.
