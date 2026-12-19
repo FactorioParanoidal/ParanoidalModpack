@@ -2,6 +2,7 @@ if (undergroundAttackG) then
     return undergroundAttackG
 end
 local undergroundAttack = {}
+local task = require("SquadTask")
 
 local customAlerts = require("CustomAlerts")
 local mapUtils = require("libs/MapUtils")
@@ -167,9 +168,8 @@ local function digOut(undergroundSquad, targetPosition)
 	local decomressLater = false
     local squad = createSquad(undergroundSquad.position, map, nil, false)
 	local group
-	squad.disbandTick = game.tick + 18000
-	
 	if squad and squad.group and squad.group.valid then
+        squad.disbandTick = game.tick + 18000
 		squad.rabid = true
 		local digOutPositions = {}
 		local px = undergroundSquad.position.x
@@ -244,11 +244,10 @@ local function digOut(undergroundSquad, targetPosition)
 						if newEntity and newEntity.valid then
                             left = left - 1
 							unitsInTile = unitsInTile + 1
-							group.add_member(newEntity)
+                            undergroundTotal = undergroundTotal + task.transfer(universe, newEntity, nil, group)
 
 							newEntity.destructible = false
 							universe.oneTickImmunityUnits[#universe.oneTickImmunityUnits+1] = {entity = newEntity, tick = game.tick + 1}
-							undergroundTotal = undergroundTotal + 1
 
 							if digOutPosition.slowdown then
 								surface.create_entity({name = slowdownStickerName, position = {digOutPosition.x, digOutPosition.y}, target = newEntity})
@@ -291,10 +290,9 @@ local function digOut(undergroundSquad, targetPosition)
 				
 		if undergroundTotal > 0 then
 			undergroundAttack.drawDigOutDust(surface, undergroundSquad.position)
-			universe.squadCount = universe.squadCount + 1
-            universe.groupNumberToSquad[squad.groupNumber] = squad
-			squad.nextCommandTick = game.tick + 1800
-			group.set_command({
+            squad.nextCommandTick = game.tick + 1800
+            if task.accept(map, squad) then
+                task.issue(map, squad, group, {
 				type = defines.command.compound,
 				structure_type = defines.compound_command.return_last,
 				commands = {
@@ -305,9 +303,9 @@ local function digOut(undergroundSquad, targetPosition)
 							distraction = defines.distraction.by_damage,
 							radius = 32
 						}
-					}	
-				})
-			squad.onTheWay = true
+					}
+                })
+            end
 			
 			if undergroundSquad.digOutTick then	-- do not alert if "soft" ground
 				local entity = surface.create_entity({name = "undeground-dust-cloud-rampant", position = {undergroundSquad.position.x, undergroundSquad.position.y}})
@@ -317,7 +315,7 @@ local function digOut(undergroundSquad, targetPosition)
 			end	
 			
 		else
-			group.destroy()	-- nothing came out: the empty group would stay
+            if group.valid then group.destroy() end -- no members joined; physical survivors stay above ground
 			squad = nil
 		end
         if decomressLater then universe.decomressQueue[group] = queuedMembers end
@@ -382,8 +380,7 @@ function undergroundAttack.createUndergroudAttack(map, squad, deadEntity)
     local surface = map.surface
 	local squadMembers = {total = 0, members = {}}
 	local members = squadMembers.members
-    if not universe.undergroundAttack or universe.heavyAI == false or squad.map ~= map
-            or universe.maps[surface.index] ~= map then return nil end
+    if not universe.undergroundAttack or universe.heavyAI == false or not task.owns(map, squad, group) then return nil end
     local snapshot = group.members
     local dyingPack = deadEntity and compressedUnits[deadEntity.unit_number]
     local foundDying = not dyingPack
@@ -464,7 +461,7 @@ function undergroundAttack.onUnitKilled_DigIn(map, entity, cause)
 	end	
 	local squad = map.universe.groupNumberToSquad[group.unique_id]		-- or universe.nonRampantCompressedSquads[group.unique_id]
 	-- flights stay in the air (FlyerAI)
-	if (not squad) or squad.flight or squad.rabid or squad.frenzy or squad.hasSpiders then
+    if not squad or squad.flight or squad.rabid or squad.frenzy or squad.hasSpiders or not task.owns(map, squad, group) then
 		return false
 	end
 	local roll = math.random()

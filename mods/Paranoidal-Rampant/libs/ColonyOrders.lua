@@ -1,6 +1,7 @@
 -- A recommendation may use one *already paid* ordinary ground assault. This
 -- module never recruits, calls set_command, changes points, or samples RNG.
 local orders = {}
+local task = require("SquadTask")
 local funnel = require("ColonyFunnel")
 local gates = require("AIPredicates")
 local feedback = require("ColonyOutcome")
@@ -19,7 +20,7 @@ local function current(map, r)
     -- Never start executing a saved forecast whose witnesses predate ground
     -- actor checks. A previously issued attack still owns its actual outcome.
     return u.colonyMind and r and (r.peerSince or r.issued) and r.epoch == u.colonyEpoch and r.diplomacy == u.frontRevision
-        and r.order == map.orderEpoch and map.surface.valid and u.colonySurface == map.surface.index
+        and r.order == map.orderEpoch and map.surface.valid and u.maps[map.surface.index] == map and u.colonySurface == map.surface.index
         and not map.suspended and u.activePlayerForceSet and u.activePlayerForceSet[r.force]
 end
 
@@ -27,6 +28,8 @@ local function endTicket(map, r, status, tick)
     if not r or ticket(map) ~= r then return end
     local u, s = map.universe, map.colonyShadow
     local sq = r.group and u.groupNumberToSquad and u.groupNumberToSquad[r.group]
+    if sq and sq.map ~= map then sq = nil end
+    if sq and sq.colonySlot == r.id then sq.colonySlot = nil end
     r.losses = sq and math.max(0,(sq.losses or 0)-(r.lossBase or 0)) or r.losses
     if r.funnel then
         funnel.stop(r.funnel,"funnel-after","status-" .. status)
@@ -44,7 +47,15 @@ local function endTicket(map, r, status, tick)
             or status=="new-cover" or status=="missing-reports" or status=="stop-lost" or status=="route-changed") then orders.recall(sq,g,tick) end
     end
     s.ticket = nil
-    if map.surface.valid and u.colonySurface == map.surface.index then u.colonySurface = nil end
+    if map.surface.valid and u.maps[map.surface.index] == map and u.colonySurface == map.surface.index then u.colonySurface = nil end
+end
+
+-- Loss of a nominated group before gathering is final; do not hold the
+-- surface slot until timeout or spend another formation on that ticket.
+function orders.dropped(map, squad, tick)
+    local r = ticket(map)
+    if r and r.status == 'gathering' and r.id == squad.colonySlot and r.group == squad.groupNumber
+        and map.universe.groupNumberToSquad[r.group] == squad then endTicket(map, r, 'no-group', tick) end
 end
 
 function orders.routeLost(map,goal,tick)
@@ -139,7 +150,8 @@ end
 -- require the same points/free slot a second time after they have been spent.
 function orders.nominate(map, squad, tick, uncommitted)
     local r = ticket(map)
-    if not r or r.status ~= "await-slot" or not current(map,r) or tick >= r.untilTick then return end
+    if not r or r.status ~= "await-slot" or not current(map,r) or tick >= r.untilTick
+        or not task.owns(map, squad, squad.group) then return end
     r.slots = r.slots + 1
     if not uncommitted then return end
     r.plain = (r.plain or 0)+1
@@ -165,6 +177,7 @@ end
 -- No work for any other group. Count actual mobile ground members, not an
 -- estimated wave or the requested unit count; stop once the minimum is met.
 function orders.gathered(map, squad, tick, brain)
+    if not task.owns(map, squad, squad.group) then return end
     local id = squad.colonySlot
     squad.colonySlot = nil
     local r = ticket(map)
@@ -179,7 +192,7 @@ function orders.gathered(map, squad, tick, brain)
     local n, members = 0, squad.group.members
     for i=1,math.min(#members,32) do
         local unit = members[i]
-        if unit.valid and unit.type == "unit" and not gates.isRampantFlyer(unit.name) then
+        if gates.groundMember(map.surface, squad, unit) then
             n=n+1; if n == MIN_GROUND then break end
         end
     end
@@ -204,6 +217,7 @@ function orders.gathered(map, squad, tick, brain)
     if not map.universe.colonyOrders then return endTicket(map,r,"would-send",tick) end
     -- Same surface-wide objective lock and ground executor as an ordinary raid.
     local goal = brain.field.claimObjective(map,entry.entity,c,tick)
+    if not goal then return endTicket(map, r, 'occupied', tick) end
     goal.epoch, goal.colonyRecord, goal.colonyPath = map.universe.frontRevision, r, path
     -- Walking is not the attack order. Evidence can expire on the way.
     r.status = "approach"
@@ -214,6 +228,7 @@ end
 function orders.owner(map,squad,goal,tick)
     local r = goal.colonyRecord
     return r and current(map,r) and map.universe.colonyOrders and ticket(map)==r and map.objectiveRaid==goal
+        and squad.goal==goal and squad.commandAttempt==goal.commandAttempt and task.owns(map,squad,squad.group)
         and not goal.done and tick<r.untilTick and r.group==squad.groupNumber and r.unit==goal.unit
         and not squad.flight and not squad.external and not squad.settlers and gates.attackAllowed(map,tick)
         and goal.entity.valid and goal.entity.force.name==r.force and rail.current(map,r)

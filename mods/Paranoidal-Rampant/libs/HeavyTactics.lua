@@ -11,6 +11,7 @@ if heavyTacticsG then
     return heavyTacticsG
 end
 local heavyTactics = {}
+local task = require("SquadTask")
 
 local constants = require("Constants")
 local aiBrain = require("AIBrain")
@@ -357,11 +358,19 @@ function heavyTactics.preparePincer(map, squads, chunk, tick, entry)
     aiBrain.debugPrint(map, "Охват клещами: отрядов на подходе — " .. #squads .. "; цель [gps=" .. tx .. "," .. ty .. "," .. map.surface.name .. "]")
 end
 
+local function staging(map, squad, wave)
+    return squad and squad.waveId == wave.id and squad.goal and squad.goal.kind == 'stage'
+        and not squad.flight and task.owns(map, squad, squad.group)
+        and (squad.orderEpoch or 0) == (map.orderEpoch or 0)
+        and (squad.heavyEpoch or 0) == (map.universe.heavyEpoch or 0)
+        and (squad.doctrineEpoch or 0) == (map.universe.doctrineEpoch or 0)
+end
+
 local function releaseWave(map, ai, wave, tick)
     local squads = map.universe.groupNumberToSquad
     for groupNumber in pairs(wave.members) do
         local squad = squads[groupNumber]
-        if squad and squad.group and squad.group.valid then
+        if staging(map, squad, wave) then
             squad.goal = {x = wave.x, y = wave.y, kind = "strike", reach = 40, untilTick = tick + 3 * 3600}
         end
     end
@@ -374,7 +383,8 @@ end
 function heavyTactics.onStageReached(map, squad, group, tick)
     local ai = map.ai
     local wave = ai and ai.waves[squad.waveId]
-    if (not wave) or (not aiBrain.heavyActive(map.universe)) then
+    if not wave or group ~= squad.group or wave.members[squad.groupNumber] == nil
+        or not staging(map, squad, wave) or not aiBrain.heavyActive(map.universe) then
         return false
     end
     wave.members[squad.groupNumber] = true
@@ -382,7 +392,7 @@ function heavyTactics.onStageReached(map, squad, group, tick)
     local allReady = true
     for groupNumber, ready in pairs(wave.members) do
         local other = squads[groupNumber]
-        if (not ready) and other and other.group and other.group.valid then
+        if (not ready) and staging(map, other, wave) then
             allReady = false
             break
         end
@@ -391,10 +401,7 @@ function heavyTactics.onStageReached(map, squad, group, tick)
         releaseWave(map, ai, wave, tick)
         return false
     end
-    group.set_command({type = defines.command.stop, ticks_to_wait = 300, distraction = defines.distraction.by_enemy})
-    squad.nextCommandTick = tick + 60
-    squad.checkTick = tick + 18000
-    squad.onTheWay = true
+    task.issue(map, squad, group, {type = defines.command.stop, ticks_to_wait = 300, distraction = defines.distraction.by_enemy}, tick, squad.goal)
     return true
 end
 

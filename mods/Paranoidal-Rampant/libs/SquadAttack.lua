@@ -2,6 +2,8 @@ if (squadAttackG) then
     return squadAttackG
 end
 local squadAttack = {}
+local task = require("SquadTask")
+squadAttack.task = task
 
 -- imports
 
@@ -146,10 +148,8 @@ local function settleHere(map, group, squad, dontDistract)
     squad.builderMission = mission
     if mission.builded < 20 then universe.builderSquads[squad] = mission end
 	
-	group.set_command(cmd)
-	squad.onTheWay = true
-	squad.nextCommandTick = game.tick + 36000	
- 	squad.checkTick = game.tick + 36000	-- some groups get stuck 
+    if not task.issue(map, squad, group, cmd) then return end
+    squad.nextCommandTick, squad.checkTick = game.tick + 36000, game.tick + 36000
 	
 	if not squad.excluded then
 		if squad.settlers then
@@ -167,8 +167,7 @@ local function goToLastvalidSettlerLocation(universe, group, squad)
 	local cmd = universe.compoundMoveCommand
 	cmd.commands[2].destination.x = squad.lastValidChunk.x
 	cmd.commands[2].destination.y = squad.lastValidChunk.y
-	group.set_command(cmd)
-	squad.onTheWay = true
+    if not task.issue(squad.map, squad, group, cmd) then return end
 
 	squad.settleFirstChance	= true
 	--game.print("settle ("..groupPosition.x..","..groupPosition.y..") - maxDistance, last valid chunk ("..squad.lastValidChunk.x..","..squad.lastValidChunk.y..")")			
@@ -306,9 +305,8 @@ local function settleMove(map, squad)
 						cmd.commands[2].distraction = DEFINES_DISTRACTION_BY_DAMAGE	-- DEFINES_DISTRACTION_BY_ENEMY
 					end
 				end
-				group.set_command(cmd)
-				squad.onTheWay = true
-				squad.checkTick = game.tick + 18000 	
+                if not task.issue(map, squad, group, cmd) then return end
+                squad.checkTick = game.tick + 18000
 			else
 				settleHere(map, group, squad, true)
 			end
@@ -364,7 +362,12 @@ local function partiallySettleHere(map, group, squad, numSettlers)
     local members = group.members
     if #members == 0 then return end
 
-	local newGroup = surface.create_unit_group({position=group.position, force = group.force})
+    local newGroup = task.create(map, group.position, group.force)
+    if not newGroup then return end
+    if not task.owns(map, squad, group) then
+        if #newGroup.members == 0 then newGroup.destroy() end
+        return
+    end
 	local evo = group.force.get_evolution_factor(surface)
 	local newEntityName
 	if evo >= 0.9 then
@@ -449,24 +452,6 @@ local function scoreGoalLocation(map, neighborChunk)
 	return score
 end
 
-local function setMoveCommand(universe, group, squad, quiet)
-	local cmd = universe.compoundMoveCommand
-	if quiet or squad.rabid or squad.kamikaze then
-		cmd.commands[2].distraction = DEFINES_DISTRACTION_NONE
-	else
-		cmd.commands[2].distraction = DEFINES_DISTRACTION_BY_DAMAGE
-	end
-	group.set_command(cmd)
-end
-
--- start_moving can synchronously raise finished_gathering. Publish the
--- dispatch before that callback; do not overwrite a recall on return.
-local function commandIssued(squad, tick)
-	squad.nextCommandTick = tick + 60
-	squad.checkTick = tick + 18000	-- some groups get stuck
-	squad.onTheWay = true
-end
-
 local route = require('ColonyRoute')
 
 local function dispatchGoalStep(map,squad,group,chunk,position,goal,tick)
@@ -476,16 +461,19 @@ local function dispatchGoalStep(map,squad,group,chunk,position,goal,tick)
         and chunk[PLAYER_PHEROMONE] < PLAYER_PHEROMONE_GENERATOR_AMOUNT*0.02 then
         applySpeedBuffToGroup(map,squad,group)
     end
-    setMoveCommand(u,group,squad,goal.dash)
-    commandIssued(squad,tick)
-    if group.valid then
+    local cmd = u.compoundMoveCommand
+    local distraction = (goal.dash or squad.rabid or squad.kamikaze) and DEFINES_DISTRACTION_NONE or DEFINES_DISTRACTION_BY_DAMAGE
+    cmd.commands[2].distraction = distraction
+    local x, y = position.x, position.y
+    local attempt = task.issue(map, squad, group, cmd, tick, goal)
+    if attempt then
         if goal.journalRaid then field.raidPhase(map,squad,goal,tick,'move') end
         if goal.colonyRecord then goal.dispatched=true end
         if u.colonyMind and goal.kind=='objective' and not goal.issued then goal.walker,goal.walkEpoch=squad.groupNumber,u.colonyEpoch end
         if goal.colonyRecord or goal.walker then
-            goal.moveX,goal.moveY,goal.moveDistraction=position.x,position.y,u.compoundMoveCommand.commands[2].distraction
+            goal.moveX,goal.moveY,goal.moveDistraction=x,y,distraction
         end
-        group.start_moving()
+        task.start(map, squad, group, attempt)
     end
     return true
 end
@@ -497,18 +485,20 @@ function field.colony.orders.recall(squad,goal,tick)
     squad.goal=nil
     if squad.localRaid and squad.localRaid.goal==goal then squad.localRaid=nil end
     local group=squad.group
-    if not group.valid or not (goal.dispatched or goal.issued) then return end
+    -- A pre-cutover goal and its group both have no attempt number. Once
+    -- a new command was sent, matching an old waypoint alone cannot revoke it.
+    if not group or not group.valid or goal.commandAttempt ~= squad.commandAttempt
+        or not (goal.dispatched or goal.issued) then return end
     local cmd=group.command
     if not cmd then return end
     if goal.issued then
-        if cmd.type~=defines.command.attack or cmd.target~=goal.entity then return end
+        if cmd.type~=defines.command.attack or cmd.target~=goal.entity or cmd.distraction~=DEFINES_DISTRACTION_NONE then return end
     else
         -- The logical ticket can outlive its engine move. Match the last
         -- dispatched waypoint, not the building or a mutable shared position.
         if not route.ownsMove(cmd,goal) then return end
     end
-    group.set_command{type=defines.command.stop,ticks_to_wait=1,distraction=DEFINES_DISTRACTION_NONE}
-    squad.nextCommandTick=tick+1
+    task.issue(squad.map, squad, group, {type=defines.command.stop,ticks_to_wait=1,distraction=DEFINES_DISTRACTION_NONE}, tick, nil, true)
 end
 
 -- Moves a squad towards squad.goal. Returns false when the goal is reached or dropped
@@ -565,12 +555,12 @@ local function goalMove(map, squad, group, chunk, groupPosition)
             return false
         end
         if kind == "objective" then
-            group.set_command({type = defines.command.attack, target = goal.entity, distraction = DEFINES_DISTRACTION_NONE})
-            commandIssued(squad, tick)
-            if group.valid then
+            local attempt = task.issue(map, squad, group,
+                {type = defines.command.attack, target = goal.entity, distraction = DEFINES_DISTRACTION_NONE}, tick, goal)
+            if attempt then
                 field.beginRaid(map, squad, goal, tick)
                 if map.ai then map.ai.lastTactic = squad.tactic end
-                group.start_moving()
+                task.start(map, squad, group, attempt)
             end
             return true
         elseif kind == "strike" then
@@ -584,22 +574,21 @@ local function goalMove(map, squad, group, chunk, groupPosition)
 				squad.frenzyPosition.x = groupPosition.x
 				squad.frenzyPosition.y = groupPosition.y
 			end
-			group.set_command(universe.compoundAttackCommand)
-			commandIssued(squad, tick)
-			if group.valid then
+            local attempt = task.issue(map, squad, group, universe.compoundAttackCommand, tick)
+            if attempt then
                 if not squad.external then
                     field.beginRaid(map, squad, goal, tick)
                     if map.ai then map.ai.lastTactic = squad.tactic end
                 end
-				group.start_moving()
-			end
+                task.start(map, squad, group, attempt)
+            end
 			return true
 		elseif kind == "ambush" then
 			-- wait for the player or a train to come by
 			squad.goal = nil
 			local wait = goal.wait or 10800
-			group.set_command({type = defines.command.stop, ticks_to_wait = wait, distraction = DEFINES_DISTRACTION_BY_ENEMY})
-			commandIssued(squad, tick)
+            if not task.issue(map, squad, group, {type = defines.command.stop, ticks_to_wait = wait,
+                distraction = DEFINES_DISTRACTION_BY_ENEMY}, tick) then return true end
 			squad.checkTick = tick + wait + 18000
 			-- after the wait: a weak spot nearby (ambush sites are often too far from the base for its scent)
 			local entry = aiBrain.pickWeakTarget(map, goal.x, goal.y, 16 * 32)
@@ -671,7 +660,7 @@ end
 -- Pulls a beaten squad two chunks back from the fight; after a short pause it regroups (squadDispatch).
 function squadAttack.retreatSquad(map, squad, beatenRaid)
 	local group = squad.group
-	if not (group and group.valid) then
+    if not task.owns(map, squad, group) then
 		return false
 	end
 	local universe = map.universe
@@ -708,8 +697,8 @@ function squadAttack.retreatSquad(map, squad, beatenRaid)
         field.closeObjective(map, squad.goal, false, game.tick)
     end
 	squad.goal = nil
-    if not group.valid then return false end -- a recalled, empty group may no longer exist
-	group.set_command({
+    if not task.owns(map, squad, group) then return false end -- a recalled, empty group may no longer exist
+    if not task.issue(map, squad, group, {
 		type = defines.command.compound,
 		structure_type = defines.compound_command.return_last,
 		commands = {
@@ -717,8 +706,7 @@ function squadAttack.retreatSquad(map, squad, beatenRaid)
 			 distraction = DEFINES_DISTRACTION_NONE},
 			{type = defines.command.stop, ticks_to_wait = 900 + mRandom(900), distraction = DEFINES_DISTRACTION_BY_ENEMY}
 		}
-	})
-	commandIssued(squad, game.tick)
+    }, game.tick) then return false end
     if withdrawing and withdrawing.journalRaid and not withdrawing.issued then field.raidPhase(map,squad,withdrawing,game.tick,'retreat') end
 	aiBrain.debugPrint(map, tostring(squad.tactic) .. " squad retreats after losing " .. tostring(squad.losses) .. "/"
 		.. tostring(squad.startSize) .. " [gps=" .. math.floor(groupPosition.x) .. "," .. math.floor(groupPosition.y) .. "," .. map.surface.name .. "]")
@@ -734,7 +722,7 @@ local function findRegroupPartner(map, squad)
 	local function suitable(other)
 		return (other ~= squad) and other.group and other.group.valid and (not other.settlers) and (not other.flight)
 			and (not other.excluded) and (not other.merged) and (other.status ~= SQUAD_RETREATING)
-			and (other.status ~= SQUAD_BUILDING) and (other.map == map)
+            and (other.status ~= SQUAD_BUILDING) and task.owns(map, other, other.group)
 	end
 	for _, other in pairs(getSquadsOnChunk(map, chunk)) do
 		if suitable(other) then
@@ -838,6 +826,7 @@ local function attackMove(map, squad)
 			}) == 0 then
 			
 			partiallySettleHere(map, group, squad, 6)
+            if not task.owns(map, squad, group) then return end
 			squad.bridgeheadKills = squad.kills
 				--return
 		end	
@@ -873,9 +862,7 @@ local function attackMove(map, squad)
     local cmd
 	local cmd_type = "wander"
     if (attackChunk == -1) then
-        cmd = universe.wonderCommand
-        group.set_command(cmd)
-		squad.onTheWay = true
+        task.issue(map, squad, group, universe.wonderCommand)
         return
     elseif (nextAttackChunk ~= -1) then
         attackChunk = nextAttackChunk
@@ -889,9 +876,7 @@ local function attackMove(map, squad)
 
     if not position then
         if brainOn and nextAttackChunk == -1 then field.edgeRefused(map, squad, chunk, attackChunk, game.tick) end
-        cmd = universe.wonderCommand
-        group.set_command(cmd)
-		squad.onTheWay = true
+        task.issue(map, squad, group, universe.wonderCommand)
         return
     else
         targetPosition.x = position.x
@@ -930,19 +915,16 @@ local function attackMove(map, squad)
             squad.frenzyPosition.x = groupPosition.x
             squad.frenzyPosition.y = groupPosition.y
         end		
-		group.set_command(cmd)
-		if not group.valid then
-			return	-- the engine dropped the emptied group: processSquads disbands the squad
-		end
-		commandIssued(squad, game.tick)
-		group.start_moving()
-		if squad.hasSpiders then	-- spider ignore group attack
-			for _, entity in pairs(group.members) do
-				if entity.prototype.type == "spider-unit" then
-					entity.commandable.set_command(cmd)
-				end
-			end
-		end
+        local attempt = task.issue(map, squad, group, cmd, game.tick)
+        if not task.start(map, squad, group, attempt) then return end
+        if squad.hasSpiders then -- spiders ignore group attacks
+            for _, entity in pairs(group.members) do
+                if entity.valid and entity.prototype.type == "spider-unit" then
+                    local member = entity.commandable
+                    if member and member.parent_group == group and squad.commandAttempt == attempt then member.set_command(cmd) end
+                end
+            end
+        end
 	elseif cmd_type == "move" then
         cmd = universe.compoundMoveCommand
 		if (attackChunk ~= -1) and (chunk ~= -1) and (chunk[BASE_DETECTION_PHEROMONE] >= attackChunk[BASE_DETECTION_PHEROMONE]) then			
@@ -952,15 +934,10 @@ local function attackMove(map, squad)
         else
             cmd.commands[2].distraction = DEFINES_DISTRACTION_BY_ENEMY
         end
-		group.set_command(cmd)
-		if not group.valid then
-			return
-		end
-		commandIssued(squad, game.tick)
-		group.start_moving()
+        local attempt = task.issue(map, squad, group, cmd, game.tick)
+        if not task.start(map, squad, group, attempt) then return end
 	elseif cmd_type == "wander" then
-		group.set_command(universe.wonderCommand)
-		commandIssued(squad, game.tick)
+        task.issue(map, squad, group, universe.wonderCommand, game.tick)
 	end
 	
     if brainOn and squad.tactic and map.ai and group.valid then map.ai.lastTactic = squad.tactic end
@@ -1025,7 +1002,10 @@ end
 local compactedSquads
 local function disbandSquad(universe, squads, groupId)
 	local squad = squads[groupId]
+    if not squad or squad.closing then return end
+    squad.closing = true
     local map = squad.map
+    if map and squad.colonySlot then field.colony.orders.dropped(map, squad, game.tick) end
 	if map and map.surface.valid and universe.maps[map.surface.index] == map and (squad.learn or squad.flight) then
 		aiBrain.onSquadEnd(map, squad, game.tick)	-- what the AI learns from this squad
 	end
@@ -1047,7 +1027,7 @@ local function disbandSquad(universe, squads, groupId)
 		clearComresseData(universe, squad)
 	end	
     universe.builderSquads[squad] = nil
-	squads[groupId] = nil
+    if squads[groupId] == squad then squads[groupId] = nil end
 	compactedSquads = nil
 end
 
@@ -1062,15 +1042,7 @@ local function regroupSquad(map, squad)
 		local record = (partner.colonySlot or partner.colonyMission) and field.colony.orders.regroupRecord(map, partner, game.tick)
         local moved = 0
         for i = 1, #members do
-            local member = members[i]
-            if member.valid and partnerGroup.valid then
-                partnerGroup.add_member(member)
-                local cmd = member.valid and member.commandable
-                if cmd and cmd.parent_group == partnerGroup then
-                    local pack = universe.compressedUnits[member.unit_number]
-                    moved = moved + (pack and pack.count or 1)
-                end
-            end
+            moved = moved + task.transfer(universe, members[i], group, partnerGroup)
         end
         if record and moved > 0 then colonyOutcome.reinforce(record, squad, moved) end
 		if partner.startSize then
@@ -1138,6 +1110,9 @@ function squadAttack.processSquads(universe)
 			disbandSquad(universe, squads, groupId)
 		elseif squad.disbandTick < game.tick then
 			disbandSquad(universe, squads, groupId)
+        elseif squad.pendingGather then
+            squad.pendingGather = nil
+            squadAttack.gather{group = group, tick = game.tick}
         elseif (group.state == defines.group_state.finished) then
             squadAttack.squadDispatch(map, squad)
 		elseif squad.flight and squad.strikeUntil and (squad.strikeUntil < game.tick) then
@@ -1157,14 +1132,9 @@ function squadAttack.processSquads(universe)
 end
 
 function squadAttack.squadDispatch(map, squad)
-	if not squad then
-		return
-	end	
-	if squad.nextCommandTick and (game.tick < squad.nextCommandTick) then
-		return	
-	end
+    if not squad or (squad.nextCommandTick and game.tick < squad.nextCommandTick) then return end
     local group = squad.group
-    if group and group.valid then
+    if task.owns(map, squad, group) then
 		local members
 		if not squad.detected then
 			members = group.members

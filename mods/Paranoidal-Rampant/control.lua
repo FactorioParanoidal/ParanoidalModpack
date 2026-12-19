@@ -727,7 +727,7 @@ local function onDeath(event)
 						local commandable = entity.commandable
 						local group = commandable and commandable.parent_group
 						local squad = group and universe.groupNumberToSquad[group.unique_id]
-						if squad and squad.map == map and aiBrain.field.modeCurrent(map, squad) then
+                        if squad and squad.group == group and squad.map == map and not squad.closing and aiBrain.field.modeCurrent(map, squad) then
                             local hostileLoss = universe.activePlayerForceSet and universe.activePlayerForceSet[event.force.name]
                             if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick) end
                             local adverse
@@ -921,7 +921,7 @@ local function onDeath(event)
 				local causeGroup = causeCommandable and causeCommandable.parent_group
 				if causeGroup then
 					local squad = universe.groupNumberToSquad[causeGroup.unique_id]
-					if squad then
+                    if squad and squad.group == causeGroup and squad.map == map and not squad.closing then
 						squad.kills = (squad.kills or 0) + 1
 						if aiBrain.field.modeCurrent(map, squad) then
 							local credit = aiBrain.onSquadKill(squad, entity)
@@ -1126,7 +1126,11 @@ local function onGroupFinishedGathering(event)
 		return		
 	end
 	local squad = universe.groupNumberToSquad[group.unique_id]
-    if squad and squad.map ~= map then return end
+    if squad then
+        if not squadAttack.task.beginGather(map, squad, group) then return end
+    elseif squadAttack.task.early(group) then
+        return
+    end
 	if (not group.is_script_driven) or (squad and not squad.vengence) then
 		if (not group.is_script_driven) and (not settings.global["rampantFixed--allowDaytimeNonRampantActions"].value) then
 			if (map.state == constants.AI_STATE_PEACEFUL) or (universe.aiNocturnalMode and (group.surface.darkness <= 0.65)) then
@@ -1138,11 +1142,10 @@ local function onGroupFinishedGathering(event)
 	end
 	
 	if squad then
-		if squad.onTheWay then
-			return
-		end	
-		if squad.learn and (not squad.settlers) and (not squad.undergoundAttack) and aiBrain.active(universe) then
+        if squad.learn and not squad.settlers and not squad.undergoundAttack and aiBrain.field.modeCurrent(map, squad)
+                and (squad.orderEpoch or 0) == (map.orderEpoch or 0) then
 			flyerAI.splitFlight(map, squad)	-- flyers leave the ground squad and act as a flight of their own
+            if not squadAttack.task.owns(map, squad, group) then return end
 		end
         if squad.goal and squad.goal.journalRaid then aiBrain.field.raidPhase(map,squad,squad.goal,game.tick,'gather') end
         if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain) end
@@ -1161,6 +1164,7 @@ local function onGroupFinishedGathering(event)
 		-- the helper vanilla biter (see on_unit_group_created) is not needed any more; removed before compression,
 		-- which could make it the carrier of a pack
 		engineGroupHelpers.release(universe, map, group)
+        if not group.valid then return end
 		local nonRampantSquad = createSquad(group.position, map, group, false)
 		nonRampantSquad.nonRampantSquad = true
         local members = group.members
@@ -1178,6 +1182,7 @@ local function onGroupFinishedGathering(event)
 		squadDispatch(map, squad)
 	end
 end
+squadAttack.gather = onGroupFinishedGathering
 
 -- debug
 		-- 2025/07. AI bug. if no default units then group can't build new base 

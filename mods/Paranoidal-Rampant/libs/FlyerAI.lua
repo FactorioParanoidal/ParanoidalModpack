@@ -14,6 +14,7 @@ if flyerAIG then
     return flyerAIG
 end
 local flyerAI = {}
+local task = require("SquadTask")
 
 local constants = require("Constants")
 local aiBrain = require("AIBrain")
@@ -193,10 +194,10 @@ local function strike(map, squad, entry, kind, tick)
         commands[#commands + 1] = {type = defines.command.attack_area, destination = {x = tx, y = ty}, radius = 24,
                                    distraction = DEFINES_DISTRACTION_BY_ANYTHING}
     end
-    group.set_command({type = defines.command.compound, structure_type = defines.compound_command.return_last,
-                       commands = commands})
-    if not group.valid then
-        squad.disbandTick = tick    -- the engine dropped the emptied group on the new command
+    local attempt = task.issue(map, squad, group, {type = defines.command.compound,
+        structure_type = defines.compound_command.return_last, commands = commands}, tick)
+    if not attempt then
+        if not group.valid then squad.disbandTick = tick end
         if objective then field.closeObjective(map, objective, false, tick) end
         return false
     end
@@ -208,8 +209,9 @@ local function strike(map, squad, entry, kind, tick)
         legs[#legs+1] = {kind = kind, lossBase = squad.losses or 0, assigned = objective ~= nil, kills = 0, credit = 0}
     end
     field.beginRaid(map, squad, goal, tick)
-    squad.onTheWay = true -- start_moving can raise finished_gathering before it returns
-    group.start_moving()
+    -- The attack was issued. A synchronous recall replaces its continuation,
+    -- not the debit for launching it. Never read a destroyed group on return.
+    if not task.start(map, squad, group, attempt) then return true end
     local position = group.position
     local travel = aiBrain.distance(position.x, position.y, tx, ty) / FLYER_SPEED
     squad.flightPhase = "strike"
@@ -240,16 +242,11 @@ local function goHome(map, squad, tick)
     local group = squad.group
     squad.flightPhase = "return"
     squad.strikeUntil = nil
-    group.set_command({type = defines.command.go_to_location, destination = {x = squad.originPosition.x, y = squad.originPosition.y},
-                       radius = 16, distraction = DEFINES_DISTRACTION_NONE})
-    if not group.valid then
-        squad.disbandTick = tick    -- the engine dropped the emptied group on the new command
-        return
-    end
-    group.start_moving()
-    squad.onTheWay = true
-    squad.nextCommandTick = tick + 60
-    squad.checkTick = tick + 18000
+    local attempt = task.issue(map, squad, group, {type = defines.command.go_to_location,
+        destination = {x = squad.originPosition.x, y = squad.originPosition.y},
+        radius = 16, distraction = DEFINES_DISTRACTION_NONE}, tick)
+    task.start(map, squad, group, attempt)
+    if not group.valid then squad.disbandTick = tick end
 end
 
 local function relocateOrReturn(map, squad, tick)
@@ -290,8 +287,7 @@ local function registerFlight(map, group, size, tick)
     squad.hitChunks = {}
     squad.hops = 0
     squad.disbandTick = tick + 20 * 3600
-    universe.groupNumberToSquad[squad.groupNumber] = squad
-    return squad
+    if task.register(map, squad) then return squad end
 end
 
 -- first order of a new flight; false if there is nothing to strike (the flight is disbanded)
@@ -340,8 +336,8 @@ function flyerAI.splitFlight(map, squad)
     local origin = flyers[1].position
     local entry, kind = pickTarget(map, ai, origin.x, origin.y, FLIGHT_RANGE, nil, tick)
     if not entry or not aiPredicates.attackAllowed(map, tick) then return end
-    local units = count + countPackedUnits(universe, flyers)
     if count == #members then
+        local units = count + countPackedUnits(universe, flyers)
         if not squad.excluded then universe.squadCount = universe.squadCount - 1 end
         if squad.goal and squad.goal.kind == "objective" then
             aiBrain.field.closeObjective(map, squad.goal, false, tick)
@@ -355,12 +351,22 @@ function flyerAI.splitFlight(map, squad)
         strike(map, squad, entry, kind, tick)
         return
     end
-    local flightGroup = map.surface.create_unit_group({position = origin, force = group.force})
-    for i = 1, count do
-        flightGroup.add_member(flyers[i])
+    local flightGroup = task.create(map, origin, group.force)
+    if not flightGroup then return end
+    local units = 0
+    if task.owns(map, squad, group) then
+        for i = 1, count do
+            units = units + task.transfer(universe, flyers[i], group, flightGroup)
+        end
     end
-    -- packed flyers count with their whole pack: sizes and losses are in units
+    -- A failed admission leaves that flyer and its pack with the donor.
+    if not flightGroup.valid then return end
+    if units == 0 then
+        if #flightGroup.members == 0 then flightGroup.destroy() end
+        return
+    end
     local flight = registerFlight(map, flightGroup, units, tick)
+    if not flight then return end
     if squad.startSize then
         squad.startSize = mMax(1, squad.startSize - units)
     end
@@ -424,14 +430,21 @@ local function tryLaunch(map, tick)
         return
     end
     for i = #found, count + 1, -1 do found[i] = nil end
-    local units = count + countPackedUnits(universe, found)
-    local cost = FLIGHT_COST + units
-    if map.points < cost then return end
-    local group = map.surface.create_unit_group({position = found[1].position, force = found[1].force})
+    if map.points < FLIGHT_COST + count + countPackedUnits(universe, found) then return end
+    local group = task.create(map, found[1].position, found[1].force)
+    if not group then return end
+    -- A creation listener may already have taken a candidate. The admission
+    -- minimum is physical, whereas the flight cost includes the actual packs.
+    local joined, units = 0, 0
     for i = 1, count do
-        group.add_member(found[i])
+        local n = task.transfer(universe, found[i], nil, group)
+        if n > 0 then joined, units = joined + 1, units + n end
     end
+    if not group.valid then return end
+    local cost = FLIGHT_COST + units
+    if joined < MIN_FLIGHT_SIZE or map.points < cost then group.destroy(); return end
     local flight = registerFlight(map, group, units, tick)
+    if not flight then return end
     if launch(map, flight, tick) then
         field.launch(map, chunk, tick)
         ai.lastFlightTick = tick

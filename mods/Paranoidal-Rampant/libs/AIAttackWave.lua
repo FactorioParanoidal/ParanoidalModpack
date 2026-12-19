@@ -10,6 +10,7 @@ local mapUtils = require("MapUtils")
 local aiPredicates = require("AIPredicates")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 local unitGroupUtils = require("UnitGroupUtils")
+local task = require("SquadTask")
 local movementUtils = require("MovementUtils")
 local mathUtils = require("MathUtils")
 local config = require("__Paranoidal-Rampant__/config")
@@ -186,7 +187,7 @@ function aiAttackWave.rallyUnits(chunk, map, tick)
 end
 
 -- New squad next to the chunk in the given direction (nil if there is no room)
-local function placeSquad(map, chunk, squadDirection, settlers)
+local function placeSquad(map, chunk, squadDirection, settlers, gate)
     local squadPosition = map.surface.find_non_colliding_position("chunk-scanner-squad-rampant",
                                                                   positionFromDirectionAndChunk(squadDirection,
                                                                                                 chunk,
@@ -198,7 +199,18 @@ local function placeSquad(map, chunk, squadDirection, settlers)
     if not squadPosition then
         return nil
     end
-    return createSquad(squadPosition, map, nil, settlers), squadPosition
+    local origin = map.universe.position
+    local x, y = origin.x, origin.y
+    local squad = createSquad(squadPosition, map, nil, settlers)
+    if not squad then return end
+    -- Group creation may have run a nested strike. Its source, size and
+    -- result must not become the outer request's; recheck the original site.
+    origin.x, origin.y = x, y
+    if mapUtils.getChunkByXY(map, chunk.x, chunk.y) ~= chunk or not (gate or aiPredicates.attackAllowed)(map, game.tick) then
+        squad.group.destroy()
+        return
+    end
+    return squad, squadPosition
 end
 
 -- Commands up to unitCount nearby units to join the squad; returns the number of units found
@@ -208,11 +220,11 @@ local function fillSquad(map, squad, unitCount)
     -- Scaling vengeance waves can produce a fractional count. The API takes uint32.
     if unitCount < 1 then return 0 end
     universe.formCommand.unit_count = mFloor(unitCount)
-    return map.surface.set_multi_command(universe.formCommand)
+    return task.recruit(map, squad, universe.formCommand)
 end
 
 local function dropSquad(squad)
-    if (squad.group.valid) then
+    if squad.group.valid and not squad.map.universe.groupNumberToSquad[squad.groupNumber] then
         squad.group.destroy()
     end
 end
@@ -297,6 +309,7 @@ function aiAttackWave.formSettlers(map, chunk)
 					local foundUnits = fillSquad(map, squad, settlerWaveScaling(map))
 					if (foundUnits > 0) then
 						squad.kamikaze = mRandom() < map.kamikazeThreshold
+                        if not task.register(map, squad) then dropSquad(squad); return false end
 						universe.builderCount = universe.builderCount + 1
 						local rangeKf = 1
 						if map.state == AI_STATE_MIGRATING then
@@ -305,7 +318,6 @@ function aiAttackWave.formSettlers(map, chunk)
 						local settlerCost = math.floor(AI_SETTLER_COST * rangeKf)
 						map.points = map.points - settlerCost
 						printSpending(map, settlerCost, settlerType, squadPosition)
-						universe.groupNumberToSquad[squad.groupNumber] = squad
 						map.vengenceLimiter = mMax(0, map.vengenceLimiter - 3)
 						squadCreated = true
 					else
@@ -350,11 +362,11 @@ function aiAttackWave.formResourceSettlers(map, chunk)
 			local foundUnits = fillSquad(map, squad, 6)
 			if (foundUnits > 0) then
 				squad.kamikaze = false
+                if not task.register(map, squad) then dropSquad(squad); return false end
 				universe.builderCount = universe.builderCount + 1
 
 				map.points = map.points - settlerCost
 				printSpending(map, settlerCost, "claiming resource", squadPosition)
-				universe.groupNumberToSquad[squad.groupNumber] = squad
 				squadCreated = true
 				
 				if (map.state == constants.AI_STATE_SIEGE) or (map.state == constants.AI_STATE_MIGRATING) then
@@ -388,7 +400,7 @@ function aiAttackWave.formVengenceSquad(map, chunk)
                                                                      scoreUnitGroupLocation,
                                                                      map)
         if (squadPath ~= -1) then
-            local squad, squadPosition = placeSquad(map, chunk, squadDirection)
+            local squad, squadPosition = placeSquad(map, chunk, squadDirection, false, aiPredicates.canHunt)
             if squad then
 				squad.vengence = true
                 squad.rabid = mRandom() < 0.03
@@ -396,7 +408,7 @@ function aiAttackWave.formVengenceSquad(map, chunk)
                 local foundUnits = fillSquad(map, squad, mMin(attackWaveScaling(map), getAttackWaveMaxSize(universe)*0.8))
                 if (foundUnits > 0) then
                     squad.kamikaze = mRandom() < map.kamikazeThreshold
-                    universe.groupNumberToSquad[squad.groupNumber] = squad
+                    if not task.register(map, squad) then dropSquad(squad); return end
                     universe.squadCount = universe.squadCount + 1
 					if (map.points < finalSquadCost*4) or (universe.aiDifficulty~="Hard") then
 						map.vengenceLimiter = map.vengenceLimiter + 1
@@ -425,7 +437,7 @@ local spiderUnitWeight = 4
 -- squads that found too few units take nearby spider units (each counts as spiderUnitWeight units)
 local function addSpiders(map, squad, unitCount, foundUnits)
     local placesLeft = unitCount - foundUnits
-    if placesLeft >= spiderUnitWeight then
+    if placesLeft >= spiderUnitWeight and squad.group.valid then
 		local foundSpiders = map.surface.find_entities_filtered({
 			force  = squad.group.force,
 			position = map.universe.position,
@@ -470,9 +482,10 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
 				break
 			end
 			squad.kamikaze = mRandom() < map.kamikazeThreshold
-			map.points = map.points - cost
-			universe.squadCount = universe.squadCount + 1
-			universe.groupNumberToSquad[squad.groupNumber] = squad
+            if not task.accept(map, squad, cost, true) then
+                dropSquad(squad)
+                break
+            end
 			squad.startSize = foundUnits
             if universe.colonyMind then squad.formationCost = cost end
             local actual, doctrine = aiBrain.fitTactic(tactic,stage1,foundUnits)
@@ -601,17 +614,16 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                 if (foundUnits >= minUnits) then
                     squad.kamikaze = mRandom() < map.kamikazeThreshold
 
-					squadCreated = true
-                    universe.squadCount = universe.squadCount + 1
-                    universe.groupNumberToSquad[squad.groupNumber] = squad
+                    if not task.accept(map, squad, not external and squadCost or nil) then
+                        dropSquad(squad)
+                        return false
+                    end
+                    squadCreated = true
 					if external then
 						remoteInterfaceParameters.squad = squad
 						remoteInterfaceParameters.units = foundUnits
 						return true
 					end
-
-                    map.points = map.points - squadCost
-					map.vengenceLimiter = mMax(0, map.vengenceLimiter - 2)
 
 					if tactic then
                         squad.startSize = foundUnits
@@ -681,7 +693,6 @@ end
 local STRIKE_NESTS = 32         -- nearest nest chunks considered
 local STRIKE_SQUADS = 20
 local STRIKE_MIN_UNITS = 5
-local strikeParameters = {ignoreSquadLimit = true, external = true, minUnits = STRIKE_MIN_UNITS}
 function aiAttackWave.formStrikeSquads(map, position, units, searchRadius, tick)
 	local px = position.x or position[1]
 	local py = position.y or position[2]
@@ -734,7 +745,8 @@ function aiAttackWave.formStrikeSquads(map, position, units, searchRadius, tick)
         end
     end
 	local waveMax = mMax(STRIKE_MIN_UNITS, getAttackWaveMaxSize(map.universe))
-	local parameters = strikeParameters
+    -- A listener of on_unit_group_created can synchronously order another strike.
+    local parameters = {ignoreSquadLimit = true, external = true, minUnits = STRIKE_MIN_UNITS}
 	local sent = 0
 	local squads = 0
 	for i = 1, count do
@@ -789,11 +801,13 @@ function aiAttackWave.processNonRampantBuilders(universe, tick)
                     if not newGroup and (not members.surfaceIndex or members.surfaceIndex == entity.surface.index) then
                         map = builderMap(universe, members, entity.surface)
                         if not map then break end
-                        newGroup = map.surface.create_unit_group{position = entity.position, force = entity.force}
+                        newGroup = task.create(map, entity.position, entity.force)
+                        if not newGroup then break end
                     end
-                    if newGroup and entity.surface == map.surface then newGroup.add_member(entity) end
+                    if newGroup then task.transfer(universe, entity, nil, newGroup) end
                 end
             end
+            if newGroup and not newGroup.valid then newGroup = nil end
             if newGroup and #newGroup.members == 0 then newGroup.destroy(); newGroup = nil end
 			universe.nonRampantBuilders[group] = nil
 
@@ -810,18 +824,16 @@ function aiAttackWave.processNonRampantBuilders(universe, tick)
 					buildCooldown = 20 * 60				
 				end
 				local squad = createSquad(newGroup.position, map, newGroup, true)
-				squad.excluded = true
-				squad.onTheWay = true
-				squad.nextCommandTick = tick + 36000	
-				squad.checkTick = tick + 36000	-- some groups get stuck 
-				squad.status = SQUAD_BUILDING
-				local cmd = {type = defines.command.stop, ticks_to_wait = 3600*10, distraction = defines.distraction.none}
-				newGroup.set_command(cmd)
-				
-                squad.builderMission = {builded = 0, buildCooldown = buildCooldown, nextTick = tick}
-                universe.builderSquads[squad] = squad.builderMission
-                squadCompression.squadDecompress(universe, map.surface, squad, newGroup, nil, true)
-				universe.groupNumberToSquad[squad.groupNumber] = squad
+                squad.excluded, squad.status = true, SQUAD_BUILDING
+                squad.nextCommandTick, squad.checkTick = tick + 36000, tick + 36000
+                local cmd = {type = defines.command.stop, ticks_to_wait = 36000, distraction = defines.distraction.none}
+                if not task.register(map, squad) then
+                    dropSquad(squad)
+                elseif task.issue(map, squad, newGroup, cmd) then
+                    squad.builderMission = {builded = 0, buildCooldown = buildCooldown, nextTick = tick}
+                    universe.builderSquads[squad] = squad.builderMission
+                    squadCompression.squadDecompress(universe, map.surface, squad, newGroup, nil, true)
+                end
 			end	
 			
 		end
@@ -890,14 +902,16 @@ function aiAttackWave.processBuilders(universe, tick)
     for squad, buildData in pairs(builderSquads) do
         local processBuild = false
         local map = squad.map
-        squad.builderMission = buildData
-        if not (squad.group and squad.group.valid and map and map.surface.valid
-                and universe.maps[map.surface.index] == map and squad.group.surface == map.surface)
-                or buildData.builded >= 20 then
+        if not map or not task.owns(map, squad, squad.group) then
             builderSquads[squad] = nil
-        elseif buildData.nextTick <= tick then
-            processBuild = true
-            buildData.nextTick = tick + 300
+        else
+            squad.builderMission = buildData
+            if buildData.builded >= 20 then
+                builderSquads[squad] = nil
+            elseif buildData.nextTick <= tick then
+                processBuild = true
+                buildData.nextTick = tick + 300
+            end
         end
 		if processBuild and map.hasNonmoddedBiters then
             local surface, group = map.surface, squad.group
