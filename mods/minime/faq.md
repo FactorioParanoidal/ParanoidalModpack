@@ -5,8 +5,9 @@
 
 Make sure your don't overwrite data.raw.character["character"] immediately -- instead, store it under another name in data.lua, for example like this:
 
-      data.raw.character["my-new-character"] = table.deepcopy(data.raw.character["my-new-character"])
-      data.raw.character["my-new-character"].name = "my-new-character-name"
+      local skin = table.deepcopy(data.raw.character["character"])
+      skin.name = "my-new-character"
+      data:extend({skin})
 
 and rename it in data-final-fixes.lua:
 
@@ -62,6 +63,7 @@ You'll probably need to act when a character has been exchanged with "minime". I
 You can also get the list of characters "minime" knows about to complete your own:
 
     if remote.interfaces.minime and remote.interfaces.minime['get_character_list'] then
-      remote.call('minime', 'get_character_list')
-      -- Returns: { ["character_name"] = character.localised_name or character.name, … }
+      local characters = remote.call('minime', 'get_character_list') or {}
+      -- The keys are prototype names. Each record includes character and loc_name.
+      local default = characters.character and characters.character.loc_name
     end

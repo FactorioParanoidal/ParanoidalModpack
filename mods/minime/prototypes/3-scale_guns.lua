@@ -1,146 +1,86 @@
+if minime.minime_character_scale == 1 then return end
 minime.entered_file()
+local scale = require("prototypes.scale")
 
-------------------------------------------------------------------------------------
---                                 Local functions                                --
-------------------------------------------------------------------------------------
-local scale_factor = minime.minime_character_scale
-minime.show("scale_factor", scale_factor)
-
-local scale_types = {}
-
--- Multiply numbers or vectors with a factor
-local function scale(property)
-  local ret
-
-  if type(property) == "number" then
-    ret = property * scale_factor
-  elseif type(property) == "table" and table_size(property) == 2 and
-          type(property[1]) == "number" and type(property[2]) == "number" then
-    ret = {property[1] * scale_factor, property[2] * scale_factor}
+-- Some mods use gun IDs without the vehicle's name. Prefer actual mounts,
+-- retaining the original exclusions for vehicles created later in final fixes.
+local mounted = {}
+for _, family in ipairs({"car", "spider-vehicle"}) do
+  for _, vehicle in pairs(data.raw[family] or minime.EMPTY_TAB) do
+    for _, gun in pairs(vehicle.guns or minime.EMPTY_TAB) do mounted[gun] = true end
   end
-
-  return ret
+end
+for _, family in ipairs({"artillery-wagon", "artillery-turret"}) do
+  for _, artillery in pairs(data.raw[family] or minime.EMPTY_TAB) do
+    if artillery.gun then mounted[artillery.gun] = true end
+  end
+end
+local excluded = {"car", "spidertron", "tank", "turret", "vehicle", "wagon"}
+local function personal(name, gun)
+  if gun.minime_ignore_me or mounted[name] or name:sub(1, 5) == "heli-" then return false end
+  for _, word in ipairs(excluded) do
+    if name:find(word, 1, true) then return false end
+  end
+  return true
 end
 
--- Scale projectiles
-scale_types.projectile = function(data)
-  if data then
-    for p, property in pairs({
-      "projectile_center",
-      "projectile_creation_distance",
-      "projectile_orientation_offset"
-    }) do
+local function projectile_parameters(parameters)
+  if not parameters then return end
+  local result = {}
+  for i, pair in ipairs(parameters) do result[i] = {pair[1], scale.vector(pair[2])} end
+  return result
+end
 
-      data[property] = data[property] and scale(data[property])
-    end
-
-    if data.shell_particle then
-      for p, property in pairs({
-        "height",
-        "height_deviation",
-        "center",
-        "creation_distance"
-      }) do
-
-        data.shell_particle[property] = data.shell_particle[property] and scale(data.shell_particle[property])
-      end
-    end
-
-    for p, parameter in pairs(data.projectile_creation_parameters or {}) do
-      if type(parameter) == "table" and parameter[2] then
-       data.projectile_creation_parameters[p][2] = scale(parameter[2])
-      end
-    end
+local handlers = {}
+function handlers.projectile(attack)
+  attack.projectile_center = scale.vector(attack.projectile_center)
+  attack.projectile_creation_distance = scale.length(attack.projectile_creation_distance)
+  -- projectile_orientation_offset and the first tuple component are angles.
+  attack.projectile_creation_parameters = projectile_parameters(attack.projectile_creation_parameters)
+  if attack.projectile_creation_offsets then
+    local offsets = {}
+    for i, offset in ipairs(attack.projectile_creation_offsets) do offsets[i] = scale.vector(offset) end
+    attack.projectile_creation_offsets = offsets
+  end
+  if attack.shell_particle then
+    local shell = scale.copy(attack.shell_particle)
+    shell.height = scale.length(shell.height)
+    shell.height_deviation = scale.length(shell.height_deviation)
+    shell.center = scale.vector(shell.center)
+    shell.creation_distance = scale.length(shell.creation_distance)
+    attack.shell_particle = shell
   end
 end
 
-
--- Scale beams
-scale_types.beam = function(data)
-  if data then
-    data.projectile_creation_distance = scale(data.projectile_creation_distance)
-    data.source_offset = scale(data.source_offset)
-  end
+function handlers.beam(attack)
+  attack.source_offset = scale.vector(attack.source_offset)
 end
 
-
--- Scale streams
-scale_types.stream = function(data)
-  if data then
-    for p, property in pairs({
-      "gun_barrel_length",
-    }) do
-
-      data[property] = data[property] and scale(data[property])
-    end
-
-    -- May be vector or table of vectors
-    if data.gun_center_shift then
-      if data.gun_center_shift["north"] then
-        for d, direction in pairs(data.gun_center_shift) do
-          data.gun_center_shift[d] = scale(direction)
-        end
-      else
-        data.gun_center_shift = scale(data.gun_center_shift)
-      end
-    end
-
-    for p, parameter in pairs(data.projectile_creation_parameters or {}) do
-      if type(parameter) == "table" and parameter[2] then
-       data.projectile_creation_parameters[p][2] = scale(parameter[2])
-      end
-    end
-  end
-end
-
-
-
-------------------------------------------------------------------------------------
---                         Find guns that should be scaled                        --
-------------------------------------------------------------------------------------
-local guns = data.raw.gun
-local gun_type, personal_gun
-
-ignore_patterns = {
-  "car",
-  "spidertron",
-  "tank",
-  "turret",
-  "vehicle",
-  "wagon",
-  "^heli%-" ,    -- HelicopterRevival
-}
-
-for g, gun in pairs(guns) do
-  -- Always ignore guns that have the ignore flag set
-  if gun.minime_ignore_me then
-    personal_gun = false
-    minime.writeDebug("%s: Found flag \"minime_ignore_me\"!", {g})
-  -- Also ignore guns with a name matching a pattern from the ignore list
+function handlers.stream(attack)
+  attack.gun_barrel_length = scale.length(attack.gun_barrel_length)
+  attack.projectile_creation_parameters = projectile_parameters(attack.projectile_creation_parameters)
+  local shift = attack.gun_center_shift
+  if not shift then return end
+  if shift.x or shift[1] then
+    attack.gun_center_shift = scale.vector(shift)
   else
-    personal_gun = true
-    for p, pattern in pairs(ignore_patterns) do
-      -- Look for literal strings first, then for regular expressions
-      if g:find(pattern, 1, true) or g:find(pattern) then
-        personal_gun = false
-        minime.writeDebug("%s: Matching pattern \"%s\" from ignore list!", {g, pattern})
-        break
-      end
-    end
-  end
-
-  if personal_gun then
-    gun_type = gun.attack_parameters and gun.attack_parameters.type
-
-    if gun_type then
-      scale_types[gun_type](gun.attack_parameters)
-      minime.writeDebug("name: %s\t%s", {g, gun})
-    end
-  else
-    minime.writeDebug("%s seems to be a gun for turrets or vehicles -- ignored it!", {g})
+    local directions = scale.copy(shift)
+    for _, key in ipairs({"north", "east", "south", "west"}) do directions[key] = scale.vector(shift[key]) end
+    attack.gun_center_shift = directions
   end
 end
 
-
-------------------------------------------------------------------------------------
+local resized = {}
+for name, gun in pairs(data.raw.gun) do
+  local source = gun.attack_parameters
+  local apply = source and handlers[source.type]
+  if apply and personal(name, gun) then
+    if not resized[source] then
+      local attack = scale.copy(source)
+      apply(attack)
+      resized[source] = attack
+    end
+    gun.attack_parameters = resized[source]
+  end
+end
 minime.entered_file("leave")

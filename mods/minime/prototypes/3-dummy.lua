@@ -14,19 +14,20 @@ local chars = data.raw.character
 local dummy = chars[minime.dummy_character_name]
 
 local guns = dummy.guns_inventory_size or 3
-minime.show("guns of dummy", guns)
+local slots = dummy.inventory_size
 
 minime.writeDebugNewBlock("Checking guns_inventory_size of characters!")
 for name, char in pairs(chars) do
   if name ~= dummy.name and not minime.ignore_chars[name] then
-    minime.writeDebug("Dummy vs. %s: %s vs. %s",
-                      {minime.argprint(char), guns, char.guns_inventory_size or 3})
     guns = math.max(guns, char.guns_inventory_size or 3)
+    slots = math.max(slots, char.inventory_size or 0)
   end
 end
 
 minime.writeDebugNewBlock("Dummy must have %s gun slots!", {guns})
 dummy.guns_inventory_size = guns
+-- The dummy must also hold large modded base inventories before bonuses.
+dummy.inventory_size = slots
 
 
 ------------------------------------------------------------------------------------

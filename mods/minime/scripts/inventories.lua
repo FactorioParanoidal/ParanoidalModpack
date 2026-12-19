@@ -1,416 +1,160 @@
-minime.entered_file()
+local inventories = {}
 
-local minime_inventories = {}
-
-
-local function is_special_stack(stack)
-
-  local ret
-  if stack and stack.valid and stack.valid_for_read then
-    ret = stack.is_item_with_entity_data or stack.is_item_with_inventory or
-          stack.is_item_with_tags or stack.is_item_with_label or
-          stack.is_armor
---~ if ret then
-  --~ minime.show("stack.is_item_with_entity_data", stack.is_item_with_entity_data)
-  --~ minime.show("stack.is_item_with_inventory", stack.is_item_with_inventory)
-  --~ minime.show("stack.is_item_with_tags", stack.is_item_with_tags)
-  --~ minime.show("stack.is_item_with_tags and stack.tags", stack.is_item_with_tags and stack.tags)
-  --~ minime.show("stack.is_item_with_label", stack.is_item_with_label)
-  --~ minime.show("stack.is_item_with_label and stack.label", stack.is_item_with_label and stack.label)
-  --~ minime.show("stack.is_armor", stack.is_armor)
-  -- minime.show("stack.is_tool", stack.is_tool)
---~ end
+-- Only plain stacks can be identified completely without inspecting their
+-- contents. Holders, armor and numbered items need a native full-stack copy.
+local function identical(source, target)
+  if not target.valid_for_read or source.name ~= target.name or source.count ~= target.count then return false end
+  if source.item_number or target.item_number or source.is_item_with_entity_data or
+      source.is_item_with_inventory or source.is_item_with_tags or source.is_item_with_label or source.is_armor then
+    return false
   end
-
-  return ret
+  return source.quality.name == target.quality.name and source.health == target.health and
+    source.spoil_tick == target.spoil_tick and (not source.is_tool or source.durability == target.durability) and
+    (not source.is_ammo or source.ammo == target.ammo)
 end
 
--- Use the full native stack copy unless equality of an ordinary stack is established.
-local function same_stack(src, dst)
-  return dst.valid_for_read and src.name == dst.name and src.count == dst.count and
-         not (src.item_number or dst.item_number) and src.quality.name == dst.quality.name and
-         src.health == dst.health and src.spoil_tick == dst.spoil_tick and
-         (not src.is_tool or src.durability == dst.durability) and
-         (not src.is_ammo or src.ammo == dst.ammo)
-end
-
-local function move_stack(inventory, src_index, dst_index)
-
-  --~ minime.check_args(inventory, "LuaInventory")
-  --~ minime.check_args(src_index, "number")
-  --~ minime.check_args(dst_index, "number")
-  minime.assert(inventory, "LuaInventory", "inventory")
-  minime.assert(src_index, "number", "индекс исходного инвентаря")
-  minime.assert(dst_index, "number", "индекс целевого инвентаря")
-
-  local src = inventory[src_index] or
-              minime.arg_err(src_index, "a valid source slot index")
-  local dst = inventory[dst_index] or
-              minime.arg_err(dst_index, "a valid destination slot index")
-
-  -- Source contains item(s): copy to destination!
-  if src.valid_for_read then
-    dst.set_stack(src)
-    src.clear()
-    minime.writeDebug("%s: перемещено %s (%s) в ячейку %s", {src_index, dst.name, dst.count, dst_index})
-
-  -- Source is empty, but destination isn't: clear destination!
-  elseif dst.valid_for_read then
-    dst.clear()
-    minime.writeDebug("%s: очищена ячейка %s!", {src_index, dst_index})
-
-  -- Source and destination are empty: skip slot
-  else
-    minime.writeDebug("%s: нечего перемещать в ячейку %s!", {src_index, dst_index})
-  end
-
-  -- minime.entered_function("leave")
-end
-
-------------------------------------------------------------------------------------
---                               Transfer inventory!                              --
-------------------------------------------------------------------------------------
-minime_inventories.transfer_inventory = function(src, dst, flags)
-  minime.entered_function({minime.argprint(src), minime.argprint(dst), flags})
-
-  minime.assert(src, "LuaInventory", "исходный инвентарь")
-  minime.assert(dst, "LuaInventory", "целевой инвентарь")
-  for i, inventory in pairs({ src, dst }) do
-    if not inventory.valid then
-      error(minime.argprint(inventory).." — недопустимый инвентарь!")
-    end
-  end
-minime.show("SRC slots", #src)
-minime.show("DST slots", #dst)
-
-  minime.assert(flags, {"nil", "table"}, "таблица флагов или nil")
-  local clear_target        = not (flags and flags.dont_clear_target)
-  local ignore_slot_filters = flags and flags.ignore_slot_filters
-
-  local limit = math.min(#src, #dst)
+-- Copy (not move) the shared range. Extra slots in a larger dummy hold the
+-- player's overflow from other character classes, even when the source is empty.
+function inventories.transfer_inventory(src, dst, flags)
+  if not (src and src.valid and dst and dst.valid) then error("Недопустимый инвентарь персонажа!") end
+  if src == dst then return 0, true end
+  local clear = not (flags and flags.dont_clear_target)
   local strict = flags and flags.require_all
+  local filters = not (flags and flags.ignore_slot_filters)
+  local from_filtered = filters and src.supports_filters() and src.is_filtered()
+  local to_filtered = filters and dst.supports_filters() and dst.is_filtered()
+  local limit = math.min(#src, #dst)
+  local count, complete = 0, true
   if strict then
-    local filtered = src.is_filtered()
     for i = limit + 1, #src do
-      assert(not src[i].valid_for_read and not (filtered and src.get_filter(i)), "Replacement dummy inventory is too small")
+      assert(not src[i].valid_for_read and not (from_filtered and src.get_filter(i)), "Replacement inventory is too small")
     end
   end
-  local made_changes = 0
-
-  -- Transfer inventory contents if inventory isn't empty
-  if src.is_empty() then
-    minime.writeDebug("Исходный инвентарь пуст. Очистить целевой?")
-    -- Shouldn't be really necessary, but just let's play it safe!
-    if dst.is_empty() then
-      minime.writeDebug("Нет: уже пуст!")
-    else
-      minime.writeDebug("Да!")
-      dst.clear()
-    end
-
-  else
-    local success, is_special
-    local transferred = 0
-
-    for i = 1, limit do
-      -- Copy slots with item(s)
-      if src[i].valid_for_read then
-        is_special = is_special_stack(src[i])
-
-        -- Special holders still need a native full-stack copy (equipment, tags etc.).
-        if not is_special and same_stack(src[i], dst[i]) then
-          minime.writeDebug("Ячейка %s пропущена: её содержимое совпадает с содержимым исходной ячейки!",
-                            {i})
-
-        elseif dst[i].can_set_stack(src[i]) then
-          success = dst[i].set_stack(src[i])
-          if strict then assert(success, "Could not copy a dummy item") end
-          minime.writeDebug("%s: %s %s (стек %s)", {
-            i,
-            success and "Set" or "Не удалось установить",
-            minime.argprint(dst[i]),
-            is_special and "special" or "normal",
-          })
-          if success then
-            transferred = transferred + 1
-            made_changes = made_changes + 1
-          end
-        elseif strict then
-          error("Replacement dummy cannot accept slot " .. i)
+  local function failed(message, i)
+    if strict then error(message..i) end
+    complete = false
+  end
+  local empty = src.is_empty()
+  if empty and (not clear or dst.is_empty()) and not from_filtered and not to_filtered then return 0, true end
+  for i = 1, limit do
+    local source, target = src[i], dst[i]
+    local filter = from_filtered and src.get_filter(i) or nil
+    local old = to_filtered and dst.get_filter(i) or nil
+    local change_filter = filter ~= old and not (filter and old and table.compare(filter, old))
+    if change_filter and old and not dst.set_filter(i, nil) then failed("Cannot clear slot filter ", i) end
+    if not empty and source.valid_for_read then
+      if not identical(source, target) then
+        if target.can_set_stack(source) and target.set_stack(source) then
+          count = count + 1
+        else
+          if old and change_filter then dst.set_filter(i, old) end
+          failed("Cannot copy stack in slot ", i)
         end
-      -- If only source slot is empty, clear destination slot
-      elseif clear_target and dst[i].valid_for_read then
-        dst[i].clear()
-        made_changes = made_changes + 1
-        minime.writeDebug("%s: ячейка очищена!", {i})
       end
+    elseif clear and target.valid_for_read then
+      target.clear()
+      count = count + 1
     end
-    minime.writeDebug("Перенесено %s %s (всего ячеек: %s).",
-                      {transferred, transferred == 1 and "stack" or "stacks", limit})
+    if change_filter and filter and not (dst.supports_filters() and dst.set_filter(i, filter)) then
+      failed("Cannot retain slot filter ", i)
+    end
   end
-
--- TODO: No function calling this is using the flag!
-  -- Ignore inventory filters (when moving player inventory to corpse, there is no
-  -- point to set filters)
-  minime.writeDebugNewBlock("Set slot filters?")
-  if ignore_slot_filters then
-    minime.writeDebug("Нет: запрещено флагом!")
-
-  -- Copy filters if at least one slot is filtered
-  elseif src.is_filtered() then
-    minime.writeDebug("Да!")
-    for i = 1, limit do
-      local filter = src.get_filter(i)
-      local success = dst.set_filter(i, filter)
-      if strict and filter then assert(success, "Cannot retain a dummy slot filter") end
-      minime.writeDebug("Установлен фильтр для ячейки %s: %s", {i, success})
-    end
-  elseif dst.is_filtered() then
-    minime.writeDebug("Да: нужно очистить фильтры целевого инвентаря!")
-    for i = 1, limit do
-      local success = dst.set_filter(i, nil)
-      minime.writeDebug("Очищен фильтр для ячейки %s: %s", {i, success})
-    end
-  else
-    minime.writeDebug("Нет: ни у исходного, ни у целевого инвентаря нет фильтров!")
-  end
-
-  minime.entered_function({src, dst}, "leave")
-  return made_changes
+  return count, complete
 end
 
+-- Move the overflow as a block, including slot filters. Work from the far
+-- end when growing so an overlapping range never overwrites an unread slot.
+local function swap_slots(inv, a, b, filtered)
+  local left, right = inv[a], inv[b]
+  local first = filtered and inv.get_filter(a) or nil
+  local second = filtered and inv.get_filter(b) or nil
+  if first then assert(inv.set_filter(a, nil), "Cannot clear source filter") end
+  if second then assert(inv.set_filter(b, nil), "Cannot clear destination filter") end
+  if (left.valid_for_read or right.valid_for_read) and not left.swap_stack(right) then
+    if first then inv.set_filter(a, first) end
+    if second then inv.set_filter(b, second) end
+    error("Cannot shift a character inventory slot")
+  end
+  if first then assert(inv.set_filter(b, first), "Cannot move source filter") end
+  if second then assert(inv.set_filter(a, second), "Cannot move destination filter") end
+end
 
-------------------------------------------------------------------------------------
---                  Move slots in dummy inventory out of the way                  --
--- This is meant for mods that temporarily increase a character's main inventory, --
--- e.g. "First_One_Is_Free" and "InfiniteInventory".                              --
---
--- Example: Assume the player backed up a character with a bigger inventory.      --
--- (dummy: 1000 slots, old character: 120 slots, new character: 100 slots). If a  --
--- mod adds 5 slots, when the character is backed up next time, the contents of   --
--- slots 101-105 in the dummy inventory would be overwritten with that of the new --
--- character's inventories. Thus, we must increase the dummy's' inventory to 1005 --
--- slots and move the contents from slots 101-1000 to 106-1005.
-------------------------------------------------------------------------------------
-minime_inventories.shift_slots_up = function(player, additional_slots)
-  minime.entered_function({player, additional_slots})
-
+local function resize(player, delta)
   player = minime.ascertain_player(player)
-  if not (player and player.valid) then
-    minime.arg_err(player, "player specification")
-  end
-
-  minime.check_args(additional_slots, "number")
-  if additional_slots ~= math.floor(additional_slots) then
-    minime.arg_err(additional_slots, "integer")
-  elseif additional_slots <= 0 then
-    minime.arg_err(additional_slots, "a positive value")
-  end
-
-  ------------------------------------------------------------------------------------
-  local player_data = mod.player_data[player.index]
-  local char = player.character
-  local dummy = player_data.dummy
-
-  if char and char.valid and dummy and dummy.valid then
-
-    -- Make sure dummy inventory has the bonus slots stored in player_data.char_properties!
-    dummy.character_inventory_slots_bonus = char.character_inventory_slots_bonus
-minime.show("New dummy.character_inventory_slots_bonus", dummy.character_inventory_slots_bonus)
-
-    -- Get main inventories of character and dummy
-    local char_inv = char.get_main_inventory()
-    local dummy_inv = dummy.get_main_inventory()
-
-    -- Get index of the first and the last slot we must shift in the dummy inventory
-    local first = #char_inv - additional_slots + 1
-    local last = #dummy_inv - additional_slots
-minime.show("Новое количество слотов инвентаря персонажа", #char_inv)
-minime.show("Слоты инвентаря персонажа-заглушки", #dummy_inv)
-minime.show("first", first)
-minime.show("last", last)
-minime.show("Old dummy.character_inventory_slots_bonus", dummy.character_inventory_slots_bonus)
-
-    --~ -- Increase dummy inventory
-    -- dummy.character_inventory_slots_bonus = (dummy.character_inventory_slots_bonus or 0) + additional_slots
-    --~ dummy.character_inventory_slots_bonus = char.character_inventory_slots_bonus
---~ minime.show("New dummy.character_inventory_slots_bonus", dummy.character_inventory_slots_bonus)
-
-    -- Shift slots up
-    --~ local src, dst
-    local dst_index
-    for src_index = last, first, -1 do
-      dst_index = src_index + additional_slots
-      move_stack(dummy_inv, src_index, dst_index)
+  if not player then return false end
+  local record = mod.player_data and mod.player_data[player.index]
+  local char, dummy = player.character, record and record.dummy
+  if not (char and char.valid and dummy and dummy.valid) then return false end
+  local main = char.get_main_inventory()
+  if not main then return false end
+  local bonus = char.character_inventory_slots_bonus
+  if delta > 0 then dummy.character_inventory_slots_bonus = bonus end
+  local inv = dummy.get_main_inventory()
+  if not inv then return false end
+  local filtered = inv.supports_filters() and inv.is_filtered()
+  if delta > 0 then
+    local first = math.max(1, #main - delta + 1)
+    for i = #inv - delta, first, -1 do swap_slots(inv, i, i + delta, filtered) end
+  elseif delta < 0 then
+    for i = #main + 1, #inv + delta do swap_slots(inv, i - delta, i, filtered) end
+    -- These are the displaced old mirror slots, never the preserved tail.
+    for i = math.max(#main + 1, #inv + delta + 1), #inv do
+      if inv[i].valid_for_read then inv[i].clear() end
+      if filtered and inv.get_filter(i) then inv.set_filter(i, nil) end
     end
-
-    -- Back up the character!
-    minime.writeDebug("Создание резервной копии персонажа!")
-    minime_character.copy_character(char, dummy)
+    dummy.character_inventory_slots_bonus = bonus
   end
-
-  minime.entered_function("leave")
+  minime_character.copy_character(char, dummy)
+  return true
 end
 
-
-------------------------------------------------------------------------------------
---       Move slots in dummy inventory into range of reduced inventory size       --
--- This is meant for mods that temporarily increase a character's main inventory, --
--- e.g. "First_One_Is_Free" and "InfiniteInventory".                              --
---
--- Example: Assume the player changed to a character with a smaller inventory     --
--- (dummy: 1000 slots, old character: 120 slots, new character: 100 slots). If a  --
--- mod adds 5 slots, when the character is backed up next time, the contents of   --
--- slots 101-105 in the dummy inventory would be overwritten with that of the new --
--- character's inventories. Thus, we must increase the dummy's' inventory to 1005 --
--- slots and move the contents from slots 101-1000 to 106-1005.
-------------------------------------------------------------------------------------
-minime_inventories.shift_slots_down = function(player, removed_slots)
-  minime.entered_function({player, removed_slots})
-
-  player = minime.ascertain_player(player)
-  if not (player and player.valid) then
-    minime.arg_err(player, "player specification")
-  end
-
-  minime.check_args(removed_slots, "number")
-  if removed_slots ~= math.floor(removed_slots) then
-    minime.arg_err(removed_slots, "integer")
-  elseif removed_slots <= 0 then
-    minime.arg_err(removed_slots, "a positive value")
-  end
-
-  ------------------------------------------------------------------------------------
-  local player_data = mod.player_data[player.index]
-  local char = player.character
-  local dummy = player_data.dummy
-
-  if char and char.valid and dummy and dummy.valid then
-
-    -- Get main inventories of character and dummy
-    local char_inv = char.get_main_inventory()
-    local dummy_inv = dummy.get_main_inventory()
-
-    -- Get index of the first and the last slot we must shift in the dummy inventory
-    local first = #char_inv + 1
-    local last = #dummy_inv - removed_slots
-minime.show("Новое количество слотов инвентаря персонажа", #char_inv)
-minime.show("Слоты инвентаря персонажа-заглушки", #dummy_inv)
-minime.show("first", first)
-minime.show("last", last)
-minime.show("Old dummy.character_inventory_slots_bonus", dummy.character_inventory_slots_bonus)
-
-    -- Shift slots down
-    --~ local src, dst
-    local src_index
-    for dst_index = first, last do
-      src_index = dst_index + removed_slots
-      move_stack(dummy_inv, src_index, dst_index)
-    end
-
-    -- Back up the character!
-    minime.writeDebug("Создание резервной копии персонажа!")
-    minime_character.copy_character(char, dummy)
-
-    -- Reduce dummy inventory
-    dummy.character_inventory_slots_bonus = char.character_inventory_slots_bonus
-minime.show("New dummy.character_inventory_slots_bonus", dummy.character_inventory_slots_bonus)
-  end
-
-
-  minime.entered_function("leave")
+local function positive_count(value)
+  if type(value) ~= "number" or value <= 0 or value % 1 ~= 0 then minime.arg_err(value, "положительное целое число") end
+  return value
 end
 
--- First_One_Is_Free/InfiniteInventory: Main inventory changed size. Shift contents
--- of dummy's main inventory slots up or down, so they aren't removed when the
--- character is copied to the dummy!
-minime_inventories.main_inventory_resized = function(player)
-  minime.entered_function({player})
+function inventories.shift_slots_up(player, count) return resize(player, positive_count(count)) end
+function inventories.shift_slots_down(player, count) return resize(player, -positive_count(count)) end
 
-  player = minime.ascertain_player(player)
-  if not (player and player.valid) then
-    minime.arg_err(player, "player specification")
+function inventories.main_inventory_resized(value)
+  local player = minime.ascertain_player(value)
+  if not (player and player.character and player.character.valid) then return end
+  local record = mod.player_data and mod.player_data[player.index]
+  local dummy = record and record.dummy
+  if not (dummy and dummy.valid) then return end
+  local old = record.char_properties and record.char_properties.character_inventory_slots_bonus or 0
+  local current = player.character.character_inventory_slots_bonus
+  if old ~= current then
+    if dummy.character_inventory_slots_bonus < old then dummy.character_inventory_slots_bonus = old end
+    return resize(player, current - old)
   end
-
-  local player_data = mod.player_data[player.index]
-  local old_bonus = player_data and player_data.char_properties and
-                    player_data.char_properties.character_inventory_slots_bonus or 0
-  local new_bonus = player.character and player.character.character_inventory_slots_bonus or 0
-
-  -- Make sure dummy and stored data have the same character_inventory_slots_bonus
-  if player_data.dummy.character_inventory_slots_bonus ~= old_bonus then
-
-    player_data.dummy.character_inventory_slots_bonus = old_bonus
-    minime.show("New dummy.character_inventory_slots_bonus", old_bonus)
-  end
-
-  local changed_slots_count = new_bonus - old_bonus
-minime.show("new_bonus", new_bonus)
-minime.show("old_bonus", old_bonus)
-minime.show("changed_slots_count", changed_slots_count)
-
-  -- Ignore changes by 0!
-  if changed_slots_count > 0 then
-    minime.writeDebug("Размер основного инвентаря увеличен на %s ячеек!", {changed_slots_count})
-    minime_inventories.shift_slots_up(player, changed_slots_count)
-  elseif changed_slots_count < 0 then
-    -- Multiplying by -1 seems to be almost 10 times faster than using math.abs()!
-    minime.writeDebug("Размер основного инвентаря уменьшен на %s ячеек!", {changed_slots_count * -1})
-    minime_inventories.shift_slots_down(player, changed_slots_count * -1)
-  end
-  minime.entered_function("leave")
 end
 
-
--- Move contents of all inventories of player to corpse
-minime_inventories.move_char_to_corpse = function(player_or_char, corpse)
-  minime.entered_function({player_or_char, corpse})
-
-  local player = minime.ascertain_player(player_or_char)
-  local char
-  if player and player.valid then
-    char = player.character
-  elseif minime.assert(player_or_char, "LuaEntity") then
-    char = player_or_char
-  end
-minime.show("char", char)
-
-  if not (char and char.valid) then
-    minime.entered_function({player_or_char, corpse}, "leave", "нет персонажа")
-    return
-  elseif not (corpse and corpse.valid) then
-    minime.entered_function({player_or_char, corpse}, "leave", "нет трупа")
-    return
-  end
-
-  local c_inventory = corpse.get_inventory(defines.inventory.character_corpse)
-  local inventory, transfer, inserted
-
-  for i, i_name in pairs(minime.inventory_list_move_to_corpse) do
-    inventory = char.get_inventory(defines.inventory["character_"..i_name])
+-- Callers must retain the character if the corpse cannot accept the entire
+-- inventory. A partial transfer leaves the remainder with its original owner.
+function inventories.move_char_to_corpse(value, corpse)
+  local player = minime.ascertain_player(value)
+  local char = player and player.character or value
+  if not (type(char) == "userdata" and char.valid and char.object_name == "LuaEntity" and char.type == "character"
+    and corpse and corpse.valid and corpse.type == "character-corpse") then return false end
+  local target = corpse.get_inventory(defines.inventory.character_corpse)
+  if not (target and target.valid) then return false end
+  local free = 1
+  for _, name in ipairs(minime.inventory_list_move_to_corpse) do
+    local inventory = char.get_inventory(defines.inventory["character_"..name])
     if inventory and inventory.valid then
-      minime.writeDebug("Перемещение предметов из %s в труп!",
-                        {minime.argprint(inventory)})
-
-      for slot = 1, #inventory do
-        transfer = inventory[slot]
-        if transfer.valid_for_read then
-          inserted = c_inventory[#c_inventory + 1].transfer_stack(transfer)
-          minime.writeDebug("Добавлено %s (%s из %s) в инвентарь трупа",
-                            {transfer.name, inserted, transfer.count})
+      for i = 1, #inventory do
+        local source = inventory[i]
+        if source.valid_for_read then
+          while free <= #target and target[free].valid_for_read do free = free + 1 end
+          if free > #target or not target[free].transfer_stack(source) then return false end
+          free = free + 1
         end
       end
     end
   end
-
-  c_inventory.sort_and_merge()
-  minime.writeDebug("Предметы в инвентаре трупа отсортированы и объединены!")
-
-  minime.entered_function("leave")
+  target.sort_and_merge()
+  return true
 end
 
-
-------------------------------------------------------------------------------------
-minime.entered_file("leave")
-
-return minime_inventories
+return inventories

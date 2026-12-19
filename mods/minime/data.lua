@@ -1,6 +1,5 @@
-log("Entered file " .. debug.getinfo(1).source)
 minime = require("__minime__/common")
-log("minime:"..serpent.block(minime, {nocode = true}))
+minime.entered_file()
 
 minime.IMG_PATH = minime.modRoot.."/graphics/"
 

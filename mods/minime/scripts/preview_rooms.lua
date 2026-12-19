@@ -8,7 +8,7 @@ function rooms.current(character)
 end
 
 function rooms.lookup(surface)
-  for character, r in pairs(storage.minime_preview_rooms or {}) do
+  for character, r in pairs(storage.minime_preview_rooms or minime.EMPTY_TAB) do
     if r.surface == surface then return character, r end
   end
 end
@@ -53,6 +53,11 @@ function rooms.entity(character, player, pos)
     e = r.surface.create_entity{name = character, position = pos, force = player.force, direction = defines.direction.south}
     if not is_preview(e, character, r.surface) then e = nil end
     r.entities[player.index] = e
+  end
+  if e then
+    if not e.disabled_by_script then e.disabled_by_script = true end
+    if e.force ~= player.force then e.force = player.force end
+    if not minime.compare_colors(e.color, player.color) then e.color = player.color end
   end
   return e
 end
