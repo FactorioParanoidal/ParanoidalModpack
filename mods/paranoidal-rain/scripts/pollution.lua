@@ -84,12 +84,9 @@ end
 
 function M.reconcile()
   if not storage.pollution then return end
-  if storage.cfg.pollution_cleanup <= 0 then
-    storage.pollution = nil
-    return
-  end
   for index in pairs(storage.pollution) do
-    if not R.surfaces.is_rain(index) then storage.pollution[index] = nil end
+    local rate = R.weather.option(index, "pollution_cleanup_per_minute") or storage.cfg.pollution_cleanup
+    if not R.surfaces.is_rain(index) or rate <= 0 then storage.pollution[index] = nil end
   end
 end
 
@@ -107,7 +104,8 @@ function M.on_tick(index, surface)
   if st.quota < 1 then return end
   local desired = floor(st.quota)
   local limit = R.weather.option(index, "pollution_max_chunks_per_tick") or storage.cfg.pollution_chunks
-  local process = min(desired, limit)
+  -- Old remote options may predate input validation. Only whole chunks can consume the quota.
+  local process = min(desired, count, math.max(1, floor(limit)))
   st.quota = st.quota - desired
   local per_chunk = per_minute * desired / process
   local cleaned

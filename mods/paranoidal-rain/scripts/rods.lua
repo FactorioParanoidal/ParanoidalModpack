@@ -10,8 +10,7 @@
 --   }
 -- Planned tiers of the build: 1 attract + self_damage, 2 absorb, 3 absorb + energy_share, 4 larger range and share.
 -- data-final-fixes.lua checks and normalizes the entries into mod-data "paranoidal-rain".attractors.
--- Runtime: rods are tracked by build events filtered by their names (no handlers while no rod is registered) and
--- found at a strike among the rods of the surface (storage.rods[surface_index][unit_number] = entity).
+-- Runtime: the surface's spatial index owns the live positions, including unannounced moves and clones.
 local R = require("scripts.registry")
 
 local M = {}
@@ -19,78 +18,39 @@ R.rods = M
 
 M.STRIKE_ENERGY = 1000000000 -- J; Space Age "lightning" prototype: energy = "1000MJ"
 
-local specs, names
+local specs, names, radius
 local function load_specs()
   if specs then return end
   local proto = prototypes.mod_data["paranoidal-rain"]
   specs = proto and proto.data.attractors or {}
-  names = {}
-  for name in pairs(specs) do
-    if prototypes.entity[name] then names[#names + 1] = name end
+  names, radius = {}, 0
+  for name, spec in pairs(specs) do
+    if prototypes.entity[name] then
+      names[#names + 1] = name
+      radius = math.max(radius, spec.range)
+    end
   end
   table.sort(names)
 end
 
-function M.names()
-  load_specs()
-  return names
-end
-
-function M.spec(name)
-  load_specs()
-  return specs[name]
-end
-
-local function add(entity)
-  if not (entity and entity.valid and entity.unit_number) then return end
-  if not M.spec(entity.name) then return end
-  storage.rods = storage.rods or {}
-  local list = storage.rods[entity.surface_index]
-  if not list then
-    list = {}
-    storage.rods[entity.surface_index] = list
-  end
-  list[entity.unit_number] = entity
-end
-
-function M.on_built(event)
-  add(event.entity or event.destination)
-end
-
--- Configuration change: find every registered rod again.
-function M.rescan()
-  storage.rods = nil
-  local list = M.names()
-  if #list == 0 then return end
-  for _, surface in pairs(game.surfaces) do
-    for _, entity in pairs(surface.find_entities_filtered { name = list }) do add(entity) end
-  end
-end
-
-function M.forget(surface_index)
-  if storage.rods then storage.rods[surface_index] = nil end
-end
-
--- The rod that takes a strike at position, or nil.
 function M.find(surface, position)
-  local rods = storage.rods and storage.rods[surface.index]
-  if not rods then return nil end
+  load_specs()
+  if radius == 0 then return nil end
+  local rods = surface.find_entities_filtered { position = position, radius = radius, name = names }
   local best, best_score
-  for id, rod in pairs(rods) do
-    if not rod.valid then
-      rods[id] = nil
-    else
-      local spec = M.spec(rod.name)
-      local p = rod.position
-      local dx, dy = p.x - position.x, p.y - position.y
-      local d2 = dx * dx + dy * dy
-      if spec and d2 <= spec.range * spec.range then
-        local score = spec.priority - 2 * math.sqrt(d2)
-        if not best_score or score > best_score then best, best_score = rod, score end
+  for _, rod in ipairs(rods) do
+    local spec, p = specs[rod.name], rod.position
+    local dx, dy = p.x - position.x, p.y - position.y
+    local d2 = dx * dx + dy * dy
+    if d2 <= spec.range * spec.range then
+      local score = spec.priority - 2 * math.sqrt(d2)
+      if not best or score > best_score or (score == best_score and
+          (rod.unit_number or math.huge) < (best.unit_number or math.huge)) then
+        best, best_score = rod, score
       end
     end
   end
-  return best, best and M.spec(best.name)
+  return best, best and specs[best.name]
 end
 
 -- Effects on the rod itself; returns the energy put into it.
@@ -104,7 +64,7 @@ function M.hit(rod, spec)
       energy = rod.energy - before
     end
   end
-  if spec.self_damage > 0 and rod.valid and rod.health then
+  if spec.mode == "attract" and spec.self_damage > 0 and rod.valid and rod.health then
     rod.damage(rod.max_health * spec.self_damage, "neutral", "electric")
   end
   return energy

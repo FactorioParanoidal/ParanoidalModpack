@@ -50,6 +50,7 @@ function M.load()
   c.lightning_flash = get("lightning-flash")
   c.min_thunder = get("min-thunder-chance")
   c.max_thunder = get("max-thunder-chance")
+  if c.max_thunder < c.min_thunder then c.min_thunder, c.max_thunder = c.max_thunder, c.min_thunder end
 
   c.strike_chance = get("lightning-strike-chance")
   c.chain = get("lightning-chain")

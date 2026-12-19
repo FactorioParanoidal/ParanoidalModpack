@@ -32,11 +32,16 @@ local function st()
   return s
 end
 
+-- The oscillator is shared by all surfaces. Darkness and settings are not.
+local wave_tick, wave
 function M.activity(darkness)
   local c = storage.cfg
-  local t = 0.000034 * game.tick
-  local wave = (sin(t * pi * 1.5123456 + 1) + sin(t * pi * 2.212321 + 1) + sin(t * pi * 4.15617 + 3)) / 3
-  return c.min_thunder + (c.max_thunder - c.min_thunder) * max(0, wave) * min(1, 0.25 + darkness * 1.5)
+  if wave_tick ~= game.tick then
+    wave_tick = game.tick
+    local t = 0.000034 * wave_tick
+    wave = max(0, (sin(t * pi * 1.5123456 + 1) + sin(t * pi * 2.212321 + 1) + sin(t * pi * 4.15617 + 3)) / 3)
+  end
+  return c.min_thunder + (c.max_thunder - c.min_thunder) * wave * min(1, 0.25 + darkness * 1.5)
 end
 
 local function flash(surface, position, close)
@@ -86,7 +91,7 @@ function M.notify(surface, position, strike, players)
         local close = distance <= CLOSE_SOUND_RADIUS
         local sx, sy = position.x, position.y
         if close and distance > 0 then
-          -- the sound comes from a point 30 tiles from the player towards the strike
+          -- Compress the audible offset to at most 30 tiles, preserving the direction.
           local ratio = SOUND_SOURCE_OFFSET / CLOSE_SOUND_RADIUS
           sx, sy = p.x - dx * ratio, p.y - dy * ratio
         end
@@ -122,8 +127,8 @@ end
 local PATHS = { far = "prain-thunder-far", close = "prain-thunder-close", roll = "prain-thunder-roll" }
 
 function M.process_sounds(tick)
-  local sounds = st().sounds
-  local list = sounds[tick]
+  local sounds = storage.thunder and storage.thunder.sounds
+  local list = sounds and sounds[tick]
   if not list then return end
   sounds[tick] = nil
   local c = storage.cfg
@@ -143,33 +148,57 @@ function M.process_sounds(tick)
   end
 end
 
-function M.clear_sounds(surface_index)
-  local sounds = st().sounds
-  for tick, list in pairs(sounds) do
-    if surface_index then
-      for i = #list, 1, -1 do
-        if list[i].surface_index == surface_index then table.remove(list, i) end
+-- Stable compaction: simultaneous rolls of other listeners keep their playback order.
+local function discard(field, value)
+  local s = storage.thunder
+  if not s then return end
+  local c = storage.cfg
+  if not c.enabled or not c.thunder_sound then s.sounds = {}; return end
+  for tick, list in pairs(s.sounds) do
+    if tick < game.tick then
+      s.sounds[tick] = nil
+    elseif field then
+      local n = 0
+      for i = 1, #list do
+        local e = list[i]
+        if e[field] ~= value then n = n + 1; list[n] = e end
       end
-      if #list == 0 then sounds[tick] = nil end
-    elseif tick < game.tick then
-      sounds[tick] = nil
+      for i = #list, n + 1, -1 do list[i] = nil end
+      if n == 0 then s.sounds[tick] = nil end
     end
   end
 end
 
-function M.forget(surface_index)
-  M.clear_sounds(surface_index)
-  st().surfaces[surface_index] = nil
+function M.clear_sounds(surface_index)
+  discard(surface_index and "surface_index", surface_index)
 end
 
-local function protected_near(position, players)
-  if not R.lightning.protection_active() then return false end
-  for i = 1, #players do
-    local p = players[i].position
-    local dx, dy = p.x - position.x, p.y - position.y
-    if dx * dx + dy * dy <= 18 * 18 then return true end
+function M.forget_player(index)
+  discard("player", index)
+end
+
+function M.forget(surface_index)
+  M.clear_sounds(surface_index)
+  if storage.thunder then storage.thunder.surfaces[surface_index] = nil end
+end
+
+-- The camera controls presentation, not strike odds or start protection. A character
+-- left on Nauvis while its player inspects another world must still count here.
+local function strike_chance(index, position, chance)
+  local near, protected = false, R.lightning.protection_active()
+  for _, player in pairs(game.connected_players) do
+    if player.physical_surface_index == index then
+      local p = player.physical_position
+      local dx, dy = p.x - position.x, p.y - position.y
+      local d2 = dx * dx + dy * dy
+      if protected and d2 <= 18 * 18 then return 0 end
+      if d2 <= STRIKE_VIEW_RADIUS * STRIKE_VIEW_RADIUS then
+        if not protected then return chance end
+        near = true
+      end
+    end
   end
-  return false
+  return near and chance or chance / 10
 end
 
 local function visible(position, players)
@@ -186,17 +215,10 @@ local function event(surface, players)
   if not chunk then return end
   local position = { x = chunk.x * 32 + random() * 32, y = chunk.y * 32 + random() * 32 }
   local chance = storage.cfg.strike_chance
-  if visible(position, players) then
-    if chance > 0 and not protected_near(position, players) and random() < chance then
-      R.lightning.strike(surface, position, { visible = true, players = players })
-      return
-    end
-    M.notify(surface, position, false, players)
-  else
-    if chance > 0 and random() < chance / 10 then
-      R.lightning.strike(surface, position, { visible = false, players = players })
-      return
-    end
+  if chance > 0 then chance = strike_chance(surface.index, position, chance) end
+  if chance > 0 and random() < chance then
+    R.lightning.strike(surface, position, { visible = visible(position, players), players = players })
+  elseif #players > 0 then
     M.notify(surface, position, false, players)
   end
 end

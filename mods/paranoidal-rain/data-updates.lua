@@ -2,9 +2,11 @@
 local tech = data.raw.technology["prain-weather-forecast"]
 if tech then
   local techs = data.raw.technology
-  if techs["bob-radar-2"] then
-    tech.prerequisites = { "bob-radar-2" }
-  elseif techs["radar"] then
-    tech.prerequisites = { "radar" }
+  local radar = techs["bob-radar-2"] and "bob-radar-2" or techs.radar and "radar"
+  if radar then
+    local prerequisites = tech.prerequisites or {}
+    for _, name in ipairs(prerequisites) do if name == radar then return end end
+    prerequisites[#prerequisites + 1] = radar
+    tech.prerequisites = prerequisites
   end
 end

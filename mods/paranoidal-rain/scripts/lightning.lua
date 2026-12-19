@@ -29,6 +29,7 @@ local CHAIN_RANGE = 12
 local CHAIN_JUMPS = 10
 local CHAIN_DELAY = 3
 local CHAIN_FORK = 0.3
+local CHARACTER_COOLDOWN = 120
 local ROD_CHAIN_JUMPS = 3
 local BOLT_HEIGHT = 28
 local RADAR_STATUS = "prain-gui.radar-struck"
@@ -44,6 +45,7 @@ local FLAMMABLE_FLUIDS = { ["crude-oil"] = true, ["heavy-oil"] = true, ["light-o
 local FUEL_WORDS = { oil = true, petroleum = true, fuel = true, gasoline = true, diesel = true, kerosene = true,
   naphtha = true, ethanol = true }
 local FLUID_CONTAINERS = { pipe = true, ["pipe-to-ground"] = true, pump = true, ["storage-tank"] = true }
+local WOOD_WORDS = { wood = true, wooden = true, timber = true, lumber = true }
 
 local targets -- mod-data cache (same on every peer)
 local function data()
@@ -104,7 +106,7 @@ local function combustible(target)
     return false
   end
   if target.has_flag("not-flammable") then return false end
-  return has_word(name, { wood = true, wooden = true, timber = true, lumber = true })
+  return has_word(name, WOOD_WORDS)
 end
 
 local bonus_cache = {}
@@ -172,7 +174,7 @@ local function brownout(surface, pole)
 end
 
 R.jobs.handler("brownout-end", function(job)
-  if job.entity.valid then job.entity.destroy() end
+  if job.entity and job.entity.valid then job.entity.destroy() end
 end)
 
 -- The scheduled job is the lightning claim. Legacy jobs can be adopted without resetting a save.
@@ -180,7 +182,7 @@ local function radar_outage_job(radar)
   local id = radar.unit_number
   local outages = storage.radar_outages
   local job = outages and outages[id]
-  if job then return job end
+  if job and job.entity == radar then return job end
   local status = radar.custom_status
   if not (status and status.label and status.label[1] == RADAR_STATUS) then return nil end
   for tick, jobs in pairs(storage.jobs or {}) do
@@ -207,7 +209,15 @@ end
 
 function M.forget_radar_outages(surface_index)
   for id, job in pairs(storage.radar_outages or {}) do
-    if job.surface_index == surface_index then storage.radar_outages[id] = nil end
+    if job.surface_index == surface_index then
+      local radar = job.entity
+      if radar and radar.valid and radar.surface_index ~= surface_index then
+        -- The claim and the scheduler reference the very same job; preserve its deadline.
+        job.surface_index = radar.surface_index
+      else
+        storage.radar_outages[id] = nil
+      end
+    end
   end
 end
 
@@ -229,39 +239,66 @@ local function radar_outage(radar)
 end
 
 R.jobs.handler("radar-end", function(job)
-  if job.id and storage.radar_outages then storage.radar_outages[job.id] = nil end
+  if job.id and storage.radar_outages then
+    local current = storage.radar_outages[job.id]
+    if current and current ~= job then return end
+    storage.radar_outages[job.id] = nil
+  end
   local radar = job.entity
-  if not radar.valid then return end
+  if not (radar and radar.valid) then return end
   local bnl = remote.interfaces["paranoidal-bnl-anomalies"]
   local magnetic = bnl and bnl.radar_magnetic_claim
     and remote.call("paranoidal-bnl-anomalies", "radar_magnetic_claim", radar)
+  if not radar.valid then return end
   radar.disabled_by_script = magnetic == true or job.previous.disabled
   local status = radar.custom_status
   if status and status.label and status.label[1] == RADAR_STATUS then radar.custom_status = job.previous.status end
 end)
 
+-- A character can disappear or move between surfaces before the discharge ends.
+-- An old timer must never remove a newer strike recorded under the same ID.
+R.jobs.handler("character-strike-expiry", function(job)
+  local hits = storage.last_player_strike
+  if hits and hits[job.id] == job.struck then hits[job.id] = nil end
+end)
+
+local function expire_after(id, struck, delay)
+  R.jobs.after(delay, { kind = "character-strike-expiry", id = id, struck = struck })
+end
+
+function M.reconcile_cooldowns()
+  local hits = storage.last_player_strike
+  if not hits then return end
+  for id, struck in pairs(hits) do
+    local remaining = struck + CHARACTER_COOLDOWN - game.tick
+    if remaining > 0 then expire_after(id, struck, remaining) else hits[id] = nil end
+  end
+end
+
 local function strike_living(target)
   if target.type == "character" then
-    storage.last_player_strike = storage.last_player_strike or {}
     local id = target.unit_number
-    local last = id and storage.last_player_strike[id]
-    if last and game.tick - last < 120 then return end -- no second hit by the discharge of the same strike
-    if id then storage.last_player_strike[id] = game.tick end
+    if id then
+      storage.last_player_strike = storage.last_player_strike or {}
+      local last = storage.last_player_strike[id]
+      if last and game.tick - last < CHARACTER_COOLDOWN then return end
+      storage.last_player_strike[id] = game.tick
+      expire_after(id, game.tick, CHARACTER_COOLDOWN)
+    end
   end
   if random() < 0.5 then
-    stat("kills")
-    target.die("neutral")
+    if target.die("neutral") then stat("kills") end
   else
     target.health = min(target.health, target.max_health * 0.1)
     target.damage(1, "neutral", "electric")
   end
 end
 
-local function shock(target, surface_index)
+local function shock(target)
+  if not target.destructible then return end
   local kind = target.type
   if kind == "construction-robot" or kind == "logistic-robot" then
-    stat("kills")
-    target.die("neutral")
+    if target.die("neutral") then stat("kills") end
   elseif kind == "character" then
     if not target.vehicle and not M.protection_active() then strike_living(target) end
   elseif kind == "unit" or kind == "unit-spawner" or (kind == "turret" and target.force.name == "enemy") then
@@ -269,8 +306,13 @@ local function shock(target, surface_index)
   end
 end
 
+local function dry_ground(surface, x, y)
+  local tile = surface.get_tile(x, y)
+  return tile.valid and tile.name ~= "out-of-map" and not tile.collides_with("water_tile")
+end
+
 local function strike_fire(surface, position)
-  if surface.get_tile(position.x, position.y).collides_with("water_tile") then return end
+  if not dry_ground(surface, position.x, position.y) then return end
   local count = 0
   if surface.create_entity { name = "prain-lightning-fire", position = position, force = "neutral" } then
     count = count + 1
@@ -278,10 +320,11 @@ local function strike_fire(surface, position)
   local x, y = floor(position.x), floor(position.y)
   local skipped = random(4)
   for i = 1, 4 do
-    if i ~= skipped then
+    if i ~= skipped and surface.valid then
       local offset = FIRE_OFFSETS[i]
-      if surface.create_entity { name = "prain-lightning-fire", position = { x + offset[1] + 0.5, y + offset[2] + 0.5 },
-          force = "neutral" } then
+      local px, py = x + offset[1] + 0.5, y + offset[2] + 0.5
+      if dry_ground(surface, px, py) and surface.create_entity { name = "prain-lightning-fire",
+          position = { px, py }, force = "neutral" } then
         count = count + 1
       end
     end
@@ -290,9 +333,10 @@ local function strike_fire(surface, position)
 end
 
 local function shock_fish(surface, target)
-  local drops = surface.spill_item_stack { position = target.position, stack = { name = "raw-fish", count = 1 },
-    max_radius = 2, allow_belts = false }
-  if #drops > 0 then target.die("neutral") end
+  if not target.destructible or not prototypes.item["raw-fish"] then return end
+  local drops = surface.spill_item_stack { position = target.position,
+    stack = { name = "raw-fish", count = 1, quality = target.quality }, max_radius = 2, allow_belts = false }
+  if #drops > 0 and target.valid then target.die("neutral") end
 end
 
 local function heat(target)
@@ -323,21 +367,21 @@ local function apply(surface, position, target)
   elseif kind == "fish" then
     shock_fish(surface, target)
   else
-    shock(target, surface.index)
+    shock(target)
   end
   if target.valid then heat(target) end
-  if ignite then strike_fire(surface, position) end
+  if ignite and surface.valid then strike_fire(surface, position) end
 end
 
 -- Discharge: a jump to the nearest not yet hit conductor within CHAIN_RANGE, every CHAIN_DELAY ticks, sometimes forking.
 local function chain_from(surface, from, left, visited, draw)
-  if left <= 0 then return end
+  if left <= 0 or not surface.valid then return end
   local found = surface.find_entities_filtered { position = from, radius = CHAIN_RANGE, type = CHAIN_TYPES }
   local best, best_d2
   for i = 1, #found do
     local entity = found[i]
-    local id = entity.unit_number
-    if entity.valid and id and not visited[id] then
+    local id = entity.valid and entity.unit_number
+    if id and not visited[id] then
       local p = entity.position
       local dx, dy = p.x - from.x, p.y - from.y
       local d2 = dx * dx + dy * dy + random() * 4
@@ -351,12 +395,15 @@ local function chain_from(surface, from, left, visited, draw)
     surface.create_entity { name = "prain-lightning-chain", position = from, source_position = from,
       target_position = to, duration = 9 }
   end
-  shock(best, surface.index)
-  R.jobs.after(CHAIN_DELAY, { kind = "chain", surface_index = surface.index, x = to.x, y = to.y, left = left - 1,
+  shock(best)
+  local fork = random() < CHAIN_FORK -- keep the roll even on the last conductor
+  local remaining = left - 1
+  if remaining <= 0 or not surface.valid then return end
+  R.jobs.after(CHAIN_DELAY, { kind = "chain", surface_index = surface.index, x = to.x, y = to.y, left = remaining,
     visited = visited, draw = draw })
-  if random() < CHAIN_FORK then
+  if fork and remaining >= 2 then
     R.jobs.after(CHAIN_DELAY, { kind = "chain", surface_index = surface.index, x = to.x, y = to.y,
-      left = floor((left - 1) / 2), visited = visited, draw = draw })
+      left = floor(remaining / 2), visited = visited, draw = draw })
   end
 end
 
@@ -379,6 +426,7 @@ end)
 -- On a peaceful map no effects: no damage, fire, brownout, drained buffers, chain or lightning rod charge.
 function M.strike(surface, position, opts)
   opts = opts or {}
+  local surface_index = surface.index
   local harmless = peaceful_map()
   local rod, spec
   if not harmless then rod, spec = R.rods.find(surface, position) end
@@ -407,7 +455,7 @@ function M.strike(surface, position, opts)
     end
   else
     apply(surface, ground, target)
-    if target == nil and not surface.get_tile(ground.x, ground.y).collides_with("water_tile") and random() < 0.15 then
+    if not target and surface.valid and dry_ground(surface, ground.x, ground.y) and random() < 0.15 then
       strike_fire(surface, ground) -- dry grass near the point
     end
     if storage.cfg.chain then
@@ -417,7 +465,7 @@ function M.strike(surface, position, opts)
     end
   end
   script.raise_event(events.on_lightning_strike, {
-    surface_index = surface.index, position = { x = ground.x, y = ground.y },
+    surface_index = surface_index, position = { x = ground.x, y = ground.y },
     target = target and target.valid and target or nil, attractor = rod and rod.valid and rod or nil, energy = energy,
   })
 end

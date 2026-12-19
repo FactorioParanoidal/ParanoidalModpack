@@ -12,7 +12,7 @@ local function membership(index)
   storage.chunk_seen = storage.chunk_seen or {}
   storage.chunk_counts = storage.chunk_counts or {}
   local seen = storage.chunk_seen[index]
-  if seen then return seen end
+  if seen and storage.chunk_counts[index] then return seen end
   local surface = game.surfaces[index]
   if not surface then return nil end
   seen = {}
@@ -30,17 +30,17 @@ end
 
 function M.reconcile()
   storage.chunk_counts = storage.chunk_counts or {}
-  local keep = {}
-  for _, index in ipairs(R.surfaces.rain_indices()) do
-    keep[index] = true
-    membership(index)
-  end
   for index in pairs(storage.chunk_counts) do
-    if not keep[index] then M.forget(index) end
+    if not R.surfaces.is_rain(index) then M.forget(index) end
   end
+  for _, index in ipairs(R.surfaces.rain_indices()) do membership(index) end
 end
 
+-- One event entry point. The pollution sampler can be dormant while thunder
+-- still needs the complete generated-chunk count, including imported terrain.
 function M.on_chunk_generated(index, position)
+  local notify = R.pollution.on_chunk_generated
+  if notify then notify(index, position) end
   local seen = membership(index)
   if not seen then return end
   local key = M.key(position)
@@ -51,6 +51,8 @@ function M.on_chunk_generated(index, position)
 end
 
 function M.on_chunk_deleted(index, positions)
+  local notify = R.pollution.on_chunk_deleted
+  if notify then notify(index, positions) end
   local seen = membership(index)
   if not seen then return end
   for _, position in ipairs(positions) do
@@ -64,6 +66,10 @@ end
 
 function M.count(index)
   -- An older save can have a count but no membership yet; rebuild once.
+  if storage.chunk_seen and storage.chunk_seen[index] and storage.chunk_counts then
+    local count = storage.chunk_counts[index]
+    if count then return count end
+  end
   return membership(index) and storage.chunk_counts[index] or 0
 end
 

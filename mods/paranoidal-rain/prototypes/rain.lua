@@ -45,6 +45,7 @@ local function spawner(name, smoke_name, speed_x, speed_y, height, speed_mult, c
     collision_mask = { layers = {} },
     selectable_in_game = false,
     hidden = true,
+    hidden_in_factoriopedia = true,
     animations = { empty_animation },
     created_smoke = {
       type = "create-trivial-smoke",
@@ -90,28 +91,28 @@ end
 data:extend(list)
 
 -- Rain sound: a hidden programmable speaker playing a seamless loop (Dynamic Rain). One per surface and force.
-local speaker = table.deepcopy(data.raw["programmable-speaker"]["programmable-speaker"])
-speaker.name = "prain-sound-source"
-speaker.hidden = true
-speaker.hidden_in_factoriopedia = true
-speaker.flags = { "not-on-map", "placeable-off-grid", "not-selectable-in-game", "not-blueprintable", "not-deconstructable",
-  "not-in-kill-statistics" }
-speaker.selectable_in_game = false
-speaker.minable = nil
-speaker.placeable_by = nil
-speaker.next_upgrade = nil
-speaker.fast_replaceable_group = nil
-speaker.selection_box = nil
-speaker.collision_box = nil
-speaker.collision_mask = { layers = {} }
-speaker.sprite = { filename = EMPTY, width = 1, height = 1 }
-speaker.energy_source = { type = "void" }
-speaker.energy_usage_per_tick = "1W"
-speaker.maximum_polyphony = 1
-speaker.circuit_connector = nil
-speaker.circuit_wire_max_distance = 0
-speaker.draw_copper_wires = false
-speaker.draw_circuit_wires = false
+-- Do not inherit the vanilla speaker's water reflection, remnants or entire instrument bank.
+local base = data.raw["programmable-speaker"]["programmable-speaker"]
+local speaker = {
+  type = "programmable-speaker",
+  name = "prain-sound-source",
+  icon = "__base__/graphics/icons/programmable-speaker.png",
+  max_health = base.max_health,
+  audible_distance_modifier = base.audible_distance_modifier,
+  hidden = true,
+  hidden_in_factoriopedia = true,
+  flags = { "not-on-map", "placeable-off-grid", "not-blueprintable", "not-deconstructable",
+    "not-in-kill-statistics", "not-flammable", "hide-alt-info" },
+  selectable_in_game = false,
+  allow_copy_paste = false,
+  collision_mask = { layers = {} },
+  sprite = { filename = EMPTY, width = 1, height = 1 },
+  energy_source = { type = "void" },
+  energy_usage_per_tick = "1W",
+  maximum_polyphony = 1,
+  draw_copper_wires = false,
+  draw_circuit_wires = false,
+}
 speaker.instruments = {
   {
     name = "paranoidal-rain",

@@ -26,12 +26,16 @@ local function reset(surface, s)
 end
 
 function M.sync(index, surface, raining)
-  local s = st(index)
   local percent = storage.cfg.solar_percent
   if not raining or percent < 0 or not storage.cfg.enabled then
-    if s.active then reset(surface, s) end
+    local s = storage.solar and storage.solar[index]
+    if s then
+      reset(surface, s)
+      storage.solar[index] = nil
+    end
     return
   end
+  local s = st(index)
   if not s.active then
     s.baseline = surface.get_property(PROPERTY)
     if type(s.baseline) ~= "number" then return end
@@ -52,13 +56,14 @@ function M.base_power(index)
   return surface.get_property(PROPERTY)
 end
 
--- Settings or surface list changed: restore everything; the next tick applies the current values again.
-function M.reset_all()
+-- A rename can revoke eligibility without deleting the surface. Return its baseline
+-- immediately; retain the exact baseline of every still-wet surface across settings changes.
+function M.reconcile()
   if not storage.solar then return end
-  for index, s in pairs(storage.solar) do
+  for index in pairs(storage.solar) do
     local surface = game.surfaces[index]
-    if surface then reset(surface, s) end
-    if not surface or not R.surfaces.is_rain(index) then storage.solar[index] = nil end
+    if surface then M.sync(index, surface, R.weather.is_raining(index))
+    else storage.solar[index] = nil end
   end
 end
 

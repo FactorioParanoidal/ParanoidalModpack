@@ -57,12 +57,13 @@ local function create_source(surface, player, volume)
   local entity = surface.create_entity { name = SOURCE, position = player.position, force = player.force }
   if not (entity and entity.valid) then return nil end
   entity.destructible = false
-  entity.parameters = {
-    playback_volume = volume,
-    playback_mode = "surface",
-    allow_polyphony = false,
-    volume_controlled_by_signal = false,
-  }
+  -- Keep the speaker's native signal ID even though the circuit does not control volume.
+  local parameters = entity.parameters
+  parameters.playback_volume = volume
+  parameters.playback_mode = "surface"
+  parameters.allow_polyphony = false
+  parameters.volume_controlled_by_signal = false
+  entity.parameters = parameters
   if not entity.play_note(INSTRUMENT, NOTE) then
     entity.destroy()
     return nil
@@ -71,7 +72,7 @@ local function create_source(surface, player, volume)
 end
 
 function M.queue_all()
-  st().pending = { all = true }
+  if storage.cfg.enabled then st().pending = { all = true } end
 end
 
 function M.queue(index)
@@ -88,11 +89,9 @@ function M.process_restarts()
   if not pending then return end
   local deadline = game.tick + RETRY_TICKS
   if pending.all then
-    local surfaces = {}
-    for index in pairs(s.sources) do surfaces[index] = true end
-    for _, index in ipairs(R.surfaces.rain_indices()) do surfaces[index] = true end
     for index in pairs(s.sources) do destroy_surface(index) end
-    for index in pairs(surfaces) do s.retry[index] = deadline end
+    s.retry = {}
+    for _, index in ipairs(R.surfaces.rain_indices()) do s.retry[index] = deadline end
     return
   end
   for index in pairs(pending) do
@@ -107,12 +106,13 @@ end
 
 -- Drop speakers of surfaces that no longer rain (settings changed).
 function M.reconcile()
+  if not storage.cfg.enabled then return M.stop_all() end
   local s = st()
   for index in pairs(s.sources) do
-    if not (storage.cfg.enabled and R.surfaces.is_rain(index)) then M.stop(index) end
+    if not R.surfaces.is_rain(index) then M.stop(index) end
   end
   for index in pairs(s.retry) do
-    if not (storage.cfg.enabled and R.surfaces.is_rain(index)) then M.stop(index) end
+    if not R.surfaces.is_rain(index) then M.stop(index) end
   end
 end
 
@@ -120,11 +120,12 @@ function M.sync(index, surface, players, volume)
   local s = st()
   local blocked = s.blocked
   if blocked and (blocked.all or blocked[index]) then return end
+  if volume > 0 then volume = math.floor(volume * 50 + 0.5) / 50 end
   if volume <= 0 or #players == 0 then
-    if s.sources[index] then M.stop(index) end
+    if s.sources[index] then destroy_surface(index) end
+    if s.retry[index] and game.tick > s.retry[index] then s.retry[index] = nil end
     return
   end
-  volume = math.floor(volume * 50 + 0.5) / 50 -- fewer parameter writes during the ramp
   local sources = s.sources[index]
   if not sources then
     sources = {}

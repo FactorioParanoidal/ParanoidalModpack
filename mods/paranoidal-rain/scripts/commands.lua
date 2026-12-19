@@ -4,8 +4,6 @@ local R = require("scripts.registry")
 
 local M = {}
 
-local STAGE_NAMES = { drizzle = true, rain = true, heavy = true, storm = true, monsoon = true }
-
 local function words(text)
   local list = {}
   for word in string.gmatch(text or "", "%S+") do list[#list + 1] = string.lower(word) end
@@ -15,7 +13,7 @@ end
 local function duration(value)
   local minutes = tonumber(value)
   if not minutes or minutes ~= minutes or minutes < 0.1 or minutes > 10080 then return nil end
-  return math.floor(minutes * 3600 + 0.5)
+  return math.floor(minutes * R.cfg.TICKS_PER_MINUTE + 0.5)
 end
 
 local function may_change(player)
@@ -50,6 +48,7 @@ local function run(command)
     return
   end
   if action == "status" then
+    if list[2] then player.print({ "prain-command.usage" }); return end
     status(player, index, name)
     return
   end
@@ -58,15 +57,23 @@ local function run(command)
     return
   end
 
+  local stage = action == "stage"
+  local timed = stage or action == "rain" or action == "dry"
+  local argument = stage and 3 or 2
+  local ticks = timed and duration(list[argument])
+  if (timed and (list[argument + 1] or list[argument] and not ticks)) or (action == "strike" and list[2]) then
+    player.print({ "prain-command.usage" })
+    return
+  end
   if action == "rain" or action == "dry" then
     local phase = action == "rain" and "wet" or "dry"
-    if R.weather.request(index, phase, duration(list[2])) then
+    if R.weather.request(index, phase, ticks) then
       player.print({ "prain-command.started", { "prain-command." .. action }, name })
     else
       player.print({ "prain-command.already", { "prain-command." .. action }, name })
     end
-  elseif action == "stage" and STAGE_NAMES[list[2] or ""] then
-    R.weather.request(index, "wet", duration(list[3]), list[2])
+  elseif stage and R.weather.STAGES[list[2]] then
+    R.weather.request(index, "wet", ticks, list[2])
     player.print({ "prain-command.started", { "prain-stage." .. list[2] }, name })
   elseif action == "strike" then
     local p = player.position

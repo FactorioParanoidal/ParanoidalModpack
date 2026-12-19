@@ -88,7 +88,7 @@ local function season_clock(surface)
   end
   local tpd = surface.ticks_per_day
   local now = game.tick
-  return { day = state.cycle_day, period = state.period, tpd = tpd,
+  return { day = state.cycle_day, calendar = state.days_passed, period = state.period, tpd = tpd,
     midnight = now + math.max(1, floor(((0.5 - surface.daytime) % 1) * tpd + 0.5)) }
 end
 M.season_clock = season_clock
@@ -106,10 +106,22 @@ end
 local function season_span(clock, tick)
   local day, period = day_at(clock, tick), clock.period
   local name = season_name(day, period)
-  local first, last = day, day
-  while day - first < period and season_name(first - 1, period) == name do first = first - 1 end
-  while last - first < period and season_name(last + 1, period) == name do last = last + 1 end
-  return name, day_start(clock, first), day_start(clock, last + 1), first
+  -- The odd eighths are the first integer days of each season (NightBrightness).
+  -- Use an unwrapped day for the interval spanning the new year.
+  local quarter = floor((8 * day - period) / (2 * period))
+  local first = math.ceil((2 * quarter + 1) * period / 8)
+  local following = math.ceil((2 * quarter + 3) * period / 8)
+  local stamp = clock.calendar and clock.calendar + first - clock.day or day_start(clock, first)
+  return name, day_start(clock, first), day_start(clock, following), stamp
+end
+
+local function before_winter(clock, start, finish)
+  if not clock then return finish end
+  -- A long spring or summer shower can also reach the following winter.
+  local period, day = clock.period, day_at(clock, start)
+  local winter = math.ceil(3 * period / 8)
+  local first = winter + math.ceil((day - winter) / period) * period
+  return math.min(finish, day_start(clock, first) - WINTER_MARGIN)
 end
 
 local function choose_sequence()
@@ -148,12 +160,12 @@ local function add_entry(w, start, finish)
 end
 
 -- Extend the plan to PLAN_DAYS game days ahead. w.cursor: the end of the last planned (or forced) rain.
-local function extend(index, w)
+local function extend(index, w, until_tick)
   w.plan = w.plan or {}
   local now = game.tick
   local surface = R.surfaces.get(index)
   local tpd = surface and surface.ticks_per_day or 25000
-  local horizon = now + PLAN_DAYS * tpd
+  local horizon = math.max(now + PLAN_DAYS * tpd, until_tick or 0)
   local cursor = math.max(w.cursor or now, now)
   if cursor >= horizon then return end
   local clock = season_clock(surface)
@@ -171,18 +183,20 @@ local function extend(index, w)
         w.summer = first_day
         if random() < SUMMER_CHANCE then
           local duration = minutes(sample_wet())
-          local s = first + floor(random() * math.max(1, last - first - duration))
-          if s >= cursor then
-            add_entry(w, s, s + duration)
-            cursor = s + duration
+          local earliest = math.max(first, cursor)
+          local s = earliest + floor(random() * math.max(1, last - earliest - duration))
+          local finish = before_winter(clock, s, s + duration)
+          if finish > s then
+            add_entry(w, s, finish)
+            cursor = finish
           end
         end
       end
       cursor = math.max(cursor, last)
     else
-      local finish = start + minutes(sample_wet())
-      if clock and season == "fall" and finish > last - WINTER_MARGIN then finish = last - WINTER_MARGIN end
-      if finish - start >= minutes(1) then add_entry(w, start, finish) end
+      local finish = before_winter(clock, start, start + minutes(sample_wet()))
+      -- The setting explicitly permits half-minute rains; never discard an entire such climate.
+      if finish - start >= minutes(0.5) then add_entry(w, start, finish) end
       cursor = math.max(start, finish)
     end
   end
@@ -191,11 +205,15 @@ end
 
 -- Drop planned rains starting before tick (a forced phase covers them).
 local function drop_before(w, tick)
-  local plan, kept = w.plan or {}, {}
-  for i = 1, #plan do
-    if plan[i].start >= tick then kept[#kept + 1] = plan[i] end
+  local plan = w.plan or {}
+  local n = #plan
+  local skip = 0
+  while skip < n and plan[skip + 1].start < tick do skip = skip + 1 end
+  if skip > 0 then
+    for i = 1, n - skip do plan[i] = plan[i + skip] end
+    for i = n, n - skip + 1, -1 do plan[i] = nil end
   end
-  w.plan = kept
+  w.plan = plan
   if (w.cursor or 0) < tick then w.cursor = tick end
 end
 
@@ -218,9 +236,7 @@ end
 local function enter(index, w, phase, duration, entry)
   local old = w.phase
   w.phase = phase
-  w.tLeft = duration
-  w.total = duration
-  w.forced_stage = w.pending_stage
+  w.forced_stage = phase == "wet" and w.pending_stage or nil
   w.pending_stage = nil
   if phase == "wet" then
     w.wet_next = nil
@@ -237,7 +253,11 @@ local function enter(index, w, phase, duration, entry)
       w.post_total = floor((35 + random() * 85) * 60)
       w.post_left = w.post_total
     end
+    w.wet_next = false
+    if not duration then duration = dry_left(index, w) end
   end
+  -- The custom event and synchronous remote readers must see the actual phase, not a one-tick placeholder.
+  w.tLeft, w.total = duration, duration
   update_stage(w)
   script.raise_event(events.on_phase_changed, {
     surface_index = index, old_phase = old, phase = phase, duration_ticks = duration,
@@ -251,11 +271,7 @@ local function start_wet(index, w, forced_duration)
   if not forced_duration then
     extend(index, w)
     entry = w.plan[1]
-    if entry and entry.start <= now + 1 then
-      table.remove(w.plan, 1)
-    else
-      entry = nil
-    end
+    if entry and entry.start > now + 1 then entry = nil end
   end
   local duration = forced_duration or (entry and math.max(60, entry.finish - now)) or minutes(sample_wet())
   drop_before(w, now + duration) -- a forced rain covers the planned ones
@@ -264,21 +280,50 @@ end
 
 local function start_dry(index, w, forced_duration)
   local now = game.tick
-  if forced_duration then
-    drop_before(w, now + forced_duration)
-    enter(index, w, "dry", forced_duration)
-    return -- after it the spell goes on until the next planned rain (on_tick)
+  if forced_duration then drop_before(w, now + forced_duration) end
+  enter(index, w, "dry", forced_duration)
+end
+
+-- Accept only documented options. Do not retain arbitrary remote tables in storage.
+local function phase_options(options)
+  if options == nil then return nil end
+  if type(options) ~= "table" then return false end
+  local result = {}
+  for _, key in ipairs({"intensity", "pollution_cleanup_per_minute", "pollution_max_chunks_per_tick"}) do
+    local value = options[key]
+    if value ~= nil then
+      if type(value) ~= "number" or value < 0 or value ~= value or value == math.huge then return false end
+      if key == "pollution_max_chunks_per_tick" and (value < 1 or value % 1 ~= 0) then return false end
+      result[key] = value
+    end
   end
-  w.wet_next = false
-  enter(index, w, "dry", 1)
-  local left = dry_left(index, w)
-  w.tLeft, w.total = left, left
+  for _, key in ipairs({"fire_quench", "thunderstorm"}) do
+    local value = options[key]
+    if value ~= nil and type(value) ~= "boolean" then return false end
+    result[key] = value
+  end
+  return result
 end
 
 function M.ensure()
   storage.weather = storage.weather or {}
   for _, index in ipairs(R.surfaces.rain_indices()) do
-    if not storage.weather[index] then storage.weather[index] = new_state() end
+    local w = storage.weather[index]
+    if not w then
+      w = new_state()
+      storage.weather[index] = w
+    end
+    if w.options then w.options = phase_options(w.options) or nil end
+    if not storage.cfg.enabled then
+      w.paused = w.paused or game.tick
+    elseif w.paused then
+      local elapsed = game.tick - w.paused
+      for _, entry in ipairs(w.plan or {}) do
+        entry.start, entry.finish = entry.start + elapsed, entry.finish + elapsed
+      end
+      if w.cursor then w.cursor = w.cursor + elapsed end
+      w.paused = nil
+    end
   end
 end
 
@@ -310,6 +355,10 @@ function M.on_tick()
       else
         extend(index, w)
         local entry = w.plan[1]
+        while entry and entry.finish <= game.tick do
+          table.remove(w.plan, 1)
+          entry = w.plan[1]
+        end
         if entry and entry.start <= game.tick + 1 then
           w.options = nil
           start_wet(index, w)
@@ -318,7 +367,7 @@ function M.on_tick()
           w.tLeft, w.total = left, math.max(w.total or 0, left)
         end
       end
-    elseif w.phase == "wet" and not w.forced_stage and w.tLeft % 60 == 0 then
+    elseif w.phase == "wet" and not w.forced_stage and (w.tLeft % 60 == 0 or w.total < 60) then
       update_stage(w)
     end
   end
@@ -393,53 +442,46 @@ end
 
 -- Remote: switch to a phase for duration_ticks with options (intensity, thunderstorm, fire_quench, ...).
 -- A different phase comes after the usual 600-tick transition (Dynamic Rain start_phase).
-function M.start_phase(index, phase, duration, options)
-  R.surfaces.add(index)
-  M.ensure()
-  local w = storage.weather[index]
-  w.options = options
-  w.pending_duration = nil
+local function override(w, phase, duration, stage, options, transition)
+  if w.phase == phase and not stage and not duration then return false end
+  -- Supersede the entire old request: a cancelled wet ramp must not leak its stage or force_wet flag.
+  w.pending_stage, w.pending_duration, w.force_wet = nil, nil, nil
   if w.phase ~= phase then
-    w.tLeft = R.cfg.RAMP_TICKS
-    w.pending_duration = duration
+    w.tLeft, w.pending_duration, w.pending_stage = transition, duration, stage
     if phase == "wet" then
-      w.wet_next = true
-      w.force_wet = true
+      w.wet_next, w.force_wet, w.options = true, true, options
     end
   else
-    w.tLeft = duration
-    w.total = duration
-    drop_before(w, game.tick + duration)
-    if phase == "dry" then w.wet_next = false end
-  end
-end
-
--- Command: start rain or a dry spell now (after the transition). Returns false if already in that phase.
-function M.request(index, phase, duration, stage)
-  local w = state(index)
-  if not w then return nil end
-  w.options = nil
-  w.pending_stage = stage
-  if w.phase == phase then
-    if stage then
-      w.forced_stage = stage
-      update_stage(w)
-    end
+    w.options = options
+    if stage then w.forced_stage = stage end
     if duration then
       w.tLeft, w.total = duration, duration
       drop_before(w, game.tick + duration)
       if phase == "dry" then w.wet_next = false end
     end
-    return stage ~= nil or duration ~= nil
+    update_stage(w)
   end
-  w.tLeft = 1
-  w.pending_duration = duration
-  if phase == "wet" then w.force_wet = true end
   return true
 end
 
+function M.start_phase(index, phase, duration, options)
+  local clean = phase_options(options)
+  if clean == false or not R.surfaces.add(index) then return false end
+  M.ensure()
+  return override(storage.weather[index], phase, duration, nil, clean, R.cfg.RAMP_TICKS)
+end
+
+-- A command switches on the next tick, not after the remote interface's ramp.
+function M.request(index, phase, duration, stage)
+  local w = state(index)
+  if not w then return false end
+  local changed = override(w, phase, duration, stage, nil, 1)
+  if changed then R.fire.reconcile(index) end
+  return changed
+end
+
 -- Forecast: the strongest weather on the surface from now until until_tick: "clear", "rain" or "storm".
--- Reads the current rain and the plan; never changes the weather (it only extends the plan, which is fixed anyway).
+-- A seasonal half can exceed PLAN_DAYS. Extend only beyond the already committed plan.
 local function class_of(sequence)
   return (sequence == "storm" or sequence == "monsoon") and "storm" or "rain"
 end
@@ -447,15 +489,22 @@ end
 function M.outlook(index, until_tick)
   local w = state(index)
   if not w then return "clear" end
-  extend(index, w)
+  extend(index, w, until_tick)
   local best = "clear"
   local function take(sequence)
     local c = class_of(sequence)
     if c == "storm" or best == "clear" then best = c end
   end
-  if w.phase == "wet" then take(w.sequence) end
+  if w.phase == "wet" then take(w.forced_stage or w.sequence) end
+  local after = game.tick
+  if w.pending_duration or w.force_wet then
+    local begins = game.tick + w.tLeft
+    if w.force_wet and begins < until_tick then take(w.pending_stage or "rain") end
+    after = begins + (w.pending_duration or 0)
+  end
   for _, entry in ipairs(w.plan) do
-    if entry.start < until_tick then take(entry.sequence) end
+    if entry.start >= until_tick or best == "storm" then break end
+    if entry.start >= after then take(entry.sequence) end
   end
   return best
 end

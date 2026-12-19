@@ -3,27 +3,17 @@ local MOD = "__paranoidal-rain__"
 local EMPTY = "__core__/graphics/empty.png"
 local smoke_animations = require("__base__.prototypes.entity.smoke-animations")
 
-local function files(prefix, names, volume)
-  local result = {}
-  for _, name in ipairs(names) do
-    result[#result + 1] = { filename = MOD .. "/sound/" .. prefix .. name .. ".ogg", volume = volume }
-  end
-  return result
+local function numbered(prefix, count, volume, bank)
+  bank = bank or {}
+  local path = MOD .. "/sound/" .. prefix
+  for i = 1, count do bank[#bank + 1] = { filename = path .. i .. ".ogg", volume = volume } end
+  return bank
 end
 
-local function numbered(prefix, count, volume, start)
-  local names = {}
-  for i = start or 1, count do names[#names + 1] = tostring(i) end
-  return files(prefix, names, volume)
-end
-
-local function join(...)
-  local result = {}
-  for _, list in ipairs({ ... }) do
-    for _, item in ipairs(list) do result[#result + 1] = item end
-  end
-  return result
-end
+local far = numbered("thunder/far-", 5, 0.9)
+local close = numbered("thunder/close-", 5, 1)
+numbered("thunder/far-mixkit-", 6, 0.85, far)
+numbered("thunder/close-mixkit-", 4, 1, close)
 
 data:extend({
   -- Thunder banks: Dynamic Rain thunder + Real Rain Mixkit layers (see CREDITS.md).
@@ -31,14 +21,14 @@ data:extend({
     type = "sound",
     name = "prain-thunder-far",
     category = "world-ambient",
-    variations = join(numbered("thunder/far-", 5, 0.9), numbered("thunder/far-mixkit-", 6, 0.85)),
+    variations = far,
   },
   {
     type = "sound",
     name = "prain-thunder-close",
     category = "world-ambient",
     audible_distance_modifier = 1.0,
-    variations = join(numbered("thunder/close-", 5, 1), numbered("thunder/close-mixkit-", 4, 1)),
+    variations = close,
   },
   {
     type = "sound",
@@ -56,7 +46,6 @@ data:extend({
   {
     type = "sound",
     name = "prain-hiss",
-    volume = 0.75,
     variations = numbered("misc/hiss-", 2, 0.75),
   },
   {
@@ -85,6 +74,7 @@ data:extend({
     name = "prain-fire-marker",
     flags = { "not-on-map", "placeable-off-grid" },
     hidden = true,
+    hidden_in_factoriopedia = true,
     selectable_in_game = false,
     animations = { empty_animation },
   },

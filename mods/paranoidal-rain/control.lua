@@ -35,67 +35,75 @@ local commands_module = require("scripts.commands")
 local function prune_weather_jobs()
   R.jobs.purge(nil, function(job)
     local index = job.surface_index
+    if not index or job.kind == "radar-end" or job.kind == "brownout-end" then return false end
     if not storage.cfg.enabled or not R.surfaces.is_rain(index) then return true end
     if job.kind == "chain" then return not storage.cfg.chain end
-    return not R.fire.can_quench(index)
+    return not R.weather.is_raining(index) or not R.fire.can_quench(index)
   end)
-  for index in pairs(storage.fire and storage.fire.cells or {}) do
-    if not R.fire.can_quench(index) then R.fire.forget(index) end
-  end
 end
 
--- Rebuild everything that depends on settings and the surface list.
-local function reconcile()
-  R.players.invalidate()
-  R.cfg.load()
+local function retire_weather(index)
+  R.weather.forget(index)
+  R.fire.forget(index)
+  R.thunder.forget(index)
+  R.sound.stop(index)
+  R.visual.forget_surface(index)
+  R.forecast.forget_surface(index)
+end
+
+-- A rename can revoke rain without destroying the surface. Return the solar
+-- baseline and stop local effects, but keep the timers releasing radars and loads.
+local function reconcile_surfaces()
   R.surfaces.rebuild()
   R.weather.ensure()
-  R.chunks.reconcile()
+  R.solar.reconcile()
+  for index in pairs(storage.weather) do
+    if not R.surfaces.is_rain(index) then retire_weather(index) end
+  end
   R.pollution.reconcile()
-  R.solar.reset_all()
+  R.chunks.reconcile()
   R.sound.reconcile()
   prune_weather_jobs()
   R.thunder.clear_sounds()
-  if storage.weather then
-    for index in pairs(storage.weather) do
-      if not R.surfaces.is_rain(index) then
-        R.weather.forget(index)
-        R.thunder.forget(index)
-      end
+  for _, index in ipairs(R.surfaces.rain_indices()) do
+    R.fire.reconcile(index)
+    if storage.cfg.enabled and R.weather.is_raining(index) then
+      R.solar.sync(index, R.surfaces.get(index), true)
     end
   end
   R.combat.sync()
   R.enemies.sync()
-  R.dark.cleanup()
-  if not storage.cfg.enabled then R.dark.clear_all() end
+  if storage.cfg.enabled then
+    R.dark.cleanup()
+  else
+    R.dark.clear_all()
+    R.forecast.reset_clock()
+  end
+end
+
+local function reconcile()
+  R.players.invalidate()
+  R.cfg.load()
+  storage.rods = nil -- attractors are now looked up around the strike
+  reconcile_surfaces()
 end
 
 -- Called by the weather model on every phase change.
-function R.on_phase(index, old_phase, phase)
-  if phase == "wet" then R.fire.on_rain_start(index) end
+function R.on_phase(index)
+  local surface = R.surfaces.get(index)
+  if not surface then return end
+  R.fire.reconcile(index)
+  R.solar.sync(index, surface, storage.cfg.enabled and R.weather.is_raining(index))
   R.combat.sync()
   R.enemies.sync()
 end
 
 local E = defines.events
-local ROD_EVENTS = { E.on_built_entity, E.on_robot_built_entity, E.script_raised_built, E.script_raised_revive,
-  E.on_entity_cloned }
-
--- Rod build events, only for registered rods (filters come from prototypes: same in on_init and on_load).
-local function register_rods()
-  local names = R.rods.names()
-  if #names == 0 then return end
-  local filters = {}
-  for _, name in ipairs(names) do filters[#filters + 1] = { filter = "name", name = name, mode = "or" } end
-  for _, event in ipairs(ROD_EVENTS) do script.on_event(event, R.rods.on_built, filters) end
-end
 
 script.on_init(function()
   reconcile()
   R.players.refresh_all_hide()
   R.forecast.reconcile()
-  R.rods.rescan()
-  register_rods()
 end)
 
 script.on_configuration_changed(function()
@@ -103,26 +111,23 @@ script.on_configuration_changed(function()
   R.players.refresh_all_hide()
   R.sound.queue_all()
   R.forecast.reconcile()
-  R.rods.rescan()
+  R.lightning.reconcile_cooldowns()
 end)
 
-script.on_load(function()
-  R.combat.on_load()
-  register_rods()
-end)
+script.on_load(R.combat.on_load)
 
 script.on_event(E.on_runtime_mod_setting_changed, function(event)
   local name = event.setting
   if string.sub(name, 1, #R.cfg.PREFIX) ~= R.cfg.PREFIX then return end
   if event.setting_type == "runtime-per-user" then
-    if event.player_index then R.players.refresh_hide(event.player_index) end
+    local index = event.player_index
+    if index then
+      R.players.refresh_hide(index)
+      if storage.no_flash and storage.no_flash[index] then R.dark.stop_flash(index) end
+    end
     return
   end
   reconcile()
-  if not storage.cfg.enabled then
-    R.sound.stop_all()
-    R.thunder.clear_sounds()
-  end
 end)
 
 local function on_tick(event)
@@ -137,7 +142,6 @@ local function on_tick(event)
   R.weather.on_tick()
   R.sound.process_restarts()
 
-  local by_surface = R.players.by_surface()
   local weather = storage.weather
   local indices = R.surfaces.rain_indices()
   for i = 1, #indices do
@@ -145,27 +149,23 @@ local function on_tick(event)
     local surface = R.surfaces.get(index)
     local w = weather[index]
     if surface and w then
-      local players = by_surface[index] or {}
-      local raining = w.phase == "wet"
-      local strength = R.weather.ramp(index)
-
-      R.solar.sync(index, surface, raining)
-      if raining then R.pollution.on_tick(index, surface) end
-      if raining or R.weather.rain_soon(index) then R.thunder.update(index, surface, players) end
-      if dark_tick and #players > 0 then
-        local darkness = raining and (R.dark_level(R.weather.stage(index)) * strength) or 0
-        R.dark.update(index, players, darkness)
+      if w.phase == "wet" then R.pollution.on_tick(index, surface) end
+      if surface.valid and weather[index] == w and (w.phase == "wet" or R.weather.rain_soon(index)) then
+        R.thunder.update(index, surface, R.players.on_surface(index))
       end
-
-      local volume = c.rain_volume * math.sqrt(strength) * math.min(1, R.weather.stage_data(index).sound)
-      R.sound.sync(index, surface, players, volume)
-
-      if #players > 0 then
+      -- Pollution and lightning publish synchronous events. Reacquire listeners after them.
+      if surface.valid and weather[index] == w then
+        local players = R.players.on_surface(index)
+        local strength = #players > 0 and R.weather.ramp(index) or 0
+        if dark_tick and #players > 0 then
+          R.dark.update(index, players, w.phase == "wet" and R.dark_level(R.weather.stage(index)) * strength or 0)
+        end
+        local volume = strength > 0 and c.rain_volume * math.sqrt(strength) * math.min(1, R.weather.stage_data(index).sound) or 0
+        R.sound.sync(index, surface, players, volume)
         if strength > 0 then
           R.visual.rain(index, surface, players, strength)
-        else
-          local post = R.weather.post_factor(index)
-          if post > 0 then R.visual.post_rain(index, surface, players, post) end
+        elseif #players > 0 and c.post_rain and (w.post_left or 0) > 0 then
+          R.visual.post_rain(index, surface, players, R.weather.post_factor(index))
         end
       end
     end
@@ -184,17 +184,23 @@ script.on_event({ E.on_player_created, E.on_player_joined_game }, function(event
   R.players.refresh_hide(event.player_index)
   player_changed(event)
 end)
-script.on_event(E.on_player_changed_surface, player_changed)
-script.on_event(E.on_player_changed_force, player_changed)
-script.on_event(E.on_player_left_game, function(event)
+local function forget_view(event)
+  local index = event.player_index
   R.players.invalidate()
-  R.visual.forget_player(event.player_index)
+  R.dark.forget_player(index)
+  R.thunder.forget_player(index)
+  R.visual.forget_player(index)
+end
+script.on_event(E.on_player_changed_surface, function(event)
+  forget_view(event)
+  player_changed(event)
 end)
+script.on_event(E.on_player_changed_force, player_changed)
+script.on_event(E.on_player_left_game, forget_view)
 script.on_event(E.on_player_removed, function(event)
-  R.players.invalidate()
+  forget_view(event)
   if storage.hide then storage.hide[event.player_index] = nil end
   if storage.no_flash then storage.no_flash[event.player_index] = nil end
-  R.visual.forget_player(event.player_index)
 end)
 script.on_event(E.on_forces_merged, function()
   R.players.invalidate()
@@ -205,53 +211,56 @@ end)
 script.on_event(E.on_singleplayer_init, function() R.sound.queue_all() end)
 script.on_event(E.on_multiplayer_init, function() R.sound.queue_all() end)
 
-local function surfaces_changed()
+local function surface_added(event)
   R.surfaces.rebuild()
+  if not R.surfaces.is_rain(event.surface_index) then return end
   R.weather.ensure()
   R.chunks.reconcile()
-  prune_weather_jobs()
 end
-script.on_event(E.on_surface_created, surfaces_changed)
-script.on_event(E.on_surface_imported, surfaces_changed)
-script.on_event(E.on_surface_renamed, surfaces_changed)
+script.on_event(E.on_surface_created, surface_added)
+script.on_event(E.on_surface_imported, surface_added)
+script.on_event(E.on_surface_renamed, reconcile_surfaces)
 script.on_event(E.on_surface_cleared, function(event)
   local index = event.surface_index
   R.chunks.forget(index)
   R.pollution.forget(index)
   R.fire.forget(index)
-  R.jobs.purge(nil, function(job) return job.surface_index == index end)
-  R.chunks.reconcile()
+  R.thunder.forget(index)
+  R.sound.stop(index)
+  R.visual.forget_surface(index)
+  R.forecast.forget_surface(index)
+  R.lightning.forget_radar_outages(index)
+  R.jobs.purge(index)
+  if R.surfaces.is_rain(index) then
+    R.fire.reconcile(index)
+    R.chunks.reconcile()
+  end
 end)
 script.on_event(E.on_surface_deleted, function(event)
   R.players.invalidate()
   local index = event.surface_index
-  R.sound.stop(index)
-  R.weather.forget(index)
-  R.fire.forget(index)
-  R.thunder.forget(index)
+  retire_weather(index)
   R.solar.forget(index)
   R.pollution.forget(index)
   R.chunks.forget(index)
-  R.rods.forget(index)
   R.lightning.forget_radar_outages(index)
   R.jobs.purge(index)
-  if storage.wind then storage.wind[index] = nil end
   R.surfaces.rebuild()
   R.combat.sync()
+  R.enemies.sync()
+  R.dark.cleanup()
 end)
 
 script.on_event(E.on_chunk_generated, function(event)
   local index = event.surface.index
   if not R.surfaces.is_rain(index) then return end
   R.chunks.on_chunk_generated(index, event.position)
-  R.pollution.on_chunk_generated(index, event.position)
 end)
 
 script.on_event(E.on_chunk_deleted, function(event)
   local index = event.surface_index
   if not R.surfaces.is_rain(index) then return end
   R.chunks.on_chunk_deleted(index, event.positions)
-  R.pollution.on_chunk_deleted(index, event.positions)
 end)
 
 script.on_event(defines.events.on_prain_fire_created, R.fire.on_created)
@@ -261,7 +270,7 @@ script.on_nth_tick(R.forecast.CHECK, function() R.forecast.check() end)
 script.on_nth_tick(R.enemies.CHECK, function() R.enemies.sync() end)
 script.on_event(E.on_research_finished, function(event) R.forecast.on_research(event, true) end)
 script.on_event(E.on_research_reversed, function(event) R.forecast.on_research(event, false) end)
-script.on_event(E.on_force_created, function() R.forecast.reconcile() end)
+script.on_event({ E.on_force_created, E.on_force_reset }, R.forecast.reconcile)
 
 commands_module.register()
 
@@ -296,10 +305,18 @@ remote.add_interface("paranoidal-rain", {
   -- Dynamic Rain compatible: phase "wet"/"dry", duration in ticks, options {intensity, thunderstorm,
   -- fire_quench, pollution_cleanup_per_minute, pollution_max_chunks_per_tick}.
   start_phase = function(index, phase, duration_ticks, options)
-    if type(index) ~= "number" or not game.surfaces[index] then return false end
+    if type(index) ~= "number" or index % 1 ~= 0 or index < 1 or index > 4294967295 then return false end
     if phase ~= "wet" and phase ~= "dry" then return false end
-    R.weather.start_phase(index, phase, math.max(1, math.floor(tonumber(duration_ticks) or 3600)), options)
-    R.chunks.reconcile()
+    if options ~= nil and type(options) ~= "table" then return false end
+    local duration = duration_ticks == nil and 3600 or tonumber(duration_ticks)
+    if not duration or duration ~= duration or duration < 1 or duration > 9007199254740991 - game.tick then return false end
+    local surface = game.get_surface(index)
+    if not surface or surface.platform then return false end
+    local known = R.surfaces.is_rain(index)
+    if R.weather.start_phase(index, phase, math.floor(duration), options) == false then return false end
+    if not surface.valid or not R.surfaces.is_rain(index) then return false end
+    if not known then R.chunks.reconcile() end
+    R.fire.reconcile(index)
     prune_weather_jobs()
     return true
   end,

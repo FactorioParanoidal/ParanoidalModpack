@@ -18,13 +18,23 @@ local NIGHT_DARKNESS = 0.4
 local function apply(boost, attack_factor)
   local s = storage.enemy_boost or { boost = 0, factor = 1 }
   local force = game.forces.enemy
-  if force and s.boost ~= boost then
+  if force then
+    -- Prior saves had one common delta. Once tracked, a newly available category
+    -- starts at zero rather than inheriting another category's outstanding boost.
+    local tracked = s.categories
+    local applied = tracked or {}
     for _, category in ipairs(CATEGORIES) do
       if prototypes.ammo_category[category] then
-        force.set_ammo_damage_modifier(category, force.get_ammo_damage_modifier(category) - s.boost + boost)
+        local previous = tracked and (tracked[category] or 0) or s.boost
+        if previous ~= boost then
+          force.set_ammo_damage_modifier(category, force.get_ammo_damage_modifier(category) - previous + boost)
+        end
+        applied[category] = boost
+      else
+        applied[category] = nil
       end
     end
-    s.boost = boost
+    s.categories, s.boost = applied, boost
   end
   if s.factor ~= attack_factor then
     local pollution = game.map_settings.pollution

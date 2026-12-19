@@ -93,25 +93,42 @@ function M.update(index, players, alpha)
   if next(list) == nil then storage.dark = nil end
 end
 
--- Players who left the surface, the game or the rain lose their rectangle (every UPDATE ticks).
-function M.cleanup()
-  local list = storage.dark
+local function remove(key, player_index)
+  local list = storage[key]
   if not list then return end
-  for player_index, d in pairs(list) do
-    local player = game.get_player(player_index)
+  drop(list, player_index)
+  if not next(list) then storage[key] = nil end
+end
+
+function M.stop_flash(player_index)
+  remove("flashes", player_index)
+end
+
+function M.forget_player(player_index)
+  remove("dark", player_index)
+  M.stop_flash(player_index)
+end
+
+local function cleanup(key, clear_all)
+  local list = storage[key]
+  if not list then return end
+  for index, d in pairs(list) do
+    local player = not clear_all and game.get_player(index)
     if not (player and player.connected and player.surface_index == d.surface and R.surfaces.is_rain(d.surface)) then
-      drop(list, player_index)
+      drop(list, index)
     end
   end
-  if next(list) == nil then storage.dark = nil end
+  if not next(list) then storage[key] = nil end
+end
+
+function M.cleanup()
+  cleanup("dark")
+  cleanup("flashes")
 end
 
 function M.clear_all()
-  local list = storage.dark
-  if list then
-    for player_index in pairs(list) do drop(list, player_index) end
-  end
-  storage.dark = nil
+  cleanup("dark", true)
+  cleanup("flashes", true)
 end
 
 -- A white flash for one player; strength 0..1 (peak alpha).
@@ -127,7 +144,7 @@ function M.flash(player, strength)
     if obj and obj.valid then obj.destroy() end
   end
   local obj = draw(player, { strength, strength, strength, strength }, FLASH_HOLD + FLASH_FADE + 1, view_character(player))
-  list[player.index] = { id = obj.id, start = game.tick, peak = strength }
+  list[player.index] = { id = obj.id, surface = player.surface_index, start = game.tick, peak = strength }
 end
 
 -- Every tick while a flash is on.
