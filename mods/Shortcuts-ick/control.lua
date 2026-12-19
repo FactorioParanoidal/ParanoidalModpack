@@ -635,58 +635,13 @@ end
 -- GIVE ITEM
 ---------------------------------------------------------------------------------------------------
 
-local function tree_killer_setup(player)
-	if prototypes.item["tree-killer"] and player.clear_cursor() then
-		player.cursor_stack.set_stack({name = "tree-killer"})
-		local settings = settings.get_player_settings(player)
-		local entity_types = {}
-		if settings["environment-killer-item"].value then
-			table.insert(entity_types, "item-entity")
-		end
-		if settings["environment-killer-cliff"].value then
-			table.insert(entity_types, "cliff")
-		end
-		if settings["environment-killer-fish"].value then
-			table.insert(entity_types, "fish")
-		end
-		if settings["environment-killer-rocks"].value then
-			table.insert(entity_types, "simple-entity")
-		end
-		if settings["environment-killer-trees"].value then
-			table.insert(entity_types, "tree")
-		end
-		if #entity_types == 2 and (entity_types[1] == "tree" or entity_types[2] == "tree") and (entity_types[1] == "simple-entity" or entity_types[2] == "simple-entity") then
-			player.cursor_stack.trees_and_rocks_only = true
-		else
-			local filters = {}
-			for _, type in pairs(entity_types) do
-				for _, entity in pairs(prototypes.get_entity_filtered({{filter = "type", type = type}})) do
-					if entity.has_flag("not-deconstructable") == false and (type == "cliff" or entity.mineable_properties.minable) then
-						if #filters < 255 then
-							if type == "simple-entity" then
-								if prototypes.entity[entity.name].count_as_rock_for_filtered_deconstruction or string.sub(entity.name, 1, 14) == "fulgoran-ruin-" then
-									table.insert(filters, entity.name)
-								end
-							else
-								table.insert(filters, entity.name)
-							end
-						else
-							player.print("В фильтр сноса помещается не больше 255 типов объектов. Остальные типы не добавлены.")
-							break
-						end
-					end
-				end
-			end
-			player.cursor_stack.entity_filters = filters
-		end
-	end
-end
+local tree_killer_setup = require("scripts.environment-planner")
 
 
 local function give_shortcut_item(player, prototype_name)
-	if prototypes.item[prototype_name] and player.clear_cursor() then
-		player.cursor_stack.set_stack({name = prototype_name})
-	end
+	if not (prototypes.item[prototype_name] and player.cursor_stack and player.clear_cursor()) then return false end
+	local cursor = player.cursor_stack
+	return cursor and cursor.set_stack({name = prototype_name}) or false
 end
 
 
@@ -1080,9 +1035,18 @@ if settings.startup["artillery-toggle"].value ~= "disabled" then
 end
 
 remote.add_interface("Shortcuts-ick", { -- Checks if the armor inventory change was caused by the jetpack mod.
+	give_environment_planner = function(player_index)
+		local player = game.get_player(player_index)
+		if not (player and prototypes.item["tree-killer"] and player.is_shortcut_available("tree-killer")) then return false end
+		return tree_killer_setup(player)
+	end,
 	on_character_swapped = function(data)
-		if data.new_character.get_inventory(defines.inventory.character_armor).is_empty() == false and data.new_character.player then
-			storage.shortcuts_jetpack[data.new_character.player.index] = true
+		local character = data.new_character
+		if not (character and character.valid and character.player) then return end
+		local armor = character.get_inventory(defines.inventory.character_armor)
+		if armor and not armor.is_empty() then
+			storage.shortcuts_jetpack = storage.shortcuts_jetpack or {}
+			storage.shortcuts_jetpack[character.player.index] = true
 		end
 	end,
 	on_lua_shortcut = handle_lua_shortcut,

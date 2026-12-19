@@ -7,6 +7,7 @@ Version: 2.0.7
     - Russian hardcoded player-facing text: 12 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 15.11.2024
   Bugfixes:
+    - Share environment filter selection with Picker Tools, cache eligible types per category and keep an empty selection from issuing an unrestricted planner. Check the cursor and the swapped character's armor inventory before use.
     - Clear the rail block visualization toggle when a player is deleted, so the first press by a new player reusing the index is not reversed.
     - Armor caches and uninstall preparation use the real wearer's grid and preserve equipment quality and energy.
     - The flashlight reads the current character, grid cleanup skips retired lines, and both vehicle logistics actions check for a requester point.
