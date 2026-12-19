@@ -72,20 +72,6 @@ function M.format_fractional(n)
 	return M.format_exact(tonumber(a)) .. (b ~= "" and "." .. b or "")
 end
 
--- One blank item-with-inventory per player: its GUI shows the player's inventory next to the item unit panel.
-function M.open_inventory(player)
-	local inventory = storage.blank_gui_inventories[player.index]
-	if not (inventory and inventory.valid) then
-		inventory = game.create_inventory(1)
-		inventory[1].set_stack("blank-gui-item")
-		inventory[1].allow_manual_label_change = false
-		storage.blank_gui_inventories[player.index] = inventory
-	end
-	player.opened = nil
-	player.opened = inventory[1]
-	return player.opened
-end
-
 local function get_render(id)
 	if not id then return nil end
 	local object = rendering.get_object_by_id(id)
@@ -333,14 +319,16 @@ function M.quality_factor(quality_name)
 		local quality = prototypes.quality["normal"]
 		while quality and not seen[quality.name] do
 			seen[quality.name] = true
-			chain[#chain + 1] = quality.name
+			chain[#chain + 1] = quality
 			quality = quality.next
 		end
 		local steps = #chain - 1
 		local min_factor = M.min_quality_factor
-		for i, name in ipairs(chain) do
-			local step = i - 1
-			quality_factors[name] = steps > 0 and (min_factor + (1 - min_factor) * (1 - step / steps) ^ 2) or 1
+		for i, tier in ipairs(chain) do
+			-- A hidden link is still a step, but cannot confer a discount itself.
+			if steps > 0 and not tier.hidden then
+				quality_factors[tier.name] = min_factor + (1 - min_factor) * (1 - (i - 1) / steps) ^ 2
+			end
 		end
 	end
 	return quality_factors[quality_name] or 1
@@ -498,29 +486,48 @@ end
 -- before any transfer into the numeric counter (not just the prototype name).
 function M.storable_stack(stack)
 	if not M.is_storable(stack.name) or stack.item or stack.health < 1 then return false end
-	local prototype = stack.prototype
-	if stack.is_ammo and stack.ammo < prototype.magazine_size then return false end
-	if stack.is_tool or prototype.type == "repair-tool" then
-		local durability = prototype.get_durability(stack.quality)
+	if stack.is_ammo then return stack.ammo >= stack.prototype.magazine_size end
+	if stack.is_tool or stack.is_repair_tool then
+		local durability = stack.prototype.get_durability(stack.quality)
 		if durability and stack.durability < durability then return false end
 	end
 	return true
 end
 
+-- Only a single synchronous GUI traversal may share this observation. Transfers,
+-- locking and starting archive work call without a sample and read live slots.
+function M.unsafe_item(inventory, sample)
+	if sample and sample.refused ~= nil then return sample.refused or nil end
+	local refused
+	if not inventory.is_empty() then
+		for i = 1, #inventory do
+			local stack = inventory[i]
+			if stack.valid_for_read and not M.storable_stack(stack) then
+				refused = stack.name
+				break
+			end
+		end
+	end
+	if sample then sample.refused = refused or false end
+	return refused
+end
+
 -- Take only real, fully representable stacks. An optional receiver credits
 -- only its accepted amount before reducing the exact same physical source slot.
 function M.move_storable(inventory, name, quality, count, receiver)
+	if count <= 0 then return 0 end
 	local moved = 0
 	for i = 1, #inventory do
 		local stack = inventory[i]
 		if stack.valid_for_read and stack.name == name and stack.quality.name == quality and M.storable_stack(stack) then
-			local amount = math.min(count - moved, stack.count)
-			if receiver then amount = receiver.insert{name=name, quality=quality, count=amount} end
-			if amount > 0 then
-				if stack.count == amount then stack.clear() else stack.count = stack.count - amount end
-				moved = moved + amount
-				if moved == count then break end
-			end
+			local available = stack.count
+			local requested = min(count - moved, available)
+			local amount = receiver and receiver.insert{name=name, quality=quality, count=requested} or requested
+			if amount == 0 then break end
+			if available == amount then stack.clear() else stack.count = available - amount end
+			moved = moved + amount
+			-- All later candidates have the same item, quality and instance state.
+			if moved == count or amount < requested then break end
 		end
 	end
 	return moved
@@ -592,30 +599,56 @@ function M.pack_mined(entity, buffer, packed)
 	end
 end
 
+-- ConfigurationChangedData already maps each old name to its final name in
+-- that configuration. Apply each epoch once: IDs can be swapped or reused.
+local history_key = {fluid="fluid_rename_history", item="pds_item_rename_history", quality="pds_quality_rename_history"}
+function M.revision(kind)
+	local history = storage[history_key[kind]]
+	return history and #history or 0
+end
+
+function M.packed_amount(value)
+	local count = tonumber(value)
+	if not count or count ~= count or count < 0 or count == math.huge then return 0 end
+	return count
+end
+
 -- Rename tables collected from configuration changes: old name -> new name, false if removed.
 function M.record_migrations(changes)
 	local migrations = changes and changes.migrations
 	if not migrations then return end
-	for _, kind in pairs({"item", "fluid", "quality"}) do
+	for kind, key in pairs(history_key) do
 		local renames = migrations[kind]
-		if renames then
+		if renames and next(renames) then
 			storage.renames[kind] = storage.renames[kind] or {}
-			local epoch = kind == "fluid" and {} or nil
+			local epoch = {}
 			for old, new in pairs(renames) do
 				local successor = (new ~= "" and new) or false
 				storage.renames[kind][old] = successor
-				if epoch then epoch[old] = successor end
+				epoch[old] = successor
 			end
-			if epoch and next(epoch) then
-				storage.fluid_rename_history = storage.fluid_rename_history or {}
-				table.insert(storage.fluid_rename_history, epoch)
-			end
+			storage[key] = storage[key] or {}
+			table.insert(storage[key], epoch)
 		end
 	end
 end
 
 -- Current name of a stored prototype, following recorded renames; nil if it is gone.
-function M.resolve(kind, name, exists)
+function M.resolve(kind, name, exists, revision)
+	if type(name) ~= "string" then return nil end
+	if type(revision) == "number" and revision >= 0 and revision % 1 == 0 then
+		local n = M.revision(kind)
+		if revision <= n then
+			local history = storage[history_key[kind]]
+			for i = revision + 1, n do
+				local successor = history[i][name]
+				if successor == false then return nil end
+				name = successor or name
+			end
+			return exists(name) and name or nil
+		end
+	end
+	-- Legacy payloads do not identify their era. Keep a still-registered name.
 	local renames = storage.renames and storage.renames[kind]
 	local seen
 	while type(name) == "string" do
@@ -626,26 +659,6 @@ function M.resolve(kind, name, exists)
 		seen[name] = true
 		name = next_name
 	end
-end
-
-function M.fluid_revision()
-	return #(storage.fluid_rename_history or {})
-end
-
-function M.resolve_fluid(name, exists, revision)
-	local history = storage.fluid_rename_history or {}
-	if type(revision) == "number" and revision >= 0 and revision <= #history and revision % 1 == 0 then
-		local current = name
-		for i = revision + 1, #history do
-			local next_name = history[i][current]
-			if next_name == false then break end
-			current = next_name or current
-		end
-		if current and exists(current) then return current end
-	end
-	-- Legacy payloads do not identify their era. Keep a still-registered name
-	-- rather than converting stock that could have been packed after the rename.
-	return M.resolve("fluid", name, exists)
 end
 
 return M

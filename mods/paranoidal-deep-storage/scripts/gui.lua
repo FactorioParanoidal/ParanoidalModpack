@@ -141,7 +141,7 @@ local function read_refusal(view, unit, s)
 	if view.status_key == "refused" or not item_empty(unit, s) then
 		local contents = inventory.get_contents()
 		s.empty = not contents[1]
-		s.refused = item_unit.unsafe_item(unit) or false
+		s.refused = item_unit.unsafe_item(unit, s) or false
 		if s.refused and not contents[2] and contents[1].count == 1 then
 			local _, slot = inventory.find_item_stack{ name=s.refused, quality=contents[1].quality }
 			view.refused_index = slot
@@ -161,7 +161,7 @@ local function update_power_and_status(content_flow, view, unit, s)
 	local marked = s.marked
 	if view.energy ~= energy or view.buffer ~= buffer or view.marked ~= marked then
 		local electric_flow = content_flow.electric_flow
-		present(view, "fill", electric_flow, "electricity", "value", buffer > 0 and energy / buffer or 0)
+		present(view, "fill", electric_flow, "electricity", "value", buffer > 0 and math.min(1, energy / buffer) or 0)
 		if marked then
 			present(view, "power", electric_flow, "consumption", "caption", "")
 		else
@@ -323,11 +323,12 @@ local function update_item_gui(player, gui, force, pass)
 	-- The plain screen has no native chest grid. Offer a lossless way out of
 	-- a blocked buffer, without scanning every slot on each GUI refresh.
 	if content_flow.mu_recover_buffer then
-		if force or not view.recover_tick or game.tick - view.recover_tick >= 15 or view.recover_item ~= item then
+		if force or not view.recover_tick or game.tick - view.recover_tick >= 15 or view.recover_item ~= item
+			or view.recover_quality ~= quality or view.recover_epoch ~= unit_data.archive_epoch then
 			local conflict = false
 			if not unit_data.archive_job then
 				if locked then
-					conflict = unit_data.inventory.get_item_count() > s.physical or item_unit.unsafe_item(unit_data) ~= nil
+					conflict = unit_data.inventory.get_item_count() > s.physical or item_unit.unsafe_item(unit_data, s) ~= nil
 				else
 					if s.refused == nil then read_refusal(view, unit_data, s) end
 					conflict = not not s.refused
@@ -335,6 +336,7 @@ local function update_item_gui(player, gui, force, pass)
 			end
 			present(view,"recover",content_flow,"mu_recover_buffer","visible",conflict)
 			view.recover_tick, view.recover_item = game.tick, item
+			view.recover_quality, view.recover_epoch = quality, unit_data.archive_epoch
 		end
 		present(view,"can_recover",content_flow,"mu_recover_buffer","enabled",access and not unit_data.archive_job and player.force == entity.force)
 	end
@@ -391,7 +393,7 @@ populate_item_gui = function(root, entity, player)
 	local io = body.add{type="flow", name="io_flow", direction="horizontal"}
 	io.style.horizontal_spacing, io.style.vertical_align = layout.action_gap, "center"
 	for _,action in ipairs({"insert","extract"}) do
-		io.add{type="button", name="mu_bulk_"..action, caption={"", "[img=bulk-"..action.."] ", {"pds-interface."..action}},
+		io.add{type="button", name="mu_bulk_"..action, mouse_button_filter={"left","right"}, caption={"", "[img=bulk-"..action.."] ", {"pds-interface."..action}},
 			tooltip={"pds-interface."..action.."-tip"}, tags=tags}.style.size = {layout.action_width,layout.action_height}
 	end
 	io.add{type="sprite-button", name="mu_reset_filter", style="tool_button", sprite="utility/reset",
@@ -429,6 +431,7 @@ end
 local function bulk_io(player, element, event)
 	local unit_data, unit_number = get_item_unit(player, element)
 	if not (unit_data and unit_data.item) or unit_data.archive_job then return end
+	if event.button ~= defines.mouse_button_type.left and event.button ~= defines.mouse_button_type.right then return end
 	local inventory = player.get_main_inventory()
 	if not inventory then return end
 
@@ -514,8 +517,9 @@ local function open_item_gui(player, entity)
 	if not storage.units[entity.unit_number] then item_unit.register(entity) end
 	local old = item_root(player)
 	if old then destroy_view(item_views, player, old) end
-	update_item_gui(player, build_item_gui(player, entity))
-	mark_open(player)
+	local root = build_item_gui(player, entity)
+	update_item_gui(player, root)
+	if root.valid then mark_open(player) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -635,8 +639,9 @@ local function open_fluid_gui(player, entity)
 	if not storage.fluid_units[entity.unit_number] then fluid_unit.register(entity) end
 	local old = player.gui.screen[FLUID_GUI]
 	if old then destroy_view(fluid_views, player, old) end
-	update_fluid_gui(player, build_fluid_gui(player, entity))
-	mark_open(player)
+	local root = build_fluid_gui(player, entity)
+	update_fluid_gui(player, root)
+	if root.valid then mark_open(player) end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -878,10 +883,14 @@ function M.on_gui_elem_changed(event)
 	if not (element and element.valid and element.name == "fmu_fluid_select") then return end
 	if element.get_mod() ~= script.mod_name then return end
 	local player = game.get_player(event.player_index)
+	local root = player.gui.screen[FLUID_GUI]
+	if not (root and fluid_gui_opened(player, root) and layout.current(root)
+		and root.tags.unit_number == element.tags.unit_number
+		and layout.body(root).select_flow.fmu_fluid_select == element) then return end
 	local fluid = element.elem_value
 	local unit_data, unit_number = get_fluid_unit(player, element)
-	if fluid and unit_data and not unit_data.item and unit_data.entity.get_fluid(1) == nil and prototypes.fluid[fluid] then
-		fluid_unit.lock(unit_data, fluid)
+	if fluid and unit_data and not unit_data.item and unit_data.entity.get_fluid(1) == nil and prototypes.fluid[fluid]
+		and fluid_unit.try_lock(unit_data, fluid) then
 		fluid_unit.update(unit_data, unit_number, true)
 	end
 	element.elem_value = nil
@@ -931,6 +940,9 @@ end
 
 function M.on_player_changed_surface(event)
 	if not storage.open_guis[event.player_index] then return end
+	-- A deferred adoption belongs to the old surface/force too. Never close
+	-- the player's new native window when cancelling that pending request.
+	storage.open_guis[event.player_index] = true
 	local player = game.get_player(event.player_index)
 	if item_root(player) then close_item_gui(player) end
 	close_fluid_gui(player)

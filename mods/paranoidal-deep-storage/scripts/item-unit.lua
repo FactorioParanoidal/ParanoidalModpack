@@ -102,12 +102,8 @@ local function only_matches(contents, item, quality)
 end
 
 -- First item in the chest that the unit refuses to store, if any.
-function M.unsafe_item(unit_data)
-	for i = 1, #unit_data.inventory do
-		local stack = unit_data.inventory[i]
-		if stack.valid_for_read and not shared.storable_stack(stack) then return stack.name end
-	end
-	return nil
+function M.unsafe_item(unit_data, sample)
+	return shared.unsafe_item(unit_data.inventory, sample)
 end
 
 function M.set_filter(unit_data, matches)
@@ -300,6 +296,9 @@ end
 
 function M.update(unit_data, unit_number, force)
 	if not M.ensure_valid(unit_data, unit_number) then return end
+	-- The native storage filter is independent of power and archive exchange.
+	-- Leave an unlocked unit's player selection intact until detection can run.
+	if unit_data.item then sync_storage_filter(unit_data) end
 	if unit_data.archive_job then
 		local previous = unit_data.previous_total
 		shared.update_combinator(unit_data.combinator, {type="virtual", name=archive.busy_signal, quality="normal"}, 1,
@@ -323,7 +322,6 @@ function M.update(unit_data, unit_number, force)
 		archive.observe_auto(unit_data, 0)
 		return
 	end
-	sync_storage_filter(unit_data)
 
 	local inventory = unit_data.inventory
 	local item, quality = unit_data.item, unit_data.quality
@@ -411,13 +409,13 @@ end
 -- Contents of a packed unit (or of a unit taken over from deep-storage-unit). Renamed items follow
 -- recorded migrations.
 function M.restore_from_tags(unit_data, tags)
-	local count = math.floor(tonumber(tags.count) or 0)
-	local item = shared.resolve("item", tags.name, item_exists)
+	local count = math.floor(shared.packed_amount(tags.count))
+	local item = shared.resolve("item", tags.name, item_exists, tags.pds_item_revision)
 	if not item then
 		game.print {"mod-gui.migrated-item", shared.compactify(count), tags.name}
 		return
 	end
-	local quality = shared.resolve("quality", tags.quality or "normal", quality_exists) or "normal"
+	local quality = shared.resolve("quality", tags.quality or "normal", quality_exists, tags.pds_quality_revision) or "normal"
 	M.lock(unit_data, item, quality)
 	unit_data.count = count
 end
@@ -457,8 +455,9 @@ function M.register(entity, tags)
 end
 
 -- Revalidates a stored unit after a configuration change (mod update, prototype migrations).
-function M.migrate(unit_number, unit_data)
+function M.migrate(unit_number, unit_data, item_revision, quality_revision)
 	unit_data.count = unit_data.count or 0
+	unit_data.storage_unit = nil
 	-- Caches: the quality chain, the setting or the power source may have changed.
 	unit_data.power, unit_data.power_factor = nil, nil
 	shared.separate_shared_parts(unit_data)
@@ -473,9 +472,9 @@ function M.migrate(unit_number, unit_data)
 	unit_data.text, unit_data.shown, unit_data.icon, unit_data.icon_quality = nil, nil, nil, nil
 
 	if unit_data.item then
-		local item = shared.resolve("item", unit_data.item, item_exists)
+		local item = shared.resolve("item", unit_data.item, item_exists, item_revision)
 		if item then
-			local quality = shared.resolve("quality", unit_data.quality or "normal", quality_exists)
+			local quality = shared.resolve("quality", unit_data.quality or "normal", quality_exists, quality_revision)
 			if not quality then
 				log("memory unit " .. unit_number .. ": quality " .. tostring(unit_data.quality) .. " removed, contents kept as normal")
 				quality = "normal"
@@ -538,7 +537,8 @@ function M.pack(unit_data, entity, buffer)
 		count = 1,
 		quality = entity.quality.name,
 		health = entity.health / entity.max_health,
-		tags = {name = item, count = count, quality = unit_data.quality},
+		tags = {name = item, count = count, quality = unit_data.quality,
+			pds_item_revision = shared.revision("item"), pds_quality_revision = shared.revision("quality")},
 		custom_description = {
 			"item-description.memory-unit-with-tags",
 			shared.compactify(count),

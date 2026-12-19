@@ -20,13 +20,15 @@ local function setup()
 	storage.blank_gui_inventories = storage.blank_gui_inventories or {}
 	storage.open_guis = storage.open_guis or {}
 
-	if remote.interfaces["PickerDollies"] then
+	local picker = remote.interfaces["PickerDollies"]
+	if picker and picker.add_blacklist_name then
 		for _, name in ipairs(item_unit.names) do
 			remote.call("PickerDollies", "add_blacklist_name", name, true)
 		end
-		remote.call("PickerDollies", "add_blacklist_name", item_unit.combinator_name, true)
-		remote.call("PickerDollies", "add_blacklist_name", fluid_unit.name, true)
-		remote.call("PickerDollies", "add_blacklist_name", fluid_unit.combinator_name, true)
+		for _, name in ipairs({fluid_unit.name, item_unit.combinator_name, fluid_unit.combinator_name,
+			item_unit.powersource_name, fluid_unit.powersource_name, archive.power_name}) do
+			remote.call("PickerDollies", "add_blacklist_name", name, true)
+		end
 	end
 end
 
@@ -79,13 +81,14 @@ script.on_configuration_changed(function(changes)
 	registry.invalidate(storage.fluid_units)
 	shared.reset_power_multiplier()
 	shared.reset_indicators()
-	local fluid_revision = shared.fluid_revision()
+	local fluid_revision = shared.revision("fluid")
+	local item_revision, quality_revision = shared.revision("item"), shared.revision("quality")
 	shared.record_migrations(changes)
 
 	-- Render objects are rebuilt from scratch.
 	rendering.clear(script.mod_name)
 	for unit_number, unit_data in pairs(storage.units) do
-		item_unit.migrate(unit_number, unit_data)
+		item_unit.migrate(unit_number, unit_data, item_revision, quality_revision)
 	end
 	for unit_number, unit_data in pairs(storage.fluid_units) do
 		fluid_unit.migrate(unit_number, unit_data, fluid_revision)
@@ -118,7 +121,11 @@ local function clear_ghost_tags(ghost)
 	local tags = ghost.tags
 	if not (tags and (tags.name ~= nil or tags.count ~= nil)) then return end
 	tags.name, tags.count = nil, nil
-	if ghost.ghost_name == fluid_unit.name then tags.temperature, tags.pds_fluid_revision = nil, nil else tags.quality = nil end
+	if ghost.ghost_name == fluid_unit.name then
+		tags.temperature, tags.pds_fluid_revision = nil, nil
+	else
+		tags.quality, tags.pds_item_revision, tags.pds_quality_revision = nil, nil, nil
+	end
 	ghost.tags = next(tags) and tags or nil
 end
 
@@ -147,7 +154,7 @@ local function on_created(event)
 	if event.consumed_items then
 		stack = event.consumed_items.find_item_stack{name = packed_name, quality = entity.quality.name}
 	end
-	local tags = stack and stack.valid_for_read and stack.name == packed_name and stack.tags or nil
+	local tags = stack and stack.valid and stack.valid_for_read and stack.name == packed_name and stack.tags or nil
 	kind.register(entity, tags)
 end
 
@@ -161,6 +168,7 @@ clone_filter[#clone_filter + 1] = {filter = "name", name = archive.power_name}
 local fluid_parts = {[fluid_unit.name] = true, [fluid_unit.powersource_name] = true, [fluid_unit.combinator_name] = true}
 script.on_event(defines.events.on_entity_cloned, function(event)
 	local source, destination = event.source, event.destination
+	if not (source.valid and destination.valid) then return end
 	if source.name == archive.power_name then
 		destination.destroy()
 	elseif fluid_parts[source.name] then
@@ -230,6 +238,7 @@ script.on_event(defines.events.on_marked_for_deconstruction, pre_mined, unit_fil
 script.on_event(defines.events.on_space_platform_pre_mined, pre_mined, unit_filter)
 script.on_event(defines.events.on_marked_for_upgrade, function(event)
 	local entity = event.entity
+	if not entity.valid then return end
 	local unit = storage.units[entity.unit_number]
 	if not unit or not unit.archive_guard then return end
 	local player = event.player_index and game.get_player(event.player_index)
@@ -280,4 +289,5 @@ script.on_event(defines.events.on_gui_checked_state_changed, gui.on_gui_checked_
 script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, gui.on_display_changed)
 script.on_event(defines.events.on_gui_opened, gui.on_gui_opened)
 script.on_event(defines.events.on_gui_closed, gui.on_gui_closed)
-script.on_event(defines.events.on_player_changed_surface, gui.on_player_changed_surface)
+script.on_event({defines.events.on_player_changed_surface, defines.events.on_player_changed_force}, gui.on_player_changed_surface)
+script.on_event(defines.events.on_player_controller_changed, gui.on_display_changed)

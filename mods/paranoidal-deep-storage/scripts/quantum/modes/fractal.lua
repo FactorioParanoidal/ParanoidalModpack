@@ -19,8 +19,8 @@ function M.draw(p,s,detail)
 		local next_bend=.24+.085*sin((address+1)*1.41421356237+seed)
 		for sector=0,5 do
 			local axis=sector*pi/3
+			local ax,ay=point(radius*.47,axis)
 			for mirror=-1,1,2 do
-				local ax,ay=point(radius*.47,axis)
 				local bx,by=point(radius*.95,axis+mirror*bend)
 				local cx,cy=point(radius*.66,axis+mirror*pi/6)
 				local dx,dy=point(radius*waist,axis+mirror*bend*.45)

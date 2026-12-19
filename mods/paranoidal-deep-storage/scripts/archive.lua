@@ -12,7 +12,7 @@ local handler
 
 function M.researched(force)
 	local tech = force.technologies[M.technology]
-	return tech and tech.researched
+	return tech ~= nil and tech.researched
 end
 
 function M.level(force)
@@ -33,7 +33,7 @@ end
 
 function M.auto_unlocked(force)
 	local tech = force.technologies[M.auto]
-	return tech and tech.researched and M.researched(force)
+	return tech ~= nil and tech.researched and M.researched(force)
 end
 
 -- Parse decimal groups as digits, not floating-point multiplication: protect
@@ -101,11 +101,8 @@ function M.available(unit, operation, sample)
 		local first = contents[1]
 		physical = first and first.count or 0
 		if contents[2] or first and (first.name ~= unit.item or first.quality ~= unit.quality) then physical = false end
-		if physical and physical > 0 and not unit.output_only then
-			for i = 1, #inv do
-				local stack = inv[i]
-				if stack.valid_for_read and not shared.storable_stack(stack) then physical = false; break end
-			end
+		if physical and physical > 0 and not unit.output_only and shared.unsafe_item(inv, sample) then
+			physical = false
 		end
 		if sample then sample.archive_physical = physical end
 	end
@@ -390,9 +387,12 @@ end
 
 function M.forget(number, unit)
 	local job = unit.archive_job
-	if not job then return end
-	if job.source and job.source.valid then job.source.destroy() end
-	if storage.pds_archive_jobs then storage.pds_archive_jobs[number] = nil end
+	if job and job.source and job.source.valid then job.source.destroy() end
+	local jobs = storage.pds_archive_jobs
+	if jobs and jobs[number] then
+		jobs[number] = nil
+		if not next(jobs) then M.sync() end
+	end
 end
 
 function M.clone_buffer(source, clone)
@@ -436,10 +436,8 @@ handler = function()
 	for number in pairs(jobs) do
 		local unit = storage.units[number]
 		if unit and unit.entity.valid and unit.archive_job then pay(unit, unit.archive_job)
-		else
-			if unit then M.forget(number, unit) end
-			jobs[number] = nil
-		end
+		elseif unit then M.forget(number, unit)
+		else jobs[number] = nil end
 	end
 	if not next(jobs) then M.sync() end
 end

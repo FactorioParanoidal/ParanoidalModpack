@@ -81,13 +81,10 @@ function M.layers(mode, description, previous, pass)
 	accent = atlas.rotate(accent, phase)
 	if cache.pigment ~= pigment or cache.accent ~= accent then
 		local tiles = cache.material:tiles(pigment)
-		cache.colored = cache.detail:tiles(accent, tiles, tiles)
-		local frame = tiles
-		if mode.mark and amount~=0 then
-			frame = {}
-			for k,v in pairs(tiles) do frame[k]=v end
-		end
-		cache.frame = framed(frame)
+		cache.detail:tiles(accent, tiles, tiles)
+		-- A mark merges coverage and exposure by OR. Under the bezel these
+		-- already include the datum; only its final ink needs restoring.
+		cache.frame = framed(tiles)
 		cache.pigment,cache.accent = pigment,accent
 	end
 	if not mode.mark or amount==0 then return cache.frame,cache,empty end
@@ -96,13 +93,11 @@ function M.layers(mode, description, previous, pass)
 	local material_mark = mode.mark_material and Paint.new(field_height) or nil
 	mode.mark(mark,description,cache.shape,material_mark)
 	local overrides = {}
-	if material_mark then material_mark:tiles(pigment,overrides,cache.colored) end
-	mark:tiles(accent,overrides,overrides,cache.colored)
+	if material_mark then material_mark:tiles(pigment,overrides,cache.frame) end
+	mark:tiles(accent,overrides,overrides,cache.frame)
 	for k,id in pairs(overrides) do
-		local datum = bezel_tiles[k]
-		if datum then
-			local mask = bit32.bor(atlas.pattern(id),atlas.pattern(datum))
-			id = atlas.tile(atlas.vacuum,mask,atlas.exposure(id)==1 or atlas.exposure(datum)==1)
+		if bezel_tiles[k] then
+			id = atlas.tile(atlas.vacuum,atlas.pattern(id),atlas.exposure(id)==1)
 			overrides[k] = id
 		end
 		if id==cache.frame[k] then overrides[k]=nil end

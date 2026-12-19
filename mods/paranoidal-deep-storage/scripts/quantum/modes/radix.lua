@@ -25,10 +25,18 @@ end
 
 function M.empty(p) carrier(p) end
 
+-- Only the 24 displayed bits and the overflow notch affect geometry. Colour,
+-- label and flow still use the original, unrounded stock.
+function M.shape_key(s)
+	local low = max(0, (s.tier or 0) - slots + 1)
+	return floor(s.amount / 2 ^ low) + (low > 0 and 2 ^ slots or 0)
+end
+
 function M.draw(p, s)
 	carrier(p)
-	local low = max(0, (s.tier or 0) - slots + 1)
-	local bits = floor(s.amount / 2 ^ low)
+	local key = M.shape_key(s)
+	local overflow = key >= 2 ^ slots
+	local bits = overflow and key - 2 ^ slots or key
 	for i = 0, slots - 1 do
 		local x, y = position(i)
 		if bits % 2 == 1 then
@@ -44,7 +52,7 @@ function M.draw(p, s)
 		end
 		bits = floor(bits / 2)
 	end
-	if low > 0 then
+	if overflow then
 		p:line(59, 25, 61, 27)
 		p:line(61, 27, 59, 29)
 	elseif s.amount < 1 then

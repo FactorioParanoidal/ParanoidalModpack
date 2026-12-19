@@ -28,7 +28,7 @@ local function remember(cells,k,widget,span)
 	for i=k+1,k+span-1 do cells[i]=k end
 end
 function M.attach(screen)
-	local state={rows=screen.children,cells={},tiles={},paths={},previous={},used=0}
+	local state={rows=screen.children,cells={},tiles={},paths={},previous={},used=0,dirty={},seen={},splits={}}
 	for y,row in ipairs(state.rows) do
 		for _,widget in ipairs(row.children) do
 			local tags=widget.tags
@@ -64,9 +64,15 @@ local function single(state,k)
 	if right>0 then add(state,row,k+1,index+1,right,0) end
 	return widget
 end
-local function differences(dirty,now,old)
-	for k,v in pairs(now) do if old[k]~=v then dirty[k]=true end end
-	for k in pairs(old) do if not now[k] then dirty[k]=true end end
+-- A full redraw can touch all 1280 keys. Keep a dense work list so that a
+-- subsequent moving dot need not walk the capacity of that old hash table.
+local function differences(dirty,seen,now,old)
+	for k,v in pairs(now) do
+		if old[k]~=v and not seen[k] then seen[k]=true;dirty[#dirty+1]=k end
+	end
+	for k in pairs(old) do
+		if not now[k] and not seen[k] then seen[k]=true;dirty[#dirty+1]=k end
+	end
 end
 local empty={}
 function M.update(state,base,power,motion,mark)
@@ -99,26 +105,31 @@ function M.update(state,base,power,motion,mark)
 			end
 		end
 	else
-		local dirty={}
-		if base~=state.base then differences(dirty,base,state.base) end
-		if power~=state.power then differences(dirty,power,state.power) end
-		if motion~=state.motion then differences(dirty,motion,state.motion) end
-		if mark~=state.mark then differences(dirty,mark,state.mark) end
-		local splits
-		for k in pairs(dirty) do
+		local dirty,seen,splits=state.dirty,state.seen,state.splits
+		if base~=state.base then differences(dirty,seen,base,state.base) end
+		if power~=state.power then differences(dirty,seen,power,state.power) end
+		if motion~=state.motion then differences(dirty,seen,motion,state.motion) end
+		if mark~=state.mark then differences(dirty,seen,mark,state.mark) end
+		for i=1,#dirty do
+			local k=dirty[i]
+			dirty[i],seen[k]=nil,nil
 			local id=motion[k] or power[k] or mark[k] or base[k] or 0
 			local old=state.tiles[k]
 			if old~=id then
 				state.tiles[k]=id
 				local cell=cells[k]
 				if old~=0 or (type(cell)~="number" and cells[k+1]~=k) then cell.sprite=path(state,id)
-				else splits=splits or {};splits[#splits+1]=k end
+				else splits[#splits+1]=k end
 			end
 		end
 		-- Widget creation assigns observable GUI indices. Match cold reattachment order.
-		if splits then
+		if splits[1] then
 			table.sort(splits)
-			for _,k in ipairs(splits) do single(state,k).sprite=path(state,state.tiles[k]) end
+			for i=1,#splits do
+				local k=splits[i]
+				single(state,k).sprite=path(state,state.tiles[k])
+				splits[i]=nil
+			end
 		end
 	end
 	state.base,state.power,state.motion,state.mark=base,power,motion,mark

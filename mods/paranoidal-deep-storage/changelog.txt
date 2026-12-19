@@ -11,6 +11,8 @@ Date: 2026-11-01
     - Use the press artwork and native pictograms for archive actions, show elapsed dates in days/hours/minutes, and confirm packing and unpacking with an exact item count only.
     - Research cold item archiving and infinite acceleration. Temporarily lock exchange to pack or unpack a party, with powered progress, cancellation, and a separate cold-storage demand.
   Optimizations:
+    - Share physical stack observations within one window refresh. Keep fresh reads for transfers and archive starts.
+    - Reuse sparse renderer work lists and the gravity grid, draw both halves of the interference pattern from one field, and avoid copying the full frame for fine marks.
     - Merge filled polygon spans one tile row at a time in the quantum display. Keep the original intersection rounding and shared brightness bit.
     - Read display geometry and window tags once when fitting a storage window or checking for a layout change.
     - Skip work-buffer writes on a dry tick and compute archive energy and duration only when starting work.
@@ -32,6 +34,8 @@ Date: 2026-11-01
     - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
     - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
   Bugfixes:
+    - Track item and quality rename epochs on packed units as well as fluid renames. Reapply the locked storage filter independently of power.
+    - Drop obsolete windows on force changes and respect the tank's native filter decision when assigning a new fluid.
     - Keep worn or instance-bearing items out of numeric storage and archive transfers; leave physical stacks intact for recovery.
     - Mark newly packed fluids with their migration revision so recorded renames do not affect stock packed later under a reused name.
     - Inspecting a packed unit during its build event no longer consumes its contents as an empty body. A fluid deconstruction mark no longer drains neighbouring tanks before actual mining.

@@ -15,11 +15,11 @@ local function axis(p)
 	for x = 4, 52, 6 do p:pixel(x, 34, 1) end
 end
 
-local function coordinates(value)
-	local t = 1 - value.ago / horizon
+local function coordinates(age, amount)
+	local t = 1 - age / horizon
 	local x = 4 + 43 * t
-	local y = height(value.n) + (t - 0.5) * 5.5
-	local lean = value.n > 0 and Q.band(value.n, 8) or 0
+	local y = height(amount) + (t - 0.5) * 5.5
+	local lean = amount > 0 and Q.band(amount, 8) or 0
 	local w = 5 + 0.79 * lean
 	return x, y, x + w, y - 2.5 - 0.83 * lean
 end
@@ -33,26 +33,25 @@ end
 
 function M.draw(p, s, detail)
 	axis(p)
-	local points, range = {}, 1
-	for _, value in ipairs(s.history) do
-		local age = s.tick - value.tick
-		if age > 0 and age <= horizon then
-			points[#points + 1] = {ago = age, n = value.amount}
-			range = max(range, abs(value.amount - s.amount))
-		end
-	end
-	if #s.history == 0 and s.amount == 0 then return end -- awaiting a reading, not an invented zero
-	points[#points + 1] = {ago = 0, n = s.amount}
+	local history = s.history
+	if #history == 0 and s.amount == 0 then return end -- awaiting a reading, not an invented zero
+	-- Observations are chronological; the last point is always the live sample.
+	local first, last, range = 1, #history, 1
+	while first <= last and s.tick - history[first].tick > horizon do first = first + 1 end
+	while last >= first and history[last].tick >= s.tick do last = last - 1 end
+	for i = first, last do range = max(range, abs(history[i].amount - s.amount)) end
 
 	local ax, ay, bx, by, ago, station, zoom_y
-	for _, value in ipairs(points) do
-		local x, y, back_x, back_y = coordinates(value)
+	for i = first, last + 1 do
+		local point = i <= last and history[i]
+		local age, amount = point and s.tick - point.tick or 0, point and point.amount or s.amount
+		local x, y, back_x, back_y = coordinates(age, amount)
 		local column = floor(x / 5)
-		local adjacent = ago and ago - value.ago <= model.sample_period * 1.5
+		local adjacent = ago and ago - age <= model.sample_period * 1.5
 		p:pixel(x, y, 2)
 		p:pixel(back_x, back_y, 1)
-		if column ~= station or value.ago == 0 then
-			slab(p, x, y, back_x, back_y, value.ago == 0 and 2 or 1)
+		if column ~= station or age == 0 then
+			slab(p, x, y, back_x, back_y, age == 0 and 2 or 1)
 			station = column
 		end
 		if adjacent then
@@ -61,11 +60,11 @@ function M.draw(p, s, detail)
 		end
 
 		-- This second signal uses only measured deviation. The datum is current stock, not zero.
-		local level = 29 - 4.5 * ((value.n - s.amount) / range)
+		local level = 29 - 4.5 * ((amount - s.amount) / range)
 		detail:pixel(x, level, 2)
 		if adjacent then detail:line(ax, zoom_y, x, level, 2) end
 		if abs(level - 29) >= 0.5 then detail:line(x, 29, x, level, 1, true) end
-		ax, ay, bx, by, ago, zoom_y = x, y, back_x, back_y, value.ago, level
+		ax, ay, bx, by, ago, zoom_y = x, y, back_x, back_y, age, level
 	end
 
 	-- Accented shoulder on the newest terrace. Its shear is the fine part of the stock reading.

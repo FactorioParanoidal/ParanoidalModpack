@@ -139,17 +139,20 @@ function M.render(player, root, view, sample, tick, pass)
 	track.tick = tick
 	local proto = sample.prototype
 	local identity = proto and (proto.name .. ":" .. (sample.quality or "")) or nil
+	local subgroup = proto and proto.subgroup
+	local group = subgroup and subgroup.name
 	local changed = track.identity ~= identity or track.pending ~= sample.pending or not track.signature
+		or track.group ~= group or track.signature.fluid ~= (sample.fluid == true)
 	if changed then
-		local group = proto and proto.subgroup
-		track.signature = model.signature(proto and proto.name, group and group.name, sample.fluid)
-		track.pending = sample.pending
+		track.signature = model.signature(proto and proto.name, group, sample.fluid)
+		track.group, track.pending = group, sample.pending
 	end
 
 	sample.amount = model.finite_stock(sample.amount)
 	local history_changed = false
 	if sample.pending then
 		track.identity, track.history, track.rate = nil, nil, nil
+		track.settled, track.steady_since, track.still_history = nil, nil, nil
 	else
 		history_changed = model.observe(track, tick, identity, sample.amount, sample.fluid and shared.epsilon or 0)
 	end
@@ -212,7 +215,7 @@ end
 
 function M.invalidate(player, root, view)
 	M.end_view(player.index, root.index)
-	if view then view.track = nil end
+	if view then view.track, view.draw, view.labels = nil, nil, nil end
 end
 
 return M

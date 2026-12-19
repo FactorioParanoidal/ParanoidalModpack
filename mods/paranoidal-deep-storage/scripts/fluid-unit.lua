@@ -79,9 +79,9 @@ local function cool_owned_buffer(unit_data, entity, amount, temperature)
 	-- Never use it if another storage owns any of that fluid.
 	if not segment or segment.amount ~= amount then return amount, temperature end
 	entity.set_fluid(1, {name=unit_data.item, amount=amount, temperature=unit_data.temperature})
-	local now, temperature = M.buffer(unit_data)
+	local now, actual_temperature = M.buffer(unit_data)
 	if amount ~= now then unit_data.count = unit_data.count + (amount - now) end
-	return now, temperature
+	return now, actual_temperature
 end
 
 function M.render_animation(unit_data)
@@ -114,6 +114,16 @@ function M.lock(unit_data, fluid, temperature, filter_set)
 	M.render_animation(unit_data)
 end
 
+-- A new lock can be refused by the native segment. Do not publish a selection
+-- which the tank did not accept. Existing packed balances keep their identity.
+function M.try_lock(unit_data, fluid, temperature)
+	local entity = unit_data.entity
+	local current = entity.get_fluid_filter(1)
+	if not (current and current.name == fluid) and not entity.set_fluid_filter(1, fluid) then return false end
+	M.lock(unit_data, fluid, temperature, true)
+	return true
+end
+
 -- Back to an empty unit without a filter. The counter is dropped: callers make sure it is empty
 -- or that its fluid no longer exists.
 function M.reset(unit_data)
@@ -132,8 +142,7 @@ end
 function M.detect_item(unit_data)
 	local fluid = unit_data.entity.get_fluid(1)
 	if not fluid then return false end
-	M.lock(unit_data, fluid.name, fluid.temperature)
-	return true
+	return M.try_lock(unit_data, fluid.name, fluid.temperature)
 end
 
 -- Drops the record and the hidden parts. `lost`: the unit vanished without an event (logged).
@@ -259,13 +268,15 @@ end
 
 -- Contents of a packed unit. Renamed fluids follow recorded migrations.
 function M.restore_from_tags(unit_data, tags)
-	local count = tonumber(tags.count) or 0
-	local fluid = shared.resolve_fluid(tags.name, fluid_exists, tags.pds_fluid_revision)
+	local count = shared.packed_amount(tags.count)
+	local fluid = shared.resolve("fluid", tags.name, fluid_exists, tags.pds_fluid_revision)
 	if not fluid then
 		game.print {"mod-gui.migrated-fluid", shared.compactify(count), tags.name}
 		return
 	end
-	M.lock(unit_data, fluid, tonumber(tags.temperature))
+	local temperature = tonumber(tags.temperature)
+	if temperature and (temperature ~= temperature or math.abs(temperature) == math.huge) then temperature = nil end
+	M.lock(unit_data, fluid, temperature)
 	unit_data.count = count
 end
 
@@ -319,7 +330,7 @@ function M.migrate(unit_number, unit_data, revision_before_change)
 
 	if unit_data.item then
 		local old = unit_data.item
-		local fluid = shared.resolve_fluid(old, fluid_exists, revision_before_change)
+		local fluid = shared.resolve("fluid", old, fluid_exists, revision_before_change)
 		local filter_set
 		if fluid and fluid ~= old and fluid_exists(old) then
 			local native = entity.get_fluid(1)
@@ -374,7 +385,7 @@ function M.pack(unit_data, entity, buffer)
 		count = 1,
 		quality = entity.quality.name,
 		health = entity.health / entity.max_health,
-		tags = {name = item, count = count, temperature = temperature, pds_fluid_revision = shared.fluid_revision()},
+		tags = {name = item, count = count, temperature = temperature, pds_fluid_revision = shared.revision("fluid")},
 		custom_description = {
 			"item-description.fluid-memory-unit-with-tags",
 			shared.compactify(count),

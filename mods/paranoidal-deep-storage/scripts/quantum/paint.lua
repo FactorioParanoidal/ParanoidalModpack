@@ -20,22 +20,28 @@ function Paint:pixel(x,y,tone)
 	if x>=0 and x<128 and y>=0 and y<self.height then put(self,x,y,tone) end
 end
 -- Liang-Barsky clips even very long crossing segments; no arbitrary length rejection.
+local function edge(p,q,enter,leave)
+	if p==0 then
+		if q>=0 then return enter,leave end
+		return nil
+	end
+	local r=q/p
+	if p<0 then
+		if r<=leave then return max(enter,r),leave end
+	elseif r>=enter then return enter,min(leave,r) end
+end
 local function clip(x,y,dx,dy,height)
-	local enter,leave=0,1
-	local function edge(p,q)
-		if p==0 then return q>=0 end
-		local r=q/p
-		if p<0 then if r>leave then return false end; enter=max(enter,r)
-		else if r<enter then return false end; leave=min(leave,r) end
-		return true
-	end
-	if edge(-dx,x) and edge(dx,127-x) and edge(-dy,y) and edge(dy,height-1-y) then
-		return x+enter*dx,y+enter*dy,x+leave*dx,y+leave*dy
-	end
+	local enter,leave=edge(-dx,x,0,1)
+	if enter then enter,leave=edge(dx,127-x,enter,leave) end
+	if enter then enter,leave=edge(-dy,y,enter,leave) end
+	if enter then enter,leave=edge(dy,height-1-y,enter,leave) end
+	if enter then return x+enter*dx,y+enter*dy,x+leave*dx,y+leave*dy end
 end
 function Paint:line(x0,y0,x1,y1,tone,dotted)
 	x0,y0,x1,y1=x0*2,y0*2,x1*2,y1*2
 	if x0<0 or y0<0 or x1<0 or y1<0 or x0>127 or x1>127 or y0>self.height-1 or y1>self.height-1 then
+		if (x0<0 and x1<0) or (y0<0 and y1<0) or (x0>127 and x1>127)
+			or (y0>self.height-1 and y1>self.height-1) then return end
 		x0,y0,x1,y1=clip(x0,y0,x1-x0,y1-y0,self.height)
 		if not x0 then return end
 	end

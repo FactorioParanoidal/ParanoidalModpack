@@ -7,6 +7,11 @@ local sin,cos,pi,floor=math.sin,math.cos,math.pi,math.floor
 local tau=2*pi
 local nx,ny=48,32
 local left,top,dx,dy=-2.6,-1.55,5.2/nx,3.1/ny
+-- The fixed grid is synchronous scratch. Contours and viewer state never
+-- retain it, and the complete grid is populated before crossing detection.
+local xs,ys,values={},{},{}
+for i=0,nx do xs[i]=left+dx*i end
+for j=0,ny do ys[j]=top+dy*j end
 local function project(x,y) return 31.5+11*x,17.5+10.5*y end
 function M.prepare(amount,magnitude)
 	return {phase=floor(math.fmod(amount,8191)/8191*256)%256,
@@ -65,9 +70,8 @@ function M.draw(p,s,detail)
 			return project(x,y2)
 		end,40,1)
 	end
-	local values={}
 	for j=0,ny do for i=0,nx do
-		local v=determinant(left+dx*i,top+dy*j,wells)
+		local v=determinant(xs[i],ys[j],wells)
 		values[j*(nx+1)+i+1]=v==0 and 1e-12 or v
 	end end
 	local nodes={}
@@ -103,7 +107,7 @@ function M.draw(p,s,detail)
 	for j=0,ny-1 do for i=0,nx-1 do
 		local k=j*(nx+1)+i+1
 		local a,b,c,d=values[k],values[k+1],values[k+nx+2],values[k+nx+1]
-		local x,y=left+i*dx,top+j*dy
+		local x,y=xs[i],ys[j]
 		local count=0
 		if (a>0)~=(b>0) then count=count+1;edges[count]=crossing(j*nx+i+1,x,y,a,x+dx,y,b) end
 		if (b>0)~=(c>0) then count=count+1;edges[count]=crossing(vertical+j*(nx+1)+i+2,x+dx,y,b,x+dx,y+dy,c) end

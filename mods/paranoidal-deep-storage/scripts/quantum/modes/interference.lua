@@ -4,6 +4,9 @@ local M = {id = "interference", base = 2, hue = 4, quantized = 512}
 local cos, sqrt, sin, pi = math.cos, math.sqrt, math.sin, math.pi
 local ceil, floor, max, min = math.ceil, math.floor, math.max, math.min
 local attenuation = 128
+-- One column per half-pixel. Overwrite the entire active range before use;
+-- only the resulting raster leaves this synchronous draw.
+local normal_x, left_squared, right_squared = {}, {}, {}
 
 function M.empty(p)
 	p:ring(31, 18, 15, 8, 1, true)
@@ -24,17 +27,26 @@ function M.draw(p, s)
 	local frequency = 1.14 + 0.50 * g
 	-- No point outside this rectangle can pass the ellipse test below.
 	local left, right = max(2, ceil((31 - rx)*2)/2), min(61, floor((31 + rx)*2)/2)
-	for y = max(2, ceil((18 - ry)*2)/2), min(34, floor((18 + ry)*2)/2), 0.5 do
+	for column = left*2, right*2 do
+		local u = column/2-31
+		normal_x[column], left_squared[column], right_squared[column] = (u/rx)^2, (u+gap)^2, (u-gap)^2
+	end
+	-- Both distances and the envelope depend on v² only. The clipping
+	-- interval [2,34] has the same centre as the wave sources.
+	for y = max(2, ceil((18 - ry)*2)/2), 18, 0.5 do
 		local v = y-18
 		local normal_y, y2 = (v/ry)^2, (v*stretch)^2
-		for x = left, right, 0.5 do
-			local u = x-31
-			local bound = (u / rx)^2 + normal_y
+		for column = left*2, right*2 do
+			local bound = normal_x[column] + normal_y
 			if bound <= 1 then
-				local a = sqrt((u + gap) ^ 2 + y2)
-				local b = sqrt((u - gap) ^ 2 + y2)
+				local a = sqrt(left_squared[column] + y2)
+				local b = sqrt(right_squared[column] + y2)
 				local amplitude = (cos(a * frequency) + cos(b * frequency + detune)) * (1 - 0.44 * bound)
-				if amplitude > 0.54 then p:pixel(x, y, amplitude > 1.2 and 2 or 1) end
+				if amplitude > 0.54 then
+					local tone = amplitude > 1.2 and 2 or 1
+					p:pixel(column/2, y, tone)
+					if y ~= 18 then p:pixel(column/2, 36-y, tone) end
+				end
 			end
 		end
 	end

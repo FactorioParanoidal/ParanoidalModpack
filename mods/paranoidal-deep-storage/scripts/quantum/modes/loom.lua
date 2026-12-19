@@ -1,7 +1,9 @@
 -- Torus-knot cloth. Crossing ribs become a braid; mature braids form a linked assembly.
 local E=require "scripts.quantum.evolution"
 local M={id="loom",base=3,hue=1,accent_shift=2,quantized=true}
-local sin,cos,pi,min,floor,sqrt=math.sin,math.cos,math.pi,math.min,math.floor,math.sqrt
+local sin,cos,pi,floor,sqrt=math.sin,math.cos,math.pi,math.floor,math.sqrt
+-- Bounded angular scratch, overwritten before use. Only knot centres escape.
+local radial,dx,dy,lift={},{},{},{}
 local function basis(t,age,winding,radius)
 	local a=t*2*pi
 	local lobe_angle=(winding+1)*a
@@ -24,7 +26,6 @@ function M.draw(p,s,detail)
 	-- All strands and assemblies use the same 201 angular samples in this draw.
 	local start=E.clamp(age/2)
 	local winding=2+floor(floor(age)%12/3)
-	local radial,dx,dy,lift={},{},{},{}
 	for i=0,200 do radial[i],dx[i],dy[i],lift[i]=basis(i/200*start,age,winding,radius) end
 	local ribs=12+floor(f*8)+k%3*4
 	-- Rib endpoints differ only in radius offset; reuse both angles and lift.
