@@ -1,5 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
+  Changes:
+    - Paranoidal: isolate factory state, preserve nil remote arguments and returns, and separate diagnostics from optional logging. Use LuaInventory.name and guard invalid objects in debug commands.
+    - Preserve alpha, quality identity, UTF-8 character boundaries and both position formats. Avoid creating intermediate position tables in distance checks.
+    - Share recipe operations across ingredients and results, keep readers non-mutating and make legacy difficulty creation explicit. Preserve fluid constraints, product rolls, quality fields and recipe metadata during compatible edits.
   Locale:
     - Russian hardcoded player-facing text: 116 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2025-09-08
