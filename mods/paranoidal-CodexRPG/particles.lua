@@ -1,116 +1,40 @@
 local random = math.random
-local ceil = math.ceil
-local floor = math.floor
 
-
-function create_stone_particles(surface, count, position,height_mp)
-if not height_mp then height_mp=1 end
-    for x=1,count do
-        surface.create_particle{
-            position = position,
-            name = 'stone-particle-medium',
-            movement = {random(-5, 5) * 0.01, random(-5, 5) * 0.01},
-            frame_speed = 1,
-            vertical_speed = random(12, 14) * 0.01,
-            height = random(9, 11) * 0.1 * height_mp,
-        }
+-- A burst reuses its native call arguments; keep movement, speed and height
+-- draws in their original order, including the extra draw per entrail.
+local function burst(name, spread, frame_speed, low, high, h_min, h_max, variant)
+    return function(surface, count, position, height_mp)
+        height_mp = height_mp or 1
+        local movement = {}
+        local particle = {name = name, position = position, movement = movement, frame_speed = frame_speed}
+        for _ = 1, count do
+            if variant then particle.name = random(3) == 1 and variant or name end
+            movement[1], movement[2] = random(-spread, spread) * 0.01, random(-spread, spread) * 0.01
+            particle.vertical_speed = random(low, high) * 0.01
+            particle.height = random(h_min, h_max) * 0.1 * height_mp
+            surface.create_particle(particle)
+        end
     end
 end
+create_stone_particles = burst('stone-particle-medium', 5, 1, 12, 14, 9, 11)
+create_blood_particles = burst('blood-particle-carpet', 9, 2, 2, 5, 5, 15)
+create_guts_particles = burst('guts-entrails-particle-small-medium', 9, 2, 2, 5, 5, 15, 'guts-entrails-particle-big')
+create_water_particles = burst('tintable-water-particle', 5, 1, 10, 12, 5, 15)
+create_remnants_particles = burst('explosion-remnants-particle', 5, 1, 10, 12, 5, 15)
 
-
-function create_blood_particles(surface, count, position,height_mp)
-if not height_mp then height_mp=1 end
-    for x=1,count do
-        surface.create_particle({
-            position = position,
-            name = 'blood-particle-carpet', --'blood-particle',
-            movement = {random(-9, 9) * 0.01, random(-9, 9) * 0.01},
-            frame_speed = 2,
-            vertical_speed = random(2, 5) * 0.01,
-            height = random(5, 15) * 0.1 * height_mp,
-        })
+local function drops(surface, origin, count, name, height)
+    local pos, movement = {}, {}
+    local particle = {name = name, position = pos, movement = movement, frame_speed = 1, vertical_speed = 0, height = height or 3}
+    for _ = 1, count do
+        pos.x, pos.y = origin.x + random(0, 1), origin.y + random(0, 1)
+        movement[1], movement[2] = random(-5, 5) * 0.002, random(-5, 5) * 0.002
+        surface.create_particle(particle)
     end
 end
-
-
-function create_guts_particles(surface, count, position,height_mp)
-if not height_mp then height_mp=1 end
-    for x=1,count do
-		local n='guts-entrails-particle-small-medium'
-		if math.random(3)==1 then n='guts-entrails-particle-big' end
-        surface.create_particle({
-            position = position,
-            name = n,
-            movement = {random(-9, 9) * 0.01, random(-9, 9) * 0.01},
-            frame_speed = 2,
-            vertical_speed = random(2, 5) * 0.01,
-            height = random(5, 15) * 0.1 * height_mp,
-        })
-    end
+function create_ceiling_drops(surface, position, count)
+    drops(surface, position, math.ceil(count / 2), 'explosion-remnants-particle')
+    drops(surface, position, count, 'stone-particle')
 end
-
-
-function create_water_particles(surface, count, position,height_mp)
-if not height_mp then height_mp=1 end
-    for x=1,count do
-        surface.create_particle({
-            position = position,
-            name = 'water-particle',
-            movement = {random(-5, 5) * 0.01, random(-5, 5) * 0.01},
-            frame_speed = 1,
-            vertical_speed = random(10, 12) * 0.01,
-            height = random(5, 15) * 0.1 *height_mp,
-        })
-    end
-end
-
-
-function create_remnants_particles(surface, count, position,height_mp)
-if not height_mp then height_mp=1 end
-    for x=1,count do
-        surface.create_particle({
-            position = position,
-            name = 'explosion-remnants-particle',
-            movement = {random(-5, 5) * 0.01, random(-5, 5) * 0.01},
-            frame_speed = 1,
-            vertical_speed = random(10, 12) * 0.01,
-            height = random(5, 15) * 0.1 * height_mp,
-        })
-    end
-end
-
-
---
-local function create_ceiling_prototype(particle, x, y,height)
-if not height then height=3 end
-    return {
-        name = particle,
-        position = {x = x + random(0, 1), y = y + random(0, 1)},
-        movement = {random(-5, 5) * 0.002, random(-5, 5) * 0.002},
-        frame_speed = 1,
-        vertical_speed = 0,
-        height = height
-    }
-end
-
-
-function create_ceiling_drops(surface, position,count)
-    local x = position.x
-    local y = position.y
-    local smoke_scale = ceil(count/2)
-    local stone_scale = count
-   for i = 1, smoke_scale do
-        surface.create_particle( create_ceiling_prototype('explosion-remnants-particle', x, y))
-    end
-    for i = smoke_scale + 1, smoke_scale + stone_scale do
-        surface.create_particle( create_ceiling_prototype('stone-particle', x, y))
-    end
-end
-
-function create_water_drops(surface, position,count,height)
-    local x = position.x
-    local y = position.y
-    for i = 1, count do
-        surface.create_particle( create_ceiling_prototype('water-particle', x, y,height))
-    end
+function create_water_drops(surface, position, count, height)
+    drops(surface, position, count, 'tintable-water-particle', height)
 end

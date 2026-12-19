@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.3.0
+  Bugfixes:
+    - Correct compact number formatting at unit boundaries and for negative values. Use the current water particle for splashes.
   Changes:
     - The migration bridges PMRPGsystem 9.0.5 and RPGsystem 2.0.9 are no longer shipped and are no longer dependencies; the one-time takeover of their progress is removed. Old 2.0 saves are no longer supported: progress saved by PMRPGsystem or RPGsystem 2.0.8 is not carried over.
   Locale:

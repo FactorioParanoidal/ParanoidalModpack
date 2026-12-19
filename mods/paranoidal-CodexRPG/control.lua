@@ -28,25 +28,17 @@ end
 by ProjectMakers (Fork from MFerrari)  
 ]]
 
+local suffix = {"", "k", "m", "g", "t"}
 function shortnumberstring(number)
-    local steps = {
-        {1,""},
-        {1e3,"k"},
-        {1e6,"m"},
-        {1e9,"g"},
-        {1e12,"t"},
-    }
-    for _,b in ipairs(steps) do
-        if b[1] <= number+1 then
-            steps.use = _
-        end
+    local tier = 1
+    while tier < #suffix and math.abs(number) >= 1000 do
+        tier, number = tier + 1, number / 1000
     end
-    local result = string.format("%.1f", number / steps[steps.use][1])
-    if tonumber(result) >= 1e3 and steps.use < #steps then
-        steps.use = steps.use + 1
-        result = string.format("%.1f", tonumber(result) / 1e3)
+    local text = string.format("%.1f", number)
+    if tier < #suffix and math.abs(tonumber(text)) >= 1000 then
+        tier, text = tier + 1, string.format("%.1f", number / 1000)
     end
-    return result .. steps[steps.use][2]
+    return text .. suffix[tier]
 end
 
 function RPG_format_number(number)
