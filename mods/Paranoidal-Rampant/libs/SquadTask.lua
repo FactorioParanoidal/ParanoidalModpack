@@ -108,7 +108,9 @@ function task.issue(map, squad, group, cmd, tick, goal, recall)
     if not task.owns(map, squad, group) or (goal and squad.goal ~= goal) then return end
     local attempt = (squad.commandAttempt or 0) + 1
     squad.commandAttempt, squad.onTheWay, squad.gathered = attempt, true, nil
-    if goal and goal.colonyRecord then goal.commandAttempt = attempt end
+    if goal and (goal.colonyRecord or goal.operation or goal.courier or goal.receipt) then
+        goal.commandAttempt = attempt
+    end
     if recall then
         squad.nextCommandTick = tick + 1
     elseif tick then

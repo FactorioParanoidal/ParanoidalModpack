@@ -10,6 +10,7 @@ local constants = require("Constants")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 local mapUtils = require("MapUtils")
 local aiBrain = require("AIBrain")
+local colonyLife = require("ColonyLife")
 local superHives = require("SuperHives")
 local chunkQueue = require("ChunkQueue")
 local unitUtils = require("UnitUtils")
@@ -543,6 +544,7 @@ function baseUtils.recycleBases(universe)
                 end
             end
             if not belongs or not next(base.chunks) then
+                if belongs and base.brood then colonyLife.retire(map,base) end
                 universe.growingBases[id] = nil
                 if universe.growingBasesIterator == id then universe.growingBasesIterator = nil end
                 if map and map.basesToGrow[id] == base then map.basesToGrow[id] = nil end
@@ -1189,6 +1191,7 @@ function baseUtils.processBase(chunk, map, tick, base)
 	end
 	
 	updateBaseStats(base)
+    if universe.colonyOrders then colonyLife.visit(map,base,chunk,tick) end
 	------- growing
 	local baseCanGrow = false
 	if base.forcedGrowthTick and (base.forcedGrowthTick > tick) then
@@ -1352,7 +1355,11 @@ function baseUtils.resolveBase(map, chunk, tick, origin, factions, preparing)
     else
         rampant = map.hasNonmoddedBiters and chunkPropertyUtils.thisIsNewEnemyPosition(map.universe, chunk.x, chunk.y)
     end
-    return baseUtils.createBase(map, chunk, tick, rampant, preparing)
+    local created = baseUtils.createBase(map, chunk, tick, rampant, preparing)
+    if created and rampant and origin=='build' and colonyLife.enabled(map) then
+        created.offshootEpoch=map.universe.colonyEpoch
+    end
+    return created
 end
 
 function baseUtils.findNewBaseAligment(map, chunk)

@@ -19,6 +19,7 @@ local task = require("SquadTask")
 local constants = require("Constants")
 local aiBrain = require("AIBrain")
 local field = aiBrain.field
+local intel, operations = aiBrain.intel, aiBrain.operations
 local chatNames = require("ChatNames")
 local aiPredicates = require("AIPredicates")
 local unitGroupUtils = require("UnitGroupUtils")
@@ -116,7 +117,7 @@ local FLIGHT_KINDS = {"shore", "outpost", "deep"}
 local kindNames = {}
 local kindScores = {}
 
-local function pickTarget(map, ai, x, y, range, excluded, tick)
+local function pickTarget(map, ai, x, y, range, excluded, tick, source)
     -- learned choice of the kind, then the best target of that kind
     local count = 0
     for i = 1, #FLIGHT_KINDS do
@@ -128,22 +129,28 @@ local function pickTarget(map, ai, x, y, range, excluded, tick)
     end
     local kind = aiBrain.softmaxPick(kindNames, kindScores, count, 0.15, 0.1)
     local escortX = ai.escortUntil > tick and ai.escortX or nil
-    local preferred, preferredScore, backup, backupScore
+    local preferred, preferredScore, backup, backupScore, preferredEscort, backupEscort
+    local advice = source and operations.airAdvice(map,source,tick)
     for _, pick in ipairs(aiBrain.weakCandidates(map, x, y, range, excluded, true, tick)) do
         local entry, c = pick.entry, pick.chunk
         local score = pick.value / (1 + pick.distance / 640) * (0.7 + mRandom() * 0.6)
-        if escortX then
-            local away = aiBrain.distance(c.x + 16, c.y + 16, escortX, ai.escortY)
-            score = score * mMin(2, 0.5 + away / 320)
-        end
-        if not backupScore or score > backupScore then backup, backupScore = entry, score end
-        if (kind == "deep" or (kind == "shore" and entry.shore) or (kind == "outpost" and entry.turrets == 0))
-                and (not preferredScore or score > preferredScore) then
-            preferred, preferredScore = entry, score
+        local priority, escort = operations.airScore(advice,c)
+        if priority > 0 then
+            if priority > 1 then
+                score = score * priority
+            elseif escortX then
+                local away = aiBrain.distance(c.x + 16, c.y + 16, escortX, ai.escortY)
+                score = score * mMin(2, 0.5 + away / 320)
+            end
+            if not backupScore or score > backupScore then backup, backupScore, backupEscort = entry, score, escort end
+            if (escort or kind == "deep" or (kind == "shore" and entry.shore) or (kind == "outpost" and entry.turrets == 0))
+                    and (not preferredScore or score > preferredScore) then
+                preferred, preferredScore, preferredEscort = entry, score, escort
+            end
         end
     end
-    if preferred then return preferred, kind end
-    return backup, "deep"
+    if preferred then return preferred, preferredEscort and 'escort' or kind, preferredEscort end
+    return backup, backupEscort and 'escort' or 'deep', backupEscort
 end
 
 -- the side of the target chunk where water or unscanned land is: flyers come from there
@@ -163,8 +170,16 @@ end
 -- commands
 
 local colonyAir = require("ColonyAir")
-local function strike(map, squad, entry, kind, tick)
+local function strike(map, squad, entry, kind, tick, escort)
     local group = squad.group
+    if not task.owns(map,squad,group) or not field.modeCurrent(map,squad) or not evolutionAllows(map)
+        or not aiPredicates.attackAllowed(map,tick) then return false end
+    if escort then
+        local source=intel.origin(map,squad)
+        local advice=source and operations.airAdvice(map,source,tick)
+        local _,confirmed=operations.airScore(advice,entry.chunk)
+        if confirmed~=escort then return false end
+    end
     local chunk = entry.chunk
     field.note(map, "air-selected", tick)
     local goal = aiBrain.raidGoal(map, entry, tick, true)
@@ -215,6 +230,7 @@ local function strike(map, squad, entry, kind, tick)
     local position = group.position
     local travel = aiBrain.distance(position.x, position.y, tx, ty) / FLYER_SPEED
     squad.flightPhase = "strike"
+    if squad.watch then operations.airborne(map,squad,chunk,tick,escort) end
     squad.flightKind = squad.flightKind or kind
     squad.strikeUntil = tick + mFloor(travel) + STRIKE_TICKS
     if objective then squad.strikeUntil = mMin(squad.strikeUntil, objective.untilTick)
@@ -262,10 +278,10 @@ local function relocateOrReturn(map, squad, tick)
     local losses = squad.losses or 0
     if ((squad.hops or 0) < MAX_HOPS) and (losses < squad.startSize * FLEE_LOSSES) then
         local position = squad.group.position
-        local entry, kind = pickTarget(map, ai, position.x, position.y, HOP_RANGE, squad.hitChunks, tick)
+        local entry, kind, escort = pickTarget(map, ai, position.x, position.y, HOP_RANGE, squad.hitChunks, tick, intel.origin(map,squad))
         if entry then
             squad.hops = (squad.hops or 0) + 1
-            if strike(map, squad, entry, kind, tick) then return end
+            if strike(map, squad, entry, kind, tick, escort) then return end
         end
     end
     goHome(map, squad, tick)
@@ -290,16 +306,41 @@ local function registerFlight(map, group, size, tick)
     if task.register(map, squad) then return squad end
 end
 
+-- A reconnaissance flight crosses the coast and returns instead of
+-- receiving an attack. It occupies the ordinary slot, timeout and payment.
+local function survey(map,squad,point,seat,board,tick)
+    local group=squad.group
+    local attempt=task.issue(map,squad,group,{type=defines.command.go_to_location,
+        destination=point,radius=8,distraction=DEFINES_DISTRACTION_BY_DAMAGE},tick)
+    if not attempt then return false end
+    local w=squad.watch
+    w.aim,w.survey,w.leg=point,true,tick
+    seat.surveyAfter=tick+18000
+    aiBrain.life.count(board,'surveys')
+    squad.returnAfterStrike,squad.flightPhase=true,'strike'
+    squad.strikeUntil=tick+600+mFloor(aiBrain.distance(group.position.x,group.position.y,point.x,point.y)/FLYER_SPEED)
+    task.start(map,squad,group,attempt)
+    return true
+end
+
 -- first order of a new flight; false if there is nothing to strike (the flight is disbanded)
 local function launch(map, squad, tick)
     local ai = aiBrain.getMapAI(map)
     local position = squad.group.position
-    local entry, kind = pickTarget(map, ai, position.x, position.y, FLIGHT_RANGE, nil, tick)
+    local entry, kind, escort = pickTarget(map, ai, position.x, position.y, FLIGHT_RANGE, nil, tick, intel.origin(map,squad))
     if not entry then
         squad.disbandTick = tick
         return false
     end
-    if strike(map, squad, entry, kind, tick) then return true end
+    if not escort and not squad.flightPhase and squad.watch then
+        local point,seat,board=operations.survey(map,squad,entry,tick)
+        if point and aiPredicates.attackAllowed(map,tick) then
+            if survey(map,squad,point,seat,board,tick) then return true end
+            squad.disbandTick=tick
+            return false
+        end
+    end
+    if strike(map, squad, entry, kind, tick, escort) then return true end
     squad.disbandTick = tick
     return false
 end
@@ -334,7 +375,8 @@ function flyerAI.splitFlight(map, squad)
     local tick = game.tick
     local ai = aiBrain.getMapAI(map)
     local origin = flyers[1].position
-    local entry, kind = pickTarget(map, ai, origin.x, origin.y, FLIGHT_RANGE, nil, tick)
+    local source = intel.origin(map,squad)
+    local entry, kind, escort = pickTarget(map, ai, origin.x, origin.y, FLIGHT_RANGE, nil, tick, source)
     if not entry or not aiPredicates.attackAllowed(map, tick) then return end
     if count == #members then
         local units = count + countPackedUnits(universe, flyers)
@@ -345,10 +387,12 @@ function flyerAI.splitFlight(map, squad)
         squad.goal, squad.pendingGoal = nil, nil
         squad.flight, squad.excluded = true, true
         squad.startSize = units
+        squad.watch = nil
+        if source then intel.assign(map,squad,source,tick,true) end
         squad.hitChunks, squad.hops = {}, 0
         squad.originPosition = origin
         squad.disbandTick = tick + 20 * 3600
-        strike(map, squad, entry, kind, tick)
+        if not strike(map,squad,entry,kind,tick,escort) then squad.disbandTick=tick end
         return
     end
     local flightGroup = task.create(map, origin, group.force)
@@ -369,8 +413,10 @@ function flyerAI.splitFlight(map, squad)
     if not flight then return end
     if squad.startSize then
         squad.startSize = mMax(1, squad.startSize - units)
+        if squad.watch then squad.watch.size=squad.startSize end
     end
-    strike(map, flight, entry, kind, tick)
+    if source then intel.assign(map,flight,source,tick,true) end
+    if not strike(map,flight,entry,kind,tick,escort) then flight.disbandTick=tick end
 end
 
 local flyerQuery = {position = {0, 0}, radius = GATHER_RADIUS, force = "enemy", type = "unit", name = nil, limit = GATHER_LIMIT}
@@ -445,6 +491,7 @@ local function tryLaunch(map, tick)
     if joined < MIN_FLIGHT_SIZE or map.points < cost then group.destroy(); return end
     local flight = registerFlight(map, group, units, tick)
     if not flight then return end
+    if universe.colonyOrders then intel.assign(map,flight,chunk,tick,true) end
     if launch(map, flight, tick) then
         field.launch(map, chunk, tick)
         ai.lastFlightTick = tick
@@ -491,6 +538,13 @@ function flyerAI.dispatch(map, squad, members)
         return
     end
     local phase = squad.flightPhase
+    local w=squad.watch
+    if w and w.survey and ((phase=='strike' and not w.seen) or (phase=='return' and w.packet)) then
+        -- A native flight can reach the shore or its nest between two
+        -- rotation slots. Use the same scan allowance before turning home.
+        w.next,w.scanAfter=tick,nil
+        intel.step(map,squad,tick)
+    end
     if phase == "return" then
         squad.disbandTick = tick     -- home: the flyers idle at the nests again
     elseif phase == "strike" then

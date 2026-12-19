@@ -546,6 +546,13 @@ data:extend({
 
         {
             type = "bool-setting",
+            name = "rampantFixed--campaignPacing",
+            setting_type = "runtime-global",
+            default_value = false,
+            order = "m[total]-0bc[ai]"
+        },
+        {
+            type = "bool-setting",
             name = "rampantFixed--champions",
             setting_type = "runtime-global",
             default_value = true,

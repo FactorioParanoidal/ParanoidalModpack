@@ -38,6 +38,8 @@ local champions = {}
 
 local constants = require("Constants")
 local aiBrain = require("AIBrain")
+local roles = require("FrontRoles")
+local operations = require("FrontOperations")
 local engineGroupHelpers = require("EngineGroupHelpers")
 local superHives = require("SuperHives")
 
@@ -709,7 +711,7 @@ end
 local function attackAgain(map, record, tick)
     record.state = "attack"
     record.stateTick = tick
-    record.target = pickTarget(map) or record.target
+    record.target = operations.rally(map,record,tick) or pickTarget(map) or record.target
     orderAttack(record)
 end
 
@@ -1019,6 +1021,7 @@ local function stepRecord(universe, data, record, tick)
     end
     local state = record.state
     if state == "attack" then
+        if universe.colonyOrders then roles.beacon(map,record) end
         local group, regrouped = ensureGroup(record)
         if regrouped or not group.has_command then
             attackAgain(map, record, tick)

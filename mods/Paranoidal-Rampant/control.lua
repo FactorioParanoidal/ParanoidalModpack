@@ -731,6 +731,9 @@ local function onDeath(event)
 						local squad = group and universe.groupNumberToSquad[group.unique_id]
                         if squad and squad.group == group and squad.map == map and not squad.closing and aiBrain.field.modeCurrent(map, squad) then
                             local hostileLoss = universe.activePlayerForceSet and universe.activePlayerForceSet[event.force.name]
+                            if hostileLoss and squad.watch then
+                                aiBrain.intel.combat(map,squad,entity,cause,event.force.name,tick,false)
+                            end
                             if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick) end
                             local adverse
                             if hostileLoss and universe.colonyMind then
@@ -813,6 +816,10 @@ local function onDeath(event)
                     if base then
                         aiBrain.recordStructureDamage(base, event.damage_type.name)	-- mutations adapt to it
                     end
+                end
+                if universe.colonyOrders and event.force and universe.activePlayerForceSet
+                    and universe.activePlayerForceSet[event.force.name] then
+                    aiBrain.life.damage(map,chunk,entity,tick)
                 end
                 unregisterEnemyBaseStructure(map, entity, event.damage_type)
 
@@ -927,6 +934,7 @@ local function onDeath(event)
 						squad.kills = (squad.kills or 0) + 1
 						if aiBrain.field.modeCurrent(map, squad) then
 							local credit = aiBrain.onSquadKill(squad, entity)
+                            if squad.watch then aiBrain.intel.combat(map,squad,cause,entity,entityForceName,tick,true,credit) end
                             local exact = aiBrain.field.confirmObjective(map, squad, entity, tick, credit, entityPosition)
                             if universe.colonyMind and (exact or (credit and credit >= 2)) then
                                 aiBrain.colony.hit(map, squad, entityPosition, entityForceName, tick, cause, entity)
@@ -1150,7 +1158,8 @@ local function onGroupFinishedGathering(event)
             if not squadAttack.task.owns(map, squad, group) then return end
 		end
         if squad.goal and squad.goal.journalRaid then aiBrain.field.raidPhase(map,squad,squad.goal,game.tick,'gather') end
-        if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain) end
+        if squad.colonySlot then aiBrain.colony.orders.gathered(map,squad,game.tick,aiBrain)
+        elseif squad.watch then aiBrain.operations.offer(map,squad,game.tick) end
 		if squad.flight then
 			-- flights are dispatched at once and never compressed
 		elseif (not squad.undergoundAttack) or squad.hasSpiders then
@@ -1996,6 +2005,7 @@ local function onModSettingsChange(event)
         return
     end
 
+    if event.setting == 'rampantFixed--campaignPacing' then return end -- read only at operation admission
     if event.setting == aiBrain.colony.SETTING or event.setting == aiBrain.colony.COMMAND then
         aiBrain.colony.configure(universe, settings.global[aiBrain.colony.SETTING].value, settings.global[aiBrain.colony.COMMAND].value)
         return

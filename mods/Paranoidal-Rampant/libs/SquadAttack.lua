@@ -18,6 +18,8 @@ local scoreChunks = require("ScoreChunks")
 local squadCompression = require("SquadCompression")
 local aiBrain = require("AIBrain")
 local field = aiBrain.field
+local intel = require('FrontIntel')
+local operations = require('FrontOperations')
 local colonyOutcome = require("ColonyOutcome")
 local attackAllowed = require("AIPredicates").attackAllowed
 local unitUtils = require("UnitUtils")
@@ -472,7 +474,8 @@ local function dispatchGoalStep(map,squad,group,chunk,position,goal,tick)
         if goal.journalRaid then field.raidPhase(map,squad,goal,tick,'move') end
         if goal.colonyRecord then goal.dispatched=true end
         if u.colonyMind and goal.kind=='objective' and not goal.issued then goal.walker,goal.walkEpoch=squad.groupNumber,u.colonyEpoch end
-        if goal.colonyRecord or goal.walker then
+        if goal.operation then goal.holding,goal.retriedStep=nil,nil end
+        if goal.colonyRecord or goal.walker or goal.operation or goal.courier or goal.receipt then
             goal.moveX,goal.moveY,goal.moveDistraction=x,y,distraction
         end
         task.start(map, squad, group, attempt)
@@ -509,6 +512,13 @@ local function goalMove(map, squad, group, chunk, groupPosition)
 	local goal = squad.goal
 	local universe = map.universe
 	local tick = game.tick
+    if goal.operation then
+        if operations.drive(map,squad,goal,tick) then return true end
+        if not squad.goal then return false end
+    elseif (goal.courier or goal.receipt) and not intel.authorised(map,squad,goal,tick) then
+        squad.goal=nil
+        return false
+    end
     if goal.kind == "objective" then
         if goal.confirmed or goal.done or goal.untilTick < tick or not field.validObjective(map, goal.entity) then
             field.finishRaid(map, squad, "unconfirmed", tick)
@@ -548,6 +558,11 @@ local function goalMove(map, squad, group, chunk, groupPosition)
 	local distance = mSqrt(dx * dx + dy * dy)
 	local kind = goal.kind
 	if distance <= goal.reach then
+        if goal.courier then
+            -- Let the witness itself reach the seat, not just its group.
+            squad.nextCommandTick=tick+60
+            return true
+        end
         if not aiBrain.recheckRaid(map, goal) then
             if goal.journalRaid then field.raidPhase(map,squad,goal,tick,'recheck') end
             field.finishRaid(map, squad, "unconfirmed", tick)
@@ -642,6 +657,7 @@ local function goalMove(map, squad, group, chunk, groupPosition)
             squad.nextCommandTick = tick + 60
             return true -- consider an alternative on the next dispatch, never in this tick
         end
+        if goal.operation then intel.obstacle(map,squad,tick) end
         if goal.journalRaid then field.raidPhase(map,squad,goal,tick,'no-step') end
         field.finishRaid(map, squad, "unconfirmed", tick)
         if goal.kind == "objective" then field.closeObjective(map, goal, false, tick) end
@@ -795,6 +811,7 @@ local function attackMove(map, squad)
         end
         squad.goal, squad.pendingGoal = nil, nil
     end
+    if brainOn and squad.watch and intel.home(map,squad,game.tick) then return end
     if not squad.goal then field.finishRaid(map, squad, "unconfirmed", game.tick) end
 
 	-- Explicit orders are independent of doctrine, but still pass the attack admission above.
@@ -1047,6 +1064,7 @@ local function regroupSquad(map, squad)
             moved = moved + task.transfer(universe, members[i], group, partnerGroup)
         end
         if record and moved > 0 then colonyOutcome.reinforce(record, squad, moved) end
+        if moved>0 and partner.watch then partner.watch.mixed=true; partner.watch.outcome=nil end
 		if partner.startSize then
 			partner.startSize = partner.startSize + moved
 		end
@@ -1103,6 +1121,13 @@ function squadAttack.processSquads(universe)
 		local map = squad.map
         local group = squad.group
         local following = next(squads, groupId)
+        local goal=squad.goal
+        local mission=goal and (goal.operation or goal.courier or goal.receipt)
+        if (squad.watch or mission) and map and map.surface.valid and universe.maps[map.surface.index]==map
+            and group and group.valid and squad.disbandTick>=game.tick then
+            if squad.watch then intel.step(map,squad,game.tick) end
+            if mission then operations.maintain(map,squad,game.tick) end
+        end
         if not map or not map.surface.valid or universe.maps[map.surface.index] ~= map then
 			disbandSquad(universe, squads, groupId)
         elseif not (group and group.valid) then

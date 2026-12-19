@@ -32,6 +32,9 @@ local field = require("FieldTactics")
 local fronts = require("FrontTargets")
 aiBrain.field = field
 aiBrain.colony = field.colony
+aiBrain.life = require('ColonyLife')
+aiBrain.intel = require('FrontIntel')
+aiBrain.operations = require('FrontOperations')
 aiBrain.ordinaryOpportunity = require("MovementUtils").ordinaryOpportunity
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 
@@ -1236,10 +1239,12 @@ function aiBrain.popDueFollowUp(map, tick)
     while i <= #list do
         local plan = list[i]
         local feint = plan.tactic == "feint"
-        if (plan.expires < tick) or (not chunkIsLive(map, plan.chunk))
+        local ready = true
+        if plan.board and plan.tick <= tick then ready = aiBrain.intel.follow(map,plan,tick) end
+        if ready == false or (plan.expires < tick) or (not chunkIsLive(map, plan.chunk))
             or (feint and (not plan.source or plan.diplomacy ~= map.universe.frontRevision)) then
             table.remove(list, i)
-        elseif plan.tick <= tick and (not feint or (plan.response and tick-plan.response <= 3600)) then
+        elseif ready and plan.tick <= tick and (not feint or (plan.response and tick-plan.response <= 3600)) then
             return plan, i
         else
             i = i + 1
@@ -1285,6 +1290,7 @@ end
 
 -- learning from a finished squad (disbanded, wiped out or merged)
 function aiBrain.onSquadEnd(map, squad, tick)
+    if squad.watch then aiBrain.intel.finish(map,squad) end
     if squad.goal and squad.goal.journalRaid and not squad.goal.issued then field.raidPhase(map,squad,squad.goal,tick,'ended') end
     field.finishRaid(map, squad, "unconfirmed", tick)
     if squad.goal and squad.goal.kind == "objective" then
@@ -1314,7 +1320,7 @@ function aiBrain.onSquadEnd(map, squad, tick)
         updateRegion(getRegion(ai, squad.originX, squad.originY), squad, lossRatio, yield)
     end
     ai.outcomes = ai.outcomes + 1
-    if squad.support or squad.colonyMission then
+    if squad.support or squad.colonyMission or squad.campaignAssigned then
         return      -- a redirected mission is not evidence for the ordinary assault tactic
     end
     if squad.tactic then
@@ -1411,6 +1417,7 @@ function aiBrain.report(map)
     if not ai then
         local lines = {"Данных об обучении пока нет"}
         field.colony.report(map, lines, tick)
+        aiBrain.operations.report(map,lines,tick)
         return lines
     end
     local lines = {}
@@ -1439,6 +1446,7 @@ function aiBrain.report(map)
     lines[#lines + 1] = "Областей памяти о подходах: " .. regions
     if brainActive(map.universe) then field.report(map, lines) end
     field.colony.report(map, lines, tick)
+    aiBrain.operations.report(map,lines,tick)
     return lines
 end
 
@@ -1455,6 +1463,7 @@ function aiBrain.learningData(map)
         return result
     end
     return {
+        campaign = aiBrain.operations.snapshot(map,game.tick),
         tactics = copy(ai.tactics),
         states = copy(ai.states),
         flights = copy(ai.flight),

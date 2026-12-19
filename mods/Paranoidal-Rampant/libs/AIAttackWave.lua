@@ -17,6 +17,8 @@ local config = require("__Paranoidal-Rampant__/config")
 local scoreChunks = require("ScoreChunks")
 local aiBrain = require("AIBrain")
 local field = aiBrain.field
+local intel = require('FrontIntel')
+local colonyLife = require('ColonyLife')
 local unitUtils = require("UnitUtils")
 local squadCompression = require("SquadCompression")
 local isForeign = require("ForeignEnemies").isForeign
@@ -317,6 +319,7 @@ function aiAttackWave.formSettlers(map, chunk)
 						end
 						local settlerCost = math.floor(AI_SETTLER_COST * rangeKf)
 						map.points = map.points - settlerCost
+                        if universe.colonyOrders then colonyLife.provision(map,chunk,squad,game.tick) end
 						printSpending(map, settlerCost, settlerType, squadPosition)
 						map.vengenceLimiter = mMax(0, map.vengenceLimiter - 3)
 						squadCreated = true
@@ -490,6 +493,7 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
             if universe.colonyMind then squad.formationCost = cost end
             local actual, doctrine = aiBrain.fitTactic(tactic,stage1,foundUnits)
             aiBrain.prepareSquad(map,squad,chunk,actual,doctrine,{excludeSector=firstSquad.goalSector},tick)
+            if universe.colonyOrders then intel.assign(map,squad,chunk,tick,false) end
 			aiBrain.describeSquad(map, squad, "extra", foundUnits, squadPosition)
 			printSpending(map, cost, "Squad", squadPosition)
 			squads[#squads + 1] = squad
@@ -511,7 +515,8 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
             plan.diplomacy = universe.frontRevision
         end
         local queued=aiBrain.scheduleFollowUp(map,chunk,tactic,tick,plan)
-        if tactic == "feint" then firstSquad.feintPlan=queued end
+        if tactic == "feint" then firstSquad.feintPlan=queued
+        elseif tactic == 'probe' and universe.colonyOrders then intel.probes(map,squads,queued,tick) end
 	end
 	-- flights strike elsewhere while the ground attack is under way
 	local ai = aiBrain.getMapAI(map)
@@ -636,6 +641,16 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                             aiBrain.colony.orders.nominate(map,squad,tick,tactic=="assault" and not breach and not squad.undergoundAttack)
                         end
                         if breach then field.useBreach(map, squad, breach, tick) end
+                        if universe.colonyOrders then
+                            intel.assign(map,squad,chunk,tick,false)
+                            if squad.watch and ordinary and not breach and not short and not squad.colonySlot then
+                                squad.watch.free=true
+                            end
+                            if missionPlan and missionPlan.receipt and squad.goal then
+                                squad.goal.receipt=missionPlan.receipt
+                                squad.goal.board=missionPlan.board
+                            end
+                        end
 						aiBrain.describeSquad(map, squad, plan and "follow-up" or nil, foundUnits, squadPosition)
 						if not plan then
 							formTacticExtras(map, chunk, tick, actual, squad, squadDirection, scaledWaveSize, finalSquadCost, weak)

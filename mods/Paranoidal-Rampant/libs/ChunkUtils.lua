@@ -327,6 +327,7 @@ local function neutral_path_rating(surface, universe)
     return mMax(0, mMin(1 - surface.count_entities_filtered(query) * 0.005, 1) * 0.20)
 end
 
+local colonyLife = require('ColonyLife')
 local function recordFactions(map, base, chunk, counts)
     if getChunkBase(map, chunk) ~= base or not base.chunks[chunk] then return end
     local primary = chunkPropertyUtils.primaryCounts(base)
@@ -601,6 +602,7 @@ function chunkUtils.mapScanEnemyChunk(chunk, map, wakeOnly)
 
     if base and thisIsRampantEnemy then
         recordFactions(map, base, chunk, FactionCounts)
+        if base.brood and not FactionCounts then colonyLife.vacate(base,chunk) end
         if awaitingOwner then chunk.retryLowering = true end
     end
     if hasSpawner and chunk.noGrowthSource then chunk.growFails = nil end
@@ -788,7 +790,9 @@ function chunkUtils.unregisterEnemyBaseStructure(map, entity, damageType)
                 if entityType == "unit-spawner" and ownsCentre(chunk, entity) then
                     local u = map.universe
                     local faction = u.NEW_ENEMIES and u.enemyAlignmentLookup[entity.name]
-                    chunkPropertyUtils.adjustFaction(getChunkBase(map, chunk), chunk, faction, -1)
+                    local base = getChunkBase(map, chunk)
+                    chunkPropertyUtils.adjustFaction(base, chunk, faction, -1)
+                    if base and base.brood then colonyLife.vacate(base,chunk) end
                 end
 				local count = getFunc(map, chunk)
 				if count then

@@ -12,6 +12,7 @@ if heavyTacticsG then
 end
 local heavyTactics = {}
 local task = require("SquadTask")
+local operations = require("FrontOperations")
 
 local constants = require("Constants")
 local aiBrain = require("AIBrain")
@@ -255,6 +256,7 @@ function heavyTactics.periodic(universe, tick)
         if ai and (not map.suspended) and map.surface and map.surface.valid then
             if scanTrains(map, tick, maySnapshot) then maySnapshot = false end
             pruneHeat(map, ai, tick)
+            if map.campaign then operations.clean(map,tick) end
             for id, wave in pairs(ai.waves) do
                 if wave.untilTick + 3600 < tick then
                     ai.waves[id] = nil

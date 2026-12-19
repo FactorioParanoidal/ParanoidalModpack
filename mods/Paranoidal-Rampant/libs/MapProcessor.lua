@@ -18,6 +18,7 @@ local chunkPropertyUtils = require("ChunkPropertyUtils")
 local baseUtils = require("BaseUtils")
 local squadCompression = require("SquadCompression")
 local aiBrain = require("AIBrain")
+local colonyLife = require("ColonyLife")
 local foreignEnemies = require("ForeignEnemies")
 
 -- constants
@@ -940,7 +941,9 @@ function mapProcessor.processGrowingBases(universe, tick)
         map.basesToGrow[baseId] = nil
         return
     end
-    growed = growChunk(map, base, chunksArray[mRandom(#chunksArray)], 0)
+    local source = chunksArray[mRandom(#chunksArray)]
+    if universe.colonyOrders then source = colonyLife.growthSite(map,base,chunksArray,source,tick) end
+    growed = growChunk(map, base, source, 0)
 	if not growed then
 		base.growFails = (base.growFails or 0) + 1
 		if (base.growFails > 10) then
@@ -965,9 +968,12 @@ function mapProcessor.processGrowingBases(universe, tick)
 			growingData.tick = tick + GROWING_COOLDOWN
 		end
 	else
-		growingData.tick = tick + GROWING_COOLDOWN
-	end	
-
+        local interval = GROWING_COOLDOWN
+        if growed and universe.colonyOrders and growingBases[baseId] == growingData then
+            interval = colonyLife.develop(map,base,source,tick,interval)
+        end
+        growingData.tick = tick + interval
+    end
 end
 
 function mapProcessor.showGrowingCloud(universe)

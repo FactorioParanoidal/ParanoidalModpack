@@ -35,6 +35,7 @@ local superHives = {}
 local constants = require("Constants")
 local foreignEnemies = require("ForeignEnemies")
 local hiveClock = require("HiveClock")
+local colonyLife = require("ColonyLife")
 
 local isForeign = foreignEnemies.isForeign
 
@@ -490,6 +491,7 @@ function superHives.update(universe, tick)
                 if entity.force.name == "enemy" then
                     record.lastDelay = tick - due
                     data.maxPulseDelay = mMax(data.maxPulseDelay or 0, record.lastDelay)
+                    if universe.colonyOrders then colonyLife.heartbeat(map,entity,tick) end
                     pulse(universe, record, tick)
                 else
                     record.nextPulse = tick + PULSE_TICKS
