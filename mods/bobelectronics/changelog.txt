@@ -6,6 +6,7 @@ Date: 06. 06. 2026
     - Paranoidal: the wood stack-size override moved to paranoidal-stack-sizes; item weight is unchanged.
     - Updated Korean locale #524
   Bugfixes:
+    - Reuse the Base 2.1 splitter tutorial with Bob electronics research and current GUI selectors.
     - Fixed Basic electronic components using Carbon (with Space Age, without Bob's MCI mod) #597
   Graphics:
     - Paranoidal: Reuse the four identical item PNGs for electronics technology icons. Keep the existing item paths and icon sizes.
