@@ -676,47 +676,6 @@ local function get_target_entity_names(target_item)
   end
 end
 
---- @type table<SurfaceDataCategoryName, string[]>
-local sort_categories_by = {
-  consumers = {"count"},
-  producers = {"count"},
-  storage = {"item_count", "fluid_count"},
-  logistics = {"item_count", "fluid_count"},
-  modules = {"module_count"},
-  requesters = {"request_count"},
-  ground_items = {"count"},
-  entities = {"resource_count", "resource_percent", "count"},
-  signals = {"count"}
-}
-
----@param surface_data SurfaceData
----@param player LuaPlayer
-local function sort_surface_data(surface_data, player)
-  for category, groups in pairs(surface_data) do
-    local player_data = storage.players[player.index]
-    local sort_by = player_data.sort_results_by
-    if sort_by == "distance" then
-      table.sort(groups, function (k1, k2) return (k1.distance or math.huge) < (k2.distance or math.huge) end)
-    elseif sort_by == "name" then
-      table.sort(groups, function (k1, k2) return k1.entity_name < k2.entity_name end)
-    elseif sort_by == "count" and sort_categories_by[category] then
-      table.sort(groups, function (k1, k2)
-        if category == "entities" then
-          local function rank(g) return g.resource_count and 1 or g.resource_percent and 2 or 3 end
-          local a, b = rank(k1), rank(k2)
-          if a ~= b then return a < b end
-        end
-        for _, property_name in ipairs(sort_categories_by[category]) do
-          if k1[property_name] ~= nil and k2[property_name] ~= nil then
-            return k1[property_name] > k2[property_name]
-          end
-        end
-        return false
-      end)
-    end
-  end
-end
-
 ---@param force LuaForce
 ---@param state SearchGuiState
 ---@param target_item SignalID
@@ -803,7 +762,6 @@ function Search.blocking_search(force, state, target_item, surface_list, type_li
     if surface == player.surface then
       generate_distance_data(surface_data, player.position)
     end
-    sort_surface_data(surface_data, player)
     local index = surface.index
     data[index] = surface_data
     statistics[index] = surface_statistics
@@ -911,8 +869,6 @@ local function advance_search(player, player_data, search_data)
       if current_surface == player.surface then
         generate_distance_data(current_surface_search_data.surface_data, player.position)
       end
-      sort_surface_data(current_surface_search_data.surface_data, player)
-
       local index = current_surface.index
       search_data.data[index] = current_surface_search_data.surface_data
       search_data.statistics[index] = current_surface_search_data.surface_statistics

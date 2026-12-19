@@ -26,12 +26,66 @@ local function get_signal_name(signal)
   return prototype and prototype.localised_name
 end
 
+local categories = {"consumers", "producers", "storage", "logistics", "modules", "entities",
+  "ground_items", "requesters", "signals", "map_tags"}
+
+-- Keep unlike units separate. Ties use scan order, not the previous dropdown choice.
+local function sort_key(group, index)
+  return {
+    name = group.entity_name, distance = group.distance, order = index,
+    rank = group.resource_count and 1 or group.resource_percent and 2 or group.item_count and 3
+      or group.fluid_count and 4 or 5,
+    amount = group.resource_count or group.resource_percent or group.item_count or group.fluid_count
+      or group.module_count or group.request_count or group.count,
+  }
+end
+
+local function less(a, b, mode)
+  if mode == "count" then
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    if a.amount ~= b.amount then return a.amount > b.amount end
+  elseif mode == "distance" then
+    if a.distance ~= b.distance then return (a.distance or math.huge) < (b.distance or math.huge) end
+  elseif a.name ~= b.name then
+    return a.name < b.name
+  end
+  return a.order < b.order
+end
+
+-- Only completed surfaces reach the renderer. Do not retain selection boxes,
+-- inventories or other search data a second time just to reorder the buttons.
+local function category_grids(surface_index, data, mode, partial)
+  local grids, sortable = {}, {}
+  for _, category in ipairs(categories) do
+    local groups = data[category]
+    if groups and #groups > 0 then
+      local grid = {type = "table", column_count = 10, style = "slot_table"}
+      if #groups > 1 then
+        -- Partial publications redisplay already completed surfaces. Sort them once.
+        if not groups[1].sort_key then
+          for i, group in ipairs(groups) do group.sort_key = sort_key(group, i) end
+          table.sort(groups, function(a, b) return less(a.sort_key, b.sort_key, mode) end)
+        end
+        if not partial then
+          local keys = {}
+          for i, group in ipairs(groups) do keys[i] = group.sort_key end
+          sortable[category] = keys
+          grid.ref = {category}
+        end
+      end
+      grid.children = SearchGui.build_surface_category_results(surface_index, groups)
+      grids[#grids + 1] = grid
+    end
+  end
+  return grids, sortable
+end
+
 ---@param surface_index uint32
 ---@param entity_groups EntityGroup[]
 ---@return GuiElemDef[]
 function SearchGui.build_surface_category_results(surface_index, entity_groups)
   local gui_elements = {}
-  for _, group in pairs(entity_groups) do
+  for _, group in ipairs(entity_groups) do
     local entity_name = group.entity_name
     local distance_info = {""}
     if group.distance then
@@ -225,6 +279,8 @@ function SearchGui.build_results(data, statistics, player_data, force, surfaces,
   local published = {}
   player_data.result_force = force
   player_data.result_surfaces = published
+  local result_sort = {}
+  player_data.result_sort = result_sort
   local surface_count = 0
   for index, surface in pairs(surfaces or {}) do
     if surface.valid then
@@ -264,77 +320,15 @@ function SearchGui.build_results(data, statistics, player_data, force, surfaces,
       goto continue
     end
 
-    gui.add(frame, {
+    local grids, sortable = category_grids(index, surface_data, player_data.sort_results_by, partial)
+    local elements = gui.add(frame, {
       SearchGui.build_surface_name(include_surface_name, surface),
       SearchGui.build_surface_count(statistics[index], include_surface_name),
-      {
-        type = "frame",
-        direction = "vertical",
-        style = "slot_button_deep_frame",
-        children = {
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",  --       padding = 0, TODO 2.0
-            children = SearchGui.build_surface_category_results(index, surface_data.consumers)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.producers)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.storage)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.logistics)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.modules)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.entities)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.ground_items)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.requesters)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.signals)
-          },
-          {
-            type = "table",
-            column_count = 10,
-            style = "slot_table",
-            children = SearchGui.build_surface_category_results(index, surface_data.map_tags)
-          },
-        }
-      }
+      {type = "frame", direction = "vertical", style = "slot_button_deep_frame", children = grids},
     })
+    for category, keys in pairs(sortable) do
+      result_sort[#result_sort + 1] = {grid = elements[category], keys = keys, surface = surface}
+    end
     ::continue::
   end
 
@@ -394,6 +388,7 @@ end
 function SearchGui.invalidate_force_results(player, player_data)
   player_data.result_force = nil
   player_data.result_surfaces = nil
+  player_data.result_sort = nil
   local refs = player_data.refs
   SearchGui.clear_results(refs.result_flow)
   ResultLocation.clear_markers(player)
@@ -555,6 +550,7 @@ function SearchGui.build(player)
                     },
                     {
                       type = "line",
+                      ref = {"scope_line"},
                       visible = script.feature_flags.quality or storage.multiple_surfaces,
                     },
                     {
@@ -854,6 +850,7 @@ function SearchGui.start_search(player, player_data, _, _, immediate)
   storage.current_searches[player.index] = nil
   player_data.result_force = nil
   player_data.result_surfaces = nil
+  player_data.result_sort = nil
   refs.subheader_title.caption = item and get_signal_name(item) or ""
   local search_started = false
   if item then
@@ -897,7 +894,29 @@ end
 ---@param player_data PlayerData
 function SearchGui.sort_results_dropdown_changed(player, player_data)
   local option = sort_options[player_data.refs.sort_results_dropdown.selected_index]
-  if option then player_data.sort_results_by = option.id end
+  if not option or option.id == player_data.sort_results_by or storage.current_searches[player.index] then return end
+  player_data.sort_results_by = option.id
+  if player_data.result_force ~= player.force then return end
+  for _, block in ipairs(player_data.result_sort or {}) do
+    if block.surface.valid and block.grid.valid then
+      local keys, previous = block.keys, {}
+      for i, key in ipairs(keys) do
+        previous[i] = key
+        key.slot = i
+      end
+      table.sort(keys, function(a, b) return less(a, b, option.id) end)
+      -- Move each button at most once into its final slot; keep scroll and selection.
+      for i, key in ipairs(keys) do
+        local from = key.slot
+        if i ~= from then
+          block.grid.swap_children(i, from)
+          previous[from] = previous[i]
+          previous[from].slot = from
+        end
+        key.slot = nil
+      end
+    end
+  end
 end
 
 ---@param player_data PlayerData

@@ -13,81 +13,44 @@ local handlers = {}
 --- @type table<string, GuiElemHandler>
 local handlers_lookup = {}
 
---- Add a new child or children to the given GUI element.
---- @param parent LuaGuiElement The parent GUI element.
---- @param def GuiElemDef|GuiElemDef[] The element definition, or an array of element definitions.
---- @param elems table<string, LuaGuiElement>? Optional initial `elems` table.
---- @return table<string, LuaGuiElement> elems Elements with names or refs will be collected into this table.
---- @return LuaGuiElement first The element that was created first;  the "top level" element.
-function flib_gui.add(parent, def, elems)
-  if not parent or not parent.valid then
-    error("Родительский элемент отсутствует или недействителен")
+local custom_fields = { children = true, elem_mods = true, handler = true, style_mods = true, drag_target = true, ref = true }
+
+local function create(parent, def)
+  if not (def[1] or def.children or def.elem_mods or def.handler or def.style_mods or def.drag_target or def.ref) then
+    return parent.add(def)
   end
-  if not elems then
-    elems = {}
+  local params = {}
+  for key, value in pairs(def) do
+    if type(key) == "string" and not custom_fields[key] then params[key] = value end
   end
-  -- If a single def was passed, wrap it in an array
-  if def.type or (def.tab and def.content) then
-    def = { def }
+  return parent.add(params)
+end
+
+-- Factory Search collects nested references, not every named child.
+local function collect(elems, refs, elem)
+  local n = #refs
+  if n == 0 then return end
+  for i = 1, n - 1 do
+    local key = refs[i]
+    if not elems[key] then elems[key] = {} end
+    elems = elems[key]
   end
+  elems[refs[n]] = elem
+end
+
+local function add_elements(parent, definitions, elems, inline)
+  local single = not inline and (definitions.type or (definitions.tab and definitions.content))
   local first
-  for i = 1, #def do
-    local def = def[i]
+  for i = 1, single and 1 or #definitions do
+    local def = single and definitions or definitions[i]
     if def.type then
-      -- Remove custom attributes from the def so the game doesn't serialize them
-      local children = def.children
-      local elem_mods = def.elem_mods
-      local handler = def.handler
-      local style_mods = def.style_mods
-      local drag_target = def.drag_target
-      -- If children were defined in the array portion, remove and collect them
-      local has_array_children = false
-      if def[1] then
-        if children then
-          error("Нельзя одновременно задавать дочерние элементы в массивной части и в подтаблице")
-        end
-        has_array_children = true
-        children = {}
-        for i = 1, #def do
-          children[i] = def[i]
-          def[i] = nil
-        end
+      if def[1] and def.children then
+        error("Нельзя одновременно задавать дочерние элементы в массивной части и в подтаблице")
       end
-      def.children = nil
-      def.elem_mods = nil
-      def.handler = nil
-      def.style_mods = nil
-      def.drag_target = nil
-
-      local elem = parent.add(def)
-
-      if not first then
-        first = elem
-      end
-      -- Removed by Xorimuth
-      --if def.name then
-      --  elems[def.name] = elem
-      --end
-      -- Added by Xorimuth
-      local refs = def.ref
-      if refs then
-        local ref_length = #refs
-        local current_table = elems
-        for j, ref in pairs(refs) do
-          if j ~= ref_length then
-            -- Add table
-            if not current_table[ref] then
-              ---@diagnostic disable-next-line: missing-fields
-              current_table[ref] = {}
-            end
-            current_table = current_table[ref]
-          else
-            -- Add element
-            current_table[ref] = elem
-          end
-        end
-      end
-      -- Endof added by Xorimuth
+      local elem_mods, style_mods, drag_target = def.elem_mods, def.style_mods, def.drag_target
+      local elem = create(parent, def)
+      first = first or elem
+      if def.ref then collect(elems, def.ref, elem) end
       if style_mods then
         for key, value in pairs(style_mods) do
           elem.style[key] = value
@@ -105,43 +68,30 @@ function flib_gui.add(parent, def, elems)
         end
         elem.drag_target = target
       end
-      if handler then
-        local out
-        if type(handler) == "table" then
-          out = {}
-          for name, handler in pairs(handler) do
-            out[tostring(name)] = handlers[handler]
-          end
-        else
-          out = handlers[handler]
-        end
-        local tags = elem.tags
-        tags[handler_tag_key] = out
-        elem.tags = tags
+      if def.handler then elem.tags = flib_gui.format_handlers(def.handler, elem.tags) end
+      if def[1] then
+        add_elements(elem, def, elems, true)
+      elseif def.children then
+        add_elements(elem, def.children, elems, false)
       end
-      if children then
-        flib_gui.add(elem, children, elems)
-      end
-
-      -- Re-add custom attributes
-      if children and has_array_children then
-        for i = 1, #children do
-          def[i] = children[i]
-        end
-      else
-        def.children = children
-      end
-      def.elem_mods = elem_mods
-      def.handler = handler
-      def.style_mods = style_mods
-      def.drag_target = drag_target
     elseif def.tab and def.content then
-      local _, tab = flib_gui.add(parent, def.tab, elems)
-      local _, content = flib_gui.add(parent, def.content, elems)
+      local tab = add_elements(parent, def.tab, elems, false)
+      local content = add_elements(parent, def.content, elems, false)
       parent.add_tab(tab, content)
+      first = first or tab
     end
   end
-  return elems, first
+  return first
+end
+
+--- @param parent LuaGuiElement
+--- @param def GuiElemDef|GuiElemDef[]
+--- @param elems table? Existing reference hierarchy.
+--- @return table elems, LuaGuiElement? first
+function flib_gui.add(parent, def, elems)
+  if not parent or not parent.valid then error("Родительский элемент отсутствует или недействителен") end
+  elems = elems or {}
+  return elems, add_elements(parent, def, elems, false)
 end
 
 --- Add the given handler functions to the registry for use with `flib_gui.add`. Each handler must have a unique name. If a
@@ -177,9 +127,7 @@ end
 --- @return boolean handled True if an event handler was called.
 function flib_gui.dispatch(e)
   local elem = e.element
-  if not elem then
-    return false
-  end
+  if not elem or not elem.valid then return false end
   local tags = elem.tags --[[@as Tags]]
   local handler_def = tags[handler_tag_key]
   if not handler_def then
@@ -228,13 +176,14 @@ end
 ---   game.print("You clicked it!")
 --- end
 ---
+--- flib_gui.add_handlers({ on_button_clicked = on_button_clicked })
+--- flib_gui.handle_events()
+--- -- Inside an event:
 --- player.gui.screen.add({
 ---   type = "button",
 ---   caption = "Click me!",
 ---   tags = flib_gui.format_handlers({ [defines.events.on_gui_click] = on_button_clicked }),
 --- })
----
---- flib_gui.handle_events({ on_button_clicked = on_button_clicked })
 --- ```
 --- @param input GuiElemHandler|table<defines.events, GuiElemHandler?>
 --- @param existing Tags?

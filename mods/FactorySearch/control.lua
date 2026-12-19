@@ -21,6 +21,7 @@ Interop = require "scripts.remote"
 ---@field subheader_title LuaGuiElement label
 ---@field sort_results_dropdown LuaGuiElement drop-down
 ---@field all_surfaces LuaGuiElement checkbox
+---@field scope_line? LuaGuiElement line
 ---@field all_qualities LuaGuiElement checkbox
 ---@field item_select LuaGuiElement choose-elem-button
 ---@field include_consumers LuaGuiElement checkbox
@@ -46,6 +47,7 @@ Interop = require "scripts.remote"
 ---@field sort_results_by "name"|"distance"|"count"
 ---@field result_force? LuaForce
 ---@field result_surfaces? table<uint32, LuaSurface>
+---@field result_sort? table[] Per-category buttons and their compact sort keys
 
 ---@class (exact) SearchGuiState
 ---@field all_qualities boolean
@@ -158,8 +160,11 @@ local function update_surface_count()
 
   if multiple_surfaces ~= storage.multiple_surfaces then
     for _, player_data in pairs(storage.players) do
-      local all_surfaces = player_data.refs.all_surfaces
-      all_surfaces.visible = multiple_surfaces
+      local refs = player_data.refs
+      if refs.all_surfaces.valid then refs.all_surfaces.visible = multiple_surfaces end
+      if refs.scope_line and refs.scope_line.valid then
+        refs.scope_line.visible = script.feature_flags.quality or multiple_surfaces
+      end
     end
   end
 
@@ -308,6 +313,7 @@ Control.on_configuration_changed = on_configuration_changed
 Control.events = {
   [defines.events.on_surface_created] = update_surface_count,
   [defines.events.on_surface_deleted] = update_surface_count,
+  [defines.events.on_surface_renamed] = update_surface_count,
   [defines.events.on_player_removed] = function(event)
     local index = event.player_index
     storage.current_searches[index] = nil
