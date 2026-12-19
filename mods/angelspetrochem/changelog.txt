@@ -7,6 +7,7 @@ Version: 2.0.3
     - Register identical Bob fluid conversions and the thorium-cell recipe closure once; skip the empty data-updates flush after recycling is updated.
 Date: 04.06.2026
   Locale:
+    - Localise the fuel list in the petrochem introduction using the shared tips helper.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Changes:
     - Paranoidal: standardize by-product steam from water enrichment and cooling at 165 °C without changing recipe amounts.
