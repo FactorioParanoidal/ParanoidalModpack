@@ -1,93 +1,68 @@
--- Paranoidal: flib 0.17 removed the deprecated flib_migration module. This is its code from flib 0.16.5
--- (MIT License, Copyright (c) 2020 raiguard, see the LICENSE of the flib mod), unchanged, so that this mod
--- compares versions and runs its migrations exactly as before.
+-- Derived from flib_migration in flib 0.16.5 (MIT, Copyright (c) 2020 raiguard).
+-- Retain the old helper interface without depending on the removed flib module.
+local migration = {}
 
-local flib_migration = {}
-
-local string = string
-local table = table
-
-local version_pattern = "%d+"
-local version_format = "%02d"
-
---- Normalize version strings for easy comparison.
---- @param version string
---- @param format string? default: `%02d`
---- @return string?
-function flib_migration.format_version(version, format)
-  if version then
-    format = format or version_format
-    local tbl = {}
-    for v in string.gmatch(version, version_pattern) do
-      tbl[#tbl + 1] = string.format(format, v)
-    end
-    if next(tbl) then
-      return table.concat(tbl, ".")
-    end
-  end
-  return nil
+local function numbers(version)
+	if not version then return end
+	local parts = {}
+	for part in string.gmatch(version, "%d+") do parts[#parts + 1] = tonumber(part) end
+	if #parts > 0 then return parts end
 end
 
---- Check if current_version is newer than old_version.
---- @param old_version string
---- @param current_version string
---- @param format string? default: `%02d`
---- @return boolean?
-function flib_migration.is_newer_version(old_version, current_version, format)
-  local v1 = flib_migration.format_version(old_version, format)
-  local v2 = flib_migration.format_version(current_version, format)
-  if v1 and v2 then
-    if v2 > v1 then
-      return true
-    end
-    return false
-  end
-  return nil
+function migration.format_version(version, format)
+	local parts = numbers(version)
+	if not parts then return nil end
+	for i, number in ipairs(parts) do parts[i] = string.format(format or "%02d", number) end
+	return table.concat(parts, ".")
 end
 
---- Run migrations against the given version.
---- @param old_version string
---- @param migrations table<string, fun(...: any)>
---- @param format? string default: `%02d`
---- @param ... any All additional arguments will be passed to each function within `migrations`.
-function flib_migration.run(old_version, migrations, format, ...)
-  local migrate = false
-  for version, func in pairs(migrations) do
-    if migrate or flib_migration.is_newer_version(old_version, version, format) then
-      migrate = true
-      func(...)
-    end
-  end
+-- A two-digit minimum width does not make e.g. 2.100 sort after 2.99.
+-- Honor a caller-provided custom comparison format as in the vendored API.
+function migration.compare(a, b, format)
+	if format then
+		local x, y = migration.format_version(a, format), migration.format_version(b, format)
+		if not x or not y then return nil end
+		return x == y and 0 or (x < y and -1 or 1)
+	end
+	local x, y = numbers(a), numbers(b)
+	if not x or not y then return nil end
+	for i = 1, math.max(#x, #y) do
+		local left, right = x[i] or 0, y[i] or 0
+		if left ~= right then return left < right and -1 or 1 end
+	end
+	return 0
 end
 
---- Determine if migrations need to be run for this mod, then run them if needed.
---- @param e ConfigurationChangedData
---- @param migrations? table<string, fun(...: any)>
---- @param mod_name? string The mod to check against. Defaults to the current mod.
---- @param ... any All additional arguments will be passed to each function within `migrations`.
---- @return boolean run_generic_micrations
-function flib_migration.on_config_changed(e, migrations, mod_name, ...)
-  local changes = e.mod_changes[mod_name or script.mod_name]
-  local old_version = changes and changes.old_version
-  if old_version then
-    if migrations then
-      flib_migration.run(old_version, migrations, nil, ...)
-    end
-    return true
-  end
-  return false
+function migration.is_newer_version(old_version, current_version, format)
+	local result = migration.compare(current_version, old_version, format)
+	if result ~= nil then return result > 0 end
+	return nil
 end
 
---- Handle on_configuration_changed with the given generic and version-specific migrations. Will override any existing
---- on_configuration_changed event handler. Both arguments are optional.
---- @param version_migrations table<string, fun(...: any)>?
---- @param generic_handler fun(e: ConfigurationChangedData)?
-function flib_migration.handle_on_configuration_changed(version_migrations, generic_handler)
-  script.on_configuration_changed(function(e)
-    if flib_migration.on_config_changed(e, version_migrations) and generic_handler then
-      generic_handler(e)
-    end
-  end)
+function migration.run(old_version, migrations, format, ...)
+	local pending = {}
+	for version in pairs(migrations) do
+		if migration.is_newer_version(old_version, version, format) then pending[#pending + 1] = version end
+	end
+	table.sort(pending, function(a, b)
+		local result = migration.compare(a, b, format)
+		if result == 0 then return a < b end
+		return result < 0
+	end)
+	for _, version in ipairs(pending) do migrations[version](...) end
 end
 
-return flib_migration
+function migration.on_config_changed(event, migrations, mod_name, ...)
+	local change = event.mod_changes and event.mod_changes[mod_name or script.mod_name]
+	if not (change and change.old_version) then return false end
+	if migrations then migration.run(change.old_version, migrations, nil, ...) end
+	return true
+end
+
+function migration.handle_on_configuration_changed(version_migrations, generic_handler)
+	script.on_configuration_changed(function(event)
+		if migration.on_config_changed(event, version_migrations) and generic_handler then generic_handler(event) end
+	end)
+end
+
+return migration

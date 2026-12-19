@@ -1,8 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.0.4
 Date: 2026-06-26
+  Changes:
+    - Build the connectable index on demand and collect only the requested speed outside the pass. Remove the unused baked logistics technology layers.
+    - Index connectables by speed during data-updates and compare live sheet layouts, tints and blending without rounded string keys.
+    - Build presets on demand and share tier handling between Base, Bob and Omnienergy. Keep both basic belt frame rates and the turbo ice patch.
+  Bugfixes:
+    - Update Reskins belt and AAI loader ground art independently of GUI tier labels. Keep corpse and recipe icon layers independent.
+    - Reuse fallback remnants, honor mask and arrow options on remains, and avoid changing reusable speed options or duplicating loader inserts.
+    - Support missing More Belts lane splitters, compare version components numerically and supply the standalone Russian description.
   Graphics:
     - Paranoidal: choose the final Bob belt sheet when applying the skin, retaining the layered custom-color and 64-frame alternatives.
+    - Paranoidal: Recompress six PNGs losslessly, including two shared logistics technology layers.
+    - Paranoidal: bake the seven belt and loader icon highlight sheets. Use a shared merged color mask for standard Logistics technology icons; preserve independent tints and arrow order in optional integrations.
+    - Paranoidal: restore the separate blend layers and cropped neutral highlight for Logistics technologies to preserve translucent edges. Other icon bakes are unchanged.
     - Paranoidal: keep Bob belt frame counts and frozen patches while restoring the shared layered sheets for every palette.
     - Match source rectangles and frame layouts when assigning animations to related belt prototypes.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
