@@ -13,8 +13,7 @@ if mods["angelsrefining"] then
 	end
 	for _, name in pairs(to_uc_only) do
 		if data.raw.item[name] then
-			yi.lib.recipe.atomics.recipes_make_item(name, 64, 20, 1, "ore-int")
-			data.raw.recipe["y-ac-uc2" .. name] = nil
+			yi.lib.recipe.atomics.recipes_make_item(name, 64, 20, 1, "ore-int", true)
 		end
 	end
 end

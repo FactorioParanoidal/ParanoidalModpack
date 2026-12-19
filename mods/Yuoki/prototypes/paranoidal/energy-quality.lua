@@ -28,8 +28,10 @@ for _, kind in pairs({ "assembling-machine", "furnace" }) do
 		end
 		if makes_heat then
 			machine.quality_affects_energy_usage = true
-			machine.crafting_speed_quality_multiplier = machine.crafting_speed_quality_multiplier or {}
-			machine.energy_usage_quality_multiplier = machine.energy_usage_quality_multiplier or {}
+			-- Some machines share a default dictionary. A heat producer's speed
+			-- and energy contract belongs only to that particular machine.
+			machine.crafting_speed_quality_multiplier = table.deepcopy(machine.crafting_speed_quality_multiplier or {})
+			machine.energy_usage_quality_multiplier = table.deepcopy(machine.energy_usage_quality_multiplier or {})
 			for quality_name, quality in pairs(data.raw.quality or {}) do
 				local speed = machine.crafting_speed_quality_multiplier[quality_name]
 					or quality.crafting_machine_speed_multiplier or quality.default_multiplier

@@ -124,3 +124,5 @@ for name in pairs(data.raw.recipe) do
 		YUOKI_PARANOIDAL.owned_recipes[name] = true
 	end
 end
+-- All data.lua adaptations that need the initial snapshot have run.
+YUOKI_PARANOIDAL.foreign_recipes = nil

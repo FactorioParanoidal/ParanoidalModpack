@@ -1,11 +1,9 @@
+-- Each call already registers both directions. Never extend the first one twice.
+for _, name in ipairs({ "iron-ore", "copper-ore", "wood", "stone", "coal", "uranium-ore" }) do
+	yi.lib.recipe.atomics.recipes_make_item(name, 64, name == "uranium-ore" and 12 or 20, 1, "ore")
+end
+
 data:extend({
-	-- pure atomic constructs
-	yi.lib.recipe.atomics.recipes_make_item("iron-ore", 64, 20, 1, "ore"),
-	yi.lib.recipe.atomics.recipes_make_item("copper-ore", 64, 20, 1, "ore"),
-	yi.lib.recipe.atomics.recipes_make_item("wood", 64, 20, 1, "ore"),
-	yi.lib.recipe.atomics.recipes_make_item("stone", 64, 20, 1, "ore"),
-	yi.lib.recipe.atomics.recipes_make_item("coal", 64, 20, 1, "ore"),
-	yi.lib.recipe.atomics.recipes_make_item("uranium-ore", 64, 12, 1, "ore"),
 
 	{
 		type = "recipe",

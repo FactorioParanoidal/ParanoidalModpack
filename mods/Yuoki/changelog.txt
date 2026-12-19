@@ -2,7 +2,12 @@
 Version: 9.0.0
 Date: 2026-10-24
   Optimizations:
+    - Generate each UC-A2 exchange once, including one-way hand-ins. Register late recipes directly instead of snapshotting the entire recipe database twice.
     - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
+  Bugfixes:
+    - Keep ingredient metadata, independent product rolls, typed sources and icon offsets in Yi helpers. Skip missing optional Bob ores and blood barrels.
+    - Isolate heat producer multipliers and preserve resistances above the improvement cap.
+    - Legacy migration helpers now retain filter qualities, skip managed requests and avoid deleting non-item signals. No save migration is scheduled.
   Graphics:
     - Paranoidal: Replace 16 upscaled technology icons with frames from the matching Yuoki entity sprites.
     - Paranoidal: Use one identical icon PNG for the fish basin entity, item and recipe.

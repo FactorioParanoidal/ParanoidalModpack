@@ -1,71 +1,25 @@
-if mods["bobores"] then
-	-- Ores
-	if settings.startup["bobmods-ores-enablebauxite"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-bauxite-ore", 32, 20, 1) -- Bauxite
-	end
+if not mods.bobores then return end
 
-	if settings.startup["bobmods-ores-enablecobaltore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-cobalt-ore", 32, 10, 1) -- Cobalt ore
+-- Refining may supply ores whose map generation is off. Test the actual
+-- product as well; enabling both integrations still registers each pair once.
+local atomics = yi.lib.recipe.atomics
+local function enabled(suffix)
+	local setting = settings.startup["bobmods-ores-enable" .. suffix]
+	return setting and setting.value
+end
+for _, row in ipairs({
+	{"bauxite", "bob-bauxite-ore", 20}, {"cobaltore", "bob-cobalt-ore", 10},
+	{"goldore", "bob-gold-ore", 10}, {"leadore", "bob-lead-ore", 20},
+	{"nickelore", "bob-nickel-ore", 20}, {"quartz", "bob-quartz", 20},
+	{"rutile", "bob-rutile-ore", 20}, {"silverore", "bob-silver-ore", 20},
+	{"tinore", "bob-tin-ore", 20}, {"tungstenore", "tungsten-ore", 10},
+	{"zincore", "bob-zinc-ore", 20}, {"thoriumore", "bob-thorium-ore", 10},
+}) do
+	if (mods.angelsrefining or enabled(row[1])) and data.raw.item[row[2]] then
+		atomics.recipes_make_item(row[2], 32, row[3], 1)
 	end
+end
 
-	if settings.startup["bobmods-ores-enablegoldore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-gold-ore", 32, 10, 1) -- Gold ore
-	end
-
-	if settings.startup["bobmods-ores-enableleadore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-lead-ore", 32, 20, 1) -- Lead ore
-	end
-
-	if settings.startup["bobmods-ores-enablenickelore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-nickel-ore", 32, 20, 1) -- Nickel ore
-	end
-
-	if settings.startup["bobmods-ores-enablequartz"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-quartz", 32, 20, 1) -- Quartz
-	end
-
-	if settings.startup["bobmods-ores-enablerutile"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-rutile-ore", 32, 20, 1) -- Rutile ore
-	end
-
-	if settings.startup["bobmods-ores-enablesilverore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-silver-ore", 32, 20, 1) -- Silver ore
-	end
-
-	if settings.startup["bobmods-ores-enabletinore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-tin-ore", 32, 20, 1) -- Tin ore
-	end
-
-	if settings.startup["bobmods-ores-enabletungstenore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("tungsten-ore", 32, 10, 1) -- Tungsten ore
-	end
-
-	if settings.startup["bobmods-ores-enablezincore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-zinc-ore", 32, 20, 1) -- Zinc ore
-	end
-
-	if settings.startup["bobmods-ores-enablethoriumore"].value == true then
-		yi.lib.recipe.atomics.recipes_make_item("bob-thorium-ore", 32, 10, 1) -- Thorium ore
-	end
-
-	-- Fluids
-	if settings.startup["bobmods-ores-enablewaterores"].value == true then
-		yi.lib.recipe.atomics.recipes_make_fluid("bob-lithia-water", 32, 80, 1) -- Lithia water
-	end
-
-	if mods["angelsrefining"] then
-		-- Ores
-		yi.lib.recipe.atomics.recipes_make_item("bob-bauxite-ore", 32, 20, 1) -- Bauxite
-		yi.lib.recipe.atomics.recipes_make_item("bob-cobalt-ore", 32, 10, 1) -- Cobalt ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-gold-ore", 32, 10, 1) -- Gold ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-lead-ore", 32, 20, 1) -- Lead ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-nickel-ore", 32, 20, 1) -- Nickel ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-quartz", 32, 20, 1) -- Quartz
-		yi.lib.recipe.atomics.recipes_make_item("bob-rutile-ore", 32, 20, 1) -- Rutile ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-silver-ore", 32, 20, 1) -- Silver ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-tin-ore", 32, 20, 1) -- Tin ore
-		yi.lib.recipe.atomics.recipes_make_item("tungsten-ore", 32, 10, 1) -- Tungsten ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-zinc-ore", 32, 20, 1) -- Zinc ore
-		yi.lib.recipe.atomics.recipes_make_item("bob-thorium-ore", 32, 10, 1) -- Thorium ore
-	end
+if enabled("waterores") and data.raw.fluid["bob-lithia-water"] then
+	atomics.recipes_make_fluid("bob-lithia-water", 32, 80, 1)
 end

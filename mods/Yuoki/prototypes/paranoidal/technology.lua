@@ -135,8 +135,13 @@ local tree = {
 
 local owned = YUOKI_PARANOIDAL.owned_recipes
 local assigned = {}
--- fluid hand-in recipes exist only with the startup setting yuoki-uc-from-fluids
-local optional = { ["y-lightoil2uc"] = true, ["y-heavyoil2uc"] = true, ["y-lubricant2uc"] = true, ["y-petroleum"] = true }
+-- Missing recipes are acceptable only if their specific supplier is disabled.
+local no_fluids = not settings.startup["yuoki-uc-from-fluids"].value
+local optional = {
+	["y-lightoil2uc"] = no_fluids, ["y-heavyoil2uc"] = no_fluids,
+	["y-lubricant2uc"] = no_fluids, ["y-petroleum"] = no_fluids,
+	["ye-export-blood"] = not (data.raw.item["ye_blood-barrel"] and data.raw.item.barrel),
+}
 local techs = {}
 
 -- 256 px technology icons, neural upscale of the item icon (graphics/technology/<same file name>).

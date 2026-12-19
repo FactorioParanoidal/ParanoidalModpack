@@ -25,6 +25,5 @@ data:extend({
 
 -- chunks can be handed in for UC-A2 (one way: UC-A2 no longer turns back into chunks)
 for _, name in pairs({ "y-res1", "y-res2" }) do
-	yi.lib.recipe.atomics.recipes_make_item(name, 64, 20, 1, "ore")
-	data.raw.recipe["y-ac-uc2" .. name] = nil
+	yi.lib.recipe.atomics.recipes_make_item(name, 64, 20, 1, "ore", true)
 end
