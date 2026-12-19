@@ -15,7 +15,8 @@ Date: 2026-11-11
     - Fuel multiplier remains 10 by default, with a positive range of 0.1 to 100 and compensated wheel output.
     - Napalm fire spread count is bounded at 100 instead of 500. Initial fire count and damage are unchanged.
   Bugfixes:
-    - Align existing-force combat aircraft research flags with the active non-combat setting, without altering completed research or cargo aircraft.
+    - Update existing forces only on non-combat mode transitions, retaining prior force restrictions, completed research and cargo aircraft.
+    - Keep inherited napalm burnt-patch tile entries instead of appending duplicate water overrides.
     - Hide the carbon-fiber takeoff-speed options without Space Age and explain when they take effect with Space Age. Existing setting IDs and values are retained.
     - Correct the syntax of five historical version headings without changing their dates or entries.
     - Hard mode replaces complete resistance profiles without duplicate damage types, on every aircraft variant.

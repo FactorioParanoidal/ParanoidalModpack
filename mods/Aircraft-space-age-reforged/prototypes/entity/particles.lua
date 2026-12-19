@@ -49,13 +49,17 @@ napalm_fire_flame.smoke_fade_out_duration = 120
 napalm_fire_flame.fade_in_duration = 45
 napalm_fire_flame.fade_out_duration = 60 -- was 300
 
-local norendertiles = { "water", "deepwater", "water-green", "deepwater-green", "water-shallow", "water-mud", "water-wube" }
-for _,tile in pairs(norendertiles) do
-  if not (mods["alien-biomes"] or mods["Paranoidal-Alien-biomes"]) then
-    if data.raw["tile"][tile] then
-      table.insert(napalm_fire_flame.burnt_patch_alpha_variations, {tile = tile, alpha = 0})
+if not (mods["alien-biomes"] or mods["Paranoidal-Alien-biomes"]) then
+  -- Base already supplies water entries. Respect any custom alpha inherited from fire-flame.
+  local variations = napalm_fire_flame.burnt_patch_alpha_variations or {}
+  local present = {}
+  for _, variation in ipairs(variations) do present[variation.tile] = true end
+  for _, tile in ipairs({ "water", "deepwater", "water-green", "deepwater-green", "water-shallow", "water-mud", "water-wube" }) do
+    if not present[tile] and data.raw.tile[tile] then
+      variations[#variations + 1] = {tile = tile, alpha = 0}
     end
   end
+  napalm_fire_flame.burnt_patch_alpha_variations = variations
 end
 
 for _,picture in pairs(napalm_fire_flame.pictures) do
