@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.1
 Date: 04. 06. 2026
+  Bugfixes:
+    - Paranoidal: apply fluid tints to Bob's fallback filling recipes as well as Base barrel recipes.
   Locale:
     - Paranoidal: corrected the Russian name of purple alien artifact research.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
@@ -15,6 +17,7 @@ Date: 04. 06. 2026
     - Paranoidal: replaced 18 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed five duplicate images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
   Bugfixes:
+    - Use current Base tutorial widgets with Bob's iron plate group and stack size. Set the inserter preview direction during setup.
     - Load without a tool prototype table when Bob's optional alien science packs are absent.
     - Fixed lithium migration issue #596
   Compatibility:

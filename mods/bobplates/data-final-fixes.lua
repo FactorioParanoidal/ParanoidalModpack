@@ -1,15 +1,14 @@
-local function colour_barrel_recipe(fluidname, recipename)
-  if data.raw.recipe[recipename] and not data.raw.recipe[recipename].crafting_machine_tint then
-    data.raw.recipe[recipename].crafting_machine_tint = {
-      primary = data.raw.fluid[fluidname].base_color,
-      secondary = data.raw.fluid[fluidname].flow_color,
-    }
+local function colour_barrel_recipe(fluid, recipe)
+  if recipe and not recipe.crafting_machine_tint then
+    recipe.crafting_machine_tint = { primary = fluid.base_color, secondary = fluid.flow_color }
   end
 end
 
-for name, fluid in pairs(data.raw["fluid"]) do
-  colour_barrel_recipe(name, name .. "-barrel")
-  colour_barrel_recipe(name, "empty-" .. name .. "-barrel")
+local recipes = data.raw.recipe
+for name, fluid in pairs(data.raw.fluid) do
+  local barrel = name .. "-barrel"
+  colour_barrel_recipe(fluid, recipes[barrel] or recipes["fill-" .. barrel])
+  colour_barrel_recipe(fluid, recipes["empty-" .. barrel])
 end
 
 if mods["aai-industry"] then
