@@ -413,9 +413,24 @@ function intel.finish(map,sq)
     sq.watch=nil
 end
 
+-- Read-only until the normal queue admits a follow-up. In particular a
+-- full queue must not leave an orphaned shore assignment on the first scout.
+function intel.shoreReport(map,sq,tick)
+    if not sq.watch or not sq.support or sq.tactic~='probe' then return end
+    local b,d=intel.owner(map,sq,tick)
+    if not b or not gates.attackAllowed(map,tick) then return end
+    for _,r in ipairs(b.reports) do
+        if r.air and r.seat==d.id and r.expires>tick+1800 and r.cover<3
+            and near(sq.group.position,r,640) and intel.current(map,r,tick)
+            and not intel.foothold(map,b,d,r,tick) and not intel.blocked(map,b,d,r,tick) then
+            return r
+        end
+    end
+end
+
 -- Bind the existing paid probe pair to its existing follow-up; no new
 -- timer or free squad. A courier has to get its witness back to the seat.
-function intel.probes(map,squads,plan,tick)
+function intel.probes(map,squads,plan,tick,shore)
     if not plan or not life.enabled(map) then return end
     local lookout
     for _,sq in ipairs(squads) do
@@ -425,18 +440,13 @@ function intel.probes(map,squads,plan,tick)
             plan.board=w.board
             -- At most one of the paid scouts investigates an uncertain
             -- shore. Only its own returned ground sighting can send a wave.
-            local b,d=intel.owner(map,sq,tick)
-            if b and not lookout and gates.attackAllowed(map,tick) then
-                for _,r in ipairs(b.reports) do
-                    if r.air and r.seat==d.id and r.expires>tick+1800 and r.cover<3
-                        and near(sq.group.position,r,640) and intel.current(map,r,tick)
-                        and not intel.foothold(map,b,d,r,tick) and not intel.blocked(map,b,d,r,tick) then
-                        sq.goal={kind='approach',x=r.x,y=r.y,reach=24,untilTick=min(r.expires,plan.expires),
-                            receipt=r,board=b.id}
-                        lookout=true
-                        life.count(b,'shoreProbes')
-                        break
-                    end
+            if not lookout then
+                local r=(sq==squads[1] and shore) or intel.shoreReport(map,sq,tick)
+                if r then
+                    sq.goal={kind='approach',x=r.x,y=r.y,reach=24,untilTick=min(r.expires,plan.expires),
+                        receipt=r,board=w.board}
+                    lookout=true
+                    life.count(map.campaign,'shoreProbes')
                 end
             end
         end

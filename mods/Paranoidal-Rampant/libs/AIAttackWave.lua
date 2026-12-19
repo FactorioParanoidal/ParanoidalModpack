@@ -508,7 +508,11 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
             end
         end
 	end
-	if spec.followUp and firstSquad.goal and firstSquad.goal.kind == "approach" then
+    -- The far bank may be outside the scent belt. A delivered sighting
+    -- can nominate a route for the paid scout, never for the strike itself.
+    local shore = tactic == 'probe' and universe.colonyOrders and not firstSquad.goal
+        and intel.shoreReport(map, firstSquad, tick)
+	if spec.followUp and (shore or (firstSquad.goal and firstSquad.goal.kind == "approach")) then
         local plan = {approach=spec.approach,refSector=firstSquad.goalSector}
         if tactic == "feint" then
             plan.source, plan.x, plan.y = firstSquad.groupNumber, firstSquad.goal.x, firstSquad.goal.y
@@ -516,7 +520,7 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
         end
         local queued=aiBrain.scheduleFollowUp(map,chunk,tactic,tick,plan)
         if tactic == "feint" then firstSquad.feintPlan=queued
-        elseif tactic == 'probe' and universe.colonyOrders then intel.probes(map,squads,queued,tick) end
+        elseif tactic == 'probe' and universe.colonyOrders then intel.probes(map,squads,queued,tick,shore) end
 	end
 	-- flights strike elsewhere while the ground attack is under way
 	local ai = aiBrain.getMapAI(map)
