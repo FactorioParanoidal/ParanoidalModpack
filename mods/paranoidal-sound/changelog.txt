@@ -16,6 +16,9 @@ Date: 2026-11-07
     - Replaced global sound tables and repetitive handlers with private libraries and one event-only dispatcher.
     - Preserved old custom-input, sound and projectile IDs without save-data migrations.
   Bugfixes:
+    - Only the driver triggers engine and steering feedback. Retain the weapon-key feedback, without polling movement or inventory changes.
+    - Isolate large machine explosions from shared small and medium sounds. Retain braking and nuclear sound metadata, and keep fluid wagon wheel replacement local.
+    - Restore only MIRV fires paired with the corresponding projectile.
     - Restored all six truncated Immersive Ogg streams from Git. Vehicle hits on the targeted trees, cliff and rocks now use private impact categories, retaining bullet sounds and controller vibration.
     - Fixed misplaced engine, fire and flamethrower variations and Immersive train clatter.
     - Replaced nuclear sound effects by type instead of overwriting a camera effect by array index.

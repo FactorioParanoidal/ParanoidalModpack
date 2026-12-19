@@ -37,8 +37,13 @@ local function on_input(event)
     end
     if binding.ammo then
         if not occupied(entity, binding.ammo) then return end
-    elseif not entity.burner or not entity.burner.currently_burning then
-        return
+    else
+        -- Linked controls report a key press, not motion. A passenger's keys
+        -- must not operate the driver's engine or steering sounds.
+        local driver = entity.get_driver()
+        if not driver or (driver ~= player and driver ~= player.character) then return end
+        local burner = entity.burner
+        if not burner or not burner.currently_burning then return end
     end
     entity.surface.play_sound{path = binding.sound, position = entity.position}
 end

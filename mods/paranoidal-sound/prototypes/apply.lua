@@ -4,16 +4,18 @@ local raw = data.raw
 local function assign(kind, names, field, value)
     for name in names:gmatch("%S+") do raw[kind][name][field] = value end
 end
-local function sound_effect(sound)
-    return {type = "play-sound", sound = sound}
-end
-local function replace_sound_effects(effects, replacements)
-    local next_sound = 1
-    for i, effect in ipairs(effects) do
+-- A Sound owns attenuation, aggregation and controller feedback; a
+-- play-sound effect owns position and distance. Replace only the samples.
+local function replace_sound_effects(effects, first, second)
+    local found = 0
+    for _, effect in ipairs(effects) do
         if effect.type == "play-sound" then
-            effects[i] = replacements[next_sound]
-            next_sound = next_sound + 1
-            if next_sound > #replacements then return end
+            local sound = table.deepcopy(effect.sound)
+            sound.filename, sound.volume = nil, nil
+            sound.variations = found == 0 and first or second
+            effect.sound = sound
+            found = found + 1
+            if found == 2 then return end
         end
     end
     error("Paranoidal Sound: отсутствуют ожидаемые базовые звуковые эффекты")
@@ -28,7 +30,7 @@ raw.reactor["nuclear-reactor"].working_sound.sound = sounds.nuclear_reactor_soun
 local locomotive, cargo = raw.locomotive.locomotive, raw["cargo-wagon"]["cargo-wagon"]
 locomotive.close_sound, locomotive.open_sound = sounds.train_door_close_sound, sounds.train_door_open_sound
 locomotive.working_sound, cargo.working_sound = sounds.train_engine_working_sound, sounds.train_wagon_working_sound
-replace_sound_effects(locomotive.stop_trigger, {sound_effect(sounds.train_brakes_sound), sound_effect(sounds.train_brakes_screech_sound)})
+replace_sound_effects(locomotive.stop_trigger, sounds.train_brakes_sound, sounds.train_brakes_screech_sound)
 for _, kind in ipairs{"straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"} do
     raw[kind][kind].walking_sound = sounds.rail_walk_over_sound
 end
@@ -81,14 +83,14 @@ for name, tuning in pairs{tank = {0.1, 0.1, 0.2}, car = {0.25, 0.8, 0.15}} do
     vehicle.working_sound = sounds[name .. "_engine_working_sound"]
     vehicle.open_sound, vehicle.close_sound = sounds[name .. "_door_open_sound"], sounds[name .. "_door_close_sound"]
 end
-local nuke = {}
-for _, sound in ipairs{sounds.nuke_explosion_sound, sounds.nuke_aftershock_sound} do
-    nuke[#nuke + 1] = {type = "play-sound", sound = sound, play_on_target_position = false, max_distance = 1000, audible_distance_modifier = 3}
-end
-replace_sound_effects(raw.projectile["atomic-rocket"].action.action_delivery.target_effects, nuke)
+replace_sound_effects(raw.projectile["atomic-rocket"].action.action_delivery.target_effects,
+    sounds.nuke_explosion_sound, sounds.nuke_aftershock_sound)
 
--- Order is significant: base reuses Sound wrappers between explosions.
--- Preserve the old assignment order and replace only the seven originally absent wrappers.
+-- Preserve the legacy order and Base's sharing within each size. A few large
+-- machines reuse the small/medium wrapper: later assignments to e.g. the lab
+-- must not silently change the sample set of those machines or vice versa.
+local small = raw.explosion.explosion.sound
+local medium = raw.explosion["medium-explosion"].sound
 for _, row in ipairs{
     {"small", "accumulator active-provider-chest arithmetic-combinator"},
     {"medium", "artillery-turret"},
@@ -124,7 +126,11 @@ for _, row in ipairs{
         local explosion = raw.explosion[name == "explosion" and name or name .. "-explosion"]
         -- MIRV2's replacement used to run after Immersive; keep its own explosion audio.
         if not (name == "nuke" and mods.MIRV2) then
-            if row[3] then explosion.sound = {} end
+            if row[3] then
+                explosion.sound = {}
+            elseif row[1] == "large" and (explosion.sound == small or explosion.sound == medium) then
+                explosion.sound = table.deepcopy(explosion.sound)
+            end
             explosion.sound.variations = sounds[row[1] .. "_explosion_sound"]
         end
     end

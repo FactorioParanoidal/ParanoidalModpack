@@ -36,15 +36,22 @@ if selected("cargo-wheels", "newtrainsfx2") then cargo.working_sound.sound = tra
 if selected("train-brakes", "newtrainsfx2") then
     -- Preserve smoke and the separate Immersive brake squeal; only replace the main braking sound.
     for _, effect in ipairs(locomotive.stop_trigger) do
-        if effect.type == "play-sound" then effect.sound = trains.breaks_sound; break end
+        if effect.type == "play-sound" then
+            effect.sound.variations = {trains.breaks_sound}
+            break
+        end
     end
 end
 for name, prototype in pairs({["locomotive-ties"] = locomotive, ["cargo-ties"] = cargo}) do
     -- Keep the trigger identity: BatteryElectricTrain made a shallow copy before us.
-    prototype.drive_over_tie_trigger.sound = selected(name, "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound
+    prototype.drive_over_tie_trigger.sound.variations = selected(name, "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound
 end
 -- These have no Immersive alternative in the old mods, so they are not fake two-way choices.
-raw["fluid-wagon"]["fluid-wagon"].working_sound.sound = trains.working_sound
+-- Base aliases the fluid and artillery working sounds. The fluid-wagon
+-- wheel replacement is not an implicit change to artillery wheel noise.
+local fluid = raw["fluid-wagon"]["fluid-wagon"]
+fluid.working_sound = table.deepcopy(fluid.working_sound)
+fluid.working_sound.sound = trains.working_sound
 for _, kind in ipairs{"fluid-wagon", "artillery-wagon"} do
-    raw[kind][kind].drive_over_tie_trigger.sound = trains.stuk_sounds
+    raw[kind][kind].drive_over_tie_trigger.sound.variations = trains.stuk_sounds
 end
