@@ -37,6 +37,13 @@ local function centrifuge_part(animation)
 
 	local base = table.deepcopy(animation)
 	local path = animation.filename:sub(1, -5) .. "-gfx-"
+	if path == "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-C-gfx-" then
+		animation.width, animation.height = 109, 140
+		animation.shift = util.by_pixel(-7.75, -45)
+	elseif path == "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-B-baked-gfx-" then
+		animation.width, animation.height = 82, 169
+		animation.shift = util.by_pixel(23.5, -9.25)
+	end
 	animation.filename = path .. "animation.png"
 	base.filename = path .. "static.png"
 	base.frame_count, base.repeat_count, base.line_length = 1, animation.frame_count, 1
@@ -60,7 +67,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/centrifuge/remnants/centrifuge-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/remnants/centrifuge-remnants-baked.png",
 				width = 286,
 				height = 284,
 				direction_count = 1,
@@ -70,21 +77,12 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/remnants/centrifuge-remnants-mask.png",
+				blend_mode = "additive",
 				width = 286,
 				height = 284,
 				direction_count = 1,
 				shift = util.by_pixel(7, 4),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/remnants/centrifuge-remnants-highlights.png",
-				width = 286,
-				height = 284,
-				direction_count = 1,
-				shift = util.by_pixel(7, 4),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -93,6 +91,7 @@ for name, map in pairs(tier_map) do
 	-- Reskin entities. Factorio 2.1 replaced the three 2.0 centrifuge parts with one redrawn sheet; the masks below are
 	-- drawn for the 2.0 parts, so they are kept as copies of the Factorio 2.0.77 files in
 	-- graphics/entity/assembly/centrifuge/base-2.0/ (Paranoidal decision G19 "A": the 2.0 look with the tier colours).
+	-- Neutral light is baked into both bodies; their tier masks only add color.
 	entity.graphics_set.idle_animation = {
 		layers = {
 			-- Centrifuge C
@@ -119,7 +118,7 @@ for name, map in pairs(tier_map) do
 			},
 			-- Centrifuge B
 			centrifuge_part({
-				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-B.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-B-baked.png",
 				priority = "high",
 				scale = 0.5,
 				line_length = 8,
@@ -132,23 +131,13 @@ for name, map in pairs(tier_map) do
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-B-mask.png",
 				priority = "high",
 				tint = inputs.tint,
+				blend_mode = "additive",
 				scale = 0.5,
 				line_length = 8,
-				width = 156,
-				height = 234,
+				width = 94,
+				height = 70,
 				frame_count = 64,
-				shift = util.by_pixel(23, 6.5),
-			},
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-B-highlights.png",
-				priority = "high",
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
-				scale = 0.5,
-				line_length = 8,
-				width = 156,
-				height = 234,
-				frame_count = 64,
-				shift = util.by_pixel(23, 6.5),
+				shift = util.by_pixel(24.5, 30),
 			},
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-B-shadow.png",
@@ -163,7 +152,7 @@ for name, map in pairs(tier_map) do
 			},
 			-- Centrifuge A
 			centrifuge_part({
-				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-A.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-A-baked.png",
 				priority = "high",
 				scale = 0.5,
 				line_length = 8,
@@ -176,23 +165,13 @@ for name, map in pairs(tier_map) do
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-A-mask.png",
 				priority = "high",
 				tint = inputs.tint,
+				blend_mode = "additive",
 				scale = 0.5,
 				line_length = 8,
-				width = 139,
-				height = 246,
+				width = 100,
+				height = 83,
 				frame_count = 64,
-				shift = util.by_pixel(-26.25, 3.5),
-			},
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/centrifuge-A-highlights.png",
-				priority = "high",
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
-				scale = 0.5,
-				line_length = 8,
-				width = 139,
-				height = 246,
-				frame_count = 64,
-				shift = util.by_pixel(-26.25, 3.5),
+				shift = util.by_pixel(-23, 27.25),
 			},
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/centrifuge/base-2.0/centrifuge-A-shadow.png",

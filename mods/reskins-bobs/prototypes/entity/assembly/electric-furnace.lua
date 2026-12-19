@@ -100,26 +100,24 @@ local function furnace_ground_light()
 	}
 end
 
-local function furnace_large_propeller()
+local function furnace_propeller_pair()
 	return {
 		animation = {
-			filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/animations/propeller-large.png",
+			filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/animations/propeller-standard-pair.png",
 			priority = "high",
-			width = 38,
-			height = 26,
+			width = 79,
+			height = 60,
 			frame_count = 4,
+			line_length = 4,
 			animation_speed = 0.5,
-			shift = util.by_pixel(-20, -18),
+			shift = util.by_pixel(-9.75, -26.5),
 			scale = 0.5,
 		},
 	}
 end
 
-local function furnace_small_propeller(is_shifted)
-	local shift = util.by_pixel(4, -37.5)
-	if is_shifted then
-		shift = util.by_pixel(1, -24)
-	end
+local function furnace_small_propeller()
+	local shift = util.by_pixel(1, -24)
 
 	return {
 		animation = {
@@ -193,7 +191,7 @@ for name, map in pairs(electric_furnace_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/electric-furnace/remnants/electric-furnace-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/remnants/electric-furnace-remnants-baked.png",
 				width = 454,
 				height = 448,
 				direction_count = 1,
@@ -203,21 +201,12 @@ for name, map in pairs(electric_furnace_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/remnants/electric-furnace-remnants-mask.png",
+				blend_mode = "additive",
 				width = 214,
 				height = 208,
 				direction_count = 1,
 				shift = util.by_pixel(-3.25, 7.25),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/remnants/electric-furnace-remnants-highlights.png",
-				width = 214,
-				height = 208,
-				direction_count = 1,
-				shift = util.by_pixel(-3.25, 7.25),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -228,7 +217,7 @@ for name, map in pairs(electric_furnace_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/" .. inputs.icon_name .. "-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/" .. inputs.icon_name .. "-base-baked.png",
 				priority = "high",
 				width = 238,
 				height = 212,
@@ -243,16 +232,7 @@ for name, map in pairs(electric_furnace_map) do
 				height = 212,
 				shift = util.by_pixel(1, 1),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/" .. inputs.icon_name .. "-highlights.png",
-				priority = "high",
-				width = 238,
-				height = 212,
-				shift = util.by_pixel(1, 1),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -316,9 +296,16 @@ for name, map in pairs(electric_furnace_map) do
 				animation = furnace_ground_light(),
 			},
 
-			-- Propellers
-			furnace_large_propeller(),
-			furnace_small_propeller(true),
+			-- Both mixing propellers share a four-frame cycle. Standard furnaces use a different offset.
+			{
+				animation = {
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/animations/propeller-mixing-pair.png",
+					priority = "high",
+					width = 73, height = 33, frame_count = 4, line_length = 4,
+					animation_speed = 0.5, scale = 0.5,
+					shift = util.by_pixel(-11.25, -19.75),
+				},
+			},
 		}
 	elseif map.furnace == "chemical-mixing" then
 		entity.graphics_set.working_visualisations = {
@@ -343,7 +330,7 @@ for name, map in pairs(electric_furnace_map) do
 			},
 
 			-- Propeller
-			furnace_small_propeller(true),
+			furnace_small_propeller(),
 		}
 
 		-- Add chemical-mixing furnace remnants details
@@ -373,8 +360,7 @@ for name, map in pairs(electric_furnace_map) do
 			},
 
 			-- Propellers
-			furnace_large_propeller(),
-			furnace_small_propeller(),
+			furnace_propeller_pair(),
 		}
 	end
 

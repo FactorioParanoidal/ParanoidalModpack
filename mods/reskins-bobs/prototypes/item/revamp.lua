@@ -36,7 +36,7 @@ reskins.internal.create_icons_from_list(intermediates, inputs)
 local recipe_icon_source_map = {
 	["bob-ammonium-chloride-reprocessing"] = {
 		{ name = "bob-ammonium-chloride", type_name = "item" },
-		{ name = "bob-ammonia", type_name = "fluid", scale = 0.375, shift = { -10, 11 } },
+		{ name = data.raw.fluid.ammonia and "ammonia" or "bob-ammonia", type_name = "fluid", scale = 0.375, shift = { -10, 11 } },
 		{ name = "bob-calcium-chloride", type_name = "item", scale = 0.375, shift = { 10, 11 } },
 	},
 }

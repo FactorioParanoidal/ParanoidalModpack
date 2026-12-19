@@ -49,7 +49,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/base/remnants/roboport-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/base/remnants/roboport-remnants-baked.png",
 				width = 364,
 				height = 358,
 				direction_count = 1,
@@ -59,21 +59,12 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/remnants/roboport-remnants-mask.png",
+				blend_mode = "additive",
 				width = 364,
 				height = 358,
 				direction_count = 1,
 				shift = util.by_pixel(2, 8),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/remnants/roboport-remnants-highlights.png",
-				width = 364,
-				height = 358,
-				direction_count = 1,
-				shift = util.by_pixel(2, 8),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 			-- Antenna
@@ -103,7 +94,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/base/roboport-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/base/roboport-base-baked.png",
 				width = 228,
 				height = 277,
 				shift = util.by_pixel(2, 7.75),
@@ -116,15 +107,7 @@ for name, map in pairs(tier_map) do
 				height = 277,
 				shift = util.by_pixel(2, 7.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/roboport-base-highlights.png",
-				width = 228,
-				height = 277,
-				shift = util.by_pixel(2, 7.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -150,7 +133,7 @@ for name, map in pairs(tier_map) do
 			},
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/base/roboport-base-patch.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/base/roboport-base-patch-baked.png",
 				priority = "medium",
 				width = 138,
 				height = 100,
@@ -165,16 +148,7 @@ for name, map in pairs(tier_map) do
 				height = 100,
 				shift = util.by_pixel(1.5, 5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/roboport/roboport-base-patch-highlights.png",
-				priority = "medium",
-				width = 138,
-				height = 100,
-				shift = util.by_pixel(1.5, 5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 		},

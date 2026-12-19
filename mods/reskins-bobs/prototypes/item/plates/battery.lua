@@ -4,7 +4,8 @@
 -- See LICENSE in the project directory for license information.
 
 -- Check to see if reskinning needs to be done.
-if not (reskins.bobs and reskins.bobs.triggers.plates.items) then
+local plates = reskins.bobs and reskins.bobs.triggers.plates
+if not plates or not (plates.items or plates.technologies) then
 	return
 end
 
@@ -35,13 +36,9 @@ else
 end
 
 for name, map in pairs(batteries) do
-	-- Fetch item
-	local item = data.raw.item[name]
-
-	-- Check if item exists, if not, skip this iteration
-	if not item then
-		goto continue
-	end
+	local item = plates.items and data.raw.item[name]
+	local technology = plates.technologies and data.raw.technology[map.technology]
+	if not (item or technology) then goto continue end
 
 	local tier = reskins.lib.tiers.get_tier(map)
 	if reskins.lib.settings.get_value("bobmods-colorupdate") then
@@ -50,12 +47,16 @@ for name, map in pairs(batteries) do
 		inputs.tint = util.color(map.tint)
 	end
 
-	-- Specify crafting recipe tint
-	data.raw["recipe"][name].crafting_machine_tint.primary = inputs.tint
+	if item then
+		local recipe = data.raw.recipe[name]
+		if recipe then
+			recipe.crafting_machine_tint = recipe.crafting_machine_tint or {}
+			recipe.crafting_machine_tint.primary = inputs.tint
+		end
+		reskins.lib.construct_icon(name, tier, inputs)
+	end
 
-	reskins.lib.construct_icon(name, tier, inputs)
-
-	if data.raw.technology[map.technology] then
+	if technology then
 		reskins.lib.construct_technology_icon(map.technology, inputs)
 	end
 

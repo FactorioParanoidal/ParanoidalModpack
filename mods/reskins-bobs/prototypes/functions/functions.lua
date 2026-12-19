@@ -194,7 +194,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-base-baked.png",
 					priority = "extra-high",
 					width = 71,
 					height = 38,
@@ -209,16 +209,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 38,
 					shift = util.by_pixel(2.25, 13.5),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-N-highlights.png",
-					priority = "extra-high",
-					width = 71,
-					height = 38,
-					shift = util.by_pixel(2.25, 13.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -227,7 +218,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-base-baked.png",
 					priority = "extra-high",
 					width = 42,
 					height = 76,
@@ -242,16 +233,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 76,
 					shift = util.by_pixel(-24.5, 1),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-E-highlights.png",
-					priority = "extra-high",
-					width = 42,
-					height = 76,
-					shift = util.by_pixel(-24.5, 1),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -260,7 +242,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-base-baked.png",
 					priority = "extra-high",
 					width = 88,
 					height = 61,
@@ -275,16 +257,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 61,
 					shift = util.by_pixel(0, -31.25),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-S-highlights.png",
-					priority = "extra-high",
-					width = 88,
-					height = 61,
-					shift = util.by_pixel(0, -31.25),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -293,7 +266,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-base-baked.png",
 					priority = "extra-high",
 					width = 39,
 					height = 73,
@@ -308,16 +281,7 @@ function reskins.bobs.assembly_pipe_pictures(tint)
 					height = 73,
 					shift = util.by_pixel(25.75, 1.25),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/pipes/assembling-machine-pipe-W-highlights.png",
-					priority = "extra-high",
-					width = 39,
-					height = 73,
-					shift = util.by_pixel(25.75, 1.25),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -342,7 +306,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-base-baked.png",
 					priority = "extra-high",
 					width = 30,
 					height = 70,
@@ -357,16 +321,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 					height = 70,
 					shift = util.by_pixel(-20.5, 3),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-E-highlights.png",
-					priority = "extra-high",
-					width = 30,
-					height = 70,
-					shift = util.by_pixel(-20.5, 3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -375,7 +330,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-base-baked.png",
 					priority = "extra-high",
 					width = 76,
 					height = 58,
@@ -390,16 +345,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 					height = 58,
 					shift = util.by_pixel(0.5, -30.5),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-S-highlights.png",
-					priority = "extra-high",
-					width = 76,
-					height = 58,
-					shift = util.by_pixel(0.5, -30.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},
@@ -408,7 +354,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-base.png",
+					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-base-baked.png",
 					priority = "extra-high",
 					width = 22,
 					height = 68,
@@ -423,16 +369,7 @@ function reskins.bobs.furnace_pipe_pictures(tint)
 					height = 68,
 					shift = util.by_pixel(21.5, 2),
 					tint = tint,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/assembly/electric-furnace/pipes/electric-furnace-pipe-W-highlights.png",
-					priority = "extra-high",
-					width = 22,
-					height = 68,
-					shift = util.by_pixel(21.5, 2),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 					scale = 0.5,
 				},
 			},

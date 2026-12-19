@@ -20,7 +20,13 @@ local tier_map = {
 	["bob-oil-refinery-4"] = { tier = 4, prog_tier = 5 },
 }
 
--- Reskin entities, create and assign extra details
+-- Library runs after Bob's Assembly and normally skins the base tier already.
+-- Its Petrochem gate can skip that pass; retain the Bob fallback in that case.
+local base = data.raw["assembling-machine"]["oil-refinery"]
+if base and base.dying_explosion == "ar-oil-refinery-explosion" then
+	tier_map["oil-refinery"] = nil
+end
+
 for name, map in pairs(tier_map) do
 	reskins.lib.apply_skin.oil_refinery(name, (reskins.lib.settings.get_value("reskins-lib-tier-mapping") == "progression-map") and map.prog_tier or map.tier)
 end

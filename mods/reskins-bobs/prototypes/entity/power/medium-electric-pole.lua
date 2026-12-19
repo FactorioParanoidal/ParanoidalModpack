@@ -36,7 +36,7 @@ local function get_medium_electric_pole_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/medium-electric-pole/remnants/medium-electric-pole-base-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/remnants/medium-electric-pole-base-remnants-baked.png",
 				width = 284,
 				height = 140,
 				direction_count = 1,
@@ -46,21 +46,12 @@ local function get_medium_electric_pole_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/remnants/medium-electric-pole-base-remnants-mask.png",
+				blend_mode = "additive",
 				width = 284,
 				height = 140,
 				direction_count = 1,
 				shift = util.by_pixel(35, -5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/remnants/medium-electric-pole-base-remnants-highlights.png",
-				width = 284,
-				height = 140,
-				direction_count = 1,
-				shift = util.by_pixel(35, -5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -77,7 +68,7 @@ local function get_medium_electric_pole_remnant_animation_overlay(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/medium-electric-pole/remnants/medium-electric-pole-top-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/remnants/medium-electric-pole-top-remnants-baked.png",
 				width = 100,
 				height = 184,
 				direction_count = 1,
@@ -87,21 +78,12 @@ local function get_medium_electric_pole_remnant_animation_overlay(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/remnants/medium-electric-pole-top-remnants-mask.png",
+				blend_mode = "additive",
 				width = 100,
 				height = 184,
 				direction_count = 1,
 				shift = util.by_pixel(0, -38.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/remnants/medium-electric-pole-top-remnants-highlights.png",
-				width = 100,
-				height = 184,
-				direction_count = 1,
-				shift = util.by_pixel(0, -38.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -138,7 +120,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/medium-electric-pole/medium-electric-pole.png",
+				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/medium-electric-pole-baked.png",
 				priority = "extra-high",
 				width = 84,
 				height = 252,
@@ -155,17 +137,7 @@ for name, map in pairs(tier_map) do
 				direction_count = 4,
 				shift = util.by_pixel(3.5, -44),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/medium-electric-pole/medium-electric-pole-highlights.png",
-				priority = "extra-high",
-				width = 84,
-				height = 252,
-				direction_count = 4,
-				shift = util.by_pixel(3.5, -44),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

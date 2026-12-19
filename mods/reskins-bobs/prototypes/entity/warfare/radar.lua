@@ -39,7 +39,7 @@ local function get_radar_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/radar/remnants/radar-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/radar/remnants/radar-remnants-baked.png",
 				width = 282,
 				height = 212,
 				direction_count = 1,
@@ -49,21 +49,12 @@ local function get_radar_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/warfare/radar/remnants/radar-remnants-mask.png",
+				blend_mode = "additive",
 				width = 282,
 				height = 212,
 				direction_count = 1,
 				shift = util.by_pixel(12, 4.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/radar/remnants/radar-remnants-highlights.png",
-				width = 282,
-				height = 212,
-				direction_count = 1,
-				shift = util.by_pixel(12, 4.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -125,19 +116,7 @@ for name, tier in pairs(tier_map) do
 				line_length = 8,
 				shift = util.by_pixel(1, -16),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/radar/radar-highlights.png",
-				priority = "low",
-				width = 196,
-				height = 254,
-				apply_projection = false,
-				direction_count = 64,
-				line_length = 8,
-				shift = util.by_pixel(1, -16),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

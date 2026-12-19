@@ -12,7 +12,6 @@ require("prototypes.functions.entity-functions")
 -- ENTITIES
 ----------------------------------------------------------------------------------------------------
 -- Bob's Assembly
-require("prototypes.entity.assembly")
 require("prototypes.entity.assembly.centrifuge")
 require("prototypes.entity.assembly.distillery")
 require("prototypes.entity.assembly.electrolyser")
@@ -52,7 +51,6 @@ require("prototypes.entity.modules.beacon")
 -- Bob's Metals, Chemicals, and Intermediates
 require("prototypes.entity.plates.air-and-water-pump")
 require("prototypes.entity.plates.small-storage-tank")
--- require("prototypes.entity.plates.void-pump")
 
 -- Bob's Ores
 require("prototypes.entity.ores.ores")
@@ -72,9 +70,6 @@ require("prototypes.entity.power.solar-panel")
 require("prototypes.entity.power.steam-engine")
 require("prototypes.entity.power.steam-turbine")
 require("prototypes.entity.power.substation")
-
--- Bob's Technology
--- require("prototypes.entity.technology.lab") -- Partially implemented, not functional in normal resolution
 
 -- Bob's Warfare
 require("prototypes.entity.warfare.artillery-turret")
@@ -138,10 +133,8 @@ require("prototypes.item.warfare")
 -- TECHNOLOGIES
 ----------------------------------------------------------------------------------------------------
 require("prototypes.technology.assembly")
--- require("prototypes.technology.classes")
 require("prototypes.technology.electronics")
 require("prototypes.technology.greenhouse")
--- require("prototypes.technology.inserters")
 require("prototypes.technology.logistics")
 require("prototypes.technology.mining")
 require("prototypes.technology.personal-equipment")

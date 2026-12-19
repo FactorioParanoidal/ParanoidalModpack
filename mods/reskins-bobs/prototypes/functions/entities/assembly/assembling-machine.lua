@@ -53,49 +53,18 @@ local function icon_sets(sprite_set, tint, flags)
 			inputs.icon_mask = inputs.icon_base
 			inputs.icon_highlights = inputs.icon_base
 
-			-- Smoke stack
-			inputs.icon_extras = {
-				{
-					icon = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/small-smoke-stack.png",
-					icon_size = 64,
-					scale = 0.5,
-				},
-			}
-
-			inputs.icon_picture_extras = {
-				{
-					filename = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/smoke-stack.png",
-					flags = { "icon" },
-					size = 64,
-					mipmap_count = 4,
-					scale = 0.5,
-				},
-			}
-		else
-			-- Smoke stack
-			inputs.icon_extras = {
-				{
-					icon = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/smoke-stack.png",
-					icon_size = 64,
-					scale = 0.5,
-				},
-			}
-
-			inputs.icon_picture_extras = {
-				{
-					filename = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/smoke-stack.png",
-					flags = { "icon" },
-					size = 64,
-					mipmap_count = 4,
-					scale = 0.5,
-				},
-			}
 		end
+		local stack = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/"
+			.. (flags.is_small and "small-smoke-stack.png" or "smoke-stack.png")
+		inputs.icon_extras = { { icon = stack, icon_size = 64, scale = 0.5 } }
+		inputs.icon_picture_extras = {
+			{ filename = stack, flags = { "icon" }, size = 64, mipmap_count = 4, scale = 0.5 },
+		}
 	elseif flags.use_steam_set then
 		-- Smoke stack with pipe connection
 		inputs.icon_extras = {
 			{
-				icon = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-base.png",
+				icon = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-base-baked.png",
 				icon_size = 64,
 				scale = 0.5,
 			},
@@ -103,19 +72,13 @@ local function icon_sets(sprite_set, tint, flags)
 				icon = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-mask.png",
 				icon_size = 64,
 				scale = 0.5,
-				tint = tint,
-			},
-			{
-				icon = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-highlights.png",
-				icon_size = 64,
-				scale = 0.5,
-				tint = { 1, 1, 1, 0 },
+				tint = tint and util.get_color_with_alpha(tint, 0) or { 1, 1, 1, 0 },
 			},
 		}
 
 		inputs.icon_picture_extras = {
 			{
-				filename = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-base.png",
+				filename = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-base-baked.png",
 				flags = { "icon" },
 				size = 64,
 				mipmap_count = 4,
@@ -123,19 +86,12 @@ local function icon_sets(sprite_set, tint, flags)
 			},
 			{
 				filename = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-mask.png",
+				blend_mode = "additive",
 				flags = { "icon" },
 				size = 64,
 				mipmap_count = 4,
 				scale = 0.5,
 				tint = tint,
-			},
-			{
-				filename = "__reskins-bobs__/graphics/icons/assembly/assembling-machine/steam-smoke-stack-highlights.png",
-				flags = { "icon" },
-				size = 64,
-				mipmap_count = 4,
-				scale = 0.5,
-				blend_mode = reskins.lib.settings.blend_mode,
 			},
 		}
 	else
@@ -196,7 +152,7 @@ local function corpse_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/remnants/assembling-machine-remnants-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/remnants/assembling-machine-remnants-base-baked.png",
 				width = 328,
 				height = 282,
 				direction_count = 1,
@@ -206,21 +162,12 @@ local function corpse_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/remnants/assembling-machine-remnants-mask.png",
+				blend_mode = "additive",
 				width = 328,
 				height = 282,
 				direction_count = 1,
 				shift = util.by_pixel(0, 9.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/remnants/assembling-machine-remnants-highlights.png",
-				width = 328,
-				height = 282,
-				direction_count = 1,
-				shift = util.by_pixel(0, 9.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -241,7 +188,7 @@ local function entity_animation(sprite_set, tint, flags)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/base/assembling-machine-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/base/baked/assembling-machine-base.png",
 				priority = "high",
 				width = 214,
 				height = 237,
@@ -258,17 +205,7 @@ local function entity_animation(sprite_set, tint, flags)
 				repeat_count = 32,
 				shift = util.by_pixel(0, -0.75),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlight
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/base/assembling-machine-base-highlights.png",
-				priority = "high",
-				width = 214,
-				height = 237,
-				repeat_count = 32,
-				shift = util.by_pixel(0, -0.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Animation
@@ -302,7 +239,7 @@ local function entity_animation(sprite_set, tint, flags)
 			animation.layers,
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/electronics/electronics-base.png",
+				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/electronics/electronics-base-baked.png",
 				priority = "high",
 				width = 214,
 				height = 237,
@@ -322,20 +259,7 @@ local function entity_animation(sprite_set, tint, flags)
 				repeat_count = 32,
 				shift = util.by_pixel(0, -0.75),
 				tint = tint,
-				scale = 0.5,
-			}
-		)
-		table.insert(
-			animation.layers,
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/assembly/assembling-machine/electronics/electronics-highlights.png",
-				priority = "high",
-				width = 214,
-				height = 237,
-				repeat_count = 32,
-				shift = util.by_pixel(0, -0.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			}
 		)

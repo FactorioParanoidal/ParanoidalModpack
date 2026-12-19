@@ -35,7 +35,7 @@ local function get_steam_turbine_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/steam-turbine/remnants/steam-turbine-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/remnants/steam-turbine-remnants-baked.png",
 				width = 460,
 				height = 408,
 				direction_count = 4,
@@ -44,22 +44,16 @@ local function get_steam_turbine_remnant_animation(tint)
 			},
 			-- Mask
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/remnants/steam-turbine-remnants-mask.png",
+				-- Reuse the north/east mask frames for south/west.
+				stripes = util.multiplystripes(2, {
+					{ filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/remnants/steam-turbine-remnants-mask.png", width_in_frames = 1, height_in_frames = 2 },
+				}),
+				blend_mode = "additive",
 				width = 460,
 				height = 408,
 				direction_count = 4,
 				shift = util.by_pixel(6, 0),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/remnants/steam-turbine-remnants-highlights.png",
-				width = 460,
-				height = 408,
-				direction_count = 4,
-				shift = util.by_pixel(6, 0),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -93,7 +87,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/steam-turbine/steam-turbine-H.png",
+				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/steam-turbine-H-baked.png",
 				width = 320,
 				height = 245,
 				frame_count = 8,
@@ -110,16 +104,7 @@ for name, map in pairs(tier_map) do
 				repeat_count = 8,
 				shift = util.by_pixel(0, -2.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/steam-turbine-H-highlights.png",
-				width = 320,
-				height = 245,
-				repeat_count = 8,
-				shift = util.by_pixel(0, -2.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -140,7 +125,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/steam-turbine/steam-turbine-V.png",
+				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/steam-turbine-V-baked.png",
 				width = 217,
 				height = 374,
 				frame_count = 8,
@@ -157,16 +142,7 @@ for name, map in pairs(tier_map) do
 				repeat_count = 8,
 				shift = util.by_pixel(4.75, 6.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-turbine/steam-turbine-V-highlights.png",
-				width = 217,
-				height = 347,
-				repeat_count = 8,
-				shift = util.by_pixel(4.75, 6.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

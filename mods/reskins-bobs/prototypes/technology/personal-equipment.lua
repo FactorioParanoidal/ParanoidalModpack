@@ -34,7 +34,7 @@ local technologies = {
 	-- Batteries
 	["battery-equipment"] = { icon_name = "battery", tier = 1 },
 	["battery-mk2-equipment"] = { icon_name = "battery", tier = 2 },
-	["bob-battery-equipment-3"] = { icon_name = "battery", tier = 3 },
+	["battery-mk3-equipment"] = { icon_name = "battery", tier = 3 },
 	["bob-battery-equipment-4"] = { icon_name = "battery", tier = 4 },
 	["bob-battery-equipment-5"] = { icon_name = "battery", tier = 5 },
 	["bob-battery-equipment-6"] = { icon_name = "battery", tier = 6 },
@@ -69,7 +69,7 @@ local technologies = {
 	-- Exoskeleton
 	["exoskeleton-equipment"] = { icon_name = "exoskeleton", tier = 1, prog_tier = 2 },
 	["bob-exoskeleton-equipment-2"] = { icon_name = "exoskeleton", tier = 2, prog_tier = 3 },
-	["bob-exoskeleton-equipment-3"] = { icon_name = "exoskeleton", tier = 3, prog_tier = 5 },
+	["bob-exoskeleton-equipment-3"] = { icon_name = "exoskeleton", tier = 3, prog_tier = 4 },
 
 	-- Roboports
 	["personal-roboport-equipment"] = { icon_name = "personal-roboport-1", tier = 1, prog_tier = 2 },
@@ -77,5 +77,13 @@ local technologies = {
 	["bob-personal-roboport-mk3-equipment"] = { icon_name = "personal-roboport-2", tier = 3, prog_tier = 4 },
 	["bob-personal-roboport-mk4-equipment"] = { icon_name = "personal-roboport-2", tier = 4, prog_tier = 5 },
 }
+
+if reskins.lib.version.is_older(mods["boblibrary"], "2.1.0") then
+	technologies["bob-battery-equipment-3"] = technologies["battery-mk3-equipment"]
+	technologies["battery-mk3-equipment"] = nil
+	technologies["exoskeleton-equipment"].prog_tier = 3
+	technologies["bob-exoskeleton-equipment-2"].prog_tier = 4
+	technologies["bob-exoskeleton-equipment-3"].prog_tier = 5
+end
 
 reskins.internal.create_icons_from_list(technologies, inputs)

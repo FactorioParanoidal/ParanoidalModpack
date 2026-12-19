@@ -168,7 +168,7 @@ local function get_laser_turret_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/laser-turret/remnants/laser-turret-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/laser-turret/remnants/laser-turret-remnants-baked.png",
 				width = 198,
 				height = 194,
 				direction_count = 1,
@@ -178,21 +178,12 @@ local function get_laser_turret_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/warfare/laser-turret/remnants/laser-turret-remnants-mask.png",
+				blend_mode = "additive",
 				width = 198,
 				height = 194,
 				direction_count = 1,
 				shift = util.by_pixel(2.5, -2),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/laser-turret/remnants/laser-turret-remnants-highlights.png",
-				width = 198,
-				height = 194,
-				direction_count = 1,
-				shift = util.by_pixel(2.5, -2),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 			-- Runtime Mask
@@ -301,7 +292,7 @@ for name, map in pairs(tier_map) do
 				layers = {
 					-- Base
 					{
-						filename = "__base__/graphics/entity/laser-turret/laser-turret-base.png",
+						filename = "__reskins-bobs__/graphics/entity/warfare/laser-turret/laser-turret-base-baked.png",
 						priority = "high",
 						width = 138,
 						height = 104,
@@ -311,21 +302,12 @@ for name, map in pairs(tier_map) do
 					-- Mask
 					{
 						filename = "__reskins-bobs__/graphics/entity/warfare/laser-turret/laser-turret-base-mask.png",
+						blend_mode = "additive",
 						priority = "high",
 						width = 138,
 						height = 104,
 						shift = util.by_pixel(-0.5, 2),
 						tint = inputs.tint,
-						scale = 0.5,
-					},
-					-- Highlights
-					{
-						filename = "__reskins-bobs__/graphics/entity/warfare/laser-turret/laser-turret-base-highlights.png",
-						priority = "high",
-						width = 138,
-						height = 104,
-						shift = util.by_pixel(-0.5, 2),
-						blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 						scale = 0.5,
 					},
 					-- Shadow

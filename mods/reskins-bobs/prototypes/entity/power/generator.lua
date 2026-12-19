@@ -41,7 +41,7 @@ local function setup_fluid_generator(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-base.png",
+				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-base-baked.png",
 				width = 202,
 				height = 260,
 				frame_count = 8,
@@ -52,20 +52,11 @@ local function setup_fluid_generator(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-mask.png",
+				blend_mode = "additive",
 				width = 202,
 				height = 260,
 				repeat_count = 8,
 				tint = tint,
-				shift = util.by_pixel(2.5, -11),
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/fluid-generator/fluid-generator-highlights.png",
-				width = 202,
-				height = 260,
-				repeat_count = 8,
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				shift = util.by_pixel(2.5, -11),
 				scale = 0.5,
 			},

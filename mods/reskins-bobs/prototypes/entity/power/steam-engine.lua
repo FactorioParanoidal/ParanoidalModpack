@@ -37,7 +37,7 @@ local function get_steam_engine_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/steam-engine/remnants/steam-engine-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/remnants/steam-engine-remnants-baked.png",
 				width = 462,
 				height = 386,
 				direction_count = 4,
@@ -47,21 +47,12 @@ local function get_steam_engine_remnant_animation(tint)
 			-- Color Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/remnants/steam-engine-remnants-mask.png",
+				blend_mode = "additive",
 				width = 462,
 				height = 386,
 				direction_count = 4,
 				shift = util.by_pixel(17, 6.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/remnants/steam-engine-remnants-highlights.png",
-				width = 462,
-				height = 386,
-				direction_count = 4,
-				shift = util.by_pixel(17, 6.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -93,7 +84,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/steam-engine/steam-engine-H.png",
+				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-H-baked.png",
 				width = 352,
 				height = 257,
 				frame_count = 32,
@@ -101,26 +92,17 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(1, -4.75),
 				scale = 0.5,
 			},
-			-- Color Mask
+			-- Shared additive tier color; neutral light is baked into the base.
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-H-mask.png",
-				width = 352,
-				height = 257,
-				frame_count = 32,
-				line_length = 8,
-				shift = util.by_pixel(1, -4.75),
+				width = 283,
+				height = 99,
+				frame_count = 1,
+				line_length = 1,
+				repeat_count = 32,
+				shift = util.by_pixel(2.75, -28.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-H-highlights.png",
-				width = 352,
-				height = 257,
-				frame_count = 32,
-				line_length = 8,
-				shift = util.by_pixel(1, -4.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -137,11 +119,22 @@ for name, map in pairs(tier_map) do
 		},
 	}
 
+	if not mods["zzzparanoidal"] then
+		local layers = entity.horizontal_animation.layers
+		local still = layers[1]
+		local motion = table.deepcopy(still)
+		local prefix = still.filename:sub(1, -5) .. "-gfx-"
+		still.filename, still.frame_count, still.line_length, still.repeat_count = prefix .. "static.png", 1, 1, 32
+		motion.filename, motion.width, motion.height = prefix .. "animation.png", 221, 236
+		motion.shift = util.by_pixel(2.25, -10)
+		layers[1] = {layers = {still, motion}}
+	end
+
 	entity.vertical_animation = {
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/steam-engine/steam-engine-V.png",
+				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-V-baked.png",
 				width = 225,
 				height = 391,
 				frame_count = 32,
@@ -149,26 +142,16 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(4.75, -6.25),
 				scale = 0.5,
 			},
-			-- Color mask
+			-- Shared additive tier color; neutral light is baked into the base.
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-V-mask.png",
-				width = 225,
-				height = 391,
+				width = 87,
+				height = 282,
 				frame_count = 32,
 				line_length = 8,
-				shift = util.by_pixel(4.75, -6.25),
+				shift = util.by_pixel(5.75, -22.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-V-highlights.png",
-				width = 225,
-				height = 391,
-				frame_count = 32,
-				line_length = 8,
-				shift = util.by_pixel(4.75, -6.25),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

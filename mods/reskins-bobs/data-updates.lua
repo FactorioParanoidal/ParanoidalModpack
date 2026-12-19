@@ -33,9 +33,3 @@ require("prototypes.technology.power-updates")
 require("prototypes.technology.revamp-updates") -- Bob does tech updates in data-updates
 require("prototypes.technology.technology-updates") -- Bob does tech updates in data-updates
 require("prototypes.technology.warfare-updates") -- Bob does tech updates in data-updates
-
-----------------------------------------------------------------------------------------------------
--- GUI Modifications
-----------------------------------------------------------------------------------------------------
--- FIXME: This is a temporary disablement of the item group icons, until new ones are created.
--- require("prototypes.item-group.item-group")

@@ -49,7 +49,7 @@ local function get_gun_turret_extension_base(parameters)
 
 	---@type data.RotatedAnimation
 	local rotated_animation = {
-		filename = "__base__/graphics/entity/gun-turret/gun-turret-raising.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-raising-baked.png",
 		priority = "medium",
 		width = 130,
 		height = 126,
@@ -72,6 +72,7 @@ local function get_gun_turret_extension_mask(parameters)
 	---@type data.RotatedAnimation
 	local rotated_animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-raising-mask.png",
+		blend_mode = "additive",
 		priority = "medium",
 		width = 130,
 		height = 126,
@@ -81,29 +82,6 @@ local function get_gun_turret_extension_mask(parameters)
 		run_mode = parameters.run_mode or "forward",
 		shift = util.by_pixel(0, -26.5),
 		tint = parameters.tint,
-		scale = 0.5,
-	}
-
-	return rotated_animation
-end
-
----@param parameters? TurretAnimationParameters
----@return data.RotatedAnimation
-local function get_gun_turret_extension_highlights(parameters)
-	parameters = parameters or {}
-
-	---@type data.RotatedAnimation
-	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-raising-highlights.png",
-		priority = "medium",
-		width = 130,
-		height = 126,
-		direction_count = 4,
-		frame_count = parameters.frame_count or 5,
-		line_length = parameters.line_length or 0,
-		run_mode = parameters.run_mode or "forward",
-		shift = util.by_pixel(0, -26.5),
-		blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 		scale = 0.5,
 	}
 
@@ -172,22 +150,22 @@ local function turret_attack(parameters)
 				shift = util.by_pixel(0, -27.5),
 				stripes = {
 					{
-						filename = "__base__/graphics/entity/gun-turret/gun-turret-shooting-1.png",
+						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-1-baked.png",
 						width_in_frames = parameters.frame_count or 2,
 						height_in_frames = 16,
 					},
 					{
-						filename = "__base__/graphics/entity/gun-turret/gun-turret-shooting-2.png",
+						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-2-baked.png",
 						width_in_frames = parameters.frame_count or 2,
 						height_in_frames = 16,
 					},
 					{
-						filename = "__base__/graphics/entity/gun-turret/gun-turret-shooting-3.png",
+						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-3-baked.png",
 						width_in_frames = parameters.frame_count or 2,
 						height_in_frames = 16,
 					},
 					{
-						filename = "__base__/graphics/entity/gun-turret/gun-turret-shooting-4.png",
+						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-4-baked.png",
 						width_in_frames = parameters.frame_count or 2,
 						height_in_frames = 16,
 					},
@@ -202,6 +180,7 @@ local function turret_attack(parameters)
 				direction_count = 64,
 				shift = util.by_pixel(0, -27.5),
 				tint = parameters.tint,
+				blend_mode = "additive",
 				stripes = {
 					{
 						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-1-mask.png",
@@ -220,38 +199,6 @@ local function turret_attack(parameters)
 					},
 					{
 						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-4-mask.png",
-						width_in_frames = parameters.frame_count or 2,
-						height_in_frames = 16,
-					},
-				},
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				width = 132,
-				height = 130,
-				frame_count = parameters.frame_count and parameters.frame_count or 2,
-				direction_count = 64,
-				shift = util.by_pixel(0, -27.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
-				stripes = {
-					{
-						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-1-highlights.png",
-						width_in_frames = parameters.frame_count or 2,
-						height_in_frames = 16,
-					},
-					{
-						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-2-highlights.png",
-						width_in_frames = parameters.frame_count or 2,
-						height_in_frames = 16,
-					},
-					{
-						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-3-highlights.png",
-						width_in_frames = parameters.frame_count or 2,
-						height_in_frames = 16,
-					},
-					{
-						filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/gun-turret-shooting-4-highlights.png",
 						width_in_frames = parameters.frame_count or 2,
 						height_in_frames = 16,
 					},
@@ -338,7 +285,7 @@ local function get_gun_turret_remnant_animation(tint)
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/gun-turret/remnants/gun-turret-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/remnants/gun-turret-remnants-baked.png",
 				width = 252,
 				height = 242,
 				direction_count = 1,
@@ -348,21 +295,12 @@ local function get_gun_turret_remnant_animation(tint)
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/remnants/gun-turret-remnants-mask.png",
+				blend_mode = "additive",
 				width = 252,
 				height = 242,
 				direction_count = 1,
 				shift = util.by_pixel(3, -1.5),
 				tint = tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/gun-turret/remnants/gun-turret-remnants-highlights.png",
-				width = 252,
-				height = 242,
-				direction_count = 1,
-				shift = util.by_pixel(3, -1.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 			-- Runtime Mask
@@ -405,7 +343,6 @@ for name, tier in pairs(tier_map) do
 		layers = {
 			get_gun_turret_extension_base({ frame_count = 1, line_length = 1 }),
 			get_gun_turret_extension_mask({ tint = inputs.tint, frame_count = 1, line_length = 1 }),
-			get_gun_turret_extension_highlights({ frame_count = 1, line_length = 1 }),
 			get_gun_turret_extension_runtime_mask({ frame_count = 1, line_length = 1 }),
 			get_gun_turret_extension_shadow({ frame_count = 1, line_length = 1 }),
 		},
@@ -414,7 +351,6 @@ for name, tier in pairs(tier_map) do
 		layers = {
 			get_gun_turret_extension_base(),
 			get_gun_turret_extension_mask({ tint = inputs.tint }),
-			get_gun_turret_extension_highlights(),
 			get_gun_turret_extension_runtime_mask(),
 			get_gun_turret_extension_shadow(),
 		},
@@ -425,7 +361,6 @@ for name, tier in pairs(tier_map) do
 		layers = {
 			get_gun_turret_extension_base({ run_mode = "backward" }),
 			get_gun_turret_extension_mask({ tint = inputs.tint, run_mode = "backward" }),
-			get_gun_turret_extension_highlights({ run_mode = "backward" }),
 			get_gun_turret_extension_runtime_mask({ run_mode = "backward" }),
 			get_gun_turret_extension_shadow({ run_mode = "backward" }),
 		},

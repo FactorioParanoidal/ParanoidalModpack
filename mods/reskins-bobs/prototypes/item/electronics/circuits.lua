@@ -54,14 +54,13 @@ local function get_tinted_circuit_icon(prototype_name, icon_name, tier)
 		type_name = "item",
 		icon_data = {
 			{
-				icon = "__reskins-bobs__/graphics/icons/electronics/circuits-tintable/" .. icon_name .. "/" .. icon_name .. "-icon-base.png",
+				icon = "__reskins-bobs__/graphics/icons/electronics/circuits-tintable/" .. icon_name .. "/" .. icon_name .. "-icon-base-neutral-baked.png",
 				icon_size = 64,
-				tint = util.get_color_with_alpha(reskins.lib.tiers.get_tint(tier), 1),
 			},
 			{
-				icon = "__reskins-bobs__/graphics/icons/electronics/circuits-tintable/" .. icon_name .. "/" .. icon_name .. "-icon-highlights.png",
+				icon = "__reskins-bobs__/graphics/icons/electronics/circuits-tintable/" .. icon_name .. "/" .. icon_name .. "-icon-base.png",
 				icon_size = 64,
-				tint = { 1, 1, 1, 0 },
+				tint = util.get_color_with_alpha(reskins.lib.tiers.get_tint(tier), 0),
 			},
 			{
 				icon = "__reskins-bobs__/graphics/icons/electronics/circuits-tintable/" .. icon_name .. "/" .. icon_name .. "-traces.png",

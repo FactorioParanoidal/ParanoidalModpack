@@ -47,7 +47,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/zone-expander/zone-expander-" .. map.image_index .. "-base.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/zone-expander/zone-expander-" .. map.image_index .. "-base-baked.png",
 				width = 56,
 				height = 156,
 				shift = util.by_pixel(0.5, -29.5),
@@ -60,15 +60,7 @@ for name, map in pairs(tier_map) do
 				height = 30,
 				shift = util.by_pixel(0.5, 0),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/zone-expander/zone-expander-highlights.png",
-				width = 38,
-				height = 30,
-				shift = util.by_pixel(0.5, 0),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 		},

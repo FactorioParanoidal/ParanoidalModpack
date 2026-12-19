@@ -48,7 +48,7 @@ for name, map in pairs(fusion_cells) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-fission-cell/vehicle-fission-cell-equipment-base.png",
+				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-fission-cell/vehicle-fission-cell-equipment-base-baked.png",
 				size = 128,
 				priority = "medium",
 				flags = { "no-crop" },
@@ -57,19 +57,11 @@ for name, map in pairs(fusion_cells) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-fission-cell/vehicle-fission-cell-equipment-mask.png",
+				blend_mode = "additive",
 				size = 128,
 				priority = "medium",
 				flags = { "no-crop" },
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-fission-cell/vehicle-fission-cell-equipment-highlights.png",
-				size = 128,
-				priority = "medium",
-				flags = { "no-crop" },
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},

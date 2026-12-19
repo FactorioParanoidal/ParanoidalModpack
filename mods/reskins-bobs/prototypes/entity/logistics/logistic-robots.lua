@@ -36,7 +36,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/logistic-robot/logistic-robot.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-baked.png",
 					priority = "high",
 					line_length = 16,
 					width = 80,
@@ -49,25 +49,13 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 16,
 					width = 80,
 					height = 84,
 					shift = util.by_pixel(0, -3),
 					tint = tint,
-					direction_count = 16,
-					y = 84,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-highlights.png",
-					priority = "high",
-					line_length = 16,
-					width = 80,
-					height = 84,
-					shift = util.by_pixel(0, -3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					y = 84,
 					scale = 0.5,
@@ -78,7 +66,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/logistic-robot/logistic-robot.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-baked.png",
 					priority = "high",
 					line_length = 16,
 					width = 80,
@@ -90,24 +78,13 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 16,
 					width = 80,
 					height = 84,
 					shift = util.by_pixel(0, -3),
 					tint = tint,
-					direction_count = 16,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-highlights.png",
-					priority = "high",
-					line_length = 16,
-					width = 80,
-					height = 84,
-					shift = util.by_pixel(0, -3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					scale = 0.5,
 				},
@@ -117,7 +94,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/logistic-robot/logistic-robot.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-baked.png",
 					priority = "high",
 					line_length = 16,
 					width = 80,
@@ -130,25 +107,13 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 16,
 					width = 80,
 					height = 84,
 					shift = util.by_pixel(0, -3),
 					tint = tint,
-					direction_count = 16,
-					y = 252,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-highlights.png",
-					priority = "high",
-					line_length = 16,
-					width = 80,
-					height = 84,
-					shift = util.by_pixel(0, -3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					y = 252,
 					scale = 0.5,
@@ -159,7 +124,7 @@ local function generate_robot_animations(tint)
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/logistic-robot/logistic-robot.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-baked.png",
 					priority = "high",
 					line_length = 16,
 					width = 80,
@@ -172,25 +137,13 @@ local function generate_robot_animations(tint)
 				-- Mask
 				{
 					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-mask.png",
+					blend_mode = "additive",
 					priority = "high",
 					line_length = 16,
 					width = 80,
 					height = 84,
 					shift = util.by_pixel(0, -3),
 					tint = tint,
-					direction_count = 16,
-					y = 168,
-					scale = 0.5,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/logistic-robot-highlights.png",
-					priority = "high",
-					line_length = 16,
-					width = 80,
-					height = 84,
-					shift = util.by_pixel(0, -3),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 					direction_count = 16,
 					y = 168,
 					scale = 0.5,
@@ -276,7 +229,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/logistic-robot/remnants/logistic-robot-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/remnants/logistic-robot-remnants-baked.png",
 				width = 116,
 				height = 114,
 				direction_count = 1,
@@ -286,21 +239,12 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/remnants/logistic-robot-remnants-mask.png",
+				blend_mode = "additive",
 				width = 116,
 				height = 114,
 				direction_count = 1,
 				shift = util.by_pixel(1, 1),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/logistic-robot/remnants/logistic-robot-remnants-highlights.png",
-				width = 116,
-				height = 114,
-				direction_count = 1,
-				shift = util.by_pixel(1, 1),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},

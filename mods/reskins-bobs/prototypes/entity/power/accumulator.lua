@@ -38,7 +38,7 @@ local function accumulator_picture_tinted(inputs, repeat_count)
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/accumulator/wires/accumulator-" .. inputs.wire .. ".png",
+				filename = "__reskins-bobs__/graphics/entity/power/accumulator/accumulator-" .. inputs.wire .. "-baked.png",
 				priority = "high",
 				width = 130,
 				height = 189,
@@ -55,17 +55,7 @@ local function accumulator_picture_tinted(inputs, repeat_count)
 				repeat_count = repeat_count,
 				shift = util.by_pixel(0, -11),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/accumulator/accumulator-highlights.png",
-				priority = "high",
-				width = 130,
-				height = 189,
-				repeat_count = repeat_count,
-				shift = util.by_pixel(0, -11),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -150,7 +140,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/accumulator/remnants/wires/accumulator-" .. inputs.wire .. "-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/accumulator/remnants/wires/accumulator-" .. inputs.wire .. "-remnants-baked.png",
 				width = 172,
 				height = 146,
 				direction_count = 1,
@@ -160,21 +150,12 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/accumulator/remnants/accumulator-remnants-mask.png",
+				blend_mode = "additive",
 				width = 172,
 				height = 146,
 				direction_count = 1,
 				shift = util.by_pixel(2.5, 3.5),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/accumulator/remnants/accumulator-remnants-highlights.png",
-				width = 172,
-				height = 146,
-				direction_count = 1,
-				shift = util.by_pixel(2.5, 3.5),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},

@@ -34,7 +34,7 @@ local function get_plasma_turret_extension_base(parameters)
 
 	---@type data.RotatedAnimation
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-base.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-base-baked.png",
 		priority = "medium",
 		width = 176,
 		height = 178,
@@ -54,7 +54,8 @@ local function get_plasma_turret_extension_runtime_mask(parameters)
 
 	---@type data.RotatedAnimation
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-runtime-mask.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-runtime-mask-baked.png",
+		blend_mode = "additive",
 		priority = "medium",
 		width = 176,
 		height = 178,
@@ -76,6 +77,7 @@ local function get_plasma_turret_extension_mask(parameters)
 	---@type data.RotatedAnimation
 	local rotated_animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-mask.png",
+		blend_mode = "additive",
 		priority = "medium",
 		width = 176,
 		height = 178,
@@ -83,27 +85,6 @@ local function get_plasma_turret_extension_mask(parameters)
 		direction_count = 8,
 		shift = util.by_pixel(-0.5, -35),
 		tint = parameters.tint,
-		scale = 0.5,
-	}
-
-	return rotated_animation
-end
-
----@param parameters? TurretAnimationParameters
----@return data.RotatedAnimation
-local function get_plasma_turret_extension_highlights(parameters)
-	parameters = parameters or {}
-
-	---@type data.RotatedAnimation
-	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-highlights.png",
-		priority = "medium",
-		width = 176,
-		height = 178,
-		repeat_count = parameters.repeat_count or 16,
-		direction_count = 8,
-		shift = util.by_pixel(-0.5, -35),
-		blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 		scale = 0.5,
 	}
 
@@ -120,6 +101,7 @@ local function get_plasma_turret_extension_lights(parameters)
 	---@type data.RotatedAnimation
 	local rotated_animation = {
 		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-lights-mask.png",
+		blend_mode = "additive",
 		priority = "medium",
 		width = 134,
 		height = 178,
@@ -139,14 +121,14 @@ end
 
 ---@param parameters? TurretAnimationParameters
 ---@return data.RotatedAnimation
-local function get_plasma_turret_extension_lights_highlights(parameters)
+local function get_plasma_turret_extension_neutral_lights(parameters)
 	parameters = parameters or {}
 
 	local shift = util.by_pixel(0, -35)
 
 	---@type data.RotatedAnimation
 	local rotated_animation = {
-		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-lights-highlights.png",
+		filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-raising-lights-neutral-baked.png",
 		priority = "medium",
 		width = 134,
 		height = 178,
@@ -154,7 +136,6 @@ local function get_plasma_turret_extension_lights_highlights(parameters)
 		line_length = 4,
 		frame_sequence = raising_frame_sequence,
 		run_mode = parameters.run_mode or "forward",
-		blend_mode = "additive",
 		direction_count = 8,
 		shift = shift,
 		draw_as_glow = true,
@@ -223,7 +204,6 @@ for name, map in pairs(tier_map) do
 			get_plasma_turret_extension_base({ repeat_count = 1 }),
 			get_plasma_turret_extension_runtime_mask({ repeat_count = 1 }),
 			get_plasma_turret_extension_mask({ tint = inputs.tint, repeat_count = 1 }),
-			get_plasma_turret_extension_highlights({ repeat_count = 1 }),
 		},
 	}
 
@@ -232,11 +212,10 @@ for name, map in pairs(tier_map) do
 			get_plasma_turret_extension_base(),
 			get_plasma_turret_extension_runtime_mask(),
 			get_plasma_turret_extension_mask({ tint = inputs.tint }),
-			get_plasma_turret_extension_highlights(),
+			get_plasma_turret_extension_neutral_lights(),
 			get_plasma_turret_extension_lights({ tint = inputs.tint }),
-			get_plasma_turret_extension_lights_highlights(),
+			get_plasma_turret_extension_neutral_lights(),
 			get_plasma_turret_extension_lights({ tint = inputs.tint }),
-			get_plasma_turret_extension_lights_highlights(),
 		},
 	}
 
@@ -244,7 +223,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-base.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-base-baked.png",
 				line_length = 8,
 				width = 176,
 				height = 178,
@@ -254,7 +233,8 @@ for name, map in pairs(tier_map) do
 			},
 			-- Runtime Mask
 			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-runtime-mask.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-runtime-mask-baked.png",
+				blend_mode = "additive",
 				line_length = 8,
 				width = 176,
 				height = 178,
@@ -266,6 +246,7 @@ for name, map in pairs(tier_map) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-mask.png",
+				blend_mode = "additive",
 				line_length = 8,
 				width = 176,
 				height = 178,
@@ -274,20 +255,21 @@ for name, map in pairs(tier_map) do
 				tint = inputs.tint,
 				scale = 0.5,
 			},
-			-- Highlights
+			-- Neutral glow base
 			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-highlights.png",
+				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-light-neutral-baked.png",
 				line_length = 8,
 				width = 176,
 				height = 178,
 				direction_count = 64,
 				shift = util.by_pixel(-0.5, -35),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				draw_as_glow = true,
 				scale = 0.5,
 			},
 			-- Light Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-light-mask.png",
+				blend_mode = "additive",
 				line_length = 8,
 				width = 176,
 				height = 178,
@@ -295,18 +277,6 @@ for name, map in pairs(tier_map) do
 				shift = util.by_pixel(-0.5, -35),
 				draw_as_glow = true,
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Light Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/warfare/plasma-turret/plasma-turret-cannon-shooting-light-highlights.png",
-				line_length = 8,
-				width = 176,
-				height = 178,
-				direction_count = 64,
-				shift = util.by_pixel(-0.5, -35),
-				draw_as_glow = true,
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -317,11 +287,10 @@ for name, map in pairs(tier_map) do
 			get_plasma_turret_extension_base(),
 			get_plasma_turret_extension_runtime_mask(),
 			get_plasma_turret_extension_mask({ tint = inputs.tint }),
-			get_plasma_turret_extension_highlights(),
+			get_plasma_turret_extension_neutral_lights({ run_mode = "backward" }),
 			get_plasma_turret_extension_lights({ run_mode = "backward", tint = inputs.tint }),
-			get_plasma_turret_extension_lights_highlights({ run_mode = "backward" }),
+			get_plasma_turret_extension_neutral_lights({ run_mode = "backward" }),
 			get_plasma_turret_extension_lights({ run_mode = "backward", tint = inputs.tint }),
-			get_plasma_turret_extension_lights_highlights({ run_mode = "backward" }),
 		},
 	}
 

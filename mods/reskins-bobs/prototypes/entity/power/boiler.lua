@@ -60,7 +60,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/boiler/remnants/boiler-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-baked.png",
 				width = 274,
 				height = 220,
 				direction_count = 4,
@@ -69,22 +69,16 @@ for name, map in pairs(tier_map) do
 			},
 			-- Mask
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-mask.png",
+				-- Reuse the north/east mask frames for south/west.
+				stripes = util.multiplystripes(2, {
+					{ filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-mask.png", width_in_frames = 1, height_in_frames = 2 },
+				}),
+				blend_mode = "additive",
 				width = 274,
 				height = 220,
 				direction_count = 4,
 				shift = util.by_pixel(-0.5, -3),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/boiler/remnants/boiler-remnants-highlights.png",
-				width = 274,
-				height = 220,
-				direction_count = 4,
-				shift = util.by_pixel(-0.5, -3),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -95,7 +89,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/boiler/boiler-N-idle.png",
+				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-N-idle-baked.png",
 				priority = "extra-high",
 				width = 269,
 				height = 221,
@@ -110,16 +104,7 @@ for name, map in pairs(tier_map) do
 				height = 221,
 				shift = util.by_pixel(-1.25, 5.25),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-N-idle-highlights.png",
-				priority = "extra-high",
-				width = 269,
-				height = 221,
-				shift = util.by_pixel(-1.25, 5.25),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -139,7 +124,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/boiler/boiler-E-idle.png",
+				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-E-idle-baked.png",
 				priority = "extra-high",
 				width = 216,
 				height = 301,
@@ -154,16 +139,7 @@ for name, map in pairs(tier_map) do
 				height = 301,
 				shift = util.by_pixel(-3, 1.25),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-E-idle-highlights.png",
-				priority = "extra-high",
-				width = 216,
-				height = 301,
-				shift = util.by_pixel(-3, 1.25),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -183,7 +159,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/boiler/boiler-S-idle.png",
+				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-S-idle-baked.png",
 				priority = "extra-high",
 				width = 260,
 				height = 192,
@@ -198,16 +174,7 @@ for name, map in pairs(tier_map) do
 				height = 192,
 				shift = util.by_pixel(4, 13),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-S-idle-highlights.png",
-				priority = "extra-high",
-				width = 260,
-				height = 192,
-				shift = util.by_pixel(4, 13),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow
@@ -227,7 +194,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/boiler/boiler-W-idle.png",
+				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-W-idle-baked.png",
 				priority = "extra-high",
 				width = 196,
 				height = 273,
@@ -242,16 +209,7 @@ for name, map in pairs(tier_map) do
 				height = 273,
 				shift = util.by_pixel(1.5, 7.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/boiler/boiler-W-idle-highlights.png",
-				priority = "extra-high",
-				width = 196,
-				height = 273,
-				shift = util.by_pixel(1.5, 7.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Shadow

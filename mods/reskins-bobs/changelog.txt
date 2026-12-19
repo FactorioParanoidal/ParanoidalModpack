@@ -2,12 +2,38 @@
 Version: 2.3.8
 Date: 2026-06-01
   Changes:
+    - Crop the two animated centrifuge masks and vertical steam engine mask frame by frame. Use the shared standalone animation splitter.
+    - Match Beta 8 brass, ceramic and tungsten pipe tiers in Paranoidal. Coordinate belt skins with Prismatic through the library.
+    - Remove superseded entity, equipment and icon sheets and disconnected modules. Simplify the inserter overhaul and Angel's powder selection.
+    - Generate complete pipe pairs through the library, including the legacy material tiers, and keep Prismatic's running sheet separate from the rest of the belt skin.
+    - Share mining animation speed selection with pumpjacks and alternative drills. Separate dry and wet graphics and keep the two fluid tint channels independent.
     - Remove the unused hidden alien lab decoration setting and its translations. Lab sprites are unchanged.
   Bugfixes:
+    - Separate battery item and research settings; align Mk3 equipment research, exoskeleton tiers and the ammonia layer with the current suppliers.
+    - Resolve Electronics and Ores shared prototype names without Plates, retaining the actual shared sprite filenames.
+    - Return furnace remnant animations, keep the first electrolyser shadow, and match burner stack sprites to the assembler size.
+    - Address the placed mines, laser combat robot, spider vehicles, their tintable item icons and mounted guns by their current names.
     - Use the five bob-shot sprites in the shot directory for ground variations.
+    - Paranoidal: preserve the untinted steam assembler icon mask when no color override is supplied, so the mod loads with the baked icon.
   Graphics:
+    - Paranoidal: use a single propeller animation on standard electric furnaces and another on mixing furnaces.
+    - Paranoidal: use C1 for the vertical steam engine and baked centrifuge B, retaining the tier masks.
+    - Paranoidal: use C1 motion for centrifuge C and horizontal steam engines, with one shared horizontal tint frame.
+    - Для корпуса радара используется оригинальный лист Factorio 2.1.24; маски, тени и отдельные иконки не менялись.
     - Paranoidal: defer the running sheet of Bob belts to Prismatic when both integrations are active; keep the other Reskins graphics.
+    - Paranoidal: Recompress three PNGs losslessly, including active turret light and mask layers.
     - Paranoidal: Omit the empty fourth top-remnant tier mask for big poles and trim its unused sheet row; keep the other three variants.
+    - Paranoidal: Store two unique remnant mask frames for pumps, boilers, heat exchangers and steam turbines; reuse them in all four directions.
+    - Paranoidal: Bake icon, technology, equipment and optional entity highlights; keep shared masks and separately drawn effects. Keep the original icon highlight layers for translucent tints.
+    - Paranoidal: Share identical baked bases for nuclear, heat exchanger and chargepad icons without changing the icon variants or their masks.
+    - Paranoidal: Rebuild the two intact centrifuge defect previews from the first frames of the working split sheets.
+    - Paranoidal: Bake neutral highlights into Bob’s remnant and robot sprite sheets, keeping the shared tier masks and the original frame layout.
+    - Paranoidal: Bake turret surface highlights and the two optional standard inserter hand sheets; preserve sprite stripes, orientation and animation timing. Keep the separately tinted team masks and the plasma glow pass.
+    - Paranoidal: Bake 15 stationary inserter, robot logistics and mining drill highlight sheets. The charging-port neutral light stays in the glow pass, and the original tier mask adds its color.
+    - Paranoidal: Bake 15 assembler, furnace, distillery and pipe surface-highlight sheets into their neutral bases. Preserve tier colors, working lights and the separate skins of other furnace types.
+    - Paranoidal: Bake the large solar panel, accumulator, tanks, radar, poles, reactor and charging port highlights into their bases. Keep separate operational lights and shadows.
+    - Paranoidal: Bake the boilers' and heat exchangers' four directions, the steam turbines' two views and two sizes of solar panel. Keep fire, pipes, frozen patches and remnants separate.
+    - Paranoidal: Baked neutral highlights into the steam engines, centrifuge bodies, logistics pumps and oil pumpjack head. Shared masks add tier color; the water miner, working glow and remnants retain their existing graphics.
     - Paranoidal: standalone centrifuge reskins use the shipped split sheets without changing shadows, lights, masks or tier colors.
     - Paranoidal: the existing steel/brass gear icons are now the canonical resources also referenced by zzzparanoidal's bobicons menu and steel stack-conversion recipe. Two byte-identical consumer copies were removed; these PNGs and their optional alternative skins are unchanged.
     - Paranoidal: made the approved crafting-menu artwork the canonical source for 18 ordinary/underground pipe icons (nine materials). Menu and casting recipes now reference these PNGs directly; icon dimensions, tier overlays and placed pipe sprites are unchanged.

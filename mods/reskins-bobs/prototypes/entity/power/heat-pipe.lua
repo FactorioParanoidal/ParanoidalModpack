@@ -70,14 +70,17 @@ for name, map in pairs(tier_map) do
 		scale = 0.5,
 	} }
 
-	local do_labels = reskins.lib.settings.get_value("reskins-bobs-do-pipe-tier-labeling") == true
+	local tiers = reskins.lib.tiers
+	local do_labels = tiers.is_pipe_tier_labeling_enabled and tiers.is_tier_labeling_enabled
+	local pictures = do_labels and reskins.lib.sprites.create_sprite_from_icons(icon_data) or nil
+	if do_labels then tiers.append_tier_labels(tier, icon_data) end
 
 	---@type DeferrableIconData
 	local deferrable_icon = {
 		name = name,
 		type_name = "heat-pipe",
-		icon_data = do_labels and reskins.lib.tiers.add_tier_labels_to_icons(tier, icon_data) or icon_data,
-		pictures = do_labels and reskins.lib.sprites.create_sprite_from_icons(icon_data, 1.0) or nil,
+		icon_data = icon_data,
+		pictures = pictures,
 	}
 
 	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)

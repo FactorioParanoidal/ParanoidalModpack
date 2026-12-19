@@ -44,7 +44,7 @@ for name, map in pairs(night_vision) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/equipment/night-vision-equipment.png",
+				filename = "__reskins-bobs__/graphics/equipment/equipment/night-vision/night-vision-equipment-baked.png",
 				size = 128,
 				priority = "medium",
 				flags = { "no-crop" },
@@ -53,19 +53,11 @@ for name, map in pairs(night_vision) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/equipment/equipment/night-vision/night-vision-equipment-mask.png",
+				blend_mode = "additive",
 				size = 128,
 				priority = "medium",
 				flags = { "no-crop" },
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/equipment/equipment/night-vision/night-vision-equipment-highlights.png",
-				size = 128,
-				priority = "medium",
-				flags = { "no-crop" },
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},

@@ -94,7 +94,7 @@ for name, map in pairs(tier_map) do
 	entity.picture = {
 		layers = {
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-source/heat-source-base.png",
+				filename = "__reskins-bobs__/graphics/entity/power/heat-source/heat-source-base-baked.png",
 				priority = "high",
 				width = 84,
 				height = 66,
@@ -103,20 +103,12 @@ for name, map in pairs(tier_map) do
 			},
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/heat-source/heat-source-mask.png",
+				blend_mode = "additive",
 				priority = "high",
 				width = 84,
 				height = 66,
 				scale = 1.5,
 				tint = inputs.tint,
-				shift = { 0.4375 * 1.5, 0.03125 * 1.5 },
-			},
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-source/heat-source-highlights.png",
-				priority = "high",
-				width = 84,
-				height = 66,
-				scale = 1.5,
-				blend_mode = reskins.lib.settings.blend_mode,
 				shift = { 0.4375 * 1.5, 0.03125 * 1.5 },
 			},
 			{

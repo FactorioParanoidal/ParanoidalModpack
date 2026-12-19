@@ -46,7 +46,7 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base
 			{
-				filename = "__base__/graphics/entity/pump/remnants/pump-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/logistics/pump/remnants/pump-remnants-baked.png",
 				width = 188,
 				height = 186,
 				direction_count = 4,
@@ -55,22 +55,16 @@ for name, map in pairs(tier_map) do
 			},
 			-- Mask
 			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/pump/remnants/pump-remnants-mask.png",
+				-- Reuse the north/east mask frames for south/west.
+				stripes = util.multiplystripes(2, {
+					{ filename = "__reskins-bobs__/graphics/entity/logistics/pump/remnants/pump-remnants-mask.png", width_in_frames = 1, height_in_frames = 2 },
+				}),
+				blend_mode = "additive",
 				width = 188,
 				height = 186,
 				direction_count = 4,
 				shift = util.by_pixel(2, 2),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/logistics/pump/remnants/pump-remnants-highlights.png",
-				width = 188,
-				height = 186,
-				direction_count = 4,
-				shift = util.by_pixel(2, 2),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
@@ -82,14 +76,14 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/pump/pump-north.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-north-baked.png",
 					width = 103,
-					height = 164,
+					height = 173,
 					scale = 0.5,
 					line_length = 8,
 					frame_count = 32,
 					animation_speed = 0.5,
-					shift = util.by_pixel(8, -0.85),
+					shift = { 0.25, 0.04375 },
 				},
 				-- Mask
 				{
@@ -102,18 +96,7 @@ for name, map in pairs(tier_map) do
 					animation_speed = 0.5,
 					shift = util.by_pixel(8, 3.5),
 					tint = inputs.tint,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-north-highlights.png",
-					width = 103,
-					height = 164,
-					scale = 0.5,
-					line_length = 8,
-					frame_count = 32,
-					animation_speed = 0.5,
-					shift = util.by_pixel(8, 3.5),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 				},
 			},
 		},
@@ -121,7 +104,7 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/pump/pump-east.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-east-baked.png",
 					width = 130,
 					height = 109,
 					scale = 0.5,
@@ -141,18 +124,7 @@ for name, map in pairs(tier_map) do
 					animation_speed = 0.5,
 					shift = util.by_pixel(-0.5, 1.75),
 					tint = inputs.tint,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-east-highlights.png",
-					width = 130,
-					height = 109,
-					scale = 0.5,
-					line_length = 8,
-					frame_count = 32,
-					animation_speed = 0.5,
-					shift = util.by_pixel(-0.5, 1.75),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 				},
 			},
 		},
@@ -160,7 +132,7 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/pump/pump-south.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-south-baked.png",
 					width = 114,
 					height = 160,
 					scale = 0.5,
@@ -180,18 +152,7 @@ for name, map in pairs(tier_map) do
 					animation_speed = 0.5,
 					shift = util.by_pixel(12.5, -8),
 					tint = inputs.tint,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-south-highlights.png",
-					width = 114,
-					height = 160,
-					scale = 0.5,
-					line_length = 8,
-					frame_count = 32,
-					animation_speed = 0.5,
-					shift = util.by_pixel(12.5, -8),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 				},
 			},
 		},
@@ -199,7 +160,7 @@ for name, map in pairs(tier_map) do
 			layers = {
 				-- Base
 				{
-					filename = "__base__/graphics/entity/pump/pump-west.png",
+					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-west-baked.png",
 					width = 131,
 					height = 111,
 					scale = 0.5,
@@ -219,18 +180,7 @@ for name, map in pairs(tier_map) do
 					animation_speed = 0.5,
 					shift = util.by_pixel(-0.25, 1.25),
 					tint = inputs.tint,
-				},
-				-- Highlights
-				{
-					filename = "__reskins-bobs__/graphics/entity/logistics/pump/pump-west-highlights.png",
-					width = 131,
-					height = 111,
-					scale = 0.5,
-					line_length = 8,
-					frame_count = 32,
-					animation_speed = 0.5,
-					shift = util.by_pixel(-0.25, 1.25),
-					blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+					blend_mode = "additive",
 				},
 			},
 		},

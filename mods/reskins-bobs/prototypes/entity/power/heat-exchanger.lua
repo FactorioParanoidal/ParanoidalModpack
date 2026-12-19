@@ -52,32 +52,26 @@ for name, map in pairs(tier_map) do
 		layers = {
 			-- Base (Factorio 2.1: the vanilla remnants were redrawn, 280x256 frames)
 			{
-				filename = "__base__/graphics/entity/heat-exchanger/remnants/heat-exchanger-remnants.png",
+				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/remnants/heat-exchanger-remnants-baked.png",
 				line_length = 1,
 				width = 280,
-				height = 256,
+				height = 276,
 				direction_count = 4,
 				shift = util.by_pixel(-0.5, 4.5),
 				scale = 0.5,
 			},
 			-- Mask
 			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/remnants/heatex-remnants-mask.png",
+				-- Reuse the north/east mask frames for south/west.
+				stripes = util.multiplystripes(2, {
+					{ filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/remnants/heatex-remnants-mask.png", width_in_frames = 1, height_in_frames = 2 },
+				}),
+				blend_mode = "additive",
 				width = 272,
 				height = 262,
 				direction_count = 4,
 				shift = util.by_pixel(0.5, 8),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/remnants/heatex-remnants-highlights.png",
-				width = 272,
-				height = 262,
-				direction_count = 4,
-				shift = util.by_pixel(0.5, 8),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 			-- Pipes
@@ -95,8 +89,16 @@ for name, map in pairs(tier_map) do
 	-- Reskin entities
 	entity.pictures.north.structure = {
 		layers = {
-			-- Base (Factorio 2.1: the vanilla art was redrawn; size and shift from its .lua description)
-			util.sprite_load("__base__/graphics/entity/heat-exchanger/heatex-N-idle", { priority = "extra-high", scale = 0.5 }),
+			-- Neutral highlights baked onto the Factorio 2.1 base, aligned with the tier mask.
+			{
+				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-N-idle-baked.png",
+				priority = "extra-high",
+				width = 270,
+				height = 222,
+				line_length = 1,
+				shift = { -0.03125, 0.171875 },
+				scale = 0.5,
+			},
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-N-idle-mask.png",
@@ -105,16 +107,7 @@ for name, map in pairs(tier_map) do
 				height = 221,
 				shift = util.by_pixel(-1.25, 5.25),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-N-idle-highlights.png",
-				priority = "extra-high",
-				width = 269,
-				height = 221,
-				shift = util.by_pixel(-1.25, 5.25),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Pipes
@@ -141,8 +134,16 @@ for name, map in pairs(tier_map) do
 
 	entity.pictures.east.structure = {
 		layers = {
-			-- Base (Factorio 2.1: the vanilla art was redrawn; size and shift from its .lua description)
-			util.sprite_load("__base__/graphics/entity/heat-exchanger/heatex-E-idle", { priority = "extra-high", scale = 0.5 }),
+			-- Neutral highlights baked onto the Factorio 2.1 base, aligned with the tier mask.
+			{
+				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-E-idle-baked.png",
+				priority = "extra-high",
+				width = 212,
+				height = 302,
+				line_length = 1,
+				shift = { -0.046875, 0.046875 },
+				scale = 0.5,
+			},
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-E-idle-mask.png",
@@ -151,16 +152,7 @@ for name, map in pairs(tier_map) do
 				height = 301,
 				shift = util.by_pixel(-1.75, 1.25),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-E-idle-highlights.png",
-				priority = "extra-high",
-				width = 211,
-				height = 301,
-				shift = util.by_pixel(-1.75, 1.25),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Pipes
@@ -187,8 +179,16 @@ for name, map in pairs(tier_map) do
 
 	entity.pictures.south.structure = {
 		layers = {
-			-- Base (Factorio 2.1: the vanilla art was redrawn; size and shift from its .lua description)
-			util.sprite_load("__base__/graphics/entity/heat-exchanger/heatex-S-idle", { priority = "extra-high", scale = 0.5 }),
+			-- Neutral highlights baked onto the Factorio 2.1 base, aligned with the tier mask.
+			{
+				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-S-idle-baked.png",
+				priority = "extra-high",
+				width = 260,
+				height = 202,
+				line_length = 1,
+				shift = { 0.125, 0.34375 },
+				scale = 0.5,
+			},
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-S-idle-mask.png",
@@ -197,16 +197,7 @@ for name, map in pairs(tier_map) do
 				height = 201,
 				shift = util.by_pixel(4, 10.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-S-idle-highlights.png",
-				priority = "extra-high",
-				width = 260,
-				height = 201,
-				shift = util.by_pixel(4, 10.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Pipes
@@ -233,8 +224,16 @@ for name, map in pairs(tier_map) do
 
 	entity.pictures.west.structure = {
 		layers = {
-			-- Base (Factorio 2.1: the vanilla art was redrawn; size and shift from its .lua description)
-			util.sprite_load("__base__/graphics/entity/heat-exchanger/heatex-W-idle", { priority = "extra-high", scale = 0.5 }),
+			-- Neutral highlights baked onto the Factorio 2.1 base, aligned with the tier mask.
+			{
+				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-W-idle-baked.png",
+				priority = "extra-high",
+				width = 196,
+				height = 274,
+				line_length = 1,
+				shift = { 0.046875, 0.25 },
+				scale = 0.5,
+			},
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-W-idle-mask.png",
@@ -243,16 +242,7 @@ for name, map in pairs(tier_map) do
 				height = 273,
 				shift = util.by_pixel(1.5, 7.75),
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/entity/power/heat-exchanger/heatex-W-idle-highlights.png",
-				priority = "extra-high",
-				width = 196,
-				height = 273,
-				shift = util.by_pixel(1.5, 7.75),
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
+				blend_mode = "additive",
 				scale = 0.5,
 			},
 			-- Pipes

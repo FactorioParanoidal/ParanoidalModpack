@@ -50,7 +50,7 @@ for name, map in pairs(vehicle_roboports) do
 		layers = {
 			-- Base
 			{
-				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-roboport/" .. inputs.icon_base .. "-equipment-base.png",
+				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-roboport/" .. inputs.icon_base .. "-equipment-base-baked.png",
 				size = 128,
 				priority = "medium",
 				flags = { "no-crop" },
@@ -59,19 +59,11 @@ for name, map in pairs(vehicle_roboports) do
 			-- Mask
 			{
 				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-roboport/vehicle-roboport-equipment-mask.png",
+				blend_mode = "additive",
 				size = 128,
 				priority = "medium",
 				flags = { "no-crop" },
 				tint = inputs.tint,
-				scale = 0.5,
-			},
-			-- Highlights
-			{
-				filename = "__reskins-bobs__/graphics/equipment/vehicle-equipment/vehicle-roboport/vehicle-roboport-equipment-highlights.png",
-				size = 128,
-				priority = "medium",
-				flags = { "no-crop" },
-				blend_mode = reskins.lib.settings.blend_mode, -- "additive",
 				scale = 0.5,
 			},
 		},
