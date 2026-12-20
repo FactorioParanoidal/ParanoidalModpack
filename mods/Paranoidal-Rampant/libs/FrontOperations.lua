@@ -314,9 +314,18 @@ end
 
 function ops.airScore(advice,c)
     if not advice then return 1 end
-    local p={x=c.x+16,y=c.y+16}
-    for _,n in ipairs(advice.board.lessons) do
-        if n.aa and advice.tick<n.retry and near(n,p,96) and intel.access(advice.map,advice.seat,n) then return 0 end
+    -- Up to 15 candidates per selection. Don't allocate a position per
+    -- candidate, or walk an empty history. A live flak zone still wins
+    -- over escort priority, including exactly on the 96-tile boundary.
+    local lessons=advice.board.lessons
+    if lessons[1] then
+        local x,y=c.x+16,c.y+16
+        for _,n in ipairs(lessons) do
+            if n.aa and advice.tick<n.retry then
+                local dx,dy=n.x-x,n.y-y
+                if dx*dx+dy*dy<=96*96 and intel.access(advice.map,advice.seat,n) then return 0 end
+            end
+        end
     end
     if advice.op and advice.op.main.report.tile==c then return 4,advice.op end
     return 1

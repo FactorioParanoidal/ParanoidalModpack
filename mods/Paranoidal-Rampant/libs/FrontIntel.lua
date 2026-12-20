@@ -180,6 +180,7 @@ function intel.obstacle(map,sq,tick,cover)
 end
 
 function intel.bias(map,b,d,r,air,size,tick,profile)
+    if not b.lessons[1] then return 0 end
     local recent,side=nil,direction(d,r)
     for _,n in ipairs(b.lessons) do
         if comparable(n,r,air,size,tick,profile or 'line',side) and intel.access(map,d,n)
