@@ -50,12 +50,6 @@ local sources = {
         animation = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base-gfx-animation.png",
         reference = "__angelssmeltinggraphics__/graphics/entity/pellet-press/pellet-press-base-gfx-reference.png",
     },
-    ["__angelsindustriesgraphics__/graphics/entity/main-lab/main-lab.png"] = {
-        width = 288, height = 352, frames = 42, columns = 7,
-        static = "__angelsindustriesgraphics__/graphics/entity/main-lab/main-lab-gfx-static.png",
-        animation = "__angelsindustriesgraphics__/graphics/entity/main-lab/main-lab-gfx-animation.png",
-        reference = "__angelsindustriesgraphics__/graphics/entity/main-lab/main-lab-gfx-reference.png",
-    },
     ["__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-H-baked.png"] = {
         width = 352, height = 257, frames = 32, columns = 8, crop = {68, 0, 221, 236},
         static = "__reskins-bobs__/graphics/entity/power/steam-engine/steam-engine-H-baked-gfx-static.png",

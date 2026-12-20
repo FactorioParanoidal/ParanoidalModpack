@@ -39,7 +39,11 @@ local tiers = {
 	},
 }
 
+-- Match the front apron of the pack sprites rather than the wider stock BET housing.
+local circuit = circuit_connector_definitions.create_single(universal_connector_template,
+	{variation = 18, main_offset = util.by_pixel(26, 26), shadow_offset = util.by_pixel(30, 30)})
 for name, tier in pairs(tiers) do
+	furnaces[name].circuit_connector = table.deepcopy({circuit, circuit, circuit, circuit})
 	local icon = path .. tier.icon
 	furnaces[name].icon = icon
 	data.raw.item[name].icon = icon

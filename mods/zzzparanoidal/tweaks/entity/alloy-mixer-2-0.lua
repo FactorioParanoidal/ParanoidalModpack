@@ -17,6 +17,14 @@ local tiers = {
 	{ name = "alloy-mixer-4", furnace = "angels-induction-furnace-4", pollution = 3.6, tint = { r = 0.706, g = 0.349, b = 1, a = 1 } },
 }
 
+-- The pack's mixer housing is mirrored relative to the furnace. Mount on its side rail in both poses.
+local function connector_set(variation, x)
+	local connector = circuit_connector_definitions.create_single(universal_connector_template,
+		{variation = variation, main_offset = util.by_pixel(x, -30), shadow_offset = util.by_pixel(x + 5, -24)})
+	return {connector, connector, connector, connector}
+end
+local mirror_connector, ordinary_connector = connector_set(18, 53), connector_set(22, -53)
+
 local working_sound = {
 	sound = { filename = "__angelssmeltinggraphics__/sound/casting-machine.ogg" },
 	idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
@@ -64,14 +72,18 @@ for tier, spec in ipairs(tiers) do
 
 		machine.animation = nil
 		machine.drawing_box = nil
+		machine.circuit_wire_max_distance = default_circuit_wire_max_distance
 		if furnace.graphics_set_flipped then
 			machine.graphics_set = table.deepcopy(furnace.graphics_set_flipped)
 			machine.graphics_set_flipped = table.deepcopy(furnace.graphics_set)
+			machine.circuit_connector = table.deepcopy(mirror_connector)
+			machine.circuit_connector_flipped = table.deepcopy(ordinary_connector)
 			add_badge(machine.graphics_set, -1.15, spec.tint)
 			add_badge(machine.graphics_set_flipped, 1.15, spec.tint)
 		else
 			machine.graphics_set = table.deepcopy(furnace.graphics_set)
 			machine.graphics_set_flipped = nil
+			machine.circuit_connector = table.deepcopy(ordinary_connector)
 			add_badge(machine.graphics_set, 1.15, spec.tint)
 		end
 		machine.working_sound = table.deepcopy(working_sound)

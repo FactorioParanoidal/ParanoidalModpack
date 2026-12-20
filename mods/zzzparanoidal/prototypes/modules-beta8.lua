@@ -25,6 +25,12 @@ for _, prototype in ipairs(prototypes) do
 end
 data:extend(prototypes)
 
+-- On the lower side plate, clear of the tower and the front panel.
+local lab = assert(data.raw.lab["lab-module"])
+lab.circuit_connector = circuit_connector_definitions.create_single(universal_connector_template,
+    {variation = 18, main_offset = util.by_pixel(31, 24), shadow_offset = util.by_pixel(35, 29)})
+lab.circuit_wire_max_distance = lab_circuit_wire_max_distance
+
 -- Only omit families their producers explicitly did not register. A missing required entry still fails.
 local excluded = {}
 if not settings.startup["bobmods-assembly-electronicmachines"].value then

@@ -21,14 +21,13 @@ local function sprite(file, y)
 end
 
 local function structure_layers(tint, y)
-    local base = sprite("loader-structure-base", y)
+    local base = sprite("loader-structure-baked", y)
     local mask = sprite("loader-structure-mask", y)
     mask.tint = tint
-    local highlights = sprite("loader-structure-highlights", y)
-    highlights.blend_mode = "additive"
+    mask.blend_mode = "additive"
     local shadow = sprite("loader-structure-shadow", y)
     shadow.draw_as_shadow = true
-    return { sheets = { base, mask, highlights, shadow } }
+    return { sheets = { base, mask, shadow } }
 end
 
 -- kW -> localised power string in the unit the engine would pick.
@@ -122,9 +121,8 @@ for i, tier in ipairs(tiers) do
         particles = { medium = 1, big = 4 }, make_remnants = false, make_icons = false,
     })
     local icons = {
-        { icon = root .. "icons/loader-icon-base.png", icon_size = 64 },
-        { icon = root .. "icons/loader-icon-mask.png", icon_size = 64, tint = tint },
-        { icon = root .. "icons/loader-icon-highlights.png", icon_size = 64, tint = { 1, 1, 1, 0 } },
+        { icon = root .. "icons/loader-icon-baked.png", icon_size = 64 },
+        { icon = root .. "icons/loader-icon-mask.png", icon_size = 64, tint = util.get_color_with_alpha(tint, 0) },
     }
     item.pictures = reskins.lib.sprites.create_sprite_from_icons(icons, 1.0)
     if reskins.lib.settings.get_value("reskins-bobs-do-belt-entity-tier-labeling") ~= false then

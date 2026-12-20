@@ -25,6 +25,9 @@ local list = {
 }
 list[7].keep_extra = true -- rocket-control-unit: значок ракетной части
 
+-- Кадр покоя и основание здания bob-lab-2, без карты и её тени.
+list[#list + 1] = single("bob-advanced-research", "bob-advanced-research")
+
 -- Исходные иконки исследований ShinyBob_Techs из Beta 8, без изменения предметов.
 list[#list + 1] = single("engine", "engine-beta8", 128)
 list[#list + 1] = single("electric-engine", "electric-engine-beta8", 128)

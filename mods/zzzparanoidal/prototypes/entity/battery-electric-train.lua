@@ -73,6 +73,9 @@ super_charger.graphics_set.animation = {
 	animation_speed = 0.01,
 }
 super_charger.graphics_set.working_visualisations = nil
+local super_connector = circuit_connector_definitions.create_single(universal_connector_template,
+	{variation = 18, main_offset = util.by_pixel(31, 26), shadow_offset = util.by_pixel(35, 29)})
+super_charger.circuit_connector = {super_connector, super_connector, super_connector, super_connector}
 
 data:extend({
 	super_charger,

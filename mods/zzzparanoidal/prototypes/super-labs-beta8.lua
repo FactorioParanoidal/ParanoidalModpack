@@ -16,6 +16,7 @@ local definitions = {
     {
         name = big, asset = "big-lab", health = 1500, power = "250MW", speed = 50,
         slots = 6, scale = 2, volume = 2, craft_time = 20,
+        connector = {146, 216}, circuit_reach = 16,
         collision = {{-9.5, -7.5}, {9.5, 7.5}}, selection = {{-10, -8}, {10, 8}},
         ingredients = {
             {type = "item", name = "concrete", amount = 5000},
@@ -31,6 +32,7 @@ local definitions = {
     {
         name = hyper, asset = "hyper-lab", health = 5000, power = "1GW", speed = 128,
         slots = 8, scale = 10, volume = 5, craft_time = 1000,
+        connector = {730, 1074}, circuit_reach = 64,
         collision = {{-49, -39}, {49, 39}}, selection = {{-50, -40}, {50, 40}},
         ingredients = {
             {type = "item", name = "refined-concrete", amount = 10000},
@@ -74,6 +76,11 @@ for _, spec in ipairs(definitions) do
     }
     prototypes[#prototypes + 1] = {
         type = "lab", name = name, icon = icon, icon_size = 64,
+        -- The same mounting plate at each sprite scale; reach includes the large footprint.
+        circuit_connector = circuit_connector_definitions.create_single(universal_connector_template,
+            {variation = 18, main_offset = util.by_pixel(spec.connector[1], spec.connector[2]),
+             shadow_offset = util.by_pixel(spec.connector[1] + 4, spec.connector[2] + 6)}),
+        circuit_wire_max_distance = spec.circuit_reach,
         flags = {"placeable-player", "player-creation"},
         minable = {mining_time = 5, result = name}, max_health = spec.health,
         corpse = "big-remnants", dying_explosion = "massive-explosion",

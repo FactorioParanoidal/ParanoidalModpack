@@ -10,6 +10,8 @@ Version: 8.1.32
     - Keep the legacy Extended Angels washer outlet compatible with 2.1; the active four-tier adjustment remains separate.
     - Bake induction furnace ports into both hull orientations, including the second input on tier 4. Keep shadows separate.
     - Share C1 motion between the original and Reskins composite bodies for the butchery and three refugiums.
+    - Apply the second set of 43 C1 animation layouts, including the dew point aggregator, while preserving intact preview frames.
+    - Apply C1 motion offsets after quality previews and mode copies. Drop the obsolete Industries lab mapping.
     - Unroll five rubber instead of four per roll. Four silver, gold or platinum wire coils now yield 12 wires instead of 16.
     - Strand casting machine IV uses 300 kW instead of 250 kW. Ceramic filtration recovers 180 of 200 coolant in four seconds instead of 160 in 3.5 seconds.
     - Tungsten casting powder batches yield 24 with cobalt, 26 with nickel or 28 with zinc, with unchanged inputs.
@@ -44,6 +46,7 @@ Version: 8.1.32
     - Remove obsolete material aliases and closed, disabled crafting branches before regenerating recycler recipes. Preserve active recipes with the same IDs, keep the old branches where another integration still needs them, and retain the established circuit recycling time without the stone-tablet recipe.
     - Distinguish the seven recipe signals that use the same icon as their product without disabling recipe selection by circuit network.
   Compatibility:
+    - Provide the shared 45-frame cloud sheet directly to Rampant and Nanobots. Prismatic and Angel Reskins select their final belt and building sheets at their owners; keep final linked-belt synchronization.
     - Standard Paranoidal no longer ships Angel's Industries or its graphics pack. Kept the used menu rows, platinum component icons, the existing inserter recipe chain and the blue-deuterium palette.
   Bugfixes:
     - Validate hex digits in the alert arrow tint, update existing robot fire resistance without losing flat reduction, and keep W93 turret tweaks optional.
@@ -82,12 +85,15 @@ Version: 8.1.32
     - Reuse recipe classifications during recycling rebuild and keep only the best decomposition candidate per item; preserve source precedence and recycling outputs.
     - Short-circuit searches on empty FMD fields without caching misses. Sort module categories once while preserving independent recipe lists. Index producers and unlocks for the seven ingot recipes together.
   Graphics:
+    - Paranoidal: Retire old item icons, two unused train stop copies and seven legacy beacon images with their redirects. Keep the working sprite paths.
+    - Paranoidal: Recompress sixteen PNGs losslessly without changing frame layouts.
     - Paranoidal: Remove the obsolete Reskins clarifier sheet and its unused redirect; the Angel's Refining graphics are unchanged.
     - Paranoidal: Pack the hiend electric locomotive's 256 shadow directions into four sheets and drop the redundant originals from the mod. Preserve frame order, size and offsets.
     - Paranoidal: Recompress the packed bio garden and alternate shield effect sheets losslessly.
     - Paranoidal: Use the 18 unique pellet press shadow cells in the full 60-step atlas cycle and drop the superseded late induction shadow rules.
     - Paranoidal: Omit the empty north/south loader shell back patches and store one repeated tier-overlay cell per fluid boiler direction.
     - Paranoidal: Remove two unused transparent PNGs and the empty Beta 8 beacon layers. Use the Core empty image for the retained sprite placeholders and atlas aliases.
+    - Paranoidal: Bake loader graphics and Beta 8 beacon icon highlights. Keep wire highlighting unchanged.
     - Paranoidal: Keep menu overrides and atlas routes consistent with the final Reskins icon bakes.
     - Paranoidal: Remove the casting machine highlight atlas redirect and its superseded packed texture after baking the exact frame sequence.
     - Paranoidal: Keep the salination plant neutral bake split into static and animated portions, with an intact still frame for defect previews.
@@ -101,6 +107,7 @@ Version: 8.1.32
     - Distinguished phosphoric acid, coolant filtration and seeded/catalytic centrifuging with recipe-only ingredient badges. Gave the two sodium phosphates, casting powders and narrow ultimate loading crane distinct item and recipe icons. W93 uranium rounds keep their weapon badges on belts and on the ground without losing their glow.
   Features:
     - Add the Helmod Tips and Tricks course: animated production planning, inputs and belt throughput, and an advanced reference with EN/RU text.
+    - Add native circuit connectors to alloy mixers, the Beta 8 lab variants and module lab, all five liquid-fuel boilers, the dew-point aggregator and charger 4. Fit the sockets to the pack's mixer, lab and charger graphics and keep the electrowinning MK3 connector inherited from MK2.
     - Bio farm, greenhouse and bioreactor upgrades keep their native circuit connector in the same place across all three tiers. Wooden pipes do not take circuit wires; the ordinary wooden pipe no longer inherits the iron pipe's circuit connector.
     - Added contextual icons to five crushed-ore smelting hints and short hints for spent ceramic filters, slag slurry and coolant-based Invar casting.
     - Added a tooltip explaining how to clean and reuse a spent metal casting die.

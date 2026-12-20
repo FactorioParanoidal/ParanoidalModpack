@@ -71,6 +71,14 @@ local function pictures(tier)
     return result
 end
 
+-- North/east/south/west: mount on the plate next to the drum, not on the fuel, water or steam port.
+local boiler_connectors = circuit_connector_definitions.create_vector(universal_connector_template, {
+    {variation = 18, main_offset = util.by_pixel(25, 8), shadow_offset = util.by_pixel(29, 13)},
+    {variation = 22, main_offset = util.by_pixel(-20, 18), shadow_offset = util.by_pixel(-16, 23)},
+    {variation = 22, main_offset = util.by_pixel(-24, 10), shadow_offset = util.by_pixel(-20, 15)},
+    {variation = 18, main_offset = util.by_pixel(22, -13), shadow_offset = util.by_pixel(26, -8)},
+})
+
 data:extend({{type = "item-subgroup", name = subgroup, group = "production", order = "a-16"}})
 for tier, spec in ipairs(tiers) do
     local name = boiler_name(tier)
@@ -113,6 +121,8 @@ for tier, spec in ipairs(tiers) do
         },
         {
             type = "boiler", name = name,
+            circuit_connector = table.deepcopy(boiler_connectors),
+            circuit_wire_max_distance = default_circuit_wire_max_distance,
             icon = tier == 1 and assets .. "graphics/icons/oil-steam-boiler.png" or icon, icon_size = 64,
             localised_name = localised_name, localised_description = description,
             flags = {"placeable-neutral", "player-creation"},
