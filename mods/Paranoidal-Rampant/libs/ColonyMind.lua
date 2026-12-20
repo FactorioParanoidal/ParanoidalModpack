@@ -365,11 +365,20 @@ end
 
 function mind.report(map, lines, tick)
     local u = map.universe
-    if not u.colonyRequested and not map.colonyFunnel then return end
-    local mode = not u.colonyMind and "mode-off" or u.colonyOrders and "funnel-command" or "funnel-shadow"
+    local mode = u.colonyOrders and "funnel-command" or "funnel-shadow"
+    if not u.colonyMind then
+        mode = u.classicAI and "mode-classic" or u.heavyAI == false and "mode-light"
+            or not u.colonyRequested and "mode-disabled" or "mode-off"
+    end
     lines[#lines+1] = {"rampant-colony.current-mode",{"rampant-colony."..mode}}
     if not u.colonyMind or not open(map,tick) then
-        lines[#lines+1] = {"rampant-colony.inactive"}; funnel.report(map,lines); orders.report(map,lines); return
+        if u.colonyMind then
+            local truce = map.surface.valid and gates.truceInfo(map,tick)
+            lines[#lines+1] = {truce and "rampant-colony.inactive-truce" or "rampant-colony.inactive"}
+        end
+        funnel.report(map,lines)
+        orders.report(map,lines)
+        return
     end
     local s = current(map)
     local op = s and s.op

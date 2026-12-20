@@ -509,6 +509,14 @@ data:extend({
         --     per_user = false
         -- },
 
+        {
+            type = "bool-setting",
+            name = "rampantFixed--legacyAI",
+            setting_type = "startup",
+            default_value = false,
+            order = "a[ai]-0[legacyAI]"
+        },
+
         -- Reforged Paranoidal: learning AI (libs/AIBrain.lua, FlyerAI.lua, HeavyTactics.lua)
         {
             type = "bool-setting",

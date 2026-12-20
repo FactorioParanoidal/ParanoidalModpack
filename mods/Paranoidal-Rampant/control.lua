@@ -11,6 +11,13 @@
 -- GNU General Public License for more details.
 
 
+-- Choose before loading any AI module: both engines own the same events,
+-- commands and remote interface. Only the selected one may register them.
+if require("ai-version").legacy then
+    require("legacy/control")
+    return
+end
+
 -- imports
 
 local aiAttackWave = require("libs/AIAttackWave")
@@ -2294,8 +2301,7 @@ script.on_event(defines.events.on_surface_cleared, function(event)
 end)
 script.on_event(defines.events.on_surface_created, onSurfaceCreated)
 
-script.on_init(onInit)
-script.on_load(onLoad)
+require("ai-version").bind(onInit, onLoad)
 script.on_event(defines.events.on_runtime_mod_setting_changed, onModSettingsChange)
 script.on_configuration_changed(function(data)
     releaseLegacyBridge()
@@ -2464,6 +2470,7 @@ local function rampantAIReport(event)
         emit({"rampant-fronts.report-surface"})
         return
     end
+    emit({"rampant-colony.engine-current"})
     if universe.classicAI then emit({"rampant-fronts.report-classic"}) end
     emit("ИИ Rampant включён на " .. map.surface.name .. ", состояние " .. chatNames.state(map.state)
         .. ", тяжёлые модели " .. tostring(universe.heavyAI ~= false))

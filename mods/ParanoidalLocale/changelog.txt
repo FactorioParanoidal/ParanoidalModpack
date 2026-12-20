@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.26.0
   Compatibility:
+    - В описание Paranoidal Rampant добавлено предупреждение о риске потери жидкостей при загрузке старых сохранений в версии 10.
     - Align the Russian sandbox isolation guide with the new comparison and base alert relay.
     - Followed the droid package replacement in the optional dependency and Russian mod name and description.
     - Clarified the Russian steam drill tooltip and manual mining research; translated Bob's Mining settings.
