@@ -1,4 +1,4 @@
-require("prototypes.tips-and-tricks.1-1-1-crushing.1-1-1-crushing-simulation-prototypes")
+local panel = require("prototypes.tips-and-tricks.recipe-panel")
 
 data:extend({
   {
@@ -43,7 +43,7 @@ data:extend({
     },
 
     simulation = {
-      init_file = "__angelsrefining__/prototypes/tips-and-tricks/1-1-1-crushing/1-1-1-crushing-simulation-init.lua",
+      init = require("prototypes.tips-and-tricks.1-1-1-crushing.1-1-1-crushing-simulation-init") .. panel,
     },
   },
 })

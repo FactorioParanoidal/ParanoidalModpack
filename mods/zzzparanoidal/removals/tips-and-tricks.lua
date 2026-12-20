@@ -12,6 +12,7 @@ local KEEP_CATEGORIES = {
     ["zzz-quality"] = true,
     -- Диспетчерская сеть поездов (prototypes/tips-and-tricks/cybersyn); без cybersyn категории нет.
     ["zzz-cybersyn"] = true,
+    ["zzz-helmod"] = true,         -- Helmod production planning lessons; only with Helmod.
     -- Советы форка Yuoki (prototypes/paranoidal/tips.lua в моде Yuoki); без мода категории нет.
     ["yuoki"] = true,
     -- Советы paranoidal-robot-attrition (анимации со скриптом мода, 2026-11-17); без мода категории нет.
@@ -22,11 +23,26 @@ local KEEP_CATEGORIES = {
     ["factorissimo"] = true,       -- Paranoidal-factorissimo-4: «Фабрики»
     ["ppd"] = true,                -- paranoidal-power-districts: «Регулируемые районы»
     ["tpr-smog"] = true,           -- ToxicPollution2-reforged: «Токсичный смог»
-    ["bpsb-intro"] = true,         -- blueprint-sandboxes: песочница (одна симуляция: 16 конвейеров)
+    ["bpsb-intro"] = true,         -- blueprint-sandboxes: песочница
     ["bpsb-factorissimo"] = true,  -- blueprint-sandboxes: песочница и фабрики
 }
 
+-- Keep only the four workshop simulations, not the other upstream tutorials.
 local items = data.raw["tips-and-tricks-item"] or {}
+local stages = {"angels-crushing", "angels-floatation", "angels-leaching", "angels-purification"}
+if items[stages[1]] then
+    local category = "zzz-ore-workshop"
+    data:extend({{type = "tips-and-tricks-item-category", name = category, order = "c-a[ore-workshop]"}})
+    KEEP_CATEGORIES[category] = true
+    for index, name in ipairs(stages) do
+        local item = items[name]
+        if item then
+            item.category, item.order = category, tostring(index)
+            item.is_title, item.indent = index == 1, index == 1 and 0 or 1
+        end
+    end
+end
+
 for name, item in pairs(items) do
     if not KEEP_CATEGORIES[item.category] then
         items[name] = nil

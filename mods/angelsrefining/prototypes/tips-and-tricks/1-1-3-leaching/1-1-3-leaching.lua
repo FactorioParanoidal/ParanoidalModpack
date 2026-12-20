@@ -1,4 +1,4 @@
-require("prototypes.tips-and-tricks.1-1-3-leaching.1-1-3-leaching-simulation-prototypes")
+local panel = require("prototypes.tips-and-tricks.recipe-panel")
 
 data:extend({
   {
@@ -22,7 +22,7 @@ data:extend({
     },
 
     simulation = {
-      init_file = "__angelsrefining__/prototypes/tips-and-tricks/1-1-3-leaching/1-1-3-leaching-simulation-init.lua",
+      init = require("prototypes.tips-and-tricks.1-1-3-leaching.1-1-3-leaching-simulation-init") .. panel,
     },
   },
 })

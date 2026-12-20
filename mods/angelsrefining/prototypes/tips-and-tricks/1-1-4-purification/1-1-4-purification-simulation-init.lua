@@ -1,15 +1,12 @@
-game.simulation.camera_position = { -4.5, 1 }
-game.simulation.camera_zoom = 1.45
-game.simulation.camera_alt_info = true
-
-game.forces.neutral.recipes["angels-ore1-pure"].enabled = true
--- leaching plant
-game.surfaces[1].create_entity({
+return [=[
+local recipe = "angels-ore1-pure"
+game.forces.neutral.recipes[recipe].enabled = true
+local machine = game.surfaces[1].create_entity({
   name = "angels-ore-refinery",
   position = { 0, 0 },
   direction = defines.direction.east,
   force = "neutral",
-  recipe = "angels-ore1-pure",
+  recipe = recipe,
 })
 -- inserters (input)
 game.surfaces[1].create_entity({
@@ -122,11 +119,4 @@ game.surfaces[1].create_entity({
   position = { 10, 0 },
   force = "neutral",
 })
---recipe
-rendering.draw_sprite({
-  sprite = "tips-and-tricks-angels-purification-recipe",
-  target = { -9, 1.5 },
-  x_scale = 1.6,
-  y_scale = 1.6,
-  surface = game.surfaces[1],
-})
+]=]

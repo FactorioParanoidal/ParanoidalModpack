@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Graphics:
+    - Retire four recipe overlays now drawn by the refining simulations.
     - Paranoidal: replace full motion sheets for clarifying, sorting, flotation cell idle and salination with C1 regions.
     - Paranoidal: Remove the redundant flotation-cell copy of the clarifier pipe shadow patch.
     - Paranoidal: replaced 12 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.

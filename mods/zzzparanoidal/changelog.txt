@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Graphics:
+    - Replace the welcome and railway pictures with animated lessons. Show the four Angel's ore workshops with their original unlock triggers.
     - Resolve shared Reskins icons in the atlas pass. Retire only unreferenced generated effects of removed machines, preserving dependencies of surviving skins.
     - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
     - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
@@ -99,6 +100,7 @@ Version: 8.1.32
     - Kept recipe-only artwork off manganese oxide, fertilizer, uranium fuel cells, Krutag DNA and sand molds.
     - Distinguished phosphoric acid, coolant filtration and seeded/catalytic centrifuging with recipe-only ingredient badges. Gave the two sodium phosphates, casting powders and narrow ultimate loading crane distinct item and recipe icons. W93 uranium rounds keep their weapon badges on belts and on the ground without losing their glow.
   Features:
+    - Add the Helmod Tips and Tricks course: animated production planning, inputs and belt throughput, and an advanced reference with EN/RU text.
     - Bio farm, greenhouse and bioreactor upgrades keep their native circuit connector in the same place across all three tiers. Wooden pipes do not take circuit wires; the ordinary wooden pipe no longer inherits the iron pipe's circuit connector.
     - Added contextual icons to five crushed-ore smelting hints and short hints for spent ceramic filters, slag slurry and coolant-based Invar casting.
     - Added a tooltip explaining how to clean and reuse a spent metal casting die.

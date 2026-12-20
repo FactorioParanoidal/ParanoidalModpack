@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
   Changes:
+    - Show recipe quantities, chances and live machine progress in the four refining tutorials.
     - Handle scalar tip items and localised separators. Bind the typed 2.1 widget fields, use one-based request slots and orient the inserter preview during setup.
     - Apply the new compact motion bounds for clarifying, sorting, flotation cell idle and salination outside the pack.
   Features:

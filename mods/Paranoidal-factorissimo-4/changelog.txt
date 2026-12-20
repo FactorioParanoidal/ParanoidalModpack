@@ -2,6 +2,7 @@
 Version: 9.20.0
 Date: 2026-11-16
   Locale:
+    - Replace five static tips with bilingual simulations of factory sizes, ports, recursion and hull protection.
     - Port feedback explains why a direction or rate command did not take effect instead of showing Beep, Boop or Beeple. The fluid-port research tooltip describes the fixed pumping speed.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Major Features:

@@ -2,6 +2,7 @@
 Version: 3.2.2
 Date: 2025-11-25
   Features:
+    - Replace nine tutorial pictures with animated examples, including a working belt and a reset demonstration.
     - Paranoidal: replay supported home-force alerts during full isolation. The base-alert journal can leave the sandbox and open a known location after restoring the player's normal state.
   Optimizations:
     - Clear an empty inventory snapshot in one operation; nonempty inventories still copy the actual stacks.

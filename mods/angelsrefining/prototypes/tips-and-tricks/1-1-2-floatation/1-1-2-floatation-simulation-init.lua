@@ -1,16 +1,12 @@
-game.simulation.camera_position = { -2.5, 1 }
-game.simulation.camera_zoom = 1.7
-game.simulation.camera_alt_info = true
-
-game.forces.neutral.recipes["angels-ore1-chunk"].enabled = true
--- floatation cell
-game.surfaces[1].create_entity({
+return [=[
+local recipe = "angels-ore1-chunk"
+game.forces.neutral.recipes[recipe].enabled = true
+local machine = game.surfaces[1].create_entity({
   name = "angels-ore-floatation-cell",
   position = { 0, 0 },
   direction = defines.direction.east,
   force = "neutral",
-  raise_built = true,
-  recipe = "angels-ore1-chunk",
+  recipe = recipe,
 })
 -- inserters (input)
 game.surfaces[1].create_entity({
@@ -172,11 +168,4 @@ game.surfaces[1].create_entity({
   position = { 10, 0 },
   force = "neutral",
 })
---recipe
-rendering.draw_sprite({
-  sprite = "tips-and-tricks-angels-floatation-recipe",
-  target = { -6.5, 1.8 },
-  x_scale = 1.11,
-  y_scale = 1.11,
-  surface = game.surfaces[1],
-})
+]=]
