@@ -25,7 +25,7 @@ end
 -- Only technical vetoes. A moved or replaced building cannot reveal a new
 -- target, and a silent change to its surroundings is not a new cover report.
 function intel.current(map,r,tick)
-    if not r or r.superseded or tick >= r.expires then return false end
+    if not r or r.superseded or (r.revision and r.revision.closed) or tick >= r.expires then return false end
     local e = r.entity
     return (not r.tile or life.at(map,r.x,r.y)==r.tile) and permitted(map,e)
         and e.unit_number == r.number and e.force.name == r.force
@@ -110,6 +110,7 @@ local function contradict(old,r)
     if old.seat==r.seat and old.number==r.number and r.seen>old.seen
         and (r.cover~=old.cover or r.x~=old.x or r.y~=old.y or r.force~=old.force or r.tile~=old.tile) then
         old.superseded=true
+        if old.revision then old.revision.closed=true end
     end
 end
 
@@ -119,6 +120,13 @@ local function put(map,b,d,r,tick)
         if old.seat==r.seat and old.number==r.number and old.air==r.air then
             if old.seen >= r.seen then return end
             contradict(old,r)
+            -- A waiting probe or a marching group can still hold an older
+            -- receipt. Equal updates share just one revocation flag, not
+            -- a history, a new lifetime, a witness or a fresh route.
+            if not old.superseded and not (old.revision and old.revision.closed) then
+                old.revision=old.revision or {}
+                r.revision=old.revision
+            end
             slot=i; break
         elseif not old.pinned and (not oldest or old.expires<list[oldest].expires) then oldest=i end
     end
@@ -127,6 +135,14 @@ local function put(map,b,d,r,tick)
     for _,op in ipairs(b.operations) do
         contradict(op.main.report,r)
         if op.second then contradict(op.second.report,r) end
+    end
+    -- Outstanding plans (at most six) can also predate this mechanism
+    -- or outlive eviction of the matching report from the local register.
+    local pending=map.ai and map.ai.followUps
+    if pending then
+        for _,plan in ipairs(pending) do
+            if plan.board==b.id and plan.receipt then contradict(plan.receipt,r) end
+        end
     end
     r.delivered,r.witness=tick,nil
     share(map,b,d,r)
