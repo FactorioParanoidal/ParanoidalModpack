@@ -3,6 +3,7 @@
 local intel = {}
 local life = require('ColonyLife')
 local pace = require('FrontPace')
+local strategy = require('FrontStrategy')
 local roles = require('FrontRoles')
 local field = require('FieldTactics')
 local gates = require('AIPredicates')
@@ -26,6 +27,7 @@ end
 -- target, and a silent change to its surroundings is not a new cover report.
 function intel.current(map,r,tick)
     if not r or r.superseded or (r.revision and r.revision.closed) or tick >= r.expires then return false end
+    if r.fromTile and (r.fromTile.passRevision~=r.fromRevision or life.at(map,r.fromX,r.fromY)~=r.fromTile) then return false end
     local e = r.entity
     return (not r.tile or life.at(map,r.x,r.y)==r.tile) and permitted(map,e)
         and e.unit_number == r.number and e.force.name == r.force
@@ -163,6 +165,7 @@ local function put(map,b,d,r,tick)
     r.delivered,r.witness=tick,nil
     share(map,b,d,r)
     list[slot]=r
+    strategy.observe(map,b,d,r,tick)
     life.count(b,r.air and 'airReports' or 'reports')
     return true
 end
@@ -234,11 +237,15 @@ local function learn(map,b,d,w,p,tick)
                 n.value=0
                 life.count(b,'repulses',-1)
                 life.count(b,'costly')
+                strategy.result(b,w,p,tick)
                 break
             end
         end
         return
     end
+    -- Sector lessons can coalesce simultaneous reports. An operation must
+    -- still hear from both of its arms, even on the same tick.
+    if w.operation then strategy.result(b,w,p,tick) end
     local size=p.size or w.size
     local result=p.hit and (p.lost*3<size and 1 or 0) or -1
     local value,profile,side=result,w.profile or 'line',direction(d,p)
@@ -290,7 +297,7 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     -- at the diversion is useful evidence; a fixed gun there proves no such response.
     if localFight and not hit and not w.mixed and not w.signal and not w.contact then
         local mobile=target.type=='character' or target.type=='car' or target.type=='spider-vehicle'
-        if w.role=='main' or (w.role=='diversion' and mobile) then
+        if (w.role=='main' and not w.pressure) or ((w.role=='diversion' or w.pressure) and mobile) then
             w.signal={x=p.x,y=p.y,force=force,tick=tick,mobile=mobile}
         end
     end
@@ -298,7 +305,7 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
         -- Still require the ordinary live relay. A kill elsewhere, a lost
         -- witness or a replacement at this address cannot change the result.
         w.outcome={x=p.x,y=p.y,force=force,tick=tick,cover=r.cover,group=sq.groupNumber,
-            strike=w.issued,corrects=w.repulsed}
+            strike=w.issued,corrects=w.repulsed,destroyed=target.unit_number,kind=target.type,defence=guns[target.type]}
         w.repulsed=nil
         return
     end
@@ -313,8 +320,20 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     end
     if outcome then
         outcome.lost=w.lost or 0
+        if w.operation then
+            -- Take a snapshot before this death can trigger withdrawal.
+            -- onDeath has not yet charged the current victim to sq.losses.
+            outcome.cost=max(outcome.lost,(sq.losses or 0)-(sq.otherLosses or 0)
+                -(w.initialLosses or 0)+(hit and 0 or 1))
+        end
         if aa and not outcome.aa then outcome.aa,outcome.aaX,outcome.aaY=true,p.x,p.y end
-        if hit then outcome.hit=true end
+        if hit then
+            outcome.hit=true
+            if w.operation and (not outcome.destroyed or target==r.entity) then
+                outcome.destroyed,outcome.kind,outcome.defence=target.unit_number,target.type,guns[target.type]
+                outcome.hitTick=tick
+            end
+        end
     end
 end
 
@@ -420,9 +439,16 @@ local function relay(map,b,d,sq,w,tick)
     local dead=not roles.member(sq,m.eye,w.air) or tick-m.tick>900
     if not dead and tick-m.sent<90 then return end
     if m==w.signal then
-        if not dead and not w.mixed and not sq.retreated and w.issued and m.tick>=w.issued then
+        if not dead and not w.mixed and not sq.retreated and w.issued and m.tick>=w.issued
+            and sq.goal and sq.goal.operation==w.operation and sq.commandAttempt==w.attempt
+            and task.groundOrder(sq,sq.goal) then
             w.contact=tick
-            if w.role=='diversion' and m.mobile then
+            if w.pressure and m.mobile and tick<w.pressure.deadline and intel.current(map,w.site,tick) then
+                -- Send only a short-lived fact. The remote front still needs
+                -- its own target, approach, assault and final local check.
+                w.pressure.response=tick+w.pressure.delay
+                w.pressure.fresh=m.tick+1200
+            elseif w.role=='diversion' and m.mobile then
                 -- At most two operations. Delivery survives the messenger,
                 -- not a later assignment, replaced target or changed board.
                 for _,op in ipairs(b.operations) do
@@ -435,7 +461,9 @@ local function relay(map,b,d,sq,w,tick)
         end
         w.signal=nil
     elseif dead or tick-m.tick>=180 then
-        if not dead and not w.mixed then learn(map,b,d,w,m,tick) end
+        local replaced=w.operation and sq.goal and sq.goal.operation==w.operation
+            and sq.group.state~=defines.group_state.finished and not task.groundOrder(sq,sq.goal)
+        if not dead and not replaced and not w.mixed then learn(map,b,d,w,m,tick) end
         if m==w.outcome then
             w.outcome,w.learned=nil,true
         else
@@ -523,8 +551,13 @@ function intel.probes(map,squads,plan,tick,shore)
             -- At most one of the paid scouts investigates an uncertain
             -- shore. Only its own returned ground sighting can send a wave.
             if not lookout then
-                local r=(sq==squads[1] and shore) or intel.shoreReport(map,sq,tick)
-                if r then
+                local b,d=intel.owner(map,sq,tick)
+                local recon=sq==squads[1] and strategy.patrol(map,b,d,tick,plan)
+                local r=not recon and ((sq==squads[1] and shore) or intel.shoreReport(map,sq,tick))
+                if recon then
+                    sq.goal=recon
+                    lookout=true
+                elseif r then
                     sq.goal={kind='approach',x=r.x,y=r.y,reach=24,untilTick=min(r.expires,plan.expires),
                         receipt=r,board=w.board}
                     lookout=true
@@ -572,8 +605,19 @@ function intel.authorised(map,sq,g,tick)
     local b,d=intel.owner(map,sq,tick)
     if not b or not gates.attackAllowed(map,tick) or tick>=g.untilTick then return false end
     if g.relief then
-        return g.board==b.id and g.relief==d.id and not sq.retreated and d.alarmUntil and tick<d.alarmUntil
-            and d.woundX==g.x-16 and d.woundY==g.y-16
+        local home=d
+        if g.ally then
+            home=life.resolve(map,g.ally,g.relief)
+            if not life.link(map,d,home) then return false end
+        end
+        return g.board==b.id and g.relief==home.id and not sq.retreated and home.alarmUntil and tick<home.alarmUntil
+            and home.woundX==g.x-16 and home.woundY==g.y-16
+    end
+    if g.recon then
+        local p=b.plan
+        return g.board==b.id and p and p.id==g.recon and p.seat==d.id and p.phase=='recon'
+            and not sq.retreated and sq.watch.courier and g.approachSite==life.at(map,g.x,g.y)
+            and g.approachSite.passRevision==g.approachRevision
     end
     if g.courier then return g.courier==b.id and sq.watch.packet~=nil end
     return g.board==b.id and g.receipt.seat==d.id and (not g.receipt.air or (sq.support and sq.tactic=='probe'))
@@ -598,7 +642,7 @@ function intel.follow(map,plan,tick)
         if a then r=a.receipt else r=plan.receipt end
         if r then
             if d.id==r.seat and not r.air and r.cover<3 and routeCurrent(map,r) and intel.current(map,r,tick)
-                and not intel.blocked(map,b,d,r,tick) then
+                and not intel.blocked(map,b,d,r,tick) and strategy.score(b,d,r,tick) then
                 local bias=intel.bias(map,b,d,r,false,12,tick)
                 local v=roles.priority(r.kind)-3*r.cover+bias
                 if bias>=-5 and (not best or v>value or (v==value and r.seen>best.seen)) then best,value=r,v end

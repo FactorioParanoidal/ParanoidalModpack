@@ -828,7 +828,7 @@ local function onDeath(event)
                 end
                 if universe.colonyOrders and event.force and universe.activePlayerForceSet
                     and universe.activePlayerForceSet[event.force.name] then
-                    aiBrain.life.damage(map,chunk,entity,tick)
+                    aiBrain.life.damage(map,chunk,entity,tick,event.force.name)
                 end
                 unregisterEnemyBaseStructure(map, entity, event.damage_type)
 
@@ -2016,7 +2016,7 @@ local function onModSettingsChange(event)
 
     if event.setting == 'rampantFixed--campaignPacing' then return end -- read only at operation admission
     if event.setting == aiBrain.colony.SETTING or event.setting == aiBrain.colony.COMMAND then
-        aiBrain.colony.configure(universe, settings.global[aiBrain.colony.SETTING].value, settings.global[aiBrain.colony.COMMAND].value)
+        aiBrain.refreshColonySettings(universe)
         return
     end
 

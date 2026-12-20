@@ -1945,7 +1945,7 @@ local function onModSettingsChange(event)
     end
 
     if event.setting == aiBrain.colony.SETTING or event.setting == aiBrain.colony.COMMAND then
-        aiBrain.colony.configure(universe, settings.global[aiBrain.colony.SETTING].value, settings.global[aiBrain.colony.COMMAND].value)
+        aiBrain.refreshColonySettings(universe)
         return
     end
 

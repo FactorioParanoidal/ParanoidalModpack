@@ -649,6 +649,9 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 	elseif migrate and (map.universe.squadCount >= (map.universe.AI_MAX_SQUAD_COUNT*0.7)) then
 		currentSquad = "migrate"			
 	end		
+    -- Keep the rotation on the entry we visited, even if a coordinated
+    -- attack spends this opportunity at another eligible nest in this set.
+    local visited = chunk
 	local squadCreated = false
 	if remoteInterfaceParameters then
 		currentSquad = "attack"
@@ -665,7 +668,9 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 				currentSquad = "migrate"
 				squadCreated = formSettlers(map, chunk)
 			elseif attack then
-				squadCreated = formSquads(map, chunk, tick)
+                local source
+                squadCreated,source = formSquads(map,chunk,tick,nil,nil,chunks)
+                chunk = source or chunk
 			end
 		end	
 	end
@@ -708,7 +713,7 @@ local function processSpawners(map, tick, iterator, chunks, remoteInterfaceParam
 		end
 	end
 	
-	map[iterator] = chunk		
+    map[iterator] = visited
 	if squadCreated==nil then
 		map.universe.area[1] = {chunk.x, chunk.y}
 		map.universe.area[2] = {chunk.x + 32, chunk.y + 32}

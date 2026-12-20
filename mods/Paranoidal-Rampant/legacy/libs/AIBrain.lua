@@ -56,7 +56,7 @@ local mFloor = math.floor
 local mAbs = math.abs
 local mSqrt = math.sqrt
 
-aiBrain.BEHAVIOR_VERSION = 4
+aiBrain.BEHAVIOR_VERSION = 5
 
 -- optional modules register themselves here (HeavyTactics, FlyerAI)
 aiBrain.heavy = nil
@@ -74,6 +74,10 @@ local function globalSetting(name, default)
     return setting.value
 end
 
+function aiBrain.refreshColonySettings(universe)
+    field.colony.configure(universe, globalSetting(field.colony.SETTING, true), globalSetting(field.colony.COMMAND, true))
+end
+
 function aiBrain.refreshSettings(universe)
     local oldClassic = universe.classicAI == true
     local oldHeavy = not oldClassic and universe.heavyAI ~= false
@@ -81,7 +85,7 @@ function aiBrain.refreshSettings(universe)
     universe.heavyAI = globalSetting("rampantFixed--heavyBehavior", true)
     local classic = universe.classicAI
     local heavy = not classic and universe.heavyAI
-    field.colony.configure(universe, globalSetting(field.colony.SETTING, false), globalSetting(field.colony.COMMAND, false))
+    aiBrain.refreshColonySettings(universe)
     if oldClassic ~= classic then
         universe.doctrineEpoch = (universe.doctrineEpoch or 0) + 1
         universe.frontRevision = (universe.frontRevision or 0) + 1

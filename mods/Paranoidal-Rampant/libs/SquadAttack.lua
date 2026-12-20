@@ -567,11 +567,18 @@ local function goalMove(map, squad, group, chunk, groupPosition)
         return false
     end
     if goal.operation then
-        if operations.drive(map,squad,goal,tick) then return true end
+        local consumed,withdraw=operations.drive(map,squad,goal,tick)
+        if consumed then return true end
+        if withdraw then
+            -- Do not immediately send a withheld force back into the same
+            -- defences along the scent gradient when there is no exit.
+            if not squadAttack.retreatSquad(map,squad) then squad.disbandTick=tick end
+            return true
+        end
         if not squad.goal then return false end
         goal = squad.goal -- a waiting reserve can have taken local guard duty
     end
-    if (goal.courier or goal.receipt or goal.relief) and not intel.authorised(map,squad,goal,tick) then
+    if (goal.courier or goal.receipt or goal.relief or goal.recon) and not intel.authorised(map,squad,goal,tick) then
         squad.goal=nil
         return false
     end
@@ -1252,7 +1259,7 @@ function squadAttack.processSquads(universe)
         local group = squad.group
         local following = next(squads, groupId)
         local goal=squad.goal or (not squad.flight and squad.localRaid and squad.localRaid.goal)
-        local mission=goal and (goal.operation or goal.courier or goal.receipt or goal.relief)
+        local mission=goal and (goal.operation or goal.courier or goal.receipt or goal.relief or goal.recon)
         if (squad.watch or goal or squad.flightOrder) and map and map.surface.valid and universe.maps[map.surface.index]==map
             and group and group.valid and squad.disbandTick>=game.tick then
             if squad.watch then intel.step(map,squad,game.tick) end

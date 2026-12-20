@@ -6,6 +6,8 @@ local life = require('ColonyLife')
 local roles = require('FrontRoles')
 local intel = require('FrontIntel')
 local pace = require('FrontPace')
+local strategy = require('FrontStrategy')
+local team = require('FrontCoordination')
 local task = require('SquadTask')
 local route = require('ColonyRoute')
 local gates = require('AIPredicates')
@@ -22,14 +24,19 @@ local function actor(map,op,a,tick)
         or not g or g.operation~=op.id or g.board~=op.board or (g.commandAttempt and g.commandAttempt~=sq.commandAttempt)
         or (not g.final and (not g.tile or g.tile~=life.at(map,g.x,g.y) or g.tile.passRevision~=g.revision)) then return end
     local b,d = intel.owner(map,sq,tick)
-    if b and intel.access(map,d,a.report) and (not a.sent or task.groundOrder(sq,g)) then return sq end
+    if not b or not intel.access(map,d,a.report) then return end
+    if a.sent or (g.commandAttempt and sq.group.state~=defines.group_state.finished) then
+        if not task.groundOrder(sq,g,route.ownsMove) then return end
+    end
+    return sq
 end
 
 local function valid(map,op,tick)
     return tick < op.ends and intel.current(map,op.main.report,tick) and actor(map,op,op.main,tick)
 end
 
-local function release(b,op)
+local function release(b,op,tick)
+    strategy.release(b,op,tick)
     op.main.report.pinned = nil
     if op.second then op.second.report.pinned = nil end
     if not op.main.sent then count(b,'cancelled') end
@@ -42,7 +49,7 @@ function ops.clean(map,tick)
     for i=#b.operations,1,-1 do
         local op = b.operations[i]
         if not gates.attackAllowed(map,tick) or not valid(map,op,tick) then
-            release(b,op)
+            release(b,op,tick)
             table.remove(b.operations,i)
         elseif op.second and not op.second.sent and (not actor(map,op,op.second,tick)
             or not intel.current(map,op.second.report,tick)) then
@@ -51,6 +58,11 @@ function ops.clean(map,tick)
             op.closed=true -- never replace a lost wing by drafting another group
         end
     end
+    strategy.update(map,b,tick)
+end
+
+function ops.prioritySource(map,chunk,pool,tick,held)
+    return team.origin(map,chunk,pool,tick,held,valid)
 end
 
 -- A refreshed receipt can be a new table for the same installation. Compare
@@ -67,6 +79,7 @@ end
 local staging
 local function selectReport(map,b,d,sq,profile,tick,apart)
     local origin = sq.group.position
+    local reserve=not apart and life.saving(b,d,tick,3)
     local best, highest, commander, goal, travel
     for _,r in ipairs(b.reports) do
         if not r.pinned and r.expires-tick >= 1800 and not near(origin,r,80) and near(origin,r,640)
@@ -79,7 +92,10 @@ local function selectReport(map,b,d,sq,profile,tick,apart)
             local value = roles.value(profile,r,dist,leader) + bias - floor((tick-r.seen)/3600)
             -- Air can report an object but never certify a land corridor.
             if r.air then value = value-3 end
-            if value > 0 and bias > -12 and (not highest or value > highest
+            local preference=strategy.score(b,d,r,tick)
+            local viable=value>0 and bias> -12 and preference and (not reserve or preference>0)
+            if viable and not apart then value=value+preference end
+            if viable and (not highest or value > highest
                 or (value == highest and r.number < best.number)) then
                 local g,eta=staging(map,sq,r,profile,apart and 'diversion' or 'main')
                 if g then best,highest,commander,goal,travel = r,value,leader,g,eta end
@@ -112,13 +128,15 @@ staging = function(map,sq,r,profile,role)
 end
 
 local function enlist(b,op,sq,r,profile,role,goal,travel,tick)
-    local a = {group=sq.groupNumber,report=r,profile=profile,role=role,travel=travel}
+    local a = {group=sq.groupNumber,report=r,profile=profile,role=role,travel=travel,
+        base=sq.watch.base,seat=sq.watch.seat}
     if role=='main' then op.main=a else op.second=a end
     r.pinned=op.id
     goal.operation,goal.board,goal.untilTick=op.id,b.id,op.ends
     local w=sq.watch
     w.role,w.operation,w.site,w.assigned=role,op.id,r,tick
     w.size,w.profile=sq.startSize,profile
+    w.initialLosses=(sq.losses or 0)-(sq.otherLosses or 0)
     sq.goal,sq.campaignAssigned=goal,true
     count(b,role)
     b.lastRole,b.lastProfile=role,profile
@@ -135,8 +153,9 @@ local function offerWing(map,b,d,sq,profile,tick)
             -- contact cannot also be the arm required to permit that contact.
             local role,goal,travel='wing'
             if r.cover < 3 then
-                if profile=='screen' or profile=='guard' or profile=='hold' then role='reserve'
-                elseif (profile=='flank' or profile=='rush') and not op.air and not roles.leader(map,b,r) then
+                if profile=='screen' or profile=='guard' or profile=='hold' then
+                    if not op.link or op.link.probe~=op.id then role='reserve' end
+                elseif not op.link and (profile=='flank' or profile=='rush') and not op.air and not roles.leader(map,b,r) then
                     local other,_,g,eta=selectReport(map,b,d,sq,profile,tick,r)
                     if other then r,role,goal,travel=other,'diversion',g,eta end
                 end
@@ -153,7 +172,7 @@ end
 -- One local guard duty per surface at a time, paid for by giving up an
 -- uncommitted assault or a waiting reserve. The casualty is a location, not
 -- knowledge of the attacker's whereabouts. No new roster, order or refund.
-local function relief(b,d,sq,tick)
+local function relief(b,d,sq,tick,ally)
     local alarm = d.alarmUntil
     if not alarm or alarm-tick < 300 or alarm==d.answered or (b.guardUntil or 0)>tick
         or not d.woundX or not near(sq.group.position,d.site,224) then return end
@@ -163,7 +182,7 @@ local function relief(b,d,sq,tick)
     b.guardUntil,d.answered = untilTick,alarm
     local w=sq.watch
     w.role,w.operation,w.site,w.signal,w.contact=nil,nil,nil,nil,nil
-    sq.goal={kind='approach',relief=d.id,board=b.id,x=x,y=y,reach=32,untilTick=untilTick}
+    sq.goal={kind='approach',relief=d.id,ally=ally,board=b.id,x=x,y=y,reach=32,untilTick=untilTick}
     sq.campaignAssigned=true
     count(b,'relief')
     return true
@@ -185,12 +204,22 @@ function ops.offer(map,sq,tick)
         bodies,profile=roles.muster(sq,sq.group.members)
         if bodies<6 or relief(b,d,sq,tick) then return end
     end
+    local call=b.distress
+    if call and call.seat~=d.id and tick<call.expires and tick>=call.at+90 and tick>=(b.guardUntil or 0)
+        and d.recovery<=tick then
+        local hurt=life.resolve(map,call.base,call.seat)
+        if hurt and hurt.alarmUntil==call.expires and life.link(map,d,hurt) then
+            if not bodies then bodies,profile=roles.muster(sq,sq.group.members) end
+            if bodies<6 then return end
+            if relief(b,hurt,sq,tick,hurt.base) then count(b,'allied'); return end
+        end
+    end
     if map.universe.colonySurface==map.surface.index or #b.reports==0 then return end
     if d.recovery > tick or d.stock < 1 then count(b,'saving'); return end
     ops.clean(map,tick)
     if not bodies then bodies,profile=roles.muster(sq,sq.group.members) end
     if bodies<6 then return end
-    if offerWing(map,b,d,sq,profile,tick) then return end
+    if not life.saving(b,d,tick,1) and offerWing(map,b,d,sq,profile,tick) then return end
     if #b.operations>=2 or (d.ready and d.ready>tick) then return end
     if d.stock<3 then count(b,'saving'); return end
     local r,leader,goal,travel=selectReport(map,b,d,sq,profile,tick)
@@ -204,6 +233,8 @@ function ops.offer(map,sq,tick)
     local op={id=b.nextId,board=b.id,started=tick,joinUntil=tick+wait,
         muster=tick+wait+3000,ends=min(tick+9000,r.expires),leader=leader}
     enlist(b,op,sq,r,profile,'main',goal,travel,tick)
+    strategy.begin(b,d,op,tick)
+    team.join(map,b,d,op,tick)
     b.operations[#b.operations+1]=op
     pace.start(map,b,tick)
 end
@@ -212,8 +243,11 @@ local function assignment(map,sq,goal,tick)
     local b=life.board(map)
     if not b or b.id~=goal.board or not gates.attackAllowed(map,tick) then return end
     for _,op in ipairs(b.operations) do
-        if op.id==goal.operation and valid(map,op,tick) then
-            local a=op.main.group==sq.groupNumber and op.main or op.second
+        if op.id==goal.operation then
+            local lead=valid(map,op,tick)
+            if not lead then return end
+            if lead==sq then return op,op.main,b end
+            local a=op.second
             if a and a.group==sq.groupNumber and actor(map,op,a,tick)==sq and intel.current(map,a.report,tick) then
                 return op,a,b
             end
@@ -221,15 +255,46 @@ local function assignment(map,sq,goal,tick)
     end
 end
 
+local function groundAt(sq,point)
+    local members=sq.group.members
+    for i=1,min(#members,12) do
+        if roles.member(sq,members[i],false) and near(members[i].position,point,60) then return true end
+    end
+end
+
+-- Only after both local quorums agree, once per link. A group centre or
+-- a leftover flight alone must not make the opposite army commit.
+local function onStation(map,arm)
+    local sq=map.universe.groupNumberToSquad[arm.group]
+    return sq and sq.watch and not sq.watch.mixed and sq.goal and groundAt(sq,sq.goal)
+end
+
+-- A remote front may promise only an arm actually waiting on its own
+-- live command. A stale 'ready' bit, even at the right position, is not enough.
+local function otherReady(map,op,tick,localOp)
+    if op.release then return end
+    local lead=op.main.ready and valid(map,op,tick)
+    if not lead or not task.waiting(lead,lead.goal) or not near(lead.group.position,lead.goal,lead.goal.reach) then return end
+    local second=op.second
+    if second then
+        local sq=second.ready and actor(map,op,second,tick)
+        if not sq or not task.waiting(sq,sq.goal) or not near(sq.group.position,sq.goal,sq.goal.reach) then return end
+    elseif tick<op.joinUntil then return end
+    local staffed=onStation(map,op.main) and (not second or onStation(map,second))
+        and onStation(map,localOp.main) and (not localOp.second or onStation(map,localOp.second))
+    return max(op.main.travel,second and second.role=='wing' and second.travel or 0),staffed
+end
+
 local function releaseTime(map,op,a,tick)
     local main,second=op.main,op.second
     if not op.release then
+        local counter=not second and team.counter(map,map.campaign,op,tick)
         local partner=second and second.ready and actor(map,op,second,tick)
         local paired=partner and (a==second or task.waiting(partner,partner.goal))
             and near(partner.group.position,partner.goal,partner.goal.reach) and intel.current(map,second.report,tick)
         local lead=main.ready and actor(map,op,main,tick)
         if not lead or (a~=main and not task.waiting(lead,lead.goal)) or not near(lead.group.position,lead.goal,lead.goal.reach)
-            or (not paired and tick < (second and op.muster or op.joinUntil)) then return end
+            or (not paired and not counter and tick < (second and op.muster or op.joinUntil)) then return end
         -- Do not send an isolated diversion when the report will expire
         -- before a response could be exploited, even at the projected speed.
         if paired and second.role=='diversion' and tick+second.travel+main.travel+210>=op.ends then
@@ -239,15 +304,25 @@ local function releaseTime(map,op,a,tick)
         -- present. Expired intelligence is checked separately, even in combat.
         if main.report.cover>=3 and not (paired and second.role=='wing')
             and not roles.leader(map,map.campaign,main.report) then return end
+        local depart=tick
+        if counter then
+            counter.answered=op.id
+            if op.link then op.link.broken=true end
+            count(map.campaign,'counters')
+        elseif op.link then
+            local travel=max(main.travel,paired and second.role=='wing' and second.travel or 0)
+            depart=team.depart(map,map.campaign,op,tick,travel,otherReady)
+            if not depart then return depart end
+        end
         op.release=tick
         op.paired=not not paired
-        main.go=tick
+        main.go=depart
         if paired then
             if second.role=='diversion' then
                 second.go,main.go=tick,nil
                 op.responseBy=min(op.ends-main.travel-120,tick+second.travel+1800)
             elseif second.role=='wing' then
-                local arrival=tick+max(main.travel,second.travel)
+                local arrival=depart+max(main.travel,second.travel)
                 main.go,second.go=arrival-main.travel,arrival-second.travel
             end
         end
@@ -276,17 +351,37 @@ local function releaseTime(map,op,a,tick)
     return a.go
 end
 
+local function handedOff(map,sq,g)
+    if g.commandAttempt and sq.group.state~=defines.group_state.finished and not task.groundOrder(sq,g,route.ownsMove) then
+        sq.goal,sq.interrupted=nil,true
+        intel.finish(map,sq)
+        return true
+    end
+end
+
+-- If the lead leaves first, the wing must not fall through to a scent
+-- attack on its next turn. Keep only the withdrawal on its own receipt.
+local function withdraw(map,b,op,a,tick)
+    count(b,'withheld')
+    local partner=op.second
+    if a~=op.main then partner=op.main end
+    local other=actor(map,op,partner,tick)
+    if other then other.goal.withdraw=true end
+    return false,true
+end
+
+local function pendingWithdrawal(map,sq,g,tick)
+    return g.withdraw and tick<g.untilTick and sq.watch and sq.watch.operation==g.operation
+        and sq.watch.board==g.board and intel.owner(map,sq,tick) and gates.attackAllowed(map,tick)
+end
+
 -- Revoke only our own exact pending native command, never an intervening
 -- order by another controller. One check in the existing squad rotation.
 function ops.maintain(map,sq,tick)
     local g=sq.goal
-    if not g or not (g.operation or g.courier or g.receipt or g.relief) or (g.review and tick<g.review) then return end
+    if not g or not (g.operation or g.courier or g.receipt or g.relief or g.recon) or (g.review and tick<g.review) then return end
     g.review=tick+60
-    if g.commandAttempt and sq.group.state~=defines.group_state.finished and not task.groundOrder(sq,g,route.ownsMove) then
-        sq.goal,sq.interrupted=nil,true
-        intel.finish(map,sq)
-        return
-    end
+    if handedOff(map,sq,g) or pendingWithdrawal(map,sq,g,tick) then return end
     if g.operation then
         if assignment(map,sq,g,tick) then return end
     elseif intel.authorised(map,sq,g,tick) then return end
@@ -297,17 +392,22 @@ end
 -- Drive one arm only on its normal dispatch boundary. Return true when the
 -- action for this dispatch was consumed. Otherwise use the existing mover.
 function ops.drive(map,sq,goal,tick)
+    if handedOff(map,sq,goal) then return true end
+    if pendingWithdrawal(map,sq,goal,tick) then return false,true end
     local op,a,b=assignment(map,sq,goal,tick)
     if not op or a.sent then sq.goal=nil; return false end
     local group=sq.group
     if not goal.final then
-        if a.role=='reserve' then
+        if a.role=='reserve' or (a==op.main and not op.release and not op.second) then
             local w=sq.watch
             local d=life.resolve(map,w.base,w.seat)
             if d and relief(b,d,sq,tick) then
-                op.second,op.closed=nil,true
+                if a.role=='reserve' then op.second,op.closed=nil,true end
                 return false
             end
+        end
+        if team.conditional(op) and (op.link.broken or tick>=op.link.deadline) then
+            return withdraw(map,b,op,a,tick)
         end
         local c=life.at(map,goal.x,goal.y)
         -- The rotating dispatcher almost never visits at exactly muster.
@@ -317,9 +417,19 @@ function ops.drive(map,sq,goal,tick)
             sq.goal=nil; return false
         end
         if not near(group.position,goal,goal.reach) then a.ready=nil; return false end
+        if op.link and not a.ready then
+            -- Use the actual staging position. The last approach can be
+            -- shorter than the waypoint estimate by almost a full chunk.
+            local p,r=group.position,a.report
+            a.travel=floor(sqrt((p.x-r.x)^2+(p.y-r.y)^2)*5)
+        end
         a.ready=true
         local go=releaseTime(map,op,a,tick)
-        if go==false or (not go and tick>=op.muster and not op.release) then sq.goal=nil; return false end
+        if go==false or (not go and tick>=op.muster and not op.release) then
+            if team.conditional(op) then return withdraw(map,b,op,a,tick) end
+            sq.goal=nil
+            return false
+        end
         if not go or tick<go then
             goal.holding=true
             task.issue(map,sq,group,{type=defines.command.stop,ticks_to_wait=120,
@@ -337,10 +447,7 @@ function ops.drive(map,sq,goal,tick)
     local r=a.report
     -- One actual forward body must be in sight at the last approach. Do not
     -- fire at a replacement, a stale address or an unseen new fortification.
-    local members,eye=group.members
-    for i=1,min(#members,12) do
-        if roles.member(sq,members[i],false) and near(members[i].position,r,60) then eye=true; break end
-    end
+    local eye=groundAt(sq,r)
     local cover=eye and intel.cover(map,r)
     if not eye or (cover>r.cover and not ((a.profile=='guard' or a.profile=='breach') and cover<=3)) then
         if eye then intel.obstacle(map,sq,tick,cover) end
@@ -354,6 +461,10 @@ function ops.drive(map,sq,goal,tick)
     if attempt then
         a.sent=tick
         sq.watch.issued,sq.watch.attempt=tick,attempt
+        if a==op.main and op.link and op.link.probe==op.id and op.link.started and not op.link.broken then
+            sq.watch.pressure=op.link
+        end
+        strategy.issued(b,op,a,tick,sq.watch)
         count(b,'sent')
         if a.role=='reserve' then count(b,'committed') end
         task.start(map,sq,group,attempt)
@@ -363,7 +474,8 @@ end
 
 -- A diversion is pointless if another arm advertises the main target
 -- before the signal. No restrictions on independent native attacks.
-local function supportWindow(op)
+local function supportWindow(op,tick)
+    if team.conditional(op) or (op.link and not op.link.broken and (not op.main.go or tick<op.main.go)) then return false end
     return not op.second or op.second.role~='diversion' or op.main.go~=nil
 end
 
@@ -377,7 +489,7 @@ function ops.airAdvice(map,source,tick,size)
     for _,op in ipairs(b.operations) do
         local r=op.main.report
         if intel.access(map,d,r) and valid(map,op,tick) then
-            if not supportWindow(op) then
+            if not supportWindow(op,tick) then
                 -- Suppress premature independent targeting too, not just
                 -- the escort bonus. Only a seat with the report coordinates.
                 if not quiet then quiet=r.tile else other=r.tile end
@@ -429,7 +541,7 @@ function ops.airborne(map,sq,chunk,tick,escort)
     if not escort then return end
     for _,op in ipairs(b.operations) do
         local r=op.main.report
-        if op==escort and not op.air and supportWindow(op) and tick<op.muster+600 and r.tile==chunk
+        if op==escort and not op.air and supportWindow(op,tick) and tick<op.muster+600 and r.tile==chunk
             and intel.access(map,d,r) and valid(map,op,tick) then
             op.air=sq.groupNumber
             w.site,w.assigned=r,tick
@@ -458,7 +570,7 @@ function ops.rally(map,record,tick)
     if not b or not gates.attackAllowed(map,tick) then return end
     for _,op in ipairs(b.operations) do
         local r=op.main.report
-        if supportWindow(op) and valid(map,op,tick) and near(record.entity.position,r,320) then
+        if supportWindow(op,tick) and valid(map,op,tick) and near(record.entity.position,r,320) then
             count(b,'rallies')
             return {x=r.x,y=r.y}
         end
@@ -475,6 +587,7 @@ function ops.snapshot(map,tick)
         pending=0, fresh=0, experience=0}
     for key,n in pairs(b.stats) do data[key]=n end
     for key,n in pairs(b.economy) do data[key]=n end
+    strategy.snapshot(map,b,tick,data)
     data.stock=(data.income or 0)-(data.spent or 0)-(data.lost or 0)
     data.nextWindow=b.nextWindow and max(0,b.nextWindow-tick) or nil
     for _,op in ipairs(b.operations) do
@@ -500,6 +613,14 @@ function ops.report(map,lines,tick)
         s.committed or 0,s.escorts or 0,s.cancelled or 0,s.turned or 0,s.sent or 0,s.surveys or 0,s.blocked or 0}
     lines[#lines+1]={'rampant-colony.tempo',s.natural or 0,s.wouldDefer or 0,s.paced or 0,s.deferred or 0,
         s.saving or 0,s.noReport or 0,s.quiet or '—',s.longest or '—',s.arrivals and floor(s.lead/s.arrivals) or '—'}
+    if s.planId then
+        lines[#lines+1]={'rampant-colony.campaign',s.planId,{'rampant-colony.plan-'..s.planPhase},
+            s.planRounds,s.planGains,s.planSetbacks,s.patrols or 0,s.pivots or 0}
+    end
+    if s.linked or s.allied or s.counters then
+        lines[#lines+1]={'rampant-colony.fronts',s.linked or 0,s.timed or 0,s.pressure or 0,
+            s.openings or 0,s.withheld or 0,s.allied or 0,s.counters or 0}
+    end
 end
 
 return ops

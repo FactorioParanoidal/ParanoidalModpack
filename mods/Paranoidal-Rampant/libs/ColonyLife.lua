@@ -218,7 +218,7 @@ end
 
 -- Called before unregistering the centre; ordinary mutation/ownership
 -- transfers cannot masquerade as player kills. No revenge points here.
-function life.damage(map, c, entity, tick)
+function life.damage(map, c, entity, tick, force)
     if not life.enabled(map) or entity.type ~= 'unit-spawner' or not live(map,c) then return end
     local base = owner(map,c)
     local d = active(map,base)
@@ -229,6 +229,11 @@ function life.damage(map, c, entity, tick)
     if severe then
         discard(b,d,core and 3 or 1)
         d.alarmUntil = tick + 2*PERIOD
+        -- A distress call carries the damaged colony and responsible force,
+        -- not a position for the attacker. Keep at most one call per board.
+        if force then
+            b.distress={seat=d.id,base=d.base,force=force,at=tick,expires=d.alarmUntil}
+        end
     end
     d.recovery = max(d.recovery,tick+(core and 2*RECOVERY or severe and RECOVERY or PERIOD))
     -- A minor loss must not pull the one relief force off a stricken heart.
@@ -284,6 +289,15 @@ function life.growthSite(map, base, choices, original, tick)
     return chosen
 end
 
+-- After a confirmed advance, keep three units for the next operation for
+-- a short time. This is a spending floor, not a second balance. Repairs
+-- and mutual aid still come first, and ordinary growth always continues.
+function life.saving(b,d,tick,cost)
+    local p=b.plan
+    return p and p.seat==d.id and p.saveUntil and tick<math.min(p.saveUntil,p.expires)
+        and d.stock>=cost and d.stock-cost<3
+end
+
 -- Purchase a shorter *next* interval only after successful growth and a
 -- fresh owner check. A failed placement neither charges nor leaves a ticket.
 function life.develop(map, base, chunk, tick, interval)
@@ -293,6 +307,7 @@ function life.develop(map, base, chunk, tick, interval)
     local healing = tick < d.recovery
     local cost = healing and 2 or 4
     local b = life.board(map,true)
+    if not healing and life.saving(b,d,tick,cost) then return interval end
     if not life.spend(b,d,cost) then return interval end
     account(b,healing and 'repairs' or 'expansions')
     return floor(interval*(healing and 0.65 or 0.85))

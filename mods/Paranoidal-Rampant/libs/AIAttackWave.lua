@@ -19,6 +19,7 @@ local aiBrain = require("AIBrain")
 local field = aiBrain.field
 local intel = require('FrontIntel')
 local colonyLife = require('ColonyLife')
+local strategy = require('FrontStrategy')
 local unitUtils = require("UnitUtils")
 local squadCompression = require("SquadCompression")
 local isForeign = require("ForeignEnemies").isForeign
@@ -473,7 +474,8 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
     -- scent line. Without a real seat a second scout needs its own route.
     local patrol = tactic=='probe' and firstSquad.watch and aiBrain.life.source(map,chunk)
     if patrol then patrol.patrolAfter=tick+3600 end
-    local shore = patrol and not firstSquad.goal and intel.shoreReport(map,firstSquad,tick)
+    local recon = patrol and strategy.inquiry(map,colonyLife.board(map),patrol,tick)
+    local shore = patrol and not recon and not firstSquad.goal and intel.shoreReport(map,firstSquad,tick)
     if stage1 and stage1.count>1 and (tactic~='probe' or firstSquad.goal or patrol) then
 		for i = 2, stage1.count do
 			local cost = mFloor(finalSquadCost * stage1.costK)
@@ -519,7 +521,7 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
             end
         end
 	end
-	if spec.followUp and (shore or (firstSquad.goal and firstSquad.goal.kind == "approach")) then
+    if spec.followUp and (recon or shore or (firstSquad.goal and firstSquad.goal.kind == "approach")) then
         local plan = {approach=spec.approach,refSector=firstSquad.goalSector}
         if tactic == "feint" then
             plan.source, plan.x, plan.y = firstSquad.groupNumber, firstSquad.goal.x, firstSquad.goal.y
@@ -548,7 +550,7 @@ end
 -- plan (optional): delayed main strike of a two-stage tactic, from aiBrain.popDueFollowUp
 -- remoteInterfaceParameters.external: an attack ordered by another mod (formStrikeSquads): any nest chunk, no
 -- cooldown, no cost and no effect on the attack schedule of the AI; the number of units is returned in .units
-function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, plan)
+function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, plan, pool)
     if not aiPredicates.attackAllowed(map, tick) then return false end
 	local external = remoteInterfaceParameters and remoteInterfaceParameters.external
     local localAttack = not remoteInterfaceParameters and aiBrain.active(map.universe)
@@ -572,6 +574,14 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
         (external or ((map.points - finalSquadCost) >= 0)) and
         (remoteInterfaceParameters or plan or (mRandom() < map.formSquadThreshold))
    then
+        -- The original source has already passed the normal attack roll.
+        -- One alternative from the same active queue, one recruitment only;
+        -- cooldown and any failed-recruitment rescan belong to the real source.
+        local priority
+        if ordinary and pool and universe.colonyOrders and map.campaign and pool~=map.chunkToNests then
+            local seat=aiBrain.operations.prioritySource(map,chunk,pool,tick,field.held)
+            if seat and attackWaveValidCandidate(seat,map) then chunk,priority=seat,true end
+        end
         local squadPath, squadDirection = scoreNeighborsForFormation(getNeighborChunks(map, chunk.x, chunk.y),
                                                                      validUnitGroupLocation,
                                                                      scoreUnitGroupLocation,
@@ -591,7 +601,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 				local spec
                 local breach = ordinary and field.breachFor(map, chunk, tick)
 				if not remoteInterfaceParameters then
-                    if breach then
+                    if breach or priority then
                         tactic = "assault"
 					elseif plan then
 						tactic = plan.tactic
@@ -721,7 +731,8 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 			remoteInterfaceParameters.squad = squad
 		end
 	end
-	return squadCreated
+    if pool then return squadCreated,chunk end
+    return squadCreated
 end
 
 -- Reforged Paranoidal: an attack ordered by another mod (remote strikePosition_ExtCtrl; Big Monsters swarms and

@@ -35,6 +35,7 @@ aiBrain.colony = field.colony
 aiBrain.life = require('ColonyLife')
 aiBrain.intel = require('FrontIntel')
 aiBrain.operations = require('FrontOperations')
+local strategy = require('FrontStrategy')
 aiBrain.ordinaryOpportunity = require("MovementUtils").ordinaryOpportunity
 local chunkPropertyUtils = require("ChunkPropertyUtils")
 
@@ -59,7 +60,7 @@ local mFloor = math.floor
 local mAbs = math.abs
 local mSqrt = math.sqrt
 
-aiBrain.BEHAVIOR_VERSION = 4
+aiBrain.BEHAVIOR_VERSION = 5
 
 -- optional modules register themselves here (HeavyTactics, FlyerAI)
 aiBrain.heavy = nil
@@ -77,6 +78,10 @@ local function globalSetting(name, default)
     return setting.value
 end
 
+function aiBrain.refreshColonySettings(universe)
+    field.colony.configure(universe, globalSetting(field.colony.SETTING, true), globalSetting(field.colony.COMMAND, true))
+end
+
 function aiBrain.refreshSettings(universe)
     local oldClassic = universe.classicAI == true
     local oldHeavy = not oldClassic and universe.heavyAI ~= false
@@ -84,7 +89,7 @@ function aiBrain.refreshSettings(universe)
     universe.heavyAI = globalSetting("rampantFixed--heavyBehavior", true)
     local classic = universe.classicAI
     local heavy = not classic and universe.heavyAI
-    field.colony.configure(universe, globalSetting(field.colony.SETTING, false), globalSetting(field.colony.COMMAND, false))
+    aiBrain.refreshColonySettings(universe)
     if oldClassic ~= classic then
         universe.doctrineEpoch = (universe.doctrineEpoch or 0) + 1
         universe.frontRevision = (universe.frontRevision or 0) + 1
@@ -1334,6 +1339,9 @@ function aiBrain.chooseTactic(map, chunk, tick, expectedWave)
             end
         end
         if not probing and (slot or district) and (not district or tick>=(district.patrolAfter or 0)) then
+            -- Revisit an unresolved front only with the normal patrol's
+            -- budget, two-stage queue slot, regional limit and cooldown.
+            if slot and district and strategy.inquiry(map,aiBrain.life.board(map),district,tick) then return 'probe' end
             count = addCandidate(count, 'probe', wall and 0.18 or 0)
         end
         if slot and not feigning then count = addCandidate(count, 'feint', 0) end
