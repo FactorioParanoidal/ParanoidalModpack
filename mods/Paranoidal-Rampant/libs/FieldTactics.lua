@@ -9,6 +9,7 @@ local getPlayerTurretCount = require("ChunkPropertyUtils").getPlayerTurretCount
 local floor, abs = math.floor, math.abs
 local constants = require("Constants")
 local gates = require("AIPredicates")
+local task = require('SquadTask')
 local truceInfo = gates.truceInfo
 local frontRegion = require("FrontTargets").region
 local CHUNK = constants.CHUNK_SIZE
@@ -296,22 +297,30 @@ function field.groundApproach(map,p,target,probe)
     return target.terrainPass~=nil and target.terrainPass~=constants.CHUNK_IMPASSABLE
 end
 
-function field.colonyTargetLive(map,g)
+-- A teleported building is not a new sighting or a licence to pursue it.
+-- Old saves predate the force stamp but still have the entity and unit id.
+function field.targetLive(map,g)
     local e=g.entity
-    return field.validObjective(map,e) and e.force.name==g.colonyRecord.force and e.position.x==g.x and e.position.y==g.y
-        and (not map.universe.safeBuildings or (field.isProtected and not field.isProtected(e))) and live(map,g.targetChunk)
+    return field.validObjective(map,e) and e.unit_number==g.unit and (not g.force or e.force.name==g.force)
+        and e.position.x==g.x and e.position.y==g.y and live(map,g.targetChunk)
+        and (not map.universe.safeBuildings or (field.isProtected and not field.isProtected(e)))
+end
+
+function field.colonyTargetLive(map,g)
+    return field.targetLive(map,g) and g.entity.force.name==g.colonyRecord.force
 end
 
 function field.lockAvailable(map,tick)
     local old=map.objectiveRaid
-    return not old or old.done or old.untilTick<tick or not field.validObjective(map,old.entity)
+    return not old or old.done or old.untilTick<=tick or not field.targetLive(map,old)
 end
 
 function field.claimObjective(map,entity,chunk,tick)
     if not field.lockAvailable(map,tick) then return end
     if map.objectiveRaid then field.closeObjective(map,map.objectiveRaid,false,tick) end
     local p=entity.position
-    local goal={x=p.x,y=p.y,entity=entity,unit=entity.unit_number,kind="objective",targetChunk=chunk,reach=40,untilTick=tick+7200}
+    local goal={x=p.x,y=p.y,entity=entity,unit=entity.unit_number,force=entity.force.name,
+        kind="objective",targetChunk=chunk,reach=40,untilTick=tick+7200}
     map.objectiveRaid=goal
     return goal
 end
@@ -319,19 +328,22 @@ end
 function field.objective(map, targetChunk, tick)
     local old = map.objectiveRaid
     if old then
-        if old.untilTick >= tick and not old.done and field.validObjective(map, old.entity) then return nil end
+        if not field.lockAvailable(map,tick) then return nil end
         field.closeObjective(map, old, false, tick)
     end
     local ring = map.fieldTargets
     if not ring then return nil end
-    local best
+    local best, score
     for i = 1, #ring.slots do
         local e = lookup(map, "fieldTargets", ring.slots[i].key)
         if e and not e.scanOnly and e.slot == ring.slots[i] and field.validObjective(map, e.entity) then
             local p = e.entity.position
             if floor(p.x / CHUNK) * CHUNK == targetChunk.x and floor(p.y / CHUNK) * CHUNK == targetChunk.y
-                    and (not best or e.weight > best.weight) then
-                best = e
+                and (not map.universe.safeBuildings or (field.isProtected and not field.isProtected(e.entity))) then
+                local weight = reserveTypes[e.entity.type] and math.max(2,e.weight) or e.weight
+                if not score or weight>score or (weight==score and e.entity.unit_number<best.entity.unit_number) then
+                    best, score = e, weight
+                end
             end
         end
     end
@@ -404,6 +416,45 @@ function field.frontPenalty(map, x, y, chunk, flight, defence, tick)
     return 1
 end
 
+-- One soft commitment per medium and site. No fleet scan or exclusive
+-- claim: a much more valuable site can still justify a second detachment.
+-- Release by owner only; never erase the marker of a later assignment.
+function field.releaseTarget(sq)
+    local c=sq.inboundTarget
+    if not c then return end
+    local slot=sq.flight and 'inboundFlight' or 'inboundGround'
+    if c[slot]==sq.groupNumber then c[slot]=nil end
+    sq.inboundTarget=nil
+end
+
+function field.commitTarget(sq,c)
+    field.releaseTarget(sq)
+    sq.inboundTarget=c
+    c[sq.flight and 'inboundFlight' or 'inboundGround']=sq.groupNumber
+end
+
+function field.incoming(map,c,air,tick)
+    local slot=air and 'inboundFlight' or 'inboundGround'
+    local number=c[slot]
+    if not number then return end
+    local sq=map.universe.groupNumberToSquad[number]
+    if sq and sq.inboundTarget==c and not sq.retreated and not sq.merged and not sq.external
+        and task.owns(map,sq,sq.group) and (sq.orderEpoch or 0)==(map.orderEpoch or 0) and field.modeCurrent(map,sq) then
+        local raid=sq.localRaid
+        local g=raid and raid.goal or sq.goal
+        if g and not g.done and (not g.untilTick or tick<g.untilTick) then
+            if air then
+                if raid and raid.flight and g.targetChunk==c and sq.flightPhase=='strike'
+                    and sq.strikeUntil and tick<sq.strikeUntil and g.epoch==map.universe.frontRevision then return true end
+            elseif g.kind=='stage' then
+                local wave=map.ai.waves[sq.waveId]
+                if wave and wave.target==c and wave.epoch==map.universe.frontRevision then return true end
+            elseif (g.targetChunk==c or g.weakSite==c) and g.epoch==map.universe.frontRevision then return true end
+        end
+    end
+    c[slot]=nil
+end
+
 function field.beginRaid(map, squad, goal, tick)
     if not (goal and goal.targetChunk) or not field.modeCurrent(map, squad) then return end
     if squad.localRaid and squad.localRaid.goal == goal then return end
@@ -411,6 +462,7 @@ function field.beginRaid(map, squad, goal, tick)
     goal.issued = true
     if goal.kind == "objective" then squad.objectiveIssued = true end
     squad.localRaid = {goal = goal, group = squad.groupNumber, flight = squad.flight == true}
+    field.commitTarget(squad,goal.targetChunk)
     local row = field.note(map, squad.flight and "air-issued" or "ground-issued", tick)
     if row and goal.journalRaid then
         row.related = raidMark(map,squad,goal)
@@ -425,17 +477,25 @@ function field.finishRaid(map, squad, outcome, tick)
     if not raid then return end
     squad.localRaid = nil
     local goal = raid.goal
+    if squad.inboundTarget==goal.targetChunk then field.releaseTarget(squad) end
     if goal.kind == "objective" then field.closeObjective(map, goal, outcome == "success", tick, outcome) end
     if not field.modeCurrent(map, squad) then return end
     if outcome == "unconfirmed" and raid.hit then outcome = "area-contact" end
     field.note(map, outcome, tick)
     local c = goal.targetChunk
     local origin = goal.origin or squad.originPosition
-    if outcome ~= "repelled" or not origin or not live(map, c) or goal.defence == nil
+    local gain = outcome=="success" or (outcome=="area-contact" and raid.gain)
+    if (outcome ~= "repelled" and not gain) or not origin or not live(map, c) or goal.defence == nil
             or goal.revision ~= c.passRevision or goal.defenceRevision ~= c.frontDefenceRevision
             or goal.epoch ~= map.universe.frontRevision then return end
     local key = failureKey(map, origin.x, origin.y, c, raid.flight)
     local entry = lookup(map, "frontFailures", key)
+    if gain then
+        -- A proven local gain contradicts this approach's losses, not those
+        -- of an army on the other bank or aircraft arriving from elsewhere.
+        if entry and entry.chunk==c then entry.untilTick=tick end
+        return
+    end
     if not entry or entry.chunk ~= c or entry.revision ~= goal.revision or entry.defence ~= goal.defence
             or entry.defenceRevision ~= goal.defenceRevision or entry.epoch ~= goal.epoch or entry.untilTick <= tick then
         entry = {chunk = c, defence = goal.defence, defenceRevision = goal.defenceRevision,
@@ -456,14 +516,12 @@ local function fightingObjective(map, squad, raid, tick, unit, force)
     if not g.issued or not g.checked or g ~= squad.goal or g ~= map.objectiveRaid or raid.group ~= squad.groupNumber
         or squad.external or squad.merged or squad.excluded or map.suspended or tick >= g.untilTick
         or g.epoch ~= u.frontRevision or (squad.orderEpoch or 0) ~= (map.orderEpoch or 0)
-        or not gates.groundMember(map.surface,squad,unit) or not field.validObjective(map,g.entity)
-        or g.entity.force.name ~= force or g.entity.unit_number ~= g.unit then return false end
+        or (g.commandAttempt and g.commandAttempt~=squad.commandAttempt) or not gates.groundMember(map.surface,squad,unit)
+        or not field.targetLive(map,g) or g.entity.force.name ~= force then return false end
     if g.colonyRecord then
         if not g.colonyRecord.issued or not colony.orders.owner(map,squad,g,tick) or not field.colonyTargetLive(map,g) then return false end
-    elseif not gates.attackAllowed(map,tick) or not live(map,g.targetChunk) or g.x ~= g.entity.position.x or g.y ~= g.entity.position.y
-        or (u.safeBuildings and (not field.isProtected or field.isProtected(g.entity))) then return false end
-    local cmd = squad.group.command
-    return cmd and cmd.type == defines.command.attack and cmd.target == g.entity
+    elseif not gates.attackAllowed(map,tick) then return false end
+    return task.groundOrder(squad,g)
 end
 
 function field.recordRaidLoss(map, squad, threshold, tick, position, unit, force, brain)
@@ -496,7 +554,15 @@ function field.recordRaidLoss(map, squad, threshold, tick, position, unit, force
     raid.targetLosses = (raid.targetLosses or 0) + 1
     if r and r.issued then r.targetLosses = raid.targetLosses end
     if not exactGround then
-        if threshold and raid.targetLosses >= threshold then field.finishRaid(map, squad, "repelled", tick) end
+        if threshold and raid.targetLosses>=threshold then
+            if raid.flight then
+                field.finishRaid(map,squad,task.flightOrder(squad,goal) and 'repelled' or 'unconfirmed',tick)
+            elseif task.groundOrder(squad,goal) then
+                -- As for an exact raid, only the actual withdrawal settles
+                -- this fight. Keep the receipt through the exit/owner check.
+                return raid
+            end
+        end
         return
     end
     if not fightingObjective(map,squad,raid,tick,unit,force) then return end
@@ -517,29 +583,45 @@ function field.recordRaidLoss(map, squad, threshold, tick, position, unit, force
 
 end
 
-function field.confirmObjective(map, squad, entity, tick, credit, position)
+function field.confirmObjective(map, squad, entity, tick, credit, position, unit)
     local raid = squad.localRaid
     local goal = raid and raid.goal
-    if not goal or not field.modeCurrent(map, squad) then return end
+    if not goal or credit==nil or not field.modeCurrent(map,squad) or raid.group~=squad.groupNumber
+        or goal.epoch~=map.universe.frontRevision or (squad.orderEpoch or 0)~=(map.orderEpoch or 0) then return end
     if goal.colonyRecord and (not colony.orders.owner(map,squad,goal,tick) or not field.colonyTargetLive(map,goal)) then return end
     local p, c = position or entity.position, goal.targetChunk
     local localHit = p and floor(p.x / CHUNK) * CHUNK == c.x and floor(p.y / CHUNK) * CHUNK == c.y
+    if not localHit then return end
+    -- Validate before writing even partial credit. Another mod may have
+    -- sent the same actors back to this site, bypassing our attempt number.
+    if raid.flight then
+        if squad.flightOrder~=goal or not task.flightOrder(squad,goal) then return end
+    elseif goal.kind~='objective' and not task.groundOrder(squad,goal) then return end
     local legs = raid.flight and squad.flightResults
     local leg = legs and legs[#legs]
-    if localHit and leg then
+    if leg then
         leg.kills = leg.kills + 1
+        if credit and credit<1 then
+            local paid=leg.minorCredit or 0
+            credit=math.min(credit,1-paid)
+            leg.minorCredit=paid+credit
+        end
         leg.credit = leg.credit + (credit or 1)
     end
     if goal.kind == "objective" then
-        if not goal.done and goal.untilTick >= tick and goal.unit == entity.unit_number and goal.entity == entity then
+        if not goal.done and tick<goal.untilTick and goal.entity==entity then
+            if raid.flight then
+                if squad.flightObjective~=goal or map.objectiveRaid~=goal or not field.targetLive(map,goal) then return end
+            elseif not fightingObjective(map,squad,raid,tick,unit,entity.force.name) then return end
             goal.confirmed = true
             squad.objectiveAchieved = true -- survives withdrawal/lock release for the learning result
             if leg then leg.objective = true end
             field.finishRaid(map, squad, "success", tick)
             return true
         end
-    elseif localHit then
+    else
         raid.hit = true
+        if (credit or 0)>=2 then raid.gain=true end
     end
 end
 
@@ -578,10 +660,22 @@ local function currentBreach(map, b)
         and b.revision == u.frontRevision and b.order == map.orderEpoch
 end
 
+local function opening(map, b, tick)
+    return currentBreach(map,b) and tick < b.untilTick and live(map,b.chunk)
+        and map.chunkToPlayerBase[b.chunk] and getPlayerTurretCount(map,b.chunk) <= 1
+end
+
+local function corroborates(b, chunk, force)
+    return b and b.force == force and abs(b.chunk.x-chunk.x) <= CHUNK and abs(b.chunk.y-chunk.y) <= CHUNK
+end
+
 -- Two distinct ordinary squads must each prove a local ground success.
-function field.recordBreach(map, squad, chunk, tick, member, force)
-    if squad.flight or squad.external or squad.support or squad.colonyMission or squad.fieldBreach or squad.fieldOutcome
-            or not squad.learn or not live(map, chunk) then return end
+-- Belts, lamps and pipes still count as kills, not proof of a breakthrough.
+function field.recordBreach(map, squad, chunk, tick, member, force, credit)
+    if squad.flight or squad.external or squad.support or squad.colonyMission or squad.campaignAssigned
+        or squad.fieldBreach or squad.fieldOutcome or squad.retreated or not squad.onTheWay
+        or not squad.learn or (credit or 0) < 1 or not live(map, chunk)
+        or (squad.orderEpoch or 0) ~= (map.orderEpoch or 0) then return end
     if field.breachTruce(map, tick) then
         field.cancelBreach(map, tick)
         return
@@ -589,25 +683,36 @@ function field.recordBreach(map, squad, chunk, tick, member, force)
     local u = map.universe
     if not (u.activePlayerForceSet and u.activePlayerForceSet[force] and gates.groundMember(map.surface,squad,member)
         and member.force.name == "enemy") then return end
+    local p = member.position
+    if (p.x-chunk.x-16)^2 + (p.y-chunk.y-16)^2 > 88^2 then return end
     if squad.breachKillChunk ~= chunk or squad.breachForce ~= force or squad.breachRevision ~= u.frontRevision
-        or squad.breachOrder ~= map.orderEpoch then
-        squad.breachKillChunk, squad.breachLocalKills = chunk, 0
+        or squad.breachOrder ~= map.orderEpoch or tick >= (squad.breachUntil or 0) then
+        squad.breachKillChunk, squad.breachLocalKills, squad.breachUntil = chunk, 0, tick + 1800
         squad.breachForce, squad.breachRevision, squad.breachOrder = force, u.frontRevision, map.orderEpoch
     end
     squad.breachLocalKills = (squad.breachLocalKills or 0) + 1
     if squad.breachLocalKills < 2 or not map.chunkToPlayerBase[chunk] or getPlayerTurretCount(map, chunk) > 1
             or (squad.losses or 0) > (squad.startSize or 0) * 0.3 then return end
-    local old = map.fieldBreach
-    if old and (not currentBreach(map,old) or old.untilTick < tick or not live(map, old.chunk)) then old = nil end
-    if not old then
+    -- Keep at most two leads but only one exploitation order. A lone hit on
+    -- a distant outpost must not monopolise the whole surface for three minutes.
+    local first = map.fieldBreach
+    local second = first and first.other
+    if not opening(map,second,tick) then second = nil end
+    if not opening(map,first,tick) then first, second = second, nil end
+    if first and first.ready then return end
+    local old = corroborates(first,chunk,force) and first or corroborates(second,chunk,force) and second
+    if old then
+        if old.source == squad.groupNumber then return end
         squad.fieldOutcome = true
-        map.fieldBreach = {chunk = chunk, source = squad.groupNumber, force = force, revision = u.frontRevision,
-            order = map.orderEpoch, untilTick = tick + BREACH_TTL}
-    elseif not old.ready and old.force == force and old.source ~= squad.groupNumber and abs(old.chunk.x - chunk.x) <= CHUNK
-            and abs(old.chunk.y - chunk.y) <= CHUNK then
-        squad.fieldOutcome = true
-        old.ready = true
+        old.ready, old.other, map.fieldBreach = true, nil, old
         event(map, "Два отряда подтвердили брешь: следующий удар может её использовать", tick)
+    else
+        squad.fieldOutcome = true
+        local report = {chunk=chunk, source=squad.groupNumber, force=force, revision=u.frontRevision,
+            order=map.orderEpoch, untilTick=tick+BREACH_TTL}
+        local keep = second or first
+        if keep then keep.other = report end
+        map.fieldBreach = keep or report
     end
 end
 
@@ -619,26 +724,28 @@ function field.breachFor(map, source, tick)
         return
     end
     local target = e.chunk
-    if not currentBreach(map,e) or e.untilTick < tick or not live(map, target) or not map.chunkToPlayerBase[target] or getPlayerTurretCount(map, target) > 1 then
-        map.fieldBreach = nil
+    if not opening(map,e,tick) then
+        map.fieldBreach = opening(map,e.other,tick) and e.other or nil
         if e.ready then event(map, "Повторный удар отменён: брешь закрыта или срок истёк", tick) end
         return
     end
-    if e.ready and abs(source.x - target.x) <= 26 * CHUNK and abs(source.y - target.y) <= 26 * CHUNK then
+    if e.ready and (source.x-target.x)^2+(source.y-target.y)^2 <= (26*CHUNK)^2 then
         return target
     end
 end
 
 function field.useBreach(map, squad, target, tick)
+    local e=map.fieldBreach
+    if not e or not e.ready or e.chunk~=target or not opening(map,e,tick) then return end
     squad.fieldBreach = true
     squad.goal = {x = target.x + 16, y = target.y + 16, kind = "strike", reach = 40,
-        fieldChunk = target, breach = map.fieldBreach, untilTick = map.fieldBreach.untilTick}
+        fieldChunk = target, breach = e, untilTick = e.untilTick}
     map.fieldBreach = nil
     event(map, "Штатный отряд направлен в подтверждённую брешь", tick)
 end
 
 function field.strikeStillUseful(map, chunk, breach)
-    return currentBreach(map,breach) and live(map, chunk) and map.chunkToPlayerBase[chunk] and getPlayerTurretCount(map, chunk) <= 1
+    return breach and breach.chunk==chunk and opening(map,breach,game.tick)
 end
 
 -- Bases are persistent identities, not proximity guesses. Where Rampant has

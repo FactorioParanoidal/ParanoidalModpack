@@ -51,9 +51,36 @@ local function match(s, p, force, tick)
     end
 end
 
-local function remember(s, p, force, tick, knownFront)
+-- Repeated losses at two old walls used to keep every new opportunity
+-- off the board indefinitely. A third front is not itself an order. Keep
+-- one tentative contact and require a second, independent local success.
+local function challenge(s, p, force, tick, squad, member)
+    if squad.support or squad.retreated or squad.excluded or (squad.formationCost or 0)<=0
+        or distance2(p.x,p.y,member.position)>64^2 then return end
+    local old=s.prospect
+    if not old or old.force~=force or tick-old.tick>=WINDOW or distance2(old.x,old.y,p)>NEAR2 then
+        s.prospect={x=p.x,y=p.y,force=force,tick=tick,group=squad.groupNumber}
+        return
+    end
+    if old.group==squad.groupNumber then return end
+    local replace,oldest
+    for i,f in ipairs(s.fronts) do
+        local productive=f.progress or f.since or f.seen
+        if s.fronts[3-i].force==force and tick-productive>=WINDOW and (not oldest or productive<oldest) then
+            replace,oldest=i,productive
+        end
+    end
+    return replace
+end
+
+local function remember(s, p, force, tick, knownFront, kind, squad, member)
     local i = knownFront or match(s, p, force, tick)
-    if i then s.fronts[i].seen = tick; return i end
+    if i then
+        local f=s.fronts[i]
+        f.seen=tick
+        if kind=='hit' then f.progress=tick end
+        return i
+    end
     if s.op or s.ticket then return end -- pin both fronts through execution
     local free
     for j, f in ipairs(s.fronts) do
@@ -61,7 +88,12 @@ local function remember(s, p, force, tick, knownFront)
         elseif distance2(f.x, f.y, p) < SEPARATE2 then return end
     end
     free = free or (#s.fronts < 2 and #s.fronts + 1)
-    if free then s.fronts[free] = {x = p.x, y = p.y, since = tick, seen = tick, force = force}; return free end
+    if not free and kind=='hit' then free=challenge(s,p,force,tick,squad,member) end
+    if free then
+        s.prospect=nil
+        s.fronts[free]={x=p.x,y=p.y,since=tick,seen=tick,force=force,progress=kind=='hit' and tick or nil}
+        return free
+    end
 end
 
 local function reserve(map)
@@ -133,7 +165,7 @@ local function witness(map, squad, p, force, kind, tick, knownFront, member, cau
         map.colonyShadow = s
     end
     if s.ticket then orders.doubt(map,p,force,kind,tick,squad) end
-    local i = remember(s, p, force, tick, knownFront)
+    local i = remember(s, p, force, tick, knownFront, kind, squad, member)
     local op = s.op
     if not i or not op or tick >= op.deadline then return end
     if kind ~= 'hit' then shift.contact(map,op,i,s.fronts[i],squad,member,cause,p,tick) end

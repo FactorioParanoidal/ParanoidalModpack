@@ -52,12 +52,20 @@ function roles.power(kind)
     return kind == 'accumulator' or kind == 'solar-panel' or kind == 'generator'
 end
 
+-- A single exposed panel should not hide a repair hub from a scout.
+-- Specialists can still prefer the grid when comparing delivered reports.
+local priorities = {roboport=5, generator=4, ['assembling-machine']=3, ['mining-drill']=3,
+    radar=3, ['solar-panel']=2, accumulator=2}
+function roles.priority(kind)
+    return priorities[kind] or 1
+end
+
 -- An observation is not permission to override an invalid target. Scores
 -- compare *eligible* options only. None can buy a stronger composition.
 function roles.value(profile, r, distance, leader)
     local cover = r.cover
     local risk = (profile == 'guard' or profile == 'breach') and 1 or 3
-    local value = 12 - cover*risk - math.floor(distance/160)
+    local value = 11 + roles.priority(r.kind) - cover*risk - math.floor(distance/160)
     if profile == 'power' and roles.power(r.kind) then value = value+8
     elseif profile == 'breach' and r.turret then value = value+6
     elseif profile == 'hold' and distance < 224 then value = value+5

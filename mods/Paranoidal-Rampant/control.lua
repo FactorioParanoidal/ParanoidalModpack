@@ -628,7 +628,8 @@ local function getDeathPrototypeInfo(entity)
 			type = entity.type,
 			notInKillStatistics = entity.prototype.has_flag("not-in-kill-statistics"),
 			-- Big Monsters / mferrari enemies: their deaths are not Rampant's losses (libs/ForeignEnemies.lua)
-			foreign = foreignEnemies.isForeign(entityName)
+			foreign = foreignEnemies.isForeign(entityName),
+            flyer = aiPredicates.isRampantFlyer(entityName)
 		}
 		deathPrototypeInfo[entityName] = info
 	end
@@ -729,29 +730,31 @@ local function onDeath(event)
 					-- and flights approach shore targets over them: the break-off and the learning missed those losses
 					if aiBrain.active(universe) then
 						-- learning: what kills the units, which squad lost it
-						local damageType = event.damage_type
-						if damageType then
-							aiBrain.recordUnitDamage(map, damageType.name)
-						end
+                        local hostileLoss = universe.activePlayerForceSet and universe.activePlayerForceSet[event.force.name]
+                        local groundLoss = hostileLoss and not prototypeInfo.flyer
+                        local damageName = groundLoss and event.damage_type and event.damage_type.name
 						local commandable = entity.commandable
 						local group = commandable and commandable.parent_group
 						local squad = group and universe.groupNumberToSquad[group.unique_id]
-                        if squad and squad.group == group and squad.map == map and not squad.closing and aiBrain.field.modeCurrent(map, squad) then
-                            local hostileLoss = universe.activePlayerForceSet and universe.activePlayerForceSet[event.force.name]
+                        if squad and (squad.group~=group or squad.map~=map or squad.closing or not aiBrain.field.modeCurrent(map,squad)) then
+                            squad=nil
+                        end
+                        if damageName then aiBrain.recordUnitDamage(map, damageName, tick, squad) end
+                        if squad then
                             if hostileLoss and squad.watch then
                                 aiBrain.intel.combat(map,squad,entity,cause,event.force.name,tick,false)
                             end
-                            if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick) end
+                            if hostileLoss and squad.feintPlan then aiBrain.feintContact(map,squad,entityPosition,cause,event.force.name,tick,entity) end
                             local adverse
-                            if hostileLoss and universe.colonyMind then
+                            if groundLoss and not squad.flight and universe.colonyMind then
                                 adverse = aiBrain.colony.loss(map, squad, entityPosition, event.force.name, cause, tick, entity)
                             end
 							if squad.flight then
 								flyerAI.onLoss(map, squad, entity, tick, hostileLoss, entityPosition)
                             else
-                                local retreat = aiBrain.onSquadUnitLost(map, squad, entity)
+                                local retreat = aiBrain.onSquadUnitLost(map, squad, entity, groundLoss, entityPosition, cause, damageName)
                                 local beatenRaid
-                                if hostileLoss then
+                                if groundLoss then
                                     local threshold = retreat and squad.startSize * squad.retreatAt or nil
                                     beatenRaid = aiBrain.field.recordRaidLoss(map, squad, threshold, tick, entityPosition, entity, event.force.name, aiBrain)
                                     if adverse then aiBrain.colony.approachLoss(map, squad, entityPosition, event.force.name, adverse, tick, aiBrain.field) end
@@ -818,11 +821,10 @@ local function onDeath(event)
 						-- end	
 					-- end
 				-- end
-                if aiBrain.active(universe) and event.damage_type then
-                    local base = map.chunkToBase[chunk]
-                    if base then
-                        aiBrain.recordStructureDamage(base, event.damage_type.name)	-- mutations adapt to it
-                    end
+                if aiBrain.active(universe) and event.damage_type and universe.activePlayerForceSet
+                    and universe.activePlayerForceSet[event.force.name] then
+                    local base = chunkPropertyUtils.getChunkBase(map,chunk)
+                    if base then aiBrain.recordStructureDamage(map,base,event.damage_type.name,tick) end
                 end
                 if universe.colonyOrders and event.force and universe.activePlayerForceSet
                     and universe.activePlayerForceSet[event.force.name] then
@@ -940,13 +942,13 @@ local function onDeath(event)
                     if squad and squad.group == causeGroup and squad.map == map and not squad.closing then
 						squad.kills = (squad.kills or 0) + 1
 						if aiBrain.field.modeCurrent(map, squad) then
-							local credit = aiBrain.onSquadKill(squad, entity)
+							local credit = aiBrain.onSquadKill(squad, entity, cause)
                             if squad.watch then aiBrain.intel.combat(map,squad,cause,entity,entityForceName,tick,true,credit) end
-                            local exact = aiBrain.field.confirmObjective(map, squad, entity, tick, credit, entityPosition)
+                            local exact = aiBrain.field.confirmObjective(map, squad, entity, tick, credit, entityPosition, cause)
                             if universe.colonyMind and (exact or (credit and credit >= 2)) then
                                 aiBrain.colony.hit(map, squad, entityPosition, entityForceName, tick, cause, entity)
                             end
-                            aiBrain.field.recordBreach(map, squad, chunk, tick, cause, entityForceName)
+                            aiBrain.field.recordBreach(map, squad, chunk, tick, cause, entityForceName, credit)
 						end
 					end
 				end

@@ -108,9 +108,7 @@ function task.issue(map, squad, group, cmd, tick, goal, recall)
     if not task.owns(map, squad, group) or (goal and squad.goal ~= goal) then return end
     local attempt = (squad.commandAttempt or 0) + 1
     squad.commandAttempt, squad.onTheWay, squad.gathered = attempt, true, nil
-    if goal and (goal.colonyRecord or goal.operation or goal.courier or goal.receipt) then
-        goal.commandAttempt = attempt
-    end
+    if goal and not squad.external then goal.commandAttempt = attempt end
     if recall then
         squad.nextCommandTick = tick + 1
     elseif tick then
@@ -126,6 +124,69 @@ function task.start(map, squad, group, attempt)
     if not attempt or squad.commandAttempt ~= attempt or not task.owns(map, squad, group) then return false end
     group.start_moving()
     return squad.commandAttempt == attempt and task.owns(map, squad, group)
+end
+
+local function holding(cmd)
+    return cmd and cmd.type==defines.command.stop and cmd.ticks_to_wait==120 and cmd.distraction==defines.distraction.by_enemy
+end
+
+-- A waiting arm can have finished its short stop between rotation slots.
+-- An unrelated live command, even at the right coordinates, is not a quorum.
+function task.waiting(sq,g)
+    return g.holding and sq.commandAttempt==g.commandAttempt
+        and (sq.group.state==defines.group_state.finished or holding(sq.group.command))
+end
+
+function task.area(cmd,x,y,radius,distraction)
+    return cmd and cmd.type==defines.command.attack_area and cmd.radius==radius and cmd.distraction==distraction
+        and cmd.destination and cmd.destination.x==x and cmd.destination.y==y
+end
+
+function task.attacking(cmd,entity)
+    return cmd and cmd.type==defines.command.attack and cmd.target==entity and cmd.distraction==defines.distraction.none
+end
+
+-- Compound commands lose completed legs; identify the final attack, not a
+-- particular remaining length. This check is needed only for a live order.
+function task.flightOrder(sq,g)
+    local group=sq.group
+    if not group or not group.valid or not group.is_script_driven or group.force.name~='enemy'
+        or (g.commandAttempt and g.commandAttempt~=sq.commandAttempt) then return false end
+    local cmd=group.command
+    if g.kind=='survey' then
+        return cmd and cmd.type==defines.command.go_to_location and cmd.distraction==defines.distraction.by_damage
+            and cmd.radius==8 and cmd.destination and cmd.destination.x==g.x and cmd.destination.y==g.y
+    end
+    if not cmd or cmd.type~=defines.command.compound or cmd.structure_type~=defines.compound_command.return_last then return false end
+    local last=cmd.commands[#cmd.commands]
+    if g.kind=='objective' then return task.attacking(last,g.entity) end
+    return task.area(last,g.x,g.y,24,defines.distraction.by_anything)
+end
+
+-- The same signature gates recall, retreat and the evidence that can
+-- release another group. A distraction is separate from group.command.
+function task.groundOrder(sq,g,ownsMove)
+    local group=sq.group
+    if not (g.commandAttempt or (g.colonyRecord and (g.dispatched or g.issued)))
+        or sq.commandAttempt~=g.commandAttempt or not group or not group.valid
+        or not group.is_script_driven or group.force.name~='enemy' then return false end
+    local cmd=group.command
+    if not cmd then return false end
+    if g.area then return task.area(cmd,g.x,g.y,18,defines.distraction.by_enemy) end
+    if g.holding then return holding(cmd) end
+    if not g.issued then return ownsMove and ownsMove(cmd,g) end
+    if g.kind=='objective' then return task.attacking(cmd,g.entity) end
+    -- Upgrade's one-tick wander can have already fallen off the compound.
+    if cmd.type~=defines.command.compound or cmd.structure_type~=defines.compound_command.return_last then return false end
+    local parts=cmd.commands
+    if #parts~=1 and (#parts~=2 or parts[1].type~=defines.command.wander or parts[1].ticks_to_wait~=1) then return false end
+    return task.area(parts[#parts],g.x,g.y,48,defines.distraction.by_anything)
+end
+
+function task.stopOwned(map,sq,g,tick,ownsMove)
+    if not task.owns(map,sq,sq.group) or not task.groundOrder(sq,g,ownsMove) then return end
+    return task.issue(map,sq,sq.group,{type=defines.command.stop,ticks_to_wait=1,
+        distraction=defines.distraction.none},tick,nil,true)
 end
 
 -- add_member has no success result. Transfer only actual members and the

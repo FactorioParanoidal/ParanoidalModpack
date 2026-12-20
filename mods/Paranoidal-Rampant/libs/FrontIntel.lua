@@ -106,9 +106,12 @@ end
 -- An operation owns its original report independently of the current list.
 -- Update the list on EVERY newer delivery; test the at most four original
 -- assignments for contradiction even after multiple unchanged deliveries.
+local function differs(old,r)
+    return r.cover~=old.cover or r.x~=old.x or r.y~=old.y or r.force~=old.force or r.tile~=old.tile
+end
+
 local function contradict(old,r)
-    if old.seat==r.seat and old.number==r.number and r.seen>old.seen
-        and (r.cover~=old.cover or r.x~=old.x or r.y~=old.y or r.force~=old.force or r.tile~=old.tile) then
+    if old.seat==r.seat and old.number==r.number and r.seen>old.seen and differs(old,r) then
         old.superseded=true
         if old.revision then old.revision.closed=true end
     end
@@ -117,21 +120,27 @@ end
 local function put(map,b,d,r,tick)
     local list,slot,oldest=b.reports
     for i,old in ipairs(list) do
-        if old.seat==r.seat and old.number==r.number and old.air==r.air then
-            if old.seen >= r.seen then return end
-            contradict(old,r)
-            -- A waiting probe or a marching group can still hold an older
-            -- receipt. Equal updates share just one revocation flag, not
-            -- a history, a new lifetime, a witness or a fresh route.
-            if not old.superseded and not (old.revision and old.revision.closed) then
-                old.revision=old.revision or {}
-                r.revision=old.revision
-            end
-            slot=i; break
-        elseif not old.pinned and (not oldest or old.expires<list[oldest].expires) then oldest=i end
+        if old.seat==r.seat and old.number==r.number then
+            -- Delivery order is not observation order. An old returning
+            -- courier may not reopen a site contradicted by a newer flight.
+            if old.seen >= r.seen and (old.air==r.air or differs(old,r)) then return end
+            if old.air==r.air then slot=i end
+        end
+        if not old.pinned and (not oldest or old.expires<list[oldest].expires) then oldest=i end
     end
     slot=slot or (#list<16 and #list+1 or oldest)
     if not slot then life.count(b,'overflow'); return end
+    -- Keep air and ground provenance separate, but a change of cover seen
+    -- by either revokes both. Validate the entire delivery before mutation.
+    for i,old in ipairs(list) do
+        if old.seat==r.seat and old.number==r.number then
+            contradict(old,r)
+            if i==slot and old.air==r.air and not old.superseded and not (old.revision and old.revision.closed) then
+                old.revision=old.revision or {}
+                r.revision=old.revision
+            end
+        end
+    end
     for _,op in ipairs(b.operations) do
         contradict(op.main.report,r)
         if op.second then contradict(op.second.report,r) end
@@ -141,7 +150,14 @@ local function put(map,b,d,r,tick)
     local pending=map.ai and map.ai.followUps
     if pending then
         for _,plan in ipairs(pending) do
-            if plan.board==b.id and plan.receipt then contradict(plan.receipt,r) end
+            if plan.board==b.id then
+                if plan.receipt then contradict(plan.receipt,r) end
+                if plan.couriers then
+                    for _,a in ipairs(plan.couriers) do
+                        if a.receipt then contradict(a.receipt,r) end
+                    end
+                end
+            end
         end
     end
     r.delivered,r.witness=tick,nil
@@ -223,11 +239,12 @@ local function learn(map,b,d,w,p,tick)
         end
         return
     end
-    local result=p.hit and (p.lost*3<w.size and 1 or 0) or -1
+    local size=p.size or w.size
+    local result=p.hit and (p.lost*3<size and 1 or 0) or -1
     local value,profile,side=result,w.profile or 'line',direction(d,p)
     local list,slot,oldest=b.lessons
     for i,n in ipairs(list) do
-        if n.seat==d.id and comparable(n,p,w.air,w.size,tick,profile,side) then
+        if n.seat==d.id and comparable(n,p,w.air,size,tick,profile,side) then
             if n.tick>=p.tick or (n.group==p.group and n.strike==p.strike) then return end
             if value~=0 then value=min(2,max(-2,n.value+value)) end
             slot=i; break
@@ -235,9 +252,9 @@ local function learn(map,b,d,w,p,tick)
         if not oldest or n.tick<list[oldest].tick then oldest=i end
     end
     slot=slot or (#list<16 and #list+1 or oldest)
-    local n={x=p.x,y=p.y,base=d.base,seat=d.id,force=p.force,cover=p.cover,air=w.air,band=band(w.size),
-        side=side,profile=profile,group=p.group,strike=p.strike,value=value,tick=p.tick,
-        untilTick=p.tick+EXPERIENCE,retry=p.tick+(value < -1 and 7200 or 3600),aa=p.aa}
+    local n={x=p.x,y=p.y,base=d.base,seat=d.id,force=p.force,cover=p.cover,air=w.air,band=band(size),
+        side=side,profile=profile,group=p.group,strike=p.strike,value=value,tick=p.tick,aaX=p.aaX,aaY=p.aaY,
+        untilTick=p.tick+EXPERIENCE,retry=p.tick+(value < -1 and 7200 or 3600),aa=p.aa,gain=p.hit}
     share(map,b,d,n)
     list[slot]=n
     if result<0 and not w.air then w.repulsed=p.tick end
@@ -250,7 +267,7 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     local w=sq.watch
     if not w or not sq.onTheWay then return end
     local late=hit and w.repulsed and not sq.retreated and not w.mixed and w.site and w.site.entity==target
-    if (w.learned and not late and (not w.role or w.contact))
+    if (w.learned and not late and ((w.role~='main' and w.role~='diversion') or w.contact or hit))
         or not target or not target.valid or target.surface~=map.surface
         or not map.universe.activePlayerForceSet[force] or target.force.name~=force
         or not roles.member(sq,unit,w.air) or not near(unit.position,target.position,64) then return end
@@ -267,12 +284,15 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
     if w.role then
         local cmd=sq.group.command
         if not w.issued or not sq.goal or sq.goal.operation~=w.operation or sq.commandAttempt~=w.attempt
-            or sq.retreated or not cmd or cmd.type~=defines.command.attack_area or cmd.radius~=18
-            or cmd.distraction~=defines.distraction.by_enemy or not cmd.destination
-            or cmd.destination.x~=r.x or cmd.destination.y~=r.y then return end
+            or sq.retreated or not task.area(cmd,r.x,r.y,18,defines.distraction.by_enemy) then return end
     end
-    if localFight and w.role and not w.signal and not w.contact then
-        w.signal={x=p.x,y=p.y,force=force,tick=tick}
+    -- Breaking a belt cannot summon the reserve. A mobile defender fighting
+    -- at the diversion is useful evidence; a fixed gun there proves no such response.
+    if localFight and not hit and not w.mixed and not w.signal and not w.contact then
+        local mobile=target.type=='character' or target.type=='car' or target.type=='spider-vehicle'
+        if w.role=='main' or (w.role=='diversion' and mobile) then
+            w.signal={x=p.x,y=p.y,force=force,tick=tick,mobile=mobile}
+        end
     end
     if late and intel.current(map,r,tick) then
         -- Still require the ordinary live relay. A kill elsewhere, a lost
@@ -292,7 +312,8 @@ function intel.combat(map,sq,unit,target,force,tick,hit,credit)
         w.outcome=outcome
     end
     if outcome then
-        outcome.lost,outcome.aa=w.lost or 0,aa or outcome.aa
+        outcome.lost=w.lost or 0
+        if aa and not outcome.aa then outcome.aa,outcome.aaX,outcome.aaY=true,p.x,p.y end
         if hit then outcome.hit=true end
     end
 end
@@ -324,7 +345,7 @@ local function observe(map,sq,w,tick)
         local pos=e.position
         local from=near(a,pos,42) and a or (b and near(b,pos,42) and b) or (c and near(c,pos,42) and c)
         if from and permitted(map,e) then
-            local value=guns[e.type] and 1 or roles.power(e.type) and 3 or 2
+            local value=roles.priority(e.type)
             if not best or value>score or (value==score and e.unit_number<best.unit_number) then
                 best,score,p=e,value,from
                 eye=from==a and first or from==b and second or third
@@ -340,6 +361,24 @@ local function observe(map,sq,w,tick)
         tile=life.at(map,q.x,q.y),turret=guns[best.type],seen=tick,expires=tick+LIFE,witness=eye}
 end
 
+-- A flight may change targets twice. Freeze an unfinished result, including
+-- its original survivor and denominator. Do not mix it with the next strike,
+-- reset the six-look budget or revive a packet whose witness was lost.
+function intel.nextLeg(sq,w,tick)
+    local m=w.outcome
+    if m then
+        local pending=w.debrief or {}
+        if not m.sent then m.eye,m.sent=witness(sq,true,m),tick end
+        if m.eye and #pending<2 then
+            m.size=w.size
+            pending[#pending+1]=m
+            w.debrief=pending
+        end
+    end
+    w.size=max(1,sq.startSize-(sq.losses or 0))
+    w.outcome,w.learned,w.seen,w.woken,w.assigned=nil,nil,nil,nil,nil
+end
+
 local function relay(map,b,d,sq,w,tick)
     local r=w.packet
     if r then
@@ -351,6 +390,13 @@ local function relay(map,b,d,sq,w,tick)
             w.packet=nil
             if intel.current(map,r,tick) and put(map,b,d,r,tick) and w.courier then
                 local plan=w.courier
+                if plan.couriers then
+                    for _,a in ipairs(plan.couriers) do
+                        if a.group==sq.groupNumber then a.receipt=r; break end
+                    end
+                end
+                -- Keep the delivered receipt visible immediately, as in old
+                -- saves. At dispatch follow() still assesses both witnesses.
                 if not intel.current(map,plan.receipt,tick) or r.cover<plan.receipt.cover then plan.receipt=r end
                 w.delivered=true
             end
@@ -368,17 +414,34 @@ local function relay(map,b,d,sq,w,tick)
         end
     end
     if (w.courier and not w.delivered) or (w.survey and (sq.flightPhase~='return' or w.packet)) then return end
-    local m=w.signal or w.outcome
+    local m=w.signal or (w.debrief and w.debrief[1]) or w.outcome
     if not m then return end
     if not m.sent then m.eye,m.sent=witness(sq,w.air,m),tick end
     local dead=not roles.member(sq,m.eye,w.air) or tick-m.tick>900
     if not dead and tick-m.sent<90 then return end
     if m==w.signal then
-        if not dead then w.contact=tick end
+        if not dead and not w.mixed and not sq.retreated and w.issued and m.tick>=w.issued then
+            w.contact=tick
+            if w.role=='diversion' and m.mobile then
+                -- At most two operations. Delivery survives the messenger,
+                -- not a later assignment, replaced target or changed board.
+                for _,op in ipairs(b.operations) do
+                    local a=op.second
+                    if op.id==w.operation and op.board==w.board and a and a.group==sq.groupNumber
+                        and a.report==w.site and a.sent==w.issued and op.responseBy and tick<op.responseBy
+                        and intel.current(map,w.site,tick) then op.response=tick; break end
+                end
+            end
+        end
         w.signal=nil
     elseif dead or tick-m.tick>=180 then
         if not dead and not w.mixed then learn(map,b,d,w,m,tick) end
-        w.outcome,w.learned=nil,true
+        if m==w.outcome then
+            w.outcome,w.learned=nil,true
+        else
+            table.remove(w.debrief,1)
+            if not w.debrief[1] then w.debrief=nil end
+        end
     end
 end
 
@@ -399,7 +462,7 @@ function intel.step(map,sq,tick)
     local w=sq.watch
     if not w or not sq.onTheWay or tick<w.next then return end
     if tick>=w.untilTick then intel.finish(map,sq); return end
-    local pending=w.packet or w.outcome or w.signal or w.barrier
+    local pending=w.packet or w.outcome or w.signal or w.barrier or w.debrief
     local scan=not w.seen and w.scans<6 and not sq.retreated and (not w.air or sq.flightPhase=='strike')
         and (not w.scanAfter or tick>=w.scanAfter)
     if not pending and not scan then return end
@@ -455,6 +518,8 @@ function intel.probes(map,squads,plan,tick,shore)
         if w and sq.support and sq.tactic=='probe' then
             w.courier=plan
             plan.board=w.board
+            plan.couriers=plan.couriers or {}
+            plan.couriers[#plan.couriers+1]={group=sq.groupNumber}
             -- At most one of the paid scouts investigates an uncertain
             -- shore. Only its own returned ground sighting can send a wave.
             if not lookout then
@@ -498,11 +563,21 @@ function intel.home(map,sq,tick)
     return false
 end
 
+local function routeCurrent(map,r)
+    local c=r.fromTile
+    return r.air or (c and c.passRevision==r.fromRevision and life.at(map,r.fromX,r.fromY)==c)
+end
+
 function intel.authorised(map,sq,g,tick)
     local b,d=intel.owner(map,sq,tick)
     if not b or not gates.attackAllowed(map,tick) or tick>=g.untilTick then return false end
+    if g.relief then
+        return g.board==b.id and g.relief==d.id and not sq.retreated and d.alarmUntil and tick<d.alarmUntil
+            and d.woundX==g.x-16 and d.woundY==g.y-16
+    end
     if g.courier then return g.courier==b.id and sq.watch.packet~=nil end
-    return g.board==b.id and g.receipt.seat==d.id and intel.current(map,g.receipt,tick)
+    return g.board==b.id and g.receipt.seat==d.id and (not g.receipt.air or (sq.support and sq.tactic=='probe'))
+        and intel.current(map,g.receipt,tick) and routeCurrent(map,g.receipt)
 end
 
 -- nil: waiting, false: permanently closed. A flight is never a route witness.
@@ -510,12 +585,39 @@ function intel.follow(map,plan,tick)
     if not plan.board then return true end
     local b=life.board(map)
     if not b or b.id~=plan.board or tick>=plan.expires then return false end
-    local r=plan.receipt
-    if not r then return nil end
     local d=life.source(map,plan.chunk)
-    if not d or d.id~=r.seat or r.air or not intel.current(map,r,tick) or r.cover>=3
-        or intel.blocked(map,b,d,r,tick) or intel.bias(map,b,d,r,false,12,tick)<-5 then return false end
-    plan.waypoint={x=r.fromX,y=r.fromY}
+    if not d then return false end
+    local best,value,pending
+    -- One poor receipt must not suppress a second scout still returning.
+    -- Two bounded slots, not a second order queue. The original ground
+    -- observer and its tile are required even if a flight saw the same site.
+    local slots=plan.couriers
+    for i=1,slots and #slots or 1 do
+        local a=slots and slots[i]
+        local r
+        if a then r=a.receipt else r=plan.receipt end
+        if r then
+            if d.id==r.seat and not r.air and r.cover<3 and routeCurrent(map,r) and intel.current(map,r,tick)
+                and not intel.blocked(map,b,d,r,tick) then
+                local bias=intel.bias(map,b,d,r,false,12,tick)
+                local v=roles.priority(r.kind)-3*r.cover+bias
+                if bias>=-5 and (not best or v>value or (v==value and r.seen>best.seen)) then best,value=r,v end
+            end
+        elseif a then
+            local sq=map.universe.groupNumberToSquad[a.group]
+            local w=sq and sq.watch
+            if w and w.courier==plan and w.seat==d.id and not sq.retreated and not w.delivered
+                and (w.packet or not w.seen) and intel.owner(map,sq,tick) then pending=true end
+        else
+            pending=true -- legacy plan has no roster
+        end
+    end
+    if not best then
+        if pending then return nil end
+        return false
+    end
+    plan.receipt=best
+    plan.waypoint={x=best.fromX,y=best.fromY}
     return true
 end
 

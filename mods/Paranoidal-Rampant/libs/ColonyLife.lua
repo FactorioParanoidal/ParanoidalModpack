@@ -172,7 +172,7 @@ function life.visit(map, base, chunk, tick)
         else
             discard(b,d,math.ceil(d.stock/2))
             d.recovery, d.due = max(d.recovery,tick+RECOVERY), tick+PERIOD
-            d.ready=nil
+            d.ready,d.growthCursor,d.alarmUntil,d.answered,d.patrolAfter=nil,nil,nil,nil,nil
             account(b,'successions')
         end
         map.universe.campaignSeat = (map.universe.campaignSeat or 0) + 1
@@ -226,9 +226,13 @@ function life.damage(map, c, entity, tick)
     local b = life.board(map,true)
     local core = map.universe.buildingHiveTypeLookup[entity.name] == 'super-hive'
     local severe = core or d.site == c
-    if severe then discard(b,d,core and 3 or 1) end
+    if severe then
+        discard(b,d,core and 3 or 1)
+        d.alarmUntil = tick + 2*PERIOD
+    end
     d.recovery = max(d.recovery,tick+(core and 2*RECOVERY or severe and RECOVERY or PERIOD))
-    d.woundX, d.woundY = c.x,c.y
+    -- A minor loss must not pull the one relief force off a stricken heart.
+    if severe or tick >= (d.alarmUntil or 0) then d.woundX, d.woundY = c.x,c.y end
     if core then
         base.broodHeart=nil
         if d.core then
@@ -252,19 +256,32 @@ function life.growthSite(map, base, choices, original, tick)
     if not life.enabled(map) then return original end
     local d = active(map,base)
     if not d or base.forcedGrowthTick or d.stock < (tick < d.recovery and 2 or 4) then return original end
-    local healing, best, chosen = tick < d.recovery, 0
+    local healing, best, chosen = tick < d.recovery, nil, original
     local spread = (base.alignment.arachnids or 0) + (base.alignment.acid or 0) >= 0.25
-    for i=1,min(#choices,6) do
-        local c = choices[i]
-        if centre(map,c,base) then
-            local value = (map.chunkToResource[c] or 0) > 0 and 2 or 0
+    -- Keep the ordinary random candidate, rotate through five alternatives.
+    -- Repeated placement refusals outweigh even a rich but crowded deposit.
+    local n, cursor = #choices, d.growthCursor or 0
+    if n < 2 then return original end
+    local visited = 0
+    for i=0,min(n,6) do
+        local c = original
+        if i > 0 then
+            if visited >= 5 then break end
+            cursor = cursor % n + 1
+            c = choices[cursor]
+            if c == original then c = nil end
+            if c then visited = visited + 1 end
+        end
+        if c and centre(map,c,base) then
+            local value = ((map.chunkToResource[c] or 0) > 0 and 2 or 0) - 2*(c.growFails or 0)
             if healing and d.woundX then
                 if (c.x-d.woundX)^2+(c.y-d.woundY)^2 <= 64^2 then value=value+5 end
             elseif spread and c ~= d.site then value=value+3 end
-            if value > best or (value == best and c == original) then best,chosen=value,c end
+            if not best or value > best then best,chosen=value,c end
         end
     end
-    return chosen or original
+    d.growthCursor = cursor
+    return chosen
 end
 
 -- Purchase a shorter *next* interval only after successful growth and a

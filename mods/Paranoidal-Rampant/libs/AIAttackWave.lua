@@ -469,12 +469,23 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
 	local spec = TACTICS[tactic]
 	local stage1 = spec.stage1
 	local squads = {firstSquad}
-	if stage1 and (stage1.count > 1) then
+    -- A colony patrol can also report independently along the ordinary
+    -- scent line. Without a real seat a second scout needs its own route.
+    local patrol = tactic=='probe' and firstSquad.watch and aiBrain.life.source(map,chunk)
+    if patrol then patrol.patrolAfter=tick+3600 end
+    local shore = patrol and not firstSquad.goal and intel.shoreReport(map,firstSquad,tick)
+    if stage1 and stage1.count>1 and (tactic~='probe' or firstSquad.goal or patrol) then
 		for i = 2, stage1.count do
 			local cost = mFloor(finalSquadCost * stage1.costK)
 			if (universe.squadCount >= universe.AI_MAX_SQUAD_COUNT) or ((map.points - cost) < 0) then
 				break
 			end
+            local survey
+            if tactic=='probe' then
+                local point,sector=aiBrain.pickApproach(map,chunk,'explore',nil,firstSquad.goalSector)
+                if not point and not patrol then break end
+                survey={waypoint=point,sector=sector,patrol=not point}
+            end
 			local squad, squadPosition = placeSquad(map, chunk, squadDirection)
 			if not squad then
 				break
@@ -492,7 +503,7 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
 			squad.startSize = foundUnits
             if universe.colonyMind then squad.formationCost = cost end
             local actual, doctrine = aiBrain.fitTactic(tactic,stage1,foundUnits)
-            aiBrain.prepareSquad(map,squad,chunk,actual,doctrine,{excludeSector=firstSquad.goalSector},tick)
+            aiBrain.prepareSquad(map,squad,chunk,actual,doctrine,actual=='probe' and survey or nil,tick)
             if universe.colonyOrders then intel.assign(map,squad,chunk,tick,false) end
 			aiBrain.describeSquad(map, squad, "extra", foundUnits, squadPosition)
 			printSpending(map, cost, "Squad", squadPosition)
@@ -508,25 +519,27 @@ local function formTacticExtras(map, chunk, tick, tactic, firstSquad, squadDirec
             end
         end
 	end
-    -- The far bank may be outside the scent belt. A delivered sighting
-    -- can nominate a route for the paid scout, never for the strike itself.
-    local shore = tactic == 'probe' and universe.colonyOrders and not firstSquad.goal
-        and intel.shoreReport(map, firstSquad, tick)
 	if spec.followUp and (shore or (firstSquad.goal and firstSquad.goal.kind == "approach")) then
         local plan = {approach=spec.approach,refSector=firstSquad.goalSector}
         if tactic == "feint" then
             plan.source, plan.x, plan.y = firstSquad.groupNumber, firstSquad.goal.x, firstSquad.goal.y
-            plan.diplomacy = universe.frontRevision
         end
         local queued=aiBrain.scheduleFollowUp(map,chunk,tactic,tick,plan)
         if tactic == "feint" then firstSquad.feintPlan=queued
-        elseif tactic == 'probe' and universe.colonyOrders then intel.probes(map,squads,queued,tick,shore) end
+        elseif tactic == 'probe' and queued then
+            if universe.colonyOrders then intel.probes(map,squads,queued,tick,shore) end
+            if not queued.board then aiBrain.trackProbes(queued,squads) end
+        end
 	end
-	-- flights strike elsewhere while the ground attack is under way
-	local ai = aiBrain.getMapAI(map)
-	ai.escortUntil = tick + 5400
-	ai.escortX = (firstSquad.goal and firstSquad.goal.x) or (chunk.x + 16)
-	ai.escortY = (firstSquad.goal and firstSquad.goal.y) or (chunk.y + 16)
+end
+
+-- A scouting party or diversion is not a main assault. Don't accelerate a
+-- flight towards the opposite side before a real follow-up is admitted.
+local function callFlights(map,chunk,squad,tick)
+    local ai=aiBrain.getMapAI(map)
+    ai.escortUntil=tick+5400
+    ai.escortX=(squad.goal and squad.goal.x) or (chunk.x+16)
+    ai.escortY=(squad.goal and squad.goal.y) or (chunk.y+16)
 	if (ai.nextFlightTick > tick + 600) and ((tick - (ai.lastFlightTick or 0)) > 1800) then
 		ai.nextFlightTick = tick + 600
 	end
@@ -574,7 +587,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
             squad, squadPosition = placeSquad(map, chunk, squadDirection)
             if squad then
 				-- tactic (new behaviour only; remote-created squads keep the old one)
-				local tactic, weak
+				local tactic, weak, survey
 				local spec
                 local breach = ordinary and field.breachFor(map, chunk, tick)
 				if not remoteInterfaceParameters then
@@ -589,6 +602,13 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 						spec = TACTICS[tactic]
 						if (not plan) and spec.stage1 then
 							spec = spec.stage1
+                            -- Pick once, before pricing a detachment. Colony scouts
+                            -- can also take a delivered shore hint after admission.
+                            if tactic=='feint' or (tactic=='probe' and not (universe.colonyOrders and aiBrain.life.source(map,chunk))) then
+                                local point,sector=aiBrain.pickApproach(map,chunk,spec.approach)
+                                if point then survey={waypoint=point,sector=sector}
+                                else tactic,spec='assault',TACTICS.assault end
+                            end
 						end
 					end
 				end
@@ -638,7 +658,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
                         squad.startSize = foundUnits
                         if universe.colonyMind then squad.formationCost=squadCost end
                         local actual, doctrine, short = aiBrain.fitTactic(tactic,spec,foundUnits,plan)
-                        local missionPlan = plan
+                        local missionPlan = plan or survey
                         if short then missionPlan=nil end
                         aiBrain.prepareSquad(map,squad,chunk,actual,doctrine,missionPlan,tick,weak)
                         if ordinary and universe.colonySurface then
@@ -659,6 +679,7 @@ function aiAttackWave.formSquads(map, chunk, tick, remoteInterfaceParameters, pl
 						if not plan then
 							formTacticExtras(map, chunk, tick, actual, squad, squadDirection, scaledWaveSize, finalSquadCost, weak)
 						end
+                        if not squad.support and not short then callFlights(map,chunk,squad,tick) end
 					end
 					
                     if tick and (not plan) and ((map.state == AI_STATE_AGGRESSIVE) or (map.state ==AI_STATE_GROWING)) then

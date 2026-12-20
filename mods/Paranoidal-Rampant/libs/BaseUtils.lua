@@ -918,6 +918,7 @@ local function upgradeBase(map, base, upgradeType)
 		local faction = next(newAlignment, nil)
 		if faction then
 			newAlignment[faction] = newAlignment[faction] + (1 - finalRatesTotal)
+            aiBrain.adaptRates(map,base,newAlignment)
 			base.newAlignmentAndSteps = newAlignmentAndSteps
 			result = true		
 		end
@@ -1552,17 +1553,30 @@ function baseUtils.setRandomBaseToMutate(universe)
 		return
 	end
 	
-	local basesId = {}
-	for _,base in pairs(universe.bases) do
-		if base and base.thisIsRampantEnemy and base.alignment and (base.state ~= BASE_AI_STATE_MUTATE) and (base.tier > 1) then	
-			basesId[#basesId + 1] = base.id
-		end		
-	end
-	if #basesId == 0 then
-		return
-	end
-	local base = universe.bases[basesId[mRandom(1, #basesId)]]
-	base.state = BASE_AI_STATE_MUTATE
+    local basesId,open={},{}
+    local active=aiBrain.active(universe)
+    local tick,priority,pressure=game.tick,nil,0
+    for _,base in pairs(universe.bases) do
+        if base and base.thisIsRampantEnemy and base.alignment and base.state~=BASE_AI_STATE_MUTATE and base.tier>1 then
+            basesId[#basesId+1]=base.id
+            if active and base.damageAt and (base.dmgTotal or 0)>=40 then
+                local map=universe.maps[base.mapIndex]
+                local score=aiBrain.mutationPressure(map,base,tick,pressure)
+                if score>pressure then
+                    if open[map]==nil then open[map]=map.surface.valid and not aiBrain.field.breachTruce(map,tick) end
+                    if open[map] then priority,pressure=base,score end
+                end
+            end
+        end
+    end
+    local n=#basesId
+    if n==0 then return end
+    -- Keep one roll and one slot per clock. Half the draw remains fully
+    -- random even under pressure. No surface-wide fallback can win priority.
+    local roll=mRandom(1,priority and 2*n or n)
+    local base=roll>n and priority or universe.bases[basesId[roll]]
+    if base==priority then base.responsePeriod=base.damageAt end
+    base.state=BASE_AI_STATE_MUTATE
 end
 
 function baseUtils.currentLowering(universe, base)
