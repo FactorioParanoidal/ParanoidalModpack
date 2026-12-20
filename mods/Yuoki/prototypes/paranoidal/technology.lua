@@ -74,13 +74,15 @@ local tree = {
 		"y_alien_solar", "y_alien_solar2" } },
 	{ "yuoki-heavy-mf", "y-heg", { R, G, B, PR, U }, 400, 45,
 		{ "yuoki-mechanical-force-2", "yuoki-research-center", "yuoki-archaeology" }, {
-		"y-beg", "y-heg", "ye_overheater", "ye_makesteam", "ye_sturbine", "ye_steam2mf", "ye_steam3mf",
+		"y-beg", "y-heg", "y-mf-additive", "ye_overheater", "ye_makesteam", "ye_sturbine", "ye_steam2mf", "ye_steam3mf",
 		"ye_tfmw_generator-s", "ye_emotor_m", "ye_motorm_mf", "ye_mfheatmotor_m", "ye_mf_mfheatmotor_m" } },
+	{ "yuoki-industrial-power", "y-industrial-gas", { R, G, B, PR, U }, 800, 60,
+		{ "yuoki-heavy-mf" }, { "y-industrial-gas", "y-industrial-mf", "y-industrial-cycle" } },
 	{ "yuoki-obninsk", "y-obninsk-reactor", { R, G, B, PR, U }, 600, 45,
 		{ "yuoki-heavy-mf", "yuoki-alien-technology", "yuoki-smelting", "nuclear-power" }, {
 		"y-obninsk-reactor", "y-obninsk-turbine", "y_moxmixer", "yi_graphite", "y_mox1mixed", "y_mox2mixed",
 		"y_reactor_mf1", "y_reactor_mox1", "y_reactor_mox2", "y_mox1fuel", "y_mox2fuel", "y_mox2fuelsplited",
-		"y_obninsk_mc" } },
+		"y_obninsk_mc", "y-reactor-boost", "y-reactor-mc-boost" } },
 	{ "yuoki-genetics", "ye_dnasplicer", { R, G, B, PR, U, BIO }, 400, 45, { "yuoki-agronomy", "yuoki-research-center" }, {
 		"ye_dnasplicer", "ye_dna_animal0", "ye_dna_animal1", "ye_dna_animal2", "ye_dna_animal3", "ye_dna_animal4",
 		"ye_dna_plant0", "ye_dna_plant1", "ye_dna_plant3", "ye_meatfarm", "ye_grow_animal_a", "ye_grow_animal2",

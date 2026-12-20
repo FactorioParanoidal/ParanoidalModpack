@@ -889,6 +889,7 @@ y-electric-air-heater
 y-emotor-s
 y-fame-gen
 y-ffe
+y-industrial-gas
 y-obninsk-reactor
 y-quantrinum-reactor
 y-sfe
@@ -8943,6 +8944,7 @@ petroleum-generator
     ["Yuoki"] = [[
 y-beg
 y-heg
+y-industrial-mf
 y-meg-s
 y-notfall-generator-s2
 y-obninsk-turbine
@@ -10068,10 +10070,13 @@ y-fuel-cell-c
 y-fuel-reactor
 y-heat-pipe
 y-heg
+y-industrial-gas
+y-industrial-mf
 y-infused-mud
 y-infused-uca2
 y-iron-case
 y-meg-s
+y-mf-additive
 y-mftrans-shaft
 y-mftrans-shaft-ground
 y-mftrans-shaft-ground-red
@@ -14775,11 +14780,15 @@ y-fuel-cell-c
 y-fuel-reactor
 y-heat-pipe
 y-heg
+y-industrial-cycle
+y-industrial-gas
+y-industrial-mf
 y-infused-mud
 y-infused-uca2
 y-iron-case
 y-liquid2uc
 y-meg-s
+y-mf-additive
 y-mf1-q1
 y-mf1-q2
 y-mf1-q3
@@ -14805,6 +14814,8 @@ y-quantrinum
 y-quantrinum-charge
 y-quantrinum-reactor
 y-raw-fuelnium
+y-reactor-boost
+y-reactor-mc-boost
 y-refined-copper
 y-refined-iron
 y-release-cwater
@@ -19342,6 +19353,8 @@ ic-refine-item-y-emotor-s
 ic-refine-item-y-fame-gen
 ic-refine-item-y-ffe
 ic-refine-item-y-heg
+ic-refine-item-y-industrial-gas
+ic-refine-item-y-industrial-mf
 ic-refine-item-y-meg-s
 ic-refine-item-y-notfall-generator-s2
 ic-refine-item-y-obninsk-reactor
@@ -21954,10 +21967,13 @@ y-fuel-cell-c-recycling
 y-fuel-reactor-recycling
 y-heat-pipe-recycling
 y-heg-recycling
+y-industrial-gas-recycling
+y-industrial-mf-recycling
 y-infused-mud-recycling
 y-iron-case-recycling
 y-liquid-uc2-barrel-recycling
 y-meg-s-recycling
+y-mf-additive-recycling
 y-mftrans-shaft-ground-recycling
 y-mftrans-shaft-ground-red-recycling
 y-mftrans-shaft-recycling
@@ -24193,6 +24209,8 @@ beast-harvester-y-emotor-s
 beast-harvester-y-emotor-s-walled
 beast-harvester-y-ffe
 beast-harvester-y-ffe-walled
+beast-harvester-y-industrial-gas
+beast-harvester-y-industrial-gas-walled
 beast-harvester-y-obninsk-reactor
 beast-harvester-y-obninsk-reactor-walled
 beast-harvester-y-quantrinum-reactor
@@ -25589,6 +25607,7 @@ yuoki-fabrication-3
 yuoki-food-trade
 yuoki-genetics
 yuoki-heavy-mf
+yuoki-industrial-power
 yuoki-mastercraft
 yuoki-materials
 yuoki-mechanical-force

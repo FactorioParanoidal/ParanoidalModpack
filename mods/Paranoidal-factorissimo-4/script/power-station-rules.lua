@@ -1,4 +1,4 @@
--- Construction-only graph arithmetic. Capacities are steam units/second, not live flow.
+-- Construction-only graph arithmetic. Capacities are units/second of a single fluid.
 local M = {}
 local limits = {{10, 15, 20}, {24, 36, 48}, {40, 60, 80}, {90, 135, 180}}
 local sizes = {30, 46, 60, 90}
@@ -115,7 +115,7 @@ local function station_reachability(c, adjacency, reverse, generators)
     local need_common = demand <= EPS or sustained or buffered
     local counts = need_common and reach_counts(adjacency, sources) or reachable_from_any(adjacency, sources)
     for _, sink in ipairs(sinks) do
-        if counts[sink.node] and sink.entity then generators[#generators + 1] = sink.entity end
+        if counts[sink.node] and sink.entity and not sink.auxiliary then generators[#generators + 1] = sink.entity end
     end
     c.collector, c.capacity = false, 0
     if not need_common then return end
@@ -126,6 +126,44 @@ local function station_reachability(c, adjacency, reverse, generators)
     for _, tank in ipairs(c.tanks) do
         if counts[tank.node] == #sources and back_counts[tank.node] == #sinks then
             c.capacity = c.capacity + tank.capacity
+        end
+    end
+end
+
+-- A weakly connected shaft may contain one-way pumps. Share a balance only
+-- between engines that can feed exactly the same set of consumers.
+local function routes(result, c, adjacency)
+    local groups, seen, queue = {}, {}, {}
+    for stamp, source in ipairs(c.sources) do
+        if not c.collector then
+            seen[source.node], queue[1] = stamp, source.node
+            walk(adjacency, queue, 1, seen, stamp)
+        end
+        local ids, outlets = {}, {}
+        for _, sink in ipairs(c.sinks) do
+            if c.collector or seen[sink.node] == stamp then
+                local id = sink.entity.unit_number
+                ids[#ids + 1], outlets[#outlets + 1] = id, sink
+                if sink.auxiliary then result.cleaners[id] = true end
+            end
+        end
+        if #ids > 0 then
+            table.sort(ids)
+            local key = table.concat(ids, ":")
+            local group = groups[key]
+            if not group then
+                group = {key = key, sources = {}, sinks = outlets, flow = 0}
+                groups[key] = group
+                result.circuits[#result.circuits + 1] = group
+            end
+            group.sources[#group.sources + 1] = source
+            group.flow = group.flow + source.rate
+        end
+        if c.collector then
+            -- Shared manifold: no per-source traversal or repeated outlet arrays.
+            local group = result.circuits[#result.circuits]
+            group.sources, group.flow = c.sources, c.flow
+            break
         end
     end
 end
@@ -181,6 +219,15 @@ function M.evaluate_graph(snapshot, size)
     for _, tank in ipairs(snapshot.tanks) do
         local c = owner[tank.node]; c.tanks[#c.tanks + 1] = tank
     end
+    if snapshot.mechanical then
+        -- Even a closed pump is not proof of local provenance. Reject a connected
+        -- external shaft in either direction, never an unrelated cooling-water port.
+        result.circuits, result.cleaners = {}, {}
+        for _, node in ipairs(snapshot.boundaries) do
+            local c = owner[node]
+            if #c.sources > 0 or #c.sinks > 0 then result.reason = "external"; return result, 0 end
+        end
+    end
     local threshold, rated, components_used = thresholds(size), 0, {}
     local total_supply, total_demand, waste = 0, 0, 0
     for _, c in ipairs(components) do
@@ -190,12 +237,13 @@ function M.evaluate_graph(snapshot, size)
             temperature = source.temperature
         end
         if same and temperature and #c.sinks > 0 then
-            local compatible = {}
+            local compatible, dynamos = {}, {}
             local supply, demand, loss = 0, 0, 0
             for _, source in ipairs(c.sources) do supply = supply + source.rate end
             for _, sink in ipairs(c.sinks) do
                 if temperature >= sink.minimum and temperature <= sink.maximum then
                     compatible[#compatible + 1] = sink
+                    if not sink.auxiliary then dynamos[#dynamos + 1] = sink end
                     demand = demand + sink.rate
                     local fraction = math.min(1, (sink.useful_temperature - sink.default_temperature)
                         / (temperature - sink.default_temperature))
@@ -206,6 +254,20 @@ function M.evaluate_graph(snapshot, size)
             if flow > EPS then
                 c.sinks, c.supply, c.demand, c.flow = compatible, supply, demand, flow
                 station_reachability(c, adjacency, reverse, result.generators)
+                if result.circuits then
+                    routes(result, c, adjacency)
+                    -- Scrubbers count towards load and reserve, never towards generating blocks.
+                    local generation = #dynamos == #compatible and flow or max_flow(n, c.edges, c.sources, dynamos, c.nodes)
+                    local demand_mf, output = 0, 0
+                    for _, sink in ipairs(dynamos) do
+                        demand_mf = demand_mf + sink.rate
+                        output = output + sink.rate * sink.model.joules / 60
+                    end
+                    local available = math.min(generation, math.max(0, flow - (demand - demand_mf)))
+                    result.output = (result.output or 0) + output * available / math.max(EPS, demand_mf)
+                    result.reserve = math.min(result.reserve or math.huge, c.capacity / demand)
+                    flow = generation
+                end
                 components_used[#components_used + 1] = c
                 total_supply, total_demand = total_supply + supply, total_demand + demand
                 rated = rated + flow
@@ -213,7 +275,13 @@ function M.evaluate_graph(snapshot, size)
             end
         end
     end
-    result.blocks = rated / 60
+    -- One mechanical block is a medium set (8 MF/s), not 60 steam/s.
+    result.blocks = rated / (snapshot.mechanical and 8 or 60)
+    if snapshot.mechanical then
+        result.supply, result.demand = total_supply, total_demand
+        result.imbalance = math.abs(total_supply - total_demand) / math.max(EPS, total_supply, total_demand)
+        if rated <= EPS then result.reason = "disconnected"; return result, 0 end
+    end
     if total_demand <= EPS then return result, 0 end
     local ecology_limit = 0
     for tier = 1, 3 do
@@ -239,7 +307,27 @@ function M.evaluate_graph(snapshot, size)
             if all_power and #components_used > 0 then result.power = tier end
         end
     end
+    if snapshot.mechanical then
+        local target = math.min(result.fuel, result.power) + 1
+        result.target = target
+        result.seconds = reserve[math.min(3, target)]
+        if target <= 3 then
+            if ecology_limit < target then
+                result.reason, result.need = "size", threshold[target] * 8
+            elseif result.fuel < target then
+                result.reason = result.imbalance > tolerance[target] + EPS and "balance" or "branch"
+                result.need = tolerance[target] * 100
+            else
+                result.reason, result.need = "reserve", reserve[target]
+            end
+        end
+    end
     return result, ecology_limit
+end
+
+function M.clean_target(tier, pollution, serviced)
+    local next_tier = cleaning[tier + 1]
+    if next_tier and serviced + EPS < pollution * next_tier then return next_tier * 100 end
 end
 
 function M.ecology_tier(limit, pollution, serviced)

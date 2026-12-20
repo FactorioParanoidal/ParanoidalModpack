@@ -114,6 +114,9 @@ local function model_of(entity)
     end
     local base = has_ic and (name:match("^(.+)%-ic%-mode%-careful$") or name:match("^(.+)%-ic%-mode%-precise$"))
     model = base and prototypes.entity[base] and base or name
+    -- These machines exchange energy, not workshop throughput. The regular apply
+    -- pass also releases any workshop contribution left on them by older saves.
+    if station.energy_converter(model) then model = false end
     models[name] = model
     return model
 end
@@ -153,6 +156,7 @@ local function snapshot(factory, viewed, inspect_only)
     local machines, series, park = {}, {}, {}
     local machine_series, machine_models = viewed and {}, viewed and {}
     local station_blocker, family, batch
+    local has_engine = false
     local best_series, best_model = 0, 0
     local area = factorissimo.factory_interior_area(factory)
     local left, right = area[1], area[2]
@@ -160,6 +164,7 @@ local function snapshot(factory, viewed, inspect_only)
         local p = machine.position
         -- The engine's area query uses bounding boxes; the machine's centre determines its floor.
         if p.x >= left[1] and p.x < right[1] and p.y >= left[2] and p.y < right[2] then
+            if not has_engine and not inspect_only and station.mechanical_engine(machine.name) then has_engine = true end
             if not inspect_only and not station_blocker and machine.unit_number and station.workshop_blocker(machine) then
                 station_blocker = machine
             end
@@ -193,14 +198,14 @@ local function snapshot(factory, viewed, inspect_only)
         if series[2] then table.sort(series, precedes) end
         if park[2] then table.sort(park, precedes) end
     end
-    if not viewed then return machines, series, park, nil, station_blocker, area end
+    if not viewed then return machines, series, park, nil, station_blocker, area, has_engine end
     -- Tied candidates share the highlight; an unconfigured machine can never lead a speed series.
     local matches = machine_series
     for i, group in ipairs(machine_series) do
         matches[i] = (group.recipe ~= "" and group.count == best_series and 1 or 0)
             + (machine_models[i].count == best_model and 2 or 0)
     end
-    return machines, series, park, matches, station_blocker, area
+    return machines, series, park, matches, station_blocker, area, has_engine
 end
 
 local function apply(state, factory_id, machines, speed, efficiency)
@@ -247,12 +252,12 @@ local function refresh(factory, tick)
     local state = factory.specialization
     if not state then return end
     local viewed = inspection.viewed(factory)
-    local machines, series, park, matches, station_blocker, area = snapshot(factory, viewed)
+    local machines, series, park, matches, station_blocker, area, has_engine = snapshot(factory, viewed)
     local speed, efficiency = tier_for(series, #machines), tier_for(park, #machines)
     apply(state, factory.id, machines, speed, efficiency)
     state.speed_tier, state.efficiency_tier = speed, efficiency
     indicators.update(factory, state, series, park, #machines, speed, efficiency, THRESHOLDS)
-    station.refresh(factory, station_blocker, true, area)
+    station.refresh(factory, station_blocker, true, area, has_engine)
     state.tick = tick
     inspection.update(factory, machines, matches, speed, efficiency)
     return true

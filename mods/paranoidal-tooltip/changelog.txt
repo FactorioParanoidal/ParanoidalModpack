@@ -2,6 +2,7 @@
 Version: 1.2.1
 Date: 2026-11-29
   Changes:
+    - Include Yuoki industrial power equipment, its recipes, technology and generated variants in the origin catalogue.
     - Paranoidal Tooltip: use the engine's exported prototype origins in one late data pass. No registration hooks, runtime scripts or locale mod integration.
     - Colour-code source labels and offer short names, internal IDs, names with versions or no labels. Hide base game origins by default.
     - Skip internal helpers and combine matching placement, equipment and main-product labels without overwriting existing fields.

@@ -1,5 +1,6 @@
 local rules = require("script.power-station-rules")
 local credit = require("script.power-station-credit")
+local mf = require("script.mechanical-station")
 local filters = require("script.power-station-filters")
 local indicators = require("script.specialization-indicators")
 local inspection = require("script.specialization-inspection")
@@ -32,12 +33,14 @@ local function rated_pollution(entity, source)
 end
 
 local function air_filter(name)
-    return name:match("^CW%-air%-filter%-machine%-") or name:match("^angels%-air%-filter")
+    return mf.scrubber(name) or name:match("^CW%-air%-filter%-machine%-") or name:match("^angels%-air%-filter")
 end
 
+M.energy_converter = mf.converter
+M.mechanical_engine = mf.engine
 function M.workshop_blocker(entity)
     local kind = entity.type
-    return kind == "furnace" or (kind == "assembling-machine" and not air_filter(entity.name))
+    return kind == "furnace" or (kind == "assembling-machine" and not air_filter(entity.name) and not mf.engine(entity.name))
 end
 
 local function model(entity, name, t)
@@ -62,8 +65,11 @@ local function model(entity, name, t)
         end
     elseif t == "generator" and not p.burns_fluid then
         for i, box in ipairs(p.fluidbox_prototypes) do
-            if box.filter and box.filter.name == "steam" then
-                info = {kind = "engine", box = i, rate = (p.get_fluid_usage_per_tick(quality) or 0) * 60,
+            if box.filter and (box.filter.name == "steam" or box.filter.name == mf.fluid) then
+                local mechanical = box.filter.name == mf.fluid
+                info = {kind = "engine", box = i, mechanical = mechanical,
+                    joules = mechanical and (150 - box.filter.default_temperature) * box.filter.heat_capacity * p.effectivity or nil,
+                    rate = (p.get_fluid_usage_per_tick(quality) or 0) * 60,
                     minimum = p.minimum_input_temperature or box.filter.default_temperature,
                     maximum = p.maximum_input_temperature or math.huge,
                     useful_temperature = p.maximum_temperature, default_temperature = box.filter.default_temperature,
@@ -86,6 +92,7 @@ local function filter_ready(entity)
     if not recipe then return false end
     -- A loaded craft remains serviced, including the clean-air pause after consuming its last filter.
     if entity.is_crafting() then return true end
+    if mf.scrubber(entity.name) then return mf.supplied(entity, recipe) end
     local inventory = entity.get_inventory(defines.inventory.crafter_input)
     for _, ingredient in ipairs(recipe.ingredients) do
         if ingredient.type == "item" and (not inventory
@@ -108,6 +115,7 @@ local function classify(entity, kind)
     if blocked[kind] then return nil end
     local name = entity.name
     if has_layout(name) or (kind == "electric-energy-interface" and entity.power_production > 0) then return nil end
+    if kind == "assembling-machine" and mf.engine(name) then return mf.model(entity, rated_pollution) end
     if kind == "boiler" or kind == "generator" or kind == "assembling-machine" then return model(entity, name, kind) or nil end
     return false
 end
@@ -134,27 +142,33 @@ local function snapshot(factory, area, previous, workshop_blocker)
             return nil, previous.blocker
         end
     end
-    -- Without a boiler there can be no steam graph. Empty rooms otherwise wrap
-    -- every helper on the floor. Still pass a missing sample through normal cleanup.
-    if not previous and surface.count_entities_filtered {area = area, force = force, type = "boiler", limit = 1} == 0 then return end
+    if not previous and surface.count_entities_filtered {area = area, force = force, type = "boiler", limit = 1} == 0
+        and not mf.present(surface, area, force) then return end
     local entities = surface.find_entities_filtered {area = area, force = force}
     -- Keep the native query order for node IDs, ties and generator summation.
     local classified, boiler, engine = {}, false, false
+    local mechanical, industrial = nil, true
     for index, entity in ipairs(entities) do
         local kind = kind_in_room(entity, left, right)
         if kind then
             local info = classify(entity, kind)
             if info == nil then return nil, entity.name end
             classified[index] = info
-            if info then
+            if info and info.kind ~= "filter" then
+                local shaft = info.mechanical or false
+                if mechanical ~= nil and mechanical ~= shaft then return nil, nil, "mixed" end
+                mechanical = shaft
+                industrial = industrial and (entity.name == mf.industrial or entity.name == mf.dynamo)
                 boiler = boiler or info.kind == "boiler"
                 engine = engine or (info.kind == "engine" and info.rate > 0)
             end
         end
     end
-    if not (boiler and engine) then return end
+    if not (boiler and engine) then return nil, nil, mechanical and "incomplete" or nil end
 
-    local result = {nodes = 0, sources = {}, sinks = {}, tanks = {}, filters = {}, pollution = 0, cleaning = 0}
+    local result = {nodes = 0, sources = {}, sinks = {}, tanks = {}, filters = {}, pollution = 0, cleaning = 0,
+        mechanical = mechanical, industrial = industrial, boundaries = {}, scrubbers = {}, industrial_count = 0}
+    local fluid = mechanical and mf.fluid or "steam"
     local boxes, connections, fluid_entities = {}, {}, {}
     local old_sources = previous and previous.sources or EMPTY
     local old_sinks = previous and previous.sinks or EMPTY
@@ -162,16 +176,26 @@ local function snapshot(factory, area, previous, workshop_blocker)
     for index, entity in ipairs(entities) do
         local info = classified[index]
         if info ~= nil then
-            if info and info.kind == "filter" and info.cleaning > 0 then
-                if info.local_effects and filter_ready(entity) then
+            local intake, demand, amount
+            if info and info.kind == "filter" then
+                if mf.scrubber(entity.name) then
+                    if not mechanical then return nil, entity.name end
+                    intake, demand, amount = mf.load(entity)
+                    if intake and info.cleaning > 0 and info.local_effects and filter_ready(entity) then
+                        result.scrubbers[#result.scrubbers + 1] = {entity = entity, cleaning = info.cleaning}
+                    end
+                elseif info.cleaning > 0 and info.local_effects and filter_ready(entity) then
                     result.cleaning = result.cleaning + info.cleaning -- Nominal, never the boosted effect.
                     result.filters[#result.filters + 1] = entity
                 end
+            elseif mechanical and info and (entity.name == mf.industrial or entity.name == mf.dynamo) then
+                result.industrial_count = result.industrial_count + 1
             end
             local list, links, tank
             for i = 1, entity.fluids_count do
                 local box = entity.get_fluid_box_prototype(i)
-                if box and box.object_name == "LuaFluidBoxPrototype" and (not box.filter or box.filter.name == "steam") then
+                if box and box.object_name == "LuaFluidBoxPrototype" and (not box.filter or box.filter.name == fluid)
+                    and (not mechanical or not info or info.box == i or intake == i) then
                     if not list then
                         if entity.status == defines.entity_status.pipeline_overextended then break end
                         list, links = {}, {}
@@ -183,6 +207,7 @@ local function snapshot(factory, area, previous, workshop_blocker)
                     local node = result.nodes + 1
                     result.nodes, list[i] = node, node
                     links[i] = entity.get_fluid_box_pipe_connections(i) or EMPTY
+                    if mechanical and mf.boundary(entity) then result.boundaries[#result.boundaries + 1] = node end
                     if tank then
                         local capacity, index = entity.get_fluid_capacity(i), #result.tanks + 1
                         local old = old_tanks[index]
@@ -191,12 +216,23 @@ local function snapshot(factory, area, previous, workshop_blocker)
                     end
                 end
             end
-            local node = list and info and list[info.box]
-            if node and info.kind == "boiler" then
+            local node = list and info and list[intake or info.box]
+            if node and intake and demand > 0 then
+                local index = #result.sinks + 1
+                local old = old_sinks[index]
+                result.auxiliary_count = (result.auxiliary_count or 0) + 1
+                result.sinks[index] = old and old.node == node and old.entity == entity and old.rate == demand
+                    and old.amount == amount and old or {node = node, model = info, entity = entity, auxiliary = true,
+                        amount = amount, rate = demand, minimum = 150, maximum = math.huge,
+                        useful_temperature = 150, default_temperature = 10}
+            elseif node and info.kind == "boiler" then
                 local index = #result.sources + 1
                 local old = old_sources[index]
+                if mechanical and old and old.entity == entity and old.model.recipe == info.recipe
+                    and old.rate == info.rate and old.model.amount == info.amount then info = old.model end
                 result.sources[index] = old and old.node == node and old.model == info and old
-                    or {node = node, model = info, rate = info.rate, temperature = info.temperature}
+                    or {node = node, model = info, rate = info.rate, temperature = info.temperature,
+                        entity = mechanical and entity or nil}
                 result.pollution = result.pollution + info.pollution
             elseif node and info.kind == "engine" and info.rate > 0 then
                 local index = #result.sinks + 1
@@ -208,7 +244,7 @@ local function snapshot(factory, area, previous, workshop_blocker)
             end
         end
     end
-    if #result.sources == 0 or #result.sinks == 0 then return end
+    if #result.sources == 0 or #result.sinks == 0 then return nil, nil, mechanical and "disconnected" or nil end
 
     -- Verify the edge stream in its original order, sharing it on a hit. Copy only at the first difference.
     local old_edges = previous and previous.edges or EMPTY
@@ -228,6 +264,9 @@ local function snapshot(factory, area, previous, workshop_blocker)
         for i, node in pairs(list) do
             for _, link in ipairs(links[i]) do
                 local target, index = link.target, link.target_fluidbox_index
+                if mechanical and target and target.valid and not boxes[target.unit_number] then
+                    result.boundaries[#result.boundaries + 1] = node
+                end
                 if target and target.valid and link.flow_direction ~= "input" then
                     local target_unit = target.unit_number
                     local other = boxes[target_unit]
@@ -268,6 +307,7 @@ local function evaluate(factory, sample, previous, blocker)
     end
     local size = factory.layout.inside_size
     if previous and previous.size == size and previous.nodes == sample.nodes and previous.edges == sample.edges
+        and same_entries(previous.boundaries, sample.boundaries)
         and same_entries(previous.sources, sample.sources) and same_entries(previous.sinks, sample.sinks)
         and same_entries(previous.tanks, sample.tanks) then
         return previous.tiers, previous.ecology_limit
@@ -275,7 +315,7 @@ local function evaluate(factory, sample, previous, blocker)
     local tiers, ecology_limit = rules.evaluate_graph(sample, size)
     -- Derived and unsaved. Filter readiness, power used and effects are never read from this cache.
     graph_cache[id] = {size = size, nodes = sample.nodes, edges = sample.edges, sources = sample.sources,
-        sinks = sample.sinks, tanks = sample.tanks, tiers = tiers, ecology_limit = ecology_limit}
+        sinks = sample.sinks, tanks = sample.tanks, boundaries = sample.boundaries, tiers = tiers, ecology_limit = ecology_limit}
     return tiers, ecology_limit
 end
 
@@ -313,12 +353,55 @@ function M.clear(factory, inspection_follows)
     if queue and queue.links then unlink(queue, factory.id) end
 end
 
-function M.refresh(factory, workshop_blocker, inspection_follows, area)
+-- A separate production sample also works below the first tier. Never poll a
+-- room from the dispatcher or carry lifetime counts across recipe changes.
+local function diagnostics(state, sample, tiers, reason, blocker)
+    if not state.mechanical then
+        state.production = nil
+        return reason and {reason = reason, blocker = blocker} or nil
+    end
+    if not tiers.output then state.production = nil; return {reason = tiers.reason} end
+    local old = state.production
+    local counts, total, n = {}, 0, 0
+    local same = old ~= nil
+    for _, circuit in ipairs(tiers.circuits) do
+        for _, row in ipairs(circuit.sources) do
+            local id, count = row.entity.unit_number, row.entity.products_finished
+            local prior = old and old.counts[id]
+            if not prior or prior.recipe ~= row.model.recipe or prior.count > count then same = false
+            else total = total + (count - prior.count) * row.model.amount end
+            counts[id], n = {recipe = row.model.recipe, count = count}, n + 1
+        end
+    end
+    local measured
+    if same and old.n == n then
+        if game.tick - old.tick < 60 then measured = old.rate; counts = nil
+        else measured = total * 60 / (game.tick - old.tick) end
+    end
+    if counts then state.production = {tick = game.tick, n = n, counts = counts, rate = measured} end
+    return {reason = tiers.reason, need = tiers.need, target = tiers.target, seconds = tiers.seconds,
+        supply = tiers.supply, demand = tiers.demand, actual = measured, imbalance = tiers.imbalance,
+        reserve = tiers.reserve, output = tiers.output, coverage = sample.pollution > 0 and sample.cleaning / sample.pollution or 0,
+        industrial = sample.industrial_count, machines = #sample.sources + #sample.sinks - (sample.auxiliary_count or 0),
+        clean_target = rules.clean_target(state.ecology, sample.pollution, sample.cleaning), blocks = tiers.blocks}
+end
+
+function M.refresh(factory, workshop_blocker, inspection_follows, area, has_engine)
     if not allowed(factory) then M.clear(factory, inspection_follows); return end
     area = area or factorissimo.factory_interior_area(factory)
     local previous = graph_cache[factory.id]
-    local sample, blocker = snapshot(factory, area, previous, workshop_blocker)
+    local sample, blocker, reason = snapshot(factory, area, previous, workshop_blocker)
     local tiers, ecology_limit = evaluate(factory, sample, previous, blocker)
+    if sample and sample.mechanical then
+        for _, cleaner in ipairs(sample.scrubbers) do
+            if tiers.cleaners[cleaner.entity.unit_number] then
+                sample.cleaning = sample.cleaning + cleaner.cleaning
+                sample.filters[#sample.filters + 1] = cleaner.entity
+            end
+        end
+    elseif blocker and (has_engine or (has_engine == nil and mf.present(factory.inside_surface, area, factory.force))) then
+        reason = mf.engine(blocker) and "recipe" or "blocker"
+    end
     local state = factory.power_station or {}
     factory.power_station = state
     state.fuel, state.power = tiers and tiers.fuel or 0, tiers and tiers.power or 0
@@ -328,14 +411,22 @@ function M.refresh(factory, workshop_blocker, inspection_follows, area)
     elseif not state.generators or next(state.generators) then
         state.generators = {}
     end
-    state.multiplier = credit.multiplier(state.fuel, state.power)
+    state.mechanical = sample and sample.mechanical or false
+    state.premium = state.mechanical and sample.industrial and mf.premium(state.fuel, state.power) or false
+    state.multiplier = credit.multiplier(state.fuel, state.power) * (1 + (state.premium or 0) / 100)
+    state.diagnostics = diagnostics(state, sample, tiers, reason, blocker)
+    if state.mechanical and state.multiplier > 1 then
+        mf.bind(state, tiers.circuits, game.tick)
+    else
+        state.meters, state.prices, state.loads = nil, nil, nil
+    end
     state.dirty = false
     -- Only the live credit and cleaner checks need persisted bounds between samples.
     state.bounds = (state.multiplier > 1 or state.ecology > 0) and area or nil
     state.capacity = math.max(1, (sample and sample.output or 0) * (state.multiplier - 1) * 2)
-    state.last_output = 0
+    if not state.last_output or state.multiplier <= 1 then state.last_output = 0 end
     if state.ecology > 0 or (state.filter_units and next(state.filter_units)) then
-        filters.apply(factory, sample and sample.filters or EMPTY, filters.rate(state.ecology))
+        filters.apply(factory, sample and sample.filters or EMPTY, filters.rate(state.ecology) * (state.mechanical and 10 or 1))
     end
     storage.factory_station_active = storage.factory_station_active or {}
     if state.multiplier > 1 then
@@ -421,6 +512,10 @@ local function invalidate_station(factory)
     queue_refresh(factory)
 end
 
+function factorissimo.station_port_changed(factory)
+    if factory and factory.power_station and factory.power_station.mechanical then invalidate_station(factory) end
+end
+
 local function mark_entity(entity, old_surface, old_position)
     if not (entity and entity.valid) or entity.type == "entity-ghost" or entity.name:find("^factory%-specialization%-") then return end
     filters.invalidate(entity)
@@ -493,12 +588,15 @@ factorissimo.on_event(defines.events.on_tick, function(event)
             M.clear(factory)
         elseif state.dirty then
             state.last_output = 0
+        elseif state.meters and not mf.sample(state, event.tick) then
+            invalidate_station(factory)
+            state.last_output = 0
         elseif state.last_tick ~= event.tick then
             local before, produced = helper.energy, 0
-            -- Refill clamps to capacity and never subtracts energy. Only the buffer
-            -- survives this tick, so discarded surplus needs no generator reads.
+            -- Steam can skip discarded surplus. MF burned with a full buffer or
+            -- on another network must still retire its local credit exactly once.
             local network = before < state.capacity and helper.electric_network_id
-            if network then
+            if network or state.prices then
                 local surface_index = factory.inside_surface.index
                 local left, right = state.bounds[1], state.bounds[2]
                 local x1, x2, y1, y2 = left[1], right[1], left[2], right[2]
@@ -510,11 +608,13 @@ factorissimo.on_event(defines.events.on_tick, function(event)
                         if generated ~= 0 and generator.active then
                             local status = generator.status
                             if (status == WORKING or status == LOW_POWER)
-                                and generator.force_index == force_index and generator.surface_index == surface_index
-                                and generator.electric_network_id == network then
+                                and generator.force_index == force_index and generator.surface_index == surface_index then
                                 local p = generator.position
                                 if p.x >= x1 and p.x < x2 and p.y >= y1 and p.y < y2 then
-                                    produced = produced + generated
+                                    local eligible = generated
+                                    if state.prices then eligible = mf.debit(state.prices, generator, generated, event.tick) end
+                                    if not eligible then invalidate_station(factory); produced = 0; break end
+                                    if network and generator.electric_network_id == network then produced = produced + eligible end
                                 end
                             end
                         end

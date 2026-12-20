@@ -22,8 +22,8 @@ function M.workshop_sprite(index, tier)
     return prefix .. rows[index] .. "-" .. tier
 end
 
-function M.station_sprite(tier)
-    local item = steam_engine_items[tier]
+function M.station_sprite(tier, mechanical)
+    local item = mechanical and "y-meg-s" or steam_engine_items[tier]
     return "item/" .. (prototypes.item[item] and item or steam_engine_items[1])
 end
 
@@ -176,8 +176,12 @@ function M.update(factory, state, series, park, total, speed, efficiency, thresh
     end
 end
 
-function M.station_caption(fuel, ecology, power)
-    local text = {"", {locale .. "station-name"}, ": "}
+function M.industrial_factor(premium)
+    return {locale .. "mf-factor", string.format("%02d", premium == true and 10 or premium)}
+end
+
+function M.station_caption(fuel, ecology, power, mechanical, premium)
+    local text = {"", {locale .. (mechanical and "mf-name" or "station-name")}, ": "}
     local amounts = {0, 25, 50, 100}
     local separator = false
     for _, entry in ipairs {{"station-fuel", fuel, false}, {"station-cleanup", ecology, false},
@@ -185,11 +189,13 @@ function M.station_caption(fuel, ecology, power)
         if entry[2] > 0 then
             if separator then text[#text + 1] = " · " end
             local amount = entry[3] and entry[2] * 5 or amounts[entry[2] + 1] / 10
+            if mechanical and entry[1] == "station-cleanup" then amount = amount * 10 end
             local percent = amount == 2.5 and {locale .. "station-quarter"} or {locale .. "station-percent", amount}
             text[#text + 1] = {locale .. entry[1], percent}
             separator = true
         end
     end
+    if premium then text[#text + 1] = {locale .. "mf-premium", M.industrial_factor(premium)} end
     return text
 end
 
@@ -203,11 +209,13 @@ function M.update_station(factory, state, station)
     end
     local row = ensure_row(factory, state.rows, 3)
     if not row then return end
-    local signature = "filters-v1:" .. station.fuel .. ":" .. station.ecology .. ":" .. station.power
+    local prefix_key = station.mechanical and "mf-" or "station-"
+    local signature = prefix_key .. tostring(station.premium) .. ":" .. station.fuel .. ":" .. station.ecology .. ":" .. station.power
     if row.signature == signature then return end
-    row.icon.sprite, row.icon.color, row.text.color = M.station_sprite(tier), {1, 1, 1, 1}, font_color
-    row.text.text, row.signature = M.station_caption(station.fuel, station.ecology, station.power), signature
-    field(row, 1, {locale .. "station-name"}, {locale .. "station-description"})
+    row.icon.sprite, row.icon.color, row.text.color = M.station_sprite(tier, station.mechanical), {1, 1, 1, 1}, font_color
+    row.text.text = M.station_caption(station.fuel, station.ecology, station.power, station.mechanical, station.premium)
+    row.signature = signature
+    field(row, 1, {locale .. prefix_key .. "name"}, {locale .. prefix_key .. "description"})
 end
 
 return M

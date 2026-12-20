@@ -76,6 +76,8 @@ Fluid.connect = function(factory, cid, cpos, outside_entity, inside_entity, sett
         inside_connector.destroy()
         return
     end
+    factorissimo.station_port_changed(factory)
+    if other then factorissimo.station_port_changed(other.factory) end
     return {
         inside = inside_entity,
         outside = outside_entity,
@@ -102,6 +104,8 @@ Fluid.recheck = function(conn)
     if not retained_outside then outside = create_outside(f, cpos, conn._settings, other, conn.legacy_two_pumps) end
     if inside and outside and repair_link(inside, outside) then
         conn.inside_connector, conn.outside_connector = inside, outside
+        factorissimo.station_port_changed(f)
+        factorissimo.station_port_changed(conn._other_factory)
         return true
     end
     if inside and not retained_inside then inside.destroy() end
@@ -179,6 +183,8 @@ Fluid.adjust = function()
 end
 
 Fluid.destroy = function(conn)
+    factorissimo.station_port_changed(conn._factory)
+    factorissimo.station_port_changed(conn._other_factory)
     if conn.outside_connector and conn.outside_connector.valid then conn.outside_connector.destroy() end
     if conn.inside_connector and conn.inside_connector.valid then conn.inside_connector.destroy() end
 end

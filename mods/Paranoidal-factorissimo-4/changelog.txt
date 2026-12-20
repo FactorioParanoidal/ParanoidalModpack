@@ -8,6 +8,9 @@ Date: 2026-11-16
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Major Features:
     - Added the versioned factorissimo-external-rooms interface for explicitly bound, externally owned buildings. Providers describe named doors and bounded room contents; Factorissimo allocates isolated plots, applies intersected visitor permissions, owns walking/return travel, evacuation and quarantined cleanup without turning the host into a factory.
+    - Count Fatmice cleaning and shaft demand. Match local MF batches to reachable consumers, including when the bonus buffer is full. Preserve unchanged meters across rebuilds.
+    - Show mechanical station diagnostics in the dispatcher. Industrial sets now gain 3%, 6% or 10% at the lower of the economy and output tiers.
+    - Add a separate mechanical power station for local fuel-driven Yuoki shafts. Meter completed MF cycles and actual generator output, reject external shafts and reward fully balanced industrial sets. Exclude energy converters from workshop bonuses.
     - Pure steam power stations can discover hidden fuel-economy, output and native air-cleaner bonuses. A third interior panel appears only after qualification. Boilers and engines are never replaced: a bounded energy interface credits only measured local steam generation.
     - Walk between touching factories at matching ports, even at empty ports. Alt mode shows green two-way arrows in the void exactly opposite the ports, with one label per destination clear of the specialization panels. Ordinary doors and logistics connections are unchanged.
     - Added Operation Optimization after Factory architecture 1: uniform machine parks save operating energy, and serial workshops also gain crafting speed. Interior indicators explain the current tier and refresh on hover.

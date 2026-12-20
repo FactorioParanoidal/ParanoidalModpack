@@ -10,7 +10,7 @@ local model = require("script.dispatch-model")
 local indicators = require("script.specialization-indicators")
 
 local FRAME = "factorissimo_dispatch_frame"
-local GUI_SCHEMA = 4
+local GUI_SCHEMA = 5
 local BUTTON = "factorissimo_dispatch_button"
 local P = "fdisp_" -- names of interactive elements
 local MOD_NAME = script.mod_name
@@ -510,10 +510,12 @@ local function update_bonus_strip(flow, factory, keep_space)
     local station = specialization and factory.power_station
     if station and station.dirty then station = nil end
     local fuel, ecology, power = station and station.fuel or 0, station and station.ecology or 0, station and station.power or 0
+    local mechanical, premium = station and station.mechanical or false, station and station.premium or false
     local last = flow.tags
     if last.speed == speed and last.efficiency == efficiency and last.fuel == fuel
-        and last.ecology == ecology and last.power == power then return end
-    flow.tags = {speed = speed, efficiency = efficiency, fuel = fuel, ecology = ecology, power = power}
+        and last.ecology == ecology and last.power == power and last.mechanical == mechanical and last.premium == premium then return end
+    flow.tags = {speed = speed, efficiency = efficiency, fuel = fuel, ecology = ecology, power = power,
+        mechanical = mechanical, premium = premium}
     flow.clear()
     if speed > 0 then
         add_icon(flow, indicators.workshop_sprite(1, speed), BONUS_ICON_SIZE, {"factorissimo-dispatch.bonus-speed", speed * 5})
@@ -523,8 +525,9 @@ local function update_bonus_strip(flow, factory, keep_space)
     end
     local steam_tier = math.max(fuel, ecology, power)
     if steam_tier > 0 then
-        add_icon(flow, indicators.station_sprite(steam_tier), BONUS_ICON_SIZE,
-            {"", indicators.station_caption(fuel, ecology, power), "\n\n", {"factory-specialization.station-description"}})
+        add_icon(flow, indicators.station_sprite(steam_tier, mechanical), BONUS_ICON_SIZE,
+            {"", indicators.station_caption(fuel, ecology, power, mechanical, premium), "\n\n",
+                {mechanical and "factory-specialization.mf-description" or "factory-specialization.station-description"}})
     end
     flow.visible = keep_space or speed > 0 or efficiency > 0 or steam_tier > 0
 end
@@ -801,6 +804,46 @@ local function fill_alarm(summary, factory)
         or {"factorissimo-dispatch.alarm-source-missing"}
 end
 
+-- Only the selected card reads the station snapshot. There is no surface query
+-- and no per-generator work on the dispatcher refresh path.
+local function station_details(label, factory)
+    local station = factory.built and not factory.inactive and factory.power_station
+    local d = station and station.diagnostics
+    label.visible = not not d
+    if not d then return end
+    local prefix = "factory-specialization.mf-"
+    local text = {"", "[color=#ffc66c]", {prefix .. "name"}, "[/color]"}
+    local function line(key, ...)
+        text[#text + 1] = {"", "\n", {prefix .. key, ...}}
+    end
+    local function number(value)
+        local n = floor(value * 100 + 0.5)
+        return n % 100 == 0 and tostring(n / 100) or {prefix .. "decimal", tostring(floor(n / 100)), string.format("%02d", n % 100)}
+    end
+    local function mw(value) return number(value * 60 / 1000000) end
+    if station.dirty then
+        line("pending")
+    elseif not d.output then
+        local blocker = d.blocker and prototypes.entity[d.blocker]
+        line(d.reason or "disconnected", blocker and blocker.localised_name or "")
+    else
+        local tier = {"–", "I", "II", "III"}
+        local target = tier[(d.target or 0) + 1]
+        line("tiers", tier[station.fuel + 1], tier[station.power + 1], tier[station.ecology + 1])
+        line("actual", d.actual and number(d.actual) or {"factorissimo-dispatch.measuring"})
+        line("rated", number(d.supply), number(d.demand))
+        line("imbalance", number(d.imbalance * 100), tostring(floor(d.reserve)), tostring(d.seconds))
+        line("cleaning", number(d.coverage * 100), tostring(d.industrial), tostring(d.machines))
+        if station.premium then line("series", indicators.industrial_factor(station.premium)) end
+        line("rating", mw(d.output), mw(d.output * station.multiplier))
+        line("delivered", mw(station.last_output or 0))
+        if d.reason then line(d.reason, target, tostring(d.need or 0), number(d.blocks * 8)) end
+        if d.industrial < d.machines then line("mixed-series") end
+        if station.ecology < 3 and d.clean_target then line("clean-target", tostring(d.clean_target)) end
+    end
+    if not same_caption(label.caption, text) then label.caption = text end
+end
+
 local function fill_info(info, factory, summary, compact)
     summary = summary or info
     local layout = factory.layout
@@ -929,6 +972,7 @@ local function build_details(frame, player, state)
     end
 
     if details.tags.id == factory.id and details.info then
+        station_details(details.mf_details, factory)
         fill_info(details.info, factory, details.summary, compact)
         update_path(details, factory)
         details.rename.visible = state.rename_id == factory.id
@@ -1005,6 +1049,10 @@ local function build_details(frame, player, state)
         camera.style.height = CAMERA_SIZE
     end
 
+    local mf_details = details.add {type = "label", name = "mf_details", tooltip = {"factory-specialization.mf-description"}}
+    mf_details.style.single_line = false
+    mf_details.style.maximal_width = 284
+    station_details(mf_details, factory)
     local info = details.add {type = "table", name = "info", column_count = 2}
     info.style.horizontal_spacing = 8
     info.style.vertical_spacing = 2

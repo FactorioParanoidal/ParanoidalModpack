@@ -15,6 +15,9 @@ Date: 2026-10-24
     - Isolate heat producer multipliers and preserve resistances above the improvement cap.
     - Legacy migration helpers now retain filter qualities, skip managed requests and avoid deleting non-item signals. No save migration is scheduled.
   Features:
+    - Enable local pollution effects on the Fatmice scrubber for Factorissimo stations.
+    - Add industrial gas engines, 32 MF/s generators, MF additive and an industrial power technology. Add separate calibrated Obninsk cycles without changing existing MOX processing.
+    - Rebalance fuel conversion, cooling, emissions, generator ratings, power equipment costs and Sol-Ray collectors. Trading for Fuel Cell C now requires charged F-C as well as reputation.
     - Replace 25 static tutorial images with 31 animated Tips and tricks diagrams using existing item and fluid icons. Keep previous tip unlocks and add chemistry, research, Obninsk, Rheinsberg and export lessons in English and Russian.
     - Paranoidal: connect the advanced form press, smelter and farm to the circuit network and restore charge signals on the three Yuoki accumulators that used obsolete wire points.
   Graphics:

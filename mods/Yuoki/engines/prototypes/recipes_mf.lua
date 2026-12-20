@@ -38,7 +38,7 @@ data:extend({
 	recipe("y-mf1a1", "yrcat-mf1a", "gear_basic.png", 1,
 		{{ type = "fluid", name = "water", amount = 20 }}, {force(3.5, 150)}),
 	recipe("y-mf1a", "yrcat-mf1a", "gear_wet.png", 1,
-		{{ type = "fluid", name = "water", amount = 100 }, { type = "fluid", name = "lubricant", amount = 2 }},
+		{{ type = "fluid", name = "water", amount = 20 }, { type = "fluid", name = "lubricant", amount = 0.5 }},
 		{force(4, 150)}),
 	recipe("y-mf1f", "yrcat-mf1a", "gear_basic.png", 1, {}, {force(3, 150)}),
 })

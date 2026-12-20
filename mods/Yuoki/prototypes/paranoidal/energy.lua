@@ -1,6 +1,6 @@
 -- Paranoidal fork: energy.
 -- 1. Perpetual-motion fixes (machine/generator chains that returned more energy than they took). Real balance of the
---    outputs is a later task (user, 2026-10-23); these are only the minimum to keep every chain below 100 %.
+--    outputs includes the generator and keeps the direct conversion below 100% before station awards.
 -- 2. The mechanical-force (MF) power plant of Yuoki Engines and the simple Yuoki steam machines are decoupled from
 --    Yuoki materials and built from mid-game products of the build (user, 2026-10-24: generators/turbines/motors are
 --    not near-end-game content). Heavy MF, Obninsk, Rheinsberg and TMFW stay in the late Yuoki branch.
@@ -27,15 +27,18 @@ rc.energy_usage = "45MW"
 rc.energy_source.emissions_per_minute = { pollution = 100 }
 
 local mid = {
-	["y-sfe"] = { { "engine-unit", 4 }, { "y-iron-case", 2 }, { "steel-plate", 10 }, { "bob-steel-gear-wheel", 6 } },
-	["y-ffe"] = { { "engine-unit", 4 }, { "y-iron-case", 2 }, { "steel-plate", 10 }, { "bob-steel-pipe", 6 },
-		{ "advanced-circuit", 2 } },
-	ye_gasmotor = { { "electric-engine-unit", 2 }, { "y-iron-case", 4 }, { "steel-plate", 6 }, { "advanced-circuit", 4 } },
-	["y-seg"] = { { "electric-engine-unit", 2 }, { "y-iron-case", 2 }, { "steel-plate", 10 }, { "advanced-circuit", 4 },
-		{ "copper-cable", 10 } },
-	["y-meg-s"] = { { "electric-engine-unit", 4 }, { "y-iron-case", 4 }, { "steel-plate", 20 }, { "advanced-circuit", 8 },
-		{ "bob-steel-bearing", 4 } },
-	["y_bg-1"] = { { "engine-unit", 2 }, { "y-iron-case", 2 }, { "steel-plate", 10 }, { "electronic-circuit", 2 } },
+	["y-sfe"] = { { "bob-boiler-3", 1 }, { "engine-unit", 6 }, { "y-iron-case", 4 },
+		{ "steel-plate", 20 }, { "bob-steel-gear-wheel", 12 } },
+	["y-ffe"] = { { "bob-boiler-3", 2 }, { "engine-unit", 10 }, { "y-iron-case", 8 },
+		{ "bob-steel-pipe", 16 }, { "bob-steel-bearing", 12 }, { "advanced-circuit", 8 } },
+	ye_gasmotor = { { "y-ffe", 1 }, { "electric-engine-unit", 6 }, { "y-iron-case", 6 },
+		{ "bob-steel-bearing", 16 }, { "advanced-circuit", 12 } },
+	["y-seg"] = { { "bob-steam-engine-3", 1 }, { "electric-engine-unit", 4 }, { "y-iron-case", 6 },
+		{ "steel-plate", 30 }, { "advanced-circuit", 8 }, { "y-winding", 12 } },
+	["y-meg-s"] = { { "y-seg", 2 }, { "electric-engine-unit", 4 }, { "y-iron-case", 8 },
+		{ "y-winding", 16 }, { "advanced-circuit", 12 }, { "bob-steel-bearing", 16 } },
+	["y_bg-1"] = { { "bob-boiler-2", 1 }, { "engine-unit", 4 }, { "y-iron-case", 4 },
+		{ "steel-plate", 20 }, { "electronic-circuit", 6 } },
 	["y-notfall-generator-s2"] = { { "steel-plate", 10 }, { "bob-steel-gear-wheel", 4 }, { "copper-cable", 4 },
 		{ "y-winding", 2 } },
 	-- MF consumers of the mid game
@@ -62,8 +65,8 @@ data:extend({ seg_p })
 -- pollution, 24-35 % of the fuel energy after zzzparanoidal raised the fuel values). Now the fuel is their energy source
 -- (any fluid with a fuel value, pollution scaled by the fluid), fed through the centre of the north/south side, and
 -- they craft the solid-fuel engine recipes: water + lubricant / water / dry -> 4 / 3.5 / 3 MF per craft of 3 MJ.
--- Fuel -> MF: solid 95/83/71 % (SFE, effectivity 0.85), liquid 90/78/67 % (0.8, twice the power), gas 95/83/71 %
--- (0.85, twice the power, cleaner). Their boxes are laid out here as pass-through pipes (inputs on the north/south
+-- Fuel -> MF, lubricated / wet / dry: solid 95/83/71%, liquid 92/80/69%, gas 99/86/74%.
+-- Their boxes are laid out here as pass-through pipes (inputs on the north/south
 -- corners, MF output east/west): assembler-pipe-passthrough skips machines with input-output connections; its own
 -- layout collided with the fuel connection (load error y-ffe, 2026-10-26).
 local function fuel_engine(name, effectivity, pollution)
@@ -110,8 +113,9 @@ local function fuel_engine(name, effectivity, pollution)
 	engine.energy_usage = "6MW"
 	engine.fast_replaceable_group = "yuoki-mf-engine"
 end
-fuel_engine("y-ffe", 0.8, 24)
-fuel_engine("ye_gasmotor", 0.85, 12)
+fuel_engine("y-ffe", 0.82, 10)
+fuel_engine("ye_gasmotor", 0.88, 8)
+P.entity("assembling-machine", "y-sfe").energy_source.emissions_per_minute = { pollution = 12 }
 P.entity("assembling-machine", "y-sfe").fast_replaceable_group = "yuoki-mf-engine" -- was "assembling-machine"
 -- Yuoki fuels for these engines, on the scale of the build (Angels hydrogen 150 kJ / 0.1; corn oil like a bio oil)
 for name, v in pairs({ y_hydrogen = { "150kJ", 0.1 }, ye_cornoil = { "150kJ", 0.5 } }) do
@@ -127,6 +131,9 @@ local scrubber = P.entity("assembling-machine", "y-electric-air-heater")
 scrubber.energy_usage = "200kW"
 scrubber.energy_source.emissions_per_minute = { pollution = -150 }
 scrubber.fast_replaceable_group = nil
+-- Factorissimo adjusts native air removal only; this does not add module slots.
+scrubber.effect_receiver = scrubber.effect_receiver or {}
+scrubber.effect_receiver.uses_local_effects = true
 local mixed_fuel = P.entity("item", "y-mixed-fuel")
 mixed_fuel.fuel_categories, mixed_fuel.fuel_value = { "chemical" }, "4MJ" -- Factorio 2.1: fuel_categories
 -- H-Metal forged with MF in an assembler: less steel and coal per H-Metal than the plain recipe.
@@ -150,6 +157,9 @@ P.upsert_ingredient("y_block_heat", { "y-mechanical-force", 20, "fluid" })
 for _, name in ipairs({ "y-raw-fuelnium", "y-unicomp-raw" }) do
 	P.upsert_ingredient(name, { "y-mechanical-force", 2, "fluid" })
 end
+
+-- Include the industrial machines and their hot recipes in both ownership and quality passes.
+require("prototypes.paranoidal.industrial-power")
 
 -- Efficiency modules in beacons lower the energy of a craft but not its MF/steam output: no consumption, speed
 -- (it would be free once consumption is ignored) or productivity effect on any Yuoki recipe that makes MF or steam

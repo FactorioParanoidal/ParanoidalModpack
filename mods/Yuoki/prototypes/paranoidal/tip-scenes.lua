@@ -15,12 +15,12 @@ flow("intro", {
 scenes["solar-dish"] = {solar = true}
 flow("mf-basics", {
 	{"coal", "y-sfe", "fluid/y-mechanical-force:150°C", "y-mftrans-shaft", "y-seg"},
-	{"y-sfe fluid/water:100 fluid/lubricant:2", "fluid/y-mechanical-force:4", "y-seg:95%"},
+	{"y-sfe fluid/water:20 fluid/lubricant:0.5", "fluid/y-mechanical-force:4", "y-seg:95%"},
 	{"fluid/y-mechanical-force:150°C", "y-mftrans-shaft-ground", "y-mftrans-shaft-ground", "y-seg"},
 })
 scenes["mf-engines"] = {
 	columns = {"dry", "water", "lubricant"}, limits = {100, 100, 100}, unit = "%",
-	rows = {{"y-sfe", 71, 83, 95}, {"y-ffe", 67, 78, 90}, {"ye_gasmotor", 71, 83, 95}},
+	rows = {{"y-sfe", 71, 83, 95}, {"y-ffe", 69, 80, 92}, {"ye_gasmotor", 74, 86, 99}},
 }
 flow("mf-resource", {
 	{"y-emotor-s", "fluid/y-mechanical-force:0.4 fluid/water:60", "y-electric-air-heater", "y-pol-waste"},
@@ -111,7 +111,7 @@ flow("heavy", {
 	{"ye_emotor_m:3.5MW", "fluid/y-mechanical-force:150°C", "y_charger"},
 	{"fluid/steam:500°C", "ye_sturbine", "fluid/y-mechanical-force:400°C fluid/water"},
 	{"fluid/steam:950°C", "ye_sturbine", "fluid/y-mechanical-force:400°C fluid/steam:265°C"},
-	{"fluid/y-mechanical-force:400°C", "ye_tfmw_generator-s:50MW"},
+	{"fluid/y-mechanical-force:400°C", "ye_tfmw_generator-s:55.3MW"},
 })
 flow("obninsk", {
 	{"yi_graphite y-infused-uca2 uranium-ore:6", "y_moxmixer", "y_mox2mixed"},
@@ -121,7 +121,7 @@ flow("obninsk", {
 })
 flow("nuclear", {
 	{"ye_omtrinit:96 y_mox2mixed:64", "ye_rheinsberg"},
-	{"fluid/water:160", "ye_rheinsberg", "fluid/steam:1000°C", "ye_tfmw_turbine-s:72MW"},
+	{"fluid/water:160", "ye_rheinsberg", "fluid/steam:1000°C", "ye_tfmw_turbine-s:74MW"},
 	{"y-quantrinum-charge", "y-quantrinum-reactor", "fluid/y-mechanical-force:300", "ye_tfmw_generator-s"},
 })
 scenes["sol-ray"] = {solar = true, collectors = true}
