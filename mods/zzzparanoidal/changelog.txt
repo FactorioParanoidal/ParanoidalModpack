@@ -2,6 +2,9 @@
 Version: 8.1.32
   Features:
     - Add named team presets to the turret priority panel. Choose an Alt-mode icon, copy links with settings and blueprints, and confirm before updating all linked turrets.
+  Bugfixes:
+    - Include turret ghosts in preset editing, updates and Alt-mode icons. Keep team links through clipboard copies, ghost construction and pastes across surfaces. Move preset icons above the native target strip.
+    - Refresh the expanded panel after native target edits, reordering and changes to the priority-only switch.
   Changes:
     - Keep the static Nauvis field guide from Paranoidal Alien Biomes in Tips and Tricks.
   Graphics:

@@ -2,10 +2,12 @@
 -- fans out changes. A blueprint carries an identity, never a second copy of the order.
 local M = {}
 local TAG = "pd_turret_priority"
+local GHOST = "pd_turret_priority_ghost"
+local REVISION = "pd_turret_priority_revision"
 local function state()
 	local s = storage.turret_priority_presets
 	if not s then
-		s = {groups = {}, links = {}, serial = 0}
+		s = {groups = {}, links = {}, serial = 0, ghosts_indexed = true}
 		storage.turret_priority_presets = s
 	end
 	return s
@@ -38,15 +40,27 @@ end
 local function mark(member, group)
 	if member.icon and member.icon.valid then member.icon.destroy() end
 	local entity = member.entity
+	-- The native filter strip is drawn by the engine along the bottom edge.
+	local y = math.min(-0.45, entity.selection_box.left_top.y - entity.position.y + 0.32)
 	member.icon = rendering.draw_sprite{sprite = "item/" .. group.item, surface = entity.surface,
-		target = {type = "entity", entity = entity, offset = {0, 0.62}}, forces = {entity.force},
+		target = {type = "entity", entity = entity, offset = {0, y}}, forces = {entity.force},
 		x_scale = 0.55, y_scale = 0.55, only_in_alt_mode = true}
+end
+
+-- A ghost is both a member and the carrier of the link for its future real turret.
+local function tag(ghost, group)
+	local tags = ghost.tags or {}
+	tags[TAG] = group and group.id
+	tags[GHOST] = group and ghost.unit_number
+	tags[REVISION] = group and group.version
+	ghost.tags = tags
 end
 
 local function unlink(unit)
 	local group = linked(unit)
 	if not group then return end
 	local member = group.members[unit]
+	if member.entity.valid and member.entity.type == "entity-ghost" then tag(member.entity, nil) end
 	if member.icon and member.icon.valid then member.icon.destroy() end
 	group.members[unit] = nil
 	state().links[unit] = nil
@@ -88,6 +102,7 @@ function M.assign(turret, group, keep_list)
 		script.register_on_object_destroyed(turret)
 		mark(member, group)
 	end
+	if turret.type == "entity-ghost" then tag(turret, group) end
 	if group and not keep_list then apply(group.members[unit], group) end
 end
 
@@ -120,42 +135,70 @@ function M.delete(group)
 	state().groups[group.id] = nil
 end
 
-local function tag(ghost, id)
-	local tags = ghost.tags or {}
-	tags[TAG] = id
-	ghost.tags = tags
+function M.track_ghost(entity)
+	if entity.type ~= "entity-ghost" or M.current(entity) then return end
+	local tags = entity.tags
+	local group = tags and M.get(entity, tags[TAG])
+	if group then M.assign(entity, group, true) end
+end
+
+-- Before ghosts joined the member index, their only persistent link was in tags.
+-- Recover those links and move old icons once, including saves without a version bump.
+function M.restore_legacy_ghosts()
+	local s = storage.turret_priority_presets
+	if not s or s.ghosts_indexed then return end
+	if next(s.groups) then
+		local types = {}
+		for kind in pairs(panel.types) do types[#types + 1] = kind end
+		for _, group in pairs(s.groups) do visit(group, mark) end
+		for _, surface in pairs(game.surfaces) do
+			for _, ghost in pairs(surface.find_entities_filtered{type = "entity-ghost", ghost_type = types}) do
+				M.track_ghost(ghost)
+			end
+		end
+	end
+	s.ghosts_indexed = true
 end
 
 local function source_group(entity)
-	if panel.is_turret(entity) then return M.current(entity) end
-	if entity and entity.valid and entity.type == "entity-ghost" then
-		local tags = entity.tags
-		if tags then return M.get(entity, tags[TAG]) end
-	end
+	if not panel.is_turret(entity) then return end
+	M.track_ghost(entity)
+	return M.current(entity)
 end
 
 local function paste(event)
 	local src, dst = event.source, event.destination
-	if not (dst and dst.valid and src and src.valid) then return end
-	local ghost = dst.type == "entity-ghost" and panel.types[dst.ghost_type]
-	if not (ghost or panel.is_turret(dst)) then return end
-	if not (panel.is_turret(src) or (src.type == "entity-ghost" and panel.types[src.ghost_type])) then return end
+	if not (panel.is_turret(dst) and panel.is_turret(src)) or src.unit_number == dst.unit_number then return end
 	local group = source_group(src)
 	if group and group.force ~= dst.force.index then group = nil end
-	if ghost then
-		tag(dst, group and group.id)
-	else
-		M.assign(dst, group)
-		if not group then panel.restore_air(dst, panel.air(src)) end
+	-- The engine has copied the actual order, which may include unpublished edits.
+	M.assign(dst, group, true)
+	panel.restore_air(dst, panel.air(src))
+end
+
+local function blueprint_stack(stack)
+	if stack and stack.valid and stack.valid_for_read and stack.is_blueprint and stack.is_blueprint_setup() then
+		return stack
 	end
 end
 
 local function blueprint(event)
-	local bp = event.record or event.stack
-	if not (bp and bp.valid and storage.turret_priority_presets) then return end
+	local s = storage.turret_priority_presets
+	if not (s and next(s.groups)) then return end
+	local bp = event.record
+	if not (bp and bp.valid and bp.type == "blueprint" and bp.is_blueprint_setup()) then
+		-- Ctrl+C/X may expose only the temporary blueprint in the player's cursor.
+		local player = game.get_player(event.player_index)
+		bp = blueprint_stack(event.stack) or (player and (blueprint_stack(player.blueprint_to_setup)
+			or blueprint_stack(player.cursor_stack)))
+	end
+	if not bp then return end
 	for index, entity in pairs(event.mapping.get()) do
 		local group = source_group(entity)
-		if group then bp.set_blueprint_entity_tag(index, TAG, group.id) end
+		if group then
+			bp.set_blueprint_entity_tag(index, TAG, group.id)
+			bp.set_blueprint_entity_tag(index, REVISION, group.version)
+		end
 	end
 end
 
@@ -170,14 +213,17 @@ local function died(event)
 		ghost = surface and surface.find_entities_filtered{position = event.position, force = group.force,
 			type = "entity-ghost", ghost_type = event.prototype.type, limit = 1}[1]
 	end
-	if ghost and ghost.valid then tag(ghost, group.id) end
+	if panel.is_turret(ghost) and ghost.force.index == group.force then
+		M.assign(ghost, group, true)
+		panel.restore_air(ghost, panel.air_for_unit(event.unit_number))
+	end
 end
 
 -- Immediate mine/build pairs only. A later manual rebuild on the same tile is unrelated.
 local replacing, pre_build
 local function mined(event)
 	local entity = event.entity
-	if not (panel.is_turret(entity) and M.current(entity)) then return end
+	if not panel.is_turret(entity) or entity.type == "entity-ghost" or not M.current(entity) then return end
 	local target = entity.get_upgrade_target()
 	local pos = entity.position
 	if not target and not (pre_build and pre_build.tick == event.tick and pre_build.player == event.player_index
@@ -188,24 +234,32 @@ end
 
 local function built(event)
 	local turret = event.entity
-	if not (turret and turret.valid) then return end
-	local overlay = event.name == defines.events.on_blueprint_settings_pasted
-	local id = event.tags and event.tags[TAG]
-	if overlay and turret.type == "entity-ghost" and panel.types[turret.ghost_type] then
-		local group = M.get(turret, id)
-		tag(turret, group and group.id)
-		return
-	end
 	if not panel.is_turret(turret) then return end
+	local overlay = event.name == defines.events.on_blueprint_settings_pasted
+	local ghost = turret.type == "entity-ghost"
+	local tags = event.tags or {}
+	if ghost and not overlay and not tags[TAG] then tags = turret.tags or tags end
+	local id = tags[TAG]
 	local r = replacing
 	if not overlay and r and r.tick == event.tick and r.player == event.player_index and r.surface == turret.surface.index
 		and (not r.target or r.target == turret.name) and r.x == turret.position.x and r.y == turret.position.y then
 		id, replacing = id or r.id, nil
 	end
-	if id or overlay then
-		local group = M.get(turret, id)
-		M.assign(turret, group)
-		if not group then panel.restore_air(turret, nil) end
+	if not (id or overlay) then return end
+	local group = M.get(turret, id)
+	-- Revival keeps the ghost's actual order and independent anti-flyer undo state.
+	-- Fresh copies keep their local edits; old blueprints follow later publications.
+	local previous = group and not ghost and not overlay and group.members[tags[GHOST]]
+	local revived = previous and not previous.entity.valid
+	local keep = group and (revived or tags[REVISION] == group.version)
+	M.assign(turret, group, keep)
+	if revived then
+		panel.restore_air(turret, panel.air_for_unit(tags[GHOST]))
+		unlink(tags[GHOST])
+	elseif keep then
+		panel.restore_air(turret, group.air)
+	elseif not group then
+		panel.restore_air(turret, nil)
 	end
 end
 
@@ -254,6 +308,9 @@ function M.install(on, api)
 	on(defines.events.on_entity_cloned, paste)
 	on(defines.events.on_player_setup_blueprint, blueprint)
 	on(defines.events.on_post_entity_died, died)
+	on(defines.events.script_raised_built, function(e)
+		if e.entity.valid and e.entity.type == "entity-ghost" then built(e) end
+	end)
 	on(defines.events.on_forces_merged, merge)
 	on(defines.events.on_object_destroyed, function(e)
 		if e.type == defines.target_type.entity then unlink(e.useful_id) end
