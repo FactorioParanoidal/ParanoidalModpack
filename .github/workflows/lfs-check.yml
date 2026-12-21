@@ -1,12 +1,13 @@
 name: No LFS files
 on:
   push:
-    branches:
-      - '**'
-      - '!master'
+    branches: ['**']
   pull_request:
-    branches:
-      - '**'
+  workflow_call:
+
+concurrency:
+  group: repository-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 permissions:
   contents: read
@@ -14,12 +15,14 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-latest
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
+    timeout-minutes: 7
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check for LFS files
+        shell: bash
         run: |
           if ! files=$(git lfs ls-files); then
             echo '::error::Cannot enumerate Git LFS files'
@@ -30,3 +33,8 @@ jobs:
             exit 1
           fi
           echo "No LFS files found"
+      - name: Validate GitHub Actions workflows
+        if: ${{ !cancelled() }}
+        uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color

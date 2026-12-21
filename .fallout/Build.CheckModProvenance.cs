@@ -28,8 +28,9 @@ partial class Build
             var mods = modpack.Mods.OfType<FolderFactorioMod>()
                 .OrderBy(x => x.Info.Name, StringComparer.Ordinal)
                 .ToArray();
-            var descriptionsChecker = new ModDescriptionsChecker(RootDirectory);
-            descriptionsChecker.Check(mods);
+            var inventory = ModDescriptionsChecker.Check(RootDirectory);
+            if (MaintainModProvenance)
+                ModDescriptionsChecker.RequireFullFolderSet(inventory, mods.Select(mod => mod.Info.Name));
             var checker = new ModProvenanceChecker(RootDirectory, SerializerOptions);
             var modProvenanceOptions = new ModProvenanceOptions(CheckModPortal, MaintainModProvenance,
                 PrepareModProvenance);

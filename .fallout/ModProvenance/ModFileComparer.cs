@@ -44,6 +44,7 @@ public static class ModFileComparer
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         await using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
         var files = archive.Entries.Where(x => !string.IsNullOrEmpty(x.Name)).ToArray();
+        if (files.Length == 0) throw new InvalidDataException("Empty Mod Portal archive");
         var root = files.Select(x => NormalizePath(x.FullName).Split('/')[0])
             .Distinct(StringComparer.Ordinal).Count() == 1
             ? NormalizePath(files[0].FullName).Split('/')[0] + "/"
@@ -97,7 +98,8 @@ public static class ModFileComparer
             }
 
             fileHash.TransformFinalBlock([], 0, 0);
-            result[path] = Convert.ToHexString(fileHash.Hash!).ToLowerInvariant();
+            if (!result.TryAdd(path, Convert.ToHexString(fileHash.Hash!).ToLowerInvariant()))
+                throw new InvalidDataException($"Duplicate Mod Portal archive entry: {path}");
         }
 
         contentHash.TransformFinalBlock([], 0, 0);

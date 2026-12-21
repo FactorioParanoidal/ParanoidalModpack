@@ -1,8 +1,6 @@
 using System;
-using System.IO;
 using System.Linq;
 using FactorioParanoidal.FactorioMods.Mods;
-using Fallout.Common.IO;
 
 public static class ExtensionMethods
 {
@@ -15,11 +13,5 @@ public static class ExtensionMethods
         }
 
         return factorioDependency.EqualityVersion.Version;
-    }
-
-    public static void CreateDirectoryForFile(this AbsolutePath path)
-    {
-        var directoryName = Path.GetDirectoryName(path);
-        if (directoryName != null) Directory.CreateDirectory(directoryName);
     }
 }

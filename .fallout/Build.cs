@@ -9,18 +9,13 @@ using FactorioParanoidal.FactorioMods.Mods;
 using FactorioParanoidal.ModSettingsDat;
 using Fallout.Common;
 using Fallout.Common.Git;
-using Fallout.Common.IO;
+using ModDescriptions;
 using Serilog;
 using JsonSerializer = System.Text.Json.JsonSerializer;
 
 [SuppressMessage("ReSharper", "AllUnderscoreLocalParameterName")]
 partial class Build : FalloutBuild
 {
-    /// Support plugins are available for:
-    ///   - JetBrains ReSharper        https://nuke.build/resharper
-    ///   - JetBrains Rider            https://nuke.build/rider
-    ///   - Microsoft VisualStudio     https://nuke.build/visualstudio
-    ///   - Microsoft VSCode           https://nuke.build/vscode
     public static int Main() => Execute<Build>(x => x.PrintInfo);
 
     [GitRepository] GitRepository GitRepo = null!;
@@ -95,54 +90,54 @@ partial class Build : FalloutBuild
             OutputFiles.BuildDirectory(targetDirectory, staging =>
             {
                 Parallel.ForEach(archives, archive =>
-                {
-                    var zipPath = AbsolutePath.Create(Path.Combine(staging, archive.Key));
-                    Zip(zipPath, archive.Value.Directory);
-                });
+                    ModFiles.Zip(Path.Combine(staging, archive.Key), archive.Value.Directory));
             });
+        });
+
+    Target CheckModDescriptions => _ => _
+        .Description("Checks the complete inventory against the description catalogue without a portal request")
+        .Executes(() =>
+        {
+            var mods = ModDescriptionsChecker.Check(RootDirectory, requireComplete: true);
+            Log.Information("Verified descriptions for {Count} mods", mods.Count);
         });
 
     Target PrepareHeadless => _ => _
         .Unlisted()
-        .Executes(async () =>
-        {
-            if (!OperatingSystem.IsLinux())
-            {
-                throw new PlatformNotSupportedException("This launchability check needs Linux");
-            }
-
-            var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
-            var requiredFactorioVersion = paranoidalMod.GetBaseGameRequiredVersion();
-
-            await FactorioLauncher.DownloadFactorioIfRequired(RootDirectory / "factorio_headless",
-                requiredFactorioVersion, "headless", "linux64");
-
-            Log.Information("Factorio {RequiredVersion} vanilla smoke passed", requiredFactorioVersion);
-        });
+        .Executes((Func<Task>)(() => RunFactorioAsync(withMods: false)));
 
     Target EnsureLaunchability => _ => _
-        .Unlisted()
-        .DependsOn(PrepareHeadless)
-        .Executes(async () =>
-        {
-            var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
-            var requiredFactorioVersion = paranoidalMod.GetBaseGameRequiredVersion();
-            var factorioServerLocation = RootDirectory / "factorio_headless" / requiredFactorioVersion.ToString(3);
+        .Description("Checks headless Factorio, then verifies InGame, owned UDP and the loaded mod set")
+        .Executes((Func<Task>)(() => RunFactorioAsync(withMods: true)));
 
-            var disabledMods = paranoidalMod.Info.Dependencies?
-                .Where(dependency => dependency.IsIncompatible)
-                .Select(dependency => new FactorioModListItem { Name = dependency.Name, Enabled = false })
-                .ToArray() ?? [];
-            var factorioModList = new FactorioModList { Mods = disabledMods };
-            var modListContent = JsonSerializer.Serialize(factorioModList);
-            Log.Information("Generating mod-list.json that exclude unsupported mods {UnsupportedMods}",
-                disabledMods.Select(m => m.Name));
-            Log.Information("Testing PARANOIDAL launchability in a private stand");
-            if (!await FactorioLauncher.EnsureFactorioServerCanLaunch(factorioServerLocation, RootDirectory / "mods", modListContent))
-            {
-                throw new Exception("Factorio launchability check failed. Check log for details.");
-            }
-        });
+    private async Task RunFactorioAsync(bool withMods)
+    {
+        var mods = RootDirectory / "mods";
+        var core = await FolderFactorioMod.LoadFromDirectory(mods / "zzzparanoidal");
+        var engine = core.GetBaseGameRequiredVersion().ToString(3);
+        var cache = RootDirectory / "factorio_headless";
+        if (!withMods)
+        {
+            await FactorioLauncher.PrepareAsync(cache, engine);
+            return;
+        }
+
+        // Reject a contradictory profile before a download or a subprocess.
+        var names = ModDescriptionsChecker.Inventory(mods);
+        var branch = Environment.GetEnvironmentVariable("GITHUB_HEAD_REF");
+        if (string.IsNullOrEmpty(branch)) branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
+        var spaceAge = SmokeEvidence.ExpectSpaceAge(branch, names);
+        var disabled = core.Info.Dependencies?.Where(d => d.IsIncompatible)
+            .Select(d => new FactorioModListItem { Name = d.Name, Enabled = false }).ToArray() ?? [];
+        var forbidsSpaceAge = disabled.Any(x => x.Name == "space-age");
+        if (spaceAge == forbidsSpaceAge)
+            throw new InvalidDataException("Space Age branch target conflicts with zzzparanoidal dependencies");
+        var list = JsonSerializer.Serialize(new FactorioModList { Mods = disabled });
+        Log.Information("Expecting {Count} packaged mods, Space Age: {SpaceAge}", names.Count, spaceAge);
+        var location = await FactorioLauncher.PrepareAsync(cache, engine);
+        await FactorioLauncher.RunAsync(location, engine,
+            new FactorioLauncher.Modpack(mods, list, names, spaceAge, core.Info.Version.ToString()));
+    }
 
     Target NormalizeModFolderNames => _ => _
         .Executes(async () =>

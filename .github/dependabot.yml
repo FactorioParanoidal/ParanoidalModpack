@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: pre_release_2.1
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        update-types: [minor, patch]
+  - package-ecosystem: nuget
+    directory: /.fallout
+    target-branch: pre_release_2.1
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      factorio-libraries:
+        patterns: ['FactorioParanoidal.*']
+      build-tools:
+        update-types: [minor, patch]

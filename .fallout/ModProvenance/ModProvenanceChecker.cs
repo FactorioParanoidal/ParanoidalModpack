@@ -42,7 +42,6 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
         var modNames = mods.Select(x => x.Info.Name).ToHashSet(StringComparer.Ordinal);
         if (modNames.Count != mods.Count) throw new InvalidDataException("Duplicate folder mod names");
         var obsoleteMetadata = new List<string>();
-        var maintenanceChanges = false;
         foreach (var orphanedMetadata in metadata.Values
                      .Where(x => !modNames.Contains(x.Mod))
                      .OrderBy(x => x.Mod, StringComparer.Ordinal))
@@ -51,7 +50,6 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             if (options.Maintenance)
             {
                 obsoleteMetadata.Add(orphanedMetadata.Mod);
-                maintenanceChanges = true;
             }
             else
             {
@@ -75,7 +73,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             var version = mod.Info.Version;
             metadata.TryGetValue(name, out var declaration);
             var isLocal = declaration?.Source == "local";
-            var expectedEntry = expected.Mods.SingleOrDefault(x => x.Name == name);
+            updatedEntries.TryGetValue(name, out var expectedEntry);
             var metadataHash = GetMetadataHash(declaration);
             if (isLocal)
             {
@@ -174,7 +172,6 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             {
                 Log.Information("Removing obsolete lock entry for {Mod}", removed.Name);
                 results.Add(new ModProvenanceResult(removed.Name, removed.Version, ModProvenanceStatus.Removed, []));
-                maintenanceChanges = true;
             }
             else
             {
@@ -189,7 +186,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
         {
             if (lockMismatchCount == acceptedCount && failures.Count == 0)
             {
-                if (lockMismatchCount > 0 || maintenanceChanges)
+                if (lockMismatchCount > 0 || obsoleteMetadata.Count > 0 || updatedEntries.Count != expected.Mods.Count)
                 {
                     await SaveLockAsync(new ModProvenanceExpected(1,
                         updatedEntries.Values.OrderBy(x => x.Name, StringComparer.Ordinal).ToArray()));
