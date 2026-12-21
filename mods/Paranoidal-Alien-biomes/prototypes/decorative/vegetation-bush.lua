@@ -312,6 +312,8 @@ then
   nauvis_deco_settings = nauvis.map_gen_settings.autoplace_settings.decorative.settings
 end
 
+local biomes = require("prototypes/biome/biomes")
+local land = biomes.list_tiles(biomes.require_tag(biomes.tile_index(), {"dirt", "grass"}))
 for _, variant in pairs(variants) do
   local bush = table.deepcopy(flower_bush_base)
   bush.name = bush.name .. "-" .. variant.name
@@ -323,8 +325,8 @@ for _, variant in pairs(variants) do
   --bush.autoplace.peaks[2].noise_layer = variant.noise_layer
   bush.autoplace.local_expressions.peak2_noise_expression = "multioctave_noise{x=x, y=y, persistence=0.8, seed0=map_seed, seed1='"..variant.noise_layer.."', octaves=octaves-2, input_scale=1, output_scale=1}"
   util.replace_filenames_recursive(bush.pictures, "green-pink", variant.name)
-  bush.autoplace.tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"dirt", "grass"}))
-  if table_size(bush.autoplace.tile_restriction) > 0 then
+  if land[1] then
+    bush.autoplace.tile_restriction = table.deepcopy(land)
     data:extend({bush})
     if nauvis_deco_settings then
       nauvis_deco_settings[bush.name] = {}

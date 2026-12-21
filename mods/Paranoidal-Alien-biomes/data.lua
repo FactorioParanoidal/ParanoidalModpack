@@ -1,8 +1,3 @@
--- test map seed: 2682915831
-local util = require("data-util")
-local default_decal_layer = 183 -- should be replaced in data-final-fixes
-if not logged_mods_once then logged_mods_once = true log("Log mods once: "..serpent.block(mods)) end
-
 local biomes = require("prototypes/biome/biomes")
 
 -- global

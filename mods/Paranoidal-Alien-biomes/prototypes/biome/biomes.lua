@@ -451,6 +451,10 @@ biomes.build_tiles = function ()
   --     data.raw.tile[name].autoplace = nil
   --   end
   -- end
+  -- Reuse the text, not the variation seed: the ordinal of each enabled tile matters.
+  local water_noise = scaled_noise_layer_expression("water", 8)
+  local crater_noise = scaled_noise_layer_expression("crater", 1)
+  local slowdown = settings.startup["tile-speed-reduction"].value / 100
   local layer = 0
   for biome_name, biome in pairs(biomes.collapsed) do
     local include_tile = true
@@ -462,9 +466,6 @@ biomes.build_tiles = function ()
     end
     if include_tile then
       layer = layer + 1
-      local control = biome.group
-      if biome.axis then control = control .. "-" .. biome.axis end
-      --local autoplace = { control = control, peaks = table.deepcopy(biome.peaks)}
       local tile = {
         name = biome_name,
         tags = {}
@@ -482,27 +483,12 @@ biomes.build_tiles = function ()
 
       local probability_expression = volume_to_noise_expression(biome.volume)
 
-        -- make larger patches of snow vs ice
-      local snow_bias = 0.4
-      local water_weight = 1
-      local water_scale = 8
-      if (biome.group == "frozen") then
-        if tile.tags.ice then
-             -- ice
-             probability_expression = probability_expression .. " - " .. (snow_bias - water_weight) .. " * " .. scaled_noise_layer_expression("water", water_scale)
-        else
-             probability_expression = probability_expression .. " + " .. (snow_bias + water_weight) .. " * " .. scaled_noise_layer_expression("water", water_scale)
-        end
-      end
-
-      -- make patches of dirt in grass
-      local grass_bias = 0.6
-      local grass_noise_weight = 0.7
-      local grass_noise_scale = 1
-      if biome.group == "grass" then
-        probability_expression = probability_expression .. " + " .. grass_bias .. " - " .. grass_noise_weight .. " * " .. scaled_noise_layer_expression("crater", grass_noise_scale)
-      elseif biome.variant == "dirt-3" or biome.variant == "dirt-4" then  -- the ones in the grass moisture zone
-        probability_expression = probability_expression .. " - " .. grass_bias .. " - " .. grass_noise_weight .. " * " .. scaled_noise_layer_expression("crater", grass_noise_scale)
+      if biome.group == "frozen" then
+        probability_expression = probability_expression .. (tile.tags.ice and " - -0.6 * " or " + 1.4 * ") .. water_noise
+      elseif biome.group == "grass" then
+        probability_expression = probability_expression .. " + 0.6 - 0.7 * " .. crater_noise
+      elseif biome.variant == "dirt-3" or biome.variant == "dirt-4" then
+        probability_expression = probability_expression .. " - 0.6 - 0.7 * " .. crater_noise
       end
 
       probability_expression = apply_beach_expression(probability_expression, biome.volume, biome.beach_weight)
@@ -568,8 +554,11 @@ biomes.build_tiles = function ()
         tile_data.absorptions_per_second.pollution = 0.0000025
       elseif biome.group == "frozen" then
         tile_data.walking_sound = biomes.sounds[tile.tags.ice and "ice" or "snow"]
-        tile_data.walking_speed_modifier = 0.8
-        tile_data.vehicle_friction_modifier = 2
+        -- The smooth sheet, hard pack and rough ice have distinct, visible textures.
+        local smooth = tile.tags["snow-7"]
+        local firm = tile.tags.ice or tile.tags["snow-2"] or tile.tags["snow-3"]
+        tile_data.walking_speed_modifier = smooth and 1 or firm and 0.9 or 0.8
+        tile_data.vehicle_friction_modifier = smooth and 1.4 or firm and 1.8 or 2
       elseif biome.group == "volcanic" then
         tile_data.absorptions_per_second.pollution = 0.0000025
         if biome.variant == "heat-1" then
@@ -587,8 +576,7 @@ biomes.build_tiles = function ()
         end
       end
       if tile_data.walking_speed_modifier < 1 then
-        local mult = settings.startup['tile-speed-reduction'].value / 100
-        tile_data.walking_speed_modifier = 1 - (1 - tile_data.walking_speed_modifier) * mult
+        tile_data.walking_speed_modifier = 1 - (1 - tile_data.walking_speed_modifier) * slowdown
       end
 
       -- Each tile owns its final sound list, not copies of the templates it superseded.

@@ -7,6 +7,7 @@ Date: 01.06.2026
     - Filter Alien Biomes tiles once for the six gardens and trees, keeping their placement lists independent.
     - Copy the flat list of allowed module category names directly, keeping each machine's list independent.
   Locale:
+    - Describe the grass-rate default and diminishing returns of bio tiles with Paranoidal Alien Biomes.
     - Localise crop and seed pairs and describe actual terrain restrictions instead of fixed moisture targets.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Bugfixes:

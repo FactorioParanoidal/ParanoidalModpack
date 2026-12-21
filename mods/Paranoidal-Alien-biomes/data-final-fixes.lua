@@ -66,6 +66,12 @@ for _, tile in pairs(data.raw.tile) do
       pollution = 0.0000075,
       --pollen = 0.0000075, --?
     }
+  elseif tile.name == "angels-bio-tile" and settings.startup["angels-bio-tile-pollution-absorbtion-multiplier"] then
+    -- Keep Angel's doubling scale, but give it diminishing returns instead of a flat road cap.
+    -- At setting 2 a bio tile matches grass. Even setting 10 stays below twice that rate.
+    local level = settings.startup["angels-bio-tile-pollution-absorbtion-multiplier"].value
+    local limit = 0.000015 / (1 + 2 ^ (2 - level))
+    tile.absorptions_per_second.pollution = math.min(tile.absorptions_per_second.pollution or limit, limit)
   elseif string.find(tile.name, "grass") or string.find(tile.name, "frozen") then
     tile.absorptions_per_second.pollution = math.min(tile.absorptions_per_second.pollution or 0.0000075, 0.0000075)
   elseif string.find(tile.name, "dirt") then
@@ -80,7 +86,7 @@ local bio_tile = data.raw.tile["angels-bio-tile"]
 local bio_item = data.raw.item["angels-bio-tile"]
 local bio_description = bio_item and bio_item.localised_description
 if bio_tile and type(bio_description) == "table" and bio_description[1] == "item-description.angels-bio-tile" then
-  bio_description[2] = tostring(bio_tile.absorptions_per_second.pollution)
+  bio_description[2] = string.format("%.12f", bio_tile.absorptions_per_second.pollution):gsub("0+$", ""):gsub("%.$", "")
 end
 
 local function swap_tile_restriction(prototypes, aliases)
@@ -150,13 +156,14 @@ apply_tile_aliases(alien_biomes.tile_alias)
 
 
 local function set_decals_to_layer(decal_layer)
-  log("Setting decals to layer " .. decal_layer)
   for _, decal in pairs(data.raw['optimized-decorative']) do
     if decal.render_layer == "decals" and decal.tile_layer == default_decal_layer then
       decal.tile_layer = decal_layer
     end
   end
 end
+
+local ab_by_name = alien_biomes.all_tiles()
 
 -- there are lots of terrain layers now
 -- most constructed tiles / flooring do not expect that and have a layer that is too low
@@ -340,8 +347,6 @@ local function sort_tile_layers()
     data.next_layer = group_start_layer
   end
 
-  local ab_by_name = alien_biomes.all_tiles()
-
   for _, tile in pairs(data.raw.tile) do
     local group = tile_render_layers[tile.layer_group or "ground-natural"]
     -- Base and Space Age overrides win, then explicit layers. Only unassigned
@@ -358,16 +363,6 @@ local function sort_tile_layers()
   set_decals_to_layer(tile_render_layers["ground-natural"].next_layer)
 end
 sort_tile_layers()
-
-local function log_tiles()
-  log("logging tile layers")
-  local log_data = {}
-  for _, tile in pairs(data.raw.tile) do
-    log_data["layer " .. tile.layer] = log_data["layer " .. tile.layer] and log_data["layer " .. tile.layer] .. ", " .. tile.name or tile.name
-  end
-  log( serpent.block( log_data, {comment = false, numformat = '%1.8g' } ) )
-end
---log_tiles()
 
 local function tiles_enabled(tile_name)
   local tile = data.raw.tile[tile_name]
@@ -394,7 +389,7 @@ local function update_nauvis_autoplace()
         nauvis_tile_settings[old_name] = nil
       end
     end
-    for name, _tile in pairs(alien_biomes.all_tiles()) do
+    for name in pairs(ab_by_name) do
       if not nauvis_tile_settings[name] and data.raw.tile[name].autoplace ~= nil then
         nauvis_tile_settings[name] = {}
       end
@@ -412,6 +407,10 @@ local function update_nauvis_autoplace()
   end
 end
 update_nauvis_autoplace()
+
+-- Cultivated tiles share terrain layers, but never participate in terrain generation.
+require("prototypes/reforged/meadows")(ab_by_name)
+require("prototypes/reforged/field-guide")(ab_by_name)
 
 data.raw["utility-constants"].default.entity_renderer_search_box_limits.bottom = 6 -- reduce tall tree pop
 

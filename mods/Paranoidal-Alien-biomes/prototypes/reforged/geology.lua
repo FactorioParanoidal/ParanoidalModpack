@@ -105,21 +105,8 @@ end
 
 if data and data.extend then
   if settings.startup["alien-biomes-reforged-geology"].value then
-    -- build_tiles only registers enabled variants. Keep field-centre climate selection;
-    -- a disabled tile family is not evidence for a soil colour.
-    -- Our final-fixes pass removes the autoplace of all tiles with "grass" in
-    -- the name when this switch is on. Keep the existing registration stage for
-    -- consumers, but do not advertise a grass colour we are going to remove.
-    local no_grass = settings.startup["alien-biomes-disable-vegetation"].value == "Enabled"
-    local enabled = {mineral = {}, vegetation = {}}
-    for name in pairs(alien_biomes.all_tiles()) do
-      local group, colour = name:match("^(%a+)%-(%a+)%-")
-      local proto = data.raw.tile[name]
-      if proto and proto.autoplace and not (no_grass and name:find("grass", 1, true)) then
-        if group == "volcanic" then enabled.volcanic = true
-        elseif enabled[group] then enabled[group][colour] = true end
-      end
-    end
+    -- Only generated climate families count; artwork and cultivated tiles never enter the weights.
+    local enabled = require("prototypes/reforged/geography").enabled
     local expressions = geology.expressions(alien_biomes.spec, alien_biomes.axes, enabled)
     local names = {}
     for resource in pairs(expressions) do names[#names + 1] = resource end

@@ -55,8 +55,7 @@ local biome_axes = alien_biomes.axes
 local temperature_range = {0.25, 0.75}
 
 local dimension_autoplace = function(local_expressions, peak_string, axis, point_a, point_b)
-  r_point_a = point_a
-  r_point_b = point_b
+  local r_point_a, r_point_b = point_a, point_b
   if biome_axes[axis].reverse then
     r_point_a = 1 - point_a
     r_point_b = 1 - point_b
@@ -72,7 +71,7 @@ local dimension_autoplace = function(local_expressions, peak_string, axis, point
 
   local optimal = (d_point_a + d_point_b) / 2
   local range = math.abs(d_point_a - d_point_b) * 0.5
-  local max_range = math.abs(d_point_a - d_point_b) * 0.5 + 0.03 -- bigger overlap
+  local max_range = range + 0.03 -- bigger overlap
 
   local d_str = peak_string.."_"..dimension.."_distance"
   local o_str = peak_string.."_"..dimension.."_optimal"

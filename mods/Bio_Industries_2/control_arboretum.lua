@@ -99,7 +99,7 @@ end
 local function set_tile(current, target, surface, position)
     if current ~= target then
         surface.set_tiles(
-            { { name = target, position = position } },
+            { { name = trees.fertilized_tile(current, target), position = position } },
             true, -- correct_tiles
             true, -- remove_colliding_entities
             true, -- remove_colliding_decoratives

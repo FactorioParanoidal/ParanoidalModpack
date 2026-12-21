@@ -228,6 +228,47 @@ M.fertility = {
 }
 local fertility = M.fertility
 
+-- Build local lookups once per script load, never per scan or per growth tick.
+-- Colour selects the tree population; the original green target still sets the grade.
+local standard, rich = "vegetation-green-grass-3", "vegetation-green-grass-1"
+local targets = {[standard] = {}, [rich] = {}}
+local meadows = prototypes.mod_data["pab-meadows"]
+if meadows then
+    local function bind(name, source, grade)
+        if not prototypes.tile[name] then return false end
+        -- An existing meadow keeps its rank even if a mod removes its local
+        -- species. In that case use the original green pool, including for new work.
+        fertility[name] = fertility[grade]
+        local weights = terrains[source]
+        if weights then
+            for tree in pairs(weights) do
+                if prototypes.entity[tree] then
+                    terrains[name] = weights
+                    return true
+                end
+            end
+        end
+        terrains[name] = terrains[grade]
+        return false
+    end
+    for _, row in pairs(meadows.data) do
+        local ordinary = bind(row.standard, row.base_standard, standard)
+        local advanced = bind(row.rich, row.base_rich, rich)
+        if ordinary and advanced and row.sources[1] then
+            for _, source in ipairs(row.sources) do
+                targets[standard][source] = row.standard
+                targets[rich][source] = row.rich
+            end
+            targets[rich][row.standard] = row.rich
+        end
+    end
+end
+
+function M.fertilized_tile(current, target)
+    local regional = targets[target]
+    return regional and regional[current] or target
+end
+
 -- Due ticks are processed every PROCESS_INTERVAL ticks. A larger gap since the last run
 -- (old save, missing marker) makes one pass over all due ticks instead of a tick loop.
 local PROCESS_INTERVAL = 60

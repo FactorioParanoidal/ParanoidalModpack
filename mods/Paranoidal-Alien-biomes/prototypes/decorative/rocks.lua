@@ -3,6 +3,7 @@ local util = require('data-util')
 local any = alien_biomes.require_tag
 local list = alien_biomes.list_tiles
 local tiles = require('prototypes/biome/biomes').tile_index
+local geography = require('prototypes/reforged/geography')
 
 local tints = {
   tan = {193,162,127},
@@ -132,12 +133,23 @@ end
 
 -- make a new colored rock from a base rock and restrict to certain biome tiles by tag
 local make_rock = function(name, base_names, tile_restriction, multiplier, color)
-  if table_size(tile_restriction) > 0 then
-    if color == nil then color = name end
-    for _, base_name in pairs(base_names) do
+  color = color or name
+  for _, base_name in pairs(base_names) do
+    local id = base_name .. '-' .. name
+    local allowed, profile = tile_restriction
+    if base_name == 'medium-rock' or base_name == 'sand-medium-rock' then
+      allowed, profile = geography.scree(id, tile_restriction)
+    end
+    if allowed[1] or tile_restriction[1] then
       local rock = table.deepcopy(base_rocks[base_name])
-      rock.name = base_name .. '-' .. name
-      rock.autoplace.tile_restriction = tile_restriction
+      rock.name = id
+      if allowed[1] then
+        rock.autoplace.tile_restriction = allowed
+      else
+        -- Keep the old decorative and map-gen entry, but leave its former
+        -- ground exclusively to the matching channel.
+        rock.autoplace = {order = rock.autoplace.order, probability_expression = "0", tile_restriction = tile_restriction}
+      end
       if rock.autoplace.coverage then rock.autoplace.coverage = rock.autoplace.coverage * multiplier end
       if rock.autoplace.max_probability then rock.autoplace.max_probability = rock.autoplace.max_probability * multiplier end
       if    rock.autoplace.local_expressions
@@ -179,7 +191,7 @@ local make_rock = function(name, base_names, tile_restriction, multiplier, color
           end
       end
 
-      --rock.localised_name = {"alien-biomes.doublestring", {"alien-biomes.".. color}, {"entity-name.rock"} }
+      if profile then geography.accent(rock, profile, base_rocks) end
       rock.localised_name = {"entity-name.rock"}
       -- volcanic has generally more rocks
       data:extend({rock})
@@ -596,9 +608,12 @@ make_rock(
   1
 )
 
--- dune
-for color, data in pairs(alien_biomes.spec.mineral.axes) do
-  make_rock(color, {'sand-dune-decal'}, list(any(any(tiles(),{'sand'}), {color} )), 4 )
+-- Separate the former shared tan/brown sand channel without stacking two rolls.
+make_rock('brown', {'sand-medium-rock'}, {}, 1)
+
+-- Each dune has a single sand colour; no intersection or per-colour tile copies.
+for color in pairs(alien_biomes.spec.mineral.axes) do
+  make_rock(color, {'sand-dune-decal'}, geography.tiles['sand-' .. color] or {}, 4)
 end
 
 -- volcanic

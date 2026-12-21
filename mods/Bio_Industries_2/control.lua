@@ -153,7 +153,7 @@ local function on_trigger_created_entity(event)
         local current = surface.get_tile(position.x, position.y).name
         local target = seed_bomb_tiles[name]
         if not trees.get_barren_tiles()[current] and (trees.fertility[current] or 1) < trees.fertility[target] then
-            surface.set_tiles({ { name = target, position = position } })
+            surface.set_tiles({ { name = trees.fertilized_tile(current, target), position = position } })
         end
         trees.seed_planted_trigger(entity, event.tick)
     end

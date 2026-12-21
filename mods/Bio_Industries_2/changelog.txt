@@ -3,6 +3,7 @@ Version: 2.0.34
   Graphics:
     - Paranoidal: separate the cokery body from its C1 motion region.
   Features:
+    - Paranoidal: arboreta and fertilising seed bombs retain local meadow colours and tree populations where available. Fertility grades, planting attempts, seed quality and costs are unchanged. Direct fertiliser placement still uses green grass.
     - Paranoidal: added native red and green wire connectors to Bio farms, greenhouses, cokery, bioreactor, all Bio gardens, both boilers, the dart turret and the wooden fence for adjacent gate control. Connector positions are fitted to each housing; the largest garden can reach a pole outside its footprint.
   Locale:
     - Clarified the biomass feedback loop and distinguished the ash input in the English and Russian tooltips for biomass II and III.

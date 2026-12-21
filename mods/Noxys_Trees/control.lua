@@ -479,6 +479,17 @@ noxy_trees.fertility = { -- Tiles not listed here are considered non fertile (no
   ["frozen-snow-9"]                = 0.5,
 }
 
+-- Reclaimed variants replace fertilised green ground, not wild grass. Unlisted
+-- tiles would be sterile. Resolve once; spawning and death rolls stay unchanged.
+local meadows = prototypes.mod_data["pab-meadows"]
+if meadows then
+  local fertility = noxy_trees.fertility
+  for _, row in pairs(meadows.data) do
+    fertility[row.standard] = fertility["vegetation-green-grass-3"]
+    fertility[row.rich] = fertility["vegetation-green-grass-1"]
+  end
+end
+
 noxy_trees.deathselector = {
   "dead-grey-trunk",
   "dry-hairy-tree",

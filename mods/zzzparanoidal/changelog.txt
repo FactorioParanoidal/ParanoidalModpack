@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
+  Changes:
+    - Keep the static Nauvis field guide from Paranoidal Alien Biomes in Tips and Tricks.
   Graphics:
     - Replace the welcome and railway pictures with animated lessons. Show the four Angel's ore workshops with their original unlock triggers.
     - Resolve shared Reskins icons in the atlas pass. Retire only unreferenced generated effects of removed machines, preserving dependencies of surviving skins.

@@ -4,3 +4,4 @@
 require("prototypes/reforged/trees")
 require("prototypes/reforged/economy")
 require("prototypes/reforged/geology")
+require("prototypes/reforged/landmarks")

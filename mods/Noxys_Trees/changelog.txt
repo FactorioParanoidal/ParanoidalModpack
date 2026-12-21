@@ -7,6 +7,7 @@ Version: 9.5.3
   Optimizations:
     - Skip proximity searches for protected Bio Industries growth stages. Reuse tree positions between death attempts without skipping fertility or pollution rolls.
   Changes:
+    - Treat Paranoidal Alien Biomes reclaimed meadows like the corresponding green fertilised ground for tree spread and survival.
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.
     - Paranoidal local maintenance of 0.5.2 (not an upstream release).
     - Service runtime work every 30 ticks, retaining operation counts and fractional scheduling phase.

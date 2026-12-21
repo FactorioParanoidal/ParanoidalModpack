@@ -23,6 +23,7 @@ local KEEP_CATEGORIES = {
     ["factorissimo"] = true,       -- Paranoidal-factorissimo-4: «Фабрики»
     ["ppd"] = true,                -- paranoidal-power-districts: «Регулируемые районы»
     ["tpr-smog"] = true,           -- ToxicPollution2-reforged: «Токсичный смог»
+    ["pab-field-guide"] = true,    -- География Наувиса: статический справочник без симуляций.
     ["bpsb-intro"] = true,         -- blueprint-sandboxes: песочница
     ["bpsb-factorissimo"] = true,  -- blueprint-sandboxes: песочница и фабрики
 }

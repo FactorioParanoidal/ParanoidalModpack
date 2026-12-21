@@ -1,10 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.8.6
+  Features:
+    - Read coloured inclusions in natural scree and the new Nauvis field guide in Tips and Tricks. RSO continues to pick fields by climate, not by painted tiles or decorative positions.
+    - Add tundra tufts, ice flowers, salt flats, oases, mangrove roots, thermal pools and obsidian scree to suitable climate edges. Selected crystals, deposits and flowers have emissive accents in normal atlas mode.
+    - Let Bio Industries restore local meadows in two fertility grades. Cultivated tiles reuse the original graphics and layers and never generate naturally.
+  Balancing:
+    - Hard pack and rough ice allow 90% walking speed, smooth blue ice 100%. The existing walking penalty setting still applies. Vehicle friction is 2 on loose snow, 1.8 on firm snow and rough ice, and 1.4 on smooth ice.
+    - Bio tiles absorb as much pollution as grass at the default level of 2. Higher settings approach 0.000015 per second per tile.
   Bugfixes:
     - On newly generated terrain, all four flowering bushes incur no auxiliary-climate penalty within 0.20 of their optimum; the penalty rises to its maximum at 0.25.
     - Corrected wetland and beach moisture, grass terrain and track effects, icy footsteps, decorative climate, tree drawing extents and old rock renames.
     - Derive geological colour availability from the terrain variants actually generated, without changing RSO field-centre climate sampling.
+    - Pass the geology multiplier and walking speeds as strings so Factorio can load the field guide and route tips.
   Optimizations:
+    - Share the active terrain index with geology and scree, reuse dune and bush filters and avoid copying discarded tree normals in economy mode. No new script events or noise layers.
     - Use the Base particle sheet builders directly, register each biome set together and append its triggers once per shared movement list.
     - Filter rock and plant placement by copying only the tile index, not every tile record and its tags.
     - Copy only the final footstep sounds per tile and build beach noise without copying the climate constraints.
@@ -13,6 +22,7 @@ Version: 9.8.6
     - Do not construct a default water effect for particles that explicitly disable it.
     - Apply the independent terrain aliases in one pass per prototype group, retaining placement, transition removal and restriction order. Chained aliases still resolve in their original order. Skip the duplicate grass pass when vegetation is disabled.
   Locale:
+    - Name the snow and ice textures individually. The field guide shows current terrain speeds and absorption rates, and only lists active geological signs and landmarks.
     - The Bio Tile description reports its pollution absorption after the terrain cap.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.

@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.26.0
   Compatibility:
+    - Обновлена подсказка о поглощении загрязнения биоплиткой при включённом Paranoidal Alien Biomes.
     - В описание Paranoidal Rampant добавлено предупреждение о риске потери жидкостей при загрузке старых сохранений в версии 10.
     - Align the Russian sandbox isolation guide with the new comparison and base alert relay.
     - Followed the droid package replacement in the optional dependency and Russian mod name and description.
