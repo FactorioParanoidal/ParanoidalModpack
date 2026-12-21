@@ -30,16 +30,15 @@ M.layer_setting = "ic-more-qualities-defects-look-layer"
 
 function M.brightness(grade) return M.brightness_by_grade[grade] or 1 end
 
--- Tint of the silhouette drawn over the building with normal blending. Colors are premultiplied, so
--- result = tint.rgb * frame + background * (1 - tint.a); over the parts of the building that do not move
--- (frame = what is already drawn) every channel becomes background * (tint.rgb + 1 - tint.a).
+-- multiplicative-with-alpha: the mask supplies coverage, the live building supplies all detail.
+-- Use the channel multipliers directly, not the premultiplied difference from a still frame.
 -- Channel multipliers: red f * (1 + 0.15 s), green f * (1 - 0.02 s), blue f * (1 - 0.30 s), s = grade / 5:
 -- the brightness f with a warm brown cast growing with the grade (luminance stays within 1% of f).
 function M.tint(grade)
     local f = M.brightness(grade)
     local s = grade / 5
     local r, g, b = f * (1 + 0.15 * s), f * (1 - 0.02 * s), f * (1 - 0.30 * s)
-    return {r = r - b, g = g - b, b = 0, a = 1 - b}
+    return {r = r, g = g, b = b, a = 1}
 end
 
 -- Dark smoke (user decision 2026-11-04: blacker; -5 exactly the train smoke). Share of the train smoke in the

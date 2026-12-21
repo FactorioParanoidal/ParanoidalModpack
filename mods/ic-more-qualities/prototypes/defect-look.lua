@@ -1,6 +1,5 @@
 -- Look of defective buildings (user request 2026-11-03), data stage. For every building whose item can be
--- defective: a sprite per direction from the first frame of its main graphics (no shadows, lights, glows,
--- other blend modes or working visualisations); control.lua draws it over the building with a dark tint.
+-- defective: a body mask per direction. Multiply the live image, never draw a coloured still over it.
 -- Also five dark smoke prototypes and mod-data for control (scripts/defects/look.lua).
 local rules = require("scripts.defects.look-rules")
 
@@ -9,6 +8,7 @@ local M = {}
 local DIRECTIONS = {"north", "east", "south", "west"}
 local EXCLUDED_FILES = {"mask", "shadow", "integration", "reflection", "empty.png"}
 local EXCEPTIONS = require("prototypes.defect-look-layers")
+local MASKS = require("prototypes.defect-look-masks")
 local reskins_sheets = mods["reskins-angels"] and require("__reskins-angels__/prototypes/functions/split-entity-animation")
 local CONTAINERS = {container = true, ["logistic-container"] = true, ["linked-container"] = true,
     ["proxy-container"] = true}
@@ -263,6 +263,27 @@ local function select_layers(layers, keep)
     return result
 end
 
+-- Resolve after selection and deduplication: both use the original file and frame.
+-- For moving outlines use only pixels shared by every frame. Else use the existing
+-- sheet's alpha alone, including for bodies underneath separate working visuals.
+local function mask_layers(layers)
+    local result = table.deepcopy(layers)
+    for _, layer in ipairs(result) do
+        local key = table.concat({layer.filename, layer.x, layer.y, layer.width, layer.height}, ":")
+        local pos = MASKS[key]
+        if pos then
+            layer.filename = "__ic-more-qualities__/graphics/defect-masks.png"
+            layer.x, layer.y = pos[1], pos[2]
+            layer.premul_alpha = false -- keep the white multiplier at soft edges
+        else
+            layer.flags = {"alpha-mask"}
+        end
+        layer.tint = nil
+        layer.blend_mode = "multiplicative-with-alpha"
+    end
+    return result
+end
+
 -- Sprite names for 4 direction layer lists: one name when every direction is the same.
 local function add_sprites(prototypes, base, layers_by_direction, keep)
     local selected = {}
@@ -284,7 +305,7 @@ local function add_sprites(prototypes, base, layers_by_direction, keep)
         if not name then
             name = all_same and base or (base .. "-" .. index)
             seen[key] = name
-            prototypes[#prototypes + 1] = {type = "sprite", name = name, layers = table.deepcopy(layers)}
+            prototypes[#prototypes + 1] = {type = "sprite", name = name, layers = mask_layers(layers)}
         end
         names[index] = name
     end
