@@ -65,7 +65,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             .ToDictionary(x => x.Name, StringComparer.Ordinal);
         var lockMismatchCount = 0;
         var acceptedCount = 0;
-        await using var services = CreateFactorioApiServices();
+        await using var services = options.VerifyUpstream ? CreateFactorioApiServices() : null;
 
         foreach (var mod in mods)
         {
@@ -146,12 +146,8 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
                 continue;
             }
 
-            var currentFiles = ModFileComparer.ReadDirectoryFiles(currentDirectory);
-            Log.Debug("Calculated per-file hashes for {FileCount} files in {Mod} after lock miss",
-                currentFiles.Count, name);
-
-            var upstreamResult = await CheckUpstreamAsync(mod, version, currentFiles, currentHash,
-                declaration, expectedEntry, metadataHash, options, services.GetRequiredService<IFactorioApi>());
+            var upstreamResult = await CheckUpstreamAsync(mod, version, currentDirectory, currentHash,
+                declaration, expectedEntry, metadataHash, options, services!.GetRequiredService<IFactorioApi>());
             results.Add(upstreamResult.Result with { ChangeReason = declaration?.ChangeReason });
             if (upstreamResult.IsAccepted)
             {
@@ -213,7 +209,7 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
     }
 
     private async Task<UpstreamCheckResult> CheckUpstreamAsync(FolderFactorioMod mod, FactorioVersion version,
-        IReadOnlyDictionary<string, string> currentFiles, string currentHash,
+        AbsolutePath currentDirectory, string currentHash,
         ModMetadata? declaration, ModProvenanceExpectedEntry? previousExpected, string? metadataHash,
         ModProvenanceOptions options, IFactorioApi api)
     {
@@ -223,9 +219,10 @@ public sealed class ModProvenanceChecker(AbsolutePath rootDirectory, JsonSeriali
             Log.Debug("Requesting Mod Portal file for {Mod}", name);
             await using var archive = await api.DownloadAsync(name, version);
             var upstream = await ModFileComparer.ReadArchiveFilesAsync(archive);
-            var changes = ModFileComparer.Compare(currentFiles, upstream.Files);
-            Log.Debug("Compared {Mod}: upstream hash {UpstreamHash}, {FileCount} upstream files, {ChangeCount} changes",
-                name, upstream.ContentHash, upstream.Files.Count, changes.Count);
+            // Per-file comparison is only possible once the exact upstream archive is available.
+            var changes = upstream.Compare(ModFileComparer.ReadDirectoryFiles(currentDirectory));
+            Log.Debug("Compared {Mod}: {FileCount} upstream files, {ChangeCount} changes",
+                name, upstream.Files.Count, changes.Count);
             foreach (var change in changes.Take(10))
                 Log.Debug("{Mod} file difference: {ChangeKind} {Path}", name, change.Kind, change.Path);
             if (changes.Count > 10)

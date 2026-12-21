@@ -56,16 +56,21 @@ internal static class ModDescriptionsChecker
             catch (JsonException ex) { throw new InvalidDataException($"Invalid info.json in {source}", ex); }
         }
 
-        foreach (var path in Directory.EnumerateDirectories(directory))
+        foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos())
         {
-            var info = Path.Combine(path, "info.json");
-            if (File.Exists(info)) Add(File.ReadAllText(info), info);
-        }
-        foreach (var path in Directory.EnumerateFiles(directory).Where(x => x.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)))
-        {
+            var path = entry.FullName;
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"Linked mod source refused: {path}");
+            if (entry is DirectoryInfo)
+            {
+                var info = Path.Combine(path, "info.json");
+                if (File.Exists(info)) Add(File.ReadAllText(info), info);
+                continue;
+            }
+            if (!entry.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) continue;
             using var archive = ZipFile.OpenRead(path);
-            var entries = archive.Entries.Where(x => x.FullName.Count(c => c == '/') == 1 &&
-                x.FullName.EndsWith("/info.json", StringComparison.Ordinal)).ToArray();
+            var entries = archive.Entries.Where(x => x.FullName.EndsWith("/info.json", StringComparison.Ordinal) &&
+                x.FullName.Count(c => c == '/') == 1).Take(2).ToArray();
             if (entries.Length != 1) throw new InvalidDataException($"Expected one mod root in {path}");
             using var reader = new StreamReader(entries[0].Open());
             Add(reader.ReadToEnd(), path);

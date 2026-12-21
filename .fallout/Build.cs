@@ -123,7 +123,9 @@ partial class Build : FalloutBuild
         }
 
         // Reject a contradictory profile before a download or a subprocess.
-        var names = ModDescriptionsChecker.Inventory(mods);
+        var ci = Environment.GetEnvironmentVariable("GITHUB_ACTIONS") == "true";
+        var names = ci ? ModDescriptionsChecker.Check(RootDirectory, requireComplete: true)
+            : ModDescriptionsChecker.Inventory(mods);
         var branch = Environment.GetEnvironmentVariable("GITHUB_HEAD_REF");
         if (string.IsNullOrEmpty(branch)) branch = Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
         var spaceAge = SmokeEvidence.ExpectSpaceAge(branch, names);
@@ -134,7 +136,8 @@ partial class Build : FalloutBuild
             throw new InvalidDataException("Space Age branch target conflicts with zzzparanoidal dependencies");
         var list = JsonSerializer.Serialize(new FactorioModList { Mods = disabled });
         Log.Information("Expecting {Count} packaged mods, Space Age: {SpaceAge}", names.Count, spaceAge);
-        var location = await FactorioLauncher.PrepareAsync(cache, engine);
+        var cachedSmoke = ci && Environment.GetEnvironmentVariable("FACTORIO_CI_VALIDATED_CACHE") == "true";
+        var location = await FactorioLauncher.PrepareAsync(cache, engine, cachedSmoke);
         await FactorioLauncher.RunAsync(location, engine,
             new FactorioLauncher.Modpack(mods, list, names, spaceAge, core.Info.Version.ToString()));
     }

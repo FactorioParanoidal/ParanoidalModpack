@@ -3,7 +3,6 @@ on:
   push:
     branches: ['**']
   pull_request:
-    branches: [master, pre_release_2.1]
   workflow_dispatch:
     inputs:
       check_provenance:
@@ -20,71 +19,95 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
-  # Push and PR already trigger this workflow separately. One manual run covers both.
   repository:
-    if: github.event_name == 'workflow_dispatch'
+    if: >-
+      github.event_name != 'pull_request' || github.base_ref == 'master' ||
+      github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/lfs-check.yml
 
   windows:
-    name: Windows tools and mod descriptions
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'
+    name: Windows build tools
+    needs: repository
+    if: needs.repository.outputs.tools == 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /.fallout/
-            /build.*
-            /Paranoidal.sln
-            /mods/*/info.json
-            /mods/*.zip
-            /mods-metadata/!descriptions.json
+          sparse-checkout: .fallout
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
+      - name: Test build tools on Windows
+        run: dotnet run --project .fallout/tests
       - name: Cache NuGet packages
+        if: needs.repository.outputs.smoke == 'true' || needs.repository.outputs.catalog == 'true'
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '.fallout/*.csproj') }}
-      - name: Test build tools on Windows
-        run: dotnet run --project .fallout/tests
-      - name: Build via the Windows entry point and verify all descriptions
+      - name: Build via the Windows entry point
+        if: needs.repository.outputs.smoke == 'true' || needs.repository.outputs.catalog == 'true'
         shell: cmd
-        run: call build.cmd CheckModDescriptions
+        run: call build.cmd PrintInfo
 
   launchability:
     name: Modpack launchability
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref != 'refs/heads/master') ||
-      (github.event_name == 'pull_request' && (github.event.pull_request.head.repo.full_name != github.repository || github.event.pull_request.user.login == 'dependabot[bot]'))
+    needs: repository
+    # Keep the protected check name. Do not silently skip a failed or incomplete selector.
+    if: ${{ !cancelled() && needs.repository.result != 'skipped' && (needs.repository.result != 'success' || needs.repository.outputs.lfs != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 18
     steps:
+      - name: Require successful repository checks
+        if: needs.repository.result != 'success' || needs.repository.outputs.lfs != 'true'
+        run: exit 1
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Check for LFS files
+        run: |
+          if ! files=$(git lfs ls-files HEAD); then
+            echo '::error::Cannot enumerate Git LFS files'
+            exit 1
+          fi
+          if [[ -n "$files" ]]; then
+            echo '::error::LFS files found in repo'
+            exit 1
+          fi
       - uses: actions/setup-dotnet@v6
+        if: needs.repository.outputs.smoke == 'true' || needs.repository.outputs.tools == 'true' || needs.repository.outputs.catalog == 'true'
         with:
           dotnet-version: '10.0.x'
-      - name: Test build tools on Linux
-        run: dotnet run --project .fallout/tests
+      - name: Test build tools or check the catalogue without restoring production packages
+        if: needs.repository.outputs.tools == 'true' || needs.repository.outputs.catalog == 'true'
+        env:
+          RUN_TESTS: ${{ needs.repository.outputs.tools }}
+          CHECK_CATALOG: ${{ needs.repository.outputs.catalog }}
+        run: |
+          args=()
+          if [[ $RUN_TESTS == true ]]; then args+=(--tests); fi
+          if [[ $CHECK_CATALOG == true ]]; then args+=(--catalog); fi
+          dotnet run --project .fallout/tests -- "${args[@]}"
       - name: Cache NuGet packages
+        if: needs.repository.outputs.smoke == 'true'
         uses: actions/cache@v6
         with:
           path: ~/.nuget/packages
           key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '.fallout/*.csproj') }}
       - name: Cache the headless distribution, never a player profile
+        if: needs.repository.outputs.smoke == 'true'
+        id: engine
         uses: actions/cache@v6
         with:
           path: factorio_headless
-          key: headless-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mods/zzzparanoidal/info.json') }}
+          key: headless-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mods/zzzparanoidal/info.json') }}
       - name: Restore startup history for this branch
-        if: github.event_name == 'push'
+        if: needs.repository.outputs.smoke == 'true' && github.event_name == 'push'
         uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/factorio-timing.json
@@ -92,7 +115,10 @@ jobs:
           restore-keys: |
             timing-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.ref }}--
       - name: Launch Factorio with current set of mods
+        if: needs.repository.outputs.smoke == 'true'
+        id: smoke
         env:
+          FACTORIO_CI_VALIDATED_CACHE: ${{ steps.engine.outputs.cache-hit == 'true' && needs.repository.outputs.tools == 'false' }}
           FACTORIO_CI_LOG_DIR: ${{ runner.temp }}/factorio-ci-logs
         run: |
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -100,7 +126,7 @@ jobs:
           fi
           ./build.sh EnsureLaunchability
       - name: Keep Factorio failure logs
-        if: failure()
+        if: failure() && steps.smoke.outcome == 'failure'
         uses: actions/upload-artifact@v7
         with:
           name: factorio-failure-${{ github.run_attempt }}
@@ -142,10 +168,10 @@ jobs:
       - name: Create CI bot token
         id: ci-bot-token
         if: steps.maintain.outputs.changed == 'true'
-        uses: actions/create-github-app-token@v3
+        # v3.5.0 accepts either identifier for private-key authentication.
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          client-id: ${{ secrets.CI_BOT_APP_CLIENT_ID }}
-          app-id: ${{ !secrets.CI_BOT_APP_CLIENT_ID && secrets.CI_BOT_APP_ID || '' }}
+          client-id: ${{ secrets.CI_BOT_APP_CLIENT_ID || secrets.CI_BOT_APP_ID }}
           permission-contents: write
           private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}

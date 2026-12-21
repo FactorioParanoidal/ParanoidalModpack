@@ -30,24 +30,26 @@ function ExecSafe([scriptblock] $cmd) {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 
-function Test-Sdk([string] $exe) {
-    if (!$exe -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { return $false }
+function Get-CompatibleSdk([string] $exe) {
+    if (!$exe -or !(Test-Path -LiteralPath $exe -PathType Leaf)) { return }
     try {
         $version = & $exe --version 2>$null
-        return ($LASTEXITCODE -eq 0 -and $version -like "$DotNetChannel.*")
-    } catch { return $false }
+        if ($LASTEXITCODE -eq 0 -and $version -like "$DotNetChannel.*") { return $version }
+    } catch { return }
 }
 
 Push-Location -LiteralPath $PSScriptRoot
 try {
     $globalDotNet = Get-Command dotnet.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($globalDotNet -and (Test-Sdk $globalDotNet.Path)) {
+    $sdk = if ($globalDotNet) { Get-CompatibleSdk $globalDotNet.Path }
+    if ($sdk) {
         $env:DOTNET_EXE = $globalDotNet.Path
     } else {
         $env:DOTNET_EXE = "$DotNetDirectory\dotnet.exe"
         $env:PATH = "$DotNetDirectory;$env:PATH"
+        $sdk = Get-CompatibleSdk $env:DOTNET_EXE
     }
-    if (!(Test-Sdk $env:DOTNET_EXE)) {
+    if (!$sdk) {
         $DotNetInstallFile = "$TempDirectory\dotnet-install.ps1"
         New-Item -ItemType Directory -Path $TempDirectory -Force | Out-Null
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -61,10 +63,11 @@ try {
             }
         }
         ExecSafe { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $DotNetInstallFile -InstallDir $DotNetDirectory -NoPath @installArgs }
-        if (!(Test-Sdk $env:DOTNET_EXE)) { throw "No compatible .NET $DotNetChannel SDK" }
+        $sdk = Get-CompatibleSdk $env:DOTNET_EXE
+        if (!$sdk) { throw "No compatible .NET $DotNetChannel SDK" }
     }
 
-    Write-Output "Microsoft (R) .NET SDK version $(& $env:DOTNET_EXE --version)"
+    Write-Output "Microsoft (R) .NET SDK version $sdk"
     ExecSafe { & $env:DOTNET_EXE build $BuildProjectFile /nodeReuse:false /p:UseSharedCompilation=false -nologo -clp:NoSummary --verbosity quiet }
     ExecSafe { & $env:DOTNET_EXE run --project $BuildProjectFile --no-build -- $BuildArguments }
 } finally {

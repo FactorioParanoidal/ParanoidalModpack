@@ -18,15 +18,17 @@ internal static class FactorioLauncher
     private sealed class StopUnconfirmed(string message, Exception inner) : Exception(message, inner) { }
     internal sealed record Modpack(string Directory, string List, IReadOnlySet<string> Names, bool SpaceAge, string Build);
 
-    public static async Task<string> PrepareAsync(string cache, string version)
+    public static async Task<string> PrepareAsync(string cache, string version, bool cachedSmoke = false)
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
             throw new PlatformNotSupportedException("Factorio CI smoke requires Linux x64 and procfs");
         var location = Path.GetFullPath(Path.Combine(cache, version));
         if (HasEngineFiles(location))
         {
-            Log.Information("Checking cached Factorio {Version} without mods", version);
-            await RunAsync(location, version);
+            // An exact CI cache hit was saved only after a successful smoke. The full modpack
+            // still has to start, identify the engine and attest every package on this runner.
+            if (cachedSmoke) Log.Information("Reusing validated headless cache for {Version}", version);
+            else await RunAsync(location, version);
             return location;
         }
 
@@ -160,10 +162,11 @@ internal static class FactorioLauncher
         TimeSpan? firstObserved = null;
         while (!process.HasExited && elapsed.Elapsed < TimeSpan.FromSeconds(175))
         {
-            if (OwnedUdpSocket.IsLoopbackBoundBy(process.Id, HeadlessFiles.Port))
+            // Scanning all PID descriptors during data loading cannot confirm readiness.
+            if (evidence.InGame && OwnedUdpSocket.IsLoopbackBoundBy(process.Id, HeadlessFiles.Port))
             {
                 firstObserved ??= elapsed.Elapsed;
-                if (evidence.InGame && elapsed.Elapsed - firstObserved.Value >= TimeSpan.FromSeconds(1) && !process.HasExited)
+                if (elapsed.Elapsed - firstObserved.Value >= TimeSpan.FromSeconds(1) && !process.HasExited)
                 {
                     Log.Information("Factorio {Stage} PID {Pid} confirmed InGame and loopback UDP", stage, process.Id);
                     return;

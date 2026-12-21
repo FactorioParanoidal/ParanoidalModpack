@@ -6,8 +6,12 @@ using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using ModDescriptions;
+using ModProvenance;
+using ModProvenance.Models;
 
 internal static class Checks
 {
@@ -23,13 +27,22 @@ internal static class Checks
         throw new Exception("Expected " + typeof(T).Name + " from " + action.Method.Name);
     }
 
-    public static async Task Main()
+    public static async Task Main(string[] args)
     {
+        if (args.Any(arg => arg is not ("--tests" or "--catalog")))
+            throw new ArgumentException("Expected --tests and/or --catalog");
+        if (args.Contains("--catalog"))
+        {
+            var names = ModDescriptionsChecker.Check(Environment.CurrentDirectory, requireComplete: true);
+            Console.WriteLine($"Verified descriptions for {names.Count} mods");
+            if (!args.Contains("--tests")) return;
+        }
         var root = Directory.CreateTempSubdirectory("build checks with spaces-").FullName;
         try
         {
             CheckPaths(root);
             CheckCatalogAndZip(root);
+            await CheckArchiveComparison();
             await CheckOutput(root);
             CheckUdp();
             CheckEvidence();
@@ -101,6 +114,42 @@ internal static class Checks
         {
             File.CreateSymbolicLink(Path.Combine(folder, "link"), catalog);
             Reject<IOException>(() => ModFiles.Zip(Path.Combine(root, "linked.zip"), folder));
+        }
+    }
+
+    private static async Task CheckArchiveComparison()
+    {
+        static string Hash(string value) => Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(value)));
+        static MemoryStream Archive(params (string Path, string Body)[] entries)
+        {
+            var stream = new MemoryStream();
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+                foreach (var (path, body) in entries)
+                {
+                    using var file = zip.CreateEntry("mod_1/" + path, CompressionLevel.NoCompression).Open();
+                    file.Write(Encoding.UTF8.GetBytes(body));
+                }
+            stream.Position = 0;
+            return stream;
+        }
+
+        var prefix = new string('x', 81919);
+        var upstream = await ModFileComparer.ReadArchiveFilesAsync(Archive(
+            ("z.lua", "remove"), ("same.lua", prefix + "\r\nnext\r"), ("image.png", "a\r\nb"),
+            ("binary", "\0\r\n"), ("middle.lua", "change"), (".git/ignored", "ignore")));
+        var changes = upstream.Compare(new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["same.lua"] = Hash(prefix + "\nnext\n"), ["image.png"] = Hash("a\r\nb"),
+            ["binary"] = Hash("\0\r\n"), ["middle.lua"] = Hash("changed"), ["Z.lua"] = Hash("remove")
+        });
+        Require(changes.SequenceEqual([new FileChange("Z.lua", ChangeKind.Added),
+            new FileChange("middle.lua", ChangeKind.Changed), new FileChange("z.lua", ChangeKind.Removed)]),
+            "Portal diff order, case, EOL or binary identity");
+        foreach (var bad in new[] { Archive((".git/ignored", "x")), Archive(("a.lua", "a"), ("a.lua", "b")) })
+        {
+            try { await ModFileComparer.ReadArchiveFilesAsync(bad); }
+            catch (InvalidDataException) { continue; }
+            throw new Exception("Empty or duplicate portal files accepted");
         }
     }
 

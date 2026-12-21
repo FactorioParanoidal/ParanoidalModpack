@@ -5,7 +5,10 @@ on:
       - master
     paths:
       - '.fallout/**'
-      - '.github/**'
+      - '!.fallout/tests/**'
+      - '!.fallout/*.md'
+      - '.github/workflows/build-tools.yml'
+      - 'global.json'
 
 permissions:
   contents: read
@@ -20,6 +23,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          sparse-checkout: .fallout
       - name: Test before publishing
         run: dotnet run --project .fallout/tests
       - name: Publish for each runtime

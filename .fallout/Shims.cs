@@ -27,10 +27,12 @@ internal static class ModFiles
 
     public static void CopyToProfile(string source, string destination)
     {
+        var directories = new HashSet<string>(StringComparer.Ordinal);
         foreach (var file in Files(source, profileRoot: true))
         {
             var target = Path.Combine(destination, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            var parent = Path.GetDirectoryName(target)!;
+            if (directories.Add(parent)) Directory.CreateDirectory(parent);
             File.Copy(file, target);
         }
     }

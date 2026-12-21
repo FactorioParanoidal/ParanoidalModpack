@@ -1,7 +1,7 @@
 name: CI failure report
 on:
   workflow_run:
-    workflows: ['Modpack launchability', 'No LFS files', 'Publishing build tools']
+    workflows: ['Modpack launchability', 'Publishing build tools']
     types: [completed]
 
 # workflow_run executes on the default branch. Never check out the failed revision,

@@ -4,14 +4,12 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
-using Fallout.Common.IO;
 using ModProvenance.Models;
 
 namespace ModProvenance;
 
-public static class ModFileComparer
+public static partial class ModFileComparer
 {
     private static readonly HashSet<string> IgnoredDirectoryNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -29,100 +27,51 @@ public static class ModFileComparer
         ".ttf", ".wav", ".xcf", ".zip"
     };
 
-    public static string GetDirectoryHash(AbsolutePath directory) =>
-        directory.GetDirectoryHash(path => IncludeFile(directory, path));
-
-    public static IReadOnlyDictionary<string, string> ReadDirectoryFiles(AbsolutePath directory) =>
-        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .Select(AbsolutePath.Create)
-            .Where(path => IncludeFile(directory, path))
-            .ToDictionary(path => NormalizePath(Path.GetRelativePath(directory, path)), path => path.GetFileHash(),
-                StringComparer.Ordinal);
-
     public static async Task<ArchiveFileSet> ReadArchiveFilesAsync(Stream archiveStream)
     {
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         await using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read);
-        var files = archive.Entries.Where(x => !string.IsNullOrEmpty(x.Name)).ToArray();
+        var files = archive.Entries.Where(x => !string.IsNullOrEmpty(x.Name))
+            .Select(entry => (Entry: entry, Path: NormalizePath(entry.FullName))).ToArray();
         if (files.Length == 0) throw new InvalidDataException("Empty Mod Portal archive");
-        var root = files.Select(x => NormalizePath(x.FullName).Split('/')[0])
-            .Distinct(StringComparer.Ordinal).Count() == 1
-            ? NormalizePath(files[0].FullName).Split('/')[0] + "/"
-            : string.Empty;
-        using var contentHash = MD5.Create();
+        var root = files[0].Path[..(files[0].Path.IndexOf('/') + 1)];
+        var skip = files.All(x => x.Path.StartsWith(root, StringComparison.Ordinal)) ? root.Length : 0;
         var buffer = new byte[81920];
-        var normalizedBuffer = new byte[81921];
-        var includedFiles = files
-            .Select(entry =>
-            {
-                var path = NormalizePath(entry.FullName);
-                if (path.StartsWith(root, StringComparison.Ordinal)) path = path[root.Length..];
-                return (Entry: entry, Path: path);
-            })
-            .Where(x => !IsIgnored(x.Path))
-            .OrderBy(x => x.Path, StringComparer.Ordinal);
-
-        foreach (var (entry, path) in includedFiles)
+        var normalizedBuffer = new byte[buffer.Length + 1];
+        using var fileHash = IncrementalHash.CreateHash(HashAlgorithmName.MD5);
+        foreach (var (entry, fullPath) in files)
         {
-            var pathBytes = Encoding.UTF8.GetBytes(path);
-            contentHash.TransformBlock(pathBytes, 0, pathBytes.Length, pathBytes, 0);
-
-            using var fileHash = MD5.Create();
+            var path = fullPath[skip..];
+            if (IsIgnored(path)) continue;
             await using var stream = await entry.OpenAsync();
             var pendingCarriageReturn = false;
             var read = await stream.ReadAtLeastAsync(buffer, 8000, throwOnEndOfStream: false);
             var isText = !IsExplicitBinary(path) && IsTextContent(buffer, read);
             while (read > 0)
             {
-                if (isText)
+                if (isText && (pendingCarriageReturn || buffer.AsSpan(0, read).Contains((byte)'\r')))
                 {
                     var normalizedLength = NormalizeLineEndings(buffer, read, normalizedBuffer,
                         ref pendingCarriageReturn);
-                    contentHash.TransformBlock(normalizedBuffer, 0, normalizedLength, normalizedBuffer, 0);
-                    fileHash.TransformBlock(normalizedBuffer, 0, normalizedLength, normalizedBuffer, 0);
+                    fileHash.AppendData(normalizedBuffer, 0, normalizedLength);
                 }
-                else
-                {
-                    contentHash.TransformBlock(buffer, 0, read, buffer, 0);
-                    fileHash.TransformBlock(buffer, 0, read, buffer, 0);
-                }
+                else fileHash.AppendData(buffer, 0, read);
 
                 read = await stream.ReadAsync(buffer);
             }
 
-            if (pendingCarriageReturn)
-            {
-                normalizedBuffer[0] = (byte)'\n';
-                contentHash.TransformBlock(normalizedBuffer, 0, 1, normalizedBuffer, 0);
-                fileHash.TransformBlock(normalizedBuffer, 0, 1, normalizedBuffer, 0);
-            }
-
-            fileHash.TransformFinalBlock([], 0, 0);
-            if (!result.TryAdd(path, Convert.ToHexString(fileHash.Hash!).ToLowerInvariant()))
+            if (pendingCarriageReturn) fileHash.AppendData("\n"u8);
+            if (!result.TryAdd(path, Convert.ToHexStringLower(fileHash.GetHashAndReset())))
                 throw new InvalidDataException($"Duplicate Mod Portal archive entry: {path}");
         }
 
-        contentHash.TransformFinalBlock([], 0, 0);
-        return new ArchiveFileSet(result, Convert.ToHexString(contentHash.Hash!).ToLowerInvariant());
+        if (result.Count == 0) throw new InvalidDataException("Mod Portal archive contains no comparable files");
+        return new ArchiveFileSet(result);
     }
-
-    public static IReadOnlyList<FileChange> Compare(IReadOnlyDictionary<string, string> currentFiles,
-        IReadOnlyDictionary<string, string> upstreamFiles) =>
-        upstreamFiles.Keys.Union(currentFiles.Keys, StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
-            .Select(path => new FileChange(path,
-                !upstreamFiles.ContainsKey(path) ? ChangeKind.Added :
-                !currentFiles.ContainsKey(path) ? ChangeKind.Removed :
-                upstreamFiles[path] != currentFiles[path] ? ChangeKind.Changed : ChangeKind.Unchanged))
-            .Where(x => x.Kind != ChangeKind.Unchanged)
-            .ToArray();
-
-    private static bool IncludeFile(AbsolutePath baseDirectory, AbsolutePath path) =>
-        !IsIgnored(Path.GetRelativePath(baseDirectory, path));
 
     private static bool IsIgnored(string relativePath)
     {
-        var pathParts = NormalizePath(relativePath).Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var pathParts = relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (pathParts.Length == 0 || IgnoredFileNames.Contains(pathParts[^1])) return pathParts.Length > 0;
 
         for (var index = 0; index < pathParts.Length - 1; index++)
