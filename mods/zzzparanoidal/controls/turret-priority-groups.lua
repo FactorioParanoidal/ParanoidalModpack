@@ -6,8 +6,10 @@
 -- прототипы) идут вместе со своим врагом. «Не стрелять по летунам»: летуны уходят из списка, все остальные враги
 -- добавляются, включается «Стрелять только по приоритетным целям»; повторное нажатие возвращает как было (записи,
 -- добавленные после этого вручную, остаются).
--- Нагрузка: только окно турели, кнопки панели, копирование настроек и замена ранга; без on_tick.
+-- Именованные шаблоны команды: явная публикация, перенос по событиям, без on_tick.
 local M = {}
+local presets = require("controls.turret-priority-presets")
+local picker = require("controls.turret-priority-picker")
 
 local PREFIX = "pd_tpg_"
 local TYPES = {["ammo-turret"] = true, ["electric-turret"] = true, ["fluid-turret"] = true}
@@ -206,12 +208,15 @@ local function copy_names(list)
 end
 
 -- Each turret owns its undo record, including after paste or a script replacement.
+local function copy_air(record)
+	if not record then return nil end
+	return {original = copy_names(record.original), kept = copy_names(record.kept),
+		removed = copy_names(record.removed), ignore = record.ignore}
+end
+
 local function remember_air(turret, record)
-	state().air[turret.unit_number] = {
-		original = copy_names(record.original), kept = copy_names(record.kept),
-		removed = copy_names(record.removed), ignore = record.ignore,
-	}
-	script.register_on_object_destroyed(turret)
+	state().air[turret.unit_number] = copy_air(record)
+	if record then script.register_on_object_destroyed(turret) end
 end
 
 -- `original` records the order before the toggle; `kept` distinguishes player ground
@@ -458,6 +463,7 @@ local function update(player, ask_clear)
 	local turret = opened_turret(player)
 	frame.visible = turret ~= nil
 	if not turret then return end
+	picker.close(frame)
 	local title = frame[PREFIX .. "title"]
 	title.caption = {LOCALE .. (p.expanded and "title-expanded" or "title-collapsed")}
 	local body = frame[PREFIX .. "body"]
@@ -470,6 +476,7 @@ local function update(player, ask_clear)
 	local filters = body[PREFIX .. (icons and "grid" or "filters")]
 	if not filters.visible then layout(body, g, icons) end
 	local list = turret.priority_targets
+	picker.update(body, turret, icons and COMPACT or WIDTH, list)
 	local m, types, factions, present = summarize(g, p, list)
 	update_filter(filters, "who", g.categories, p.categories, types)
 	update_filter(filters, "faction", g.factions, p.factions, factions)
@@ -505,6 +512,7 @@ local function build(player)
 	body.style.vertical_spacing = 6
 	body.add({type = "checkbox", name = PREFIX .. "symbols", caption = {LOCALE .. "symbols"},
 		tooltip = {LOCALE .. "symbols-tooltip"}, state = player_state(player.index).symbols == true})
+	picker.build(frame, body)
 	-- Build a view's controls only when first shown. Keep its scroll position across switches.
 	for _, name in ipairs({"filters", "grid"}) do
 		body.add({type = "scroll-pane", name = PREFIX .. name, style = "naked_scroll_pane", visible = false,
@@ -545,8 +553,8 @@ end
 local function ensure(player)
 	local frame = frame_of(player)
 	local body = frame and frame.valid and frame[PREFIX .. "body"]
-	-- A saved panel may predate the mode switch.
-	if body and body[PREFIX .. "symbols"] and body[PREFIX .. "filters"] and body[PREFIX .. "grid"] then return true end
+	-- Existing saves may still have the old panel.
+	if body and frame[PREFIX .. "preset_picker"] then return true end
 	build(player)
 	return false
 end
@@ -580,6 +588,7 @@ function M.on_click(event)
 	local element = event.element
 	if not (element and element.valid) or element.name:sub(1, #PREFIX) ~= PREFIX then return end
 	if element.type ~= "button" and element.type ~= "sprite-button" then return end
+	if element.name:find(PREFIX .. "preset_", 1, true) == 1 then return end
 	local player = game.get_player(event.player_index)
 	local turret = opened_turret(player)
 	if not turret then return end
@@ -616,19 +625,6 @@ function M.on_opened(event)
 	update(player)
 end
 
--- Копирование настроек (Shift+ПКМ/ЛКМ, copy_settings): список и галку движок переносит сам, также между турелями
--- разных типов (пулемётная → лазерная, огнемётная; автотест enemies-panel); запись кнопки «летуны» переходит здесь.
-function M.on_pasted(event)
-	local source, destination = event.source, event.destination
-	if not (is_turret(source) and is_turret(destination)) then return end
-	local record = state().air[source.unit_number]
-	if record then
-		remember_air(destination, record)
-	else
-		forget_air(destination)
-	end
-end
-
 -- HeroTurretRedux меняет ранг, пересоздавая турель в том же вызове (script_raised_destroy, затем
 -- script_raised_built на том же месте): запись кнопки «летуны» переходит на новую турель.
 -- Только между этими двумя событиями одного тика, поэтому не в storage: устаревшее значение с другим тиком
@@ -638,10 +634,10 @@ local moving = nil
 function M.on_script_destroy(event)
 	local entity = event.entity
 	if not is_turret(entity) then return end
-	local record = state().air[entity.unit_number]
-	if record then
+	local record, group = state().air[entity.unit_number], presets.current(entity)
+	if record or group then
 		moving = {tick = event.tick, surface = entity.surface.index, x = entity.position.x, y = entity.position.y,
-			record = record}
+			force = entity.force.index, record = record, group = group}
 	end
 end
 
@@ -650,8 +646,10 @@ function M.on_script_built(event)
 	local m = moving
 	moving = nil
 	if not (m and m.tick == event.tick and is_turret(entity)) then return end
-	if entity.surface.index == m.surface and entity.position.x == m.x and entity.position.y == m.y then
+	if entity.surface.index == m.surface and entity.force.index == m.force
+		and entity.position.x == m.x and entity.position.y == m.y then
 		remember_air(entity, m.record)
+		if m.group then presets.assign(entity, m.group, true) end
 	end
 end
 
@@ -664,6 +662,7 @@ end
 
 function M.on_configuration_changed()
 	groups = nil
+	presets.sync()
 	for _, player in pairs(game.players) do
 		local frame = frame_of(player)
 		if frame then frame.destroy() end
@@ -698,7 +697,10 @@ function M.install()
 	on(defines.events.on_gui_click, M.on_click)
 	on(defines.events.on_gui_checked_state_changed, M.on_checked)
 	on(defines.events.on_gui_opened, M.on_opened)
-	on(defines.events.on_entity_settings_pasted, M.on_pasted)
+	presets.install(on, {is_turret = is_turret, types = TYPES, read = read_list, write = write_list,
+		air = function(turret) return copy_air(state().air[turret.unit_number]) end,
+		restore_air = remember_air})
+	picker.install(on, opened_turret, frame_of, update)
 	on(defines.events.script_raised_destroy, M.on_script_destroy)
 	on(defines.events.script_raised_built, M.on_script_built)
 	on(defines.events.on_object_destroyed, M.on_destroyed)

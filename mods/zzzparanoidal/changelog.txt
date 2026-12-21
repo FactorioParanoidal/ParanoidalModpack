@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
+  Features:
+    - Add named team presets to the turret priority panel. Choose an Alt-mode icon, copy links with settings and blueprints, and confirm before updating all linked turrets.
   Changes:
     - Keep the static Nauvis field guide from Paranoidal Alien Biomes in Tips and Tricks.
   Graphics:
