@@ -103,8 +103,7 @@ partial class Build : FalloutBuild
         {
             if (!OperatingSystem.IsLinux())
             {
-                Log.Warning("Seems like you are running on non-linux os");
-                Log.Warning("Factorio headless server will only available for linux!");
+                throw new PlatformNotSupportedException("This launchability check needs Linux");
             }
 
             var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
@@ -133,10 +132,8 @@ partial class Build : FalloutBuild
             var modListContent = JsonSerializer.Serialize(factorioModList);
             Log.Information("Generating mod-list.json that exclude unsupported mods {UnsupportedMods}",
                 disabledMods.Select(m => m.Name));
-            File.WriteAllText(RootDirectory / "mods" / "mod-list.json", modListContent);
-
-            Log.Information("Testing PARANOIDAL launchability");
-            if (!await FactorioLauncher.EnsureFactorioServerCanLaunch(factorioServerLocation, RootDirectory / "mods"))
+            Log.Information("Testing PARANOIDAL launchability in a private stand");
+            if (!await FactorioLauncher.EnsureFactorioServerCanLaunch(factorioServerLocation, RootDirectory / "mods", modListContent))
             {
                 throw new Exception("Factorio launchability check failed. Check log for details.");
             }
