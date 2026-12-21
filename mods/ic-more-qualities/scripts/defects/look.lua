@@ -1,6 +1,6 @@
 -- Look of defective buildings (user request 2026-11-03, variant chosen 2026-11-04): a darker silhouette with a rust
 -- cast per defect grade, dark smoke while working. The soot stains were removed 2026-11-04 (user: a static spot
--- stays next to an idle machine).
+-- stays next to an idle machine); VERSION 2 removes them from older saves once.
 -- Data: prototypes/defect-look.lua; constants: scripts/defects/look-rules.lua.
 -- The render objects are attached to their building, so the engine destroys them together with it; storage
 -- keeps their ids only to redraw after a rotation, a flip or a change of the layer setting. No work per tick
@@ -13,8 +13,8 @@ local M = {}
 M.base_name = function(name) return name end
 
 local SMOKE_PERIOD = 20
--- Saved render objects: v1 had soot, v2 used normal blending, v3 uses multiplicative masks.
-local VERSION = 3
+-- Layout of storage.ic_look: 2 = no soot objects (1, without the field, drew two soot stains per building).
+local VERSION = 2
 local GRADE = {}
 for grade = 1, 5 do GRADE["ic-defect-" .. grade] = grade end
 local TINTS = {}
@@ -120,7 +120,7 @@ end
 function M.on_tick(tick)
     local s = storage.ic_look
     if not s then return end
-    -- Old render objects retain their tint even if the sprite prototype has changed.
+    -- An older save (soot stains): everything is drawn again once, without them.
     if s.version ~= VERSION then
         M.redraw_all()
         return

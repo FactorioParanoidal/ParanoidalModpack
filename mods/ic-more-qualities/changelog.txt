@@ -5,7 +5,6 @@ Version: 9.1.5
     - Skip mode twin and beacon surface searches when no such entities exist; still migrate and rebuild the scheduler on configuration changes.
     - Rebuild defect silhouettes in one search per surface instead of one per grade, retaining grade and smoke order.
   Graphics:
-    - Paranoidal: multiply live defective building graphics by the grade tint instead of overlaying a frozen image. Use shared all-frame masks for moving outlines and refresh saved tints once, without per-tick animation updates.
     - Paranoidal: use a compact motion sheet for the refining workshop, retaining its intact preview.
     - Paranoidal: use the intact frame of a split Angel machine body for one defect silhouette instead of collecting the two animation layers separately.
     - Paranoidal: Recompress one PNG losslessly.
