@@ -13,24 +13,41 @@ permissions:
 
 jobs:
   mod-provenance:
-    permissions:
-      contents: write
     name: Mod provenance
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
     steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check fork against Mod Portal without writes
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: ./build.sh CheckModProvenance --check-mod-portal
+      - name: Maintain provenance for repository PR
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        id: maintain
+        run: |
+          ./build.sh CheckModProvenance --maintain-mod-provenance
+          git add -- 'mods-metadata/!expected.json'
+          git add -u -- 'mods-metadata/*.json'
+          if ! git diff --cached --quiet -- mods-metadata; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Create CI bot token
         id: ci-bot-token
-        if: github.event.pull_request.head.repo.full_name == github.repository
-        uses: actions/create-github-app-token@v2
+        if: steps.maintain.outputs.changed == 'true'
+        uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.CI_BOT_APP_ID }}
+          client-id: ${{ secrets.CI_BOT_APP_CLIENT_ID }}
+          app-id: ${{ !secrets.CI_BOT_APP_CLIENT_ID && secrets.CI_BOT_APP_ID || '' }}
+          permission-contents: write
           private-key: ${{ secrets.CI_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
       - name: Get CI bot user ID
         id: ci-bot-user
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.maintain.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ steps.ci-bot-token.outputs.token }}
           APP_SLUG: ${{ steps.ci-bot-token.outputs.app-slug }}
@@ -38,39 +55,38 @@ jobs:
           user_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
           test -n "$user_id"
           echo "user-id=$user_id" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          token: ${{ steps.ci-bot-token.outputs.token || github.token }}
-          persist-credentials: false
-      - name: Check local mods against Mod Portal
-        run: ./build.sh CheckModProvenance --maintain-mod-provenance
       - name: Commit updated provenance
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.maintain.outputs.changed == 'true'
         env:
           HEAD_BRANCH: ${{ github.event.pull_request.head.ref }}
           APP_TOKEN: ${{ steps.ci-bot-token.outputs.token }}
         run: |
-          if [[ -z "$(git status --porcelain -- mods-metadata)" ]]; then
-            exit 0
-          fi
           git config user.name "${{ steps.ci-bot-token.outputs.app-slug }}[bot]"
           git config user.email "${{ steps.ci-bot-user.outputs.user-id }}+${{ steps.ci-bot-token.outputs.app-slug }}[bot]@users.noreply.github.com"
-          git add -- mods-metadata
-          git commit -m "Update mod provenance expected state"
+          git commit -m "Обновляет подтверждённое состояние модов"
           git push "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${HEAD_BRANCH}"
   launchability:
     name: Modpack launchability
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
     steps:
-      - uses: actions/checkout@v4
-      - name: Cache .fallout/temp, ~/.nuget/packages
-        uses: actions/cache@v4
+      - uses: actions/checkout@v7
         with:
-          path: |
-            .fallout/temp
-            ~/.nuget/packages
-          key: ${{ runner.os }}-${{ hashFiles('**/global.json', '**/*.csproj') }}
+          persist-credentials: false
+      - name: Cache NuGet packages
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json', '.fallout/*.csproj') }}
       - name: Launch Factorio with current set of mods
+        env:
+          FACTORIO_CI_LOG_DIR: ${{ runner.temp }}/factorio-ci-logs
         run: ./build.sh EnsureLaunchability
+      - name: Keep Factorio failure logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: factorio-failure-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/factorio-ci-logs/*.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -7,18 +7,24 @@ on:
       - '.fallout/**'
       - '.github/**'
 
+permissions:
+  contents: read
+
 jobs:
   publish-build-tools:
     name: Publishing build tools
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/dotnet/sdk:10.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - run: |
-         dotnet publish -r win-x64 -o artifacts
-         dotnet publish -r linux-x64 -o artifacts
-      - uses: actions/upload-artifact@v4
-        with: 
+          dotnet publish .fallout/_build.csproj -c Release -r win-x64 -o artifacts/win-x64
+          dotnet publish .fallout/_build.csproj -c Release -r linux-x64 -o artifacts/linux-x64
+      - uses: actions/upload-artifact@v7
+        with:
+          if-no-files-found: error
           name: BuildTools
           path: artifacts
           retention-days: 90

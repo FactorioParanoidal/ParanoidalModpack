@@ -1,5 +1,5 @@
 ﻿using System;
-using System.Diagnostics;
+using System.IO;
 using System.Net.Http;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
@@ -22,19 +22,9 @@ public static class Utils {
 
     public static void Chmod(string path) {
         if (!OperatingSystem.IsLinux()) return;
-        using var process = new Process {
-            StartInfo = new ProcessStartInfo {
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-                FileName = "/bin/bash",
-                Arguments = $"-c \"chmod +x {path}\""
-            }
-        };
-
-        process.Start();
-        process.WaitForExit();
+        var mode = File.GetUnixFileMode(path);
+        if ((mode & UnixFileMode.UserExecute) == 0)
+            File.SetUnixFileMode(path, mode | UnixFileMode.UserExecute);
     }
 
     public static async Task<string> GetLatestVersion() {

@@ -50,8 +50,8 @@ partial class Build : FalloutBuild
             Log.Information("{Path} successfully parsed", modSettingsDatPath);
 
             Log.Information("Opening {Path} file to write JSON", modSettingsJsonPath);
-            await using var jsonFileStream = File.Open(modSettingsJsonPath, FileMode.Create, FileAccess.Write);
-            await JsonSerializer.SerializeAsync(jsonFileStream, modSettings, SerializerOptions);
+            await OutputFiles.ReplaceFileAsync(modSettingsJsonPath,
+                stream => JsonSerializer.SerializeAsync(stream, modSettings, SerializerOptions));
             Log.Information("{Path} successfully written", modSettingsJsonPath);
         });
 
@@ -68,12 +68,16 @@ partial class Build : FalloutBuild
 
             Log.Information("Starting reading {Path}", modSettingsJsonPath);
             await using var jsonFileStream = File.OpenRead(modSettingsJsonPath);
-            var modSettings = await JsonSerializer.DeserializeAsync<ModSettings>(jsonFileStream, SerializerOptions);
+            var modSettings = await JsonSerializer.DeserializeAsync<ModSettings>(jsonFileStream, SerializerOptions)
+                              ?? throw new InvalidDataException("Mod settings JSON cannot be null");
             Log.Information("{Path} successfully parsed", modSettingsJsonPath);
 
-            Log.Information("Opening {Path} file to write JSON", modSettingsDatPath);
-            await using var datFileStream = File.Open(modSettingsDatPath, FileMode.Create, FileAccess.Write);
-            ModSettingsConverter.Serialize(modSettings!, datFileStream);
+            Log.Information("Writing binary settings to {Path}", modSettingsDatPath);
+            await OutputFiles.ReplaceFileAsync(modSettingsDatPath, stream =>
+            {
+                ModSettingsConverter.Serialize(modSettings, stream);
+                return Task.CompletedTask;
+            });
             Log.Information("{Path} successfully written", modSettingsDatPath);
         });
 
@@ -81,19 +85,20 @@ partial class Build : FalloutBuild
         .Executes(async () =>
         {
             var targetDirectory = RootDirectory / "zipped-mods";
-            targetDirectory.CreateOrCleanDirectory();
-
             var modsDirectory = RootDirectory / "mods";
-            Log.Information("Discovering mods in {TargetDirectory}", targetDirectory);
+            Log.Information("Discovering mods in {ModsDirectory}", modsDirectory);
             var modpack = await FactorioModpack.LoadFromDirectory(modsDirectory);
-            Log.Information("Discovered {Count} mods", modpack.Mods.Count);
-
-            Log.Information("Zipping mods to {TargetDirectory}", targetDirectory);
-            Parallel.ForEach(modpack.Mods.OfType<FolderFactorioMod>(), (mod, _) =>
+            var archives = modpack.Mods.OfType<FolderFactorioMod>().ToDictionary(
+                mod => $"{OutputFiles.ModName(mod.Info.Name)}_{mod.Info.Version}.zip", StringComparer.OrdinalIgnoreCase);
+            if (archives.Count == 0) throw new InvalidOperationException("No folder mods to package");
+            Log.Information("Zipping {Count} mods to {TargetDirectory}", archives.Count, targetDirectory);
+            OutputFiles.BuildDirectory(targetDirectory, staging =>
             {
-                var modZipPath = targetDirectory / $"{mod.Info.Name}_{mod.Info.Version}.zip";
-                Log.Information("Started zipping {ModName} to {ModZipPath}", mod.Info.Name, modZipPath);
-                Zip(modZipPath, mod.Directory);
+                Parallel.ForEach(archives, archive =>
+                {
+                    var zipPath = AbsolutePath.Create(Path.Combine(staging, archive.Key));
+                    Zip(zipPath, archive.Value.Directory);
+                });
             });
         });
 
@@ -109,10 +114,10 @@ partial class Build : FalloutBuild
             var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
             var requiredFactorioVersion = paranoidalMod.GetBaseGameRequiredVersion();
 
-            await FactorioLauncher.DownloadFactorioIfRequired(AbsolutePath.Create("factorio_headless"),
+            await FactorioLauncher.DownloadFactorioIfRequired(RootDirectory / "factorio_headless",
                 requiredFactorioVersion, "headless", "linux64");
 
-            Log.Information("Factorio {RequiredVersion} server downloaded!", requiredFactorioVersion);
+            Log.Information("Factorio {RequiredVersion} vanilla smoke passed", requiredFactorioVersion);
         });
 
     Target EnsureLaunchability => _ => _
@@ -122,7 +127,7 @@ partial class Build : FalloutBuild
         {
             var paranoidalMod = await FolderFactorioMod.LoadFromDirectory(RootDirectory / "mods" / "zzzparanoidal");
             var requiredFactorioVersion = paranoidalMod.GetBaseGameRequiredVersion();
-            var factorioServerLocation = AbsolutePath.Create("factorio_headless") / requiredFactorioVersion.ToString(3);
+            var factorioServerLocation = RootDirectory / "factorio_headless" / requiredFactorioVersion.ToString(3);
 
             var disabledMods = paranoidalMod.Info.Dependencies?
                 .Where(dependency => dependency.IsIncompatible)
@@ -149,9 +154,9 @@ partial class Build : FalloutBuild
                 var directoryName = Path.GetFileName(factorioMod.Directory);
                 if (directoryName != factorioMod.Info.Name)
                 {
-                    Log.Information("Moving {OldPath} to {NewPath}", factorioMod.Directory,
-                        modsDirectory / factorioMod.Info.Name);
-                    Directory.Move(factorioMod.Directory, modsDirectory / factorioMod.Info.Name);
+                    var destination = modsDirectory / OutputFiles.ModName(factorioMod.Info.Name);
+                    Log.Information("Moving {OldPath} to {NewPath}", factorioMod.Directory, destination);
+                    Directory.Move(factorioMod.Directory, destination);
                 }
             }
         });

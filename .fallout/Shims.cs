@@ -40,6 +40,7 @@ partial class Build {
                 }
             }
 
+            if (!atLeastOneFileAdded) throw new InvalidDataException($"Empty mod archive: {targetPath}");
             finished = true;
         }
         finally {

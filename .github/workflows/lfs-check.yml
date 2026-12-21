@@ -8,15 +8,24 @@ on:
     branches:
       - '**'
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.event.pull_request.base.repo.full_name
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Check for LFS files
         run: |
-          if git lfs ls-files | grep -q '.'; then
+          if ! files=$(git lfs ls-files); then
+            echo '::error::Cannot enumerate Git LFS files'
+            exit 1
+          fi
+          if [[ -n "$files" ]]; then
             echo "LFS files found in repo, failing check"
             exit 1
           fi
