@@ -48,7 +48,7 @@ local function trigger(trap, player)
   if #tanks == 0 then return end -- already drained or destroyed: the trap is disarmed
 
   -- the fuse starts at the oil pipe farthest from every tank
-  local start, start_distance
+  local start, start_distance, fuel
   for _, pipe in pairs(surface.find_entities_filtered { area = area, type = { "pipe", "pipe-to-ground" } }) do
     local content = FO.fluids.measure(pipe)
     if content and content.energy >= C.FUSE_MIN_ENERGY then
@@ -57,7 +57,7 @@ local function trigger(trap, player)
         nearest = math.min(nearest, distance2(p, tank))
         if start_distance and nearest <= start_distance then break end
       end
-      if not start_distance or nearest > start_distance then start, start_distance = pipe, nearest end
+      if not start_distance or nearest > start_distance then start, start_distance, fuel = pipe, nearest, content.fluid end
     end
   end
 
@@ -71,7 +71,8 @@ local function trigger(trap, player)
   for _ = 1, 6 do
     surface.create_trivial_smoke { name = "flo-black-smoke", position = { pos.x + math.random() - 0.5, pos.y + math.random() - 0.5 } }
   end
-  FO.sched.schedule(C.TRAP_DELAY, { kind = "trap", entity = start })
+  FO.sched.schedule(C.TRAP_DELAY, { kind = "trap", entity = start,
+    edge = { index = 1, fluid = fuel, surface = surface.index, position = pos } })
 end
 
 FO.sched.register("trap", function(task)
@@ -79,7 +80,8 @@ FO.sched.register("trap", function(task)
   if not (entity and entity.valid) then return end
   local run = {}
   if entity.unit_number then run[entity.unit_number] = true end
-  FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" }, alert = true, run = run })
+  FO.sched.schedule(1, { kind = "fuse", entity = entity, chain = 0, cause = { "flo-cause.trap" },
+    alert = true, run = run, edge = task.edge })
 end)
 
 local function visitors()
@@ -95,6 +97,16 @@ local function visitors()
     end
   end
   return by_surface
+end
+
+-- Remove tombstones in one stable pass, including traps appended during a trigger.
+local function compact(traps)
+  local n = 0
+  for i = 1, #traps do
+    if traps[i] then n = n + 1; traps[n] = traps[i] end
+  end
+  for i = n + 1, #traps do traps[i] = nil end
+  if n == 0 then storage.traps = nil; M.sync() end
 end
 
 local function check()
@@ -121,13 +133,44 @@ local function check()
       end
     end
   end
-  if not changed then return end
-  local n = 0
-  for i = 1, #traps do
-    if traps[i] then n = n + 1; traps[n] = traps[i] end
+  if changed then compact(traps) end
+end
+
+-- Match paranoidal-ruins' footprint, not just its centre. Regeneration must not
+-- arm a new factory with a trap belonging to the deleted ruin.
+local function overlaps(trap, chunks)
+  local h = trap.half
+  for x = math.floor((trap.x - h) / 32), math.floor((trap.x + h) / 32) do
+    local column = chunks[x]
+    if column then
+      for y = math.floor((trap.y - h) / 32), math.floor((trap.y + h) / 32) do
+        if column[y] then return true end
+      end
+    end
   end
-  for i = n + 1, #traps do traps[i] = nil end
-  if n == 0 then storage.traps = nil; M.sync() end
+  return false
+end
+
+function M.forget_surface(index, chunks)
+  local traps = storage.traps
+  if not traps then return end
+  local changed = false
+  for i, trap in ipairs(traps) do
+    if trap and (not trap.surface.valid or (trap.surface.index == index and (not chunks or overlaps(trap, chunks)))) then
+      traps[i], changed = false, true
+    end
+  end
+  if changed then compact(traps) end
+end
+
+local function on_chunk_deleted(event)
+  local chunks = {}
+  for _, p in ipairs(event.positions) do
+    local column = chunks[p.x]
+    if not column then column = {}; chunks[p.x] = column end
+    column[p.y] = true
+  end
+  M.forget_surface(event.surface_index, chunks)
 end
 
 local subscribed = false
@@ -136,6 +179,7 @@ function M.sync()
   if want == subscribed then return end
   subscribed = want
   script.on_nth_tick(C.TRAP_INTERVAL, want and check or nil)
+  script.on_event(defines.events.on_chunk_deleted, want and on_chunk_deleted or nil)
 end
 
 return M

@@ -35,14 +35,46 @@ end
 -- Cancelled ignitions cost no dispatch slot, but retiring a large backlog is still bounded.
 local CANCELS_PER_TICK = C.MAX_TASKS_PER_TICK
 
-local function cancelled(task)
+-- Coordinate-only effects can outlive a surface.clear(), which keeps the LuaSurface valid.
+local function effect_surface(task)
+  if task.kind == "explode" then return task.rec.surface end
+  if task.kind == "hot-spill" then return task.surface end
+end
+
+local function epoch(surface)
+  return (storage.flo_clear_epochs and storage.flo_clear_epochs[surface.index]) or 0
+end
+
+function M.on_surface_cleared(event)
+  local epochs = storage.flo_clear_epochs or {}
+  storage.flo_clear_epochs = epochs
+  local index = event.surface_index
+  epochs[index] = (epochs[index] or 0) + 1
+  FO.traps.forget_surface(index)
+end
+
+local function cancelled(task, can_discard)
   local kind = task.kind
-  local owners
-  if kind == "tank" then owners = storage.tanks
-  elseif kind == "cook" then owners = storage.cook
-  else return false end
+  local surface = effect_surface(task)
+  if surface then
+    if not surface.valid or (task.epoch or 0) ~= epoch(surface) then return true end
+    -- Protection may have started while a blast waited for a slot. Thermal
+    -- pulses still deal heat damage; their handler suppresses only the fire.
+    return kind == "explode" and FO.protection.covers(surface, task.rec.position)
+  end
+  if kind == "fuse" or kind == "trap" then return not (task.entity and task.entity.valid) end
+  if kind ~= "tank" and kind ~= "cook" then return false end
+  local key = kind == "tank" and "tanks" or "cook"
+  local owners = storage[key]
   local owner = owners and owners[task.id]
-  return not (owner and task.ignition and task.ignition == owner.ignition)
+  if not (owner and task.ignition and task.ignition == owner.ignition) then return true end
+  if owner.entity.valid then return false end
+  -- A mined store needs no live dispatch. Never retire its replacement's token.
+  if can_discard then
+    owners[task.id] = nil
+    if not next(owners) then storage[key] = nil end
+  end
+  return true
 end
 
 local function requires_explosion_slot(task)
@@ -76,6 +108,8 @@ local function index_bucket(bucket)
 end
 
 function M.schedule(delay, task)
+  local surface = effect_surface(task)
+  if surface and surface.valid and not task.epoch then task.epoch = epoch(surface) end
   local sched = storage.sched
   if not sched then
     sched = {}
@@ -176,7 +210,7 @@ local function run_due(bucket, tick)
     local blocked
     for i = 1, #bucket do
       local task = bucket[i]
-      if cancelled(task) then
+      if cancelled(task, true) then
         bucket[i] = nil
       elseif not requires_explosion_slot(task) or explosion_available(tick) then
         bucket[i] = nil
@@ -202,7 +236,7 @@ local function run_due(bucket, tick)
   local normal_open, blast_open = true, true
   while work_left > 0 do
     local normal = normal_open and ready.normal and ready.normal[ready.normal.head]
-    local blast = blast_open and ready.blast and explosion_available(tick) and ready.blast[ready.blast.head]
+    local blast = blast_open and ready.blast and ready.blast[ready.blast.head]
     local kind, segment
     if blast and (not normal or blast.due < normal.due or (blast.due == normal.due and
         blast.positions[blast.at] < normal.positions[normal.at])) then
@@ -214,12 +248,14 @@ local function run_due(bucket, tick)
     end
     local i = segment.positions[segment.at]
     local task = segment.tasks[i]
-    if cancelled(task) then
+    if cancelled(task, cancels_left > 0) then
       if cancels_left > 0 then
         discard_head(ready, kind, segment, i)
         cancels_left = cancels_left - 1
       elseif kind == "normal" then normal_open = false
       else blast_open = false end
+    elseif kind == "blast" and not explosion_available(tick) then
+      blast_open = false -- leave the first live blast in place; ordinary tasks can pass it
     else
       discard_head(ready, kind, segment, i)
       work_left = work_left - 1

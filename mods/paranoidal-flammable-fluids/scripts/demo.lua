@@ -89,8 +89,11 @@ local steps = {}
 function steps.fuse(task)
   local pipes = task.pipes
   local first, second = pipes[#pipes], pipes[#pipes - 1]
-  if second and second.valid then FO.fuse.ignite(second, 1, { "flo-cause.fuse" }) end
-  if first and first.valid then first.damage(100000, "neutral", "fire") end
+  -- Guarantee a start even if the death ignition roll fails. A successful roll
+  -- must not launch a second, independent fuse down the same line.
+  local run = {}
+  if second and second.valid then FO.fuse.ignite(second, 0, { "flo-cause.fuse" }, run) end
+  if first and first.valid then FO.core.guarded_fuse(run, nil, first.damage, 100000, "neutral", "fire") end
 end
 
 function steps.ignite(task)
@@ -100,7 +103,9 @@ end
 function steps.drain(task)
   if task.tank.valid then
     task.tank.clear_fluid_inside()
-    say(task.player, "drained", task.tank.position)
+    if task.player.valid then
+      task.player.print { "", { "flo-demo.drained" }, " ", gps(task.tank.surface, task.tank.position) }
+    end
   end
 end
 

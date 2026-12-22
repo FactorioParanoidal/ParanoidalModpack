@@ -84,7 +84,9 @@ local stream = {
 	target_initial_position_only = true,
 	initial_action = {
 		type = "direct",
-		action_delivery = {type = "instant", target_effects = {{type = "script", effect_id = "pd-fire-safety-hit"}}},
+		action_delivery = {type = "instant", target_effects = {
+			{type = "script", effect_id = "pd-fire-safety-hit", custom_event = "on_pd_fire_safety_hit"},
+		}},
 	},
 	particle = {
 		filename = "__base__/graphics/entity/acid-projectile/acid-projectile-head.png",
@@ -293,6 +295,7 @@ data:extend(gun_prototypes)
 
 data:extend({
 	{type = "trigger-target-type", name = "pd-fire-safety-no-target"},
+	{type = "custom-event", name = "on_pd_fire_safety_hit"},
 	stream,
 	steam,
 	sound("pd-fire-safety-activate", "flamethrower-turret-activate", 4, 0.3),

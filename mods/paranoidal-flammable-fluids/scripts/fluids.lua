@@ -52,6 +52,14 @@ function M.flammable_types()
   return flammable
 end
 
+-- A port may have no target box, and the receiving machine can change recipe in transit.
+function M.fuse_fuel(entity, index)
+  if not index or index < 1 or index > entity.fluids_count then return end
+  if not entity.get_fluid_box_prototype(index) then return end
+  local fluid = entity.get_fluid(index)
+  if fluid and fluid.amount > 0 and M.flammable_types()[fluid.name] then return fluid end
+end
+
 -- A fluid wagon has no box prototype. Other native buffers (e.g. fluid turrets) are not cargo.
 
 -- The 2.0 capacity read: LuaFluidBox::get_capacity(k) was the capacity of the box's fluid segment (a pipe of a

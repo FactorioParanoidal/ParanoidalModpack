@@ -1,4 +1,4 @@
-util = require("util")
+local util = require("util")
 
 -- Paranoidal Flammable Fluids: Flammable Oils (Paranoidal fork) and the Paranoidal fire safety turrets.
 -- Modules (scripts/):
@@ -82,7 +82,9 @@ local function name_filters(names)
 end
 
 local E = defines.events
-local BUILT_EVENTS = { E.on_built_entity, E.on_robot_built_entity, E.script_raised_built, E.script_raised_revive }
+local BUILT_EVENTS = { E.on_built_entity, E.on_robot_built_entity, E.on_space_platform_built_entity,
+  E.script_raised_built, E.script_raised_revive }
+script.on_event(E.on_surface_cleared, FO.sched.on_surface_cleared)
 
 -- Event handlers are not saved: register in on_init and on_load (filters come from prototypes).
 local function register()
@@ -106,7 +108,7 @@ local function register()
     script.on_event(E.script_raised_teleported, FO.safety.on_reoriented, filters)
     script.on_event({ E.on_player_rotated_entity, E.on_player_flipped_entity }, FO.safety.on_reoriented)
     script.on_event(E.on_object_destroyed, FO.safety.on_object_destroyed)
-    script.on_event(E.on_script_trigger_effect, FO.safety.on_hit)
+    script.on_event(E.on_pd_fire_safety_hit, FO.safety.on_hit)
   end
   -- Both modules share the existing service interval: a second registration would replace the first.
   script.on_nth_tick(FO.safety.STEP, function(event)
@@ -150,7 +152,7 @@ remote.add_interface("flammable_oils", {
   cook_off = function(entity)
     if entity and entity.valid then FO.cook.start(entity) end
   end,
-  -- Water (zzzparanoidal-start-bnl barrel): stop the overheating of a tank or the cook-off of a store.
+  -- Water: stop a tank or store, or quench a pipe's exterior without removing internal heat.
   extinguish = function(entity)
     if not (entity and entity.valid) then return false end
     local tank = FO.tanks.extinguish(entity)

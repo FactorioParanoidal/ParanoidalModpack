@@ -139,8 +139,9 @@ local function pop(task)
     return
   end
 
+  if FO.protection.entity(entity) then M.stop(entity); return end
   local _, _, _, list = scan(entity, "pop")
-  if #list == 0 or FO.protection.entity(entity) then -- emptied or now covered by a fire safety turret
+  if #list == 0 then
     M.stop(entity)
     return
   end
@@ -184,11 +185,6 @@ end
 
 FO.sched.register("cook", pop)
 
-function M.is_cooking(entity)
-  local id = entity.unit_number
-  return id ~= nil and storage.cook ~= nil and storage.cook[id] ~= nil
-end
-
 ---Stop the cook-off of a store (put out by water); the rest of the ammunition stays.
 function M.stop(entity)
   local id = entity.unit_number
@@ -215,10 +211,14 @@ function M.stop_area(surface_index, position, radius)
   return n
 end
 
----A store with ammunition destroyed by fire/explosion: everything left goes off at once.
-function M.on_died(entity, event)
+---A live cook-off already ignited the store, regardless of the final damage type.
+function M.on_died(entity, event, ignited)
   local id = entity.unit_number
-  if id then forget(id) end
+  if storage.cook and storage.cook[id] then
+    forget(id)
+  elseif not ignited then
+    return
+  end
   if FO.protection.entity(entity) then return end
   local total, fire, fling_count = scan(entity, "death")
   if total < 1 then return end

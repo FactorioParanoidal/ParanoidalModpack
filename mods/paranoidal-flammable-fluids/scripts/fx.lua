@@ -113,7 +113,7 @@ function M.scan_hazards(surface, position, radius, exclude, ammo_only)
   }
   for _, entity in pairs(found) do
     if entity.valid and entity ~= exclude then
-      if entity.type == "storage-tank" then
+      if not ammo_only and entity.type == "storage-tank" then
         FO.tanks.ignite(entity, { "flo-cause.heat" })
       else
         FO.cook.start(entity)

@@ -1,4 +1,21 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.0.1
+Date: 2026-12-23
+  Bugfixes:
+    - Fix the on_tick crash when fire follows a pipe with a missing neighbour. Inspect actual pipe ports in both directions and ignore absent targets and invalid storage indices.
+    - Follow the receiving storage, location and fuel across delayed steps. A surviving source must still be connected. Do not jump between independent machine circuits. Keep queued fires from older saves.
+    - Count the first pipe as step zero, keep volatile ignition on a burning tank's death and award achievements by physical proximity rather than camera position.
+    - Register platform construction. Discard obsolete traps, blasts and hot spills after a surface clear. Retire armed ruin traps when a deleted chunk overlaps the ruin.
+    - An already cooking ammunition store no longer needs a second ignition roll on death. Recheck fire protection before a queued explosion.
+    - Activate fire protection only after withdrawing the standby charge. Allow for unfolding, turning and holding a jet before the next service. With a full charge, put out overflow targets immediately. Keep grouped aim points and recheck the dead zone after movement.
+    - Start one fuse incident in the demo and use the drained tank's surface for its delayed map link.
+  Optimizations:
+    - Reuse the port list for the return check and onward spread. Skip visited targets before reading their fuel, and calculate fuse damage without reading radius settings or allocating a settings table.
+    - Handle water jet hits through a dedicated event. Avoid position reads when no turret is active, inventory scans for protected pops and a temporary tank list for area dousing.
+    - Retire invalid ignition owners and dead fuse targets under the cancellation budget, including blocked explosion queues. Remove the unused internal cook-off status query.
+  Locale:
+    - Clarify turret coverage, the volatile gas threshold and explosion settings. Supply the Russian fire name and four setting labels and descriptions locally as well as in the pack.
+---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-01
   Bugfixes:

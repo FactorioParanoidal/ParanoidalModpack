@@ -68,7 +68,7 @@ function M.burning_tank_died(entity, event)
   forget(entity.unit_number)
   if FO.protection.entity(entity) then return end
   local content = FO.fluids.measure(entity)
-  if not content or content.energy <= C.MIN_ENERGY then return end
+  if not content or (not content.volatile and content.energy <= C.MIN_ENERGY) then return end
   FO.core.dispatch(record(st, content, FO.core.cause_of(event)), entity)
 end
 
@@ -169,13 +169,13 @@ end
 function M.extinguish_area(surface_index, position, radius)
   local tanks = storage.tanks
   if not tanks then return 0 end
-  local found = {}
+  local count = 0
   for _, st in pairs(tanks) do
     local entity = st.entity
-    if FO.fx.in_reach(entity, surface_index, position, radius) then found[#found + 1] = entity end
+    -- Extinguishing only removes the current key from this table.
+    if FO.fx.in_reach(entity, surface_index, position, radius) and M.extinguish(entity) then count = count + 1 end
   end
-  for i = 1, #found do M.extinguish(found[i]) end
-  return #found
+  return count
 end
 
 return M

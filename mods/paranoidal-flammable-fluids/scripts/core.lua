@@ -19,14 +19,10 @@ function M.guarded(fn, ...)
   processing = was
 end
 
-function M.settings()
+-- A fuse uses the same damage curve as a blast, but has no blast radius.
+function M.damage(energy)
   local s = settings.global
-  return {
-    r_mult = s["flo-radius-mult"].value * 1.0,   --default 0.1
-    r_pow = 1.0 / s["flo-radius-power"].value,   --default 1/2.5
-    d_mult = s["flo-damage-mult"].value * 1.0,   --default 5
-    d_pow = 1.0 / s["flo-damage-power"].value,   --default 1/2.5
-  }
+  return s["flo-damage-mult"].value * (energy * 10) ^ (1 / s["flo-damage-power"].value)
 end
 
 function M.current_fuse()
@@ -84,16 +80,6 @@ function M.check_cooldown(id)
   return true
 end
 
----Entities connected through pipes (pipe-connectable entities only).
-function M.fluid_neighbours(entity)
-  local out = {}
-  -- 2.1 groups neighbours by box. Fuse visits are deduplicated by incident, not by box.
-  for _, list in pairs(entity.fluidbox_neighbours) do
-    for _, n in pairs(list) do out[#out + 1] = n end
-  end
-  return out
-end
-
 function M.cause_of(event)
   if processing then return { "flo-cause.chain" } end
   local cause = event.cause
@@ -119,7 +105,7 @@ function M.record(entity, content, catastrophe)
     amount = content.amount or 0,
     fraction = content.fraction or 0,
     damage_type = content.damage_type or "fire",
-    neighbours = not C.CONTAINER_INVENTORIES[entity.type] and M.fluid_neighbours(entity) or nil,
+    contacts = not C.CONTAINER_INVENTORIES[entity.type] and FO.fuse.contacts(entity) or nil,
     fuse_run = active_fuse,
     chain = active_depth,
     catastrophe = catastrophe or nil,
@@ -127,7 +113,7 @@ function M.record(entity, content, catastrophe)
   }
 end
 
-local function explode(rec, cfg, source)
+local function explode(rec, source)
   local surface = rec.surface
   if not (surface and surface.valid) then return end
   local force = rec.force
@@ -135,8 +121,9 @@ local function explode(rec, cfg, source)
   local damage_force = force or "neutral"
 
   local energy, fraction, damage_type = rec.energy, rec.fraction, rec.damage_type
-  local explosion_radius = cfg.r_mult * (energy * 10) ^ cfg.r_pow
-  local explosion_damage = cfg.d_mult * (energy * 10) ^ cfg.d_pow
+  local s = settings.global
+  local explosion_radius = s["flo-radius-mult"].value * (energy * 10) ^ (1 / s["flo-radius-power"].value)
+  local explosion_damage = M.damage(energy)
 
   local pos = rec.position
   local px, py = pos.x, pos.y
@@ -199,8 +186,11 @@ local function explode(rec, cfg, source)
   end
 
   -- the fire runs on through connected pipes
-  for _, neighbour in pairs(rec.neighbours or {}) do
-    FO.fuse.ignite(neighbour, (rec.chain or 0) + 1, nil, rec.fuse_run)
+  -- The first ignited pipe is step zero, as it is for a ruin trap.
+  local depth = (rec.chain or -1) + 1
+  FO.fuse.spread(rec.contacts, depth, nil, rec.fuse_run)
+  if rec.neighbours then -- saved records without box indices
+    for _, neighbour in pairs(rec.neighbours) do FO.fuse.ignite(neighbour, depth, nil, rec.fuse_run) end
   end
 
   FO.alerts.explosion(rec, first_flame)
@@ -211,7 +201,7 @@ end
 ---Explode now (inside the guard). The caller has reserved an explosion slot.
 function M.run(rec, source)
   rec.fuse_run = rec.fuse_run or {}
-  M.guarded_fuse(rec.fuse_run, rec.chain, explode, rec, M.settings(), source)
+  M.guarded_fuse(rec.fuse_run, rec.chain, explode, rec, source)
 end
 
 ---Explode now if possible, otherwise on a later tick (chain reaction or busy tick).
@@ -267,10 +257,9 @@ end
 function M.on_entity_died(event)
   local entity = event.entity
   if not entity.valid or (silenced and entity.unit_number == silenced) then return end
-  local thermal_content, spilled = FO.thermal.on_died(entity)
   local entity_type = entity.type
 
-  -- a burning tank always ends in a catastrophe, whatever killed it
+  -- A burning tank does not need a second ignition roll.
   if entity_type == "storage-tank" and FO.tanks.is_burning(entity) then
     FO.tanks.burning_tank_died(entity, event)
     return
@@ -282,13 +271,14 @@ function M.on_entity_died(event)
   local ignited = chance ~= nil and chance >= math.random()
 
   if C.CONTAINER_INVENTORIES[entity_type] then
-    if ignited then FO.cook.on_died(entity, event) else FO.cook.stop(entity) end
+    FO.cook.on_died(entity, event, ignited)
     return
   end
   if entity_type == "pump" then return end
 
   -- A noncombustible spill has nil content too: never read the refilled segment in its place.
-  local content = thermal_content
+  local content, spilled
+  if entity_type == "pipe" or entity_type == "pipe-to-ground" then content, spilled = FO.thermal.on_died(entity) end
   if not spilled then content = FO.fluids.measure(entity) end
   local volatile = content and content.volatile
   if not ignited and not volatile then return end
