@@ -4,6 +4,7 @@ Date: 2024.10.24
   Optimizations:
     - Skip selection reads when autohide is inactive for the player, and apply a needed minimap change without reading the same view setting twice.
   Bugfixes:
+    - The Shortcuts-ick button and the map hotkey now share the saved preference; a temporary selection hide does not switch that preference off.
     - Forget a removed player's minimap preference without changing preferences on disconnect.
     - The minimap hotkey toggles the saved preference even while selection temporarily hides the map. A new player initializes only their own preference.
   Graphics:

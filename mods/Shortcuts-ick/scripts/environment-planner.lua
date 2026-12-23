@@ -50,9 +50,19 @@ return function(player)
     end
     if not player.clear_cursor() then return false end
     local cursor = player.cursor_stack
-    if not (cursor and cursor.set_stack{name = 'tree-killer'} and cursor.valid_for_read
+    if not (cursor and cursor.valid and not cursor.valid_for_read and not player.cursor_record
+        and cursor.set_stack{name = 'tree-killer'} and cursor.valid_for_read
         and cursor.name == 'tree-killer' and cursor.is_deconstruction_item) then return false end
-    if filters == true then cursor.trees_and_rocks_only = true else cursor.entity_filters = filters end
+    if filters == true then
+        cursor.trees_and_rocks_only = true
+    else
+        cursor.entity_filters = filters
+        if not next(cursor.entity_filters or {}) then
+            cursor.clear()
+            player.print({'Shortcuts-ick.environment-empty'})
+            return false
+        end
+    end
     if overflow then player.print({'Shortcuts-ick.environment-limit', LIMIT}) end
     return true
 end

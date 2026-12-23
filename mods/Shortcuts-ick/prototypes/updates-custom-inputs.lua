@@ -35,8 +35,9 @@ local shortcuts = {
 	"train-mode-toggle",
 }
 
-for _, name in pairs(shortcuts) do
-	if data.raw.shortcut[name] then
+for _, name in ipairs(shortcuts) do
+	local shortcut = data.raw.shortcut[name]
+	if shortcut and shortcut.action == "lua" and not (data.raw["custom-input"] and data.raw["custom-input"][name]) then
 		data:extend({{
 			type = "custom-input",
 			name = data.raw.shortcut[name].name,
