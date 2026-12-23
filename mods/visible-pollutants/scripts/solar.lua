@@ -174,8 +174,9 @@ function Solar.refresh_solar_multiplier(surface_index)
 end
 
 function Solar.on_surface_renamed(index)
-  local entry = storage.solar_model == model and storage.solar_surfaces[index]
-  if entry then entry.seasonal_multiplier = nil end -- NightBrightness resolves Nauvis by name
+  -- There may be no panel queue at all (occlusion off, or the last panel gone).
+  -- Waiting for its next service would leave the old season applied indefinitely.
+  Solar.refresh_solar_multiplier(index)
 end
 
 function Solar.on_panel_placed(panel, registration)
@@ -239,13 +240,20 @@ function Solar.on_panel_moved(panel)
   Solar.on_panel_placed(panel, id)
 end
 
+function Solar.on_surface_clearing(index)
+  if storage.solar_model ~= model then return end
+  -- A clear reuses the same LuaSurface. A new serial keeps delayed object
+  -- removals from debiting new cells without walking the global panel registry.
+  storage.solar_surfaces[index], storage.solar_cycle_totals[index] = nil, nil
+  storage.solar_cycle_invalidated[index] = true
+  storage.solar_queue_dirty = true
+end
+
 function Solar.on_surface_deleted(index)
   if storage.solar_model ~= model then return end
   local entry = storage.solar_surfaces[index]
   if entry and entry.surface.valid and game.surfaces[index] == entry.surface then return end
-  storage.solar_surfaces[index], storage.solar_cycle_totals[index] = nil, nil
-  storage.solar_cycle_invalidated[index] = true
-  storage.solar_queue_dirty = true
+  Solar.on_surface_clearing(index)
 end
 
 local function service_cell(entry, key, last, tick)

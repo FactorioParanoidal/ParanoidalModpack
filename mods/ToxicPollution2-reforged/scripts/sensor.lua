@@ -47,14 +47,17 @@ local function forget(unit)
 end
 
 local function write(entity, behavior, slots)
-	local value = math.floor(entity.surface.get_pollution(entity.position))
+	local surface = entity.surface
+	local value = surface.pollutant_type and math.floor(surface.get_pollution(entity.position)) or 0
 	local index, section
 	for i, place in ipairs(slots) do
 		if index ~= place[1] then
 			index = place[1]
+			if index > behavior.sections_count then return false end
 			section = behavior.get_section(index)
 			if not (section and section.is_manual) then return false end
 		end
+		if place[2] > section.filters_count then return false end
 		local filter = section.get_slot(place[2])
 		if not is_ours(filter) then return false end
 		if filter.min ~= value then
@@ -80,7 +83,7 @@ function S.check(entity)
 	end
 	local sensor = storage.sensors[unit]
 	if sensor then
-		sensor.slots = slots
+		sensor.entity, sensor.slots = entity, slots
 	else
 		local bucket = storage.sensor_next % S.BUCKETS
 		storage.sensor_next = storage.sensor_next + 1

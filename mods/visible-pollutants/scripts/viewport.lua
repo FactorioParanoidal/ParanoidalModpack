@@ -53,7 +53,21 @@ end
 function Viewport.move(v, l, r, t, b, tick)
   if v.left == l and v.right == r and v.top == t and v.bottom == b then return false end
   if v.left and overlaps(v, l, r, t, b) and (not v.full or overlaps(v.full, l, r, t, b)) then
-    v.strips = exposed(v, l, r, t, b)
+    local strips = exposed(v, l, r, t, b)
+    -- A second small pan need not erase the first one's unfinished rows. Keep
+    -- the newest exposure first. Never grow the four-rectangle budget; excess
+    -- work belongs to the next required sweep, not the five-second idle timer.
+    if v.strips then
+      for i = v.strip_index, #v.strips do
+        local old = v.strips[i]
+        if old.y <= b and overlaps(old, l, r, t, b) then
+          strips = strips or {}
+          if #strips >= 4 then Viewport.rescan(v, tick); break end
+          strips[#strips + 1] = old
+        end
+      end
+    end
+    v.strips = strips
   else -- no overlap to inherit (new camera or teleport)
     v.full, v.strips, v.rescan, v.next_scan_tick = nil, nil, nil, tick
   end

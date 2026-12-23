@@ -121,6 +121,15 @@ function Sprite.refresh_surface_types()
   end
 end
 
+function Sprite.on_surface_cleared(index)
+  Sprite.ensure_storage()
+  local row = storage.cloud_surfaces[index]
+  if not row then return end
+  -- Position-targeted render objects are not owned by a destroyed entity.
+  for _, e in pairs(row.cells) do if e.sprite.valid then e.sprite.destroy() end end
+  Sprite.on_surface_deleted(index)
+end
+
 function Sprite.on_surface_deleted(index)
   Sprite.ensure_storage()
   storage.cloud_surfaces[index] = nil

@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-29
+  Bugfixes:
+    - Remove alerts from their actual character when switching bodies. Keep the player's accumulated dose but reset inventory-dependent warnings.
+    - Select one breathing module by the filtration its charge can supply. Account for wear spanning several masks of the equipped stack.
+    - Handle shrinking sensor sections, platform construction and surfaces without an airborne pollutant.
   Locale:
     - /toxic air explains an adjusted Visible Pollutants curve when the saved thresholds are reversed or equal.
     - The EN/RU last-protection warning and matching tips distinguish unavailable automatic replacement from an empty inventory; the SOS tip notes the setting and manual replacement of equipment-grid armor. Warning thresholds, estimates, protection and damage are unchanged.

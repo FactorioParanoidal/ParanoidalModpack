@@ -204,8 +204,9 @@ end
 
 function A.clear(player, data)
 	if data.alert then
-		remove(player, player.character, data.alert)
+		remove(player, data.alert_entity or player.character, data.alert)
 	end
+	data.alert_entity = nil
 	data.alert, data.alert_until, data.alert_title, data.alert_key, data.alert_sent, data.alert_brief =
 		nil, nil, nil, nil, nil, nil
 end
@@ -256,7 +257,7 @@ function A.update(player, character, data, state, intoxication)
 	if key ~= data.alert_key or tick - (data.alert_sent or 0) >= RESEND then
 		remove(player, character, kind)
 		player.add_custom_alert(character, SIGNALS[kind], message, false)
-		data.alert_key, data.alert_sent = key, tick
+		data.alert_key, data.alert_sent, data.alert_entity = key, tick, character
 	end
 end
 

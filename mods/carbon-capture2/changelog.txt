@@ -7,6 +7,8 @@ Version: 9.1.4
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal packaging: moved standalone regression fixtures out of the distributed mod into the local test collection.
   Bugfixes:
+    - Reassign filters moved without an event, including surviving machines when the source surface is removed. Retain the destination's pollution thresholds.
+    - Avoid consuming filters for other pollutants and releasing unrelated script holds.
     - Preserve the lair's script hold on assimilated air filters during rescans and chunk updates.
     - Keep the pollution hysteresis of a still-tracked chunk on configuration changes.
     - Load saves with outdated AbandonedRuins event IDs by subscribing to the current claim event without unregistering the saved ID.

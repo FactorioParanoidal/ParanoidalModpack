@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.2.7
 Date: 26.08.2025
+  Optimizations:
+    - Group landfills by their next service second without changing slot order, period scaling or the existing one-second cadence.
+  Compatibility:
+    - Register platform builds and skip pollution emissions on surfaces without a pollutant.
   Graphics:
     - Paranoidal: replaced 1 PNG with a smaller user-recompressed Beta-7 file selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Bugfixes:

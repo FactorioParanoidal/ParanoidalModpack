@@ -1,4 +1,4 @@
--- Carbon Capture (2.0): air filter machines stop on clean air and do not waste filters.
+-- Carbon Capture: air filter machines stop on clean air and do not waste filters.
 --
 -- Pollution is stored per chunk, so machines are grouped by chunk: one get_pollution call per
 -- chunk, and the machines are written only when the chunk flips between "on" and "off".
@@ -49,19 +49,36 @@ end
 
 local function apply(entity, on)
 	if lair_holds(entity) then return end
+	local status = entity.custom_status
+	local label = status and status.label
+	local ours = type(label) == 'table' and label[1] == STATUS.label[1]
+	-- A script hold is shared, not a counted lock. Never release someone else's.
+	if entity.disabled_by_script and not ours then return end
 	entity.disabled_by_script = not on
-	entity.custom_status = (not on) and STATUS or nil
+	if not on then entity.custom_status = STATUS
+	elseif ours then entity.custom_status = nil end
+end
+
+local function chunk_key(position)
+	return floor(position.x / 32) * 0x40000 + floor(position.y / 32)
+end
+
+local function belongs(entity, chunk)
+	return entity.valid and entity.surface_index == chunk.index and entity.force_index ~= S.neutral
+		and chunk_key(entity.position) == chunk.key
 end
 
 local function flip(chunk, on)
 	chunk.on = on
 	for _, entity in pairs(chunk.ents) do
-		if entity.valid then apply(entity, on) end
+		if belongs(entity, chunk) then apply(entity, on) end
 	end
 end
 
 local function sample(chunk)
-	local pollution = chunk.surface.get_pollution(chunk.pos)
+	-- The machines consume pollution only, never another airborne pollutant.
+	local pollutant = chunk.surface.pollutant_type
+	local pollution = pollutant and pollutant.name == 'pollution' and chunk.surface.get_pollution(chunk.pos) or 0
 	chunk.pollution, chunk.sample_tick = pollution, game.tick
 	return pollution
 end
@@ -75,18 +92,7 @@ local function check(chunk)
 	end
 end
 
-local function step()
-	local list = S.list
-	local n = #list
-	local i = S.cursor
-	for _ = 1, ceil(n / SLICES) do
-		if i > n then i = 1 end
-		local chunk = list[i]
-		check(chunk)
-		i = i + 1
-	end
-	S.cursor = i
-end
+local step
 
 local ticking = false
 local function update_tick()
@@ -95,10 +101,6 @@ local function update_tick()
 		script.on_nth_tick(STEP, needed and step or nil)
 		ticking = needed
 	end
-end
-
-local function chunk_key(position)
-	return floor(position.x / 32) * 0x40000 + floor(position.y / 32)
 end
 
 local function was_on(previous, surface, index, key)
@@ -168,6 +170,39 @@ local function remove(unit)
 	if next(chunk.ents) == nil then drop_chunk(chunk) end
 end
 
+local function relocate(unit, entity)
+	local tracked = S.units[unit] ~= nil
+	if tracked then remove(unit) end
+	if not entity.valid then return end
+	if entity.force_index == S.neutral then apply(entity, true)
+	else add(entity, tracked) end
+end
+
+-- A silent teleport has no event. Rotate through one owner per sampled chunk,
+-- not every machine each tick. Rebind only after the dense-list slice is done.
+step = function()
+	local list, i, moved = S.list, S.cursor
+	local n = #list
+	for _ = 1, ceil(n / SLICES) do
+		if i > n then i = 1 end
+		local chunk = list[i]
+		if chunk.surface.valid then check(chunk) end
+		local entries, last = chunk.ents, chunk.last_unit
+		local unit, entity = next(entries, last and entries[last] and last or nil)
+		if not unit then unit, entity = next(entries) end
+		chunk.last_unit = unit
+		if entity and not belongs(entity, chunk) then
+			moved = moved or {}
+			moved[unit] = entity
+		end
+		i = i + 1
+	end
+	S.cursor = i
+	if moved then
+		for unit, entity in pairs(moved) do relocate(unit, entity) end
+	end
+end
+
 local function rebuild()
 	storage.CW_AirFilterTable = nil -- registry of 9.1.4 and earlier
 	local neutral = game.forces.neutral.index
@@ -194,9 +229,10 @@ end
 -- AbandonedRuins claim tool: a neutral ruins machine becomes the player's.
 local function on_force_changed(event)
 	local entity = event.entity
-	if S and entity and entity.valid and NAME_SET[entity.name] and entity.force_index ~= S.neutral then
-		add(entity)
-	end
+	if not (S and entity and entity.valid and NAME_SET[entity.name]) then return end
+	local unit = entity.unit_number
+	local chunk = S.units[unit]
+	if not chunk or not belongs(entity, chunk) then relocate(unit, entity) end
 end
 
 -- The provider generates its event ID for this load. A saved ID may be invalid
@@ -230,17 +266,7 @@ remote.add_interface("carbon-capture2", {
 script.on_event(defines.events.script_raised_teleported, function(event)
 	local entity = event.entity
 	if not (S and entity and entity.valid and NAME_SET[entity.name]) then return end
-	local unit = entity.unit_number
-	local chunk = S.units[unit]
-	if entity.force_index == S.neutral then
-		if chunk then remove(unit) end
-		apply(entity, true)
-		return
-	end
-	if chunk and entity.surface_index == chunk.index
-		and chunk_key(entity.position) == chunk.key then return end
-	if chunk then remove(unit) end
-	add(entity, chunk ~= nil)
+	on_force_changed(event)
 end, FILTER)
 
 -- A save of 9.1.4 or earlier loaded without a configuration change (same mod version) has no
@@ -275,9 +301,17 @@ end)
 script.on_event(defines.events.on_pre_surface_deleted, function(event)
 	local chunks = S and S.surfaces[event.surface_index]
 	if not chunks then return end
-	local drop = {}
-	for _, chunk in pairs(chunks) do drop[#drop + 1] = chunk end
+	local drop, moved = {}, {}
+	for _, chunk in pairs(chunks) do
+		drop[#drop + 1] = chunk
+		for unit, entity in pairs(chunk.ents) do
+			if entity.valid and entity.surface_index ~= event.surface_index then moved[unit] = entity end
+		end
+	end
 	for i = 1, #drop do drop_chunk(drop[i]) end
+	for _, entity in pairs(moved) do
+		if entity.force_index ~= S.neutral then add(entity, true) else apply(entity, true) end
+	end
 end)
 
 script.on_init(function()

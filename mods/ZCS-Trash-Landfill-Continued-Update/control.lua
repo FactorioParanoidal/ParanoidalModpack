@@ -1,4 +1,4 @@
--- ZCS Trash Landfill - control.lua (Factorio 2.0)
+-- ZCS Trash Landfill - control.lua (Factorio 2.1)
 -- Every period each landfill destroys its next non-empty slot and emits pollution.
 
 local TICKS_PER_SECOND = 60
@@ -35,6 +35,38 @@ local function cfg()
   return storage.cfg
 end
 
+-- Timers in storage remain authoritative. Bucket deadlines by the existing
+-- one-second scan boundaries; never round the timer used by a setting change.
+local function schedule(unit, data, earliest)
+  local due = math.max(earliest, data.next_tick or earliest)
+  local tick = math.ceil(due / CHECK_INTERVAL) * CHECK_INTERVAL
+  local agenda = storage.landfill_agenda
+  local bucket = agenda[tick] or {}
+  bucket[unit] = true
+  agenda[tick], data.scan_tick = bucket, tick
+end
+
+local function forget(unit)
+  local data = storage.landfills[unit]
+  if not data then return end
+  local agenda = storage.landfill_agenda
+  local bucket = agenda and data.scan_tick and agenda[data.scan_tick]
+  if bucket then
+    bucket[unit] = nil
+    if not next(bucket) then agenda[data.scan_tick] = nil end
+  end
+  storage.landfills[unit] = nil
+end
+
+local function rebuild_agenda(tick)
+  storage.landfill_next_check = nil
+  storage.landfill_agenda = {}
+  for unit, data in pairs(storage.landfills) do
+    if data.entity and data.entity.valid then schedule(unit, data, tick)
+    else storage.landfills[unit] = nil end
+  end
+end
+
 -- =============== Registration =================
 
 -- Adds a landfill; an existing record keeps its slot pointer and timer.
@@ -53,10 +85,7 @@ local function register_landfill(entity)
       start_tick = now,
       next_tick = now + cfg().consume_period_ticks,
     }
-    local due = storage.landfills[unit].next_tick
-    if storage.landfill_next_check and due < storage.landfill_next_check then
-      storage.landfill_next_check = due
-    end
+    if storage.landfill_agenda then schedule(unit, storage.landfills[unit], now) end
   end
   -- Covers removal without events (destroy() without raise_destroy).
   script.register_on_object_destroyed(entity)
@@ -78,10 +107,12 @@ end
 -- =============== Lifecycle =================
 
 local function init()
-  storage.landfill_next_check = nil
+  storage.landfill_agenda = nil
   storage.landfills = storage.landfills or {}
   read_settings()
   repopulate_from_world()
+  -- The tick at which a save was made may have already been processed.
+  rebuild_agenda(game.tick + 1)
 end
 
 script.on_init(init)
@@ -92,7 +123,6 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(e)
   if e.setting == SETTINGS.per_item or e.setting == SETTINGS.exponent or e.setting == SETTINGS.cap then
     read_settings()
   elseif e.setting == SETTINGS.period then
-    storage.landfill_next_check = nil
     read_settings()
     local now = game.tick
     local new_period = storage.cfg.consume_period_ticks
@@ -108,6 +138,9 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(e)
         d.cycle_period = new_period
         d.remaining_at_start = remaining
         d.next_tick = now + math.max(1, math.floor(new_period * remaining))
+        -- No due bucket is moved past the current tick. Rebuild lazily at
+        -- the next worker invocation, including old saves without an index.
+        storage.landfill_agenda = nil
       end
     end
   end
@@ -115,6 +148,7 @@ end)
 
 script.on_event(defines.events.on_built_entity, on_built, NAME_FILTER)
 script.on_event(defines.events.on_robot_built_entity, on_built, NAME_FILTER)
+script.on_event(defines.events.on_space_platform_built_entity, on_built, NAME_FILTER)
 script.on_event(defines.events.script_raised_built, on_built, NAME_FILTER)
 script.on_event(defines.events.script_raised_revive, on_built, NAME_FILTER)
 script.on_event(defines.events.on_entity_cloned, on_built, NAME_FILTER)
@@ -122,7 +156,7 @@ script.on_event(defines.events.on_entity_cloned, on_built, NAME_FILTER)
 -- Mined, died, script destroy and destroy() without raise all end here.
 script.on_event(defines.events.on_object_destroyed, function(e)
   if e.type == defines.target_type.entity and storage.landfills then
-    storage.landfills[e.useful_id] = nil
+    forget(e.useful_id)
   end
 end)
 
@@ -152,7 +186,7 @@ local function consume(ent, data, c)
   if c.cap > 0 and total > c.cap then total = c.cap end
 
   stack.clear()
-  if total > 0 then
+  if total > 0 and ent.surface.pollutant_type then
     ent.surface.pollute(ent.position, total, ENTITY_NAME)
   end
   data.slot_index = index % size + 1
@@ -162,24 +196,23 @@ script.on_nth_tick(CHECK_INTERVAL, function()
   local landfills = storage.landfills
   if not landfills then return end
   local tick = game.tick
-  -- A stale lower bound after a removal merely causes one early scan.
-  if storage.landfill_next_check and tick < storage.landfill_next_check then return end
-  local c, earliest = cfg(), nil
-
-  for unit, data in pairs(landfills) do
-    local ent = data.entity
-    if not (ent and ent.valid) then
-      landfills[unit] = nil
-    elseif data.next_tick and data.next_tick > tick then
-      if not earliest or data.next_tick < earliest then earliest = data.next_tick end
-    else
-      if data.next_tick then consume(ent, data, c) end
-      data.start_tick = tick
-      data.next_tick = tick + c.consume_period_ticks
-      data.cycle_period = nil
-      data.remaining_at_start = nil
-      if ent.valid and (not earliest or data.next_tick < earliest) then earliest = data.next_tick end
+  if not storage.landfill_agenda then rebuild_agenda(tick) end
+  local bucket = storage.landfill_agenda[tick]
+  if not bucket then return end
+  storage.landfill_agenda[tick] = nil
+  local c = cfg()
+  for unit in pairs(bucket) do
+    local data = landfills[unit]
+    if data and data.scan_tick == tick then
+      local ent = data.entity
+      if ent and ent.valid then
+        if data.next_tick then consume(ent, data, c) end
+        data.start_tick, data.next_tick = tick, tick + c.consume_period_ticks
+        data.cycle_period, data.remaining_at_start = nil, nil
+        schedule(unit, data, tick)
+      else
+        landfills[unit] = nil
+      end
     end
   end
-  storage.landfill_next_check = earliest
 end)
