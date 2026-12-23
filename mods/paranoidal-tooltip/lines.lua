@@ -38,7 +38,9 @@ local function main_product(recipe, index)
   -- An empty string explicitly requests a separate card, even for one product.
   local main, results = recipe.main_product, recipe.results
   if main == "" or not results then return end
-  if not main and (#results ~= 1 or results[1].name ~= recipe.name) then return end
+  -- A sole result is the implicit main product even when the recipe has a
+  -- different ID. Card identity is checked separately for Factoriopedia.
+  if not main and #results ~= 1 then return end
   local found
   for _, result in ipairs(results) do
     if not main or result.name == main then

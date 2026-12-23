@@ -1,18 +1,78 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
-  Features:
-    - Add named team presets to the turret priority panel. Choose an Alt-mode icon, copy links with settings and blueprints, and confirm before updating all linked turrets.
   Bugfixes:
+    - Bob's Mk 2 passive provider, active provider, buffer, requester and storage chest recipes now add the matching Angel's chest only when that item exists. Missing optional chests no longer cause ingredient errors. Each Mk 3 recipe still uses its own Mk 2 chest.
+    - Stopped passing the ore powderizer technology ID to the ingredient helpers for the Mk 2 powderizer. Keep the cost set by Angel's recipe builder instead of doubling the Mk 1 input. The Mk 3 recipe still requires two Mk 2 machines.
     - Include turret ghosts in preset editing, updates and Alt-mode icons. Keep team links through clipboard copies, ghost construction and pastes across surfaces. Move preset icons above the native target strip.
     - Refresh the expanded panel after native target edits, reordering and changes to the priority-only switch.
-  Changes:
-    - Keep the static Nauvis field guide from Paranoidal Alien Biomes in Tips and Tricks.
+    - Transfer both the team preset link and the air target undo record by source unit when HeroTurretRedux replaces a turret or its ranked ghost.
+    - Keep unpublished priorities and the local anti-flyer undo across matching fast replacements. Store each linked turret's own undo with the blueprint revision, not the publisher's undo.
+    - Leave post-build health and energy changes intact when HeroTurretRedux turns a turret. Let synchronous clones inherit the remaining deployment delay as soon as the replacement is identified.
+    - Apply the satellite flight computer and thruster bills only after registering the rocket control unit. Bob's ingredient validation no longer rejects both bills and leaves the interim processor costs in place.
+    - Apply the existing 12/16 pellet counts and 36-tile projectile range to the nested shotgun actions in Factorio 2.1. Keep the muzzle flash separate, the 2.1 spread and the gun's targeting range unchanged.
+    - Correct the catalytic water separation comment and point to the final writer of the burner mechanics research time. No changes to prices, yields or fuel values.
+    - Keep native loader cargo on failed capture and recheck ownership after closing a viewer. Carry pending spill anchors across force merges. Match worker quality on reconciliation and retire only the corresponding temporary worker when cloning a pair.
+    - Recover local cargo from the temporary loader before handing its shell to a native clone. Keep the cloned belt contents separate and restore the old belt if retirement fails.
+    - Preserve the construction site's actual unlock owner when ordering silo grants in the RCU integration. Do not infer the site unlock from a hidden silo alone.
+    - Preserve another active window during turret rotation and stop using the replacement if a synchronous GUI handler removes or reassigns it.
+    - Apply casting batch changes to matching fixed item and fluid rows together. Keep co-products, shared donor bills and ambiguous or probabilistic batches intact.
+    - Protect finite research transfers from disabled recipients and incomplete cracking, PCP and early electronics gates. Keep the electric lab unlock when replacing the Bob gate.
+    - Keep the rocket silo's RCU prerequisites when area drills are switched off. Reorder its grants only after the finite research definition was installed.
+    - Prepare the MK4 and MK5 pumpjack bills together and replace only the single five-gear slot in the first upgraded drill when installing its head.
+    - Leave original unlocks in place when an early Angel research definition or a bio colour split cannot be installed. Keep the two Okarinome alternatives independent.
+    - Retire yield module reverse unlocks without editing shared research lists. Keep the Santa ray catch separate from extra drops and inherited placement data.
+    - Change the named chemical and utility pack yields without overwriting co-products. Apply the utility batch size and time with the accepted bill only.
+    - Restrict mixer tier overrides to the original recipe families. Tie the late fluid variants to a registered machine, category and research, and isolate roll icons, furnace emissions and chrome/manganese unlocks.
+    - Detach assembler and hand crafting categories before adding the legacy drill bit and resin routes. Reuse an existing hand-only category.
+    - Restrict incompatible flame fuel cleanup to the internal gun buffer of the known two-storage layout. Use the wagon's own late fuel list even with custom profiles disabled.
+    - Report an invalid discharged pack on MU and high-end battery locomotives without warning about unrelated fuel in a mixed burner.
+    - Keep the two ordinary heavy armour tiers gridless when the donor is reskinned. Respect the forced Petrochem choices when setting Bob machine defaults.
+    - Preserve non-pollution emissions and other lab research effects. Keep ERP inputs exclusive and omit unregistered science from the super labs.
+    - Check lab inputs by item ID, not just tool prototypes. Both super labs accept the combination of base and alien packs required by Yuoki armour in Factorio 2.1.
+    - Rescale complete reciprocal container families only. Match energy by the fluid, return container and actual volume per package.
+    - Include research-locked hidden productive processes in the reverse-route exclusion and size the non-Space Age recycler outputs for the generated bills.
+    - Preserve unlock details across ordered and global research transfers. Advance quality processors only with their actual module consumers.
+    - Reconcile the AAI lab trigger and duplicate lab input only for matching prototypes. Keep live pole gates, optional platform parents and existing fluid mining effects.
+    - Keep the six mining fluid schedules and the dry infinite coal exception independent of shared mining tables.
+    - Keep the native equipment research path if required samples or parents are absent. Route vehicle port component requirements to the modular technology when there are no combined ports.
+    - Apply the finite Beta 8 gates and matching prices together. Preserve triggers when changing only parents, and keep satellite launch available if space research cannot be converted.
+    - Split Bio Industries research from donor artwork only. Regroup Angel biology and sodium unlocks without erasing unlisted effects, and keep the original owner when another mod still needs it.
+    - Scale filling and emptying as one family. Derive fuel from matching reciprocal batches rather than incidental fluid by-products.
+    - Follow research triggers, loot, launch and spoilage products when retiring material branches. Propagate retention through live dependencies only.
+    - Skip zero yields and ownerless conversions when selecting reverse routes. Keep explicit auto-recycling exceptions local to the generator.
+    - Prepare the Bio Industries, fuel and sand substitutions at their own stages. Combine duplicate costs, keep separate product rolls and update research references before retiring item aliases.
+    - Scale barrel batches on private rows. Do not infer a guaranteed fuel amount from a variable or zero yield.
+    - Keep the existing research owners of the common fuel recipes and remove the obsolete cell unlock without modifying a shared effect list.
+    - Move the quality processor unlocks together without changing unrelated research effects. Keep item and fluid inputs separate during the module tier shift.
+    - Use engine roll probabilities in quality lessons, distinguish actual upgrades from chain probabilities and include higher grades in both histograms.
+    - Show the control post's chance and cooldown, and derive the production mode illustration from module counts, machine speed and recipe time.
+    - Reserve mixed recycling recipes for their original owners. Do not choose hidden research as a decomposition source or leave unlocks targeting discarded pure reverse recipes.
+    - Keep the original crafting time if the complete Miles machine ingredient list cannot be installed.
+    - Isolate ammunition and turret actions, apply shell parameters to each delivery form, and derive the W93 base tracking and firing arc tooltip from the pack's turret parameters.
+    - Pass W93 firing arcs and tracking speeds as strings so Factorio can load the turret item descriptions.
+    - Bind HeroTurretRedux deployment exemptions and priority-list undo records to individual turret replacements instead of the next matching build. Copy independent undo records on clone.
+    - Respect a superseding script status when a turret's deployment timer expires.
   Graphics:
+    - Removed five redirects to missing technology icons. Gold and tin casting and chrome, gold and tin smelting now keep the original Reskins artwork when no later icon replaces it. The separate chrome casting override and chemical element cards are unchanged.
+    - Removed five obsolete menu icon copies outside the active layouts and shared highlight lists. Optional icon owners and fallback choices are unchanged.
+    - Removed obsolete embedded Bio Industries icons, sounds and the old crusher research picture. Kept all displayed tiers, inherited artwork, menu layers and current ground pictures.
+    - Retired old station sheets and unused rail, upgrade, charger and ironworks artwork. Kept the JunkTrain and BatteryElectricTrain variants and the five selected research icons.
+    - Removed obsolete component, pump and numeral icons. The active science discs, all three rail support markers and the original offshore pump are unchanged.
+    - Removed leftover KaoExtended images and locale entries for retired belts, components, research and ore conversion. Angel's slag recipes and their labels are unchanged.
+    - Removed four obsolete pre-rendered Prismatic belt sheets and an unused projectile sprite. Both basic belt frame counts and the current artillery artwork are unchanged.
     - Replace the welcome and railway pictures with animated lessons. Show the four Angel's ore workshops with their original unlock triggers.
     - Resolve shared Reskins icons in the atlas pass. Retire only unreferenced generated effects of removed machines, preserving dependencies of surviving skins.
     - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
     - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
   Changes:
+    - Place Helion from Paranoidal Nuclear next to the MK III reactor in the Production tab when available.
+    - Keep the static Nauvis field guide from Paranoidal Alien Biomes in Tips and Tricks.
+    - Removed an unused prerequisite helper, a stale commented Picker Dollies call and the empty, unreferenced module-contact file.
+    - Removed the two English names for the discontinued nitinol pipes.
+    - Register bob-cobalt-steel-alloy-x once instead of twice with identical fields. Its recipe, unlock and menu position are unchanged.
+    - Recognise renamed Blueprint Sandboxes when checking a launch or updating rail power. Reconcile supports after force mergers and discard duplicate pole clones.
+    - Place death markers at the physical position. Apply the starting resource multiplier in the chunk containing the resource centre.
+    - Apply the existing mining fluid rules to current Bob bauxite and rutile IDs. Keep the specific acid and time of every present infinite Angel ore when another variant is absent.
     - Match Bob's product names and ranged amounts in paralib. Handle absent prerequisites, malformed lists and missing recipes without indexing nil.
     - Keep the legacy Extended Angels washer outlet compatible with 2.1; the active four-tier adjustment remains separate.
     - Bake induction furnace ports into both hull orientations, including the second input on tier 4. Keep shadows separate.
@@ -113,6 +173,7 @@ Version: 8.1.32
     - Kept recipe-only artwork off manganese oxide, fertilizer, uranium fuel cells, Krutag DNA and sand molds.
     - Distinguished phosphoric acid, coolant filtration and seeded/catalytic centrifuging with recipe-only ingredient badges. Gave the two sodium phosphates, casting powders and narrow ultimate loading crane distinct item and recipe icons. W93 uranium rounds keep their weapon badges on belts and on the ground without losing their glow.
   Features:
+    - Add named team presets to the turret priority panel. Choose an Alt-mode icon, copy links with settings and blueprints, and confirm before updating all linked turrets.
     - Add the Helmod Tips and Tricks course: animated production planning, inputs and belt throughput, and an advanced reference with EN/RU text.
     - Add native circuit connectors to alloy mixers, the Beta 8 lab variants and module lab, all five liquid-fuel boilers, the dew-point aggregator and charger 4. Fit the sockets to the pack's mixer, lab and charger graphics and keep the electrowinning MK3 connector inherited from MK2.
     - Bio farm, greenhouse and bioreactor upgrades keep their native circuit connector in the same place across all three tiers. Wooden pipes do not take circuit wires; the ordinary wooden pipe no longer inherits the iron pipe's circuit connector.
