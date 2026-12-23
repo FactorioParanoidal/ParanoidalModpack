@@ -4,6 +4,7 @@ local S = {}
 S.mod = "PickupTower-reforged"
 S.base = "pickup-tower"
 S.show_setting = "pickup-tower-show-range"
+S.exact_signal = "pickup-tower-exact-quality"
 
 -- radius: half side of the picked square in tiles (scaled by the chest quality's range_multiplier);
 -- interval: seconds between pickups; power: watts.

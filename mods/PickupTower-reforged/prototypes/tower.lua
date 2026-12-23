@@ -54,7 +54,17 @@ end
 
 local RESISTANCES = {{type = "fire", percent = 90}, {type = "impact", percent = 60}}
 
-local list = {}
+-- A dedicated virtual signal leaves existing mixed-quality networks unchanged.
+local list = {{
+  type = "virtual-signal",
+  name = S.exact_signal,
+  subgroup = "virtual-signal",
+  order = "z[pickup-tower-exact-quality]",
+  icons = {
+    {icon = G .. "icons/pickup-tower.png", icon_size = 128},
+    {icon = "__base__/graphics/icons/signal/signal-equal.png", icon_size = 64, scale = 0.25, shift = {8, 8}},
+  },
+}}
 local animation, provider = chest_animation()
 
 for tier, spec in ipairs(S.tiers) do
@@ -83,6 +93,7 @@ for tier, spec in ipairs(S.tiers) do
     icons = tier_icons,
     localised_description = desc,
     logistic_mode = "passive-provider",
+    render_not_in_network_icon = false, -- Robots are optional; only the radar needs power.
     flags = {"placeable-player", "player-creation"},
     minable = {mining_time = 0.5, result = name},
     fast_replaceable_group = "pickup-tower",

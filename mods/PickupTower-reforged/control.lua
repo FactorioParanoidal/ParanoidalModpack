@@ -6,9 +6,10 @@
 -- storage.by_radar[radar unit] = chest unit
 -- storage.views[player index].by_unit[chest unit] = shared range render object while building
 -- storage.hover[player index] = render object      -- range of the hovered tower
+-- storage.watching[player index] = true            -- recheck only visible tower statuses
 local S = require("shared")
 
-local collect = require("pickup")
+local pickup = require("pickup")
 local TEXT_KINDS = 6        -- item kinds listed in the pickup text
 local TEXT_REACH = 32       -- the text is shown to players within radius + this many tiles
 local RANGE_COLOR = {r = 0.125, g = 0.05, b = 0.05, a = 0.05}
@@ -178,21 +179,30 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Registry
 
-local retry_radars
-local retry_live = false
+local maintain
+local maintenance_live = false
 
-local function sync_retry()
-  local want = storage.radar_retry and next(storage.radar_retry) ~= nil or false
-  if want ~= retry_live then
-    retry_live = want
-    script.on_nth_tick(60, want and retry_radars or nil)
+local function sync_maintenance()
+  local want = storage.towers and next(storage.towers) ~= nil or false
+  if want ~= maintenance_live then
+    maintenance_live = want
+    script.on_nth_tick(60, want and maintain or nil)
   end
 end
 
-local function remove_retry(rec)
-  if storage.radar_retry then storage.radar_retry[rec.chest_unit] = nil end
-  if storage.radar_retry_cursor == rec.chest_unit then storage.radar_retry_cursor = nil end
-  sync_retry()
+-- Cursors point to the NEXT record, including when a successful retry removes itself.
+local function unlink(records, cursor, unit)
+  if not (records and records[unit]) then return end
+  if storage[cursor] == unit then storage[cursor] = next(records, unit) end
+  records[unit] = nil
+end
+
+local function turn(records, cursor)
+  local unit = storage[cursor]
+  if not (unit and records[unit]) then unit = next(records) end
+  if not unit then return end
+  storage[cursor] = next(records, unit)
+  return records[unit]
 end
 
 -- Rebind only this tower's shared rectangle. A render object belongs to its
@@ -206,7 +216,8 @@ local function sync_location(rec)
     unindex_tower(rec)
     if storage.towers_by_surface then index_tower(storage.towers_by_surface, unit, rec) end
   end
-  if moved or rec.force_index then rec.pickup_sweep = nil end
+  local changed = moved or rec.force_index ~= nil
+  if changed then rec.pickup_sweep = nil end
   rec.surface_index, rec.force_index = surface, force
   if rec.range_view then rec.range_view.destroy() end
   rec.range_view, rec.range_players = nil, nil
@@ -223,6 +234,32 @@ local function sync_location(rec)
       show_view(player)
     end
   end
+  for index, obj in pairs(storage.hover) do
+    local player = game.get_player(index)
+    if not obj.valid or not player or ((player.selected == chest or player.selected == rec.radar)
+        and (player.surface_index ~= surface or player.force_index ~= force)) then hide_hover(index) end
+  end
+  return changed
+end
+
+local function aligned(rec, pos, surface, force)
+  local radar = rec.radar
+  if not (radar and radar.valid) or rec.x ~= pos.x or rec.y ~= pos.y
+      or radar.surface_index ~= surface or radar.force_index ~= force then return false end
+  local actual, previous = radar.position, rec.radar_position
+  if previous then return actual.x == previous.x and actual.y == previous.y end
+  -- Old records have no position snapshot. Allow one unit of map precision.
+  return actual.x == pos.x and math.abs(actual.y - pos.y - 0.01) <= 1/256
+end
+
+local function bind_radar(rec, radar)
+  radar.destructible = false
+  rec.radar, rec.radar_unit = radar, radar.unit_number
+  rec.radar_position = radar.position
+  rec.radar_warned = nil
+  storage.by_radar[rec.radar_unit] = rec.chest_unit
+  script.register_on_object_destroyed(radar)
+  unlink(storage.radar_retry, "radar_retry_cursor", rec.chest_unit)
 end
 
 local function place_radar(rec)
@@ -235,27 +272,19 @@ local function place_radar(rec)
     create_build_effect_smoke = false,
   }
   if not (radar and radar.valid) then
-    rec.radar, rec.radar_unit = nil, nil
+    rec.radar, rec.radar_unit, rec.radar_position = nil, nil, nil
     storage.radar_retry = storage.radar_retry or {}
     storage.radar_retry[rec.chest_unit] = rec
     if not rec.radar_warned then
       log("Pickup Tower: radar creation failed for tower " .. rec.chest_unit .. "; retry scheduled")
       rec.radar_warned = true
     end
-    sync_retry()
-    return false
+    return
   end
-  radar.destructible = false
-  rec.radar, rec.radar_unit = radar, radar.unit_number
-  rec.radar_position = radar.position
-  rec.radar_warned = nil
-  storage.by_radar[rec.radar_unit] = rec.chest_unit
-  script.register_on_object_destroyed(radar)
-  remove_retry(rec)
-  return true
+  bind_radar(rec, radar)
 end
 
-local function add_tower(chest)
+local function add_tower(chest, old)
   local unit = chest.unit_number
   if storage.towers[unit] then return end
   local tier = TOWER[chest.name]
@@ -267,12 +296,19 @@ local function add_tower(chest)
   storage.towers[unit] = rec
   if storage.towers_by_surface then index_tower(storage.towers_by_surface, unit, rec) end
   script.register_on_object_destroyed(chest)
-  place_radar(rec)
+  if old and old.chest == chest and old.tier == tier and aligned(old, chest.position, rec.surface_index, rec.force_index)
+      and old.radar.name == S.radar(tier) and not storage.by_radar[old.radar.unit_number] then
+    rec.x, rec.y = old.x, old.y
+    if old.radius == rec.radius then rec.pickup_sweep = old.pickup_sweep end
+    bind_radar(rec, old.radar)
+  else
+    place_radar(rec)
+  end
+  if not maintenance_live then sync_maintenance() end
 
-  local force, surface = chest.force, chest.surface
   for index, view in pairs(storage.views) do
     local player = game.get_player(index)
-    if player and player.connected and player.force == force and player.surface == surface then
+    if player and player.connected and player.force_index == rec.force_index and player.surface_index == rec.surface_index then
       if view.by_unit then view.by_unit[unit] = add_viewer(rec, index)
       else show_view(player) end -- Upgrade a legacy view on demand.
     end
@@ -282,13 +318,13 @@ end
 local function drop_radar(rec)
   if rec.radar_unit then storage.by_radar[rec.radar_unit] = nil end
   if rec.radar and rec.radar.valid then rec.radar.destroy() end
-  rec.radar, rec.radar_unit = nil, nil
+  rec.radar, rec.radar_unit, rec.radar_position = nil, nil, nil
 end
 
 local function remove_tower(unit)
   local rec = storage.towers[unit]
   if not rec then return end
-  storage.towers[unit] = nil
+  unlink(storage.towers, "tower_cursor", unit)
   unindex_tower(rec)
   if rec.range_view then rec.range_view.destroy() end
   for _, view in pairs(storage.views) do
@@ -299,72 +335,48 @@ local function remove_tower(unit)
       by_unit[unit] = nil
     end
   end
-  remove_retry(rec)
+  unlink(storage.radar_retry, "radar_retry_cursor", unit)
   drop_radar(rec)
+  sync_maintenance()
 end
 
--- Failure-only work: one pending tower per second, round-robin until it recovers.
-retry_radars = function()
-  local queue = storage.radar_retry
-  if not queue then sync_retry(); return end
-  local key = next(queue, storage.radar_retry_cursor)
-  if not key then key = next(queue) end
-  if key then
-    storage.radar_retry_cursor = key
-    local rec = queue[key]
-    if storage.towers[key] ~= rec then
-      remove_retry(rec)
-    elseif not rec.chest.valid then
-      remove_tower(key)
-    else
-      place_radar(rec)
-    end
+local function follow_chest(rec)
+  local chest = rec.chest
+  local changed = sync_location(rec)
+  if not changed and aligned(rec, chest.position, rec.surface_index, rec.force_index) then
+    if not rec.radar_position then rec.radar_position = rec.radar.position end
+    return true
   end
-  sync_retry()
-end
-
-local function follow_chest(rec, radar_moved)
-  local chest, radar = rec.chest, rec.radar
-  sync_location(rec)
-  if not (radar and radar.valid) then return false end -- destruction callback or placement retry owns recovery
-  local pos, actual, previous = chest.position, radar.position, rec.radar_position
-  local other_surface, other_force = radar.surface_index ~= chest.surface_index, radar.force ~= chest.force
-  if other_force then radar.force = chest.force end
-  if other_surface or radar_moved or pos.x ~= rec.x or pos.y ~= rec.y
-      or (previous and (actual.x ~= previous.x or actual.y ~= previous.y)) then
-    rec.pickup_sweep = nil
-    rec.x, rec.y = pos.x, pos.y
-    if not radar.teleport({pos.x, pos.y + 0.01}, chest.surface, false, false) then
-      drop_radar(rec)
-      place_radar(rec)
-      return false -- A replacement has not paid for a scan yet.
-    end
-    rec.radar_position = radar.position
-    -- Even on the same surface the old location can have a different power
-    -- supply. A movement notification only reconciles; a scan must stop here.
-    return false
-  elseif not previous then
-    rec.radar_position = actual
+  rec.pickup_sweep = nil
+  if not (storage.radar_retry and storage.radar_retry[rec.chest_unit]) then
+    -- Progress is read-only. Recreate a displaced radar so the destination
+    -- cannot spend a scan (or partial charge) from a different network.
+    drop_radar(rec)
+    place_radar(rec)
   end
-  -- A scan just paid for on another surface or by another owner is not a
-  -- collection pass on the destination network.
-  return not other_surface and not other_force
+  return false
 end
 
--- Full rebuild: every placed tower gets a fresh record and radar; stray radars are removed.
+-- Only init/configuration searches surfaces. Retain aligned pairs and their charge.
 local function rebuild()
   for index in pairs(storage.views) do hide_view(index) end
   for index in pairs(storage.hover) do hide_hover(index) end
+  local old = storage.towers
   storage.towers, storage.by_radar, storage.towers_by_surface = {}, {}, {}
-  storage.radar_retry, storage.radar_retry_cursor = {}, nil
-  sync_retry()
-  local towers, radars = {}, {}
-  for name in pairs(TOWER) do towers[#towers + 1] = name end
-  for name in pairs(RADAR) do radars[#radars + 1] = name end
+  storage.radar_retry, storage.radar_retry_cursor, storage.tower_cursor = {}, nil, nil
+  local names = {}
+  for i, filter in ipairs(all_filter) do names[i] = filter.name end
   for _, surface in pairs(game.surfaces) do
-    for _, radar in pairs(surface.find_entities_filtered{name = radars}) do radar.destroy() end
-    for _, chest in pairs(surface.find_entities_filtered{name = towers}) do add_tower(chest) end
+    local radars = {}
+    for _, entity in pairs(surface.find_entities_filtered{name = names}) do
+      if TOWER[entity.name] then add_tower(entity, old[entity.unit_number])
+      else radars[#radars + 1] = entity end
+    end
+    for _, radar in ipairs(radars) do
+      if radar.valid and not storage.by_radar[radar.unit_number] then radar.destroy() end
+    end
   end
+  sync_maintenance()
 end
 
 local function init_storage()
@@ -378,9 +390,7 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Pickup
 
-local function announce(rec, pos, got, kinds, more)
-  local players = rec.chest.force.connected_players
-  if #players == 0 then return end
+local function pickup_text(got, kinds, more)
   local parts = {}
   for i = 1, kinds do
     local g = got[i]
@@ -391,16 +401,21 @@ local function announce(rec, pos, got, kinds, more)
     end
   end
   if more then parts[#parts + 1] = "…" end
-  local text = table.concat(parts, " ")
-  local surface = rec.chest.surface
+  return table.concat(parts, " ")
+end
+
+local function announce(rec, pos, got, kinds, more)
+  local players = rec.chest.force.connected_players
+  local text
   local reach = rec.radius + TEXT_REACH
   reach = reach * reach
   for _, player in pairs(players) do
-    if player.surface == surface then
+    if player.surface_index == rec.surface_index then
       local p = player.position
       local dx, dy = p.x - pos.x, p.y - pos.y
       if dx * dx + dy * dy <= reach then
-        player.create_local_flying_text{text = text, position = pos, surface = surface}
+        text = text or pickup_text(got, kinds, more)
+        player.create_local_flying_text{text = text, position = pos, surface = rec.chest.surface}
       end
     end
   end
@@ -411,22 +426,14 @@ end
 
 local function on_built(e)
   local entity = e.entity or e.destination
-  if entity and entity.valid and TOWER[entity.name] then add_tower(entity) end
+  if not (entity and entity.valid) then return end
+  if TOWER[entity.name] then add_tower(entity)
+  elseif RADAR[entity.name] and not storage.by_radar[entity.unit_number] then entity.destroy() end
 end
 
 local function on_removed(e)
   local entity = e.entity
   if entity and entity.valid then remove_tower(entity.unit_number) end
-end
-
-local function on_cloned(e)
-  local entity = e.destination
-  if not (entity and entity.valid) then return end
-  if RADAR[entity.name] then
-    if not storage.by_radar[entity.unit_number] then entity.destroy() end
-  elseif TOWER[entity.name] then
-    add_tower(entity)
-  end
 end
 
 local function on_moved(entity)
@@ -435,7 +442,8 @@ local function on_moved(entity)
   local unit = entity.unit_number
   if radar then unit = storage.by_radar[unit] elseif not TOWER[entity.name] then return end
   local rec = unit and storage.towers[unit]
-  if rec and rec.chest.valid and (not radar or rec.radar == entity) then follow_chest(rec, radar) end
+  if rec and rec.chest.valid and (not radar or rec.radar == entity) then follow_chest(rec)
+  elseif not rec and not radar then add_tower(entity) end
 end
 
 local function on_destroyed(e)
@@ -465,27 +473,74 @@ local function on_scanned(e)
   elseif not rec.chest.valid then
     remove_tower(unit)
   elseif rec.radar == radar and follow_chest(rec) then
-    collect(rec, carries_data, TEXT_KINDS, announce)
+    rec.inspected = e.tick
+    pickup.collect(rec, carries_data, TEXT_KINDS, announce)
+  end
+end
+
+local function inspect(entity)
+  if not (entity and entity.valid) then return end
+  local name = entity.name
+  local rec
+  if TOWER[name] then
+    local unit = entity.unit_number
+    if not storage.towers[unit] then add_tower(entity) end -- silent script build
+    rec = storage.towers[unit]
+  elseif RADAR[name] then
+    rec = storage.towers[storage.by_radar[entity.unit_number]]
+  end
+  if not (rec and rec.chest.valid) then return end
+  if rec.inspected ~= game.tick then
+    rec.inspected = game.tick
+    pickup.inspect(rec)
+  end
+  return rec
+end
+
+local function watch(index, entity)
+  local rec = inspect(entity)
+  if rec then
+    storage.watching = storage.watching or {}
+    storage.watching[index] = true
+    return rec
+  end
+end
+
+-- A silent teleport from an unpowered network cannot be detected by a scan.
+-- Walk only the registry, at most 32 pairs and one failed placement per second.
+maintain = function()
+  local queue = storage.radar_retry
+  local rec = queue and turn(queue, "radar_retry_cursor")
+  if rec then
+    if storage.towers[rec.chest_unit] ~= rec then unlink(queue, "radar_retry_cursor", rec.chest_unit)
+    elseif not rec.chest.valid then remove_tower(rec.chest_unit)
+    else place_radar(rec) end
+  end
+  local budget = math.min(32, math.ceil(table_size(storage.towers) / 30))
+  for _ = 1, budget do
+    local tower = turn(storage.towers, "tower_cursor")
+    if not tower then break end
+    if tower.chest.valid then follow_chest(tower) else remove_tower(tower.chest_unit) end
+  end
+  if not storage.watching then return end
+  for index in pairs(storage.watching) do
+    local player = game.get_player(index)
+    local selected, opened
+    if player and player.connected then
+      selected = inspect(player.selected)
+      if player.opened_gui_type == defines.gui_type.entity then opened = inspect(player.opened) end
+    end
+    if not (selected or opened) then storage.watching[index] = nil end
   end
 end
 
 local function update_hover(player)
   local index = player.index
   hide_hover(index)
-  if not player.connected or storage.views[index] or not shows(player) then return end
-  local selected = player.selected
-  if not selected then return end
-  local name = selected.name
-  local unit
-  if TOWER[name] then
-    unit = selected.unit_number
-  elseif RADAR[name] then
-    unit = storage.by_radar[selected.unit_number]
-  else
-    return
-  end
-  local rec = unit and storage.towers[unit]
-  if rec and rec.chest.valid and rec.chest.surface == player.surface then
+  if not player.connected then return end
+  local rec = watch(index, player.selected)
+  if rec and not storage.views[index] and shows(player) and rec.chest.force == player.force
+      and rec.chest.surface == player.surface then
     storage.hover[index] = draw_range(rec, {index})
   end
 end
@@ -523,6 +578,7 @@ local function clear_player(e)
   hide_view(e.player_index)
   hide_hover(e.player_index)
   show_cache[e.player_index] = nil
+  if storage.watching then storage.watching[e.player_index] = nil end
 end
 
 local function on_setting(e)
@@ -554,13 +610,13 @@ end
 
 for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive",
     "on_space_platform_built_entity"}) do
-  script.on_event(defines.events[id], on_built, tower_filter)
+  script.on_event(defines.events[id], on_built, all_filter)
 end
 for _, id in ipairs({"on_player_mined_entity", "on_robot_mined_entity", "on_space_platform_mined_entity",
     "on_entity_died", "script_raised_destroy"}) do
   script.on_event(defines.events[id], on_removed, tower_filter)
 end
-script.on_event(defines.events.on_entity_cloned, on_cloned, all_filter)
+script.on_event(defines.events.on_entity_cloned, on_built, all_filter)
 script.on_event(defines.events.script_raised_teleported, function(e) on_moved(e.entity) end, all_filter)
 script.on_event(defines.events.on_object_destroyed, on_destroyed)
 script.on_event(defines.events.on_sector_scanned, on_scanned, (function()
@@ -570,26 +626,31 @@ script.on_event(defines.events.on_sector_scanned, on_scanned, (function()
 end)())
 script.on_event(defines.events.on_player_cursor_stack_changed, on_cursor)
 script.on_event(defines.events.on_selected_entity_changed, on_selected)
+script.on_event(defines.events.on_gui_opened, function(e)
+  if e.entity then watch(e.player_index, e.entity) end
+end)
 script.on_event({defines.events.on_player_changed_surface, defines.events.on_player_changed_force,
     defines.events.on_player_joined_game}, refresh_player)
 script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, clear_player)
 script.on_event(defines.events.on_runtime_mod_setting_changed, on_setting)
 -- A force merge reassigns both entities in place. Keep energy, scan progress and sweeps.
-script.on_event(defines.events.on_forces_merged, refresh_views)
-
-script.on_init(function()
-  init_storage()
-  rebuild_and_refresh()
-  dollies(true)
+script.on_event(defines.events.on_forces_merged, function(e)
+  for _, rec in pairs(storage.towers) do
+    if rec.force_index == e.source_index then rec.force_index = e.destination.index end
+  end
+  refresh_views()
 end)
 
 script.on_load(function()
   dollies(false)
-  sync_retry()
+  sync_maintenance()
 end)
 
-script.on_configuration_changed(function()
+local function configure()
   init_storage()
   rebuild_and_refresh()
   dollies(true)
-end)
+end
+
+script.on_init(configure)
+script.on_configuration_changed(configure)

@@ -1,6 +1,17 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-30
+  Features:
+    - Send a positive Pickup tower: exact quality virtual signal to request each quality separately. Existing circuits still share one target across all qualities by default.
+    - Show pickup status on the chest, including missing power, full storage and missing item requests. Hide the no-logistic-network icon: robots are optional for ground pickup.
+  Bugfixes:
+    - Count local stock once even with content reading disabled or both output wires attached. An empty circuit or local stock alone cannot generate a request.
+    - Restart the whole square on wire removal. Preserve dense search progress across idle requests and recheck live quality limits, inventory space and ground items each pass.
+    - Recover silently displaced towers without waiting for power at the old location. Start a fresh scan after relocation and keep the charge of unchanged radar pairs during configuration changes.
+    - Advance the retry cursor past successful repairs, register unnoticed towers on inspection and limit hover ranges to the player's force.
+  Optimizations:
+    - Skip empty and subdivide saturated areas using native counts, sharing one inspection budget between boxes. Restrict coincident-item snapshots to at most one tile per side.
+    - Skip unnecessary slot searches, inventory checks and pickup notifications. Check a bounded slice of the tower registry and refresh only inspected statuses; no periodic handler without towers.
   Changes:
     - Reindex a moved tower and reassign its range view when its surface or owner changes. Follow the chest across surfaces and do not spend a scan from another network at the destination.
     - Separate powered pickup from the radar registry. Distinguish an empty wired request from a disconnected tower, retaining the shared all-quality circuit limit.

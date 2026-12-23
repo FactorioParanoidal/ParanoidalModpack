@@ -1,91 +1,94 @@
--- One pass of a powered radar. Only persistent sweep coordinates and unvisited
--- ground handles belong to the tower. A wire, an inventory and a bar are live.
-local MAX_ITEMS = 1000
+-- Only a paid radar scan may move items. Inspecting the chest is read-only
+-- apart from its status; no cached display value ever controls a pickup.
+local allowance = require("requests")
 local CHEST = defines.inventory.chest
-local RED, GREEN = defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green
+local MAX_ITEMS, MAX_BOXES = 1000, 16
+local M = {}
 
-local function wired(chest, id)
-  local connector = chest.get_wire_connector(id, false)
-  return connector and connector.real_connection_count > 0
+local diode, status = defines.entity_status_diode, defines.entity_status
+local states = {}
+for key, color in pairs{
+  auto = diode.green, filtered = diode.green, exact = diode.green,
+  waiting = diode.yellow, stocked = diode.yellow, full = diode.yellow,
+  power = diode.red, paused = diode.yellow, repair = diode.red,
+} do
+  states[key] = {diode = color, label = {"pickup-tower.status-" .. key}}
 end
 
--- The pack's circuit contract is a net request per item, across ALL qualities.
--- An empty wired network requests nothing. It is not an unrestricted pickup.
-local function allowance(chest)
-  local signals = chest.get_signals(RED, GREEN)
-  if not signals or not signals[1] then
-    if wired(chest, RED) or wired(chest, GREEN) then return {}, 0 end
-    return nil
+local function report(rec, state)
+  local current = rec.chest.custom_status
+  if current then
+    local label = current.label
+    local key = type(label) == "table" and label[1]
+    if key == states[state].label[1] then return end
+    if type(key) ~= "string" or not key:find("^pickup%-tower%.status%-") then return end
   end
-  local allow = {}
-  for i = 1, #signals do
-    local s = signals[i]
-    local id = s.signal
-    if (not id.type or id.type == 'item') and id.name then
-      allow[id.name] = (allow[id.name] or 0) - s.count
-    end
-  end
-  local positive = 0
-  for _, n in pairs(allow) do if n > 0 then positive = positive + 1 end end
-  return allow, positive
+  rec.chest.custom_status = states[state]
 end
 
--- The area query has no offset. If the returned prefix cannot be cleared,
--- descend into four smaller boxes. Only a saturated <=4x4 box may need an
--- unlimited result (many coincident entities); consume it in bounded slices.
-local function subdivide(todo, b)
-  local l,t,h,k = b[1],b[2],b[3],b[4]
-  if h-l <= 4 and k-t <= 4 then b[5] = true; todo[#todo+1] = b; return end
-  local mx,my = (l+h)/2,(t+k)/2
+local function prepare(chest)
+  local inv = chest.get_inventory(CHEST)
+  if not inv or inv.is_full() then return "full" end
+  local allow, pending, exact = allowance(chest, inv)
+  if pending == 0 then return allow and "stocked" or "waiting" end
+  return exact and "exact" or allow and "filtered" or "auto", inv, allow, pending
+end
+
+function M.inspect(rec)
+  local radar = rec.radar
+  if not (radar and radar.valid) then report(rec, "repair"); return end
+  local code = radar.status
+  if code == status.no_power or code == status.not_plugged_in_electric_network then
+    report(rec, "power")
+  elseif not radar.active then
+    report(rec, "paused")
+  else
+    report(rec, prepare(rec.chest))
+  end
+end
+
+-- Dense ground. Keep a depth-first stack of boxes, not one search per tick.
+local function split(todo, l, t, h, k)
+  local mx, my = (l+h)/2, (t+k)/2
   todo[#todo+1] = {mx,my,h,k}; todo[#todo+1] = {l,my,mx,k}
   todo[#todo+1] = {mx,t,h,my}; todo[#todo+1] = {l,t,mx,my}
 end
 
-local function in_range(ent, surface, x, y, r)
-  if not ent.valid or ent.surface ~= surface then return false end
-  local box = ent.bounding_box
+local function in_range(ent, pass)
+  if not ent.valid or ent.surface ~= pass.surface then return false end
+  local box, x, y, r = ent.bounding_box, pass.x, pass.y, pass.r
   return box.right_bottom.x >= x-r and box.left_top.x <= x+r
      and box.right_bottom.y >= y-r and box.left_top.y <= y+r
 end
 
-local function page(rec, surface, x, y, r)
-  local sweep = rec.pickup_sweep
-  if sweep and (sweep.x ~= x or sweep.y ~= y or sweep.surface ~= surface.index) then
-    rec.pickup_sweep, sweep = nil, nil
+local function next_page(pass, sweep)
+  if sweep.page then return sweep.page, sweep.first, true end
+  local todo = sweep.todo
+  while #todo > 0 and pass.boxes > 0 do
+    pass.boxes = pass.boxes - 1
+    local b = table.remove(todo)
+    local filter = {area={{b[1],b[2]},{b[3],b[4]}}, type="item-entity", limit=MAX_ITEMS+1}
+    -- Count natively instead of creating the same 1000 LuaEntity handles at
+    -- each level. Only a saturated <=1 tile box needs an uncapped snapshot:
+    -- coincident entities cannot be separated and the API has no offset.
+    local count = pass.surface.count_entities_filtered(filter)
+    if count > MAX_ITEMS and b[3]-b[1] > 1 then
+      split(todo, b[1],b[2],b[3],b[4])
+    elseif count > 0 then
+      if count > MAX_ITEMS then filter.limit = nil end
+      return pass.surface.find_entities_filtered(filter), 1, false
+    end
   end
-  if sweep and sweep.page then return sweep.page, sweep.first, nil, sweep end
-  local box = sweep and table.remove(sweep.todo) or {x-r,y-r,x+r,y+r}
-  local items = surface.find_entities_filtered{
-    area={{box[1],box[2]},{box[3],box[4]}}, type='item-entity',
-    limit=not box[5] and MAX_ITEMS or nil,
-  }
-  return items, 1, box, sweep
-end
-
--- Advance only past the entities actually inspected. Keeping a dense prefix
--- of false values preserves #page and releases consumed LuaEntity references.
-local function advance(rec, surface, sweep, box, items, first, cursor, retired)
-  if box and not box[5] and #items == MAX_ITEMS and retired < MAX_ITEMS then
-    sweep = sweep or {x=rec.x, y=rec.y, surface=surface.index, todo={}}
-    subdivide(sweep.todo, box)
-  end
-  if not sweep then return end
-  if cursor <= #items then
-    for i = first, cursor - 1 do items[i] = false end
-    sweep.page, sweep.first = items, cursor
-  else
-    sweep.page, sweep.first = nil, nil
-    if #sweep.todo == 0 then sweep = nil end
-  end
-  rec.pickup_sweep = sweep
 end
 
 -- Native movement owns metadata (including partially used magazines and tools).
 -- For a circuit cap the source retains at least one item, so it remains valid
 -- while we measure the actual debit even if a slot accepted only part of it.
 local function take_limited(inv, bar, stack, name, quality, count, limit)
+  if not inv.can_insert(stack) then return 0 end
   local keep = count - limit
-  for i = 1, bar - 1 do
+  local _, first = inv.find_item_stack(stack)
+  for i = first or bar, bar - 1 do
     local slot = inv[i]
     if slot.valid_for_read and slot.name == name and slot.quality.name == quality then
       slot.transfer_stack(stack, stack.count - keep)
@@ -102,70 +105,137 @@ local function take_limited(inv, bar, stack, name, quality, count, limit)
   return count - stack.count
 end
 
-local function take(inv, bar, stack, name, quality, count, want, carries_data)
-  if carries_data[name] then
-    -- Keep packed entities, grids, books and tags together in their own slot.
-    if want < count then return 0 end
-    local slot, i = inv.find_empty_stack(stack)
-    if not slot or i >= bar then return 0 end
-    if slot.transfer_stack(stack) then return count end
-    return count - (stack.valid and stack.valid_for_read and stack.count or 0)
-  end
-  if want == count then return inv.transfer_from_stack(stack) end
-  return take_limited(inv, bar, stack, name, quality, count, want)
+local function take(pass, stack, name, quality, count, want)
+  local inv = pass.inv
+  local data = pass.carries_data[name]
+  if not data and want == count then return inv.transfer_from_stack(stack) end
+  if not pass.bar then pass.bar = inv.supports_bar() and inv.get_bar() or #inv + 1 end
+  if not data then return take_limited(inv, pass.bar, stack, name, quality, count, want) end
+  -- Keep packed entities, grids, books and tags together in their own slot.
+  if want < count then return 0 end
+  local slot, i = inv.find_empty_stack(stack)
+  if not slot or i >= pass.bar then return 0 end
+  if slot.transfer_stack(stack) then return count end
+  return count - (stack.valid and stack.valid_for_read and stack.count or 0)
 end
 
-return function(rec, carries_data, text_kinds, announce)
-  local chest = rec.chest
-  local inv = chest.get_inventory(CHEST)
-  if not inv or inv.is_full() then return end
-  local allow, pending = allowance(chest)
-  if pending == 0 then rec.pickup_sweep = nil; return end
-  local x, y, r, surface = rec.x, rec.y, rec.radius, chest.surface
-  local items, first, box, sweep = page(rec, surface, x, y, r)
-  local cursor, last = first, math.min(first + MAX_ITEMS - 1, #items)
-  local bar = inv.supports_bar() and inv.get_bar() or #inv + 1
-  local index, got = {}, {}
-  local kinds, more, retired = 0, false, 0
+-- The notification has at most six entries. Do not construct string keys or
+-- allocate a summary for empty squares or unmatched stacks.
+local function record(pass, name, quality, count)
+  local got = pass.got
+  if not got then got = {}; pass.got = got end
+  for i = 1, #got do
+    local entry = got[i]
+    if entry.name == name and entry.quality == quality then
+      entry.count = entry.count + count
+      return
+    end
+  end
+  if #got < pass.text_kinds then got[#got+1] = {name=name, quality=quality, count=count}
+  else pass.more = true end
+end
+
+local function consume(pass, items, first, cached)
+  local allow, exact = pass.allow, pass.exact
+  local cursor, last = first, math.min(first + pass.remaining - 1, #items)
+  local retired = 0
   while cursor <= last do
     local ent = items[cursor]
     cursor = cursor + 1
-    if not box and (not ent or not in_range(ent, surface, x, y, r)) then goto skip end
+    if cached and not in_range(ent, pass) then goto skip end
     local stack = ent.stack
     if not stack.valid_for_read then goto skip end
     local name = stack.name
-    local left = allow and allow[name]
-    if allow and (not left or left <= 0) then goto skip end
-    local count, quality = stack.count, stack.quality.name
+    local budget, key = allow, name
+    if exact then
+      budget = allow[name]
+      if not budget then goto skip end
+      key = stack.quality.name
+    end
+    local left = budget and budget[key]
+    if budget and (not left or left <= 0) then goto skip end
+    local count, quality = stack.count, exact and key or stack.quality.name
     local want = left and math.min(count, left) or count
-    local moved = take(inv, bar, stack, name, quality, count, want, carries_data)
+    local moved = take(pass, stack, name, quality, count, want)
     if moved > 0 then
       if moved >= count then
         retired = retired + 1
         if ent.valid and not ent.stack.valid_for_read then ent.destroy() end
       end
-      if allow then
-        allow[name] = left - moved
-        if moved == left then pending = pending - 1 end
+      record(pass, name, quality, moved)
+      pass.changed = true
+      if budget then
+        budget[key] = left - moved
+        if moved == left then pass.pending = pass.pending - 1 end
+        if pass.pending == 0 then break end
       end
-      local key = name .. '|' .. quality
-      local entry = index[key]
-      if entry then
-        entry.count = entry.count + moved
-      elseif kinds < text_kinds then
-        kinds = kinds + 1
-        entry = {name=name, quality=quality, count=moved}
-        got[kinds], index[key] = entry, entry
-      else
-        more = true
-      end
-      if pending == 0 then break end
     end
-    -- A rejected instance does not rule out a compatible stack of the same kind.
-    if moved < want and inv.is_full() then break end
+    -- An incompatible instance says nothing about the next one. Recheck
+    -- fullness only after an actual change, not once per rejected stack.
+    if moved < want and pass.changed then
+      pass.changed = false
+      pass.full = pass.inv.is_full()
+      if pass.full then break end
+    end
     ::skip::
   end
-  if pending == 0 then rec.pickup_sweep = nil
-  else advance(rec, surface, sweep, box, items, first, cursor, retired) end
-  if kinds > 0 then announce(rec, {x=x, y=y}, got, kinds, more) end
+  pass.remaining = pass.remaining - (cursor - first)
+  return cursor, retired
 end
+
+local function scan(pass, sweep, items)
+  repeat
+    local first, cached = 1, false
+    if sweep then
+      items, first, cached = next_page(pass, sweep)
+      if not items then break end
+    end
+    local cursor, retired = consume(pass, items, first, cached)
+    if pass.pending == 0 then return nil end
+    if not sweep then
+      if #items < MAX_ITEMS or retired == MAX_ITEMS then return nil end
+      local x, y, r = pass.x, pass.y, pass.r
+      sweep = {x=x, y=y, radius=r, surface=pass.surface.index, wired=pass.allow ~= nil, todo={}}
+      split(sweep.todo, x-r,y-r,x+r,y+r)
+    end
+    if cursor <= #items then
+      -- Release consumed handles but keep the dense sequence length stable.
+      for i = first, cursor - 1 do items[i] = false end
+      sweep.page, sweep.first = items, cursor
+      return sweep
+    end
+    sweep.page, sweep.first = nil, nil
+  until pass.remaining == 0 or pass.full or #sweep.todo == 0
+  if #sweep.todo > 0 then return sweep end
+end
+
+function M.collect(rec, carries_data, text_kinds, announce)
+  local state, inv, allow, pending = prepare(rec.chest)
+  if not inv then report(rec, state); return end
+  local surface, sweep = rec.chest.surface, rec.pickup_sweep
+  -- A real disconnect must search the whole square immediately. Changing
+  -- requests or pausing a wire must not starve the tail of a dense sweep.
+  if sweep and (sweep.wired ~= (allow ~= nil) or sweep.x ~= rec.x or sweep.y ~= rec.y
+      or sweep.radius ~= rec.radius or sweep.surface ~= surface.index) then sweep = nil end
+  local x, y, r = rec.x, rec.y, rec.radius
+  local items
+  if not sweep then
+    rec.pickup_sweep = nil
+    items = surface.find_entities_filtered{
+      area={{x-r,y-r},{x+r,y+r}}, type="item-entity", limit=MAX_ITEMS,
+    }
+    if not items[1] then report(rec, state); return end
+  end
+  local pass = {
+    inv=inv, allow=allow, pending=pending, exact=state == "exact", carries_data=carries_data,
+    surface=surface, x=x, y=y, r=r, text_kinds=text_kinds,
+    remaining=MAX_ITEMS, boxes=MAX_BOXES,
+  }
+  rec.pickup_sweep = scan(pass, sweep, items)
+  if pass.full or (pass.changed and inv.is_full()) then state = "full"
+  elseif pass.pending == 0 then state = "stocked" end
+  report(rec, state)
+  if pass.got then announce(rec, {x=rec.x, y=rec.y}, pass.got, #pass.got, pass.more) end
+end
+
+return M
