@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
   Bugfixes:
+    - Treat optional sources without explicit art as missing during composition. Never write incomplete composite layers over an existing recipe icon.
     - Preserve ground appearances when pictures are omitted, apply supplied ammo sprites and scale existing layer offsets even without an extra translation.
     - Preserve flat layers and single deferred icons, use blank layers for missing named sources, and follow all declared dying explosions.
   Locale:

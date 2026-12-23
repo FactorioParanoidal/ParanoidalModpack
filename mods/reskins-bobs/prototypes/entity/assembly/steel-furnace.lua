@@ -134,7 +134,6 @@ local function get_steel_furnace_remnant_animation(image_name, tint)
 			{
 				filename = "__reskins-bobs__/graphics/entity/assembly/steel-furnace/remnants/" .. image_name .. "-remnants-mask.png",
 				blend_mode = "additive",
-				blend_mode = "additive",
 				width = 268,
 				height = 238,
 				line_length = count,

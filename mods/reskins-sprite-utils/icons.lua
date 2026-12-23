@@ -280,7 +280,11 @@ local function from_source(source, default)
 	local kind = source.defaults_type or normal_kind(source.type_name) or default
 	if source.icon_data and source.icon_data[1] then return icons.add_missing_icons_defaults(source.icon_data, kind) end
 	if source.icon_datum then return { icons.add_missing_icon_defaults(source.icon_datum, kind) } end
-	if source.name then return icons.get_icon_from_named_prototype(source.name, source.type_name) end
+	-- The public getter requires explicit artwork. A named composition may
+	-- also refer to an optional prototype or a recipe with inherited art.
+	if source.name and source.type_name then
+		return extract(named(source.name, source.type_name), "icon", normal_kind(source.type_name))
+	end
 end
 
 local function compose_sources(result, sources, default, first_is_base)
@@ -313,9 +317,12 @@ end
 
 function icons.create_and_assign_composed_icons_from_sources_to_recipe(recipe_icon_source_map)
 	for name, sources in pairs(recipe_icon_source_map) do
-		if data.raw.recipe[name] then
-			local layers = icons.create_icons_from_sources(sources)
-			icons.assign_icons_to_prototype_and_related_prototypes(name, "recipe", layers)
+		local recipe = data.raw.recipe[name]
+		if recipe and sources[1] then
+			local layers, missing = icons.create_icons_from_sources(sources)
+			-- Composition already returned detached, normalized layers. Keep
+			-- previous art or product inheritance if any source was absent.
+			if not missing then recipe.icon, recipe.icon_size, recipe.icons = nil, nil, layers end
 		end
 	end
 end

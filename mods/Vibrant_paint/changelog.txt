@@ -4,6 +4,8 @@ Date: 2024-10-28
   Optimizations:
     - Reuse the animation scan list and log one summary instead of a line per source. Keep mask diagnostics separate.
   Graphics:
+    - Removed the retired inventory icon override and its three unused Spidertron PNGs. The vehicle mask pass is unchanged.
+    - Process each shared layer list once per operation and intensity, including turret bases reached through both the explicit and generic animation paths.
     - Paranoidal build: removed 14 Warden glow masks; AAI Vehicles: Warden is not shipped in this modpack. Painting of shipped vehicles is unchanged; adding Warden requires restoring its masks.
   Changes:
     - Remove the unused darkening helper; active vehicle masks and tint passes are unchanged.

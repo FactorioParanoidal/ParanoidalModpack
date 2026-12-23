@@ -250,10 +250,7 @@ if mods["bobelectronics"] and reskins.lib.settings.get_value("reskins-bobs-do-bo
 	}
 end
 
-for recipe_name, sources in pairs(recipe_icon_source_map) do
-	local icon_data = reskins.lib.icons.create_icons_from_sources(sources)
-	reskins.lib.icons.assign_icons_to_prototype_and_related_prototypes(recipe_name, "recipe", icon_data)
-end
+reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
 
 -- BOILER
 if reskins.bobs and reskins.bobs.triggers.power.entities then

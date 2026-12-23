@@ -2,6 +2,7 @@
 Version: 2.3.5
 Date: 2026-06-01
   Compatibility:
+    - Compose slag icons from distinct typed products only when all fit. Retain mandatory recipe art and skip absent ore and powder families.
     - Use the shared metal picture and animation helpers, including modern ingot IDs and the standalone split pellet press. Respect Beta 8 pipe tiers with Angel's material colors.
     - Apply the smelting material override to complete pipe pairs through the shared library, retaining the Bob version and tier rules.
     - Share warehouse graphics with Extended Angels and use direct number-layer availability instead of creating a throwaway numeral.

@@ -8,6 +8,7 @@ Date: 2026-06-26
   Bugfixes:
     - Update Reskins belt and AAI loader ground art independently of GUI tier labels. Keep corpse and recipe icon layers independent.
     - Reuse fallback remnants, honor mask and arrow options on remains, and avoid changing reusable speed options or duplicating loader inserts.
+    - Attach fallback belt remnants before propagating icons so shared small remnants do not receive a Bob belt icon when entity skins are disabled.
     - Support missing More Belts lane splitters, compare version components numerically and supply the standalone Russian description.
   Graphics:
     - Paranoidal: choose the final Bob belt sheet when applying the skin, retaining the layered custom-color and 64-frame alternatives.

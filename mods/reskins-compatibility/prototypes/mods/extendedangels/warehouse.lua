@@ -34,8 +34,11 @@ local function apply(mode, level)
 		entity.picture = storage.picture("warehouse", mode)
 	end
 	if not tinting then return end
-	local layers = entity.picture and entity.picture.layers
-	if not layers then return end
+	if not (entity.picture and entity.picture.layers) then return end
+	-- The first tier may still be sharing Angel's original picture with a
+	-- derivative. Only this building should acquire the level overlay.
+	if level == 1 then entity.picture = table.deepcopy(entity.picture) end
+	local layers = entity.picture.layers
 	local mask = storage.sprite(overlay .. "mask", 391, 446, -0.5, -15)
 	mask.tint, mask.blend_mode = tint, "additive"
 	layers[#layers + 1] = storage.sprite(overlay .. "overlay-baked", 391, 446, -0.5, -15)

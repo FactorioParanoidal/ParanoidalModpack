@@ -29,7 +29,7 @@ local ores = {
 	["lead-ore"] = { key = "angels", subfolder = "smelting/ores" }, -- A cooler black than Bob's
 	["nickel-ore"] = { key = "lib", subfolder = "shared/ores" },
 	["quartz"] = { key = "lib", subfolder = "shared/ores" },
-	["rutile-ore"] = { key = "angels", subfolder = "smelting/ores", sprite_name = "angels-rutile-ore" }, -- Titanium (dark purple)
+	["rutile-ore"] = { key = "angels", subfolder = "smelting/ores" }, -- Titanium (dark purple)
 	["silver-ore"] = { key = "lib", subfolder = "shared/ores" },
 	["thorium-ore"] = { key = "angels", subfolder = "smelting/ores", num_variations = 4, is_light = true }, -- Red
 	["tin-ore"] = { key = "angels", subfolder = "smelting/ores", num_variations = 8 }, -- (green)
@@ -39,8 +39,9 @@ local ores = {
 
 -- Vanilla-style Angel ores have no alternate sprites yet; leave those ores to their owner.
 for ore_name, params in pairs(ores) do
-	-- FIXME: https://github.com/kirazy/reskins-library/issues/11
-	local sprite_name = "bob-" .. ore_name
+	-- Both ore families use the bob-* directories, including rutile.
+	local sprite_name, other = "bob-" .. ore_name, "angels-" .. ore_name
+	if not (data.raw.item[sprite_name] or data.raw.item[other]) then goto continue end
 
 	---@type data.IconData[]
 	local icon_data = { {
@@ -51,19 +52,12 @@ for ore_name, params in pairs(ores) do
 
 	local pictures = reskins.internal.create_sprite_variations(params.key, params.subfolder, sprite_name, params.num_variations or 4, params.is_light)
 
-	reskins.lib.icons.assign_deferrable_icon({
-		name = "bob-" .. ore_name,
-		type_name = "item",
-		icon_data = icon_data,
-		pictures = pictures,
-	})
-
-	reskins.lib.icons.assign_deferrable_icon({
-		name = "angels-" .. ore_name,
-		type_name = "item",
-		icon_data = icon_data,
-		pictures = pictures,
-	})
+	for _, name in ipairs({ sprite_name, other }) do
+		if data.raw.item[name] then
+			reskins.lib.icons.assign_icons_to_prototype_and_related_prototypes(name, "item", icon_data, pictures)
+		end
+	end
+	::continue::
 end
 
 -- Setup recipe bases
@@ -229,41 +223,26 @@ local slag_recipe_shifts = {
 	{ 0, 12 },
 }
 
-for _, name in pairs(slag_processing_recipe_names) do
-	-- Check the recipe exists
-	local recipe = data.raw.recipe[name]
-	if not recipe then
-		goto continue
-	end
-
-	---@type data.ProductPrototype[]
-	local recipe_results = recipe.results
-
-	-- Build icon overlays based on recipe ingredients
-	if recipe_results[1].name ~= "angels-void" then
-		-- Add the base layer icon source.
-		recipe_icon_source_map[name] = { { icon_data = make_slag_processing_icon_base() } }
-
-		-- Add up to three products.
-		for i, product in pairs(recipe_results) do
-			-- More than 3 products is unhandled, but also not expected in the first place.
-			if i > 3 then
-				goto continue
-			end
-
-			---@type PrototypeIconSource
-			local icon_source = {
-				name = product.name,
-				type_name = "item",
-				shift = slag_recipe_shifts[i],
-				scale = 0.32,
-			}
-
-			table.insert(recipe_icon_source_map[name], icon_source)
+local function slag_sources(recipe)
+	local results = recipe and recipe.results
+	if not (results and results[1]) then return end
+	local layers, seen = {}, { item = {}, fluid = {} }
+	for _, row in ipairs(results) do
+		local kind, id = row.type or "item", row.name or row[1]
+		if not id or not seen[kind] or id == "angels-void" then return end
+		if not seen[kind][id] then
+			local shift = slag_recipe_shifts[#layers + 1]
+			if not shift then return end -- leave a larger mixture's own icon intact
+			layers[#layers + 1] = { name = id, type_name = kind, shift = shift, scale = 0.32 }
+			seen[kind][id] = true
 		end
 	end
+	table.insert(layers, 1, { icon_data = make_slag_processing_icon_base() })
+	return layers
+end
 
-	::continue::
+for _, name in ipairs(slag_processing_recipe_names) do
+	recipe_icon_source_map[name] = slag_sources(data.raw.recipe[name])
 end
 
 reskins.lib.icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)

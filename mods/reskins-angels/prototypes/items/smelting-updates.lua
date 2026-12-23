@@ -609,6 +609,7 @@ local powder_variations = {
 }
 
 for powder, material in pairs(powder_variations) do
+	if not data.raw.item[powder] then goto continue end
 	local stem = "__reskins-angels__/graphics/icons/smelting/powders/" .. material .. "/powder-" .. material
 
 	-- Ensure that the item icon uses the same as the variations.
@@ -625,9 +626,10 @@ for powder, material in pairs(powder_variations) do
 	}
 
 	reskins.lib.icons.assign_deferrable_icon(deferrable_icon)
+	::continue::
 end
 
--- Clear recipe icons
+-- Clear recipe icons only if the recipe can inherit its product's art.
 local recipes = {
 	"aluminium-processed-processing",
 	"zinc-processed-processing",
@@ -637,12 +639,8 @@ local recipes = {
 
 for _, name in pairs(recipes) do
 	local recipe = data.raw.recipe[name]
-	if not recipe then
-		goto continue
+	local product = reskins.lib.icons.recipe_icon_product(recipe)
+	if product and (product.icon or (product.icons and product.icons[1])) then
+		reskins.lib.icons.clear_icon_from_prototype_by_reference(recipe)
 	end
-
-	recipe.icon = nil
-	recipe.icons = nil
-
-	::continue::
 end

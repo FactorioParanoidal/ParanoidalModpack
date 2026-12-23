@@ -112,16 +112,18 @@ end
 
 local function preset_transform(belt, input)
 	local preset = sheets.preset(input.preset)
+	-- Icon propagation must see the dedicated remnants, not a shared donor.
+	sheets.assign_remains(belt.name, preset.remnants_animation)
 	icons.assign(belt, { preset.icon })
 	local technology = data.raw.technology[input.logistics_technology_name]
 	if technology then icons.assign(technology, { preset.technology_icon }) end
 	related.apply(belt, preset.belt_animation_set, { mask_tint = preset.tint })
-	sheets.assign_remains(belt.name, preset.remnants_animation)
 end
 
 local function layered_transform(belt, input)
 	local animation = input.belt_animation_set or {}
 	local icon = palette(input.belt_icon, animation)
+	api.create_or_update_remnants(belt.name, animation)
 	icons.assign(belt, icons.belt(icon))
 	local tech = input.logistics_technology
 	local target = tech and data.raw.technology[tech.name]
@@ -129,7 +131,6 @@ local function layered_transform(belt, input)
 	-- Options can be shared by several tiers. Never store the inferred speed in them.
 	local speed = animation.belt_sprites or speed_class(belt.speed)
 	related.apply(belt, sheets.running(animation, speed), icon)
-	api.create_or_update_remnants(belt.name, animation)
 end
 
 ---@param name data.EntityID

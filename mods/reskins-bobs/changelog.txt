@@ -2,6 +2,7 @@
 Version: 2.3.8
 Date: 2026-06-01
   Changes:
+    - Removed a repeated blend mode field from the steel furnace remnant mask. Blending is unchanged.
     - Crop the two animated centrifuge masks and vertical steam engine mask frame by frame. Use the shared standalone animation splitter.
     - Match Beta 8 brass, ceramic and tungsten pipe tiers in Paranoidal. Coordinate belt skins with Prismatic through the library.
     - Remove superseded entity, equipment and icon sheets and disconnected modules. Simplify the inserter overhaul and Angel's powder selection.
@@ -9,7 +10,10 @@ Date: 2026-06-01
     - Share mining animation speed selection with pumpjacks and alternative drills. Separate dry and wet graphics and keep the two fluid tint channels independent.
     - Remove the unused hidden alien lab decoration setting and its translations. Lab sprites are unchanged.
   Bugfixes:
+    - Preserve native robot death and impact effects when changing the particle art. Redirect the inherited remnant by tier and keep custom laser robot expiry actions.
     - Separate battery item and research settings; align Mk3 equipment research, exoskeleton tiers and the ammonia layer with the current suppliers.
+    - Give fluid generators independent 2.1 animations by direction and preserve the other picture fields when a skin is applied.
+    - Use Bob's shared beam geometry for Warfare skins and keep the light colour tables independent for each section and lens.
     - Resolve Electronics and Ores shared prototype names without Plates, retaining the actual shared sprite filenames.
     - Return furnace remnant animations, keep the first electrolyser shadow, and match burner stack sprites to the assembler size.
     - Address the placed mines, laser combat robot, spider vehicles, their tintable item icons and mounted guns by their current names.

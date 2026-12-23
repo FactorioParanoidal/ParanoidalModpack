@@ -2,6 +2,7 @@
 Version: 2.3.10
 Date: 2026-01-31
   Bugfixes:
+    - Isolate Extended Angels warehouse tier overlays and keep Bio Industries recipes with incomplete composite sources unchanged.
     - Use current Bob beacon and belt IDs; keep loader animations without a source belt. Respect separate entity and technology settings for crating, beltboxes and miniloaders.
     - Isolate classic drill tip speeds, preserve boiler fire layers, pass crate pictures, support single and layered mini sprites, and use current Base underwater pump paths. Optional artwork is still required.
   Graphics:

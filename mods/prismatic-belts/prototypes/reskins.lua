@@ -30,21 +30,23 @@ return function(name, tier, technology_name, speed, options)
 	local technology = data.raw.technology[technology_name]
 	if options.preset and not custom then
 		local preset = sheets.preset(options.preset)
+		if data.raw.corpse[name .. "-remnants"] then sheets.assign_remains(name, preset.remnants_animation) end
 		assign_belt(belt, tier, { preset.icon })
 		related.apply(belt, preset.belt_animation_set, { mask_tint = preset.tint })
-		if data.raw.corpse[name .. "-remnants"] then sheets.assign_remains(name, preset.remnants_animation) end
 		if technology then icons.assign(technology, { preset.technology_icon }) end
 		return
 	end
 
 	local tint = lib and lib.tiers.get_belt_tint(tier) or colors.from_argb(options.argb)
 	local input = { mask_tint = tint, belt_sprites = speed }
+	-- Sprite Utils follows the current corpse link. Attach our fallback before
+	-- assigning icons, or a Bob belt without entity skins repaints small-remnants.
+	sheets.assign_remains(name, sheets.remains(input))
 	assign_belt(belt, tier, icons.belt(input))
 	local set = sheets.running(input)
 	if options.ice then set.frozen_patch = sheets.frozen(options.ice) end
 	local patch
 	if not options.skip_loader then patch = input end
 	related.apply(belt, set, patch)
-	sheets.assign_remains(name, sheets.remains(input))
 	if technology then icons.assign(technology, icons.technology(input)) end
 end

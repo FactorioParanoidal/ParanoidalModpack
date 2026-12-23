@@ -111,26 +111,41 @@ function icons.get_icon_from_prototype_by_name(name, type_name)
 	return icons.get_icon_from_prototype_by_reference(named(name, type_name))
 end
 
+-- Resolve only the product Factorio can inherit from. Do not select the
+-- first row of a mixture or guess between a fluid and a same-named item.
+function icons.recipe_icon_product(recipe)
+	local rows = recipe and recipe.results
+	if not (rows and rows[1]) or recipe.main_product == "" then return end
+	local name = recipe.main_product or (#rows == 1 and (rows[1].name or rows[1][1]))
+	if not name then return end
+	local kind
+	for _, row in ipairs(rows) do
+		if (row.name or row[1]) == name then
+			local current = row.type or "item"
+			if kind and kind ~= current then return end
+			kind = current
+		end
+	end
+	if kind == "fluid" then return data.raw.fluid[name] end
+	if kind ~= "item" then return end
+	if data.raw.item[name] then return data.raw.item[name] end
+	for subtype in pairs(defines.prototypes.item) do
+		local group = data.raw[subtype]
+		if group and group[name] then return group[name] end
+	end
+end
+
 -- Keep recipe-specific art and mandatory icons (e.g. main_product = "").
 -- Only an exact copy of the old product icon is redundant on a recipe.
 local function inherit_product_icon(product)
 	local recipe = data.raw.recipe[product.name]
 	if not recipe or not (recipe.icon or recipe.icons) then return end
-	local results = recipe.results
-	if not results or not results[1] then return end
-	local main = recipe.main_product or (#results == 1 and results[1].name)
-	if main ~= product.name then return end
-	local kind = product.type == "fluid" and "fluid" or "item"
-	for _, result in ipairs(results) do
-		if result.name == main and (result.type or "item") == kind then
-			if recipe.icons and product.icons and table.compare(recipe.icons, product.icons) then
-				icons.clear_icon_from_prototype_by_reference(recipe)
-			elseif not recipe.icons and not product.icons and recipe.icon and recipe.icon == product.icon
-				and (recipe.icon_size or 64) == (product.icon_size or 64) then
-				icons.clear_icon_from_prototype_by_reference(recipe)
-			end
-			return
-		end
+	if icons.recipe_icon_product(recipe) ~= product then return end
+	if recipe.icons and product.icons and table.compare(recipe.icons, product.icons) then
+		icons.clear_icon_from_prototype_by_reference(recipe)
+	elseif not recipe.icons and not product.icons and recipe.icon and recipe.icon == product.icon
+		and (recipe.icon_size or 64) == (product.icon_size or 64) then
+		icons.clear_icon_from_prototype_by_reference(recipe)
 	end
 end
 
@@ -300,7 +315,14 @@ end
 local function from_source(source)
 	if source.icon_data and source.icon_data[1] then return icons.add_missing_icons_defaults(source.icon_data, source.is_technology_icon) end
 	if source.icon_datum then return { normalize(source.icon_datum, source.is_technology_icon) } end
-	if source.name then return icons.get_icon_from_prototype_by_name(source.name, source.type_name) end
+	if not source.name or not source.type_name then return end
+	local prototype = named(source.name, source.type_name)
+	if prototype and prototype.type == "recipe" and not (prototype.icon or (prototype.icons and prototype.icons[1])) then
+		prototype = icons.recipe_icon_product(prototype)
+	end
+	if prototype and (prototype.icon or (prototype.icons and prototype.icons[1])) then
+		return icons.get_icon_from_prototype_by_reference(prototype)
+	end
 end
 
 local function compose_sources(result, sources, technology, first_is_base)
@@ -334,9 +356,10 @@ end
 function icons.create_and_assign_combined_icons_from_sources_to_recipe(recipe_icon_source_map)
 	for name, sources in pairs(recipe_icon_source_map) do
 		local recipe = data.raw.recipe[name]
-		if recipe then
-			local layers = icons.create_icons_from_sources(sources)
-			recipe.icon, recipe.icon_size, recipe.icons = nil, nil, layers
+		if recipe and sources[1] then
+			local layers, missing = icons.create_icons_from_sources(sources)
+			-- A blank is useful for previews, not as the new live recipe icon.
+			if not missing then recipe.icon, recipe.icon_size, recipe.icons = nil, nil, layers end
 		end
 	end
 end

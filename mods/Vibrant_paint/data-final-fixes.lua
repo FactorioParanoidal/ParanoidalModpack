@@ -1,17 +1,26 @@
 -- path
 local modpath    = "__Vibrant_paint__/"
-local icons_path = modpath .. "graphics/icons/"
 
 -- Every scan is consumed immediately. Reuse only the list of references, never the layers themselves.
 local anim_layers = {}
 local scans, layer_lists = 0, 0
+local processed = {}
 
 local function apply_function_to_layers(table_of_layers, function_name, extra_parameter)
-	-- start from last layer, to first layer
-	-- if runtime tint, duplicate it
+	-- The explicit turret path and the graphics_set walk can reach the same
+	-- list. Never saturate the copies just added by another visit. Redirecting
+	-- filenames later is a different operation on that same list.
+	local passes = processed[function_name] or {}
+	processed[function_name] = passes
+	local parameter = extra_parameter or 1
+	local seen = passes[parameter] or {}
+	passes[parameter] = seen
 	for key, layers in pairs(table_of_layers) do
-		for i = #layers, 1, -1 do
-			function_name(layers[i], layers, i, extra_parameter)
+		if not seen[layers] then
+			seen[layers] = true
+			for i = #layers, 1, -1 do
+				function_name(layers[i], layers, i, extra_parameter)
+			end
 		end
 		table_of_layers[key] = nil
 	end
@@ -605,43 +614,3 @@ end
 
 log(modpath .. "scanned " .. scans .. " animation sources, found " .. layer_lists .. " layer lists")
 
---[[
--------------------------
---    INVENTORY ICONS
--------------------------
--- Spidertron remote inventory item
-data.raw["spidertron-remote"]["spidertron-remote"].icon = icons_path .. "spidertron-remote.png"
-
--- Both Spidertron remote AND Spidertron Patrols remote
-for _, remote in pairs(data.raw["spidertron-remote"]) do
-	-- Double the indicator mask for darker blacks and more saturation
-	remote.icon_color_indicator_mask = nil
-	remote.icon_color_indicator_masks = {
-		{
-			icon_color_indicator_mask = icons_path .. "spidertron-remote-mask.png",
-			icon_size = 64
-		},
-		{
-			icon_color_indicator_mask = icons_path .. "spidertron-remote-mask.png",
-			icon_size = 64
-		}
-	}
-end
-
-
--- Spidertron technology
-local spidertron_tech = data.raw["technology"]["spidertron"]
-spidertron_tech.icon = icons_path .. "technology.png"
-
--- INVENTORY ICONS: Saturate & achieve darker blacks
-for _, item in pairs(data.raw["item-with-entity-data"]) do
-	if item.icon_tintable_mask then -- the item has tint
-		-- double the color mask
-		item.icon_tintable_masks = {
-			{ icon_tintable_mask = item.icon_tintable_mask, icon_size = 64 },
-			{ icon_tintable_mask = item.icon_tintable_mask, icon_size = 64 }
-		}
-	end
-	item.icon_tintable_mask = nil -- get rid of the singular icon
-end
-]]--

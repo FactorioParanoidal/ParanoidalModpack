@@ -2,6 +2,7 @@
 Version: 2.3.3
 Date: 2026-01-03
   Bugfixes:
+    - Resolve inherited recipe icon sources using the primary product and its type. Keep a working recipe icon when a composite is missing sources.
     - Compare version components numerically, order applicable migration steps and show localised update notices only when crossing their release.
     - Track actual missing-suite recommendations separately from installed mods, retaining the per-save, admin and debug chat rules.
     - Respect item picture opt-outs, pass requested ammo pictures, align scaled icon shifts, and use the registered explosion and iron pipe remnant sources.
