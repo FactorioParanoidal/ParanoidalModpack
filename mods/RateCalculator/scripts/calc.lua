@@ -7,6 +7,7 @@ local gui = require("scripts.gui")
 --- @alias CalculationError
 --- | "max-crafting-speed"
 --- | "incompatible-science-packs"
+--- | "mixed-science-quality"
 --- | "no-active-research"
 --- | "no-input-fluid"
 --- | "no-fuel"
@@ -25,6 +26,7 @@ local gui = require("scripts.gui")
 --- @field player LuaPlayer
 --- @field rates table<string, Rates>
 --- @field contributors table<uint64, Contribution>? Absent only on legacy aggregate-only sets.
+--- @field temperatures_matched boolean? Rates projected for display since the last rebuild.
 --- @field research_data ResearchData? Only present during sampling of a new lab.
 --- @field pollutant string
 
@@ -151,19 +153,21 @@ end
 local function research_snapshot(force)
   local research = force.current_research
   if not research then return false end
+  local energy, ingredients = research.research_unit_energy, research.research_unit_ingredients
+  if energy <= 0 or #ingredients == 0 then return false end
   return {
-    ingredients = research.research_unit_ingredients,
-    multiplier = 60 / research.research_unit_energy,
+    ingredients = ingredients,
+    multiplier = 60 / energy,
   }
 end
 
 -- Fold the stored per-entity measurements, never resample live machines on removal.
 local sides = {"input", "output"}
 local function rebuild_set(set)
-  set.rates, set.errors = {}, {}
+  set.rates, set.errors, set.temperatures_matched = {}, {}, nil
   for _, snapshot in pairs(set.contributors) do
     for id in pairs(snapshot.errors) do set.errors[id] = true end
-    for path, r in pairs(snapshot.rates) do
+    for _, r in pairs(snapshot.rates) do
       for _, side in ipairs(sides) do
         local rate = r[side]
         if rate.machines > 0 then

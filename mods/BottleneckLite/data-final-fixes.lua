@@ -54,39 +54,28 @@ local function indicator_positions(box)
     return { x = x, y = y }, { x = x, y = y }
   end
 
-  --- @type table<string, MapPosition>
-  local positions = {
-    north_south = {},
-    east_west = {},
-  }
-  local first = true
-  for _, pos in pairs(positions) do
-    if not first then box = flib_bounding_box.rotate(box) end
-    first = false
-    pos.x = box.left_top.x + (flib_bounding_box.width(box) * horizontal_position)
-    pos.y = box.right_bottom.y - size - additional_vertical_offset
+  local function at(bounds)
+    return {
+      x = bounds.left_top.x + flib_bounding_box.width(bounds) * horizontal_position,
+      y = bounds.right_bottom.y - size - additional_vertical_offset,
+    }
   end
-
-  return positions.north_south, positions.east_west
+  return at(box), at(flib_bounding_box.rotate(box))
 end
 
-local function add_indicator(prototype, graphics_set)
-  if not graphics_set then
-    return
-  end
-
-  graphics_set.status_colors = status_colors
-
-  local working_visualisations = graphics_set.working_visualisations
-  if not working_visualisations then
-    working_visualisations = {}
-    graphics_set.working_visualisations = working_visualisations
-  end
-
+local function add_indicator(prototype, field)
+  local source = prototype[field]
   local box = prototype.selection_box or prototype.collision_box
-  if not box then
-    return
-  end
+  if not (source and box) then return end
+
+  -- A variant, an opted-out machine and a flipped drill can all reference
+  -- the same graphics set or list. Detach just the two tables we modify.
+  local graphics_set, working_visualisations = {}, {}
+  for key, value in pairs(source) do graphics_set[key] = value end
+  for i, visual in ipairs(source.working_visualisations or {}) do working_visualisations[i] = visual end
+  graphics_set.status_colors = status_colors
+  graphics_set.working_visualisations = working_visualisations
+  prototype[field] = graphics_set
   local north_south, east_west = indicator_positions(box)
   working_visualisations[#working_visualisations + 1] = {
     always_draw = true,
@@ -115,8 +104,8 @@ for _, type in pairs({ "assembling-machine", "furnace", "rocket-silo" }) do
       if crafter.bottleneck_ignore then
         crafter.bottleneck_ignore = nil --- @diagnostic disable-line:inject-field
       else
-        add_indicator(crafter, crafter.graphics_set)
-        add_indicator(crafter, crafter.graphics_set_flipped)
+        add_indicator(crafter, "graphics_set")
+        add_indicator(crafter, "graphics_set_flipped")
       end
     end
   end
@@ -131,10 +120,10 @@ for name, drill in pairs(data.raw["mining-drill"]) do
     if drill.bottleneck_ignore then
       drill.bottleneck_ignore = nil --- @diagnostic disable-line:inject-field
     else
-      add_indicator(drill, drill.graphics_set)
-      add_indicator(drill, drill.graphics_set_flipped)
-      add_indicator(drill, drill.wet_mining_graphics_set)
-      add_indicator(drill, drill.wet_mining_graphics_set_flipped)
+      add_indicator(drill, "graphics_set")
+      add_indicator(drill, "graphics_set_flipped")
+      add_indicator(drill, "wet_mining_graphics_set")
+      add_indicator(drill, "wet_mining_graphics_set_flipped")
     end
   end
 end

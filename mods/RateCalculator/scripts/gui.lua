@@ -1,4 +1,5 @@
 local flib_array = require("__flib__.array")
+local flib_dictionary = require("__flib__.dictionary")
 local flib_gui = require("__flib__.gui")
 local flib_position = require("__flib__.position")
 local flib_table = require("__flib__.table")
@@ -10,7 +11,7 @@ local gui_util = require("scripts.gui-util")
 --- @field elems table<string, LuaGuiElement>
 --- @field inserter_divisor EntityWithQualityID
 --- @field manual_multiplier double
---- @field materials_divisor string?
+--- @field materials_divisor EntityWithQualityID?
 --- @field pinned boolean
 --- @field player LuaPlayer
 --- @field search_open boolean
@@ -42,6 +43,7 @@ end
 
 --- @param self GuiData
 local function update_gui(self)
+  if not self.player.valid or not self.elems.rcalc_window.valid then return end
   local sets = self.sets
   local selected_set_index = self.selected_set_index
   local set = sets[selected_set_index]
@@ -68,8 +70,14 @@ local function update_gui(self)
   local divisor_source = timescale_data.divisor_source
   if divisor_source then
     timescale_divisor_chooser.visible = true
-    timescale_divisor_chooser.elem_filters = storage.elem_filters[divisor_source]
-    timescale_divisor_chooser.elem_value = self[divisor_source]
+    local filters = storage.elem_filters[divisor_source]
+    timescale_divisor_chooser.elem_filters = filters
+    local selection = self[divisor_source]
+    if type(selection) == "string" then selection = { name = selection, quality = "normal" } end
+    if selection and not prototypes.entity[selection.name] then selection = nil end
+    if not selection and timescale_data.divisor_required then selection = gui_util.get_first_prototype(filters) end
+    self[divisor_source] = selection
+    timescale_divisor_chooser.elem_value = selection
   else
     timescale_divisor_chooser.visible = false
   end
@@ -80,28 +88,35 @@ local function update_gui(self)
 
   local show_checkboxes = self.player.mod_settings["rcalc-show-completion-checkboxes"].value --[[@as boolean]]
   local show_intermediate_breakdowns = self.player.mod_settings["rcalc-show-intermediate-breakdowns"].value --[[@as boolean]]
-  self.elems.rates_scroll_pane.style.minimal_width = 500
-    + (show_checkboxes and 44 or 0)
-    + (show_intermediate_breakdowns and 50 or 0)
+  local pane = elems.rates_scroll_pane
+  local resolution, scale = self.player.display_resolution, self.player.display_scale
+  local width = math.max(320, math.floor(resolution.width / scale) - 72)
+  pane.horizontal_scroll_policy = "auto"
+  pane.style.minimal_width = math.min(width, 500 + (show_checkboxes and 44 or 0)
+    + (show_intermediate_breakdowns and 50 or 0))
+  pane.style.maximal_width = width
 
   local category_display_data = gui_rates.update_display_data(self, set)
   gui_rates.update_gui(self, category_display_data)
 
   local errors_frame = self.elems.errors_frame
   errors_frame.clear()
-  local visible = false
+  local warnings = 0
   if self.player.mod_settings["rcalc-show-calculation-errors"].value then
     for error in pairs(set.errors) do
-      visible = true
-      errors_frame.add({
+      warnings = warnings + 1
+      local label = errors_frame.add({
         type = "label",
         style = "bold_label",
         caption = { "", "[img=warning-white]  ", { "gui.rcalc-error-" .. error } },
         tooltip = { "?", { "gui.rcalc-error-" .. error .. "-description" }, "" },
       })
+      label.style.maximal_width = width - 24
+      label.style.single_line = false
     end
   end
-  errors_frame.visible = visible
+  errors_frame.visible = warnings > 0
+  pane.style.maximal_height = math.max(80, math.min(600, math.floor(resolution.height / scale) - 230 - 28 * warnings))
 end
 
 --- @param self GuiData
@@ -112,7 +127,6 @@ local function toggle_search(self)
   button.toggled = self.search_open
   local textfield = self.elems.search_textfield
   textfield.visible = search_open
-  self.search_open = search_open
   if search_open then
     textfield.focus()
     textfield.select_all()
@@ -214,7 +228,9 @@ local function on_search_text_changed(e)
   if not self then
     return
   end
-  self.search_query = string.lower(e.text)
+  local query = helpers.multilingual_to_lower(e.text)
+  if query == self.search_query then return end
+  self.search_query = query
   update_gui(self)
 end
 
@@ -242,6 +258,7 @@ local function on_timescale_dropdown_changed(e)
     return
   end
   local new_timescale = gui_util.ordered_timescales[e.element.selected_index]
+  if not new_timescale or self.selected_timescale == new_timescale then return end
   self.selected_timescale = new_timescale
   update_gui(self)
 end
@@ -259,7 +276,7 @@ local function on_multiplier_textfield_changed(e)
     return
   end
   local new_value = tonumber(text)
-  if not new_value or new_value == 0 then
+  if not new_value or new_value <= 0 or new_value == math.huge then
     return
   end
   self.manual_multiplier = new_value
@@ -506,8 +523,13 @@ end
 function gui.build_and_show(player, set, new_selection)
   if set and not has_owner(set, player) then return end
   local self = storage.gui[player.index]
-  if not has_owner(self, player) or not self.elems.rcalc_window.valid then
+  if not has_owner(self, player) then
     self = build_gui(player)
+  elseif not self.elems.rcalc_window.valid then
+    -- Losing a frame is not a request to discard this player's selection history.
+    local history, current = self.sets, self.selected_set_index
+    self = build_gui(player)
+    self.sets, self.selected_set_index = history, current
   end
   local sets = self.sets
   if set and (new_selection or not sets[1]) then
@@ -553,7 +575,20 @@ function gui.on_configuration_changed()
   end
 end
 
+local function refresh_open_window(e)
+  local self = storage.gui[e.player_index]
+  if not self or not self.elems.rcalc_window.valid or not self.elems.rcalc_window.visible then return end
+  update_gui(self)
+end
+
 gui.events = {
+  [defines.events.on_player_display_resolution_changed] = refresh_open_window,
+  [defines.events.on_player_display_scale_changed] = refresh_open_window,
+  [defines.events.on_player_changed_force] = refresh_open_window,
+  [flib_dictionary.on_player_dictionaries_ready] = function(e)
+    local self = storage.gui[e.player_index]
+    if self and self.search_query ~= "" then refresh_open_window(e) end
+  end,
   [defines.events.on_player_removed] = function(e)
     if storage.gui then storage.gui[e.player_index] = nil end
   end,

@@ -118,8 +118,12 @@ function calc_util.process_burner(set, entity, invert, emissions_per_second)
   local currently_burning_prototype = currently_burning.name
 
   local max_energy_usage = entity_prototype.get_max_energy_usage(entity.quality) * (entity.consumption_bonus + 1)
-  local burns_per_second = 1
-    / (currently_burning_prototype.fuel_value / (max_energy_usage / burner_prototype.effectivity) / 60)
+  local energy_per_item = currently_burning_prototype.fuel_value * burner_prototype.effectivity
+  if energy_per_item <= 0 then
+    calc_util.add_error(set, "no-fuel")
+    return emissions_per_second
+  end
+  local burns_per_second = max_energy_usage * 60 / energy_per_item
 
   calc_util.add_rate(
     set,
@@ -219,27 +223,19 @@ function calc_util.process_boiler(set, entity, invert)
   local target_temperature = entity_prototype.target_temperature
   --- @cast target_temperature -?
 
-  do
-    local minimum_temperature = entity_prototype.minimum_input_temperature or input_fluid.default_temperature
-    local energy_per_amount = (target_temperature - minimum_temperature) * input_fluid.heat_capacity
-    if energy_per_amount > 0 then
-      local fluid_usage = entity_prototype.get_max_energy_usage(entity.quality) / energy_per_amount * 60
-      calc_util.add_rate(set, "input", "fluid", input_fluid.name, "normal", fluid_usage, invert,
-        entity.name, nil, entity_prototype.minimum_input_temperature, target_temperature)
-    end
-  end
+  local low = entity_prototype.minimum_input_temperature
+  local high = math.min(entity_prototype.maximum_input_temperature or target_temperature, target_temperature)
+  local delta = target_temperature - (low or input_fluid.default_temperature)
+  if delta <= 0 or input_fluid.heat_capacity <= 0 then return end
+  local rate = entity_prototype.get_max_energy_usage(entity.quality) * 60 / (delta * input_fluid.heat_capacity)
+  calc_util.add_rate(set, "input", "fluid", input_fluid.name, "normal", rate, invert, entity.name, nil, low, high)
 
-  local output_fluid = boiler_fluid(entity, "output")
-  if not output_fluid then
-    return
-  end
-
-  local minimum_temperature = entity_prototype.minimum_input_temperature or output_fluid.default_temperature
-  local energy_per_amount = (target_temperature - minimum_temperature) * output_fluid.heat_capacity
-  if energy_per_amount > 0 then
-    local fluid_usage = entity_prototype.get_max_energy_usage(entity.quality) / energy_per_amount * 60
-    calc_util.add_rate(set, "output", "fluid", output_fluid.name, "normal", fluid_usage, invert,
-      entity.name, target_temperature)
+  -- A separate unfiltered outlet carries the heated inlet fluid. Conversion depends
+  -- on the heat capacity ratio, not on the default temperature of the output fluid.
+  local output = boiler_fluid(entity, "output") or input_fluid
+  if output.heat_capacity > 0 then
+    calc_util.add_rate(set, "output", "fluid", output.name, "normal",
+      rate * input_fluid.heat_capacity / output.heat_capacity, invert, entity.name, target_temperature)
   end
 end
 
@@ -288,6 +284,35 @@ local function quality_distribution(quality, effect)
   return distribution
 end
 
+local function grade_name(id)
+  if type(id) == "string" then return id end
+  return id and id.name
+end
+
+-- A quality roll changes the grade distribution, not total expected production.
+local function add_product(set, product, amount, invert, machine, quality, quality_effect, grades)
+  if product.type == "fluid" then
+    calc_util.add_rate(set, "output", "fluid", product.name, "normal", amount, invert, machine, product_temperature(product))
+  elseif product.type == "item" then
+    local fixed = grade_name(product.quality_min)
+    if fixed and fixed == grade_name(product.quality_max) then
+      -- Fixed bounds determine the grade even when the recipe itself is of higher quality.
+      calc_util.add_rate(set, "output", "item", product.name, fixed, amount, invert, machine)
+      return grades
+    elseif product.quality_min or product.quality_max or (product.quality_change or 0) ~= 0 then
+      calc_util.add_error(set, "quality-override")
+    elseif quality_effect > 0 and product.affected_by_quality ~= false and (grades or quality.next) then
+      grades = grades or quality_distribution(quality, quality_effect)
+      for _, grade in ipairs(grades) do
+        calc_util.add_rate(set, "output", "item", product.name, grade.name, amount * grade.share, invert, machine)
+      end
+      return grades
+    end
+    calc_util.add_rate(set, "output", "item", product.name, quality.name, amount, invert, machine)
+  end
+  return grades
+end
+
 --- @param set CalculationSet
 --- @param entity LuaEntity
 --- @param invert boolean
@@ -332,6 +357,10 @@ function calc_util.process_crafter(set, entity, invert, emissions_per_second)
   local productivity = math.min(entity.productivity_bonus + recipe.productivity_bonus, recipe_prototype.maximum_productivity)
   local effects = entity.effects
   local quality_effect = effects and effects.quality or 0
+  if quality_effect > 0 then
+    local allowed = recipe_prototype.allowed_effects
+    if allowed and allowed.quality == false then quality_effect = 0 end
+  end
   local grades
 
   for _, product in pairs(recipe.products) do
@@ -342,23 +371,7 @@ function calc_util.process_crafter(set, entity, invert, emissions_per_second)
     local ordinary = util.product_amount(product)
     local bonus = productivity ~= 0 and productive_amount(product) * productivity or 0
     local amount = (ordinary + bonus) / recipe_duration
-    if product.type == "item" then
-      if product.quality_min or product.quality_max or (product.quality_change or 0) ~= 0 then
-        -- An explicit per-product override is not the regular recipe-quality roll-up.
-        calc_util.add_error(set, "quality-override")
-        calc_util.add_rate(set, "output", "item", product.name, quality_name, amount, invert, machine_name)
-      elseif quality_effect > 0 and (grades or quality.next) and product.affected_by_quality ~= false then
-        grades = grades or quality_distribution(quality, quality_effect)
-        for _, grade in ipairs(grades) do
-          calc_util.add_rate(set, "output", "item", product.name, grade.name, amount * grade.share, invert, machine_name)
-        end
-      else
-        calc_util.add_rate(set, "output", "item", product.name, quality_name, amount, invert, machine_name)
-      end
-    else
-      calc_util.add_rate(set, "output", product.type, product.name, "normal", amount, invert,
-        machine_name, product_temperature(product))
-    end
+    grades = add_product(set, product, amount, invert, machine_name, quality, quality_effect, grades)
 
     ::continue::
   end
@@ -430,6 +443,34 @@ function calc_util.process_electric_energy_source(set, entity, invert, emissions
   return emissions_per_second + added_emissions
 end
 
+-- Storage positions are not prototype indices: process boxes can merge, and a
+-- fluid energy source can have a separate spent-fluid outlet.
+local function storage_for_box(entity, index)
+  for i = 1, entity.fluids_count do
+    local box = entity.get_fluid_box_prototype(i)
+    if box then
+      if box.object_name then
+        if box.index == index then return i end
+      else
+        for _, part in ipairs(box) do
+          if part.index == index then return i end
+        end
+      end
+    end
+  end
+end
+
+local function add_fluid_fuel(set, entity, invert, source, fluid, rate, outlet, temperature)
+  local low, high = source.minimum_input_temperature, source.maximum_input_temperature
+  if temperature then low, high = nil, nil end
+  calc_util.add_rate(set, "input", "fluid", fluid.name, "normal", rate, invert, entity.name, temperature, low, high)
+  local spent = outlet and (source.spent_fluid or fluid.spent_fluid)
+  if spent then
+    calc_util.add_rate(set, "output", "fluid", spent.name, "normal", rate * spent.amount, invert,
+      entity.name, spent.temperature)
+  end
+end
+
 --- @param set CalculationSet
 --- @param entity LuaEntity
 --- @param invert boolean
@@ -438,51 +479,36 @@ end
 function calc_util.process_fluid_energy_source(set, entity, invert, emissions_per_second)
   --- @type LuaEntityPrototype
   local entity_prototype = entity.prototype
-  local fluid_energy_source_prototype = entity_prototype.fluid_energy_source_prototype --[[@as LuaFluidEnergySourcePrototype]]
-
-  -- The fluid energy source fluidbox will always be the first one
-  local fluid_prototype
-  if entity.type == "boiler" then
-    fluid_prototype = get_fluid(entity, entity.fluids_count)
-  else
-    fluid_prototype = get_fluid(entity, 1)
-  end
-  if not fluid_prototype then
+  local source = entity_prototype.fluid_energy_source_prototype
+  local index = storage_for_box(entity, source.fluid_box.index)
+  local fluid = index and get_fluid(entity, index)
+  if not fluid then
     calc_util.add_error(set, "no-input-fluid")
     return emissions_per_second
   end
-  local max_energy_usage = entity_prototype.get_max_energy_usage(entity.quality) * (entity.consumption_bonus + 1)
-
-  local value
-  if fluid_energy_source_prototype.scale_fluid_usage then
-    if fluid_energy_source_prototype.burns_fluid and fluid_prototype.fuel_value > 0 then
-      value = max_energy_usage / (fluid_prototype.fuel_value / 60) / fluid_energy_source_prototype.effectivity
-    else
-      -- Now we need the actual fluid to get its temperature
-      local fluid = entity.get_fluid(entity.fluids_count)
-      if not fluid then
+  local power = entity_prototype.get_max_energy_usage(entity.quality) * (entity.consumption_bonus + 1) * 60
+  local rate = source.fluid_usage_per_tick * 60
+  local temperature
+  if source.scale_fluid_usage then
+    local energy = fluid.fuel_value
+    if not source.burns_fluid then
+      local content = entity.get_fluid(index)
+      if not content then
         calc_util.add_error(set, "no-input-fluid")
         return emissions_per_second
       end
-      -- If the fluid is equal to its default temperature, then nothing will happen
-      local temperature_value = fluid.temperature - fluid_prototype.default_temperature
-      if temperature_value > 0 then
-        value = max_energy_usage
-          / (temperature_value * fluid_prototype.heat_capacity)
-          / fluid_energy_source_prototype.effectivity
-          * 60
-      end
+      temperature = content.temperature
+      energy = (temperature - fluid.default_temperature) * fluid.heat_capacity
     end
-  else
-    value = fluid_energy_source_prototype.fluid_usage_per_tick / fluid_energy_source_prototype.effectivity * 60
+    if energy <= 0 then
+      calc_util.add_error(set, "no-fuel")
+      return emissions_per_second
+    end
+    local demand = power / (energy * source.effectivity)
+    rate = rate > 0 and math.min(rate, demand) or demand
   end
-  if not value then
-    return emissions_per_second -- No error, but not rate either
-  end
-
-  calc_util.add_rate(set, "input", "fluid", fluid_prototype.name, "normal", value, invert, entity.name)
-
-  return (fluid_energy_source_prototype.emissions_per_joule[set.pollutant] or 0) * max_energy_usage * 60
+  add_fluid_fuel(set, entity, invert, source, fluid, rate, source.output_fluid_box, temperature)
+  return emissions_per_second + (source.emissions_per_joule[set.pollutant] or 0) * power
 end
 
 --- @param set CalculationSet
@@ -495,16 +521,25 @@ function calc_util.process_generator(set, entity, invert)
     calc_util.add_error(set, "no-input-fluid")
     return
   end
-  calc_util.add_rate(
-    set,
-    "input",
-    "fluid",
-    fluid.name,
-    "normal",
-    entity_prototype.get_fluid_usage_per_tick(entity.quality) * 60,
-    invert,
-    entity.name
-  )
+  local outlet = false
+  for _, box in ipairs(entity_prototype.fluidbox_prototypes) do
+    if box.production_type == "output" then outlet = true; break end
+  end
+  local rate = entity_prototype.get_fluid_usage_per_tick(entity.quality) * 60
+  local temperature
+  if entity_prototype.scale_fluid_usage then
+    local energy = fluid.fuel_value
+    if not entity_prototype.burns_fluid then
+      local content = entity.get_fluid(1)
+      temperature = content and content.temperature
+      energy = temperature and (temperature - fluid.default_temperature) * fluid.heat_capacity or 0
+    end
+    if energy > 0 and entity_prototype.effectivity > 0 then
+      local watts = entity_prototype.get_max_power_output(entity.quality) * 60
+      rate = math.min(rate, watts / (energy * entity_prototype.effectivity))
+    end
+  end
+  add_fluid_fuel(set, entity, invert, entity_prototype, fluid, rate, outlet, temperature)
 end
 
 --- @param set CalculationSet
@@ -533,33 +568,60 @@ function calc_util.process_lab(set, entity, invert)
     return
   end
 
-  local science_pack_drain = entity.prototype.science_pack_drain_rate_percent / 100
+  local prototype, lab_quality = entity.prototype, entity.quality
+  local science_pack_drain = prototype.science_pack_drain_rate_percent / 100
+  if prototype.uses_quality_drain_modifier then
+    science_pack_drain = science_pack_drain * lab_quality.science_pack_drain_multiplier
+  end
   local research_multiplier = research_data.multiplier
-  local researching_speed = entity.prototype.get_researching_speed(entity.quality)
-  -- TODO: Lab rates are wrong somehow. :(
-  -- XXX: Due to a bug with entity_speed_bonus, we must subtract the force's lab speed bonus and convert it to a
-  -- multiplicative relationship
+  local researching_speed = prototype.get_researching_speed(lab_quality)
+  -- LuaEntity.speed_bonus includes the force bonus.
   local lab_multiplier = research_multiplier
     * (entity.speed_bonus + 1)
     * researching_speed
     * science_pack_drain
 
-  local inputs = flib_table.inverted(entity.prototype.lab_inputs)
-  for _, ingredient in pairs(research_data.ingredients) do
-    if not inputs[ingredient.name] then
-      calc_util.add_error(set, "incompatible-science-packs")
-      return
+  -- Sample each pack independently. The current stock gives no sustainable
+  -- mixing ratio, so never select an arbitrary grade by inventory order.
+  local supplied = {}
+  local inventory = entity.get_inventory(defines.inventory.lab_input)
+  if inventory then
+    for _, stack in ipairs(inventory.get_contents()) do
+      local previous = supplied[stack.name]
+      if previous == nil then
+        supplied[stack.name] = stack.quality
+      elseif previous ~= stack.quality then
+        supplied[stack.name] = false
+      end
     end
   end
 
-  for _, ingredient in ipairs(research_data.ingredients) do
-    -- TODO: Select quality
-    -- Paranoidal: a lab takes science_capacity research units from a science pack that is a plain item (the vanilla
-    -- packs are plain items in 2.1) and durability only from a tool. get_durability() is nil for an item that is no tool.
-    local pack = prototypes.item[ingredient.name]
-    local durability = pack.type == "tool" and pack.get_durability() or pack.science_capacity
-    local amount = ingredient.amount * lab_multiplier / durability
-    calc_util.add_rate(set, "input", "item", ingredient.name, "normal", amount, invert, entity.name)
+  local inputs = flib_table.inverted(prototype.lab_inputs)
+  -- Validate every pack before recording a partial lab. In 2.1 packs may be plain items.
+  local capacities = {}
+  for i, ingredient in ipairs(research_data.ingredients) do
+    local pack = inputs[ingredient.name] and prototypes.item[ingredient.name]
+    local quality = supplied[ingredient.name] or "normal"
+    local capacity
+    if pack then
+      if pack.type == "tool" then
+        capacity = pack.get_durability(quality)
+      else
+        capacity = pack.science_capacity * prototypes.quality[quality].science_capacity_multiplier
+      end
+    end
+    if not capacity or capacity <= 0 then
+      calc_util.add_error(set, "incompatible-science-packs")
+      return
+    end
+    capacities[i] = capacity
+  end
+
+  for i, ingredient in ipairs(research_data.ingredients) do
+    local amount = ingredient.amount * lab_multiplier / capacities[i]
+    local quality = supplied[ingredient.name]
+    if quality == false then calc_util.add_error(set, "mixed-science-quality") end
+    calc_util.add_rate(set, "input", "item", ingredient.name, quality or "normal", amount, invert, entity.name)
   end
 end
 
@@ -607,7 +669,7 @@ function calc_util.process_mining_drill(set, entity, invert)
     if not resource_categories[proto.resource_category] then goto continue end
     local mineable = proto.mineable_properties
     local required_fluid = mineable.required_fluid
-    if required_fluid and not has_input then goto continue end
+    if mineable.mining_time <= 0 or (required_fluid and not has_input) then goto continue end
 
     local record = resources[name]
     if not record then
@@ -631,9 +693,10 @@ function calc_util.process_mining_drill(set, entity, invert)
 
   -- Process resource entities
 
-  local adjusted_mining_speed = entity_prototype.mining_speed
-    * (entity_speed_bonus + 1)
-    * (entity_productivity_bonus + 1)
+  local adjusted_mining_speed = entity_prototype.mining_speed * (entity_speed_bonus + 1)
+  local effects = entity.effects
+  local quality_effect = effects and effects.quality or 0
+  local normal, grades = prototypes.quality.normal, nil
 
   for _, resource_data in pairs(resources) do
     local resource_multiplier = (adjusted_mining_speed / resource_data.mining_time)
@@ -643,30 +706,18 @@ function calc_util.process_mining_drill(set, entity, invert)
     local required_fluid = resource_data.required_fluid
     if required_fluid then
       -- Productivity does not apply to ingredients
-      local fluid_per_second = required_fluid.amount * resource_multiplier / (entity_productivity_bonus + 1)
-
-      -- Add to inputs table
-      local fluid_name = required_fluid.name
-      calc_util.add_rate(set, "input", "fluid", fluid_name, "normal", fluid_per_second, invert, entity.name)
+      local fluid_per_second = required_fluid.amount * resource_multiplier
+      calc_util.add_rate(set, "input", "fluid", required_fluid.name, "normal", fluid_per_second, invert,
+        entity.name, nil, entity_prototype.minimum_input_temperature, entity_prototype.maximum_input_temperature)
     end
 
     -- Iterate each product
     for _, product in pairs(resource_data.products or {}) do
-      -- Get rate per second for this product on this drill, accounting for amount range and probability
-      local adjusted_product_per_second = util.product_amount(product) * resource_multiplier
-
-      -- Add to outputs table
-      calc_util.add_rate(
-        set,
-        "output",
-        product.type,
-        product.name,
-        "normal",
-        adjusted_product_per_second,
-        invert,
-        entity.name,
-        product_temperature(product)
-      )
+      if product.type ~= "research-progress" then
+        local bonus = entity_productivity_bonus ~= 0 and productive_amount(product) * entity_productivity_bonus or 0
+        local amount = (util.product_amount(product) + bonus) * resource_multiplier
+        grades = add_product(set, product, amount, invert, entity.name, normal, quality_effect, grades)
+      end
     end
   end
 end

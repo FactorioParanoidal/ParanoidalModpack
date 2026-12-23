@@ -30,6 +30,12 @@ the displayed consumer counts show the effective share on each row. This does no
 simulate pipe connectivity or mixing. Item rates distinguish qualities and show
 the expected split for the recipe's normal quality roll-up.
 
+Each lab uses the active research and the quality of each loaded pack when you
+select it. Rates assume a steady supply of that quality. A missing pack is
+estimated at normal quality. If a lab has several qualities of the same pack,
+the calculator shows its normal-quality equivalent and a warning. Reselect the
+lab to sample a different supply or research project.
+
 With a given set, your goal is to make all of the intermediate net rates
 positive (green) or neutral (white). The numbers in parenthesis next to the
 machine counts denote "net producers" i.e. how many fewer or more
