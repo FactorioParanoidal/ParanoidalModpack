@@ -7,7 +7,8 @@ if not industries_tech then
 	if automation then automation.enabled = true end
 
 	local chemical = data.raw.recipe["chemical-science-pack"]
-	if chemical then chemical.results = { { type = "item", name = "chemical-science-pack", amount = 1 } } end
+	local results = bobmods.lib.recipe.prepare_fixed_yield(chemical, "chemical-science-pack", 1)
+	if results then chemical.results = results end
 end
 
 -- После позднего запрета ручного крафта науки в AAI data-final-fixes.

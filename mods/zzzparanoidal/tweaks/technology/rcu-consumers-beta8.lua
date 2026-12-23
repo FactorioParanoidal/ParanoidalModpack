@@ -9,29 +9,45 @@ local patch = {
 		prerequisites = { "military-4", "rocketry", "nuclear-fuel-reprocessing", "uranium-processing", "nuclear-power", "rocket-control-unit" },
 	},
 	["rocket-silo"] = {
-		effects = {
-			{ type = "unlock-recipe", recipe = "rsc-excavation-site" },
-			{ type = "unlock-recipe", recipe = "rocket-part" },
-			{ type = "unlock-recipe", recipe = "bob-rocket-engine" },
-			{ type = "unlock-recipe", recipe = "cargo-landing-pad" },
-			{
-				type = "nothing",
-				effect_description = { "research-evolution-factor-effect", "1.882" },
-				icon = "__zzzparanoidal__/graphics/research-evolution-icon.png",
-				icon_size = 64,
-				use_icon_overlay_constant = false,
-			},
-		},
-		prerequisites = { "concrete", "rocket-fuel", "utility-science-pack", "speed-module-3", "productivity-module-3", "bob-advanced-processing-unit", "bob-nitinol-processing", "bob-heat-shield", "bob-rtg", "bob-battery-3", "bob-radar-5", "bob-area-drills-3", "rocket-control-unit" },
+		prerequisites = { "concrete", "rocket-fuel", "utility-science-pack", "speed-module-3", "productivity-module-3", "bob-advanced-processing-unit", "bob-nitinol-processing", "bob-heat-shield", "bob-rtg", "bob-battery-3", "bob-radar-5", "rocket-control-unit" },
 	},
 	spidertron = {
 		prerequisites = { "military-4", "rocketry", "radar", "bob-rtg", "bob-tankotron", "rocket-control-unit" },
 	},
 }
--- The normal silo table assumes satellite was moved to a paid space-science tech.
--- Industries retains the silo unlock and the satellite launch trigger; keep that pair intact.
-if mods["angelsindustries"] and angelsmods.industries.tech then patch["rocket-silo"] = nil end
+-- RSC owns the switch from the silo to its excavation kit. Science foundation
+-- owns the satellite move (or keeps it here for the launch trigger). Neither
+-- decision can be reconstructed from a fixed list of Beta 8 effects.
+if mods["angelsindustries"] and angelsmods.industries.tech then
+	patch["rocket-silo"] = nil
+else
+	-- The pack requires standard drills, not the optional area series. Keep
+	-- the Beta 8 gate in its original position unless that series is off.
+	local area = settings.startup["bobmods-mining-areadrills"]
+	if not area or area.value then
+		local parents = patch["rocket-silo"].prerequisites
+		table.insert(parents, #parents, "bob-area-drills-3")
+	end
+end
+local research = require("tweaks.technology.finite-research")
+local silo
 for name, fields in pairs(patch) do
-	local prototype = data.raw.technology[name]
-	if prototype then for field, value in pairs(fields) do prototype[field] = value end end
+	local installed = research.apply(name, fields.prerequisites)
+	if name == "rocket-silo" then silo = installed end
+end
+if silo and not silo.hidden and silo.enabled ~= false then
+	local grants = {"rocket-part", "bob-rocket-engine", "cargo-landing-pad"}
+	local kit = data.raw.recipe["rsc-excavation-site"]
+	local original = data.raw.recipe["rocket-silo"]
+	-- A hidden silo alone is not evidence that RSC transferred this grant
+	-- here. Preserve a different owner's choice, including a moved unlock.
+	if kit and not kit.hidden and original and original.hidden then
+		for _, effect in ipairs(silo.effects or {}) do
+			if effect.type == "unlock-recipe" and effect.recipe == kit.name then
+				table.insert(grants, 1, kit.name)
+				break
+			end
+		end
+	end
+	require("tweaks.technology.unlock-batch").regroup({{silo.name, grants}})
 end
