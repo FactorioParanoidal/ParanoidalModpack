@@ -19,13 +19,7 @@ local DIODE_SPRITE = {
 }
 local CMPS = { ">", "<", "=", "≥", "≤", "≠" }
 
-local function belongs(m, ds, cache)
-  if not (ds and m and m.e.valid and m.did == ds.did and m.force == ds.force and m.e.force.index == ds.force and
-      m.pin and m.pin.valid and m.pout and m.pout.valid) then return false end
-  local out = engine.network_key(m.pout.electric_network, cache)
-  local inn = engine.network_key(m.pin.electric_network, cache)
-  return inn ~= nil and out ~= nil and out ~= inn and ds.out_net == out
-end
+local belongs = engine.belongs
 
 local function district_of(m, cache)
   local ds = storage.dist[m.did]
@@ -338,7 +332,9 @@ function W.refresh(player, consumer_samples)
     else info[#info + 1] = { "ppd-gui.info-boost-ready" } end
   end
   local sum_out, sum_saved = 0, 0
+  local lead = m
   for _, x in ipairs(members) do
+    if ds and x.unit == ds.lead then lead = x end
     sum_out = sum_out + (x.sum_out or 0)
     sum_saved = sum_saved + (x.sum_saved or 0)
   end
@@ -400,7 +396,6 @@ function W.refresh(player, consumer_samples)
   -- history
   local h = pd.hist or 1
   for i = 1, 3 do set_toggled(r["h" .. i], h == i) end
-  local lead = ds and storage.tr[ds.lead] or m
   local arr = hist_of(lead, h)
   local n_arr = #arr
   for i = 1, 60 do
@@ -425,9 +420,11 @@ function W.refresh(player, consumer_samples)
   elseif m.status == "zone" then
     items[1] = { level = "ok", msg = { "ppd-gui.why-ok", U.minutes(game.tick - (ds and ds.zone_since or game.tick)) } }
   end
-  for _, it in ipairs(advisor.district(ds)) do items[#items + 1] = it end
+  if ds and lead.unit == ds.lead then
+    for _, it in ipairs(advisor.district(ds)) do items[#items + 1] = it end
+  end
   if #items == 0 then items[1] = { level = "warn", msg = { "ppd-status-tip." .. m.status } } end
-  local top = top_three(lead and lead.pout and lead.pout.valid and lead or m, consumer_samples)
+  local top = top_three(lead, consumer_samples)
   if #top > 0 then
     local line = { "" }
     for i, x in ipairs(top) do

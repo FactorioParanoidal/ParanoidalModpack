@@ -70,13 +70,13 @@ function M.ensure(record, index)
     if not (record.pole and record.pole.valid) then record.pole = acquire(record, tier.pole, index) end
     -- Older saves kept just the registration; adopt the actual base once.
     if not (record.base and record.base.valid) then
-        local base = acquire(record, tier.base, index)
-        record.base = base
-        if base then
-            storage.base_owners = storage.base_owners or {}
-            local id = script.register_on_object_destroyed(base)
-            storage.base_owners[id], record.base_registration = record, id
-        end
+        record.base = acquire(record, tier.base, index)
+        record.base_registration = nil
+    end
+    if record.base and not record.base_registration then
+        storage.base_owners = storage.base_owners or {}
+        local id = script.register_on_object_destroyed(record.base)
+        storage.base_owners[id], record.base_registration = record, id
     end
     local force = record.entity.force
     if record.pole and record.pole.force ~= force then record.pole.force = force end
@@ -117,6 +117,7 @@ function M.relocate(record)
     M.release(record)
     record.surface, record.position = turbine.surface, position
     M.ensure(record)
+    return true
 end
 
 function M.clone(part)

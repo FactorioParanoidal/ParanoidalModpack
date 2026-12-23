@@ -175,7 +175,8 @@ function M.apply_limits(m)
   local eout = m.eout
   if eout and eout.valid then
     if eout.electric_interface_mode ~= SEC_OUT then eout.electric_interface_mode = SEC_OUT end
-    eout.output_flow_limit = m.max_rate
+    -- A tap/research change or a replacement interface must not reopen an isolated output.
+    eout.output_flow_limit = m.output_closed and 0 or m.max_rate
   end
   if m.rate and m.rate > m.max_rate then M.set_rate(m, m.max_rate) end
 end

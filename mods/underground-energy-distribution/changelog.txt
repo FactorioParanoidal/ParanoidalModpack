@@ -12,6 +12,7 @@ Date: 2026-10-10
     - 2.0 prototype format: recipe results/ingredients, boolean enabled, collision layers, drawing_box_vertical_extension.
     - Board values, recipes, technologies and the Paranoidal structure-components ingredient are kept as in Beta 8.
   Bugfixes:
+    - Detach placement items and names from donor poles and keep three structure components in the large board recipe even after ingredient substitutions.
     - Entities use the board icons instead of icons inherited from base poles.
     - Russian locale: the long distance board is named "Опорный подземный электрощит" (long-distance link board).
   Compatibility:

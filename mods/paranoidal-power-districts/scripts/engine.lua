@@ -190,7 +190,7 @@ local function automation(t, by_in, groups_of_in)
             local best, best_t
             for _, g in ipairs(groups_of_in[net] or {}) do
               local lead = tr[g.lead]
-              if lead and lead.shed and not lead.off and (not best_t or lead.shed > best_t)
+              if lead and lead.shed and lead.shed < t and not lead.off and (not best_t or lead.shed > best_t)
                 and spare >= 1.1 * (lead.shed_load or 0) then
                 best, best_t = g, lead.shed
               end
@@ -239,6 +239,17 @@ local function network_key(sub, cache)
   return key
 end
 M.network_key = network_key
+
+-- A move can rebuild the poles before the next district sample updates did/units.
+-- Parallel transformers need the same live output, not necessarily the same input.
+function M.belongs(m, ds, cache)
+  if not (ds and m and m.e.valid and m.did == ds.did and m.force == ds.force and m.e.force.index == ds.force and
+      m.pin and m.pin.valid and m.pout and m.pout.valid) then return false end
+  local out = network_key(m.pout.electric_network, cache)
+  if not out or out ~= ds.out_net then return false end
+  local inn = network_key(m.pin.electric_network, cache)
+  return inn ~= nil and out ~= inn
+end
 
 -- A load bank in range of independent networks cannot be attributed to just one district.
 local function bank_network(e, cache)
@@ -794,19 +805,31 @@ function M.tap_text(tap)
   return { "", tap > 0 and "+" or "−", floor(abs(tap) * S.TAP_STEP * 100 + 0.5), " %" }
 end
 
+-- Stop native delivery, not just future refills. Return what fits and leave any surplus
+-- behind the closed output. On reopening it is already paid for, not new district demand.
+local function isolate(m, ie, oe)
+  if not m.output_closed then
+    m.output_closed = true
+    m.eout.output_flow_limit = 0
+  end
+  local move = min(oe, max(0, m.cap - ie))
+  if move > 0 then
+    m.ein.energy = ie + move
+    local accepted = max(0, m.ein.energy - ie)
+    m.eout.energy = max(0, oe - accepted)
+  end
+  m.lo = m.eout.energy
+  m.ie_last = m.ein.energy
+  return m.ie_last
+end
+
 local function bypass_group(g, t)
   for _, unit in ipairs(g.units) do achievement_facts.reset(storage.tr[unit]) end
   local m = storage.tr[g.units[1]]
   if not (m and m.e.valid and m.ein and m.ein.valid and m.eout and m.eout.valid) then return end
-  local oe = m.eout.energy
-  local ie = m.ein.energy
-  if oe > 0 then
-    ie = min(m.cap, ie + oe)
-    m.ein.energy = ie
-    m.eout.energy = 0
-  end
-  m.ie_last, m.draw, m.total_avg = ie, 0, nil
-  m.lo, m.take, m.saved, m.lt, m.avg, m.ld, m.b = 0, 0, 0, t, 0, 0, 0
+  local ie = isolate(m, m.ein.energy, m.eout.energy)
+  m.draw, m.total_avg, m.noin = 0, nil, false
+  m.take, m.saved, m.lt, m.avg, m.ld, m.b = 0, 0, t, 0, 0, 0
   build.set_rate(m, min((m.cap - ie) / storage.period, M.charge_allowance(m, nil)))
   if set_status(m, "bypass") then
     journal.add(m.force, "wire", "alarm", { "ppd-journal.bypass", name_of(m) }, m)
@@ -825,8 +848,18 @@ function M.process(g, t)
   for _, u in ipairs(g.units) do
     local m = tr[u]
     if m and m.e.valid and m.ein and m.ein.valid and m.eout and m.eout.valid and m.gathered ~= false then
-      members[#members + 1] = m
-      if u == g.lead then lead = m end
+      -- A later gather slice may already have observed a rewire since this plan.
+      -- Never apply the old group's bonus or command to a known detached member.
+      if m.load_net ~= g.key or not g.ins[m.feed_net] then
+        achievement_facts.reset(m)
+        isolate(m, m.ein.energy, m.eout.energy)
+        m.lt, m.draw, m.take, m.saved, m.b = t, 0, 0, 0, 0
+        build.set_rate(m, 0)
+        st.topo_dirty = true
+      else
+        members[#members + 1] = m
+        if u == g.lead then lead = m end
+      end
     end
   end
   if #members == 0 then
@@ -1022,20 +1055,14 @@ function M.process(g, t)
     m.draw = drew / dt
     local charge = M.charge_allowance(m, st.nets[m.feed_net])
     if off or not m._active then
-      local oe = m._oe
-      local ie = ie0
-      if oe > 0 then
-        local mv = min(oe, m.cap - ie)
-        if mv > 0 then
-          ie = ie + mv
-          ein.energy = ie
-        end
-        eout.energy = 0
-      end
-      m.ie_last = ie
-      m.lo, m.take, m.saved, m.b, m.noin = 0, 0, 0, 0, false
+      local ie = isolate(m, ie0, m._oe)
+      m.take, m.saved, m.b, m.noin = 0, 0, 0, false
       build.set_rate(m, min((m.cap - ie) / P, charge))
     else
+      if m.output_closed then
+        m.output_closed = nil
+        eout.output_flow_limit = m.max_rate
+      end
       local tier = S.TIERS[m.tier]
       local B = direct_zone and tier.bonus * mult or 0
       local H = (tier.transit_bonus or 0) * transit_factor

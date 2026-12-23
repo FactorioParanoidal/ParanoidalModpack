@@ -28,6 +28,7 @@ Date: 2026-11-01
     - The signal colours of the vanilla lamp are copied in data-final-fixes to all five electric lamps (before: the large lamp and the two inlaid lamps).
     - Locales: English and Russian only.
   Bugfixes:
+    - Restore a missing pole lamp, retry failed placements and handle platform builds. The hidden lamp no longer occupies the resource layer; generated icon layers are independent.
     - Keep light size, lamp cost and power positive at small nonzero pole scales. Respect zero glow settings on power switches and train stops.
     - Index pole recipes once and propagate unlocks to all pole outputs, only for unlock effects. Do not override scenario restrictions on unrelated configuration changes.
     - Reuse registered lamps during rebuilds and moves, including script teleports. Replace a lamp only after its successor is available.

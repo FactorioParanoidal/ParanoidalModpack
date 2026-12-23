@@ -38,7 +38,7 @@ local function row(t)
   return r
 end
 
-local function update(r, ds, share, automation)
+local function update(r, ds, share, automation, cache)
   local lead = storage.tr[ds.lead]
   local st = engine.STATUS[ds.status] or engine.STATUS.idle
   r.chip.sprite = "ppd-color-" .. (lead.color or 1)
@@ -46,7 +46,7 @@ local function update(r, ds, share, automation)
   local labels = {}
   for _, unit in ipairs(ds.units) do
     local m = storage.tr[unit]
-    if m and m.e.valid and m.did == ds.did and m.force == ds.force then
+    if m == lead or engine.belongs(m, ds, cache) then
       labels[#labels + 1] = "Т-" .. S.TIERS[m.tier].key .. ((m.reserve and automation) and "*" or "")
     end
   end
@@ -118,10 +118,10 @@ function M.refresh(player, refs, cols, list)
     for _, e in ipairs(rows[i].cells) do e.destroy() end
     rows[i] = nil
   end
-  local items = {}
+  local items, cache = {}, {}
   for i, ds in ipairs(list) do
     rows[i] = rows[i] or row(t)
-    update(rows[i], ds, shares[ds.did], automation)
+    update(rows[i], ds, shares[ds.did], automation, cache)
     if #items < 30 then
       for _, a in ipairs(advisor.district(ds)) do
         items[#items + 1] = a

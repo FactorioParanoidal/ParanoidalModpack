@@ -27,16 +27,16 @@ local function badged_icons(prototype)
   if prototype.icons then
     icons = {}
     for _, v in pairs(prototype.icons) do
-      icons[#icons + 1] = {
-        icon = v.icon, icon_size = v.icon_size or prototype.icon_size, tint = v.tint, scale = v.scale, shift = v.shift,
-      }
+      local layer = table.deepcopy(v)
+      layer.icon_size = layer.icon_size or prototype.icon_size
+      icons[#icons + 1] = layer
     end
   elseif prototype.icon then
     icons = {{icon = prototype.icon, icon_size = prototype.icon_size, tint = {r = 1, g = 1, b = 1, a = 1}}}
   else
     return nil
   end
-  icons[#icons + 1] = BADGE[1]
+  icons[#icons + 1] = table.deepcopy(BADGE[1])
   return icons
 end
 
@@ -98,7 +98,7 @@ for _, item in pairs(data.raw.item) do
     new_item.weight = POLE_WEIGHT
 
     local lamp = copy(data.raw.lamp["small-lamp"], name .. "-lamp")
-    lamp.icons = new_pole.icons
+    lamp.icons = table.deepcopy(new_pole.icons)
     lamp.localised_name = localised_name
     lamp.minable = nil
     lamp.next_upgrade = nil
@@ -106,7 +106,8 @@ for _, item in pairs(data.raw.item) do
     lamp.selectable_in_game = false
     lamp.collision_box = {{-0.1, -0.1}, {0.1, 0.1}}
     lamp.selection_box = {{-0.4, -0.4}, {0.4, 0.4}}
-    lamp.collision_mask = {layers = {resource = true}}
+    -- The pole owns placement. Its invisible helper must not block resources or ore regeneration.
+    lamp.collision_mask = {layers = {}}
     lamp.picture_off = EMPTY
     lamp.picture_on = EMPTY
     local light_size, lamp_count = 40, 1 -- a small lamp

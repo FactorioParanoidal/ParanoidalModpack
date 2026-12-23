@@ -145,7 +145,7 @@ function M.district(ds)
   end
   for _, u in ipairs(ds.units or {}) do
     local m = tr[u]
-    if m and m.reserve and f.has_auto and m.noin then
+    if m and m.reserve and f.has_auto and m.noin and engine.belongs(m, ds) then
       out[#out + 1] = { level = "bad", msg = { "ppd-advice.reserve-noinput", name } }
       break
     end

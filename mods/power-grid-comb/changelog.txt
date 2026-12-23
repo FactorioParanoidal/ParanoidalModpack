@@ -8,9 +8,10 @@ Date: 25. 02. 2025
     - Update to Factorio 2.0 API
   Optimizations:
     - Selection tool will now only select electric poles
-    - Improved algorithm for horiztonal and vertical matches
+    - Treat long horizontal and vertical connections as straight, even across intervening poles. On a refused connection try up to three more aligned neighbors within the selected component.
     - Examine existing copper edges and sorted straight axes instead of building and sorting a distance table for every pole.
   Bugfixes:
+    - Restrict edits to the player's force and selected surface and distinguish pole copper connectors from other endpoints.
     - Normal combing keeps the selected network connected even if a new wire is refused. It never removes external or script wires; alternate combing still removes non-straight player wires.
   Info:
     - Updated by @AckEmma, Optimizations by @CodeGreen

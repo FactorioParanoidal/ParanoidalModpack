@@ -1,156 +1,177 @@
 local RESISTOR = "hidden-electric-resistance"
-local pole_filter = { { filter = "type", type = "electric-pole" } }
-
--- Сезоны NightBrightness: на Наувисе расход на столб зависит от сезона (seasons.lua) и меняется
--- ступенькой, когда NightBrightness объявляет сезон в чате (проверка раз в секунду). На других
--- поверхностях и без сезонов — значение стартовой настройки.
 local SEASON_KW = require("seasons")
 local BASE_KW = settings.startup["electric-resistance-power-consumption"].value
--- 3: записи хранят сам потребитель; пересборка также убирает остатки от прежних сдвигов.
-local REVISION = 3
+local E = defines.events
+local REVISION = 4
+local pole_filter = {{filter = "type", type = "electric-pole"}}
 
 local function nb_season()
-  local api = remote.interfaces["NightBrightness"]
+  local api = remote.interfaces.NightBrightness
   if not (api and api.get_season) then return nil end
-  local ok, season = pcall(remote.call, "NightBrightness", "get_season")
-  if ok and SEASON_KW[season] then return season end
-  return nil
+  local ok, key = pcall(remote.call, "NightBrightness", "get_season")
+  if ok and SEASON_KW[key] then return key end
 end
 
 local function kw_on(surface)
-  local season = storage.season
-  if season and surface.name == "nauvis" then return SEASON_KW[season] end
-  return BASE_KW
+  return surface.name == "nauvis" and SEASON_KW[storage.season] or BASE_KW
 end
 
 local function set_kw(resistor, kw)
-  resistor.power_usage = kw * 1000 / 60 -- Дж за тик
+  resistor.power_usage = kw * 1000 / 60 -- joules per tick
 end
 
--- Скрытые столбы-спутники других модов (hidden / not-on-map: опоры эстакад, Bio Industries, Factorissimo,
--- ветряки) не часть видимой сети: резистор на них только умножал число потребителей в сети.
-local skip_cache = {}
-local function skipped(pole)
+-- The proxy poles of compounds and raised rails must not be billed twice.
+local eligible = {}
+local function visible(pole)
   local name = pole.name
-  local skip = skip_cache[name]
-  if skip == nil then
+  if eligible[name] == nil then
     local proto = pole.prototype
-    skip = proto.hidden or proto.has_flag("not-on-map") or false
-    skip_cache[name] = skip
+    eligible[name] = not (proto.hidden or proto.has_flag("not-on-map"))
   end
-  return skip
+  return eligible[name]
 end
 
-local function sync_resistor(pole)
-  if storage.revision ~= REVISION or not (pole and pole.valid) or skipped(pole) then return end
-  -- Регистрация остаётся той же при сдвиге и позволяет привязать нагрузку к столбу, а не к клетке.
-  local id = script.register_on_object_destroyed(pole)
+-- Both sides have destruction registrations. Clear the reverse edge *before*
+-- destroying the interface: a delayed notification must never rebuild a retired load.
+local function detach(pair)
+  if pair.load_id then storage.owner[pair.load_id] = nil end
+  local load = pair.load
+  pair.load, pair.load_id = nil, nil
+  if load and load.valid then load.destroy() end
+end
+
+local function retire(id)
+  local pair = storage.poles[id]
+  if pair then
+    storage.poles[id] = nil
+    detach(pair)
+  end
+end
+
+local function connect(id, pair)
+  local pole = pair.pole
+  if not pole.valid then return retire(id) end
   local surface, position = pole.surface, pole.position
-  local r = storage.poles[id]
-  if r and r.valid then
-    local old = r.position
-    if r.surface ~= surface or ((old.x ~= position.x or old.y ~= position.y)
-        and not r.teleport(position, nil, false, false)) then
-      r.destroy()
-      r = nil
+  local load = pair.load
+  if load and load.valid and load.surface == surface then
+    local old = load.position
+    if (old.x ~= position.x or old.y ~= position.y) and not load.teleport(position, nil, false, false) then
+      detach(pair)
     end
   else
-    r = nil
+    detach(pair)
   end
-  if not r then
-    r = surface.create_entity {
-      name = RESISTOR,
-      position = position,
-      force = pole.force,
-      snap_to_grid = false,
-      create_build_effect_smoke = false,
+  if not pair.load then
+    load = surface.create_entity{
+      name = RESISTOR, position = position, force = pole.force,
+      snap_to_grid = false, create_build_effect_smoke = false,
     }
-    if r then r.destructible = false end
+    if not (load and load.valid) then return end
+    pair.load = load
+    pair.load_id = script.register_on_object_destroyed(load)
+    storage.owner[pair.load_id] = id
   end
-  storage.poles[id] = r
-  if r then
-    if r.force ~= pole.force then r.force = pole.force end
-    set_kw(r, kw_on(surface))
-  end
+  load.destructible = false
+  if load.force ~= pole.force then load.force = pole.force end
+  set_kw(load, kw_on(surface))
 end
 
-local function remove_resistor(id)
-  if storage.revision ~= REVISION then return end
-  local r = storage.poles[id]
-  storage.poles[id] = nil
-  if r and r.valid then r.destroy() end
+local function track(pole)
+  if storage.revision ~= REVISION or not (pole and pole.valid and pole.type == "electric-pole" and visible(pole)) then return end
+  local id = script.register_on_object_destroyed(pole)
+  local pair = storage.poles[id] or {pole = pole}
+  storage.poles[id] = pair
+  connect(id, pair)
+  return id
 end
 
-local function on_built(event) sync_resistor(event.entity) end
+local function on_built(event) track(event.entity) end
 local function on_removed(event)
   local pole = event.entity
-  if pole and pole.valid and not skipped(pole) then remove_resistor(script.register_on_object_destroyed(pole)) end
+  if storage.revision == REVISION and pole and pole.valid and pole.type == "electric-pole" and visible(pole) then
+    retire(script.register_on_object_destroyed(pole))
+  end
 end
 
-script.on_event(defines.events.on_built_entity, on_built, pole_filter)
-script.on_event(defines.events.on_robot_built_entity, on_built, pole_filter)
-script.on_event(defines.events.script_raised_built, on_built, pole_filter)
-script.on_event(defines.events.script_raised_revive, on_built, pole_filter)
--- Dollies teleports several times for checks, but raises this event only on the final successful move.
-script.on_event(defines.events.script_raised_teleported, on_built, pole_filter)
-script.on_event(defines.events.on_entity_cloned, function(event)
+for _, event in ipairs({E.on_built_entity, E.on_robot_built_entity, E.script_raised_built,
+                        E.script_raised_revive, E.script_raised_teleported}) do
+  script.on_event(event, on_built, pole_filter)
+end
+for _, event in ipairs({E.on_player_mined_entity, E.on_robot_mined_entity, E.script_raised_destroy}) do
+  script.on_event(event, on_removed, pole_filter)
+end
+script.on_event(E.on_space_platform_built_entity, on_built)
+script.on_event(E.on_space_platform_mined_entity, on_removed)
+script.on_event(E.on_entity_cloned, function(event)
   local entity = event.destination
   if not (entity and entity.valid) then return end
   if entity.name == RESISTOR then
-    entity.destroy() -- area cloning can copy both members in either order; the pole owns its load
+    entity.destroy() -- each cloned pole creates its own load, in either clone order
   else
-    sync_resistor(entity)
+    track(entity)
   end
 end, {{filter = "type", type = "electric-pole"}, {filter = "name", name = RESISTOR}})
 
-script.on_event(defines.events.on_player_mined_entity, on_removed, pole_filter)
-script.on_event(defines.events.on_robot_mined_entity, on_removed, pole_filter)
-script.on_event(defines.events.on_entity_died, on_removed, pole_filter)
-script.on_event(defines.events.script_raised_destroy, on_removed, pole_filter)
-
-script.on_event(defines.events.on_object_destroyed, function(event)
-  remove_resistor(event.registration_number)
+-- A dying pole can still be saved by another handler. Retire on confirmed destruction.
+script.on_event(E.on_object_destroyed, function(event)
+  if storage.revision ~= REVISION then return end
+  local id = event.registration_number
+  local owner = storage.owner[id]
+  if not owner then return retire(id) end
+  storage.owner[id] = nil
+  local pair = storage.poles[owner]
+  if pair and pair.load_id == id then
+    pair.load, pair.load_id = nil, nil
+    connect(owner, pair)
+  end
 end)
 
--- Полная пересборка: сносим все резисторы и создаём заново актуальным прототипом.
--- energy_source (буфер/потребление) фиксируется у сущности при создании — при смене
--- настройки consumption старые резисторы иначе остались бы на прежнем значении.
--- Срабатывает на on_init и on_configuration_changed (в т.ч. при смене startup-настроек).
 local function resync()
-  storage.poles = {}
+  local rebuild = storage.revision ~= REVISION or storage.base_kw ~= BASE_KW
+  if rebuild then
+    storage.poles, storage.owner = {}, {}
+    storage.revision, storage.base_kw = REVISION, BASE_KW
+  end
   storage.season = nb_season()
-  storage.revision = REVISION
+  local seen = {}
   for _, surface in pairs(game.surfaces) do
-    for _, r in pairs(surface.find_entities_filtered { name = RESISTOR }) do
-      r.destroy()
+    if rebuild then
+      -- Older buffers and flow limits were fixed when the load was created.
+      for _, load in pairs(surface.find_entities_filtered{name = RESISTOR}) do load.destroy() end
     end
-    for _, pole in pairs(surface.find_entities_filtered { type = "electric-pole" }) do
-      sync_resistor(pole)
+    for _, pole in pairs(surface.find_entities_filtered{type = "electric-pole"}) do
+      local id = track(pole)
+      if id then seen[id] = true end
     end
+  end
+  for id in pairs(storage.poles) do
+    if not seen[id] then retire(id) end
   end
 end
 
--- Смена сезона: один проход по резисторам Наувиса.
-local function apply_season()
-  local surface = game.surfaces.nauvis
+local function apply_season(surface)
   if not surface then return end
   local kw = kw_on(surface)
-  for _, r in pairs(surface.find_entities_filtered { name = RESISTOR }) do set_kw(r, kw) end
+  for _, load in pairs(surface.find_entities_filtered{name = RESISTOR}) do set_kw(load, kw) end
 end
 
 script.on_init(resync)
 script.on_configuration_changed(resync)
-
+script.on_event(E.on_surface_renamed, function(event)
+  if event.old_name == "nauvis" or event.new_name == "nauvis" then
+    apply_season(game.get_surface(event.surface_index))
+  end
+end)
 script.on_nth_tick(60, function()
   if storage.revision ~= REVISION then return resync() end
   local season = nb_season()
   if season ~= storage.season then
     storage.season = season
-    apply_season()
+    apply_season(game.surfaces.nauvis)
   end
 end)
 
--- Только чтение: строка сезона EvoUI показывает расход сезона по запросу игрока.
+-- Read-only interface used by EvoUi.
 remote.add_interface("ElectricResistance2", {
   get_season_kw = function(season) return SEASON_KW[season] end,
   get_kw = function(surface_index)

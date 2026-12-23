@@ -98,25 +98,9 @@ function U.clock(tick)
   return string.format("%d:%02d:%02d", floor(s / 3600), floor(s / 60) % 60, s % 60)
 end
 
-function U.color_rich(c)
-  return string.format("%.2f,%.2f,%.2f", c.r, c.g, c.b)
-end
-
 function U.clamp(x, a, b)
   if x < a then return a elseif x > b then return b end
   return x
-end
-
--- remove value from array (order not kept)
-function U.remove_value(t, v)
-  for i = #t, 1, -1 do
-    if t[i] == v then
-      t[i] = t[#t]
-      t[#t] = nil
-      return true
-    end
-  end
-  return false
 end
 
 return U
