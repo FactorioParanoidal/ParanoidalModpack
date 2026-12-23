@@ -1,430 +1,181 @@
-data.raw["spider-vehicle"]["spidertron"].order = "b[personal-transport]-c[spidertron]-c[spider]"
-data.raw["item-with-entity-data"]["spidertron"].order = "b[personal-transport]-c[spidertron]-c[spider]"
-
-data.raw["spider-vehicle"]["spidertron"].resistances = {
-  { type = "physical", decrease = 15, percent = 60 },
-  { type = "impact", decrease = 50, percent = 80 },
-  { type = "bob-pierce", percent = 50 },
-  { type = "electric", decrease = 0, percent = 70 },
-  { type = "explosion", decrease = 30, percent = 65 },
-  { type = "acid", decrease = 5, percent = 70 },
-  { type = "fire", decrease = 20, percent = 85 },
-  { type = "poison", decrease = 10, percent = 80 },
-  { type = "laser", decrease = 0, percent = 70 },
-  { type = "bob-plasma", decrease = 0, percent = 90 },
+local raw, startup = data.raw, settings.startup
+local recipes, tech = bobmods.lib.recipe, bobmods.lib.tech
+local cost = require("__boblibrary__/equipment-cost")
+local walking, tank, logistic = "bob-walking-vehicle", "bob-tankotron", "bob-logistic-spidertron"
+local base, heavy = "spidertron", "bob-heavy-spidertron"
+local spiders = raw["spider-vehicle"]
+local order = "b[personal-transport]-c[spidertron]-c[spider]"
+spiders[base].order = order
+raw["item-with-entity-data"][base].order = order
+spiders[base].resistances = {
+  {type = "physical", decrease = 15, percent = 60},
+  {type = "impact", decrease = 50, percent = 80},
+  {type = "bob-pierce", percent = 50},
+  {type = "electric", decrease = 0, percent = 70},
+  {type = "explosion", decrease = 30, percent = 65},
+  {type = "acid", decrease = 5, percent = 70},
+  {type = "fire", decrease = 20, percent = 85},
+  {type = "poison", decrease = 10, percent = 80},
+  {type = "laser", decrease = 0, percent = 70},
+  {type = "bob-plasma", decrease = 0, percent = 90},
 }
-
-local vanilla_spidertron_leg_resistances = {
-  { type = "physical", decrease = 15, percent = 60 },
-  { type = "impact", decrease = 50, percent = 80 },
-  { type = "bob-pierce", percent = 50 },
-  { type = "electric", decrease = 0, percent = 70 },
-  { type = "explosion", percent = 100 },
-  { type = "acid", decrease = 5, percent = 70 },
-  { type = "fire", percent = 100 },
-  { type = "poison", decrease = 10, percent = 80 },
-  { type = "laser", decrease = 0, percent = 70 },
-  { type = "bob-plasma", decrease = 0, percent = 90 },
-}
-data.raw["spider-leg"]["spidertron-leg-1"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-2"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-3"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-4"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-5"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-6"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-7"].resistances = vanilla_spidertron_leg_resistances
-data.raw["spider-leg"]["spidertron-leg-8"].resistances = vanilla_spidertron_leg_resistances
-
-bobmods.lib.recipe.remove_ingredient("spidertron", "raw-fish")
-bobmods.lib.recipe.remove_ingredient("spidertron", "radar")
-bobmods.lib.recipe.remove_ingredient("spidertron", "processing-unit")
-bobmods.lib.tech.remove_prerequisite("spidertron", "efficiency-module-3")
-bobmods.lib.tech.remove_prerequisite("spidertron", "exoskeleton-equipment")
-
-bobmods.lib.tech.add_prerequisite("spidertron", "bob-walking-vehicle")
-
-if data.raw.technology["logistics-4"] then
-  bobmods.lib.tech.replace_prerequisite("bob-logistic-spidertron", "logistics-3", "logistics-4")
-end
-if bobmods.tech and bobmods.tech.advanced_logistic_science then
-  bobmods.lib.tech.replace_science_pack(
-    "bob-logistic-spidertron",
-    "utility-science-pack",
-    "bob-advanced-logistic-science-pack"
-  )
-  bobmods.lib.tech.remove_prerequisite("bob-logistic-spidertron", "utility-science-pack")
-  bobmods.lib.tech.add_prerequisite("bob-logistic-spidertron", "bob-advanced-logistic-science-pack")
+for i = 1, 8 do
+  local leg = raw["spider-leg"]["spidertron-leg-" .. i]
+  if leg then leg.resistances = bobmods.warfare.leg_resistances(spiders[base].resistances) end
 end
 
-local function spidertron_burner_energy_source()
+local function remove_inputs(name, inputs)
+  for _, ingredient in ipairs(inputs) do recipes.remove_ingredient(name, ingredient, "item") end
+end
+remove_inputs(base, {"raw-fish", "radar", "processing-unit"})
+cost.gate(base, walking)
+if raw.technology["logistics-4"] then tech.replace_prerequisite(logistic, "logistics-3", "logistics-4") end
+local advanced = "bob-advanced-logistic-science-pack"
+if bobmods.tech and bobmods.tech.advanced_logistic_science and raw.technology[advanced]
+    and tech.replace_science_pack(logistic, "utility-science-pack", advanced) then
+  cost.remove_gate(logistic, "utility-science-pack")
+  cost.gate(logistic, advanced)
+end
+
+-- The three fuel thresholds are independent of the assembly overhaul.
+-- Antron, tankotron and the cargo carrier share the first power tier.
+local fleet = {
+  {name = "bob-antron", tier = 1, supply = 1, legs = 6, plates = 0, time = 4, structure = 100, cpu = 8, modules = 2},
+  {name = tank, tier = 1, supply = 2, legs = 6, plates = 5, time = 5, structure = 120, cpu = 8, modules = 2},
+  {name = base, tier = 2, legs = 8, plates = 10, time = 5, cpu = 10},
+  {name = logistic, tier = 1, supply = 2, legs = 8, plates = 5, time = 5, structure = 100, cpu = 10, modules = 3},
+  {name = heavy, tier = 3, supply = 3, legs = 8, plates = 20, time = 6, structure = 200, cpu = 16, modules = 4},
+}
+local fuel = {none = 0, default = 1, nothighest = 2, all = 3}
+local threshold = fuel[startup["bobmods-warfare-spidertron-needsfuel"].value] or 0
+local fission = "fission-reactor-equipment"
+local supply = fission
+for _, candidate in ipairs({"bob-rtg", "bob-vehicle-fission-reactor-equipment-1"}) do
+  if raw.item[candidate] and raw.technology[candidate] then supply = candidate; break end
+end
+local function burner()
   return {
-    type = "burner",
-    fuel_categories = { "chemical" },
-    effectivity = 1,
-    fuel_inventory_size = 1,
-    smoke = {
-      {
-        name = "car-smoke",
-        deviation = { 0.25, 0.25 },
-        frequency = 200,
-        position = { 0, -1.5 },
-        starting_frame = 0,
-        starting_frame_deviation = 60,
-      },
-    },
+    type = "burner", fuel_categories = {"chemical"}, effectivity = 1, fuel_inventory_size = 1,
+    smoke = {{name = "car-smoke", deviation = {0.25, 0.25}, frequency = 200, position = {0, -1.5},
+      starting_frame = 0, starting_frame_deviation = 60}},
   }
 end
-
-local function add_antron_power_supply()
-  if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "bob-rtg", amount = 1 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-rtg")
-  elseif data.raw.item["bob-vehicle-fission-reactor-equipment-1"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-antron",
-      { type = "item", name = "bob-vehicle-fission-reactor-equipment-1", amount = 1 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-vehicle-fission-reactor-equipment-1")
-  else
-    bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "fission-reactor-equipment", amount = 1 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "fission-reactor-equipment")
-  end
-end
-
-local function add_tankotron_power_supply()
-  if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "bob-rtg", amount = 2 })
-  elseif data.raw.item["bob-vehicle-fission-reactor-equipment-1"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-tankotron",
-      { type = "item", name = "bob-vehicle-fission-reactor-equipment-1", amount = 2 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient(
-      "bob-tankotron",
-      { type = "item", name = "fission-reactor-equipment", amount = 2 }
-    )
-  end
-end
-
-local function remove_spidertron_power_supply()
-  bobmods.lib.recipe.remove_ingredient("spidertron", "fission-reactor-equipment")
-  bobmods.lib.tech.remove_prerequisite("spidertron", "fission-reactor-equipment")
-  if bobmods.lib.tech.has_recipe_unlock("nuclear-power", "uranium-fuel-cell") then
-    bobmods.lib.tech.add_prerequisite("spidertron", "nuclear-power")
-  else
-    bobmods.lib.tech.add_prerequisite("spidertron", "uranium-processing")
-  end
-end
-
-local function replace_spidertron_power_supply()
-  if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.replace_ingredient("spidertron", "fission-reactor-equipment", "bob-rtg")
-    bobmods.lib.tech.replace_prerequisite("spidertron", "fission-reactor-equipment", "bob-rtg")
-  elseif data.raw.item["bob-vehicle-fission-reactor-equipment-1"] then
-    bobmods.lib.recipe.replace_ingredient(
-      "spidertron",
-      "fission-reactor-equipment",
-      "bob-vehicle-fission-reactor-equipment-1"
-    )
-    bobmods.lib.tech.replace_prerequisite(
-      "spidertron",
-      "fission-reactor-equipment",
-      "bob-vehicle-fission-reactor-equipment-1"
-    )
-  end
-end
-
-local function add_logistic_spidertron_power_supply()
-  if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.add_ingredient("bob-logistic-spidertron", { type = "item", name = "bob-rtg", amount = 2 })
-  elseif data.raw.item["bob-vehicle-fission-reactor-equipment-1"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-logistic-spidertron",
-      { type = "item", name = "bob-vehicle-fission-reactor-equipment-1", amount = 2 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient(
-      "bob-logistic-spidertron",
-      { type = "item", name = "fission-reactor-equipment", amount = 2 }
-    )
-  end
-end
-
-local function add_heavy_spidertron_power_supply()
-  if data.raw.item["bob-rtg"] then
-    bobmods.lib.recipe.add_ingredient("bob-heavy-spidertron", { type = "item", name = "bob-rtg", amount = 3 })
-    bobmods.lib.tech.add_prerequisite("bob-heavy-spidertron", "bob-rtg")
-  elseif data.raw.item["bob-vehicle-fission-reactor-equipment-1"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-heavy-spidertron",
-      { type = "item", name = "bob-vehicle-fission-reactor-equipment-1", amount = 3 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-heavy-spidertron", "bob-vehicle-fission-reactor-equipment-1")
-  else
-    bobmods.lib.recipe.add_ingredient(
-      "bob-heavy-spidertron",
-      { type = "item", name = "fission-reactor-equipment", amount = 3 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-heavy-spidertron", "fission-reactor-equipment")
-  end
-end
-
-if settings.startup["bobmods-warfare-spidertron-needsfuel"].value == "all" then
-  data.raw["spider-vehicle"]["bob-antron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["bob-tankotron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["bob-logistic-spidertron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["spidertron"].energy_source = spidertron_burner_energy_source()
-  remove_spidertron_power_supply()
-  data.raw["spider-vehicle"]["bob-heavy-spidertron"].energy_source = spidertron_burner_energy_source()
-elseif settings.startup["bobmods-warfare-spidertron-needsfuel"].value == "nothighest" then
-  data.raw["spider-vehicle"]["bob-antron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["bob-tankotron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["bob-logistic-spidertron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["spidertron"].energy_source = spidertron_burner_energy_source()
-  remove_spidertron_power_supply()
-  add_heavy_spidertron_power_supply()
-elseif settings.startup["bobmods-warfare-spidertron-needsfuel"].value == "default" then
-  data.raw["spider-vehicle"]["bob-antron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["bob-tankotron"].energy_source = spidertron_burner_energy_source()
-  data.raw["spider-vehicle"]["bob-logistic-spidertron"].energy_source = spidertron_burner_energy_source()
-  replace_spidertron_power_supply()
-  add_heavy_spidertron_power_supply()
-else --"none"
-  add_antron_power_supply()
-  add_tankotron_power_supply()
-  add_logistic_spidertron_power_supply()
-  replace_spidertron_power_supply()
-  add_heavy_spidertron_power_supply()
-end
-
-if feature_flags["space_travel"] then
-  data.raw["spider-vehicle"]["bob-antron"].surface_conditions = {
-    { property = "gravity", min = 1 },
-  }
-  data.raw["spider-vehicle"]["bob-tankotron"].surface_conditions = {
-    { property = "gravity", min = 1 },
-  }
-  data.raw["spider-vehicle"]["bob-logistic-spidertron"].surface_conditions = {
-    { property = "gravity", min = 1 },
-  }
-  data.raw["spider-vehicle"]["bob-heavy-spidertron"].surface_conditions = {
-    { property = "gravity", min = 1 },
-  }
-  local function burner_condition()
-    return { property = "pressure", min = 10 }
-  end
-  if settings.startup["bobmods-warfare-spidertron-needsfuel"].value == "all" then
-    table.insert(data.raw["spider-vehicle"]["bob-antron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-tankotron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-logistic-spidertron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["spidertron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-heavy-spidertron"].surface_conditions, burner_condition())
-  elseif settings.startup["bobmods-warfare-spidertron-needsfuel"].value == "nothighest" then
-    table.insert(data.raw["spider-vehicle"]["bob-antron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-tankotron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-logistic-spidertron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["spidertron"].surface_conditions, burner_condition())
-  elseif settings.startup["bobmods-warfare-spidertron-needsfuel"].value == "default" then
-    table.insert(data.raw["spider-vehicle"]["bob-antron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-tankotron"].surface_conditions, burner_condition())
-    table.insert(data.raw["spider-vehicle"]["bob-logistic-spidertron"].surface_conditions, burner_condition())
-  end
-end
-
-if settings.startup["bobmods-warfare-spidertron-overhaul"].value == true then
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-leg-segment")
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-knee")
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-foot")
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-hip")
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-leg")
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-frame")
-  bobmods.lib.tech.add_recipe_unlock("bob-walking-vehicle", "bob-mech-brain")
-  bobmods.lib.tech.add_recipe_unlock("bob-tankotron", "bob-mech-armor-plate")
-  bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "low-density-structure")
-
-  bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "bob-mech-leg", amount = 6 })
-  bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "bob-mech-frame", amount = 1 })
-  bobmods.lib.recipe.set_energy_required("bob-antron", 4)
-
-  bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "bob-mech-leg", amount = 6 })
-  bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "bob-mech-frame", amount = 1 })
-  bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "bob-mech-armor-plate", amount = 5 })
-  bobmods.lib.recipe.set_energy_required("bob-tankotron", 5)
-
-  bobmods.lib.recipe.remove_ingredient("spidertron", "exoskeleton-equipment")
-  bobmods.lib.recipe.add_ingredient("spidertron", { type = "item", name = "bob-mech-leg", amount = 8 })
-  bobmods.lib.recipe.remove_ingredient("spidertron", "low-density-structure")
-  bobmods.lib.recipe.remove_ingredient("spidertron", "efficiency-module-3")
-  bobmods.lib.recipe.add_ingredient("spidertron", { type = "item", name = "bob-mech-frame", amount = 1 })
-  bobmods.lib.recipe.add_ingredient("spidertron", { type = "item", name = "bob-mech-armor-plate", amount = 10 })
-  bobmods.lib.recipe.set_energy_required("spidertron", 5)
-  bobmods.lib.tech.replace_prerequisite("spidertron", "bob-walking-vehicle", "bob-tankotron")
-
-  bobmods.lib.recipe.add_ingredient("bob-logistic-spidertron", { type = "item", name = "bob-mech-leg", amount = 8 })
-  bobmods.lib.recipe.add_ingredient("bob-logistic-spidertron", { type = "item", name = "bob-mech-frame", amount = 1 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-logistic-spidertron",
-    { type = "item", name = "bob-mech-armor-plate", amount = 5 }
-  )
-  bobmods.lib.recipe.set_energy_required("bob-logistic-spidertron", 5)
-  bobmods.lib.tech.replace_prerequisite("bob-logistic-spidertron", "bob-walking-vehicle", "bob-tankotron")
-
-  bobmods.lib.recipe.add_ingredient("bob-heavy-spidertron", { type = "item", name = "bob-mech-leg", amount = 8 })
-  bobmods.lib.recipe.add_ingredient("bob-heavy-spidertron", { type = "item", name = "bob-mech-frame", amount = 1 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-heavy-spidertron",
-    { type = "item", name = "bob-mech-armor-plate", amount = 20 }
-  )
-  bobmods.lib.recipe.set_energy_required("bob-heavy-spidertron", 6)
-
-  if data.raw.item["bob-rubber"] then
-    bobmods.lib.recipe.add_ingredient("bob-mech-foot", { type = "item", name = "bob-rubber", amount = 1 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-wood-processing")
-  end
-
-  if data.raw.item["bob-titanium-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-mech-leg-segment", "pipe", "bob-titanium-pipe")
-  end
-
-  if data.raw.item["bob-titanium-gear-wheel"] then
-    bobmods.lib.recipe.replace_ingredient("bob-mech-hip", "iron-gear-wheel", "bob-titanium-gear-wheel")
-    bobmods.lib.recipe.replace_ingredient("bob-mech-knee", "iron-gear-wheel", "bob-titanium-gear-wheel")
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-titanium-bearing"] then
-    bobmods.lib.recipe.add_ingredient("bob-mech-hip", { type = "item", name = "bob-titanium-bearing", amount = 4 })
-    bobmods.lib.recipe.add_ingredient("bob-mech-knee", { type = "item", name = "bob-titanium-bearing", amount = 2 })
-  end
-
-  if data.raw.item["bob-brass-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-mech-leg-segment", "steel-plate", "bob-brass-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-brass-processing")
-  end
-
-  if data.raw.item["bob-insulated-cable"] then
-    bobmods.lib.recipe.replace_ingredient("bob-mech-leg", "copper-cable", "bob-insulated-cable")
-  end
-
-  if mods["bobplates"] then
-    bobmods.lib.recipe.replace_ingredient("bob-spidertron-cannon", "steel-plate", "tungsten-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-spidertron-cannon", "iron-gear-wheel", "bob-tungsten-gear-wheel")
-    bobmods.lib.recipe.replace_ingredient("bob-mech-armor-plate", "steel-plate", "tungsten-carbide")
-    bobmods.lib.tech.add_prerequisite("bob-tankotron", "bob-tungsten-processing")
-
-    if mods["boblogistics"] then
-      bobmods.lib.recipe.add_ingredient(
-        "bob-spidertron-cannon",
-        { type = "item", name = "bob-tungsten-pipe", amount = 4 }
-      )
+local function minimum(conditions, property, value)
+  for _, condition in ipairs(conditions) do
+    if condition.property == property then
+      condition.min = math.max(value, condition.min or value)
+      return
     end
   end
-
-  if data.raw.item["bob-solder"] then
-    bobmods.lib.recipe.add_ingredient("bob-mech-brain", { type = "item", name = "bob-solder", amount = 120 })
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-mech-brain",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 20 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-advanced-processing-unit")
+  conditions[#conditions + 1] = {property = property, min = value}
+end
+local function power(row)
+  local name = row.name
+  local vehicle, burns = spiders[name], row.tier <= threshold
+  if burns then
+    vehicle.energy_source = burner()
+    if name == base then
+      remove_inputs(name, {fission})
+      cost.remove_gate(name, fission)
+      local nuclear = raw.technology["nuclear-power"] and tech.has_recipe_unlock("nuclear-power", "uranium-fuel-cell")
+      cost.gate(name, nuclear and "nuclear-power" or "uranium-processing")
+    end
+  elseif name == base then
+    -- Keep the quantity and other input attributes supplied by Base.
+    if supply ~= fission and cost.replace(name, fission, supply, supply) then cost.remove_gate(name, fission) end
   else
-    bobmods.lib.recipe.add_ingredient("bob-mech-brain", { type = "item", name = "efficiency-module-3", amount = 6 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "efficiency-module-3")
+    -- Both smaller derivatives inherit Antron's power technology.
+    local owner = name == heavy and heavy or walking
+    cost.add(name, supply, row.supply, supply, owner)
   end
+  if feature_flags.space_travel and (name ~= base or burns) then
+    local conditions = table.deepcopy(vehicle.surface_conditions or {})
+    if name ~= base then minimum(conditions, "gravity", 1) end
+    if burns then minimum(conditions, "pressure", 10) end
+    vehicle.surface_conditions = conditions
+  end
+end
+for _, row in ipairs(fleet) do power(row) end
 
-  if data.raw.item["bob-module-case"] then
-    bobmods.lib.recipe.add_ingredient("bob-mech-brain", { type = "item", name = "bob-module-case", amount = 1 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "modules")
-  elseif data.raw.item["bob-aluminium-plate"] then
-    bobmods.lib.recipe.add_ingredient("bob-mech-brain", { type = "item", name = "bob-aluminium-plate", amount = 10 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-aluminium-processing")
-  else
-    bobmods.lib.recipe.add_ingredient("bob-mech-brain", { type = "item", name = "steel-plate", amount = 10 })
+local structure, efficiency, exoskeleton = "low-density-structure", "efficiency-module-3", "exoskeleton-equipment"
+local processor = "bob-advanced-processing-unit"
+cost.gate(walking, structure)
+if startup["bobmods-warfare-spidertron-overhaul"].value then
+  for _, part in ipairs({"leg-segment", "knee", "foot", "hip", "leg", "frame", "brain"}) do
+    tech.add_recipe_unlock(walking, "bob-mech-" .. part)
+  end
+  tech.add_recipe_unlock(tank, "bob-mech-armor-plate")
+  for _, row in ipairs(fleet) do
+    local bill = {cost.item("bob-mech-leg", row.legs), cost.item("bob-mech-frame")}
+    if row.plates > 0 then bill[#bill + 1] = cost.item("bob-mech-armor-plate", row.plates) end
+    if recipes.add_ingredients(row.name, bill) then
+      recipes.set_energy_required(row.name, row.time)
+      if row.name == base then
+        remove_inputs(base, {exoskeleton, structure, efficiency})
+        cost.remove_gate(base, efficiency)
+        cost.remove_gate(base, exoskeleton)
+      end
+      if row.name == base or row.name == logistic then tech.replace_prerequisite(row.name, walking, tank) end
+    end
+  end
+  cost.add("bob-mech-foot", "bob-rubber", 1, "bob-wood-processing", walking)
+  cost.replace("bob-mech-leg-segment", "pipe", "bob-titanium-pipe")
+  cost.replace("bob-mech-leg-segment", "steel-plate", "bob-brass-alloy", "bob-brass-processing", walking)
+  for _, joint in ipairs({"bob-mech-hip", "bob-mech-knee"}) do
+    cost.replace(joint, "iron-gear-wheel", "bob-titanium-gear-wheel", "bob-titanium-processing", walking)
+    cost.add(joint, "bob-titanium-bearing", joint == "bob-mech-hip" and 4 or 2)
+  end
+  cost.replace("bob-mech-leg", "copper-cable", "bob-insulated-cable")
+  if mods.bobplates then
+    local cannon, tungsten = "bob-spidertron-cannon", "bob-tungsten-processing"
+    cost.replace(cannon, "steel-plate", "tungsten-plate", tungsten, tank)
+    cost.replace(cannon, "iron-gear-wheel", "bob-tungsten-gear-wheel", tungsten, tank)
+    cost.replace("bob-mech-armor-plate", "steel-plate", "tungsten-carbide", tungsten, tank)
+    if mods.boblogistics then cost.add(cannon, "bob-tungsten-pipe", 4, tungsten, tank) end
+  end
+  local brain = "bob-mech-brain"
+  cost.add(brain, "bob-solder", 120)
+  if not cost.add(brain, processor, 20, processor, walking) then cost.add(brain, efficiency, 6, efficiency, walking) end
+  if not cost.add(brain, "bob-module-case", 1, "modules", walking)
+      and not cost.add(brain, "bob-aluminium-plate", 10, "bob-aluminium-processing", walking) then
+    cost.add(brain, "steel-plate", 10)
   end
 else
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.remove_ingredient("spidertron", "efficiency-module-3")
-    bobmods.lib.tech.remove_prerequisite("spidertron", "efficiency-module-3")
-    bobmods.lib.recipe.add_ingredient(
-      "spidertron",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 10 }
-    )
-
-    bobmods.lib.recipe.add_ingredient(
-      "bob-antron",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 8 }
-    )
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "bob-advanced-processing-unit")
-    bobmods.lib.recipe.add_ingredient(
-      "bob-tankotron",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 8 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-logistic-spidertron",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 10 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-heavy-spidertron",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 16 }
-    )
-  else
-    bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "efficiency-module-3", amount = 2 })
-    bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "efficiency-module-3")
-    bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "efficiency-module-3", amount = 2 })
-    bobmods.lib.recipe.add_ingredient(
-      "bob-logistic-spidertron",
-      { type = "item", name = "efficiency-module-3", amount = 3 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-heavy-spidertron",
-      { type = "item", name = "efficiency-module-3", amount = 4 }
-    )
+  local cpu = raw.item[processor] ~= nil
+  cost.gate(walking, cpu and processor or efficiency)
+  cost.gate(walking, exoskeleton)
+  for _, row in ipairs(fleet) do
+    if row.name == base then
+      if cpu then cost.fixed(base, efficiency, processor, row.cpu) end
+      cost.remove_gate(base, exoskeleton)
+      cost.remove_gate(base, efficiency)
+    else
+      recipes.add_ingredients(row.name, {
+        cost.item(cpu and processor or efficiency, cpu and row.cpu or row.modules),
+        cost.item(exoskeleton, row.legs / 2), cost.item(structure, row.structure),
+      })
+    end
   end
-
-  bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "exoskeleton-equipment", amount = 3 })
-  bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "exoskeleton-equipment")
-  bobmods.lib.recipe.add_ingredient("bob-antron", { type = "item", name = "low-density-structure", amount = 100 })
-  bobmods.lib.tech.add_prerequisite("bob-walking-vehicle", "low-density-structure")
-
-  bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "exoskeleton-equipment", amount = 3 })
-  bobmods.lib.recipe.add_ingredient("bob-tankotron", { type = "item", name = "low-density-structure", amount = 120 })
-
-  bobmods.lib.recipe.add_ingredient(
-    "bob-logistic-spidertron",
-    { type = "item", name = "exoskeleton-equipment", amount = 4 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-logistic-spidertron",
-    { type = "item", name = "low-density-structure", amount = 100 }
-  )
-
-  bobmods.lib.recipe.add_ingredient(
-    "bob-heavy-spidertron",
-    { type = "item", name = "exoskeleton-equipment", amount = 4 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-heavy-spidertron",
-    { type = "item", name = "low-density-structure", amount = 200 }
-  )
 end
+cost.replace(logistic, "steel-chest", "bob-titanium-chest")
 
-if data.raw.item["bob-titanium-chest"] then
-  bobmods.lib.recipe.replace_ingredient("bob-logistic-spidertron", "steel-chest", "bob-titanium-chest")
-end
-
-if data.raw["equipment-category"]["spidertron"] and data.raw["equipment-category"]["vehicle"] then
-  data.raw["equipment-grid"]["bob-logistic-spidertron-equipment-grid"].equipment_categories =
-    { "spidertron", "vehicle" }
-  if data.raw["equipment-category"]["armoured-vehicle"] then
-    data.raw["equipment-grid"]["bob-antron-equipment-grid"].equipment_categories =
-      { "spidertron", "vehicle", "armoured-vehicle" }
-    data.raw["equipment-grid"]["bob-tankotron-equipment-grid"].equipment_categories =
-      { "spidertron", "vehicle", "armoured-vehicle" }
-    data.raw["equipment-grid"]["bob-heavy-spidertron-equipment-grid"].equipment_categories =
-      { "spidertron", "vehicle", "armoured-vehicle" }
+-- Only replace the generic armour category when the specialised grid is
+-- available. Retain independent categories contributed by other equipment.
+local categories = raw["equipment-category"]
+if categories.spidertron and categories.vehicle then
+  for _, row in ipairs(fleet) do
+    if row.name ~= base and (row.name == logistic or categories["armoured-vehicle"]) then
+      local grid = raw["equipment-grid"][row.name .. "-equipment-grid"]
+      if grid then
+        local accepted = {"spidertron", "vehicle"}
+        if row.name ~= logistic then accepted[3] = "armoured-vehicle" end
+        for _, name in ipairs(grid.equipment_categories or {}) do
+          if name ~= "armor" and name ~= "spidertron" and name ~= "vehicle" and name ~= "armoured-vehicle" then
+            accepted[#accepted + 1] = name
+          end
+        end
+        grid.equipment_categories = accepted
+      end
+    end
   end
 end

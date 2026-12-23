@@ -1,127 +1,38 @@
-if
-  data.raw.tool["bob-science-pack-gold"]
-  and data.raw.tool["bob-alien-science-pack"]
-  and data.raw.tool["bob-alien-science-pack-blue"]
-  and data.raw.tool["bob-alien-science-pack-orange"]
-  and data.raw.tool["bob-alien-science-pack-purple"]
-  and data.raw.tool["bob-alien-science-pack-yellow"]
-  and data.raw.tool["bob-alien-science-pack-green"]
-  and data.raw.tool["bob-alien-science-pack-red"]
-then
-  data.raw.technology["bob-vehicle-laser-defense-equipment-6"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-    { "bob-alien-science-pack-green", 1 },
-  }
-  data.raw.technology["bob-vehicle-big-turret-equipment-4"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-    { "space-science-pack", 1 },
-  }
-
-  data.raw.technology["bob-vehicle-fission-cell-equipment-6"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-red", 1 },
-    { "space-science-pack", 1 },
-  }
-
-  data.raw.technology["bob-vehicle-fission-reactor-equipment-6"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-red", 1 },
-    { "space-science-pack", 1 },
-  }
-
-  data.raw.technology["bob-vehicle-shield-equipment-4"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-  }
-  data.raw.technology["bob-vehicle-shield-equipment-5"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-purple", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-  }
-  data.raw.technology["bob-vehicle-shield-equipment-6"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-green", 1 },
-    {
-      "bob-alien-science-pack-red",
-      1,
-    },
-    { "space-science-pack", 1 },
-  }
-
-  data.raw.technology["bob-vehicle-battery-equipment-4"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-  }
-  data.raw.technology["bob-vehicle-battery-equipment-5"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-purple", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-  }
-  data.raw.technology["bob-vehicle-battery-equipment-6"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-green", 1 },
-    { "bob-alien-science-pack-red", 1 },
-  }
-  bobmods.lib.tech.remove_prerequisite("bob-vehicle-battery-equipment-6", "utility-science-pack")
-  if data.raw.technology["bob-vehicle-solar-panel-equipment-5"] then
-    data.raw.technology["bob-vehicle-solar-panel-equipment-5"].unit.ingredients = {
-      { "bob-science-pack-gold", 1 },
-      { "bob-alien-science-pack", 1 },
-      { "bob-alien-science-pack-orange", 1 },
-      { "bob-alien-science-pack-purple", 1 },
-    }
+local cost = require("__boblibrary__/equipment-cost")
+local tech, technologies = bobmods.lib.tech, data.raw.technology
+local prefix = "bob-vehicle-"
+local shield = prefix .. "shield-equipment-"
+if cost.alien_family() then
+  cost.science(prefix .. "laser-defense-equipment-6", "blue", "orange", "green")
+  cost.science(prefix .. "big-turret-equipment-4", "yellow", "orange", "space")
+  cost.science(prefix .. "fission-cell-equipment-6", "blue", "red", "space")
+  cost.science(prefix .. "fission-reactor-equipment-6", "blue", "red", "space")
+  for _, family in ipairs({"shield", "battery"}) do
+    local stem = prefix .. family .. "-equipment-"
+    cost.science(stem .. 4, "blue", "orange")
+    cost.science(stem .. 5, "purple", "yellow")
   end
-  if data.raw.technology["bob-alien-research"] then
-    bobmods.lib.tech.add_prerequisite("bob-vehicle-big-turret-equipment-4", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-vehicle-fission-cell-equipment-5", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-vehicle-fission-reactor-equipment-5", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-vehicle-shield-equipment-4", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-vehicle-battery-equipment-4", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-vehicle-laser-defense-equipment-6", "bob-alien-research")
+  cost.science(shield .. 6, "green", "red", "space")
+  if cost.science(prefix .. "battery-equipment-6", "green", "red") then
+    cost.remove_gate(prefix .. "battery-equipment-6", "utility-science-pack")
   end
-else
-  if data.raw.technology["bob-productivity-module-5"] then
-    bobmods.lib.tech.add_science_pack("bob-vehicle-shield-equipment-6", "space-science-pack", 1)
+  cost.science(prefix .. "solar-panel-equipment-5", "orange", "purple")
+  for _, name in ipairs({"big-turret-equipment-4", "fission-cell-equipment-5", "fission-reactor-equipment-5",
+      "shield-equipment-4", "battery-equipment-4", "laser-defense-equipment-6"}) do
+    cost.gate(prefix .. name, "bob-alien-research")
+  end
+elseif technologies["bob-productivity-module-5"] and technologies[shield .. 6] and data.raw.tool["space-science-pack"] then
+  tech.add_new_science_pack(shield .. 6, "space-science-pack", 1)
+end
+cost.shields(shield)
+if mods.boblogistics then
+  for _, port in ipairs({"roboport-equipment-1", "roboport-modular-equipment-1"}) do
+    if technologies[prefix .. port] then tech.remove_science_pack(prefix .. port, "chemical-science-pack") end
   end
 end
-
-if data.raw.technology["bob-productivity-module-4"] then
-  bobmods.lib.tech.add_prerequisite("bob-vehicle-shield-equipment-5", "bob-productivity-module-4")
+if technologies.laser and technologies.battery then
+  cost.remove_gate("laser", "chemical-science-pack")
+  tech.remove_science_pack("laser", "chemical-science-pack")
+  cost.gate("laser", "battery")
 end
-
-if data.raw.technology["bob-productivity-module-5"] then
-  bobmods.lib.tech.add_prerequisite("bob-vehicle-shield-equipment-6", "bob-productivity-module-5")
-end
-
-if mods["boblogistics"] then
-  -- Bob's Logistics mod removes blue science from Electric engine and Robotics
-  if data.raw.technology["bob-vehicle-roboport-equipment-1"] then
-    bobmods.lib.tech.remove_science_pack("bob-vehicle-roboport-equipment-1", "chemical-science-pack")
-  end
-  bobmods.lib.tech.remove_science_pack("bob-vehicle-roboport-modular-equipment-1", "chemical-science-pack")
-end
-
-bobmods.lib.tech.remove_prerequisite("laser", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser", "chemical-science-pack")
-bobmods.lib.tech.add_prerequisite("laser", "battery")
-if not mods["bobwarfare"] then
-  bobmods.lib.tech.add_prerequisite("laser-turret", "chemical-science-pack")
-end
+if not mods.bobwarfare then cost.gate("laser-turret", "chemical-science-pack") end

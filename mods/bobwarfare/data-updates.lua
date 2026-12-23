@@ -9,8 +9,12 @@ require("prototypes.recipe.drone-updates")
 require("prototypes.spidertron-updates")
 
 if settings.startup["bobmods-warfare-drainlesslaserturrets"].value == true then
-  for index, turret in pairs(data.raw["electric-turret"]) do
-    turret.energy_source.drain = "0W"
+  for _, turret in pairs(data.raw["electric-turret"] or {}) do
+    local source = turret.energy_source
+    if source and source.type == "electric" then
+      turret.energy_source = table.deepcopy(source)
+      turret.energy_source.drain = "0W"
+    end
   end
 end
 
@@ -47,28 +51,22 @@ if settings.startup["bobmods-warfare-vehicleflamethrowerstartsfires"].value == t
 end
 
 if mods["space-age"] then
-  for _, spacerock in pairs(data.raw.asteroid) do
-    local has_acid = false
-    local has_poison = false
-    spacerock.resistances = spacerock.resistances or {}
-    for _, resist in pairs(spacerock.resistances) do
-      if resist.type == "acid" then
-        has_acid = true
-      end
-      if resist.type == "poison" then
-        has_poison = true
-      end
+  for _, spacerock in pairs(data.raw.asteroid or {}) do
+    local acid, poison = false, false
+    for _, resist in ipairs(spacerock.resistances or {}) do
+      if resist.type == "acid" then acid = true end
+      if resist.type == "poison" then poison = true end
     end
-    if has_acid == false then
-      table.insert(spacerock.resistances, { type = "acid", percent = 99 })
-    end
-    if has_poison == false then
-      table.insert(spacerock.resistances, { type = "poison", percent = 100 })
+    if not (acid and poison) then
+      local list = table.deepcopy(spacerock.resistances or {})
+      if not acid then list[#list + 1] = { type = "acid", percent = 99 } end
+      if not poison then list[#list + 1] = { type = "poison", percent = 100 } end
+      spacerock.resistances = list
     end
   end
 end
 
-if mods["quality"] then
+if mods["recycler"] then
   bobmods.lib.recipe.update_recycling_recipe({
     "artillery-shell",
     "artillery-turret",

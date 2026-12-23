@@ -1,518 +1,119 @@
-bobmods.lib.tech.remove_science_pack("follower-robot-count-5", "production-science-pack")
-
-bobmods.lib.tech.remove_science_pack("artillery", "utility-science-pack")
-bobmods.lib.tech.remove_prerequisite("artillery", "military-4")
-bobmods.lib.tech.add_prerequisite("artillery", "processing-unit")
-bobmods.lib.tech.add_prerequisite("artillery", "concrete")
-bobmods.lib.tech.add_prerequisite("bob-artillery-turret-2", "military-4")
-bobmods.lib.tech.add_prerequisite("bob-artillery-wagon-2", "military-4")
-
-if
-  data.raw.tool["bob-science-pack-gold"]
-  and data.raw.tool["bob-alien-science-pack-blue"]
-  and data.raw.tool["bob-alien-science-pack-orange"]
-  and data.raw.tool["bob-alien-science-pack-purple"]
-  and data.raw.tool["bob-alien-science-pack-yellow"]
-  and data.raw.tool["bob-alien-science-pack-green"]
-  and data.raw.tool["bob-alien-science-pack-red"]
-then
-  data.raw.technology["bob-ap-bullets"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-blue", 1 } }
-  data.raw.technology["bob-shotgun-ap-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-blue", 1 } }
-  data.raw.technology["bob-piercing-rocket"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-blue", 1 } }
-
-  data.raw.technology["bob-electric-bullets"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-orange", 1 } }
-  data.raw.technology["bob-shotgun-electric-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-orange", 1 } }
-  data.raw.technology["bob-electric-rocket"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-orange", 1 } }
-
-  data.raw.technology["bob-acid-bullets"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-purple", 1 } }
-  data.raw.technology["bob-shotgun-acid-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-purple", 1 } }
-  data.raw.technology["bob-acid-rocket"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-purple", 1 } }
-
-  data.raw.technology["bob-he-bullets"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-yellow", 1 } }
-  data.raw.technology["bob-shotgun-explosive-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-yellow", 1 } }
-  data.raw.technology["bob-explosive-rocket"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-yellow", 1 } }
-
-  data.raw.technology["bob-poison-bullets"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-green", 1 } }
-  data.raw.technology["bob-shotgun-poison-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-green", 1 } }
-  data.raw.technology["bob-poison-rocket"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-green", 1 } }
-
-  data.raw.technology["bob-flame-bullets"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-red", 1 } }
-  data.raw.technology["bob-shotgun-flame-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-red", 1 } }
-  data.raw.technology["bob-flame-rocket"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-red", 1 } }
-
-  data.raw.technology["bob-plasma-turrets-4"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-    { "space-science-pack", 1 },
-  }
-
-  data.raw.technology["bob-plasma-bullets"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-    { "bob-alien-science-pack-purple", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-    { "bob-alien-science-pack-green", 1 },
-    { "bob-alien-science-pack-red", 1 },
-  }
-  data.raw.technology["bob-shotgun-plasma-shells"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-    { "bob-alien-science-pack-purple", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-    { "bob-alien-science-pack-green", 1 },
-    { "bob-alien-science-pack-red", 1 },
-  }
-  data.raw.technology["bob-plasma-rocket"].unit.ingredients = {
-    { "bob-science-pack-gold", 1 },
-    { "bob-alien-science-pack", 1 },
-    { "bob-alien-science-pack-blue", 1 },
-    { "bob-alien-science-pack-orange", 1 },
-    { "bob-alien-science-pack-purple", 1 },
-    { "bob-alien-science-pack-yellow", 1 },
-    { "bob-alien-science-pack-green", 1 },
-    { "bob-alien-science-pack-red", 1 },
-  }
-  data.raw.technology["bob-poison-artillery-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-green", 1 } }
-  data.raw.technology["bob-fire-artillery-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-red", 1 } }
-  data.raw.technology["bob-explosive-artillery-shells"].unit.ingredients =
-    { { "bob-science-pack-gold", 1 }, { "bob-alien-science-pack-yellow", 1 } }
+local raw = data.raw
+local tech, technologies = bobmods.lib.tech, raw.technology
+local cost = require("__boblibrary__/equipment-cost")
+local gate = cost.gate
+local function remove_pack(name, pack)
+  if technologies[name] then tech.remove_science_pack(name, pack) end
 end
-
-if data.raw.technology["bob-alien-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-bullets")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-alien-research")
-
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-shells")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-alien-research")
-
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-rocket")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-alien-research")
-
-  bobmods.lib.tech.add_prerequisite("bob-poison-artillery-shells", "bob-alien-research")
-  bobmods.lib.tech.add_prerequisite("bob-fire-artillery-shells", "bob-alien-research")
-  bobmods.lib.tech.add_prerequisite("bob-explosive-artillery-shells", "bob-alien-research")
-else
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-ap-bullets")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-electric-bullets")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-acid-bullets")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-he-bullets")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-poison-bullets")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-bullets", "bob-flame-bullets")
-
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-ap-shells")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-electric-shells")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-acid-shells")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-explosive-shells")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-poison-shells")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-plasma-shells", "bob-shotgun-flame-shells")
-
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-piercing-rocket")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-electric-rocket")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-acid-rocket")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-explosive-rocket")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-poison-rocket")
-  bobmods.lib.tech.add_prerequisite("bob-plasma-rocket", "bob-flame-rocket")
+local function unlock(name, recipes)
+  if not technologies[name] then return end
+  for _, recipe in ipairs(recipes) do if raw.recipe[recipe] then tech.add_recipe_unlock(name, recipe) end end
 end
+remove_pack("follower-robot-count-5", "production-science-pack")
+remove_pack("artillery", "utility-science-pack")
+cost.remove_gate("artillery", "military-4")
+gate("artillery", "processing-unit")
+gate("artillery", "concrete")
+gate("bob-artillery-turret-2", "military-4")
+gate("bob-artillery-wagon-2", "military-4")
 
-if data.raw.technology["bob-alien-blue-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-ap-bullets", "bob-alien-blue-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-ap-shells", "bob-alien-blue-research")
-  bobmods.lib.tech.add_prerequisite("bob-piercing-rocket", "bob-alien-blue-research")
-else
-  if data.raw.technology["bob-titanium-processing"] then
-    bobmods.lib.tech.add_prerequisite("bob-ap-bullets", "bob-titanium-processing")
-    bobmods.lib.tech.add_prerequisite("bob-shotgun-ap-shells", "bob-titanium-processing")
+-- Columns are bullets, shotgun shells and rockets. Never build these IDs
+-- from the colour: piercing, HE and fire use different names per weapon.
+local ammo = {
+  {color = "blue", "bob-ap-bullets", "bob-shotgun-ap-shells", "bob-piercing-rocket", shells = "bob-titanium-processing"},
+  {color = "orange", "bob-electric-bullets", "bob-shotgun-electric-shells", "bob-electric-rocket"},
+  {color = "purple", "bob-acid-bullets", "bob-shotgun-acid-shells", "bob-acid-rocket", rocket = "bob-nitrogen-processing"},
+  {color = "yellow", "bob-he-bullets", "bob-shotgun-explosive-shells", "bob-explosive-rocket", shells = "explosives",
+    artillery = "bob-explosive-artillery-shells"},
+  {color = "green", "bob-poison-bullets", "bob-shotgun-poison-shells", "bob-poison-rocket", artillery = "bob-poison-artillery-shells"},
+  {color = "red", "bob-flame-bullets", "bob-shotgun-flame-shells", "bob-flame-rocket", shells = "flammables",
+    artillery = "bob-fire-artillery-shells"},
+}
+local plasma = {"bob-plasma-bullets", "bob-shotgun-plasma-shells", "bob-plasma-rocket"}
+local basic = {"bob-bullets", "bob-shotgun-shells", "bob-rocket"}
+local alien = "bob-alien-research"
+local function colored_cost(name, color)
+  if not name or not technologies[name] or not technologies[name].unit then return end
+  tech.set_science_packs(name, {{"bob-science-pack-gold", 1}, {"bob-alien-science-pack-" .. color, 1}})
+end
+if cost.alien_family() then
+  for _, row in ipairs(ammo) do
+    for _, name in ipairs(row) do colored_cost(name, row.color) end
+    colored_cost(row.artillery, row.color)
   end
-  if data.raw.technology["bob-alien-research"] then
-    bobmods.lib.tech.add_prerequisite("bob-ap-bullets", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-shotgun-ap-shells", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-piercing-rocket", "bob-alien-research")
+  cost.science("bob-plasma-turrets-4", "yellow", "orange", "space")
+  for _, name in ipairs(plasma) do cost.science(name, "blue", "orange", "purple", "yellow", "green", "red") end
+end
+for column, name in ipairs(plasma) do
+  if technologies[alien] then
+    gate(name, basic[column])
+    gate(name, alien)
+  else
+    for _, row in ipairs(ammo) do gate(name, row[column]) end
   end
 end
-
-if data.raw.technology["bob-alien-orange-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-electric-bullets", "bob-alien-orange-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-electric-shells", "bob-alien-orange-research")
-  bobmods.lib.tech.add_prerequisite("bob-electric-rocket", "bob-alien-orange-research")
-elseif data.raw.technology["bob-alien-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-electric-bullets", "bob-alien-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-electric-shells", "bob-alien-research")
-  bobmods.lib.tech.add_prerequisite("bob-electric-rocket", "bob-alien-research")
-elseif data.raw.technology["bob-gold-processing"] then
-  bobmods.lib.tech.add_prerequisite("bob-electric-bullets", "bob-gold-processing")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-electric-shells", "bob-gold-processing")
-  bobmods.lib.tech.add_prerequisite("bob-electric-rocket", "bob-gold-processing")
-end
-
-if data.raw.technology["bob-alien-purple-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-acid-bullets", "bob-alien-purple-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-acid-shells", "bob-alien-purple-research")
-  bobmods.lib.tech.add_prerequisite("bob-acid-rocket", "bob-alien-purple-research")
-else
-  if data.raw.technology["bob-nitrogen-processing"] then
-    bobmods.lib.tech.add_prerequisite("bob-acid-rocket", "bob-nitrogen-processing")
+for _, row in ipairs(ammo) do
+  if row.artillery then gate(row.artillery, alien) end
+  local parent = "bob-alien-" .. row.color .. "-research"
+  if not technologies[parent] then
+    if row.shells then gate(row[1], row.shells); gate(row[2], row.shells) end
+    if row.rocket then gate(row[3], row.rocket) end
+    parent = alien
+    if row.color == "orange" and not technologies[alien] then parent = "bob-gold-processing" end
   end
-  if data.raw.technology["bob-alien-research"] then
-    bobmods.lib.tech.add_prerequisite("bob-acid-bullets", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-shotgun-acid-shells", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-acid-rocket", "bob-alien-research")
-  end
+  for _, name in ipairs(row) do gate(name, parent) end
 end
+unlock("military-3", {"bob-rifle", "bob-sniper-rifle", "bob-fire-capsule"})
+unlock("uranium-ammo", {"bob-uranium-bullet-projectile", "bob-uranium-bullet", "bob-shotgun-uranium-shell"})
+gate("uranium-ammo", "bob-bullets")
+gate("uranium-ammo", "bob-shotgun-shells")
 
-if data.raw.technology["bob-alien-yellow-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-he-bullets", "bob-alien-yellow-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-explosive-shells", "bob-alien-yellow-research")
-  bobmods.lib.tech.add_prerequisite("bob-explosive-rocket", "bob-alien-yellow-research")
-else
-  bobmods.lib.tech.add_prerequisite("bob-he-bullets", "explosives")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-explosive-shells", "explosives")
-  if data.raw.technology["bob-alien-research"] then
-    bobmods.lib.tech.add_prerequisite("bob-he-bullets", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-shotgun-explosive-shells", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-explosive-rocket", "bob-alien-research")
+-- Technologies can inherit a common effect list. Append to a private array
+-- and leave existing contributions (including other mods' bonuses) intact.
+local function effects(name, build)
+  local research = technologies[name]
+  if not research then return end
+  local list = {}
+  for index, row in ipairs(research.effects or {}) do list[index] = row end
+  local count = #list
+  build(list)
+  if #list > count then research.effects = list end
+end
+local function ammo_effect(list, kind, category, amount)
+  if raw["ammo-category"][category] then
+    list[#list + 1] = {type = kind, ammo_category = category, modifier = amount}
   end
 end
-
-if data.raw.technology["bob-alien-green-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-poison-bullets", "bob-alien-green-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-poison-shells", "bob-alien-green-research")
-  bobmods.lib.tech.add_prerequisite("bob-poison-rocket", "bob-alien-green-research")
-elseif data.raw.technology["bob-alien-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-poison-bullets", "bob-alien-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-poison-shells", "bob-alien-research")
-  bobmods.lib.tech.add_prerequisite("bob-poison-rocket", "bob-alien-research")
-end
-
-if data.raw.technology["bob-alien-red-research"] then
-  bobmods.lib.tech.add_prerequisite("bob-flame-bullets", "bob-alien-red-research")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-flame-shells", "bob-alien-red-research")
-  bobmods.lib.tech.add_prerequisite("bob-flame-rocket", "bob-alien-red-research")
-else
-  bobmods.lib.tech.add_prerequisite("bob-flame-bullets", "flammables")
-  bobmods.lib.tech.add_prerequisite("bob-shotgun-flame-shells", "flammables")
-  if data.raw.technology["bob-alien-research"] then
-    bobmods.lib.tech.add_prerequisite("bob-flame-bullets", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-shotgun-flame-shells", "bob-alien-research")
-    bobmods.lib.tech.add_prerequisite("bob-flame-rocket", "bob-alien-research")
+local function turrets(list, stem, first, last, amount)
+  for tier = first, last do
+    local name = stem .. tier
+    if raw["ammo-turret"][name] then list[#list + 1] = {type = "turret-attack", turret_id = name, modifier = amount} end
   end
 end
-
-bobmods.lib.tech.add_recipe_unlock("military-3", "bob-rifle")
-bobmods.lib.tech.add_recipe_unlock("military-3", "bob-sniper-rifle")
-bobmods.lib.tech.add_recipe_unlock("military-3", "bob-fire-capsule")
-
-bobmods.lib.tech.add_recipe_unlock("uranium-ammo", "bob-uranium-bullet-projectile")
-bobmods.lib.tech.add_recipe_unlock("uranium-ammo", "bob-uranium-bullet")
-bobmods.lib.tech.add_prerequisite("uranium-ammo", "bob-bullets")
-bobmods.lib.tech.add_prerequisite("uranium-ammo", "bob-shotgun-shells")
-bobmods.lib.tech.add_recipe_unlock("uranium-ammo", "bob-shotgun-uranium-shell")
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-1"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.1 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.1 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-2"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.1 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-3"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.2 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-4"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.2 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.2 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.4 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-2", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-3", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-4", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-gun-turret-5", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-1", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-2", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "turret-attack", turret_id = "bob-sniper-turret-3", modifier = 0.7 }
-)
-
-table.insert(
-  data.raw.technology["physical-projectile-damage-5"].effects,
-  { type = "ammo-damage", ammo_category = "artillery-shell", modifier = 0.9 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-6"].effects,
-  { type = "ammo-damage", ammo_category = "artillery-shell", modifier = 1.3 }
-)
-table.insert(
-  data.raw.technology["physical-projectile-damage-7"].effects,
-  { type = "ammo-damage", ammo_category = "artillery-shell", modifier = 1 }
-)
-
-table.insert(
-  data.raw.technology["laser-weapons-damage-1"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["laser-weapons-damage-2"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.2 }
-)
-table.insert(
-  data.raw.technology["laser-weapons-damage-3"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.3 }
-)
-table.insert(
-  data.raw.technology["laser-weapons-damage-4"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["laser-weapons-damage-5"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.5 }
-)
-table.insert(
-  data.raw.technology["laser-weapons-damage-6"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.7 }
-)
-table.insert(
-  data.raw.technology["laser-weapons-damage-7"].effects,
-  { type = "ammo-damage", ammo_category = "bob-laser-rifle", modifier = 0.7 }
-)
-
-table.insert(
-  data.raw.technology["laser-shooting-speed-3"].effects,
-  { type = "gun-speed", ammo_category = "bob-laser-rifle", modifier = 0.3 }
-)
-table.insert(
-  data.raw.technology["laser-shooting-speed-4"].effects,
-  { type = "gun-speed", ammo_category = "bob-laser-rifle", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["laser-shooting-speed-5"].effects,
-  { type = "gun-speed", ammo_category = "bob-laser-rifle", modifier = 0.4 }
-)
-table.insert(
-  data.raw.technology["laser-shooting-speed-6"].effects,
-  { type = "gun-speed", ammo_category = "bob-laser-rifle", modifier = 0.5 }
-)
-table.insert(
-  data.raw.technology["laser-shooting-speed-7"].effects,
-  { type = "gun-speed", ammo_category = "bob-laser-rifle", modifier = 0.5 }
-)
-
-bobmods.lib.tech.remove_science_pack("laser-weapons-damage-1", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser-weapons-damage-2", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser-weapons-damage-3", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser-shooting-speed-1", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser-shooting-speed-2", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser", "chemical-science-pack")
-bobmods.lib.tech.remove_prerequisite("laser", "chemical-science-pack")
-bobmods.lib.tech.remove_science_pack("laser-turret", "chemical-science-pack")
--- Remove chemical-science-pack prerequisite in case vehicle equipment or some other mod has added it
-bobmods.lib.tech.remove_prerequisite("laser-turret", "chemical-science-pack")
-bobmods.lib.tech.set_science_pack_count("laser-turret", 100)
-
-if mods["boblogistics"] then
-  bobmods.lib.tech.remove_science_pack("bob-robot-gun-drones", "chemical-science-pack")
-  bobmods.lib.tech.remove_science_pack("bob-robot-laser-drones", "chemical-science-pack")
-  bobmods.lib.tech.remove_science_pack("bob-robot-flamethrower-drones", "chemical-science-pack")
+local artillery = {[5] = 0.9, [6] = 1.3, [7] = 1}
+for level, bonus in ipairs({0.1, 0.1, 0.2, 0.2, 0.2, 0.4, 0.7}) do
+  effects("physical-projectile-damage-" .. level, function(list)
+    turrets(list, "bob-gun-turret-", 2, 5, bonus)
+    turrets(list, "bob-sniper-turret-", 1, 3, bonus)
+    if artillery[level] then ammo_effect(list, "ammo-damage", "artillery-shell", artillery[level]) end
+  end)
+end
+local function laser(stem, first, kind, bonuses)
+  for i, bonus in ipairs(bonuses) do
+    effects(stem .. (first + i - 1), function(list) ammo_effect(list, kind, "bob-laser-rifle", bonus) end)
+  end
+end
+laser("laser-weapons-damage-", 1, "ammo-damage", {0.2, 0.2, 0.3, 0.4, 0.5, 0.7, 0.7})
+laser("laser-shooting-speed-", 3, "gun-speed", {0.3, 0.4, 0.4, 0.5, 0.5})
+for level = 1, 3 do remove_pack("laser-weapons-damage-" .. level, "chemical-science-pack") end
+for level = 1, 2 do remove_pack("laser-shooting-speed-" .. level, "chemical-science-pack") end
+for _, name in ipairs({"laser", "laser-turret"}) do
+  remove_pack(name, "chemical-science-pack")
+  cost.remove_gate(name, "chemical-science-pack")
+end
+if technologies["laser-turret"] then tech.set_science_pack_count("laser-turret", 100) end
+if mods.boblogistics then
+  for _, kind in ipairs({"gun", "laser", "flamethrower"}) do
+    remove_pack("bob-robot-" .. kind .. "-drones", "chemical-science-pack")
+  end
 end

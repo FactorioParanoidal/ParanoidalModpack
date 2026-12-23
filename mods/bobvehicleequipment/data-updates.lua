@@ -1,167 +1,70 @@
 require("prototypes.recipe-updates")
 require("prototypes.technology-updates")
 
-if settings.startup["bobmods-vehicleequipment-enablevehiclegrids"].value == true then
-  data.raw["locomotive"]["locomotive"].equipment_grid = "bob-locomotive"
-  data.raw["cargo-wagon"]["cargo-wagon"].equipment_grid = "bob-cargo-wagon"
-  data.raw["fluid-wagon"]["fluid-wagon"].equipment_grid = "bob-wagon"
-  data.raw["artillery-wagon"]["artillery-wagon"].equipment_grid = "bob-armoured-wagon"
-
-  data.raw["cargo-wagon"]["cargo-wagon"].allow_robot_dispatch_in_automatic_mode = true
-  data.raw.car.car.equipment_grid = "bob-car"
-  data.raw.car.tank.equipment_grid = "bob-tank"
+-- Do not infer the existence of an entire vehicle family from its last tier.
+-- The setting controls Base vehicles, not the dedicated Bob and AAI grids.
+local grids = data.raw["equipment-grid"]
+local function equip(kind, name, grid)
+  local vehicle = data.raw[kind] and data.raw[kind][name]
+  if not (vehicle and grids[grid]) then return end
+  vehicle.equipment_grid = grid
+  if kind == "cargo-wagon" then vehicle.allow_robot_dispatch_in_automatic_mode = true end
 end
 
-if data.raw["locomotive"]["bob-locomotive-2"] then
-  data.raw["locomotive"]["bob-locomotive-2"].equipment_grid = "bob-locomotive-2"
-end
-if data.raw["cargo-wagon"]["bob-cargo-wagon-2"] then
-  data.raw["cargo-wagon"]["bob-cargo-wagon-2"].equipment_grid = "bob-cargo-wagon-2"
-  data.raw["cargo-wagon"]["bob-cargo-wagon-2"].allow_robot_dispatch_in_automatic_mode = true
-end
-if data.raw["fluid-wagon"]["bob-fluid-wagon-2"] then
-  data.raw["fluid-wagon"]["bob-fluid-wagon-2"].equipment_grid = "bob-wagon-2"
+if settings.startup["bobmods-vehicleequipment-enablevehiclegrids"].value then
+  equip("locomotive", "locomotive", "bob-locomotive")
+  equip("cargo-wagon", "cargo-wagon", "bob-cargo-wagon")
+  equip("fluid-wagon", "fluid-wagon", "bob-wagon")
+  equip("artillery-wagon", "artillery-wagon", "bob-armoured-wagon")
+  equip("car", "car", "bob-car")
+  equip("car", "tank", "bob-tank")
 end
 
-if data.raw["locomotive"]["bob-locomotive-3"] then
-  data.raw["locomotive"]["bob-locomotive-3"].equipment_grid = "bob-locomotive-3"
-end
-if data.raw["cargo-wagon"]["bob-cargo-wagon-3"] then
-  data.raw["cargo-wagon"]["bob-cargo-wagon-3"].equipment_grid = "bob-cargo-wagon-3"
-  data.raw["cargo-wagon"]["bob-cargo-wagon-3"].allow_robot_dispatch_in_automatic_mode = true
-end
-if data.raw["fluid-wagon"]["bob-fluid-wagon-3"] then
-  data.raw["fluid-wagon"]["bob-fluid-wagon-3"].equipment_grid = "bob-wagon-3"
-end
-
-if data.raw["locomotive"]["bob-armoured-locomotive"] then
-  data.raw["locomotive"]["bob-armoured-locomotive"].equipment_grid = "bob-armoured-locomotive"
-end
-if data.raw["cargo-wagon"]["bob-armoured-cargo-wagon"] then
-  data.raw["cargo-wagon"]["bob-armoured-cargo-wagon"].equipment_grid = "bob-armoured-cargo-wagon"
-  data.raw["cargo-wagon"]["bob-armoured-cargo-wagon"].allow_robot_dispatch_in_automatic_mode = true
-end
-if data.raw["fluid-wagon"]["bob-armoured-fluid-wagon"] then
-  data.raw["fluid-wagon"]["bob-armoured-fluid-wagon"].equipment_grid = "bob-armoured-wagon-2"
-end
-if data.raw["artillery-wagon"]["bob-artillery-wagon-2"] then
-  data.raw["artillery-wagon"]["bob-artillery-wagon-2"].equipment_grid = "bob-armoured-wagon-2"
-end
-
-if data.raw["locomotive"]["bob-armoured-locomotive-2"] then
-  data.raw["locomotive"]["bob-armoured-locomotive-2"].equipment_grid = "bob-armoured-locomotive-2"
-end
-if data.raw["cargo-wagon"]["bob-armoured-cargo-wagon-2"] then
-  data.raw["cargo-wagon"]["bob-armoured-cargo-wagon-2"].equipment_grid = "bob-armoured-cargo-wagon-2"
-  data.raw["cargo-wagon"]["bob-armoured-cargo-wagon-2"].allow_robot_dispatch_in_automatic_mode = true
-end
-if data.raw["fluid-wagon"]["bob-armoured-fluid-wagon-2"] then
-  data.raw["fluid-wagon"]["bob-armoured-fluid-wagon-2"].equipment_grid = "bob-armoured-wagon-3"
-end
-if data.raw["artillery-wagon"]["bob-artillery-wagon-3"] then
-  data.raw["artillery-wagon"]["bob-artillery-wagon-3"].equipment_grid = "bob-armoured-wagon-3"
-end
-
-if data.raw.car["bob-tank-2"] then
-  data.raw.car["bob-tank-2"].equipment_grid = "bob-tank-2"
-end
-if data.raw.car["bob-tank-3"] then
-  data.raw.car["bob-tank-3"].equipment_grid = "bob-tank-3"
-end
-
-data.raw["equipment-grid"]["spidertron-equipment-grid"].equipment_categories =
-  { "spidertron", "vehicle", "armoured-vehicle" }
-
-if data.raw.car["vehicle-hauler"] then
-  data.raw.car["vehicle-hauler"].equipment_grid = "bob-car"
-end
-if data.raw.car["vehicle-chaingunner"] then
-  data.raw.car["vehicle-chaingunner"].equipment_grid = "bob-car"
-end
-if data.raw.car["vehicle-warden"] then
-  data.raw.car["vehicle-warden"].equipment_grid = "unarmed-grid"
-end
-if data.raw.car["vehicle-laser-tank"] then
-  data.raw.car["vehicle-laser-tank"].equipment_grid = "bob-tank-2"
-end
-if data.raw.car["vehicle-flame-tank"] then
-  data.raw.car["vehicle-flame-tank"].equipment_grid = "bob-tank"
-end
-if data.raw.car["vehicle-flame-tumbler"] then
-  data.raw.car["vehicle-flame-tumbler"].equipment_grid = "bob-car"
-end
-if data.raw.car.ironclad then
-  data.raw.car.ironclad.equipment_grid = "boat-grid"
-end
-if data.raw.car["vehicle-miner-mk5"] then
-  data.raw.car["vehicle-miner"].equipment_grid = "bob-tank"
-  data.raw.car["vehicle-miner-mk2"].equipment_grid = "bob-tank"
-  data.raw.car["vehicle-miner-mk3"].equipment_grid = "bob-tank-2"
-  data.raw.car["vehicle-miner-mk4"].equipment_grid = "bob-tank-2"
-  data.raw.car["vehicle-miner-mk5"].equipment_grid = "bob-tank-3"
-end
-
-if mods["quality"] then
-  bobmods.lib.recipe.update_recycling_recipe({
-    "bob-vehicle-roboport-antenna-equipment",
-    "bob-vehicle-roboport-antenna-equipment-2",
-    "bob-vehicle-roboport-antenna-equipment-3",
-    "bob-vehicle-roboport-antenna-equipment-4",
-    "bob-vehicle-roboport-chargepad-equipment",
-    "bob-vehicle-roboport-chargepad-equipment-2",
-    "bob-vehicle-roboport-chargepad-equipment-3",
-    "bob-vehicle-roboport-chargepad-equipment-4",
-    "bob-vehicle-roboport-robot-equipment",
-    "bob-vehicle-roboport-robot-equipment-2",
-    "bob-vehicle-roboport-robot-equipment-3",
-    "bob-vehicle-roboport-robot-equipment-4",
-    "bob-vehicle-solar-panel-equipment-1",
-    "bob-vehicle-solar-panel-equipment-2",
-    "bob-vehicle-solar-panel-equipment-3",
-    "bob-vehicle-fission-cell-equipment-1",
-    "bob-vehicle-fission-cell-equipment-2",
-    "bob-vehicle-fission-cell-equipment-3",
-    "bob-vehicle-fission-cell-equipment-4",
-    "bob-vehicle-fission-cell-equipment-5",
-    "bob-vehicle-fission-cell-equipment-6",
-    "bob-vehicle-fission-reactor-equipment-1",
-    "bob-vehicle-fission-reactor-equipment-2",
-    "bob-vehicle-fission-reactor-equipment-3",
-    "bob-vehicle-fission-reactor-equipment-4",
-    "bob-vehicle-fission-reactor-equipment-5",
-    "bob-vehicle-fission-reactor-equipment-6",
-    "bob-vehicle-shield-equipment-3",
-    "bob-vehicle-shield-equipment-4",
-    "bob-vehicle-shield-equipment-5",
-    "bob-vehicle-shield-equipment-6",
-    "bob-vehicle-battery-equipment-3",
-    "bob-vehicle-battery-equipment-4",
-    "bob-vehicle-battery-equipment-5",
-    "bob-vehicle-battery-equipment-6",
-    "bob-vehicle-laser-defense-equipment-1",
-    "bob-vehicle-laser-defense-equipment-2",
-    "bob-vehicle-laser-defense-equipment-3",
-    "bob-vehicle-laser-defense-equipment-4",
-    "bob-vehicle-laser-defense-equipment-5",
-    "bob-vehicle-laser-defense-equipment-6",
-    "bob-vehicle-big-turret-equipment-1",
-    "bob-vehicle-big-turret-equipment-2",
-    "bob-vehicle-big-turret-equipment-3",
-    "bob-vehicle-big-turret-equipment-4",
-    "bob-vehicle-engine-equipment",
-  })
-  if data.raw.recipe["bob-vehicle-solar-panel-equipment-4"] then
-    bobmods.lib.recipe.update_recycling_recipe_single("bob-vehicle-solar-panel-equipment-4", false)
+for tier = 2, 3 do
+  local suffix = "-" .. tier
+  for _, kind in ipairs({"locomotive", "cargo-wagon"}) do
+    local name = "bob-" .. kind .. suffix
+    equip(kind, name, name)
   end
-  if data.raw.recipe["bob-vehicle-solar-panel-equipment-5"] then
-    bobmods.lib.recipe.update_recycling_recipe_single("bob-vehicle-solar-panel-equipment-5", false)
+  equip("fluid-wagon", "bob-fluid-wagon" .. suffix, "bob-wagon" .. suffix)
+end
+for tier = 1, 2 do
+  local suffix = tier == 1 and "" or "-2"
+  for _, kind in ipairs({"locomotive", "cargo-wagon"}) do
+    local name = "bob-armoured-" .. kind .. suffix
+    equip(kind, name, name)
   end
-  if data.raw.recipe["bob-vehicle-roboport-equipment-1"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-vehicle-roboport-equipment-1",
-      "bob-vehicle-roboport-equipment-2",
-      "bob-vehicle-roboport-equipment-3",
-      "bob-vehicle-roboport-equipment-4",
-    })
+  local grid = "bob-armoured-wagon-" .. (tier + 1)
+  equip("fluid-wagon", "bob-armoured-fluid-wagon" .. suffix, grid)
+  equip("artillery-wagon", "bob-artillery-wagon-" .. (tier + 1), grid)
+end
+
+for _, row in ipairs({
+  {"bob-tank-2", "bob-tank-2"}, {"bob-tank-3", "bob-tank-3"},
+  {"vehicle-hauler", "bob-car"}, {"vehicle-chaingunner", "bob-car"}, {"vehicle-warden", "unarmed-grid"},
+  {"vehicle-laser-tank", "bob-tank-2"}, {"vehicle-flame-tank", "bob-tank"},
+  {"vehicle-flame-tumbler", "bob-car"}, {"ironclad", "boat-grid"},
+}) do equip("car", row[1], row[2]) end
+for tier, grid in ipairs({"bob-tank", "bob-tank", "bob-tank-2", "bob-tank-2", "bob-tank-3"}) do
+  equip("car", tier == 1 and "vehicle-miner" or "vehicle-miner-mk" .. tier, grid)
+end
+local spider = grids["spidertron-equipment-grid"]
+if spider then spider.equipment_categories = {"spidertron", "vehicle", "armoured-vehicle"} end
+
+if not mods["recycler"] then return end
+local p, recipes = require("prototypes.vehicle-parts"), {}
+local function series(family, first, last)
+  for tier = first or 1, last or #family do
+    if data.raw.recipe[family[tier]] then recipes[#recipes + 1] = family[tier] end
   end
+end
+series(p.antenna); series(p.chargepad); series(p.robot)
+series(p.solar, 1, 3); series(p.cell); series(p.reactor)
+series(p.shield, 3); series(p.battery, 3); series(p.laser); series(p.turret)
+recipes[#recipes + 1] = p.engine
+series(p.port)
+bobmods.lib.recipe.update_recycling_recipe(recipes)
+-- Keep the custom reverse icons for the two upper solar panels.
+for tier = 4, 5 do
+  if data.raw.recipe[p.solar[tier]] then bobmods.lib.recipe.update_recycling_recipe_single(p.solar[tier], false) end
 end

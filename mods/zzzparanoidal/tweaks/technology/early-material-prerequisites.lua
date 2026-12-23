@@ -1,5 +1,7 @@
 -- Материалы, образцы и лаборатории должны быть доступны из предков технологии-потребителя.
 -- После OV.execute и восстановления дерева; рецептуры и цены не меняются.
+local vehicle_port = data.raw.technology["bob-vehicle-roboport-equipment-1"] and "bob-vehicle-roboport-equipment-1"
+    or "bob-vehicle-roboport-modular-equipment-1"
 local prerequisites = {
     { "basic-logistics", "steam-power" },
     { "angels-coal-processing", "steam-power" },
@@ -27,8 +29,8 @@ local prerequisites = {
     { "petroleum-generator", "angels-metallurgy-3" },
     { "petroleum-generator", "bob-steam-engine-3" },
     { "bob-robo-modular-1", "concrete" },
-    { "bob-vehicle-roboport-equipment-1", "concrete" },
-    { "bob-vehicle-roboport-equipment-1", "advanced-circuit" }, -- Антенна и зарядная площадка.
+    { vehicle_port, "concrete" },
+    { vehicle_port, "advanced-circuit" }, -- Антенна и зарядная площадка.
     { "angels-bio-refugium-fish-2", "concrete" },
     { "angels-bio-refugium-fish-2", "angels-bio-temperate-farming-1" },
     { "roboport-interface", "bob-robo-modular-1" },

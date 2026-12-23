@@ -278,7 +278,7 @@ if settings.startup["bobmods-warfare-spidertron-overhaul"].value == true then
   })
 end
 
-local spidertron_animations = require("__base__.prototypes.entity.spidertron-animations")
+require("__base__.prototypes.entity.spidertron-animations")
 local sounds = require("__base__.prototypes.entity.sounds")
 
 data.raw["spider-vehicle"]["spidertron"].order = "b[personal-transport]-c[spidertron]-c[spidertron]"
@@ -312,23 +312,50 @@ local factoriopedia_heavy_spidertron = {
   ]],
 }
 
+function bobmods.warfare.leg_resistances(body)
+  local rows, immune = {}, {}
+  for _, resistance in ipairs(body or {}) do
+    local kind = resistance.type
+    if kind == "fire" or kind == "explosion" then
+      if not immune[kind] then rows[#rows + 1] = {type = kind, percent = 100} end
+      immune[kind] = true
+    else
+      rows[#rows + 1] = table.deepcopy(resistance)
+    end
+  end
+  for _, kind in ipairs({"explosion", "fire"}) do
+    if not immune[kind] then rows[#rows + 1] = {type = kind, percent = 100} end
+  end
+  return rows
+end
+
+-- Leg sprite index, mount in pixels, then ground offset in tiles. The
+-- six-legged chassis skips indices 3 and 7 but keeps their prototype IDs.
+local gait6 = {{1, 15, -22, 2.25, -2.5}, {2, 25, -6, 3, 0}, {4, 15, 17, 2.25, 2.5}}
+local gait8 = {{1, 15, -22, 2.25, -2.5}, {2, 23, -10, 3, -1}, {3, 25, 4, 3, 1}, {4, 15, 17, 2.25, 2.5}}
+local function engine(arguments, scale, leg_scale)
+  local legs = {}
+  local gait = arguments.legs == 6 and gait6 or gait8
+  for side = 0, 1 do
+    local sign = side == 0 and 1 or -1
+    for i, point in ipairs(gait) do
+      legs[#legs + 1] = {
+        leg = arguments.name .. "-leg-" .. (point[1] + side * 4),
+        mount_position = util.by_pixel(sign * point[2] * scale, point[3] * scale),
+        ground_position = {sign * point[4] * leg_scale, point[5] * leg_scale},
+        walking_group = 1 + (i - 1 + side) % 2,
+        leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
+      }
+    end
+  end
+  return {legs = legs}
+end
+
 function bobmods.warfare.create_spidertron(arguments)
   local scale = arguments.scale
   local leg_scale = scale * arguments.leg_scale
-  local spidertron_leg_resistances = util.copy(arguments.resistances) or {}
-  if arguments.resistances then
-    for i, resistances in pairs(spidertron_leg_resistances) do
-      if resistances.type == "explosion" then
-        spidertron_leg_resistances[i] = { type = "explosion", percent = 100 }
-      end
-      if resistances.type == "fire" then
-        spidertron_leg_resistances[i] = { type = "fire", percent = 100 }
-      end
-    end
-  else
-    spidertron_leg_resistances = { { type = "explosion", percent = 100 }, { type = "fire", percent = 100 } }
-  end
-  data:extend({
+  local grid = arguments.equipment_grid or {}
+  local prototypes = {
     {
       type = "item-with-entity-data",
       name = arguments.name,
@@ -365,13 +392,14 @@ function bobmods.warfare.create_spidertron(arguments)
       drawing_box_vertical_extension = 3 * scale,
       minable = { mining_time = 1, result = arguments.name },
       max_health = arguments.max_health or 3000,
-      resistances = arguments.resistances,
-      guns = arguments.guns,
+      resistances = arguments.resistances and table.deepcopy(arguments.resistances),
+      guns = arguments.guns and table.deepcopy(arguments.guns),
+      spider_engine = engine(arguments, scale, leg_scale),
       inventory_size = arguments.inventory_size or 80,
       equipment_grid = arguments.name .. "-equipment-grid",
       trash_inventory_size = arguments.trash_inventory_size or 20,
       chunk_exploration_radius = arguments.chunk_exploration_radius or 3,
-      energy_source = arguments.energy_source or { type = "void" },
+      energy_source = arguments.energy_source and table.deepcopy(arguments.energy_source) or { type = "void" },
       movement_energy_consumption = arguments.movement_energy_consumption or "250kW",
       chain_shooting_cooldown_modifier = arguments.chain_shooting_cooldown_modifier or 0.5,
       automatic_weapon_cycling = arguments.automatic_weapon_cycling,
@@ -424,188 +452,16 @@ function bobmods.warfare.create_spidertron(arguments)
       selection_priority = 60,
       graphics_set = spidertron_torso_graphics_set(scale),
     },
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      1,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      2,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      3,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      4,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      5,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      6,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      7,
-      spidertron_leg_resistances
-    ),
-    make_spidertron_leg(
-      arguments.name,
-      leg_scale,
-      arguments.leg_thickness,
-      arguments.leg_movement_speed,
-      8,
-      spidertron_leg_resistances
-    ),
-    {
-      type = "equipment-grid",
-      name = arguments.name .. "-equipment-grid",
-      width = arguments.equipment_grid.width or 10,
-      height = arguments.equipment_grid.height or 6,
-      equipment_categories = { "armor" },
-    },
-  })
-
-  if arguments.legs == 6 then
-    data.raw["spider-vehicle"][arguments.name].spider_engine = {
-      legs = {
-        { -- 1
-          leg = arguments.name .. "-leg-1",
-          mount_position = util.by_pixel(15 * scale, -22 * scale),
-          ground_position = { 2.25 * leg_scale, -2.5 * leg_scale },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 2
-          leg = arguments.name .. "-leg-2",
-          mount_position = util.by_pixel(25 * scale, -6 * scale),
-          ground_position = { 3 * leg_scale, 0 },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 3
-          leg = arguments.name .. "-leg-4",
-          mount_position = util.by_pixel(15 * scale, 17 * scale),
-          ground_position = { 2.25 * leg_scale, 2.5 * leg_scale },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 4
-          leg = arguments.name .. "-leg-5",
-          mount_position = util.by_pixel(-15 * scale, -22 * scale),
-          ground_position = { -2.25 * leg_scale, -2.5 * leg_scale },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 5
-          leg = arguments.name .. "-leg-6",
-          mount_position = util.by_pixel(-25 * scale, -6 * scale),
-          ground_position = { -3 * leg_scale, 0 },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 6
-          leg = arguments.name .. "-leg-8",
-          mount_position = util.by_pixel(-15 * scale, 17 * scale),
-          ground_position = { -2.25 * leg_scale, 2.5 * leg_scale },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-      },
-    }
-  else
-    data.raw["spider-vehicle"][arguments.name].spider_engine = {
-      legs = {
-        { -- 1
-          leg = arguments.name .. "-leg-1",
-          mount_position = util.by_pixel(15 * scale, -22 * scale),
-          ground_position = { 2.25 * leg_scale, -2.5 * leg_scale },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 2
-          leg = arguments.name .. "-leg-2",
-          mount_position = util.by_pixel(23 * scale, -10 * scale),
-          ground_position = { 3 * leg_scale, -1 * leg_scale },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 3
-          leg = arguments.name .. "-leg-3",
-          mount_position = util.by_pixel(25 * scale, 4 * scale),
-          ground_position = { 3 * leg_scale, 1 * leg_scale },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 4
-          leg = arguments.name .. "-leg-4",
-          mount_position = util.by_pixel(15 * scale, 17 * scale),
-          ground_position = { 2.25 * leg_scale, 2.5 * leg_scale },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 5
-          leg = arguments.name .. "-leg-5",
-          mount_position = util.by_pixel(-15 * scale, -22 * scale),
-          ground_position = { -2.25 * leg_scale, -2.5 * leg_scale },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 6
-          leg = arguments.name .. "-leg-6",
-          mount_position = util.by_pixel(-23 * scale, -10 * scale),
-          ground_position = { -3 * leg_scale, -1 * leg_scale },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 7
-          leg = arguments.name .. "-leg-7",
-          mount_position = util.by_pixel(-25 * scale, 4 * scale),
-          ground_position = { -3 * leg_scale, 1 * leg_scale },
-          walking_group = 2,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-        { -- 8
-          leg = arguments.name .. "-leg-8",
-          mount_position = util.by_pixel(-15 * scale, 17 * scale),
-          ground_position = { -2.25 * leg_scale, 2.5 * leg_scale },
-          walking_group = 1,
-          leg_hit_the_ground_trigger = get_leg_hit_the_ground_trigger(),
-        },
-      },
-    }
+  }
+  for i = 1, 8 do
+    prototypes[#prototypes + 1] = make_spidertron_leg(arguments.name, leg_scale, arguments.leg_thickness,
+      arguments.leg_movement_speed, i, bobmods.warfare.leg_resistances(arguments.resistances))
   end
+  prototypes[#prototypes + 1] = {
+    type = "equipment-grid", name = arguments.name .. "-equipment-grid",
+    width = grid.width or 10, height = grid.height or 6, equipment_categories = {"armor"},
+  }
+  data:extend(prototypes)
 end
 
 data:extend({

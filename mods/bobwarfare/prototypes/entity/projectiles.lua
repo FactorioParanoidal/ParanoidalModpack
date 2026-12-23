@@ -1727,57 +1727,27 @@ data:extend({
   },
 })
 
-if
-  data.raw.item["bob-alien-orange-alloy"]
-  and data.raw.item["bob-alien-blue-alloy"]
-  and data.raw.fluid["bob-alien-explosive"]
-  and data.raw.fluid["bob-alien-acid"]
-  and data.raw.fluid["bob-alien-fire"]
-  and data.raw.fluid["bob-alien-poison"]
-then
-  data.raw.projectile["bob-better-shotgun-projectile"].action.action_delivery.target_effects.damage.amount = 16
-  data.raw.projectile["bob-shotgun-uranium-projectile"].action.action_delivery.target_effects.damage.amount = 24
-  data.raw.projectile["bob-shotgun-ap-projectile"].action.action_delivery.target_effects.damage.amount = 27
-  data.raw.projectile["bob-shotgun-electric-projectile"].action.action_delivery.target_effects.damage.amount = 27
-  data.raw.ammo["bob-shotgun-acid-shell"].ammo_type.action.repeat_count = 15
-  data.raw.projectile["bob-shotgun-acid-projectile"].action.action_delivery.target_effects[1].action.action_delivery.target_effects[1].damage.amount =
-    22
-  data.raw.ammo["bob-shotgun-explosive-shell"].ammo_type.action.repeat_count = 15
-  data.raw.projectile["bob-shotgun-explosive-projectile"].action.action_delivery.target_effects[2].action.action_delivery.target_effects[1].damage.amount =
-    22
-  data.raw.ammo["bob-shotgun-flame-shell"].ammo_type.action.repeat_count = 15
-  data.raw.projectile["bob-shotgun-flame-projectile"].action.action_delivery.target_effects[1].action.action_delivery.target_effects[1].damage.amount =
-    22
-  data.raw.ammo["bob-shotgun-poison-shell"].ammo_type.action.repeat_count = 15
-  data.raw.projectile["bob-shotgun-poison-projectile"].action.action_delivery.target_effects[1].action.action_delivery.target_effects[1].damage.amount =
-    22
-  data.raw.ammo["bob-shotgun-plasma-shell"].ammo_type.action.repeat_count = 15
-  data.raw.ammo["bob-shotgun-plasma-shell"].ammo_type.action.repeat_count = 20
-  data.raw.projectile["bob-shotgun-plasma-projectile"].action.action_delivery.target_effects[1].action.action_delivery.target_effects[1].damage.amount =
-    30
-
-  data.raw.projectile["bob-piercing-rocket"].action.action_delivery.target_effects[2].damage.amount = 160
-  data.raw.projectile["bob-piercing-rocket"].action.action_delivery.target_effects[3].damage.amount = 880
-  data.raw.projectile["bob-electric-rocket"].action.action_delivery.target_effects[2].damage.amount = 160
-  data.raw.projectile["bob-electric-rocket"].action.action_delivery.target_effects[3].damage.amount = 540
-  table.insert(
-    data.raw.projectile["bob-electric-rocket"].action.action_delivery.target_effects,
-    { type = "create-sticker", sticker = "stun-sticker", show_in_tooltip = true }
-  )
-  data.raw.projectile["bob-explosive-rocket"].action.action_delivery.target_effects[2].damage.amount = 400
-  data.raw.projectile["bob-explosive-rocket"].action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    300
-  data.raw.projectile["bob-flame-rocket"].action.action_delivery.target_effects[4].action.action_delivery.target_effects[1].damage.amount =
-    200
-  data.raw.projectile["bob-poison-rocket"].action.action_delivery.target_effects[2].damage.amount = 160
-  data.raw.projectile["bob-poison-rocket"].action.action_delivery.target_effects[4].action.action_delivery.target_effects[1].damage.amount =
-    300
-  data.raw.projectile["bob-acid-rocket"].action.action_delivery.target_effects[2].damage.amount = 160
-  data.raw.projectile["bob-acid-rocket"].action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    300
-  data.raw.projectile["bob-plasma-rocket"].action.action_delivery.target_effects[2].damage.amount = 450
-  data.raw.projectile["bob-plasma-rocket"].action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    450
-  data.raw.projectile["bob-plasma-rocket"].action.action_delivery.target_effects[3].action.action_delivery.target_effects[2].show_in_tooltip =
-    true
+local impact = require("prototypes.impact")
+if impact.alien_materials() then
+  -- These are the newly registered projectiles. Pellet counts live with
+  -- the ammunition, so changing one hit never changes the number of hits.
+  local function tune(name, direct, area, sticker)
+    impact.damage(data.raw.projectile[name].action, direct, area, sticker)
+  end
+  tune("bob-better-shotgun-projectile", {physical = 16})
+  tune("bob-shotgun-uranium-projectile", {physical = 24})
+  tune("bob-shotgun-ap-projectile", {["bob-pierce"] = 27})
+  tune("bob-shotgun-electric-projectile", {electric = 27})
+  tune("bob-shotgun-acid-projectile", nil, {acid = 22})
+  tune("bob-shotgun-explosive-projectile", nil, {explosion = 22})
+  tune("bob-shotgun-flame-projectile", nil, {fire = 22})
+  tune("bob-shotgun-poison-projectile", nil, {poison = 22})
+  tune("bob-shotgun-plasma-projectile", nil, {["bob-plasma"] = 30})
+  tune("bob-piercing-rocket", {explosion = 160, ["bob-pierce"] = 880})
+  tune("bob-electric-rocket", {explosion = 160, electric = 540}, nil, "stun-sticker")
+  tune("bob-explosive-rocket", {explosion = 400}, {explosion = 300})
+  tune("bob-flame-rocket", nil, {fire = 200})
+  tune("bob-poison-rocket", {explosion = 160}, {poison = 300})
+  tune("bob-acid-rocket", {explosion = 160}, {acid = 300})
+  tune("bob-plasma-rocket", {["bob-plasma"] = 450}, {["bob-plasma"] = 450})
 end

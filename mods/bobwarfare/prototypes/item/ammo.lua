@@ -1,3 +1,31 @@
+local impact = require("prototypes.impact")
+local alien = impact.alien_materials()
+
+-- Only the projectile action repeats. The muzzle flash belongs to the shot,
+-- not to every pellet; keep the projectile first for ballistic overrides.
+local function pellets(projectile, count, speed, scatter)
+  return {
+    target_type = "direction",
+    action = {
+      {
+        type = "direct", repeat_count = count,
+        action_delivery = {
+          type = "projectile", projectile = projectile, starting_speed = speed,
+          direction_deviation = scatter and 0.5 or 0.4,
+          range_deviation = scatter and 0.3 or 0.4,
+          max_range = scatter and 20 or 15,
+        },
+      },
+      {
+        type = "direct",
+        action_delivery = {
+          type = "instant", source_effects = {type = "create-entity", entity_name = "explosion-gunshot"},
+        },
+      },
+    },
+  }
+end
+
 local function boblaserammo(projectile)
   return {
     type = "beam",
@@ -432,25 +460,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 20,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-better-shotgun-projectile",
-          starting_speed = 1,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-better-shotgun-projectile", 20, 1),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -467,25 +477,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 20,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-ap-projectile",
-          starting_speed = 1,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-ap-projectile", 20, 1),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -502,25 +494,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 20,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-electric-projectile",
-          starting_speed = 1,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-electric-projectile", 20, 1),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -537,25 +511,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 10,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-explosive-projectile",
-          starting_speed = 0.5,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-explosive-projectile", alien and 15 or 10, 0.5),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -572,25 +528,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 10,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-flame-projectile",
-          starting_speed = 0.5,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-flame-projectile", alien and 15 or 10, 0.5),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -607,25 +545,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 10,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-acid-projectile",
-          starting_speed = 0.5,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-acid-projectile", alien and 15 or 10, 0.5),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -642,25 +562,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 10,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-poison-projectile",
-          starting_speed = 0.5,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-poison-projectile", alien and 15 or 10, 0.5),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -677,25 +579,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 20,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-uranium-projectile",
-          starting_speed = 1,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-uranium-projectile", 20, 1),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -1014,25 +898,7 @@ data:extend({
       },
     },
     ammo_category = "cannon-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 20,
-        action_delivery = {
-          type = "projectile",
-          projectile = "cannon-projectile-pellet",
-          starting_speed = 1,
-          direction_deviation = 0.5,
-          range_deviation = 0.3,
-          max_range = 20,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("cannon-projectile-pellet", 20, 1, true),
     subgroup = "ammo",
     order = "d[cannon-shell]-c[scatter]",
     stack_size = 100,
@@ -1424,25 +1290,7 @@ data:extend({
     stack_size = 100,
     magazine_size = 10,
     ammo_category = "shotgun-shell",
-    ammo_type = {
-      target_type = "direction",
-      action = {
-        type = "direct",
-        repeat_count = 10,
-        action_delivery = {
-          type = "projectile",
-          projectile = "bob-shotgun-plasma-projectile",
-          starting_speed = 0.5,
-          direction_deviation = 0.4,
-          range_deviation = 0.4,
-          max_range = 15,
-          source_effects = {
-            type = "create-entity",
-            entity_name = "explosion-gunshot",
-          },
-        },
-      },
-    },
+    ammo_type = pellets("bob-shotgun-plasma-projectile", alien and 20 or 10, 0.5),
     drop_sound = ammodropmove,
     inventory_move_sound = ammodropmove,
     pick_sound = ammopickup,
@@ -1465,42 +1313,17 @@ data:extend({
   },
 })
 
-if
-  data.raw.item["bob-alien-orange-alloy"]
-  and data.raw.item["bob-alien-blue-alloy"]
-  and data.raw.fluid["bob-alien-explosive"]
-  and data.raw.fluid["bob-alien-acid"]
-  and data.raw.fluid["bob-alien-fire"]
-  and data.raw.fluid["bob-alien-poison"]
-then
-  data.raw.ammo["bob-bullet-magazine"].ammo_type.action[1].action_delivery[1].target_effects[2].damage.amount = 20
-  -- Other mods may have messed with uranium ammo
-  if
-    data.raw.ammo["uranium-rounds-magazine"].ammo_type.action
-    and data.raw.ammo["uranium-rounds-magazine"].ammo_type.action.action_delivery
-    and data.raw.ammo["uranium-rounds-magazine"].ammo_type.action.action_delivery.target_effects
-    and data.raw.ammo["uranium-rounds-magazine"].ammo_type.action.action_delivery.target_effects[2]
-    and data.raw.ammo["uranium-rounds-magazine"].ammo_type.action.action_delivery.target_effects[2].damage
-  then
-    data.raw.ammo["uranium-rounds-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 30
+if alien then
+  local function magazine(name, direct, area)
+    impact.forms(data.raw.ammo[name], function(form) impact.damage(form.action, direct, area) end)
   end
-  data.raw.ammo["bob-ap-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 24
-  data.raw.ammo["bob-ap-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].damage.amount = 12
-  data.raw.ammo["bob-electric-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 18
-  data.raw.ammo["bob-electric-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].damage.amount = 18
-  data.raw.ammo["bob-he-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 18
-  data.raw.ammo["bob-he-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    12
-  data.raw.ammo["bob-flame-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 18
-  data.raw.ammo["bob-flame-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    12
-  data.raw.ammo["bob-poison-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 18
-  data.raw.ammo["bob-poison-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    12
-  data.raw.ammo["bob-acid-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 18
-  data.raw.ammo["bob-acid-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    12
-  data.raw.ammo["bob-plasma-bullet-magazine"].ammo_type.action.action_delivery.target_effects[2].damage.amount = 18
-  data.raw.ammo["bob-plasma-bullet-magazine"].ammo_type.action.action_delivery.target_effects[3].action.action_delivery.target_effects[1].damage.amount =
-    24
+  magazine("bob-bullet-magazine", {physical = 20})
+  magazine("uranium-rounds-magazine", {physical = 30})
+  magazine("bob-ap-bullet-magazine", {physical = 24, ["bob-pierce"] = 12})
+  magazine("bob-electric-bullet-magazine", {physical = 18, electric = 18})
+  magazine("bob-he-bullet-magazine", {physical = 18}, {explosion = 12})
+  magazine("bob-flame-bullet-magazine", {physical = 18}, {fire = 12})
+  magazine("bob-poison-bullet-magazine", {physical = 18}, {poison = 12})
+  magazine("bob-acid-bullet-magazine", {physical = 18}, {acid = 12})
+  magazine("bob-plasma-bullet-magazine", {physical = 18}, {["bob-plasma"] = 24})
 end

@@ -2,9 +2,15 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Graphics:
+    - Removed 17 unused equipment and robot graphics, including the retired sixth personal battery tier. Active equipment and technology icons are unchanged.
     - Paranoidal: Recompress the laser beam end sheet losslessly.
   Bugfixes:
     - Paranoidal: power armor MK3-MK5 keep their inventory slot bonuses and their inventory movement sound.
+    - Paranoidal: refresh equipment recycling recipes only when Recycler is present.
+    - Share the power armour recipe and research path with Warfare. Require the uncoloured alien sample too, detach each equipment research cost and avoid charging a second space pack.
+    - Use one component catalog for recipes, portable roboports and recycling. Use the actual iron gear in the fourth antenna and avoid combined-only prerequisites when combined ports are disabled.
+    - Build portable equipment from the shared four-tier definitions and detach Base MK2 power and sprite fields. Register common laser beams only once.
+    - Preserve uranium inputs when the replacement cell is absent. Keep the standard module path if a speed or efficiency tier is missing, and separate artifact, fuel and material substitutions.
   Changes:
     - Три совпадающие иконки персонального оборудования заменены ссылками на ресурсы base.
     - Remove migrations for saves from before the Factorio 2.1 port.

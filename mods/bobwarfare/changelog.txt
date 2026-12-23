@@ -1,10 +1,18 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Bugfixes:
+    - Paranoidal: isolate optional turret drain and asteroid resistance patches. Refresh reverse recipes with Recycler rather than Quality.
+    - Share power armour costs and prerequisites with Personal Equipment while retaining the Warfare-only tank plate alternative. Require the common alien sample for coloured armour research.
+    - Group the six ammunition research paths and detach each projectile and laser effect list before adding damage and shooting speed modifiers.
+    - Separate the muzzle flash from pellet repetition. Target direct and area damage by kind, including alternate ammo forms and optional friendly-fire rules.
+    - Share spidertron leg geometry, armour and fuel rules across chassis. Retain the actual weapon lists across AAI generation and append available tank conversions without replacing other research effects.
   Locale:
+    - Removed unused impact shell, retired weapon upgrade and obsolete ammo category labels. Kept the bonuses for active turrets and laser rifles.
     - Explain the Paranoidal idle-drain override for the base laser turret and Bob's laser turrets in English and Russian.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Graphics:
+    - Removed 38 unused robot, projectile, drone, armor and weapon images. Existing robot and ammunition layers are unchanged.
     - Paranoidal: Recompress two further PNGs losslessly, including a laser turret shadow sheet.
     - Paranoidal: Recompress the laser turret glow sheet losslessly.
     - Paranoidal build: removed four duplicate images already redirected to canonical files by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged; this trimmed copy targets the full modpack.
@@ -15,6 +23,7 @@ Date: 01. 06. 2026
     - Fixed Biters / Spitters deliberately targeting walls and gates. #562
     - Fixed Spidertron gatling gun missing locale #582
   Changes:
+    - Removed unused drone and turret colors and redundant local bindings for sound and animation modules.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: tank and artillery-shell stack-size overrides moved to paranoidal-stack-sizes; ammo, vehicle and turret properties are unchanged.
     - Disallowed certain entities in space #551
