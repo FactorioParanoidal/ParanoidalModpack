@@ -1,12 +1,13 @@
 require "template"
 
 local sensor = ValueSensor.new("pollution_around_player")
-local cache_tick, cache = nil, {}
 local reported_error = false
 
 local function status(player, samples)
-    if cache_tick ~= game.tick then cache_tick, cache = game.tick, {} end
-    if cache[player.index] ~= nil then return cache[player.index] end
+    -- Two labels share a sample only during one synchronous display pass.
+    -- A later popup in the same tick may see a new character or surface.
+    local cache = samples and samples.toxic_status
+    if cache and cache[player.index] ~= nil then return cache[player.index] end
     local api = ValueSensor.status_interface("toxic_pollution", samples)
     local result = false
     if api and api.get_player_status then
@@ -18,7 +19,10 @@ local function status(player, samples)
             reported_error = true
         end
     end
-    cache[player.index] = result -- one read per player per GUI update, even with two labels
+    if samples then
+        if not cache then cache = {}; samples.toxic_status = cache end
+        cache[player.index] = result
+    end
     return result
 end
 

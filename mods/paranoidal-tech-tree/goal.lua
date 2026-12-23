@@ -1,6 +1,7 @@
 -- Research goal shared by a force. Only fills free slots at the back of the normal
 -- Factorio queue through force.add_research; never grants research or reorders player items.
 local G = require("graph")
+local Effects = require("effects")
 local Prefs = require("prefs")
 local M = {queue_slots=7}
 
@@ -83,7 +84,7 @@ end
 function M.plan(force, done)
   local goal = M.get(force)
   if not goal then return nil end
-  return G.plan(M.graph(force), force, goal.tech, done or G.snapshot(force))
+  return G.plan(M.graph(force), force, goal.tech, done or G.snapshot(force), false, Effects.path_units)
 end
 
 local function name_of(force, tech)
@@ -102,11 +103,12 @@ end
 -- neither researched nor queued are skipped; the engine decides the rest.
 local function fill_once(force)
   local goal = M.get(force)
-  if not goal or goal.paused then return end
+  if not goal then return end
   local t = force.technologies[goal.tech]
   if not t then M.clear(force, "ptt.goal-removed"); return end
   if t.researched then M.clear(force, "ptt.goal-reached"); return end
-  if not force.research_enabled then return end
+  -- Pause stops automatic queue writes, not completion by hand or another mod.
+  if goal.paused or not force.research_enabled then return end
   local queue, queued = G.queue(force)
   goal.ours = goal.ours or {}
   for n in pairs(goal.ours) do if not queued[n] then goal.ours[n] = nil end end

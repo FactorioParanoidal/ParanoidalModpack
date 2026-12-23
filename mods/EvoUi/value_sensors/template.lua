@@ -46,7 +46,8 @@ function ValueSensor.new(name)
         if string.starts_with(event.element.name, "EvoUi_sensor_" .. self.name .. "_checkbox_") then
             local len = string.len("EvoUi_sensor_" .. self.name .. "_checkbox_")
             local function_name = event.element.name:sub(len + 1,-1)
-            self[function_name](event)
+            local handler = self[function_name]
+            if type(handler) == "function" and event.element.type == "checkbox" then handler(event) end
         else
             self:close_settings_gui(event.player_index)
         end
@@ -56,9 +57,11 @@ function ValueSensor.new(name)
         local player = game.players[player_index]
         local root_name = self:settings_root_name()
 
-        player.gui.center[root_name].destroy()
-
-        if self.settings_gui_closed then self.settings_gui_closed(player_index) end
+        local editor = player.gui.center[root_name]
+        if not editor or editor.get_mod() ~= script.mod_name then return end
+        local draft = editor.tags
+        editor.destroy()
+        EvoUi.EvoUi_settings({player_index = player_index, draft = draft})
     end
 
     function sensor:make_on_click_checkbox_handler(setting_name)

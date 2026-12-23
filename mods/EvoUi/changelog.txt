@@ -6,6 +6,9 @@ Date: 2026-10-12
     - Paranoidal: keep the pollution caption in its original format; show current Toxic Pollution protection, armor resource and intoxication only in the tooltip. Removed stale/pending display modes and the explanatory footer.
     - Paranoidal packaging: moved regression fixtures and the editable Paint.NET source to the local development workspace; game resources are unchanged.
   Bugfixes:
+    - Remove stale readings when a sensor fails to refresh. Retire only rows in the mod's own display and keep the default font color on text-only remote updates.
+    - Isolate player and sensor errors, dispatch checkbox changes once, and sample personal pollution status only within one display pass.
+    - Keep the shared interval draft when editing a sensor, including across saves. Refuse non-finite numbers and conflicting stale edits.
     - Saved remote sensors can be queried, updated or removed before the first GUI tick after loading. A joining client only reconstructs its local sensor objects.
     - Restore the last remote sensor text and color, and key location rows by player index instead of display name.
     - Remote rebuild resolves player names and indices consistently. Removing optional providers retires their saved sensors and labels.

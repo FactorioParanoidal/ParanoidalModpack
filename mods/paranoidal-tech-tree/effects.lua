@@ -67,7 +67,8 @@ function M.bonuses(t)
       text = {'modifier-description.space-location-discovery', location and location.localised_name or e.space_location}
     elseif type(e.modifier) == "number" then
       local value = number(e.modifier, PERCENT[e.type])
-      text = {"?", {"modifier-description." .. key_of(e), value}, {"", e.type, ": +", value}}
+      text = {"?", {"modifier-description." .. key_of(e), value},
+        {"", e.type, e.modifier < 0 and ": " or ": +", value}}
     else
       text = {"?", {"modifier-description." .. e.type}, e.type}
     end
@@ -87,14 +88,37 @@ function M.recipes(t)
   return list
 end
 
--- Seconds for one lab of speed 1 with the force's research speed bonus.
-function M.seconds(force, t)
+-- The selected card is one level; a path must finish the ENTIRE finite prerequisite.
+-- Use the engine price for the current level. Match research_evolution_factor's
+-- price rule for future levels; never evaluate an unbounded chain on a panel click.
+function M.path_units(t)
+  local units = t.research_unit_count
+  local first, last = t.level, t.prototype.max_level
+  if last == 4294967295 or last <= first then return units end
+  local formula = t.research_unit_count_formula
+  if not formula then return units * (last - first + 1) end
+  local multiplier = t.prototype.ignore_tech_cost_multiplier and 1 or game.difficulty_settings.technology_price_multiplier
+  local stop = math.min(last, first + 256)
+  for level = first + 1, stop do
+    local ok, count = pcall(helpers.evaluate_expression, formula, {L=level, l=level})
+    if not ok or not (count and count > 0 and count < math.huge) then return units, true end
+    local price = math.max(1, math.floor(math.floor(count) * multiplier))
+    if price > 4294967295 then return units, true end
+    units = units + price
+  end
+  return units, stop < last
+end
+
+-- Seconds for one lab of speed 1 with the force's research speed modifier.
+function M.seconds(force, t, units)
   if t.prototype.research_trigger then return 0 end
-  local base = (t.research_unit_count or 0) * (t.research_unit_energy or 0) / 60
-  return base / (1 + math.max(0, force.laboratory_speed_modifier or 0))
+  local base = (units or t.research_unit_count or 0) * (t.research_unit_energy or 0) / 60
+  local speed = 1 + (force.laboratory_speed_modifier or 0)
+  return speed > 0 and base / speed or math.huge
 end
 
 function M.duration(seconds)
+  if seconds == math.huge then return {"ptt.time-unknown"} end
   seconds = math.floor(seconds + 0.5)
   local h, m, s = math.floor(seconds / 3600), math.floor(seconds % 3600 / 60), seconds % 60
   if h > 0 then return {"ptt.time-hm", h, m} end
@@ -113,16 +137,6 @@ function M.cost_text(t)
     parts[#parts + 1] = "[item=" .. i.name .. "] " .. number(i.amount * (t.research_unit_count or 0)) .. "  "
   end
   if #parts == 0 then return nil end
-  return table.concat(parts)
-end
-
--- Unlocked recipes as icons for tooltips (at most `limit`, with a "+N" tail).
-function M.recipes_text(t, limit)
-  local list = M.recipes(t)
-  if #list == 0 then return nil end
-  local parts = {}
-  for i = 1, math.min(#list, limit) do parts[#parts + 1] = "[recipe=" .. list[i] .. "]" end
-  if #list > limit then parts[#parts + 1] = " +" .. (#list - limit) end
   return table.concat(parts)
 end
 

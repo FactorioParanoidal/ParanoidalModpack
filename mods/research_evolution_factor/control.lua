@@ -1,4 +1,4 @@
--- Research raises the evolution of enemy forces (Factorio 2.0 API).
+-- Research raises the evolution of enemy forces (Factorio 2.1 API).
 --
 -- Every finished level of a counted technology of the "player" force adds an exponent
 --   units * pack_cost * 0.00001 * linear_factor + constant_factor * 0.01 * share
@@ -83,7 +83,9 @@ end
 -- Highest finished level (prototype level - 1 when none).
 local function finished_level(tech)
 	local proto = tech.prototype
-	if tech.researched and not infinite(proto) then
+	-- The ten-level cutoff is a filtering convention, not a change to
+	-- completion: the last level of a long finite series still counts.
+	if tech.researched and proto.max_level < 4294967295 then
 		return proto.max_level
 	end
 	return math.max(tech.level, proto.level) - 1
@@ -177,11 +179,16 @@ local function refund()
 	local enemy = game.forces["enemy"]
 	local surface = game.surfaces[1]
 	local before = enemy and surface and enemy.get_evolution_factor(surface)
-	local factor = math.exp(sum)
+	-- With a saturated factor the inverse has no information left. Avoid
+	-- 0 * infinity for a large refund; any representable positive distance
+	-- from 1 already reaches the lower clamp before exp(64).
+	local factor = math.exp(math.min(sum, 64))
 	for _, enemy_force in pairs(enemy_forces()) do
 		for _, each in pairs(game.surfaces) do
-			local evolution = 1 - (1 - enemy_force.get_evolution_factor(each)) * factor
-			enemy_force.set_evolution_factor(math.max(0, evolution), each)
+			local current = enemy_force.get_evolution_factor(each)
+			if current < 1 then
+				enemy_force.set_evolution_factor(math.max(0, 1 - (1 - current) * factor), each)
+			end
 		end
 	end
 	storage.total = math.max(0, storage.total - sum)
@@ -229,9 +236,11 @@ end
 local function migrate_if_needed()
 	if storage.schema ~= SCHEMA then
 		recalculate()
+		return true -- applied the full exponent to all present surfaces
 	elseif storage.ignore_revision ~= params.ignore_revision then
 		refund()
 	end
+	return false
 end
 
 local function on_first_tick()
@@ -273,9 +282,15 @@ script.on_event(defines.events.on_research_finished, function(event)
 	end
 end)
 
+-- A merge may complete levels without an individual finished event. The
+-- counted level makes a second notification for the same level harmless.
+script.on_event(defines.events.on_forces_merged, function(event)
+	if event.destination.name == RESEARCH_FORCE and not migrate_if_needed() then raise(sweep()) end
+end)
+
 -- A new surface starts with the evolution gained from research.
 script.on_event(defines.events.on_surface_created, function(event)
-	migrate_if_needed()
+	if migrate_if_needed() then return end
 	local surface = game.surfaces[event.surface_index]
 	if surface then
 		apply(storage.total, { surface })

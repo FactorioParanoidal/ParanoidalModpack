@@ -9,6 +9,8 @@ Date: 2026. 10. 15
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
   Bugfixes:
+    - Do not charge a newly created surface twice when it triggers the old accounting rebuild. Reconcile levels inherited by the player force on merge.
+    - Count the final level of long finite series when not excluded. Avoid an undefined inverse at saturated evolution on large refunds.
     - Do not forecast an already counted infinite level after research is reversed.
     - Kept the notes for the equivalent 1.1.05 and 1.1.5 versions in one valid changelog section.
     - Science packs again raise evolution: research ingredients are read in the 2.0 form {name, amount}; before, only the constant 0.15% per technology was added, so the whole tree gave about 85% instead of nearly 100%.

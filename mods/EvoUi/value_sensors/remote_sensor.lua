@@ -7,7 +7,7 @@ local function register_local(sensor_data)
     sensor["mod_name"] = sensor_data.mod_name
     sensor["line"] = sensor_data.text
     sensor["display_name"] = {"sensor.remote.settings_title_format", sensor_data.mod_name, sensor_data.caption}
-    sensor["color"] = sensor_data.color
+    sensor.color = sensor_data.color or sensor.color
 
     function sensor:set_line(text)
         self.line = text

@@ -242,7 +242,7 @@ local function update_card(p, n, ctx)
   if ref.status ~= st or ref.units ~= units or ref.level ~= level then
     if ref.status ~= st then ref.button.style = STYLES[st]; ref.button.style.size = ref.size end
     ref.status, ref.units, ref.level = st, units, level
-    local cost = Effects.cost_text(t)
+    local cost = ctx.g.trigger[n] and trigger_text(n) or Effects.cost_text(t)
     local tip = card_tooltip(t, n, st, ctx, cost)
     ref.tip.tooltip = tip
     if ref.cost and ref.cost.valid then ref.cost.caption = cost or ''; ref.cost.tooltip = tip end
@@ -743,6 +743,14 @@ local function slots(parent, s, list)
   return tbl
 end
 
+-- A technology may be available while the force queue has no free slot.
+-- Use the same snapshot for the initial panel and queue-only refreshes.
+local function queue_button(button, status, queue, tech)
+  local full = status == "available" and #queue >= QUEUE_SLOTS
+  button.enabled = status == "available" and not full
+  button.tooltip = full and {"ptt.queue-full"} or (tech and {"ptt.queue-one", tech.localised_name} or {"ptt.research-hint"})
+end
+
 function M.panel(p, queue_only, ctx)
   local s = state(p)
   if not root(p) or not (s.panel and s.panel.valid) then return end
@@ -757,10 +765,10 @@ function M.panel(p, queue_only, ctx)
       end
     end
     for name, add in pairs(s.panel_add or {}) do
-      if add.valid then add.enabled = G.status(p.force, name, ctx.qi, ctx) == "available" end
+      if add.valid then queue_button(add, G.status(p.force, name, ctx.qi, ctx), ctx.queue, p.force.technologies[name]) end
     end
     local status = s.selected and G.status(p.force, s.selected, ctx.qi, ctx)
-    if s.panel_research and s.panel_research.valid then s.panel_research.enabled = status == "available" end
+    if s.panel_research and s.panel_research.valid then queue_button(s.panel_research, status, ctx.queue) end
     if s.panel_status and s.panel_status.valid and status then
       s.panel_status.caption = {"ptt.status-" .. status}; s.panel_status.style.font_color = COLORS[status]
     end
@@ -811,8 +819,8 @@ function M.panel(p, queue_only, ctx)
   actions.style.horizontal_spacing = 8; actions.style.top_margin = 4
   local half = math.floor((width - 8) / 2)
   local b = button(actions, 'research', {'ptt.research'}, {tech=t.name})
-  b.style.width = half; b.tooltip = {"ptt.research-hint"}
-  b.enabled = st == "available"
+  b.style.width = half
+  queue_button(b, st, ctx.queue)
   s.panel_research = b
   local goal = ctx.goal
   local gb
@@ -845,12 +853,13 @@ function M.panel(p, queue_only, ctx)
   end
   if #recipes == 0 and #bonuses == 0 then text(body, {"ptt.unlocks-none"}, width).style.font_color = COLORS.dim end
   -- Path to the selected technology.
-  local plan = st ~= "done" and G.plan(ctx.g, force, t.name, ctx.done) or nil
+  local plan = st ~= "done" and G.plan(ctx.g, force, t.name, ctx.done, false, Effects.path_units) or nil
   if plan then
     section(body, {"ptt.path"})
     local seconds = 0
-    for _,n in ipairs(plan.order) do seconds = seconds + Effects.seconds(force, force.technologies[n]) end
+    for _,n in ipairs(plan.order) do seconds = seconds + Effects.seconds(force, force.technologies[n], plan.units[n]) end
     text(body, {"ptt.path-count", plan.count, Effects.duration(seconds)}, width)
+    if plan.partial_cost then text(body, {"ptt.path-incomplete"}, width).style.font_color = COLORS.warn end
     local list = {}
     for _, c in ipairs(plan.cost) do
       list[#list + 1] = {sprite="item/" .. c.name, number=c.amount, elem={type="item", name=c.name}}
@@ -880,8 +889,8 @@ function M.panel(p, queue_only, ctx)
         cell.style.vertical_align = "center"
         local status = G.status(force, name, ctx.qi, ctx)
         techbutton(cell, p, name, 48, status)
-        local add = mini(cell, "queue_one", "+", {"ptt.queue-one", force.technologies[name].localised_name}, {tech=name})
-        add.enabled = status == "available"
+        local add = mini(cell, "queue_one", "+", nil, {tech=name})
+        queue_button(add, status, ctx.queue, force.technologies[name])
         s.panel_add[name] = add
       end
     end
@@ -1245,12 +1254,6 @@ function M.refresh_force(force, queue_only)
   end
 end
 
-function M.queue_up(p, i)
-  local list = G.queue(p.force)
-  local message = Queue.up(p, i, list[i], list[i-1])
-  state(p).notice = message and {message} or nil
-end
-
 local function flying(p, message)
   p.create_local_flying_text{text=message, create_at_cursor=true}
 end
@@ -1286,9 +1289,11 @@ function M.click(e)
   local p = game.get_player(e.player_index); if not p then return end
   local s = state(p); local a = tag.action
   local force = p.force
-  if a == 'goal_set' or a == 'goal_clear' or a == 'goal_resume' then
+  local shortcut_goal = a == 'select' and e.control and not e.shift and not tag.jump
+  if shortcut_goal or a == 'goal_set' or a == 'goal_clear' or a == 'goal_resume' then
     local goal = Goal.get(force)
-    if tag.serial ~= (goal and goal.serial or 0) then
+    local shown = shortcut_goal and s.panel_goal or tag.serial
+    if shown ~= (goal and goal.serial or 0) then
       s.notice = {'ptt.stale'}; s.full_panel_refresh = true; M.flush(p); return
     end
     if not Goal.permitted(p, a == 'goal_clear' and 'cancel_research' or 'start_research') then

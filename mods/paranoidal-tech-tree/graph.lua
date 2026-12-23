@@ -253,7 +253,7 @@ function M.queue(force)
   local list, index = {}, {}
   for i, t in ipairs(force.research_queue or {}) do
     local name = t.name
-    list[i], index[name] = name, i
+    list[i], index[name] = name, index[name] or i
   end
   return list, index
 end
@@ -297,7 +297,7 @@ end
 
 -- Wave 1 = everything whose prerequisites are researched now. Queue filling
 -- needs the same priority order but not the cost or presentation lists.
-function M.plan(g, force, target, done, queue_only)
+function M.plan(g, force, target, done, queue_only, estimate)
   local techs = force.technologies
   if not techs[target] or done[target] then return nil end
   local order = {}
@@ -305,7 +305,7 @@ function M.plan(g, force, target, done, queue_only)
   local wave, finished, cycles = levels(g.pre, order, set, 1)
   local cyclic = next(cycles) ~= nil
   local plan = { target = target, set = set, count = #order, waves = {}, ready = {},
-    triggers = {}, blocked = {}, cost = {}, score = {}, wave = wave, order = {} }
+    triggers = {}, blocked = {}, cost = {}, units = {}, score = {}, wave = wave, order = {} }
   local cost = {}
   for _, n in ipairs(order) do
     local k = wave[n]
@@ -321,7 +321,10 @@ function M.plan(g, force, target, done, queue_only)
     else
       plan.order[#plan.order + 1] = n
       if not queue_only then
-        local units = t.research_unit_count
+        local units, partial
+        if estimate then units, partial = estimate(t) else units = t.research_unit_count end
+        plan.units[n] = units
+        if partial then plan.partial_cost = true end
         for _, i in ipairs(t.research_unit_ingredients or {}) do
           cost[i.name] = (cost[i.name] or 0) + i.amount * units
         end

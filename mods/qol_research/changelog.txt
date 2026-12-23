@@ -3,6 +3,7 @@ Version: 3.4.2
   Graphics:
     - Paranoidal: Recompress one PNG losslessly.
   Bugfixes:
+    - Resync the affected category when a research is reversed and rebuild force bonuses after creation, reset or merge. Ignore missing player-facing tiers rather than indexing a removed technology.
     - Bounded the effective flat-plus-research bonus by the existing effect ladder and report the applied ceiling without rewriting saved inputs.
     - Applied multi-digit research ordinals and preserved distinct category, tier and ordinal order keys.
     - Player-admin commands now explain the player requirement to the server console before touching research effects.

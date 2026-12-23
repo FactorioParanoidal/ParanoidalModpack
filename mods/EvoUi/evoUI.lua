@@ -60,7 +60,7 @@ function EvoUi.on_gui_click(event)
     elseif string.starts_with(event.element.name, "EvoUi_sensor_") then
         for _, sensor in pairs(EvoUi.value_sensors) do
             -- if the gui element name matches 'EvoUi_sensor_' + sensor_name, send it the on_click event.
-            if string.starts_with(event.element.name, "EvoUi_sensor_" .. sensor.name) then
+            if sensor.settings_gui and string.starts_with(event.element.name, "EvoUi_sensor_" .. sensor.name .. "_") then
                 sensor:on_click(event)
                 break
             end
@@ -102,13 +102,13 @@ function EvoUi.retire_sensor(name, defer_refresh)
     end
     for _, player in pairs(game.players) do
         local root = player.gui.top.EvoUi_root
-        if root and root.valid and root.sensor_flow then
+        if root and root.valid and root.get_mod() == script.mod_name and root.sensor_flow then
             for _, flow in pairs(root.sensor_flow.children) do
                 if flow[name] then flow[name].destroy() end
             end
         end
         local editor = player.gui.center[name .. "_settings"]
-        if editor then editor.destroy() end
+        if editor and editor.get_mod() == script.mod_name then editor.destroy() end
         if not defer_refresh then EvoUi.refresh_settings_sensors(player) end
     end
 end
@@ -122,12 +122,7 @@ function EvoUi.new_player(event)
 end
 
 
-function EvoUi.update_gui(event)
-    if (event.tick % storage.settings.update_delay) ~= 0 then return end
-
-    -- Numeric keys memoize surface evolution; calendar is shared by the two date rows.
-    local samples = {}
-    for _, player in pairs(game.connected_players) do
+local function update_player(player, samples)
         local player_index = player.index
         local player_settings = storage.EvoUi[player.name]
         -- saves converted from SP with no username to MP won't raise EvoUi.new_player
@@ -146,11 +141,22 @@ function EvoUi.update_gui(event)
             end
         end
 
-        local sensor_flow = player.gui.top.EvoUi_root.sensor_flow
+        local root = player.gui.top.EvoUi_root
+        if not root or root.get_mod() ~= script.mod_name then return end
+        local sensor_flow = root.sensor_flow
         EvoUi.update_av(player, sensor_flow.always_visible, samples)
         if player_settings.popup_open then
             EvoUi.update_ip(player, sensor_flow.in_popup, samples)
         end
+end
+
+function EvoUi.update_gui(event)
+    -- The scheduled callback already applies the shared delay. Share readings
+    -- only within this pass; a broken player window must not skip the next one.
+    local samples = {}
+    for _, player in pairs(game.connected_players) do
+        local ok, err = pcall(update_player, player, samples)
+        if not ok then EvoUi.report("update_player:"..player.index, err) end
     end
 end
 
@@ -232,6 +238,7 @@ end
 
 function EvoUi.create_sensor_display(player)
     local root = player.gui.top.EvoUi_root
+    if root and root.get_mod() ~= script.mod_name then return end
     local destroyed = false
     if root then
         player.gui.top.EvoUi_root.destroy()
@@ -279,16 +286,24 @@ function EvoUi.create_sensor_display(player)
 end
 
 
+local function sensor_call(sensor, method, element, samples)
+    local ok, err = pcall(sensor[method], sensor, element, samples)
+    if not ok then EvoUi.report(sensor.name .. ":" .. method, err) end
+    return ok
+end
+
 local function update_sensors(element, sensor_list, active_sensors, samples)
     for _, sensor in ipairs(sensor_list) do
         if active_sensors[sensor.name] then
-            local status, err = pcall(sensor.create_ui, sensor, element)
-            if err then error({"err_specific", sensor.name, "create_ui", err}) end
-            status, err = pcall(sensor.update_ui, sensor, element, samples)
-            if err then error({"err_specific", sensor.name, "update_ui", err}) end
-        else
-            local status, err = pcall(sensor.delete_ui, sensor, element)
-            if err then error({"err_specific", sensor.name, "delete_ui", err}) end
+            local updated = sensor_call(sensor, "create_ui", element)
+                and sensor_call(sensor, "update_ui", element, samples)
+            if not element.valid then return end
+            -- Never present another surface's last successful reading as current.
+            if not updated and element[sensor.name] then
+                sensor_call(sensor, "delete_ui", element)
+            end
+        elseif element[sensor.name] then
+            sensor_call(sensor, "delete_ui", element)
         end
     end
 end

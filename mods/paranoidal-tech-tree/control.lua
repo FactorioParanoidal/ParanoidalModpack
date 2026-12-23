@@ -39,7 +39,9 @@ script.on_event({events.on_player_created, events.on_player_joined_game}, functi
 end)
 script.on_event(events.on_runtime_mod_setting_changed, function(e)
   if e.setting == 'gu_button_style_setting' or e.setting == 'gu_mod_enabled_perplayer'
-      or e.setting == 'ptt-toolbar-button' then Toolbar.player(e) end
+      or e.setting == 'ptt-toolbar-button' then
+    if e.player_index then Toolbar.player(e) else Toolbar.all() end
+  end
 end)
 script.on_event('ptt-toggle', function(e)
   local p = game.get_player(e.player_index)
@@ -89,6 +91,11 @@ script.on_event(events.on_player_removed, function(e)
   if storage.native_players then storage.native_players[e.player_index] = nil end
 end)
 script.on_event(events.on_force_created, function(e) Goal.retire_force(e.force.index) end)
+script.on_event(events.on_force_reset, function(e)
+  Goal.retire_force(e.force.index)
+  UI.refresh_force(e.force)
+  wake()
+end)
 script.on_event(events.on_forces_merged, function(e)
   Goal.on_merged(e)
   UI.refresh_force(e.destination)

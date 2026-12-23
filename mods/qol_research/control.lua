@@ -74,10 +74,12 @@ local function get_researched_count_within_tier(force, category, tier_index)
     local technology_count = config[category.name][tier_index].technology_count
     -- If infinite research
     if technology_count == 0 then
-        return technologies[technology_formats.player:format(category.name, tier_index, 1)].level - 1
+        local tech = technologies[technology_formats.player:format(category.name, tier_index, 1)]
+        return tech and math.max(0, tech.level - 1) or 0
     end
     for i = technology_count, 1, -1 do
-        if technologies[('qol-%s-%d-%d'):format(category.name, tier_index, i)].researched then
+        local tech = technologies[technology_formats.player:format(category.name, tier_index, i)]
+        if tech and tech.researched then
             return i
         end
     end
@@ -202,19 +204,29 @@ local function parse_research_name(research_name)
     return category, tier_index, technology_index
 end
 
--- Handles adding bonuses for completed research
-script.on_event(defines.events.on_research_finished, function (event)
+-- Visible research is authoritative. The qolinternal-* bits we write below
+-- are not player research and must not trigger another update.
+local function research_changed(event)
     local research = event.research
-    local name = research.name
-    local category = parse_research_name(name)
+    if not (research and research.valid) then return end
+    local category = parse_research_name(research.name)
     if not category then return end
-
-    plog('research completed %q', name)
+    plog('research changed %q', research.name)
     update_for_force_and_category(research.force, category)
+end
+script.on_event({defines.events.on_research_finished, defines.events.on_research_reversed}, research_changed)
+
+-- A union of two binary ladders is not the encoding of the merged bonus.
+-- New and reset forces also need the configured flat contribution.
+script.on_event({defines.events.on_force_created, defines.events.on_force_reset}, function(event)
+    if event.force.valid then update_for_force(event.force) end
+end)
+script.on_event(defines.events.on_forces_merged, function(event)
+    if event.destination.valid then update_for_force(event.destination) end
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function (event)
-    if event.setting:find('qol-', 1, true) ~= 1 then
+    if not event.setting or event.setting:find('qol-', 1, true) ~= 1 then
         return
     end
 
@@ -234,14 +246,12 @@ script.on_configuration_changed(function (changes)
 
     is_logging_enabled = was_logging_enabled
 
-    local qol_research = changes.mod_changes.qol_research
+    local qol_research = changes.mod_changes and changes.mod_changes.qol_research
     if qol_research ~= nil then
         local old_version = qol_research.old_version
         if old_version ~= nil then
-            local version_major = old_version:match('^(%d+).(%d+).%d+$')
-            version_major = tonumber(version_major)
-
-            if version_major < 3 then
+            local version_major = tonumber(old_version:match('^(%d+)%.%d+%.%d+$'))
+            if version_major and version_major < 3 then
                 paranoidal_debug.print('[qol] Выполнено обновление до версии 3')
                 paranoidal_debug.print('[qol] Редактор конфигурации: https://qol-research.aidiakapi.com/')
             end
@@ -262,10 +272,10 @@ commands.add_command('qol-sync', [[Синхронизирует все эффе�
     if player.admin then
         local was_logging_enabled = is_logging_enabled
         is_logging_enabled = true
-        player.print('[qol] Синхронизация завершена; подробности см. в журнале.')
         update_for_all_forces()
         plog('syncing completed')
         is_logging_enabled = was_logging_enabled
+        player.print('[qol] Синхронизация завершена; подробности см. в журнале.')
     else
         player.print('[qol] Для выполнения этой команды нужны права администратора.')
     end

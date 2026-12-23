@@ -44,30 +44,38 @@ end
 
 script.on_event(defines.events.on_player_created, function(event)
     local status, err = pcall(EvoUi.new_player, event)
-    if err then EvoUi.log({"err_generic", "on_player_created", err}) end
+    if not status then EvoUi.log({"err_generic", "on_player_created", err}) end
 end)
 
 -- A persistent error is reported once, not every update (it used to be printed to every player each tick).
-local last_error
-local function report(context, err)
-    local text = tostring(err)
-    if last_error == text then return end
-    last_error = text
+function EvoUi.report(context, err)
+    -- This decision changes chat output. It must survive a save or a client
+    -- join, and a LocalisedString must compare by content, not table identity.
+    local errors = storage.evo_errors or {}
+    local text = type(err) == "table" and serpent.line(err, {comment=false, nocode=true, sortkeys=true}) or tostring(err)
+    if errors[context] == text then return end
+    storage.evo_errors = errors
+    errors[context] = text
     EvoUi.log({"err_generic", context, err})
+end
+
+function EvoUi.update_delay()
+    local delay = storage.settings and storage.settings.update_delay
+    if type(delay) == "number" and delay > -math.huge and delay < math.huge then return delay end
+    return 60
 end
 
 local function update(event)
     -- Also retain the legacy modulo contract for fractional/out-of-range delays.
-    local settings_table = storage.settings
-    local delay = settings_table and settings_table.update_delay or 60
+    local delay = EvoUi.update_delay()
     if delay < 1 or (event.tick % delay) ~= 0 then return end
     if not storage.remote_registry_checked then
         -- Repair pre-fix settings rows on a writable update, never on a client join.
         local ok, err = pcall(EvoUi.validate_sensors)
-        if not ok then report("on_tick:remote_reconcile", err) end
+        if not ok then EvoUi.report("on_tick:remote_reconcile", err) end
     end
     local status, err = pcall(EvoUi.update_gui, event)
-    if not status then report("on_tick:update_gui", err) end
+    if not status then EvoUi.report("on_tick:update_gui", err) end
 end
 
 local registered_interval
@@ -75,12 +83,12 @@ function EvoUi.update_interval()
     if registered_interval then script.on_nth_tick(registered_interval, nil) end
     registered_interval = nil
     script.on_event(defines.events.on_tick, nil)
-    local delay = storage.settings and storage.settings.update_delay or 60
+    local delay = EvoUi.update_delay()
     -- Exact positive integers only; do not round or rewrite saved/user-entered delays.
-    if type(delay) == "number" and delay >= 1 and delay <= 9007199254740991 and delay == math.floor(delay) then
+    if delay >= 1 and delay <= 9007199254740991 and delay == math.floor(delay) then
         registered_interval = delay
         script.on_nth_tick(delay, update)
-    elseif type(delay) ~= "number" or not (delay < 1) then
+    elseif delay >= 1 then
         script.on_event(defines.events.on_tick, update)
     end
 end
@@ -90,6 +98,7 @@ script.on_init(function()
     EvoUi.update_interval()
 end)
 script.on_configuration_changed(function(event)
+    storage.evo_errors = nil
     EvoUi.mod_update(event)
     EvoUi.update_interval()
 end)
@@ -98,33 +107,15 @@ script.on_load(function()
     EvoUi.update_interval()
 end)
 
-local last_clicked = nil
-local last_checked = nil
-
 local function raise_on_click(event)
+    local element = event.element
+    if not (element and element.valid and string.starts_with(element.name, "EvoUi_")
+        and element.get_mod() == script.mod_name) then return end
+    -- Checkboxes have their own event. Never use a previous player's last
+    -- click (or a module local lost on load) as a dispatch condition.
+    if element.type == "checkbox" and event.name ~= defines.events.on_gui_checked_state_changed then return end
+    local name = element.name
     local status, err = pcall(EvoUi.on_gui_click, event)
-
-    if err then
-        if event.element.valid then
-            EvoUi.log({"err_specific", "on_gui_click", event.element.name, err})
-        else
-            EvoUi.log({"err_generic", "on_gui_click", err})
-        end
-    end
+    if not status then EvoUi.report("on_gui_click:"..name, err) end
 end
-
-script.on_event(defines.events.on_gui_checked_state_changed, function(event)
-    last_checked = event.element.name
-
-    raise_on_click(event)
-end)
-
-script.on_event(defines.events.on_gui_click, function(event)
-    -- prevent raising on_click twice for the same element
-    if last_checked ~= nil and last_checked == event.element.name then
-        return
-    end
-    last_clicked = event.element.name
-
-    raise_on_click(event)
-end)
+script.on_event({defines.events.on_gui_checked_state_changed, defines.events.on_gui_click}, raise_on_click)

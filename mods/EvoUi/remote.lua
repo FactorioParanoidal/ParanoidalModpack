@@ -93,7 +93,8 @@ local function update_remote_sensor(sensor_name, sensor_text, sensor_color)
     if sensor_color then saved.color = sensor_color end
     if sensor then
         sensor.line = saved.text
-        sensor.color = saved.color
+        -- An omitted color keeps the same default as registration and restore.
+        sensor.color = saved.color or sensor.color
     end
 end
 
