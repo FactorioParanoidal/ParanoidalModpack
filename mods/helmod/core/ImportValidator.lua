@@ -25,14 +25,22 @@ local function modules(value, path)
   records(value, path, function(entry, p)
     named(entry, p)
     fields(entry, {"quality"}, "string", p)
-    fields(entry, {"amount"}, "number", p)
+    fields(entry, {"amount", "value"}, "number", p)
+    local amount = entry.amount or entry.value or 1
+    assert(amount >= 0 and amount % 1 == 0, p .. ": invalid module count")
   end)
 end
 local function machine(value, path, beacon)
   if value == nil then return end
   check_type(value, "table", path, true)
-  fields(value, {"name", "quality", "fuel", "fuel_quality"}, "string", path)
-  fields(value, {"limit", "input", "combo", "per_factory", "per_factory_constant"}, "number", path)
+  fields(value, {"name", "quality", "fuel_quality"}, "string", path)
+  if type(value.fuel) == "table" then
+    named(value.fuel, path .. ".fuel")
+    check_type(value.fuel.temperature, "number", path .. ".fuel.temperature")
+  else
+    check_type(value.fuel, "string", path .. ".fuel")
+  end
+  fields(value, {"limit", "input", "combo", "per_factory", "per_factory_constant", "neighbour_bonus"}, "number", path)
   modules(value.modules, path .. ".modules")
   modules(value.module_priority, path .. ".module_priority")
   -- Missing names are supported by Model.newFactory/newBeacon defaults.
@@ -100,7 +108,7 @@ local function validate(data, model_only)
     named(value, path)
     tree[value] = true
     assert(value.class == nil or value.class == "Block", path .. ": block expected")
-    fields(value, {"type"}, "string", path)
+    fields(value, {"type", "quality"}, "string", path)
     fields(value, {"unlinked", "by_factory", "by_product", "by_limit", "solver", "consumer"}, "boolean", path)
     infos(value.infos, path .. ".infos")
     elements(value.products, path .. ".products")
@@ -119,7 +127,8 @@ local function validate(data, model_only)
       else
         assert(child.class == nil or child.class == "Recipe", path .. ": recipe expected")
         fields(child, {"type", "quality"}, "string", path .. ".recipe")
-        fields(child, {"production"}, "number", path .. ".recipe")
+        fields(child, {"production", "spoilage_factor"}, "number", path .. ".recipe")
+        check_type(child.consumer, "boolean", path .. ".recipe.consumer")
         machine(child.factory, path .. ".recipe.factory")
         records(child.beacons, path .. ".recipe.beacons", function(v, p) machine(v, p, true) end)
         constraints(child.contraints, path .. ".recipe.contraints")

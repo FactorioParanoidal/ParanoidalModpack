@@ -35,6 +35,7 @@ function ModelBuilder.addRecipeIntoProductionBlock(model, block, recipe_name, re
             end
         end
         
+        ModelRecipe.parent_id = block.id
         ModelRecipe.count = 1
 
         if recipe_prototype:isSupportFactory() then
@@ -98,7 +99,9 @@ end
 ---@param mode number
 ---@param index? number
 function ModelBuilder.addRecipeCopyIntoProductionBlock(model, block, recipe, mode, index)
+    if not recipe or block.children[recipe.id] ~= recipe then return end
     local new_recipe = ModelBuilder.copyRecipe(model, block, recipe)
+    if not new_recipe then return end
     local recipe_prototype = RecipePrototype(recipe)
     if Player.hasFeatureQuality() and recipe_prototype.is_support_quality then
         if mode == 1 then
@@ -145,42 +148,38 @@ end
 ---@param child RecipeData | BlockData
 ---@param with_below boolean
 function ModelBuilder.updateTreeChildDown(model, block, child, with_below)
-    local parent_block = model.blocks[block.parent_id] or model.block_root
-
-    local sorter = defines.sorters.block.sort
-    if block.by_product == false then sorter = defines.sorters.block.reverse end
-    local started = false
-    for _, block_child in spairs(block.children, sorter) do
-        if started == true then
-            if with_below ~= true then
-                break
-            end
-           -- clean block
-           block.children[block_child.id] = nil
-           -- update index
-           block_child.index = table.size(parent_block.children)
-           -- add into block
-           parent_block.children[block_child.id] = block_child
-           block_child.parent_id = parent_block.id
-        end
-        if block_child == child and started == false then
-            -- clean block
-            block.children[block_child.id] = nil
-            -- update index
-            block_child.index = table.size(parent_block.children)
-            -- add into block
-            parent_block.children[block_child.id] = block_child
-            block_child.parent_id = parent_block.id
-            started = true
+    if not child or block == model.block_root or block.children[child.id] ~= child then return end
+    local parent = model.blocks[block.parent_id] or model.block_root
+    if parent.children[block.id] ~= block then
+        -- A legacy copy may have missing or stale parent IDs.
+        ModelBuilder.rebuildParentBlockOfModel(model)
+        parent = model.blocks[block.parent_id] or model.block_root
+        if parent.children[block.id] ~= block then return end
+    end
+    local sorter = block.by_product == false and defines.sorters.block.reverse or defines.sorters.block.sort
+    local moving = {}
+    for _, entry in spairs(block.children, sorter) do
+        if entry == child or #moving > 0 then
+            if parent.children[entry.id] then return end
+            moving[#moving + 1] = entry
+            if not with_below then break end
         end
     end
-
-    if table.size(block.children) == 0 then
-        ModelBuilder.blockChildRemove(model, parent_block, block)
+    local offset = table.size(parent.children)
+    for i, entry in ipairs(moving) do
+        block.children[entry.id] = nil
+        entry.index = offset + (parent.by_product == false and (#moving - i) or (i - 1))
+        entry.parent_id = parent.id
+        parent.children[entry.id] = entry
     end
-
-    ModelCompute.prepareBlockElements(parent_block)
-    ModelCompute.prepareBlockElements(block)
+    if not next(block.children) then
+        ModelBuilder.blockChildRemove(model, parent, block)
+    else
+        table.reindex_list(block.children)
+        ModelBuilder.blockUpdateIcon(block)
+        ModelCompute.prepareBlockElements(block)
+    end
+    ModelCompute.prepareBlockElements(parent)
     
 end
 
@@ -191,43 +190,30 @@ end
 ---@param child RecipeData | BlockData
 ---@param with_below boolean
 function ModelBuilder.updateTreeChildUp(model, block, child, with_below)
+    if not child or block.children[child.id] ~= child then return end
     local new_block = Model.newBlock(model, child)
-    local block_index = table.size(model.blocks)
-    new_block.index = block_index
+    new_block.index = child.index
+    new_block.quality = child.quality
+    new_block.parent_id = block.id
     new_block.unlinked = block.by_factory and true or false
     new_block.by_factory = block.by_factory
     new_block.by_product = block.by_product
     new_block.by_limit = block.by_limit
     model.blocks[new_block.id] = new_block
-    child.parent_id = new_block.id
-
-    local sorter = defines.sorters.block.sort
-    if block.by_product == false then sorter = defines.sorters.block.reverse end
-    local started = false
-    for _, block_child in spairs(block.children, sorter) do
-        if started == true then
-            if with_below ~= true then
-                break
-            end
-            -- clean block
-            block.children[block_child.id] = nil
-            -- add child
-            new_block.children[block_child.id] = block_child
-        end
-        if block_child == child and started == false then
-            -- clean block
-            block.children[block_child.id] = nil
-            -- update index
-            new_block.index = block_child.index
-            -- add block
-            block.children[new_block.id] = new_block
-            new_block.parent_id = block.id
-            new_block.children[block_child.id] = block_child
-            started = true
+    local sorter = block.by_product == false and defines.sorters.block.reverse or defines.sorters.block.sort
+    local moving = false
+    for _, entry in spairs(block.children, sorter) do
+        if entry == child then moving = true end
+        if moving then
+            block.children[entry.id] = nil
+            new_block.children[entry.id] = entry
+            entry.parent_id = new_block.id
+            if not with_below then break end
         end
     end
-    -- update index
+    block.children[new_block.id] = new_block
     table.reindex_list(new_block.children)
+    table.reindex_list(block.children)
 
     ModelCompute.prepareBlockElements(new_block)
     ---check si le block est independant
@@ -316,11 +302,7 @@ end
 ---@param factory FactoryData
 ---@return ModuleData
 function ModelBuilder.convertModuleToPriority(factory)
-    local module_priority = {}
-    for name, value in pairs(factory.modules or {}) do
-        table.insert(module_priority, { name = name, value = value })
-    end
-    return module_priority
+    return table.deepcopy(factory.modules or {})
 end
 
 -------------------------------------------------------------------------------
@@ -331,24 +313,17 @@ end
 ---@param module_max number
 ---@return ModuleData
 function ModelBuilder.addModulePriority(factory, module_name, module_quality, module_max)
-    local module_priority = factory.modules
-    local factory_prototype = EntityPrototype(factory)
-    if Model.countModulesModel(factory) < factory_prototype:getModuleInventorySize() then
-        local count = 1
-        if module_max then
-            count = factory_prototype:getModuleInventorySize() - Model.countModulesModel(factory)
-        end
-        local success = false
-        ---parcours la priorite
-        for i, priority in pairs(module_priority) do
-            if priority.name == module_name and priority.quality == module_quality then
+    local module_priority = ModelBuilder.convertModuleToPriority(factory)
+    local free = EntityPrototype(factory):getModuleInventorySize() - Model.countModulesModel(factory)
+    if free > 0 then
+        local count = module_max and free or 1
+        for _, priority in ipairs(module_priority) do
+            if priority.name == module_name and (priority.quality or "normal") == (module_quality or "normal") then
                 priority.amount = priority.amount + count
-                success = true
+                return module_priority
             end
         end
-        if success == false then
-            table.insert(module_priority, { name = module_name, quality = module_quality, amount = count })
-        end
+        table.insert(module_priority, { name = module_name, quality = module_quality, amount = count })
     end
     return module_priority
 end
@@ -361,20 +336,17 @@ end
 ---@param module_max number
 ---@return table
 function ModelBuilder.removeModulePriority(factory, module_name, module_quality, module_max)
-    local module_priority = factory.modules
-    ---parcours la priorite
-    local index = nil
-    for i, priority in pairs(module_priority) do
-        if priority.name == module_name and priority.quality == module_quality then
-            if priority.amount > 1 and not (module_max) then
+    local module_priority = ModelBuilder.convertModuleToPriority(factory)
+    for i = #module_priority, 1, -1 do
+        local priority = module_priority[i]
+        if priority.name == module_name and (priority.quality or "normal") == (module_quality or "normal") then
+            if priority.amount > 1 and not module_max then
                 priority.amount = priority.amount - 1
             else
-                index = i
+                table.remove(module_priority, i)
             end
+            if not module_max then break end
         end
-    end
-    if index ~= nil then
-        table.remove(module_priority, index)
     end
     return module_priority
 end
@@ -403,7 +375,7 @@ end
 ---@return boolean
 function ModelBuilder.setFactoryModule(recipe, module_name, module_value)
     if recipe ~= nil then
-        return ModelBuilder.setModuleModel(recipe.factory, module_name, module_value)
+        return ModelBuilder.setModuleModel(recipe.factory, { name = module_name, amount = module_value })
     end
     return false
 end
@@ -414,12 +386,9 @@ end
 ---@param module_priority ModuleData
 function ModelBuilder.setModulePriority(element, module_priority)
     if element ~= nil then
-        for i, priority in pairs(module_priority) do
-            if i == 1 then
-                ModelBuilder.setModuleModel(element, priority.name, priority.value)
-            else
-                ModelBuilder.appendModuleModel(element, priority.name, priority.value)
-            end
+        element.modules = {}
+        for _, priority in pairs(module_priority or {}) do
+            ModelBuilder.appendModuleModel(element, priority)
         end
     end
 end
@@ -445,16 +414,10 @@ function ModelBuilder.setFactoryModulePriority(recipe, module_priority)
             recipe.factory.module_priority = nil
         else
             recipe.factory.module_priority = table.deepcopy(module_priority)
-            local first = true
-            for i, priority in pairs(module_priority) do
-                local module = ItemPrototype(priority.name)
-                if Player.checkFactoryLimitationModule(module:native(), recipe) == true then
-                    if first then
-                        ModelBuilder.setModuleModel(recipe.factory, priority)
-                        first = false
-                    else
-                        ModelBuilder.appendModuleModel(recipe.factory, priority)
-                    end
+            for _, priority in pairs(module_priority) do
+                local module = ItemPrototype(priority.name):native()
+                if module and Player.checkFactoryLimitationModule(module, recipe) then
+                    ModelBuilder.appendModuleModel(recipe.factory, priority)
                 end
             end
         end
@@ -496,16 +459,10 @@ function ModelBuilder.setBeaconModulePriority(beacon, recipe, module_priorities)
             beacon.module_priority = nil
         else
             beacon.module_priority = table.deepcopy(module_priorities)
-            local first = true
             for _, priority in pairs(module_priorities) do
-                local module = ItemPrototype(priority.name)
-                if Player.checkBeaconLimitationModule(beacon, recipe, module:native()) == true then
-                    if first then
-                        ModelBuilder.setModuleModel(beacon, priority)
-                        first = false
-                    else
-                        ModelBuilder.appendModuleModel(beacon, priority)
-                    end
+                local module = ItemPrototype(priority.name):native()
+                if module and Player.checkBeaconLimitationModule(beacon, recipe, module) then
+                    ModelBuilder.appendModuleModel(beacon, priority)
                 end
             end
         end
@@ -536,7 +493,8 @@ function ModelBuilder.setFactoryBlock(block, current_recipe)
                             end
                         end
                         if is_match == true then
-                            Model.setFactory(recipe, current_recipe.factory.name, current_recipe.factory.quality, current_recipe.factory.fuel)
+                            local source = current_recipe.factory
+                            Model.setFactory(recipe, source.name, source.quality, table.deepcopy(source.fuel), source.fuel_quality)
                             ModelBuilder.setFactoryModulePriority(recipe, current_recipe.factory.module_priority)
                         end
                     end
@@ -546,17 +504,22 @@ function ModelBuilder.setFactoryBlock(block, current_recipe)
     end
 end
 
+-- The block index excludes the root. Apply each whole-plan action to the
+-- same tree that ModelCompute updates, including recipes directly on the root.
+local function apply_to_line(block, current_recipe, apply)
+    if not block or not current_recipe then return end
+    apply(block, current_recipe)
+    for _, child in pairs(block.children) do
+        if Model.isBlock(child) then apply_to_line(child, current_recipe, apply) end
+    end
+end
+
 -------------------------------------------------------------------------------
 ---Set factory line
 ---@param model ModelData
 ---@param current_recipe RecipeData
 function ModelBuilder.setFactoryLine(model, current_recipe)
-    if current_recipe ~= nil then
-        ModelBuilder.setFactoryBlock(model.block_root, current_recipe)
-        for _, block in pairs(model.blocks) do
-            ModelBuilder.setFactoryBlock(block, current_recipe)
-        end
-    end
+    apply_to_line(model.block_root, current_recipe, ModelBuilder.setFactoryBlock)
 end
 
 -------------------------------------------------------------------------------
@@ -584,11 +547,7 @@ end
 ---@param model ModelData
 ---@param current_recipe RecipeData
 function ModelBuilder.setFactoryModuleLine(model, current_recipe)
-    if current_recipe ~= nil then
-        for _, block in pairs(model.blocks) do
-            ModelBuilder.setFactoryModuleBlock(block, current_recipe)
-        end
-    end
+    apply_to_line(model.block_root, current_recipe, ModelBuilder.setFactoryModuleBlock)
 end
 
 -------------------------------------------------------------------------------
@@ -624,11 +583,7 @@ end
 ---@param model ModelData
 ---@param current_recipe RecipeData
 function ModelBuilder.setBeaconLine(model, current_recipe)
-    if current_recipe ~= nil then
-        for _, block in pairs(model.blocks) do
-            ModelBuilder.setBeaconBlock(block, current_recipe)
-        end
-    end
+    apply_to_line(model.block_root, current_recipe, ModelBuilder.setBeaconBlock)
 end
 
 -------------------------------------------------------------------------------
@@ -636,7 +591,7 @@ end
 ---@param block BlockData
 ---@param current_recipe RecipeData
 function ModelBuilder.setBeaconModuleBlock(block, current_recipe)
-    if current_recipe ~= nil then
+    if current_recipe ~= nil and current_recipe.beacons ~= nil then
         for key, child in pairs(block.children) do
             if child.children == nil then
                 local recipe = child
@@ -646,7 +601,7 @@ function ModelBuilder.setBeaconModuleBlock(block, current_recipe)
                         and #recipe.beacons == #current_recipe.beacons then
                         for index, current_beacon in pairs(current_recipe.beacons) do
                             local beacon = recipe.beacons[index]
-                            ModelBuilder.setBeaconModulePriority(beacon, current_recipe, current_beacon.module_priority)
+                            ModelBuilder.setBeaconModulePriority(beacon, recipe, current_beacon.module_priority)
                         end
                     end
                 end
@@ -660,11 +615,7 @@ end
 ---@param model ModelData
 ---@param current_recipe RecipeData
 function ModelBuilder.setBeaconModuleLine(model, current_recipe)
-    if current_recipe ~= nil then
-        for _, block in pairs(model.blocks) do
-            ModelBuilder.setBeaconModuleBlock(block, current_recipe)
-        end
-    end
+    apply_to_line(model.block_root, current_recipe, ModelBuilder.setBeaconModuleBlock)
 end
 
 -------------------------------------------------------------------------------
@@ -710,6 +661,26 @@ function ModelBuilder.copyModel(into_model, from_model)
     end
 end
 
+-- Pasting appends recipes, so keep explicit targets on the existing flows.
+-- An explicit incoming target (even zero) still wins on the same descriptor.
+local function copy_flows(previous, incoming)
+    local copied = table.deepcopy(incoming)
+    if not previous or not next(previous) then return copied end
+    local pending = {}
+    for _, flow in pairs(previous) do
+        if flow.input ~= nil then pending[Product(flow):getTableKey()] = flow end
+    end
+    if next(pending) then
+        for _, flow in pairs(copied) do
+            if flow.input ~= nil then pending[Product(flow):getTableKey()] = nil end
+        end
+        -- saved_inputs re-keys these descriptors before solving. Don't use
+        -- the old map key: legacy temperature ranges could share a bare name.
+        for _, flow in pairs(pending) do table.insert(copied, flow) end
+    end
+    return copied
+end
+
 -------------------------------------------------------------------------------
 ---Copy block
 ---@param into_model ModelData
@@ -729,17 +700,22 @@ function ModelBuilder.copyBlock(into_model, into_block, from_block)
             if is_block then
                 local new_block = Model.newBlock(into_model, child)
                 new_block.index = child_index
+                new_block.parent_id = into_block.id
                 into_model.blocks[new_block.id] = new_block
                 ModelBuilder.copyBlock(into_model, new_block, child)
                 into_block.children[new_block.id] = new_block
             else
-                local recipe = child
-                ModelBuilder.copyRecipe(into_model, into_block, recipe, child_index)
+                -- Imports are staged: reject an unavailable recipe instead of
+                -- committing the rest of a silently truncated graph.
+                if not ModelBuilder.copyRecipe(into_model, into_block, child, child_index) then
+                    error("Cannot copy missing recipe: " .. child.name)
+                end
             end
         end
         if into_block ~= nil then
             table.reindex_list(into_block.children)
-            into_block.infos = table.deepcopy(from_block.infos)
+            into_block.infos = table.deepcopy(from_block.infos or {})
+            into_block.quality = from_block.quality
             into_block.unlinked = from_block.unlinked
             into_block.by_factory = from_block.by_factory
             into_block.by_product = from_block.by_product
@@ -747,10 +723,10 @@ function ModelBuilder.copyBlock(into_model, into_block, from_block)
             into_block.solver = from_block.solver
             into_block.consumer = from_block.consumer
             if from_block.products ~= nil then
-                into_block.products = table.deepcopy(from_block.products)
+                into_block.products = copy_flows(into_block.products, from_block.products)
             end
             if from_block.ingredients ~= nil then
-                into_block.ingredients = table.deepcopy(from_block.ingredients)
+                into_block.ingredients = copy_flows(into_block.ingredients, from_block.ingredients)
             end
             if from_block.products_linked ~= nil then
                 into_block.products_linked = table.deepcopy(from_block.products_linked)
@@ -776,8 +752,11 @@ function ModelBuilder.copyRecipe(model, block, recipe, child_index)
             child_index = table.size(block.children)
         end
         recipe_model.index = child_index
+        recipe_model.parent_id = block.id
         recipe_model.production = recipe.production or 1
         recipe_model.quality = recipe.quality
+        recipe_model.consumer = recipe.consumer
+        recipe_model.spoilage_factor = recipe.spoilage_factor
         if recipe.factory ~= nil then
             recipe_model.factory = ModelBuilder.copyFactory(recipe.factory)
         end
@@ -791,11 +770,24 @@ function ModelBuilder.copyRecipe(model, block, recipe, child_index)
         if recipe.contraints ~= nil then
             recipe_model.contraints = table.deepcopy(recipe.contraints)
         end
+        -- A direct copy appends at the next index. Bulk copying normalises
+        -- the complete sibling list once, after all children have been added.
         block.children[recipe_model.id] = recipe_model
-        table.reindex_list(block.children)
         return recipe_model
     end
     return nil
+end
+
+-- ImportValidator and appendModuleModel also accept a value or an implicit
+-- single module. The effect, inventory and summary paths require amount.
+local function copy_modules(entries)
+    local modules = {}
+    for _, entry in pairs(entries or {}) do
+        local module = table.deepcopy(entry)
+        module.amount = module.amount or module.value or 1
+        modules[#modules + 1] = module
+    end
+    return modules
 end
 
 ---Copy factory
@@ -805,17 +797,13 @@ function ModelBuilder.copyFactory(factory)
     local new_factory = Model.newFactory(factory.name)
     new_factory.quality = factory.quality
     new_factory.limit = factory.limit
-    new_factory.fuel = factory.fuel
+    new_factory.fuel = table.deepcopy(factory.fuel)
     new_factory.fuel_quality = factory.fuel_quality
+    new_factory.neighbour_bonus = factory.neighbour_bonus
     new_factory.input = factory.input
-    new_factory.modules = {}
-    if factory.modules ~= nil then
-        for name, value in pairs(factory.modules) do
-            new_factory.modules[name] = value
-        end
-    end
+    new_factory.modules = copy_modules(factory.modules)
     if factory.module_priority ~= nil then
-        new_factory.module_priority = table.deepcopy(factory.module_priority)
+        new_factory.module_priority = copy_modules(factory.module_priority)
     end
     return new_factory
 end
@@ -826,17 +814,12 @@ end
 function ModelBuilder.copyBeacon(beacon)
     local new_beacon = Model.newBeacon(beacon.name)
     new_beacon.quality = beacon.quality
-    new_beacon.combo = beacon.combo
-    new_beacon.per_factory = beacon.per_factory
-    new_beacon.per_factory_constant = beacon.per_factory_constant
-    new_beacon.modules = {}
-    if beacon.modules ~= nil then
-        for name, value in pairs(beacon.modules) do
-            new_beacon.modules[name] = value
-        end
-    end
+    new_beacon.combo = beacon.combo or new_beacon.combo
+    new_beacon.per_factory = beacon.per_factory or new_beacon.per_factory
+    new_beacon.per_factory_constant = beacon.per_factory_constant or new_beacon.per_factory_constant
+    new_beacon.modules = copy_modules(beacon.modules)
     if beacon.module_priority ~= nil then
-        new_beacon.module_priority = table.deepcopy(beacon.module_priority)
+        new_beacon.module_priority = copy_modules(beacon.module_priority)
     end
     return new_beacon
 end
@@ -847,24 +830,13 @@ end
 ---@param new_module ModuleData
 ---@return boolean
 function ModelBuilder.setModuleModel(factory, new_module)
-    if new_module.amount == nil then
-        -- fix if migration fail
-        new_module.amount = new_module.value or 1
-    end
-    local element_prototype = EntityPrototype(factory)
-    -- check value is already ok
-    if factory.modules ~= nil then
-        for _, module in pairs(factory.modules) do
-            if Model.compareModules(module, new_module, true) then return false end
-        end
-    end
+    local previous = factory.modules
     factory.modules = {}
-    local clone_module = table.deepcopy(new_module)
-    if clone_module.amount > element_prototype:getModuleInventorySize() then
-        clone_module.amount = element_prototype:getModuleInventorySize()
+    if not ModelBuilder.appendModuleModel(factory, new_module) then
+        factory.modules = previous
+        return false
     end
-    table.insert(factory.modules, clone_module)
-    return true
+    return not (previous and #previous == 1 and Model.compareModules(previous[1], factory.modules[1], true))
 end
 
 -------------------------------------------------------------------------------
@@ -873,47 +845,19 @@ end
 ---@param new_module ModuleData
 ---@return boolean
 function ModelBuilder.appendModuleModel(factory, new_module)
-    local factory_prototype = EntityPrototype(factory)
-    -- check value is already ok
-    if factory.modules ~= nil then
-        for _, module in pairs(factory.modules) do
-            if Model.compareModules(module, new_module, true) then return false end
+    local free = EntityPrototype(factory):getModuleInventorySize() - Model.countModulesModel(factory)
+    local delta = math.min(free, new_module.amount or new_module.value or 1)
+    if delta <= 0 then return false end
+    factory.modules = factory.modules or {}
+    for _, module in pairs(factory.modules) do
+        if module.name == new_module.name and (module.quality or "normal") == (new_module.quality or "normal") then
+            module.amount = module.amount + delta
+            return true
         end
     end
-    local count_modules = Model.countModulesModel(factory)
-    local module_inventory_size = factory_prototype:getModuleInventorySize()
-    if count_modules >= module_inventory_size then
-        -- full inventory
-        return false
-    elseif (count_modules + new_module.amount) <= module_inventory_size then
-        -- add module quantity
-        local found = false
-        for _, module in pairs(factory.modules) do
-            if Model.compareModules(module, new_module) then
-                module.amount = new_module.amount
-                found = true
-            end
-        end
-        if found == false then
-            local clone_module = table.deepcopy(new_module)
-            table.insert(factory.modules, clone_module)
-        end
-    else
-        -- append module for full inventory
-        local delta = module_inventory_size - count_modules
-        local found = false
-        for _, module in pairs(factory.modules) do
-            if Model.compareModules(module, new_module) then
-                module.amount = module.amount + delta
-                found = true
-            end
-        end
-        if found == false then
-            local clone_module = table.deepcopy(new_module)
-            clone_module.amount = delta
-            table.insert(factory.modules, clone_module)
-        end
-    end
+    local copy = table.deepcopy(new_module)
+    copy.amount = delta
+    table.insert(factory.modules, copy)
     return true
 end
 
@@ -1062,7 +1006,7 @@ end
 ---@param block BlockData
 ---@param child RecipeData | BlockData
 function ModelBuilder.blockChildRemove(model, block, child)
-    if block ~= nil and block.children ~= nil and block.children[child.id] ~= nil then
+    if child and block and block.children and block.children[child.id] == child then
         ModelBuilder.blockChildDeepRemove(model, child)
         block.children[child.id] = nil
         table.reindex_list(block.children)

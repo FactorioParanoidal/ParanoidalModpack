@@ -1,6 +1,21 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
   Changes:
+    - Keep summary icon clicks in the summary instead of activating missing forms. Preserve tagged Alt-clicks and pass wagon names as tooltips rather than styles.
+    - Exclude the MIRV silo from payload launches. Rebind old missile-only selections on recalculation only when one cargo silo fits. Respect hidden payloads, part recipe modules, productivity research and caps.
+    - Removed two unused translation list builders. User cache display and translation events are unchanged.
+    - Removed an unreachable return after the effect limitation message lookup.
+    - Removed obsolete white toolbar icons and an unused quickbar switch sheet.
+    - Removed the second identical declaration of helmod_font_icon. The original font and its styles are unchanged.
+    - Removed the disconnected Runtime class, unused local values and empty branches in the controller, forms, editors, model, solver and GUI helpers.
+    - Removed the unused local hue vector function and the remaining class and captions for the container selector retired in 0.9.20.
+    - Resolve fixed-grade and non-rolling products before merging item yields, including their separate productivity exclusions. Split chained upgrades without adding zero-probability flows.
+    - Prepare quality, fuel and temperature flows once per block calculation. Both solvers share the row builder and keep separate IDs for repeated recipes and linked flows.
+    - Count installed machines, beacons and modules by quality, including nested blocks, fixed beacon power and the local limit display.
+    - Keep parent IDs, fuel temperature and module settings when moving or copying plans. Abort staged imports on missing recipes or solver errors.
+    - Keep unrelated explicit flow targets when appending recipes, and normalize imported module counts before calculating effects.
+    - Include root recipes in whole-plan module and beacon actions. Copy fuel quality and apply beacon module restrictions to the receiving recipe.
+    - Bind deletion confirmations to their plan and block. Use section-based signals for the pin panel and release temporary blueprint inventories on error.
     - Remove the obsolete beacon list filter checkbox and its labels; the selector uses fixed rules. The separate beacon module filter is unchanged.
     - Remove migrations for saves from before the Factorio 2.1 port.
   Locale:

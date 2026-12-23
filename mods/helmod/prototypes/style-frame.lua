@@ -19,8 +19,6 @@ local default_gui = data.raw["gui-style"].default
 ---|--------------------------------------------------|
 --
 
-local width_scroll = 8
-local width_block_info = 290
 local width_recipe_column = 220
 
 default_gui["helmod_frame"] = {
@@ -322,7 +320,6 @@ local style_branch_list = {
     { suffix = "branch_end", x = 40, y = 0 },
     { suffix = "branch_next", x = 48, y = 0 }
 }
-local style_branch_max = 7
 
 for _, style in pairs(style_branch_list) do
     local style_name = table.concat({ "helmod_frame", style.suffix }, "_")

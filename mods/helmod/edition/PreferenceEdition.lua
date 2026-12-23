@@ -674,7 +674,7 @@ function PreferenceEdition:updateThumbnailColor(event)
     local menu_panel_right = GuiElement.add(menu_panel, GuiFlowH("menu-right"))
     menu_panel_right.style.horizontally_stretchable = true
     local menu_panel_left = GuiElement.add(menu_panel, GuiFlowH("menu-left"))
-    local button = GuiElement.add(menu_panel_left, GuiButton(self.classname, "thumbnail-default", "all"):sprite("utility", "reset"):style("helmod_button_menu_sm_actived_red"):tooltip({ "helmod_preferences-edition-panel.thumbnail-color-modify-all-default" }))
+    GuiElement.add(menu_panel_left, GuiButton(self.classname, "thumbnail-default", "all"):sprite("utility", "reset"):style("helmod_button_menu_sm_actived_red"):tooltip({ "helmod_preferences-edition-panel.thumbnail-color-modify-all-default" }))
 
     local blocks_panel = GuiElement.add(container_panel, GuiFrameV("blocks"):caption({"helmod_common.blocks"}):style(defines.styles.frame.bordered))
     blocks_panel.style.horizontally_stretchable = true

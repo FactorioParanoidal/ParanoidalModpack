@@ -37,7 +37,7 @@ end
 ---Get or create recipe info panel
 ---@return LuaGuiElement
 function RecipeEdition:getScrollPanel()
-    local flow_panel, content_panel, menu_panel = self:getPanel()
+    local _, content_panel = self:getPanel()
     if content_panel["scroll"] ~= nil and content_panel["scroll"].valid then
         return content_panel["scroll"]
     end
@@ -142,7 +142,7 @@ end
 ---Get or create factory panel
 ---@return LuaGuiElement, LuaGuiElement
 function RecipeEdition:getFactoryInfoPanel()
-    local info_panel, module_panel = self:getFactoryTablePanel()
+    local info_panel = self:getFactoryTablePanel()
     local tool_name = "factory_tool"
     local detail_name = "factory_detail"
     if info_panel[detail_name] ~= nil and info_panel[detail_name].valid then
@@ -196,7 +196,7 @@ end
 ---Get or create beacon info panel
 ---@return LuaGuiElement, LuaGuiElement
 function RecipeEdition:getBeaconInfoPanel()
-    local info_panel, module_panel = self:getBeaconTablePanel()
+    local info_panel = self:getBeaconTablePanel()
     local tool_name = "beacon_tool"
     local detail_name = "beacon_detail"
     if info_panel[detail_name] ~= nil and info_panel[detail_name].valid then
@@ -521,7 +521,7 @@ function RecipeEdition:onEvent(event)
             local options = {}
             local text = event.element.text
             ---item3 = "combo" or "factory"
-            local ok, err = pcall(function()
+            local ok = pcall(function()
                 options[event.item4] = formula(text) or 0
                 local beacon = ModelBuilder.getCurrentBeacon(recipe)
                 ModelBuilder.updateBeacon(beacon, recipe, options)
@@ -688,12 +688,12 @@ end
 ---Update factory tool
 ---@param event LuaEvent
 function RecipeEdition:updateFactoryInfoTool(event)
-    local tool_panel, detail_panel = self:getFactoryInfoPanel()
+    local tool_panel = self:getFactoryInfoPanel()
     local model, block, recipe = self:getParameterObjects()
 
     if recipe ~= nil then
         local factory = recipe.factory
-        local factory_prototype = EntityPrototype(factory)
+        EntityPrototype(factory)
         tool_panel.clear()
 
         ---factory tool
@@ -759,7 +759,7 @@ function RecipeEdition:updateFactoryInfo(event)
         scroll_panel.style.maximal_height = 118
         local recipe_prototype = RecipePrototype(recipe)
         --needed to affect recipe_prototype.is_support_fuel_quality
-        local lua_ingredients = recipe_prototype:getQualityIngredients(recipe.factory, recipe.quality)
+        recipe_prototype:getQualityIngredients(recipe.factory, recipe.quality)
         local factories = recipe_prototype:getAllowedMachines()
 
         local factory_table_panel = GuiElement.add(scroll_panel, GuiTable("factory-table"):column(5))
@@ -956,7 +956,7 @@ end
 ---@param event LuaEvent
 function RecipeEdition:updateFactoryModulesActive(event)
     if not (self:isOpened()) then return end
-    local tool_panel, module_panel = self:getFactoryModulePanel()
+    local tool_panel = self:getFactoryModulePanel()
     local model, block, recipe = self:getParameterObjects()
     if recipe ~= nil then
         local factory = recipe.factory
@@ -1014,7 +1014,7 @@ function RecipeEdition:updateFactoryModules(event)
 
         local element_state = "left"
         if factory_switch_priority == true then element_state = "right" end
-        local factory_switch_module = GuiElement.add(module_panel, GuiSwitch(self.classname, "factory-switch-module", model.id, block.id, recipe.id):state(element_state) :leftLabel({ "helmod_recipe-edition-panel.selection-modules" }):rightLabel({ "helmod_label.priority-modules" }))
+        GuiElement.add(module_panel, GuiSwitch(self.classname, "factory-switch-module", model.id, block.id, recipe.id):state(element_state) :leftLabel({ "helmod_recipe-edition-panel.selection-modules" }):rightLabel({ "helmod_label.priority-modules" }))
         if factory_switch_priority == true then
             ---module priority
             self:updateFactoryModulesPriority(module_panel)
@@ -1175,10 +1175,10 @@ end
 ---Update beacon tool
 ---@param event LuaEvent
 function RecipeEdition:updateBeaconInfoTool(event)
-    local tool_panel, detail_panel = self:getBeaconInfoPanel()
+    local tool_panel = self:getBeaconInfoPanel()
     local model, block, recipe = self:getParameterObjects()
     if recipe ~= nil then
-        local beacon = ModelBuilder.getCurrentBeacon(recipe)
+        ModelBuilder.getCurrentBeacon(recipe)
 
         tool_panel.clear()
 
@@ -1238,7 +1238,7 @@ end
 ---@param event LuaEvent
 function RecipeEdition:updateBeaconModulesActive(event)
     if not (self:isOpened()) then return end
-    local tool_panel, module_panel = self:getBeaconModulePanel()
+    local tool_panel = self:getBeaconModulePanel()
     local model, block, recipe = self:getParameterObjects()
     if recipe ~= nil then
         local beacon = ModelBuilder.getCurrentBeacon(recipe)
@@ -1294,7 +1294,7 @@ function RecipeEdition:updateBeaconModules(event)
         local beacon_switch_priority = User.getParameter("beacon_switch_priority")
         local element_state = "left"
         if beacon_switch_priority == true then element_state = "right" end
-        local factory_switch_module = GuiElement.add(module_panel, GuiSwitch(self.classname, "beacon-switch-module", model.id, block.id, recipe.id):state(element_state):leftLabel({ "helmod_recipe-edition-panel.selection-modules" }):rightLabel({ "helmod_label.priority-modules" }))
+        GuiElement.add(module_panel, GuiSwitch(self.classname, "beacon-switch-module", model.id, block.id, recipe.id):state(element_state):leftLabel({ "helmod_recipe-edition-panel.selection-modules" }):rightLabel({ "helmod_label.priority-modules" }))
         if beacon_switch_priority == true then
             ---module priority
             self:updateBeaconModulesPriority(module_panel)

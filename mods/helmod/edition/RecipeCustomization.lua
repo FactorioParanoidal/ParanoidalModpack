@@ -32,7 +32,7 @@ local current_recipe = nil
 ---On update
 ---@param event LuaEvent
 function RecipeCustomization:onUpdate(event)
-    local model, block, recipe = self:getParameterObjects()
+    self:getParameterObjects()
     if current_recipe == nil then
         current_recipe = Model.newCustomizedRecipe()
     end
@@ -71,7 +71,7 @@ function RecipeCustomization:updateCreateRecipe(event)
     if current_recipe == nil then
         return
     end
-    local model, block, recipe = self:getParameterObjects()
+    local model, block = self:getParameterObjects()
     local info_panel = self:getFramePanel("create-recipe")
     info_panel.clear()
 
@@ -120,7 +120,7 @@ function RecipeCustomization:updateCreateRecipe(event)
         local input_category = GuiElement.add(create_table, GuiDropDown(self.classname, "recipe-category", model.id, block.id):items(items, recipe_category))
         input_category.style.width = 250
 
-        local empty_panel = GuiElement.add(create_table, GuiFlow())
+        GuiElement.add(create_table, GuiFlow())
         local crafting_table = GuiElement.add(create_table, GuiTable("crafting-table"):column(10))
         
         local recipe_prototype = RecipePrototype(current_recipe)
@@ -136,7 +136,7 @@ function RecipeCustomization:updateCreateRecipe(event)
     -- recipe energy
     GuiElement.add(create_table, GuiLabel("label-energy"):caption({ "helmod_recipe-customization-panel.recipe-energy" }))
     local recipe_energy = current_recipe.energy
-    local input_energy = GuiElement.add(create_table, GuiTextField(self.classname, "recipe-energy", model.id, block.id):text(recipe_energy):style("helmod_textfield"))
+    GuiElement.add(create_table, GuiTextField(self.classname, "recipe-energy", model.id, block.id):text(recipe_energy):style("helmod_textfield"))
 
     -- recipe products
     GuiElement.add(info_panel, GuiLabel("label-products"):caption({ "helmod_recipe-customization-panel.recipe-products" }))
@@ -191,7 +191,7 @@ end
 ---On event
 ---@param event LuaEvent
 function RecipeCustomization:onEvent(event)
-    local model, block, recipe = self:getParameterObjects()
+    local model, block = self:getParameterObjects()
 
     if event.action == "recipe-select" then
         local recipe_name = event.item1

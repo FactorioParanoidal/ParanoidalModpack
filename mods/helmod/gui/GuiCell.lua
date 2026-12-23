@@ -1028,7 +1028,7 @@ function GuiCellBlockInfo:create(parent)
     }
 
     local tooltip = GuiTooltipBlock(self.options.tooltip):element(data):byLimit(self.m_by_limit)
-    local button = GuiElement.add(row1,
+    GuiElement.add(row1,
         GuiButton(unpack(self.name)):sprite("menu", defines.sprites.hangar.white, defines.sprites.hangar.black):style(
         "helmod_button_menu_flat"):tooltip(tooltip))
 
@@ -1073,7 +1073,7 @@ function GuiCellEnergy:create(parent)
     }
 
     local tooltip = GuiTooltipEnergyConsumption(self.options.tooltip):element(data):byLimit(self.m_by_limit)
-    local button = GuiElement.add(row1,
+    GuiElement.add(row1,
         GuiButton(unpack(self.name)):sprite("menu", defines.sprites.event.white, defines.sprites.event.black):style(
         "helmod_button_menu_flat"):tooltip(tooltip))
 
@@ -1120,7 +1120,7 @@ function GuiCellPollution:create(parent)
     }
 
     local tooltip = GuiTooltipPollution(self.options.tooltip):element(data):byLimit(self.m_by_limit)
-    local button = GuiElement.add(row1,
+    GuiElement.add(row1,
         GuiButton(unpack(self.name)):sprite("menu", defines.sprites.skull.white, defines.sprites.skull.black):style(
         "helmod_button_menu_flat"):tooltip(tooltip))
 
@@ -1165,7 +1165,7 @@ function GuiCellBuilding:create(parent)
     row1.style.bottom_padding = 4
 
     local tooltip = GuiTooltipBuilding(self.options.tooltip):element(element):byLimit(self.m_by_limit)
-    local button = GuiElement.add(row1,
+    GuiElement.add(row1,
         GuiButton(unpack(self.name)):sprite("menu", defines.sprites.factory.white, defines.sprites.factory.black):style(
         "helmod_button_menu_flat"):tooltip(tooltip))
 
@@ -1215,7 +1215,7 @@ function GuiCellThumbnail:create(parent)
     local row1 = GuiElement.add(cell, GuiFrameH("row1"):style("helmod_frame_element_w80", color, 1))
 
     local tooltip = self.options.tooltip
-    local button = GuiElement.add(row1,
+    GuiElement.add(row1,
         GuiButtonSprite(unpack(self.name)):sprite("menu", element.sprite1, element.sprite2):tooltip(tooltip))
 
     local width = 50
@@ -1540,7 +1540,7 @@ function GuiCellHiddenElement:create(parent)
     local tooltip = hidden_element_tooltip(elements)
 
     local caption = { "", defines.mod.tags.color.gold, defines.mod.tags.font.default_bold, string.format("+%s", #elements), defines.mod.tags.font.close, defines.mod.tags.color.close }
-    local button = GuiElement.add(row1, GuiButton(unpack(self.name)):caption(caption):style(defines.styles.button.menu_flat):tooltip(tooltip))
+    GuiElement.add(row1, GuiButton(unpack(self.name)):caption(caption):style(defines.styles.button.menu_flat):tooltip(tooltip))
     
     self:add_row_label(cell, width, "row2", "", color, 2, { "helmod_common.quantity" })
     local display_count_deep = User.getParameter("display_count_deep")

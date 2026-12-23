@@ -11,8 +11,6 @@ AbstractSelector = newclass(FormModel,function(base,classname)
   base.auto_clear = false
 end)
 
-local limit_display_height = 850
-
 -------------------------------------------------------------------------------
 ---On Style
 ---@param styles table
@@ -114,7 +112,7 @@ end
 ---Get or create filter panel
 ---@return LuaGuiElement
 function AbstractSelector:getFilterPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["filter-panel"] ~= nil and content_panel["filter-panel"].valid then
     return content_panel["filter-panel"]
   end
@@ -127,7 +125,7 @@ end
 ---Get or create scroll panel
 ---@return LuaGuiElement
 function AbstractSelector:getSrollPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["main_panel"] ~= nil and content_panel["main_panel"].valid then
     return content_panel["main_panel"]["scroll_panel"]
   end
@@ -146,8 +144,7 @@ function AbstractSelector:getGroupsPanel()
   local filter_scroll_groups = User.getSetting("filter_scroll_groups")
   if filter_scroll_groups == false then
     --- affichage normal
-    local flow_panel, content_panel, menu_panel = self:getPanel()
-    --local content_panel = self:getSrollPanel()
+    local _, content_panel = self:getPanel()
     if content_panel["groups_panel"] ~= nil and content_panel["groups_panel"].valid then
       return content_panel["groups_panel"]
     end
@@ -232,7 +229,7 @@ end
 ---@param event LuaEvent
 function AbstractSelector:onEvent(event)
   local default_settings = User.getDefaultSettings()
-  local model, block, recipe = self:getParameterObjects()
+  local model, block = self:getParameterObjects()
   local prototype_type = event.item1
   local prototype_name = event.item2
 
@@ -322,7 +319,7 @@ function AbstractSelector:onEvent(event)
 
   if event.action == "change-sroll-groups" then
     User.setSetting("filter_scroll_groups", event.item1 == "true")
-    local flow_panel, content_panel, menu_panel = self:getPanel()
+    local _, content_panel = self:getPanel()
     content_panel.clear()
     Controller:send("on_gui_update", event, self.classname)
   end
@@ -906,7 +903,7 @@ end
 ---Update wait message
 ---@param message string
 function AbstractSelector:updateWaitMessage(message)
-  local panel = self:getGroupsPanel()
+  self:getGroupsPanel()
   local item_list_panel = self:getItemListPanel()
   ---called on every build step: update the existing label instead of recreating it
   local wait_label = item_list_panel["wait-step-message"]
@@ -922,7 +919,7 @@ end
 ---Update fail message
 ---@param message string
 function AbstractSelector:updateFailMessage(message)
-  local panel = self:getGroupsPanel()
+  self:getGroupsPanel()
   local item_list_panel = self:getItemListPanel()
   item_list_panel.clear()
   GuiElement.add(item_list_panel, GuiLabel("wait message"):caption(message):fail())
@@ -1017,7 +1014,7 @@ function AbstractSelector.updateGroupSelector(self, event)
     end
 
     ---ajoute les icons de groupe
-    local action = GuiElement.add(gui_group_panel, GuiButtonSelectSpriteXxl(self.classname, "recipe-group"):sprite(self.sprite_type, group_name):tooltip(tooltip):color(color))
+    GuiElement.add(gui_group_panel, GuiButtonSelectSpriteXxl(self.classname, "recipe-group"):sprite(self.sprite_type, group_name):tooltip(tooltip):color(color))
   end
 
 end

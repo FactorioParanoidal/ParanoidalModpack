@@ -116,6 +116,79 @@ Matrix = newclass(function(base)
 end)
 
 -------------------------------------------------------------------------------
+-- Resolve rolls, quality and lab drain before coalescing equal flows. Block
+-- totals already include those effects. A constant rocket input scales like output.
+function Matrix.collect_flows(elements, child, is_block, input)
+  local flows = {}
+  for _, element in pairs(elements) do
+    local product = Product(element)
+    local key = product:getTableKey()
+    local amount
+    if is_block then
+      amount = element.amount or 0
+    elseif input and child.type == "technology" then
+      amount = product:getDrainedAmount(child)
+    elseif input and not element.constant then
+      amount = product:getAmount()
+    else
+      amount = product:getAmount(child)
+    end
+    local flow = flows[key]
+    if flow then
+      flow.amount = flow.amount + amount
+    else
+      flows[key] = {
+        name = element.name, type = element.type, quality = element.quality, amount = amount,
+        temperature = element.temperature, minimum_temperature = element.minimum_temperature,
+        maximum_temperature = element.maximum_temperature
+      }
+    end
+  end
+  return flows
+end
+
+-- The driving side is positive in both solving directions. Keep an equal
+-- return in a separate column, otherwise an entire catalyst can disappear.
+local function add_side(matrix, row, parameters, side, opposite, indices, input)
+  for key, flow in pairs(side) do
+    local index = indices[key] or 1
+    local other = opposite and opposite[key]
+    if other and ((flow.amount > 0 and flow.amount == other.amount)
+        or row.type == "resource" or row.type == "energy") then
+      index = index + 1
+    end
+    indices[key] = index
+    local header = MatrixHeader()
+    header.sysname = key .. ":" .. index
+    header.tooltip = header.sysname .. (input and "\nIngredient" or "\nProduit")
+    header.index = index
+    header.key = key
+    header.is_ingredient = input
+    header.product = flow
+    local value = opposite and -flow.amount or flow.amount
+    row:add_value(header, row:get_value(header) + value)
+    matrix.column_sum[key] = (matrix.column_sum[key] or 0) + value
+    if not opposite and parameters.contraint and parameters.contraint.name == key then
+      parameters.contraint.name = header.sysname
+    end
+  end
+end
+
+function Matrix:add_production_row(row, parameters, child, is_block, products, ingredients, indices, by_product)
+  local outputs = Matrix.collect_flows(products, child, is_block, false)
+  local inputs = Matrix.collect_flows(ingredients, child, is_block, true)
+  if by_product == false then
+    add_side(self, row, parameters, inputs, nil, indices, true)
+    add_side(self, row, parameters, outputs, inputs, indices, false)
+  else
+    add_side(self, row, parameters, outputs, nil, indices, false)
+    add_side(self, row, parameters, inputs, outputs, indices, true)
+    if #row.values == 1 and row.values[1] < 0 then parameters.voider = 1 end
+  end
+  if #row.columns > 0 then self:add_row(row, parameters) end
+end
+
+-------------------------------------------------------------------------------
 ---@param header MatrixHeader
 ---@return number
 function Matrix:get_column_index(header)

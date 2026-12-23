@@ -3,8 +3,6 @@
 ---@class RecipeExplorer
 RecipeExplorer = newclass(Form)
 
-local display_panel = nil
-
 -------------------------------------------------------------------------------
 ---Initialization
 function RecipeExplorer:onInit()
@@ -49,7 +47,7 @@ end
 -------------------------------------------------------------------------------
 ---Get or create info panel
 function RecipeExplorer:getInfoPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["info-panel"] ~= nil and content_panel["info-panel"].valid then
     return content_panel["info-panel"]["scroll-panel"]
   end

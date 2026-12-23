@@ -473,7 +473,8 @@ function Model.getQualityElementKey(element)
   if element.quality ~= nil then
     element_quality = element.quality
   end
-  return string.format("%s-%s", element.name, element_quality)
+  -- Both prototype and quality IDs can contain hyphens.
+  return string.format("%d:%s%s", #element.name, element.name, element_quality)
 end
 
 -------------------------------------------------------------------------------
@@ -597,7 +598,6 @@ function Model.setBeacon(recipe, index, name, combo, per_factory, per_factory_co
   if recipe ~= nil and recipe.beacons ~= nil then
     local beacon_prototype = EntityPrototype(name)
     if beacon_prototype:native() ~= nil then
-      local beacon = {}
       local beacon = Model.newBeacon(name, 0)
       beacon.combo = combo or User.getPreferenceSetting("beacon_affecting_one")
       beacon.per_factory = per_factory or User.getPreferenceSetting("beacon_by_factory")

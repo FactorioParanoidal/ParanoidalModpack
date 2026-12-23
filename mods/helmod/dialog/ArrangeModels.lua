@@ -35,7 +35,7 @@ end
 ---On update
 ---@param event LuaEvent
 function ArrangeModels:onUpdate(event)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if elements == nil then
     elements = {}
     local models = Model.getModels()

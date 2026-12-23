@@ -107,8 +107,6 @@ end
 ---@param matrix Matrix
 ---@return Matrix
 function SolverLinkedMatrixSimplex:prepare(matrix)
-	---ajoute la ligne Z
-	local irow = 1
 	---prepare les headers
 	local matrix_clone = self:clone(matrix)
 	local rows = matrix_clone.rows

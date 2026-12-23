@@ -107,14 +107,6 @@ data:extend(
   },
   {
     type = "font",
-    name = "helmod_font_icon",
-    from = "default-bold",
-    size = 12,
-    border = true,
-    border_color = {}
-  },
-  {
-    type = "font",
     name = "helmod_font_big_bold",
     from = "default-bold",
     size = 16

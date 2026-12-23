@@ -183,7 +183,11 @@ function BurnerPrototype:getFuelPrototypes()
   end
   
   local items = {}
-  for _, fuel in spairs(Player.getItemPrototypes(filters), function(t,a,b) return t[b].fuel_value > t[a].fuel_value end) do
+  if #filters == 0 then return items end
+  for _, fuel in spairs(Player.getItemPrototypes(filters), function(t,a,b)
+    if t[a].fuel_value == t[b].fuel_value then return a < b end
+    return t[b].fuel_value > t[a].fuel_value
+  end) do
     table.insert(items, ItemPrototype(fuel))
   end
   return items
@@ -224,8 +228,9 @@ function BurnerPrototype:getFuelCount()
   local factory_prototype = EntityPrototype(self.factory)
   local energy_consumption = factory_prototype:getEnergyConsumption()
   local factory_fuel = self:getFuelPrototype()
-  if factory_fuel == nil then return nil end
+  if not factory_fuel or not factory_fuel:native() then return nil end
   local fuel_value = factory_fuel:getFuelValue()
+  if not fuel_value or fuel_value <= 0 then return nil end
   local burner_count = energy_consumption/fuel_value
   return {type="item", name=factory_fuel:native().name, count=burner_count}
 end
@@ -378,26 +383,12 @@ end
 ---Return fuel count
 ---@return table
 function FluidSourcePrototype:getFuelCount()
-  local factory_prototype = EntityPrototype(self.factory)
-  local energy_consumption = factory_prototype:getEnergyConsumption()
-  local factory_fuel = self:getFuelPrototype()
-  if factory_fuel == nil then return nil end
-  if factory_prototype:getType() ~= "assembling-machine" and self.lua_prototype.fluid_usage_per_tick ~= nil and self.lua_prototype.fluid_usage_per_tick ~= 0 then
-    local fluid_usage = self:getFluidUsagePerTick()*60
-    local burner_count = fluid_usage
-    local fuel_fluid = {type="fluid", name=factory_fuel:native().name, count=burner_count}
-    return fuel_fluid
-  elseif factory_prototype:getType() == "assembling-machine" then
-    local fuel_value = factory_fuel:getFuelValue()
-    local burner_count = energy_consumption*60/fuel_value
-    local fuel_fluid = {type="fluid", name=factory_fuel:native().name, count=burner_count}
-    return fuel_fluid
-  else
-    local fuel_value = factory_fuel:getFuelValue()
-    local burner_count = energy_consumption/fuel_value
-    local fuel_fluid = {type="fluid", name=factory_fuel:native().name, count=burner_count}
-    return fuel_fluid
-  end
+  local machine = EntityPrototype(self.factory)
+  local fuel = machine:getFluidFuelPrototype()
+  if not fuel or not fuel:native() then return nil end
+  -- EntityPrototype returns units per second and applies the source limit.
+  return { type="fluid", name=fuel:native().name, temperature=fuel.temperature,
+    count=machine:getFluidConsumption() }
 end
 
 -------------------------------------------------------------------------------
@@ -427,11 +418,10 @@ function FluidSourcePrototype:getSpeedModifier()
       end
 
       local minimum_temperature = fluid_fuel:getMinimumTemperature()
-      maximum_temperature = maximum_temperature - minimum_temperature
-      local fuel_temperature = fluid_fuel:getTemperature() - minimum_temperature
-      local effectivity = self:getEffectivity()
-
-      return math.min(1, fuel_temperature / maximum_temperature * effectivity)
+      local range = maximum_temperature - minimum_temperature
+      if range <= 0 then return 0 end
+      local fuel_temperature = (fluid_fuel:getTemperature() or minimum_temperature) - minimum_temperature
+      return math.max(0, math.min(1, fuel_temperature / range * self:getEffectivity()))
     end
   end
   return 1

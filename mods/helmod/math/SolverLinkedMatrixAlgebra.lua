@@ -73,7 +73,6 @@ function SolverLinkedMatrixAlgebra:line_compute(matrix, xrow, xcol)
     local parameters = matrix.parameters[xrow]
     local zrow = matrix.rows[#matrix.rows]
     local P = parameters.recipe_production
-    local E = parameters.recipe_energy  ---energy
     local Z = zrow[xcol]                ---valeur demandee Z
     local V = row[xcol]                 ---valeur produite
     local C = -Z / V                    ---coefficient
@@ -105,7 +104,6 @@ function SolverLinkedMatrixAlgebra:line_compute_by_factory(matrix, xrow, time)
 
     local F = parameters.factory_count
     local S = parameters.factory_speed
-    local P = parameters.recipe_production
     local E = parameters.recipe_energy  ---energy
     local C = 1                         ---coefficient
     local R = time * F * S / E          ---nombre de recette/seconde

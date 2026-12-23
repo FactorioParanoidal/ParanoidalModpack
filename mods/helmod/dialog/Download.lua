@@ -4,8 +4,6 @@
 local ModelImport = require("data.ModelImport")
 Download = newclass(FormModel)
 
-local transfert_mode = nil
-
 -------------------------------------------------------------------------------
 ---Initialization
 function Download:onInit()
@@ -56,13 +54,13 @@ function Download:updateDownload(event)
     local download_panel = self:getFramePanel("upload")
     download_panel.clear()
     data_string = Converter.write(model)
-    local text_box = GuiElement.add(download_panel, GuiTextBox("data-text"):text(data_string))
+    GuiElement.add(download_panel, GuiTextBox("data-text"):text(data_string))
   end
   ---import
   if event.item2 == "download" then
     local download_panel = self:getFramePanel("download")
     download_panel.clear()
-    local text_box = GuiElement.add(download_panel, GuiTextBox("data-text"):text(data_string))
+    GuiElement.add(download_panel, GuiTextBox("data-text"):text(data_string))
     GuiElement.add(download_panel, GuiButton(self.classname, "download-model", "download"):style("helmod_button_default"):caption({"helmod_common.download"}))
   end
 end

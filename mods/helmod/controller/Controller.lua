@@ -70,9 +70,6 @@ end)
 Controller.classname = "HMController"
 
 local views = nil
-local locate = "center"
-local pinLocate = "left"
-local nextEvent = nil
 
 -------------------------------------------------------------------------------
 ---Prepare Views
@@ -574,7 +571,7 @@ function Controller:openMainPanel()
     else
       event.item2 = parameter_objects.block
     end
-    local model, block, recipe = Model.getParameterObjects(parameter_objects)
+    local model = Model.getParameterObjects(parameter_objects)
     event.item1 = model.id
     self:send("on_gui_open", event, current_tab)
   end

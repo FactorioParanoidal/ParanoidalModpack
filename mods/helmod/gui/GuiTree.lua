@@ -116,7 +116,6 @@ end
 ---@param expand? boolean
 function GuiTree:create_tree(parent, list, expand)
     local data_info = table.data_info(list)
-    local data_info_type = type(data_info)
     local index = 1
     local size = table.size(list)
     for info_key, info in pairs(data_info) do

@@ -182,9 +182,9 @@ function AdminPanel:updateConversion()
 
   local elements_panel = GuiElement.add(table_panel, GuiFlowV("elements"))
   GuiElement.add(elements_panel, GuiLabel("label-entities"):caption("Объекты"))
-  local entities_view = GuiElement.add(elements_panel, GuiFlowV("entities"))
+  GuiElement.add(elements_panel, GuiFlowV("entities"))
   GuiElement.add(elements_panel, GuiLabel("label-tiles"):caption("Покрытия"))
-  local tiles_view = GuiElement.add(elements_panel, GuiFlowV("tiles"))
+  GuiElement.add(elements_panel, GuiFlowV("tiles"))
   GuiElement.add(elements_panel, GuiButton(self.classname, "apply_replace"):caption("Применить"))
 
   local tree_view = GuiElement.add(table_panel, GuiScroll("tree_view"))
@@ -348,23 +348,11 @@ function AdminPanel:updateSheet()
     result_table.style.cell_padding = 3
     self:addSheetListHeader(result_table)
 
-    local i = 0
     for _, element in spairs(storage.models, function(t,a,b) return t[b].owner > t[a].owner end) do
       self:addSheetListRow(result_table, element)
     end
 
   end
-end
-
--------------------------------------------------------------------------------
----Add Translate List header
----@param itable LuaGuiElement
-function AdminPanel:addTranslateListHeader(itable)
-  ---col action
-  self:addCellHeader(itable, "action", {"helmod_result-panel.col-header-action"})
-  ---data
-  self:addCellHeader(itable, "header-owner", {"helmod_result-panel.col-header-owner"})
-  self:addCellHeader(itable, "header-total", {"helmod_result-panel.col-header-total"})
 end
 
 -------------------------------------------------------------------------------
@@ -376,23 +364,6 @@ function AdminPanel:addCacheListHeader(itable)
   ---data
   self:addCellHeader(itable, "header-owner", {"helmod_result-panel.col-header-owner"})
   self:addCellHeader(itable, "header-total", {"helmod_result-panel.col-header-total"})
-end
-
--------------------------------------------------------------------------------
----Add row translate List
----@param itable LuaGuiElement
----@param user_name string
----@param user_data table
-function AdminPanel:addTranslateListRow(itable, user_name, user_data)
-  ---col action
-  local cell_action = GuiElement.add(itable, GuiTable("action", user_name):column(4))
-
-  ---col owner
-  GuiElement.add(itable, GuiLabel("owner", user_name):caption(user_name))
-
-  ---col translated
-  GuiElement.add(itable, GuiLabel("total", user_name):caption(table.size(user_data.translated)))
-
 end
 
 -------------------------------------------------------------------------------
@@ -532,10 +503,7 @@ function AdminPanel:addSheetListRow(gui_table, model)
   -- sprite definition
   local icons = GuiHelper.getModelIcons(model)
   if icons.primary ~= nil and icons.primary.type ~= nil then
-    local button = GuiElement.add(cell_element, GuiButtonSelectSprite(self.classname, "donothing", model.id):sprite_with_quality(icons.primary.type, icons.primary.name, icons.primary.quality):style(nil))
-    if icons.secondary ~= nil then
-      --GuiElement.maskSecondaryIcon(button, icons.secondary.type, icons.secondary.name, icons.secondary.quality)
-    end
+    GuiElement.add(cell_element, GuiButtonSelectSprite(self.classname, "donothing", model.id):sprite_with_quality(icons.primary.type, icons.primary.name, icons.primary.quality):style(nil))
   else
     GuiElement.add(cell_element, GuiButton(self.classname, "donothing", model.id):sprite("menu", defines.sprites.status_help.white, defines.sprites.status_help.black):style("helmod_button_menu_selected"))
   end
@@ -574,9 +542,6 @@ function AdminPanel:addSheetListRow(gui_table, model)
   GuiElement.add(cell_action, GuiDropDown(self.classname, "model-change-owner", model.id):items(items, default_owner))
 end
 
-local color_name = "blue"
-local color_index = 1
-local bar_thickness = 2
 -------------------------------------------------------------------------------
 ---Update Global Table
 function AdminPanel:updateGlobal()
@@ -594,7 +559,7 @@ end
 ---@param expand boolean
 function AdminPanel:createTree(parent, title, list, expand)
   local branch = GuiTree("expand-source"):caption(title):source(list):font_color(defines.color.blue.deep_sky_blue):expanded(expand)
-  local treeview = GuiElement.add(parent, branch)
+  GuiElement.add(parent, branch)
 end
 
 -------------------------------------------------------------------------------

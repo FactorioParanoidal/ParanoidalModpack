@@ -81,7 +81,7 @@ end
 ---On update
 ---@param event LuaEvent
 function SummaryPanel:onUpdate(event)
-  local model, block, recipe = self:getParameterObjects()
+  local _, block = self:getParameterObjects()
   if block ~= nil then
     local panel_global = self:getGlobalTab()
     self:updateSummary(panel_global, block.summary_global)
@@ -102,7 +102,7 @@ function SummaryPanel:updateSummary(parent, summary)
     local result_table = GuiElement.add(parent, GuiTable("table-factory"):column(4))
     result_table.style.horizontally_stretchable = false
     for _, element in pairs(summary.factories) do
-      GuiElement.add(result_table, GuiCellElementM("HMFactories=OPEN"):element(element):color(GuiElement.color_button_default):tooltip("tooltip.info-factory"))
+      GuiElement.add(result_table, GuiCellElementM("HMSummaryPanel=factory-info"):element(element):color(GuiElement.color_button_default):tooltip("tooltip.info-factory"))
     end
 
     ---beacons
@@ -111,7 +111,7 @@ function SummaryPanel:updateSummary(parent, summary)
       local result_table = GuiElement.add(parent, GuiTable("table-beacon"):column(4))
       result_table.style.horizontally_stretchable = false
       for _, element in pairs(summary.beacons) do
-        GuiElement.add(result_table, GuiCellElementM("HMBeacons=OPEN"):element(element):color(GuiElement.color_button_default):tooltip("tooltip.info-factory"))
+        GuiElement.add(result_table, GuiCellElementM("HMSummaryPanel=beacon-info"):element(element):color(GuiElement.color_button_default):tooltip("tooltip.info-factory"))
       end
     end
 
@@ -120,7 +120,7 @@ function SummaryPanel:updateSummary(parent, summary)
     local result_table = GuiElement.add(parent, GuiTable("table-modules"):column(4))
     result_table.style.horizontally_stretchable = false
     for _, element in pairs(summary.modules) do
-      GuiElement.add(result_table, GuiCellElementM("HMModules=OPEN"):element(element):color(GuiElement.color_button_default):tooltip("tooltip.info-factory"))
+      GuiElement.add(result_table, GuiCellElementM("HMSummaryPanel=module-info"):element(element):color(GuiElement.color_button_default):tooltip("tooltip.info-factory"))
     end
   end
 end
@@ -144,14 +144,14 @@ function SummaryPanel:updateData(parent, model)
       ---ingredient
       local guiIngredient = GuiElement.add(resourcesTable, GuiFrameH("ingredient", resource.name):style(helmod_frame_style.hidden))
       GuiElement.add(guiIngredient, GuiLabel("count"):caption(Format.formatNumberElement(resource.count)):style("helmod_label_right_60"))
-      GuiElement.add(guiIngredient, GuiButtonSprite("HMIngredient", "OPEN"):sprite(Player.getItemIconType(resource), resource.name):tooltip(Player.getLocalisedName(resource)))
+      GuiElement.add(guiIngredient, GuiButtonSprite("HMSummaryPanel", "ingredient-info"):sprite(Player.getItemIconType(resource), resource.name):tooltip(Player.getLocalisedName(resource)))
 
       ---col wagon
       local wagon = resource.wagon
       local guiWagon = GuiElement.add(resourcesTable, GuiFrameH("wagon", resource.name):style(helmod_frame_style.hidden))
       if wagon ~= nil then
         GuiElement.add(guiWagon, GuiLabel("count"):caption(Format.formatNumberElement(wagon.limit_count).."/"..Format.formatNumberElement(wagon.count)):style("helmod_label_right_70"))
-        GuiElement.add(guiWagon, GuiButtonSprite("HMWagon", "OPEN"):sprite(wagon.type, wagon.name):style(Player.getLocalisedName(wagon)))
+        GuiElement.add(guiWagon, GuiButtonSprite("HMSummaryPanel", "wagon-info"):sprite(wagon.type, wagon.name):tooltip(Player.getLocalisedName(wagon)))
       end
 
       ---col storage
@@ -159,7 +159,7 @@ function SummaryPanel:updateData(parent, model)
       local guiStorage = GuiElement.add(resourcesTable, GuiFrameH("storage", resource.name):style(helmod_frame_style.hidden))
       if storage ~= nil then
         GuiElement.add(guiStorage, GuiLabel("count"):caption(Format.formatNumberElement(storage.limit_count).."/"..Format.formatNumberElement(storage.count)):style("helmod_label_right_70"))
-        GuiElement.add(guiStorage, GuiButtonSprite("HMStorage", "OPEN"):sprite(storage.type, storage.name):tooltip(Player.getLocalisedName(storage)))
+        GuiElement.add(guiStorage, GuiButtonSprite("HMSummaryPanel", "storage-info"):sprite(storage.type, storage.name):tooltip(Player.getLocalisedName(storage)))
       end
     end
     ---generators
@@ -173,7 +173,7 @@ function SummaryPanel:updateData(parent, model)
       for _, item in pairs(model.generators) do
         local guiCell = GuiElement.add(resultTable, GuiFrameH("cell", item.name):style(helmod_frame_style.hidden))
         GuiElement.add(guiCell, GuiLabel(item.name):caption(Format.formatNumberKilo(item.count)):style("helmod_label_right_50"))
-        GuiElement.add(guiCell, GuiButtonSprite("HMGenerator", "OPEN"):sprite("item", item.name):tooltip(Player.getLocalisedName(item)))
+        GuiElement.add(guiCell, GuiButtonSprite("HMSummaryPanel", "generator-info"):sprite("item", item.name):tooltip(Player.getLocalisedName(item)))
       end
     end
   end

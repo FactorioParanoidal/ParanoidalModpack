@@ -39,7 +39,7 @@ end
 ---Update information
 ---@param event LuaEvent
 function ParametersEdition:updateEffects(event)
-    local model, block, recipe = self:getParameterObjects()
+    local model = self:getParameterObjects()
     local info_panel = self:getFramePanel("effects")
     info_panel.clear()
 

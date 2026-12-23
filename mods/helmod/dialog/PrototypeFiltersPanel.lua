@@ -132,16 +132,15 @@ end
 ---Get or create menu panel
 ---@return LuaGuiElement
 function PrototypeFiltersPanel:getMenuPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   local panel_name = "menu-panel"
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
   local panel = GuiElement.add(content_panel, GuiFrameV(panel_name))
   panel.style.vertically_stretchable = true
-  local display_width, display_height, scale = User.getMainSizes()
+  local display_width, _, scale = User.getMainSizes()
   local width_main = display_width/scale
-  local height_main = display_height/scale
   panel.style.minimal_height = 40
   panel.style.minimal_width = width_main
   return panel
@@ -151,7 +150,7 @@ end
 ---Get or create content panel
 ---@return LuaGuiElement
 function PrototypeFiltersPanel:getContentPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   local panel_name = "data-panel"
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]

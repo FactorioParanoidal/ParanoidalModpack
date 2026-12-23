@@ -13,19 +13,6 @@ function math.clamp(value, min, max)
     return value;
 end
 
-
-local function hue(H)
-    local x = math.abs(H * 6 - 3) - 1
-    local y = 2 - math.abs(H * 6 - 2)
-    local z = 2 - math.abs(H * 6 - 4)
-    local vector = {
-        x = math.clamp(x, 0 , 1),
-        y = math.clamp(y, 0 , 1),
-        z = math.clamp(z, 0 , 1)
-    }
-    return vector
-end
-
 ---
 ---Description of the module.
 ---@class Color

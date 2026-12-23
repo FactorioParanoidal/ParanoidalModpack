@@ -757,7 +757,7 @@ function GuiTooltipFactory.AppendFactory(tooltip, element)
 		GuiTooltip.appendLine(tooltip, nil, { "helmod_label.beacon-per-factory" }, element.per_factory)
 	end
 	if element.per_factory_constant then
-		GuiTooltip.appendLine(tooltip, nil, { "helmod_label.beacon-per-factory-constant" }, element.per_faper_factory_constantctory)
+		GuiTooltip.appendLine(tooltip, nil, { "helmod_label.beacon-per-factory-constant" }, element.per_factory_constant)
 	end
 	local fuel = prototype:getFluel()
 	if fuel ~= nil then
@@ -840,9 +840,9 @@ function GuiTooltipEnergyConsumption:create()
 	if self.m_element then
 		local power = "0W"
 		if self.m_by_limit then
-			power = Format.formatNumberKilo(self.m_element.energy_total or self.m_element.power_limit, "W")
+			power = Format.formatNumberKilo(self.m_element.power_limit or self.m_element.energy_limit or self.m_element.energy_total, "W")
 		else
-			power = Format.formatNumberKilo(self.m_element.energy_total or self.m_element.power, "W")
+			power = Format.formatNumberKilo(self.m_element.power or self.m_element.energy_total, "W")
 		end
 		GuiTooltip.appendLine(tooltip, nil, { "helmod_common.energy-consumption" }, power)
 	end
@@ -963,7 +963,6 @@ end)
 function GuiTooltipBlock:create()
 	local tooltip = self._super.create(self)
 	if self.m_element then
-		local quantity = self.m_element.count or 0
 		if self.m_by_limit then
 			local quantity = self.m_element.count_limit or 0
 			GuiTooltip.appendLine(tooltip, nil, { "helmod_common.quantity" }, quantity)

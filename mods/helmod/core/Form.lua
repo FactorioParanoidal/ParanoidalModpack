@@ -170,7 +170,7 @@ end
 ---@param panel_name string
 ---@return LuaGuiElement
 function Form:getScrollPanel(panel_name)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
@@ -199,7 +199,7 @@ end
 ---@param panel_name string
 ---@return LuaGuiElement
 function Form:getFlowPanel(panel_name, direction)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
@@ -220,7 +220,7 @@ end
 ---@param direction string --horizontal, vertical
 ---@return LuaGuiElement
 function Form:getFramePanel(panel_name, style, direction)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]
   end
@@ -374,7 +374,7 @@ end
 ---On form event
 ---@param event LuaEvent
 function Form:onFormEvent(event)
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local flow_panel, content_panel = self:getPanel()
   if event.action == "minimize-window" then
     content_panel.visible = false
     flow_panel.style.height = 50
@@ -476,7 +476,7 @@ end
 ---@param event LuaEvent
 function Form:update(event)
   if not(self:isOpened()) then return end
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local flow_panel, content_panel = self:getPanel()
   if self.auto_clear then content_panel.clear() end
   ---a step of a step-by-step build (event.continue): the menu is already built,
   ---by the first step or by Form:open when the form is reopened
@@ -495,9 +495,9 @@ end
 ---Update location
 ---@param event LuaEvent
 function Form:updateLocation(event)
-  local display_width, display_height, scale = Player.getDisplaySizes()
-  local width_main, height_main, scale = User.getMainSizes()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local display_width, display_height = Player.getDisplaySizes()
+  local width_main, _, scale = User.getMainSizes()
+  local flow_panel = self:getPanel()
   if User.getPreferenceSetting("ui_glue") == true and User.getPreferenceSetting("ui_glue", self.classname) == true then
     local offset = User.getPreferenceSetting("ui_glue_offset")
     local navigate = User.getNavigate()
@@ -600,7 +600,7 @@ end
 ---@param force? boolean
 function Form:close(force)
   if not(self:isOpened()) and force ~= true then return end
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local flow_panel = self:getPanel()
   if self.classname == "HMProductionPanel" and course_locator.running(Player.native()) then course_locator.move("stop") end
   User.setCloseForm(self.classname, flow_panel.location)
   self:onClose()

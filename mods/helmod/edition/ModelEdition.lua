@@ -130,7 +130,7 @@ function ModelEdition:updateNote(event)
 
     local data_string = model.note or ""
     GuiElement.add(note_panel, GuiLabel("label-note"):caption({ "helmod_common.note" }):style("helmod_label_title_frame"))
-    local text_box = GuiElement.add(note_panel, GuiTextBox(self.classname, "note-text"):text(data_string))
+    GuiElement.add(note_panel, GuiTextBox(self.classname, "note-text"):text(data_string))
 
     GuiElement.add(note_panel, GuiButton(self.classname, "model-note"):caption({ "helmod_button.save" }))
 end

@@ -231,9 +231,10 @@ end
 ---@param recipe RecipeData
 ---@return number
 function Product:getDrainedAmount(recipe)
+  if self.lua_prototype.constant then return self:getAmount(recipe) end
   local amount = self:getElementAmount()
   local drain = 1
-  if recipe.type == "technology" and recipe.factory ~= nil then
+  if recipe.type == "technology" and recipe.factory ~= nil and not self.lua_prototype.burnt then
     local machine = EntityPrototype(recipe.factory)
     -- science_pack_drain_rate_percent = percent value
     drain = machine:getSciencePackDrainRatePercent() / 100
@@ -263,7 +264,7 @@ end
 ---@param recipe RecipeData
 ---@return number
 function Product:countDeepIngredient(recipe)
-  local amount = self:getElementAmount()
+  local amount = self:getDrainedAmount(recipe)
   return amount * (recipe.count_deep or 0)
 end
 
@@ -336,14 +337,10 @@ end
 ---@return number
 function Product:getProductivityBonus(recipe)
   if recipe.time == nil or recipe.isluaobject or recipe.factory == nil or recipe.factory.effects == nil then return 0 end
-  local productivity = recipe.factory.effects.productivity
-  local capped_time = recipe.time / recipe.factory.speed
-  local factory_speed = recipe.factory.speed_total or 1
-  local adjusted_time = recipe.time / factory_speed
-  local speed_adjustment = capped_time / adjusted_time
-  productivity = productivity * speed_adjustment
-
-  return productivity
+  local speed = recipe.factory.speed or 0
+  if speed <= 0 then return 0 end
+  -- Cancel the time before division (a zero-duration pseudo recipe is valid).
+  return (recipe.factory.effects.productivity or 0) * (recipe.factory.speed_total or speed) / speed
 end
 
 -------------------------------------------------------------------------------

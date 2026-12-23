@@ -26,7 +26,7 @@ end
 ---Get or create info panel
 ---@return LuaGuiElement
 function ProductEdition:getInfoPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["info"] ~= nil and content_panel["info"].valid then
     return content_panel["info"]
   end
@@ -39,7 +39,7 @@ end
 ---Get or create tool panel
 ---@return LuaGuiElement
 function ProductEdition:getToolPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["tool_panel"] ~= nil and content_panel["tool_panel"].valid then
     return content_panel["tool_panel"]
   end
@@ -52,7 +52,7 @@ end
 ---Get or create action panel
 ---@return LuaGuiElement
 function ProductEdition:getActionPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   if content_panel["action_panel"] ~= nil and content_panel["action_panel"].valid then
     return content_panel["action_panel"]
   end
@@ -75,7 +75,7 @@ local product_count = 0
 ---On update
 ---@param event LuaEvent
 function ProductEdition:onUpdate(event)
-  local model, block, recipe = self:getParameterObjects()
+  local model, block = self:getParameterObjects()
   product = nil
   if block ~= nil then
     local block_elements = block.products
@@ -117,8 +117,8 @@ function ProductEdition:updateInfo(model, block)
     end
     
     GuiElement.add(table_panel, GuiLabel("quantity-label"):caption(caption))
-    local cell, button
-    cell, input_quantity, button = GuiCellInput(self.classname, "product-update", model.id, block.id, product.name, Product(product):getTableKey()):text(count):create(table_panel)
+    local _
+    _, input_quantity = GuiCellInput(self.classname, "product-update", model.id, block.id, product.name, Product(product):getTableKey()):text(count):create(table_panel)
     input_quantity.focus()
     input_quantity.select_all()
     input_quantity.style.minimal_width = 100
@@ -154,12 +154,11 @@ end
 ---On event
 ---@param event LuaEvent
 function ProductEdition:onEvent(event)
-  local model, block, recipe = self:getParameterObjects()
+  local model, block = self:getParameterObjects()
   if User.isWriter(model) then
     if event.action == "product-update" then
-      local products = {}
       local operation = input_quantity.text
-      local ok , err = pcall(function()
+      local ok = pcall(function()
         local quantity = nil 
         if operation ~= "" then
           quantity = formula(operation)

@@ -40,7 +40,7 @@ end
 ---@function [parent=#Calculator] getColumnPanel
 --
 function Calculator:getColumnPanel()
-  local flow_panel, content_panel, menu_panel = self:getPanel()
+  local _, content_panel = self:getPanel()
   local panel_name = "main_panel"
   if content_panel[panel_name] ~= nil and content_panel[panel_name].valid then
     return content_panel[panel_name]["display_panel1"], content_panel[panel_name]["display_panel2"]
@@ -60,7 +60,7 @@ function Calculator:onEvent(event)
   ---import
   if event.action == "compute" then
     local text = event.element.text
-    local ok , err = pcall(function()
+    local ok = pcall(function()
       local result = formula(text)
       self:addHistory(text, result)
       User.setParameter("calculator_value", result or 0)
@@ -73,7 +73,7 @@ function Calculator:onEvent(event)
   end
   if event.action == "selected-key" then
     if event.item1 == "enter" then
-      local ok , err = pcall(function()
+      local ok = pcall(function()
         local calculator_value = User.getParameter("calculator_value") or 0
         local result = formula(calculator_value)
         self:addHistory(calculator_value, result)
