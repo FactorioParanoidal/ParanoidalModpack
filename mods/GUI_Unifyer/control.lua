@@ -54,7 +54,7 @@ flush = function()
     -- Detach before updating. A synchronously raised event belongs to the NEXT
     -- boundary, even for a player already in this batch. Never retry a failed pass.
     local pending = storage.pending_players
-    storage.pending_players = {}
+    storage.pending_players, storage.all_pending = {}, nil
     for index in pairs(pending) do
         local player = game.get_player(index)
         if player and player.valid and player.connected then
@@ -65,7 +65,11 @@ flush = function()
 end
 
 local function queue_all()
+    -- Snapshot in the first event's order. Further launches/research before
+    -- the same boundary add no work until a key is consumed or a player joins.
+    if storage.all_pending then return end
     for _, player in pairs(game.connected_players) do queue(player) end
+    if next(storage.pending_players) then storage.all_pending = true end
 end
 local function queue_event(event)
     queue(event.player_index and game.get_player(event.player_index))
@@ -76,6 +80,7 @@ local function initialize()
     storage.player = nil -- Legacy frame flags; layout now reconciles against live elements.
     storage.window_states = nil -- Legacy cache: selection now only reads the live window.
     storage.pending_players = storage.pending_players or {}
+    storage.all_pending = nil
     local registry, logger = {}, game.get_player(1)
     logging.info("Init", "Starting init_button_array", logger)
     logging.info("Buttons", "Starting build_button_array", logger)
@@ -111,14 +116,14 @@ local function on_joined(event)
     logging.invalidate(player.index)
     -- Player-created buttons and earlier join handlers are ready. Finish before
     -- the first playable frame, even if BnL has paused the simulation.
-    storage.pending_players[player.index] = nil
+    storage.pending_players[player.index], storage.all_pending = nil, nil
     update(player, "Join", toolbar.refresh)
     schedule(next(storage.pending_players) ~= nil)
 end
 
 local function on_removed(event)
     local index = event.player_index
-    storage.pending_players[index] = nil
+    storage.pending_players[index], storage.all_pending = nil, nil
     schedule(next(storage.pending_players) ~= nil)
     logging.invalidate(index)
 end

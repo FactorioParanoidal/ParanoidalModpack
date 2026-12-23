@@ -24,7 +24,7 @@ function flib_gui_templates.technology_slot(parent, technology, level, research_
   local style = "flib_technology_slot_" .. research_state_str
   if show_level then style = style .. "_multilevel" end
   if on_click then
-    tags = flib_gui.format_handlers({ [defines.events.on_gui_click] = on_click }, tags and flib_table.shallow_copy(tags))
+    tags = flib_gui.format_handlers({ [defines.events.on_gui_click] = on_click }, tags)
   end
 
   local base = parent.add({

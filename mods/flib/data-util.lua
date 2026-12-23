@@ -5,38 +5,42 @@
 --- @class flib_data_util
 local flib_data_util = {}
 
-local function retarget_products(def, old_name, new_name)
-  if def.result == old_name then def.result = new_name end
-  if def.results then
-    for _, result in pairs(def.results) do
-      if result.name == old_name then
-        result.name = new_name
-      elseif not result.name and result[1] == old_name then
-        result[1] = new_name
+local function retarget_products(def, old_name, new_name, kind)
+  local renamed, retained = false, false
+  if def.result == old_name and kind ~= "fluid" then def.result, renamed = new_name, true end
+  for _, result in ipairs(def.results or {}) do
+    if (result.name or result[1]) == old_name then
+      if not kind or (result.type or "item") == kind then
+        if result.name then result.name = new_name else result[1] = new_name end
+        renamed = true
+      else
+        retained = true
       end
     end
   end
-  if def.main_product == old_name then def.main_product = new_name end
+  if renamed and not retained and def.main_product == old_name then def.main_product = new_name end
 end
 
 --- Copy a prototype, retargeting its own products but not unrelated byproducts.
 --- @param prototype table
 --- @param new_name string string
 --- @param remove_icon? boolean
+--- @param product_type? "item"|"fluid" Limit output substitutions to this namespace.
 --- @return table
-function flib_data_util.copy_prototype(prototype, new_name, remove_icon)
+function flib_data_util.copy_prototype(prototype, new_name, remove_icon, product_type)
   if not prototype.type or not prototype.name then
     error("Недопустимый прототип: у прототипов должны быть свойства name и type.")
   end
   local p = table.deepcopy(prototype)
   p.name = new_name
-  if p.minable then retarget_products(p.minable, prototype.name, new_name) end
+  if p.minable then retarget_products(p.minable, prototype.name, new_name, product_type) end
   if p.place_result then p.place_result = new_name end
-  retarget_products(p, prototype.name, new_name)
+  retarget_products(p, prototype.name, new_name, product_type)
   if remove_icon then
     p.icon = nil
     p.icon_size = nil
     p.icons = nil
+    p.dark_background_icon, p.dark_background_icon_size, p.dark_background_icons = nil, nil, nil
   end
 
   return p
@@ -137,13 +141,13 @@ function flib_data_util.build_sprite(name, position, filename, size, mods)
     type = "sprite",
     name = name,
     filename = filename,
-    position = position,
-    size = size,
+    position = position and { position[1] or position.x, position[2] or position.y },
+    size = type(size) == "table" and { size[1] or size.x, size[2] or size.y } or size,
     flags = { "icon" },
   }
   if mods then
     for k, v in pairs(mods) do
-      def[k] = v
+      def[k] = type(v) == "table" and table.deepcopy(v) or v
     end
   end
   return def

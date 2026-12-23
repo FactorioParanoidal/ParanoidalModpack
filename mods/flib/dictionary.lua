@@ -168,6 +168,9 @@ local function publish(data, wip)
   for index, player in pairs(game.players) do
     if player.locale == wip.language then
       script.raise_event(flib_dictionary.on_player_dictionaries_ready, { player_index = index })
+      -- Ready listeners run synchronously. A listener that replaced storage
+      -- has also withdrawn the dictionaries for the remaining subscribers.
+      if not storage.__flib or storage.__flib.dictionary ~= data then return end
     end
   end
 end
@@ -194,7 +197,7 @@ local function advance(data)
       else
         publish(data, wip)
         -- A ready listener can reinitialize the module or start another locale.
-        if storage.__flib.dictionary ~= data or data.wip then return end
+        if not storage.__flib or storage.__flib.dictionary ~= data or data.wip then return end
       end
     end
   end
@@ -280,17 +283,32 @@ function flib_dictionary.on_player_joined_game(e)
   local data, language = get_data(), player.locale
   if data.translated[language] then
     script.raise_event(flib_dictionary.on_player_dictionaries_ready, { player_index = e.player_index })
+    if not storage.__flib or storage.__flib.dictionary ~= data or not player.valid then return end
   elseif not (data.wip and data.wip.language == language) and not flib_array.contains(data.to_translate, language) then
     data.to_translate[#data.to_translate + 1] = language
   end
   if data.wip then
-    update_gui(data, player)
+    if not can_translate(data.wip.translator, data.wip.language) then
+      retry(data, data.wip)
+    else
+      update_gui(data, player)
+    end
   elseif data.init_ran and data.to_translate[1] and next(data.raw) then
     advance(data)
   end
 end
 
 flib_dictionary.on_player_locale_changed = flib_dictionary.on_player_joined_game
+
+function flib_dictionary.on_player_left_game(e)
+  local data = get_data()
+  local wip = data.wip
+  if wip and (not wip.translator.valid or wip.translator.index == e.player_index) then
+    -- Keep full batches; resubmit only the uncommitted batch to a peer of
+    -- this locale, or yield immediately to the next waiting language.
+    retry(data, wip)
+  end
+end
 
 --- Do not replace custom event handlers. Call the matching module handlers from them.
 function flib_dictionary.handle_events()
@@ -301,6 +319,7 @@ end
 
 flib_dictionary.events = {
   [defines.events.on_player_joined_game] = flib_dictionary.on_player_joined_game,
+  [defines.events.on_player_left_game] = flib_dictionary.on_player_left_game,
   [defines.events.on_player_locale_changed] = flib_dictionary.on_player_locale_changed,
   [defines.events.on_string_translated] = flib_dictionary.on_string_translated,
   [defines.events.on_tick] = flib_dictionary.on_tick,

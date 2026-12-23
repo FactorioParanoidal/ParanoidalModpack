@@ -2,6 +2,9 @@
 Version: 0.17.2
 Date: 2026-06-25
   Changes:
+    - Paranoidal: attach handler tags at creation without editing caller tables, reject invalid drag targets and ignore events addressed to another player's GUI.
+    - Allow typed item or fluid product copies, clear dark background variants on an icon reset and keep new sprite geometry independent of caller tables.
+    - Paranoidal: hand unfinished translations to another player on disconnect or locale change and stop notifying listeners if the dictionary was reset during publication.
     - Paranoidal: advance dictionary batches only on accepted requests, handle empty dictionaries, recover interrupted work and clear cancelled progress without changing another mod's row.
     - Paranoidal: build GUI elements without mutating templates, preserve independent tags on technology slots, ignore invalid elements and return tabs from the builder.
     - Paranoidal: handle mixed coordinates, 16-step directions and oriented bounds. Scan large numeric sets without argument expansion and truncate signed SI quantities symmetrically.

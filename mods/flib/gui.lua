@@ -24,6 +24,12 @@ local function create(parent, def)
   for key, value in pairs(def) do
     if type(key) == "string" and not custom_fields[key] then params[key] = value end
   end
+  -- Write the handler with the original add call, not by reading the
+  -- element's tags back from the engine and replacing them afterwards.
+  if def.handler then
+    local tags = def.elem_mods and def.elem_mods.tags or params.tags
+    params.tags = flib_gui.format_handlers(def.handler, tags)
+  end
   return parent.add(params)
 end
 
@@ -43,6 +49,10 @@ local function add_elements(parent, definitions, elems, inline)
         error("Нельзя одновременно задавать дочерние элементы в массиве и подтаблице")
       end
       local elem_mods, style_mods, drag_target = def.elem_mods, def.style_mods, def.drag_target
+      local target = drag_target and elems[drag_target]
+      if drag_target and not (target and target.valid and target.player_index == parent.player_index) then
+        error("Цель перетаскивания '" .. drag_target .. "' не найдена.")
+      end
       local elem = create(parent, def)
 
       if not first then
@@ -58,17 +68,10 @@ local function add_elements(parent, definitions, elems, inline)
       end
       if elem_mods then
         for key, value in pairs(elem_mods) do
-          elem[key] = value
+          if key ~= "tags" or not def.handler then elem[key] = value end
         end
       end
-      if drag_target then
-        local target = elems[drag_target]
-        if not target then
-          error("Цель перетаскивания '" .. drag_target .. "' не найдена.")
-        end
-        elem.drag_target = target
-      end
-      if def.handler then elem.tags = flib_gui.format_handlers(def.handler, elem.tags) end
+      if target then elem.drag_target = target end
       if def[1] then
         add_elements(elem, def, elems, true)
       elseif def.children then
@@ -123,7 +126,7 @@ end
 --- @return boolean handled True if an event handler was called.
 function flib_gui.dispatch(e)
   local elem = e.element
-  if not elem or not elem.valid then return false end
+  if not elem or not elem.valid or (e.player_index and elem.player_index ~= e.player_index) then return false end
   local tags = elem.tags --[[@as Tags]]
   local handler_def = tags[handler_tag_key]
   if not handler_def then
@@ -194,11 +197,11 @@ function flib_gui.format_handlers(input, existing)
   else
     out = handlers[input]
   end
-  if existing then
-    existing[handler_tag_key] = out
-    return existing
-  end
-  return { [handler_tag_key] = out }
+  -- Existing tags may belong to a reusable template or another button.
+  local tags = {}
+  if existing then for key, value in pairs(existing) do tags[key] = value end end
+  tags[handler_tag_key] = out
+  return tags
 end
 
 --- A GUI element definition. This extends `LuaGuiElement.add_param` with several new attributes.
