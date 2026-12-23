@@ -36,7 +36,7 @@ function _porter.generate_export_string(factories)
         factories = {}
     }
 
-    for _, factory in pairs(factories) do
+    for _, factory in ipairs(factories) do
         table.insert(export_table.factories, factory:pack(false))
     end
 
@@ -60,6 +60,10 @@ function _porter.process_export_string(player, export_string)
     if not pcall(function()
         -- Works for any old version of the mod, which is not the case for other migrations
         migrator.migrate_export_table(export_table)
+        assert(type(export_table.export_modset) == "table" and type(export_table.factories) == "table")
+        for name, version in pairs(export_table.export_modset) do
+            assert(type(name) == "string" and type(version) == "string")
+        end
     end) then return nil, "migration_failure" end
 
     -- Include the modset at export time to be displayed to the user if a factory is invalid
@@ -161,15 +165,14 @@ end
 ---@param player LuaPlayer
 ---@param export_string ExportString
 function _porter.add_factories(player, export_string)
-    local import_table, _ = lib.porter.process_export_string(player, export_string)  ---@cast import_table -nil
-    -- No error handling here, as the export_string for this will always be known to work
-
-    local district = lib.context.get(player, "District")  ---@as District
+    local district = lib.context.get(player, "District")
+    if not district then return false end
+    local import_table = lib.porter.process_export_string(player, export_string)
+    if not import_table then return false end
     local first_factory = nil
 
-    for _, factory in pairs(import_table.factories) do
+    for _, factory in ipairs(import_table.factories) do
         district:insert(factory)
-        factory:index()
         if not factory.valid then factory:repair(player) end
         solver.update(player, factory)
         first_factory = first_factory or factory
@@ -177,6 +180,7 @@ function _porter.add_factories(player, export_string)
     ---@cast first_factory Factory
 
     lib.context.set(player, first_factory)
+    return true
 end
 
 return _porter

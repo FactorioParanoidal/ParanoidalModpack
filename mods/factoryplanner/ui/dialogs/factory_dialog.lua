@@ -46,6 +46,11 @@ end
 local function close_factory_dialog(player, action)
     local modal_data = lib.globals.modal_data(player)  ---@as FactoryDialogModalData
 
+    if modal_data.factory_id then
+        local factory = modal_data.factory
+        if not factory or OBJECT_INDEX[modal_data.factory_id] ~= factory or not factory.parent
+                or factory.parent.parent ~= lib.globals.player_table(player).realm then return end
+    end
     if action == "submit" then
         local name_textfield = modal_data.modal_elements.factory_name
         local factory_name = name_textfield.text:gsub("^%s*(.-)%s*$", "%1")
@@ -61,20 +66,22 @@ local function close_factory_dialog(player, action)
             local selected_id = modal_data.district_index[selected_index]  ---@as ObjectID
             local selected_district = OBJECT_INDEX[selected_id]  ---@as District
 
-            if current_district.id ~= selected_district.id then
+            if selected_district and not factory.archived and selected_district.parent == current_district.parent
+                    and current_district ~= selected_district then
                 local adjacent_factory = lib.context.remove(player, factory)
 
                 current_district:remove(factory)
                 selected_district:insert(factory)
+                factory:clear_solver_cache()
 
-                lib.context.set(player, adjacent_factory or current_district)
+                lib.context.set(player, adjacent_factory or current_district, true)
                 solver.update(player, factory)  -- surface conditions change things
             end
         end
 
         lib.gui.run_refresh(player, "all")
 
-    elseif action == "delete" then
+    elseif action == "delete" and modal_data.factory and modal_data.factory == lib.context.get(player, "Factory") then
         factory_list.delete_factory(player)  -- handles archiving if necessary
     end
 end

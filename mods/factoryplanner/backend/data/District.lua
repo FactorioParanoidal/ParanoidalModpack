@@ -51,6 +51,7 @@ end
 
 ---@param factory Factory
 function District:remove(factory)
+    if not factory or factory.parent ~= self then return end
     -- Make sure the nth_tick handlers are cleaned up
     if factory.tick_of_deletion then lib.nth_tick.cancel(factory.tick_of_deletion) end
     if factory.tick_of_solver_update then lib.nth_tick.cancel(factory.tick_of_solver_update) end
@@ -63,6 +64,7 @@ end
 
 ---@param factory Factory
 function District:delete(factory)
+    if not factory or factory.parent ~= self then return end
     self:remove(factory)
     factory:destroy_blueprints()
 end
@@ -71,6 +73,8 @@ end
 ---@param relative_object Factory
 ---@param direction NeighbourDirection
 function District:move(factory, relative_object, direction)
+    if not factory or not relative_object or factory == relative_object or factory.parent ~= self
+            or relative_object.parent ~= self or (direction ~= "next" and direction ~= "previous") then return end
     self:_remove(factory)
     self:_insert(factory, relative_object, direction)
 end
@@ -119,7 +123,6 @@ end
 -- Updates the items of this District if requested
 function District:refresh()
     if not self.needs_refresh then return end
-    self.needs_refresh = false
     self.item_set:clear()
 
     for factory in self:iterator({archived=false, valid=true}) do
@@ -129,6 +132,7 @@ function District:refresh()
 
     self.item_set:diff()
     self.item_set:sort()
+    self.needs_refresh = false
 end
 
 
@@ -138,8 +142,8 @@ end
 function District:schedule_solver_updates(starting_tick, player)
     local running_tick = starting_tick
     for factory in self:iterator({valid=true}) do
-        factory:schedule_solver_update(running_tick, player)
-        running_tick = running_tick + MAGIC_NUMBERS.factory_solver_update_delay
+        local scheduled = factory:schedule_solver_update(running_tick, player)
+        running_tick = math.max(running_tick, scheduled) + MAGIC_NUMBERS.factory_solver_update_delay
     end
     return running_tick
 end
@@ -169,7 +173,8 @@ function District:validate(player)
         self.location_proto = defaults.get_fallback("locations").proto  ---@as FPLocationPrototype
     end
 
-    -- The item set doesn't need validation as it is automaticaly redone by :refresh()
+    -- The set contains prototype references belonging to the previous catalogue.
+    self.needs_refresh = true
 
     return self.valid  -- always true
 end

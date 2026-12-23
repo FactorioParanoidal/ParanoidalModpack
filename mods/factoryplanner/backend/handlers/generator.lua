@@ -401,6 +401,7 @@ function generator.recipes.generate(context)
 
                             launch_recipe = custom_recipe()
                             launch_recipe.name = name
+                            launch_recipe.hidden = prototypes.item[item_name].hidden
                             launch_recipe.factoriopedia_id = {type="item", name=item_name}
                             launch_recipe.additional_unlock_requirements = {
                                 {type="item", name=item_name}, {type="item", name=parts_product.name}}

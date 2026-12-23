@@ -38,13 +38,13 @@ local function init(name, solver_name, defer_inventory)
         notes = "",
         productivity_boni = {},
         first = nil,
-        top_floor = Floor.init(1, solver_name),
+        top_floor = not defer_inventory and Floor.init(1, solver_name) or nil,
 
         tick_of_deletion = nil,
         tick_of_solver_update = nil,
         last_valid_modset = nil
     }, "Factory", Factory)  ---@as Factory
-    object.top_floor.parent = object
+    if object.top_floor then object.top_floor.parent = object end
     return object
 end
 
@@ -66,6 +66,7 @@ end
 
 ---@param product FactoryItem
 function Factory:remove(product)
+    if not product or product.parent ~= self then return end
     product.parent = nil
     self:_remove(product)
 end
@@ -73,6 +74,7 @@ end
 ---@param product FactoryItem
 ---@param new_product FactoryItem
 function Factory:replace(product, new_product)
+    if product == new_product or product.parent ~= self then return end
     product.parent = nil
     new_product.parent = self
     self:_replace(product, new_product)
@@ -175,9 +177,15 @@ end
 ---@param desired_tick MapTick
 ---@param player LuaPlayer
 function Factory:schedule_solver_update(desired_tick, player)
-    -- Get rid of any previously scheduled refreshes
-    if self.tick_of_solver_update then
-        lib.nth_tick.cancel(self.tick_of_solver_update)
+    -- A pending calculation reads the latest effects. Coalesce successive
+    -- notifications without indefinitely postponing the same factory.
+    local pending = self.tick_of_solver_update
+    if pending then
+        local event = storage.nth_tick_events[pending]
+        if event and event.handler_name == "update_solver" and event.metadata.factory_id == self.id then
+            if pending > game.tick and pending <= desired_tick then return pending end
+            lib.nth_tick.cancel(pending)
+        end
         self.tick_of_solver_update = nil
     end
 
@@ -188,6 +196,7 @@ function Factory:schedule_solver_update(desired_tick, player)
 
     local actual_tick = lib.nth_tick.register(desired_tick, "update_solver", metadata)
     self.tick_of_solver_update = actual_tick
+    return actual_tick
 end
 
 
@@ -203,8 +212,8 @@ function Factory:refresh_lines(player, starting_tick)
     -- Keep the selected factory's data consistent until its scheduled UI refresh
     if lib.context.get(player, "Factory") == self then solver.update(player, self) end
 
-    self:schedule_solver_update(starting_tick, player)
-    return starting_tick + MAGIC_NUMBERS.factory_solver_update_delay
+    local scheduled = self:schedule_solver_update(starting_tick, player)
+    return math.max(starting_tick, scheduled) + MAGIC_NUMBERS.factory_solver_update_delay
 end
 
 function Factory:clear_solver_cache()
@@ -239,7 +248,7 @@ function Factory:pack(full)
         blueprint_strings = blueprint_store.pack(self.blueprints_inventory),
         blueprint_reserve_strings = blueprint_store.pack(self.blueprint_reserve),
         notes = self.notes,
-        productivity_boni = self.productivity_boni,
+        productivity_boni = lib.flib.shallow_copy(self.productivity_boni),
         items = self:_pack(full),
         top_floor = self.top_floor:pack(full)
     }
@@ -254,7 +263,7 @@ local function unpack(packed_self)
 
     unpacked_self.first = Object.unpack(packed_self.items, FactoryItem.unpack, unpacked_self)  ---@as FactoryItem
 
-    unpacked_self.top_floor = Floor.unpack(packed_self.top_floor)
+    unpacked_self.top_floor = Floor.unpack(packed_self.top_floor, 1)
     unpacked_self.top_floor.parent = unpacked_self
 
     -- Allocate inventories only after unpacking the plan; this factory owns both on failure.
@@ -269,10 +278,13 @@ end
 ---@param player LuaPlayer
 ---@return Factory clone
 function Factory:clone(player)
-    local clone = unpack(self:pack(false))
-    local ok, err = pcall(clone.validate, clone, player)
+    local clone
+    local ok, err = Object.try_without_index(function()
+        clone = unpack(self:pack(false))
+        clone:validate(player)
+    end)
     if not ok then
-        clone:destroy_blueprints()
+        if clone then clone:destroy_blueprints() end
         error(err, 0)
     end
     return clone

@@ -35,6 +35,7 @@ end
 
 ---@param district District
 function Realm:remove(district)
+    if not district or district.parent ~= self then return end
     -- Delete factories separately to release their scheduled events and script inventories.
     for factory in district:iterator() do district:delete(factory) end
     district.parent = nil
@@ -45,6 +46,8 @@ end
 ---@param relative_object District
 ---@param direction NeighbourDirection
 function Realm:move(district, relative_object, direction)
+    if not district or not relative_object or district == relative_object or district.parent ~= self
+            or relative_object.parent ~= self or (direction ~= "next" and direction ~= "previous") then return end
     self:_remove(district)
     self:_insert(district, relative_object, direction)
 end

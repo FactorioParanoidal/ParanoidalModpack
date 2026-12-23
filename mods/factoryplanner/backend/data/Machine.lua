@@ -20,7 +20,7 @@ script.register_metatable("Machine", Machine)
 ---@param parent Line
 ---@param proto (FPMachinePrototype | FPPackedPrototype)?
 ---@return Machine
-local function init(parent, proto)
+local function init(parent, proto, unpacking)
     local this_proto = proto or {
         name = "",
         category = "",
@@ -41,7 +41,7 @@ local function init(parent, proto)
         parent = parent
     }, "Machine", Machine)  ---@as Machine
 
-    object.module_set = ModuleSet.init(object)
+    if not unpacking then object.module_set = ModuleSet.init(object) end
     return object
 end
 
@@ -61,27 +61,23 @@ end
 
 ---@param player LuaPlayer
 function Machine:normalize_fuel(player)
-    if self.proto.energy_type ~= "burner" then self.fuel = nil; return end
-    -- no need to continue if this machine doesn't have a burner
-
-    local burner = self.proto.burner  ---@as MachineBurner
-    -- Look up the fuel in this machine's category combination to check compatibility
-    local compatible_proto = self.fuel
-        and prototyper.util.find("fuels", self.fuel.proto.name, burner.combined_category)  ---@as FPFuelPrototype?
-    if not compatible_proto then self.fuel = nil end
-
-    if self.fuel == nil then  -- add a fuel for this machine if it doesn't have one here
-        local default_fuel_proto = defaults.get(player, "fuels", burner.combined_category).proto  ---@as FPFuelPrototype
-        self.fuel = Fuel.init(self, default_fuel_proto)  -- builds temperature_data implicitly
-        self.fuel:apply_temperature_default(player)
-    else  -- make sure the fuel is of the right combined category
-        if burner.combined_category ~= self.fuel.proto.combined_category then
-            self.fuel:set_proto(compatible_proto--[[@cast -nil]], player)
-        else
-            -- The category can stay the same while the machine's input limits allow other temperatures
-            self.fuel:rebuild_temperature_data()
-            if self.fuel.temperature == nil then self.fuel:apply_temperature_default(player) end
-        end
+    local burner = self.proto.burner
+    if not burner or self.proto.energy_type ~= "burner" then
+        Object.unindex(self.fuel)
+        self.fuel = nil
+        return
+    end
+    local category = burner.combined_category
+    local compatible = self.fuel and prototyper.util.find("fuels", self.fuel.proto.name, category)
+    if compatible then
+        self.fuel:set_proto(compatible, player)
+        self.fuel.valid = true
+    else
+        local default = defaults.get(player, "fuels", category).proto
+        local replacement = Fuel.init(self, default)
+        replacement:apply_temperature_default(player)
+        Object.unindex(self.fuel)
+        self.fuel = replacement
     end
 end
 
@@ -99,7 +95,7 @@ function Machine:summarize_effects()
     self.effects_tooltip = lib.effects.format(module_effects,
         {machine_effects=machine_effects, recipe_effects=self.parent.recipe.productivity_effects})
 
-    self.parent:summarize_effects()
+    if self.parent.machine == self then self.parent:summarize_effects() end
 end
 
 --- Called when the solver runs because it's the most convenient spot for it
@@ -131,12 +127,11 @@ function Machine:apply_substitution(player)
     local proto = prototyper.util.find("machines", replacement, self.proto.combined_category)  ---@as FPMachinePrototype?
 
     if proto and self.parent:is_machine_compatible(proto) then
+        if proto == self.proto then return false end
         self.parent:change_machine_to_proto(player, proto)
-    else  -- a stand-in that can't run this recipe is no better than one FP doesn't know about
-        self.parent:change_machine_to_default(player)
+        return true
     end
-
-    return true
+    return self.parent:change_machine_to_default(player)
 end
 
 ---@return boolean
@@ -296,14 +291,16 @@ end
 
 ---@param player LuaPlayer
 function Machine:reset(player)
-    self.parent:change_machine_to_default(player)
+    if not self.parent:change_machine_to_default(player) then return false end
 
+    Object.unindex(self.fuel)
     self.fuel = nil
     self:normalize_fuel(player)
 
     self.module_set:clear()
     local machine_default = defaults.get(player, "machines", self.proto.combined_category)
     if machine_default.modules then self.module_set:ingest_default(machine_default.modules) end
+    return true
 end
 
 
@@ -320,19 +317,22 @@ function Machine:paste(object, player)
             return false, "incompatible"
         end
 
-        self.parent:change_machine_to_proto(player, corresponding_proto)
-        self.quality_proto = object.quality_proto
-
+        if object.quality_proto.simplified then return false, "incompatible" end
+        self.parent:change_machine_to_proto(player, corresponding_proto, object.quality_proto)
         if object.fuel then
+            Object.unindex(self.fuel)
             self.fuel = object.fuel
-            self.fuel--[[@cast -nil]].parent = self
+            self.fuel.parent = self
             self:normalize_fuel(player)
+            Object.publish(self.fuel)
         end
 
+        Object.unindex(self.module_set)
         self.module_set = object.module_set
         self.module_set.parent = self
-        -- Need to verify compatibility because it depends on the recipe too
-        self.module_set:normalize({compatibility=true, effects=true})
+        self.module_set:normalize({compatibility=true, trim=true, effects=true})
+        self.module_set.valid = true
+        Object.publish(self.module_set)
 
         return true, nil
     elseif object.class == "Module" then  ---@cast object Module
@@ -369,8 +369,9 @@ end
 ---@return Machine machine
 local function unpack(packed_self, parent)
     -- Prototypes are unpacked at validate
-    local unpacked_self = init(parent, packed_self.proto)
+    local unpacked_self = init(parent, packed_self.proto, true)
     unpacked_self.quality_proto = packed_self.quality_proto
+    unpacked_self.amount = packed_self.amount or 0
 
     unpacked_self.fuel = packed_self.fuel and Fuel.unpack(packed_self.fuel, unpacked_self)
     unpacked_self.module_set = ModuleSet.unpack(packed_self.module_set, unpacked_self)
@@ -381,9 +382,10 @@ end
 ---@param player LuaPlayer
 ---@return Machine clone
 function Machine:clone(player)
-    local clone = unpack(self:pack(false), self.parent)
+    local clone = Object.detached(unpack, self:pack(false), self.parent)
 
     -- Copy these over so we don't need to run the solver
+    clone.mod_effects = self.mod_effects
     clone.amount = self.amount
     if self.fuel then  ---@cast clone.fuel -nil
         clone.fuel.amount = self.fuel.amount
@@ -398,17 +400,12 @@ end
 ---@return boolean valid
 function Machine:validate(player)
     local recipe_category = self.parent.recipe.proto.combined_category
-    if recipe_category ~= self.proto.combined_category then
-        local corresponding_proto = prototyper.util.find("machines", self.proto.name, recipe_category)  ---@as FPMachinePrototype?
-        if corresponding_proto then  -- check if the machine just moved categories
-            self.proto = corresponding_proto -- this is okay in this specific context
-        else  -- otherwise, this machine is invalid
-            self.proto = prototyper.util.simplify_prototype(self.proto, "combined_category")
-            self.valid = false
-        end
-    else
-        self.proto = prototyper.util.validate_prototype_object(self.proto, "combined_category")  ---@as FPMachinePrototype | FPPackedPrototype
-        self.valid = (not self.proto.simplified)
+    local current = recipe_category and prototyper.util.find("machines", self.proto.name, recipe_category)
+    self.valid = current ~= nil
+    if current then
+        self.proto = current
+    elseif not self.proto.simplified then
+        self.proto = prototyper.util.simplify_prototype(self.proto, "combined_category")
     end
 
     self.quality_proto = prototyper.util.validate_prototype_object(self.quality_proto, nil)  ---@as FPQualityPrototype | FPPackedPrototype
@@ -447,7 +444,8 @@ end
 function Machine:repair(player)
     self.valid = true
 
-    -- Simplified or incompatible machine can potentially be replaced with a different one
+    -- Slot normalization during replacement already needs a resolved quality.
+    if self.quality_proto.simplified then self.quality_proto = defaults.get_fallback("qualities").proto end
     if self.proto.simplified or not self.parent:is_machine_compatible(self.proto--[[@as FPMachinePrototype]]) then
         -- Changing to the default machine also fixes the category not matching the recipe
         if not self.parent:change_machine_to_default(player) then
@@ -455,15 +453,8 @@ function Machine:repair(player)
         end
     end
 
-    if self.valid and self.quality_proto.simplified then
-        self.quality_proto = defaults.get_fallback("qualities").proto  ---@as FPQualityPrototype
-    end
-
-    if self.valid and self.fuel and not self.fuel.valid then
-        if not self.fuel:repair(player) then
-            self.fuel = nil  -- replace fuel with its default
-            self:normalize_fuel(player)
-        end
+    if self.valid and ((self.fuel and not self.fuel.valid) or (self.proto.burner and not self.fuel)) then
+        self:normalize_fuel(player)
     end
 
     if self.valid then

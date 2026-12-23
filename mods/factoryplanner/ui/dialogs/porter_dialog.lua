@@ -183,8 +183,10 @@ local function import_factories(player, _, _)
         modal_elements.porter_line = line
     end
 
-    if modal_elements.info_label then modal_elements.info_label.destroy() end
-    if modal_elements.factories_frame then modal_elements.factories_frame.destroy() end
+    if modal_elements.info_label and modal_elements.info_label.valid then modal_elements.info_label.destroy() end
+    if modal_elements.factories_frame and modal_elements.factories_frame.valid then modal_elements.factories_frame.destroy() end
+    modal_elements.factories_frame, modal_elements.factory_checkboxes = nil, {}
+    modal_data.export_modset = nil
 
     if error ~= nil then
         add_info_label({"fp.error_message", {"fp.importer_" .. error}})
@@ -194,7 +196,7 @@ local function import_factories(player, _, _)
         setup_factories_table(modal_elements, false)
         modal_data.factories = {}
 
-        local any_invalid_factories = true
+        local any_invalid_factories = false
         for _, factory in ipairs(import_table.factories) do
             factory.archived = false
             add_to_factories_table(modal_elements, factory, true, attach_factory_products)
@@ -255,26 +257,24 @@ end
 ---@param action GUICloseAction
 local function close_import_dialog(player, action)
     local modal_data = lib.globals.modal_data(player)  ---@as PorterDialogModalData
-    if action == "submit" then
-        local district = lib.context.get(player, "District")  ---@as District
-
+    if action == "submit" and modal_data.factories then
+        local district = lib.context.get(player, "District")
         local first_factory = nil
         for factory_id, checkbox in pairs(modal_data.modal_elements.factory_checkboxes) do
-            if checkbox.state == true then
-                local factory = modal_data.factories[factory_id]
+            local factory = modal_data.factories[factory_id]
+            if district and factory and not factory.parent and checkbox.valid and checkbox.state then
                 if not factory.valid then factory.last_valid_modset = modal_data.export_modset end
                 district:insert(factory)
-                factory:index()
 
                 solver.update(player, factory)
                 first_factory = first_factory or factory
             end
         end
-        ---@cast first_factory Factory
-
-        main_dialog.toggle_districts_view(player, true)
-        lib.context.set(player, first_factory)
-        lib.gui.run_refresh(player, "all")
+        if first_factory then
+            main_dialog.toggle_districts_view(player, true)
+            lib.context.set(player, first_factory)
+            lib.gui.run_refresh(player, "all")
+        end
     end
     lib.porter.discard_import(modal_data)
 end
@@ -296,8 +296,17 @@ import_listeners.gui = {
             name = "import_string",
             handler = function(player, _, event)
                 ---@cast event EventData.on_gui_text_changed
-                local button_import = lib.globals.modal_elements(player).import_button
-                button_import.enabled = (string.len(event.element.text) > 0)
+                local modal_data = lib.globals.modal_data(player)
+                local elements = modal_data.modal_elements
+                elements.import_button.enabled = event.element.text ~= ""
+                -- The checked rows belong to the previous string, never the new one.
+                if modal_data.factories then
+                    lib.porter.discard_import(modal_data)
+                    if elements.factories_frame and elements.factories_frame.valid then elements.factories_frame.destroy() end
+                    if elements.info_label and elements.info_label.valid then elements.info_label.destroy() end
+                    elements.factory_checkboxes, elements.factories_frame, elements.info_label = {}, nil, nil
+                    set_dialog_submit_button(elements, false, "import_string")
+                end
             end
         }
     },

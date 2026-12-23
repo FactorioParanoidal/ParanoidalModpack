@@ -49,6 +49,7 @@ end
 
 ---@param module Module
 function ModuleSet:remove(module)
+    if not module or module.parent ~= self then return end
     module.parent = nil
     self:_remove(module)
     self:count_modules()
@@ -57,6 +58,7 @@ end
 ---@param module Module
 ---@param new_module Module
 function ModuleSet:replace(module, new_module)
+    if module.parent ~= self or module == new_module then return end
     module.parent = nil
     new_module.parent = self
     self:_replace(module, new_module)
@@ -104,12 +106,30 @@ end
 function ModuleSet:normalize(features)
     self.module_limit = self.parent:get_module_limit()
 
-    if features.compatibility then self:verify_compatibility() end
-    if features.trim then self:trim() end
+    -- Keep earlier entries first when trimming. The iterator saves its next
+    -- pointer before yielding, so removal needs neither a scratch list nor a recount.
+    local count = 0
+    for module in self:iterator() do
+        local amount = module.amount
+        if features.compatibility and (module.quality_proto.simplified or not self:check_compatibility(module.proto)) then
+            amount = 0
+        elseif features.trim then
+            amount = math.min(amount, self.module_limit - count)
+        end
+        if amount <= 0 then
+            module.parent = nil
+            self:_remove(module)
+        else
+            if amount ~= module.amount then
+                module.amount = amount
+                module:summarize_effects()
+            end
+            count = count + amount
+        end
+    end
+    self.module_count, self.empty_slots = count, self.module_limit - count
     if features.sort then self:sort() end
     if features.effects then self.parent:summarize_effects() end
-
-    self:count_modules()
 end
 
 function ModuleSet:count_modules()
@@ -119,41 +139,6 @@ function ModuleSet:count_modules()
     end
     self.module_count = count
     self.empty_slots = self.module_limit - self.module_count
-end
-
-function ModuleSet:verify_compatibility()
-    local modules_to_remove = {}
-    for module in self:iterator() do
-        if not self:check_compatibility(module.proto--[[@as FPModulePrototype]]) then
-            table.insert(modules_to_remove, module)
-        end
-    end
-
-    -- Actually remove incompatible modules; counts updated by calling function
-    for _, module in pairs(modules_to_remove) do self:remove(module) end
-end
-
-function ModuleSet:trim()
-    local module_count, module_limit = self.module_count, self.module_limit
-    -- Return if the module count is within limits
-    if module_count <= module_limit then return end
-
-    local modules_to_remove = {}
-    -- Traverse modules in reverse to trim them off the end
-    for module in self:iterator(nil, self:find_last(), "previous") do
-        -- Remove a whole module if it brings the count to >= limit
-        if (module_count - module.amount) >= module_limit then
-            table.insert(modules_to_remove, module)
-            module_count = module_count - module.amount
-        else  -- Otherwise, diminish the amount on the module appropriately and break
-            local new_amount = module.amount - (module_count - module_limit)
-            module:set_amount(new_amount)
-            break
-        end
-    end
-
-    -- Actually remove superfluous modules; counts updated by calling function
-    for _, module in pairs(modules_to_remove) do self:remove(module) end
 end
 
 
@@ -208,6 +193,10 @@ end
 
 
 function ModuleSet:clear()
+    for module in self:iterator() do
+        Object.unindex(module)
+        module.parent, module.previous, module.next = nil, nil, nil
+    end
     self.first = nil
     self:normalize({effects=true})
 end
@@ -230,27 +219,33 @@ end
 ---@return boolean equals
 function ModuleSet:equals_default(default_data)
     if not default_data then return (self.module_count == 0) end
-    if #default_data ~= self:count() then return false end
-
-    local indexed_default = {}
-    for _, default in pairs(default_data) do
-        indexed_default[default.proto.name] = default
+    local remaining = {}
+    local total = 0
+    for _, entry in ipairs(default_data) do
+        local name, quality = entry.proto.name, entry.quality.name
+        local by_quality = remaining[name] or {}
+        remaining[name] = by_quality
+        by_quality[quality] = (by_quality[quality] or 0) + entry.amount
+        total = total + entry.amount
     end
     for module in self:iterator() do
-        local default = indexed_default[module.proto.name]
-        if not default or default.quality.name ~= module.quality_proto.name
-                or default.amount ~= module.amount then
-            return false
-        end
+        local by_quality, quality = remaining[module.proto.name], module.quality_proto.name
+        if not by_quality or (by_quality[quality] or 0) < module.amount then return false end
+        by_quality[quality] = by_quality[quality] - module.amount
+        total = total - module.amount
     end
-    return true
+    return total == 0
 end
 
 ---@param module_default DefaultModule[]
 function ModuleSet:ingest_default(module_default)
     if not module_default then return end  -- no default to ingest
-    for _, default_module in pairs(module_default) do
-        self:insert(Module.init(default_module.proto, default_module.amount, default_module.quality))
+    local tail = self:find_last()
+    for _, entry in ipairs(module_default) do
+        local module = Module.init(entry.proto, entry.amount, entry.quality)
+        module.parent = self
+        self:_insert(module, tail, "next")
+        tail = module
     end
     -- Compatibility check necessary because the module might not be compatible with the recipe
     self:normalize({compatibility=true, trim=true, sort=true, effects=true})  -- normalize for outdated defaults
@@ -261,9 +256,10 @@ end
 ---@return boolean success
 ---@return string? error
 function ModuleSet:paste(module)
-    if module.proto.simplified or not self:check_compatibility(module.proto--[[@as FPModulePrototype]]) then
+    if module.proto.simplified or module.quality_proto.simplified or module.amount <= 0
+            or not self:check_compatibility(module.proto) then
         return false, "incompatible"
-    elseif self.empty_slots == 0 then
+    elseif self.empty_slots <= 0 then
         return false, "no_empty_slots"
     end
 

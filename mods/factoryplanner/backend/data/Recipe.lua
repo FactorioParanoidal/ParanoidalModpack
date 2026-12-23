@@ -63,16 +63,11 @@ function Recipe:build_temperatures_data()
 
     for _, ingredient in pairs(self.proto.ingredients) do
         if ingredient.type == "fluid" then
-            -- Going in at the temperature a product of the same fluid comes out at would only
-            -- cancel that product out, making the recipe useless, so it isn't offered at all
-            local exclusive_maximum = false
-            for _, product in pairs(self.proto.products) do
-                if product.base_name == ingredient.name and ingredient.amount >= product.amount
-                        and product.temperature == ingredient.maximum_temperature then
-                    exclusive_maximum = true
-                    break
-                end
-            end
+            -- Cancelling the only output makes a reheat pointless. A returned fluid
+            -- alongside other products is a catalyst: even an exact bound is legal.
+            local only = #self.proto.products == 1 and self.proto.products[1]
+            local exclusive_maximum = only and only.base_name == ingredient.name
+                and ingredient.amount >= only.amount and only.temperature == ingredient.maximum_temperature
 
             self.temperature_data[ingredient.name] =
                 lib.temperature.generate_data(ingredient, nil, exclusive_maximum)
@@ -310,7 +305,12 @@ function Recipe:update_effects(force, factory)
     local drill = (machine_proto.prototype_category == "mining_drill")
     if drill and machine_proto.uses_force_mining_productivity_bonus then name = "custom-mining"
     elseif self.proto.productivity_recipe ~= nil then name = self.proto.productivity_recipe
-    else return false end  -- no recipe effects for custom recipes
+    else
+        -- The previous drill may have inherited the force's mining bonus.
+        local changed = self.productivity_effects ~= nil
+        self.productivity_effects = nil
+        return changed
+    end
 
     local productivity = factory:get_productivity_bonus(force, name--[[@cast -nil]])
     if self.productivity_effects and self.productivity_effects.productivity == productivity then
@@ -336,7 +336,7 @@ function Recipe:pack(full)
         proto = prototyper.util.simplify_prototype(self.proto, nil),
         priority_item = (self.priority_item) and
             prototyper.util.simplify_prototype(self.priority_item, "type") or nil,
-        temperatures = self.temperatures
+        temperatures = lib.flib.shallow_copy(self.temperatures)
     }
 end
 
@@ -349,7 +349,7 @@ local function unpack(packed_self, parent)
     unpacked_self.priority_item = packed_self.priority_item
 
     -- Will be automatically unpacked by the validation process
-    unpacked_self.temperatures = packed_self.temperatures
+    unpacked_self.temperatures = lib.flib.shallow_copy(packed_self.temperatures or {})
 
     return unpacked_self
 end

@@ -553,9 +553,9 @@ local function refresh_compact_production(player)
     }
 
     for line in floor:iterator() do -- build the individual lines
-        local relevant_line = (line.class == "Floor") and line.first or line  ---@cast relevant_line Line
+        local relevant_line = lib.gui.defining_line(line)
         -- Lines that produce nothing have nothing to build, so they are left out entirely
-        if relevant_line:get_status() ~= nil then goto skip_line end
+        if not relevant_line or relevant_line:get_status() ~= nil then goto skip_line end
 
         -- Recipe and Checkmark
         local recipe_flow = production_table.add{type="flow", direction="horizontal"}
@@ -708,10 +708,10 @@ end
 ---@param tags ActOnCompactRecipeTags
 ---@param action string
 local function handle_recipe_click(player, tags, action)
-    local line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
-    local relevant_line = (line.class == "Floor") and line.first or line
+    local line, relevant_line = lib.gui.production_row(player, tags.line_id)
+    if not line or not relevant_line then return end
 
-    if action == "open_subfloor" then
+    if action == "open_subfloor" and line.class == "Floor" then
         lib.context.set(player, line--[[@as Floor]])
         refresh_compact_factory(player)
     elseif action == "factoriopedia" then
@@ -905,8 +905,8 @@ factory_listeners.gui = {
             name = "checkmark_compact_line",
             handler = function(player, tags, _)
                 ---@cast tags CheckmarkCompactLineTags
-                local line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
-                local relevant_line = (line.class == "Floor") and line.first or line
+                local _, relevant_line = lib.gui.production_row(player, tags.line_id)
+                if not relevant_line then return end
                 relevant_line.done = not relevant_line.done
                 refresh_compact_factory(player)
             end

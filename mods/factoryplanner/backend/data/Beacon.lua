@@ -19,7 +19,7 @@ script.register_metatable("Beacon", Beacon)
 ---@param parent Line
 ---@param proto (FPBeaconPrototype | FPPackedPrototype)?
 ---@return Beacon
-local function init(parent, proto)
+local function init(parent, proto, unpacking)
     local this_proto = proto or {
         name = "",
         data_type = "beacons",
@@ -37,7 +37,7 @@ local function init(parent, proto)
 
         parent = parent
     }, "Beacon", Beacon)  ---@as Beacon
-    object.module_set = ModuleSet.init(object)
+    if not unpacking then object.module_set = ModuleSet.init(object) end
     return object
 end
 
@@ -62,14 +62,10 @@ end
 
 ---@return double profile_multiplier
 function Beacon:profile_multiplier()
-    if self.amount == 0 then
-        return 0
-    else
-        ---@cast self.proto FPBeaconPrototype
-        local profile_count = #self.proto.profile
-        local index = (self.amount > profile_count) and profile_count or self.amount
-        return self.proto.profile[index]  ---@as double
-    end
+    if self.amount <= 0 then return 0 end
+    local profile = self.proto.profile
+    if not profile or #profile == 0 then return 1 end
+    return profile[math.min(#profile, math.floor(self.amount))] or 0
 end
 
 ---@return double effectivity
@@ -93,7 +89,7 @@ function Beacon:summarize_effects()
     self.total_effects = effects
     self.effects_tooltip = lib.effects.format(effects)
 
-    self.parent:summarize_effects()
+    if self.parent.beacon == self then self.parent:summarize_effects() end
 end
 
 ---@return boolean
@@ -146,7 +142,8 @@ function Beacon:reset(player)
 
     self.proto = beacon_default.proto  ---@as FPBeaconPrototype
     self.quality_proto = beacon_default.quality
-    if beacon_default.beacon_amount then self.amount = beacon_default.beacon_amount end
+    if self:is_mono_beacon() then self.amount = 1
+    elseif beacon_default.beacon_amount then self.amount = beacon_default.beacon_amount end
 
     self.module_set:clear()
     if beacon_default.modules then self.module_set:ingest_default(beacon_default.modules) end
@@ -159,13 +156,15 @@ end
 function Beacon:paste(object)
     if object.class == "Beacon" then
         ---@cast object Beacon
+        -- Test the candidate on the destination before replacing the old beacon.
+        if not self.parent:uses_beacon_effects() or object.proto.simplified
+                or object.quality_proto.simplified then return false, "incompatible" end
+        object.parent = self.parent
+        object.module_set:normalize({compatibility=true, trim=true})
+        if not object.module_set.first then return false, "incompatible" end
+        object.valid, object.module_set.valid = true, true
         self.parent:set_beacon(object)
-        if not object.module_set.first then
-            self.parent:set_beacon(nil)
-            return false, "incompatible"
-        else
-            return true, nil
-        end
+        return true, nil
     elseif object.class == "Module" and self.module_set ~= nil and not self.proto.simplified then
         ---@cast object Module
         -- Only allow modules to be pasted if this is a non-fake beacon
@@ -204,7 +203,7 @@ end
 ---@return Beacon machine
 local function unpack(packed_self, parent)
     -- Prototypes are unpacked at validate
-    local unpacked_self = init(parent, packed_self.proto)
+    local unpacked_self = init(parent, packed_self.proto, true)
     unpacked_self.quality_proto = packed_self.quality_proto
 
     unpacked_self.amount = packed_self.amount
@@ -218,7 +217,7 @@ end
 ---@param player LuaPlayer
 ---@return Beacon clone
 function Beacon:clone(player)
-    local clone = unpack(self:pack(false), self.parent)
+    local clone = Object.detached(unpack, self:pack(false), self.parent)
     clone:validate(player)
     return clone
 end
@@ -236,12 +235,11 @@ function Beacon:validate(player)
     -- Can't be valid with an invalid parent
     self.valid = self.parent.valid and self.valid
 
+    if self.valid and self:is_mono_beacon() then self.amount = 1 end
     if self.valid then
         self.valid = self.parent:uses_beacon_effects() and self.valid
         self.valid = self.module_set:validate(player) and self.valid
     end
-
-    if self.valid and self:is_mono_beacon() then self.amount = 1 end
 
     return self.valid
 end
@@ -261,11 +259,10 @@ function Beacon:repair(player)
     end
 
     if self.valid then
-        self.module_set:repair(player)  -- always becomes valid
+        if self:is_mono_beacon() then self.amount = 1 end
+        self.module_set:repair(player)
         if self.module_set.module_count == 0 then self.valid = false end
     end
-
-    if self.valid and self:is_mono_beacon() then self.amount = 1 end
 
     return self.valid
 end

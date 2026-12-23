@@ -80,8 +80,9 @@ end
 function Module:paste(object)
     if object.class == "Module" then
         ---@cast object Module
-        if self.proto.simplified or self.quality_proto.simplified or object.proto.simplified or
-           not self.parent:check_compatibility(object.proto--[[@as FPModulePrototype]]) then
+        if self.proto.simplified or self.quality_proto.simplified or object.proto.simplified
+                or object.quality_proto.simplified or object.amount <= 0
+                or not self.parent:check_compatibility(object.proto) then
             return false, "incompatible"
         end
 
@@ -104,7 +105,8 @@ function Module:paste(object)
                 existing_module:set_amount(existing_module.amount + added_amount)
                 parent:remove(self)
             else
-                object:set_amount(math.min(object.amount, self.amount))
+                object.amount = math.min(object.amount, self.amount)
+                object:summarize_effects()
                 parent:replace(self, object)
             end
 
@@ -157,7 +159,8 @@ function Module:validate(player)
     self.valid = (not self.quality_proto.simplified) and self.valid
 
     -- Can't be valid with an invalid parent
-    self.valid = self.parent.parent.valid and self.parent.valid and self.valid
+    -- The set itself is still being validated and can carry an obsolete failure.
+    self.valid = self.parent.parent.valid and self.valid
 
     -- Check whether the module is still compatible with its machine or beacon
     if self.valid then self.valid = self.parent:check_compatibility(self.proto--[[@as FPModulePrototype]]) end

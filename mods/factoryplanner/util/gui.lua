@@ -149,6 +149,34 @@ function _gui.run_refresh(player, trigger)
 end
 
 
+-- A subfloor can itself start with an imported subfloor. Follow only the
+-- defining branch, as the solver does; a sibling cannot stand in for it.
+---@param row LineObject?
+---@return Line?
+function _gui.defining_line(row)
+    while row and row.class == "Floor" do row = row.first end
+    if row and row.class == "Line" then return row end
+end
+
+-- Keep structural actions on the displayed row and recipe actions on its leaf.
+---@param player LuaPlayer
+---@param id ObjectID
+---@param expanded boolean?
+---@return LineObject? row
+---@return Line? recipe_line
+function _gui.production_row(player, id, expanded)
+    local row = OBJECT_INDEX[id]  ---@as LineObject?
+    if not row or (row.class ~= "Line" and row.class ~= "Floor") then return nil, nil end
+    local current = lib.context.get(player, "Floor")
+    if not current then return nil, nil end
+    local parent = row.parent
+    if expanded and parent ~= current and lib.globals.preferences(player).fold_out_subfloors then
+        while parent and parent ~= current and parent.class == "Floor" do parent = parent.parent end
+    end
+    if parent ~= current then return nil, nil end
+    return row, _gui.defining_line(row)
+end
+
 _gui.held_object_triggers = {
     District = "districts_box",
     Factory = "factory_list",

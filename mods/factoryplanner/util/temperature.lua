@@ -16,8 +16,10 @@ end
 ---@return string
 ---@return float
 function _temperature.name_split(name)
-    local chunks = lib.split_string(name, "|")
-    return chunks[1]--[[@as string]], chunks[2]  ---@as float
+    -- Only the suffix is numeric. A prototype name can itself be numeric.
+    local base, suffix = name:match("^(.*)|([^|]+)$")
+    if base and tonumber(suffix) then return base, tonumber(suffix) end
+    return name, nil
 end
 
 --- An exclusive bound rejects the bound itself. Fuels burned for their heat need this on their
@@ -45,7 +47,7 @@ function _temperature.generate_data(ingredient, exclusive_minimum, exclusive_max
     end
 
     local applicable_values = {}
-    for _, fluid_proto in pairs(TEMPERATURE_MAP[ingredient.name]) do
+    for _, fluid_proto in pairs(TEMPERATURE_MAP[ingredient.name] or {}) do
         local temperature = fluid_proto.temperature
         local above_min = (min_temp == nil) or (temperature > min_temp)
             or (temperature == min_temp and not exclusive_minimum)
@@ -72,23 +74,17 @@ end
 ---@return number? default
 function _temperature.determine_applicable_default(player, ingredient, applicable_values, excluded)
     local preferences = lib.globals.preferences(player)
-    local defaults = preferences.default_temperatures[ingredient.name]
-
-    local candidates = applicable_values
-    if excluded ~= nil then
-        candidates = {}
-        for _, value in pairs(applicable_values) do
-            if value ~= excluded then table.insert(candidates, value) end
+    local defaults = preferences.default_temperatures[ingredient.name] or {}
+    local allowed, count, last = {}, 0, nil
+    for _, value in ipairs(applicable_values) do
+        if value ~= excluded and not allowed[value] then
+            allowed[value], count, last = true, count + 1, value
         end
     end
-
-    -- No preference to apply when there's no choice left to make
-    if #candidates == 1 then return candidates[1] end
-
-    for _, default in pairs(defaults) do
-        for _, value in pairs(candidates) do
-            if default == value then return default end
-        end
+    if count <= 1 then return last end
+    -- Preserve the user's preference order, not catalogue or hash order.
+    for _, default in ipairs(defaults) do
+        if allowed[default] then return default end
     end
 
     return nil

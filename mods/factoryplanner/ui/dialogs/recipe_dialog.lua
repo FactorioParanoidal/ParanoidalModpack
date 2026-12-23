@@ -1,3 +1,4 @@
+local Object = require("backend.data.Object")
 local Line = require("backend.data.Line")
 
 local RECIPES_PER_ROW = 6
@@ -47,16 +48,12 @@ local function match_recipes(player, modal_data, proto)
             local recipe = prototyper.util.find("recipes", recipe_id, nil)  ---@as FPRecipePrototype
             local force_recipe = force_recipes[recipe.name]
 
-            if recipe.custom then
+            if recipe.custom or force_recipe ~= nil then
                 local recipe_enabled = lib.availability.is_recipe_unlocked(force, recipe, unlock_cache)
-                table.insert(relevant_recipes, {proto=recipe, enabled=recipe_enabled})
-                if not recipe_enabled then counts.disabled = counts.disabled + 1 end
-
-            elseif force_recipe ~= nil then  -- only add recipes that exist on the current force
-                local recipe_enabled, recipe_hidden = lib.availability.is_recipe_unlocked(force, recipe), recipe.hidden
+                local recipe_hidden = recipe.hidden
                 local recipe_should_show, overwrite = lib.availability.is_recipe_available(force, recipe)
 
-                if overwrite == nil then  -- user preferences don't apply to overwritten recipes
+                if not recipe.custom and overwrite == nil then  -- preserve custom and overwritten recipes
                     local user_disabled = (preferences.ignore_barreling_recipes and recipe.barreling)
                         or (preferences.ignore_recycling_recipes and recipe.recycling)
                     -- Only blame the preferences for recipes that would otherwise have shown up
@@ -110,17 +107,24 @@ end
 ---@return boolean success
 local function attempt_adding_line(player, recipe_id, modal_data)
     local recipe_proto = prototyper.util.find("recipes", recipe_id, nil)  ---@as FPRecipePrototype
-    local line = Line.init(recipe_proto)
+    local factory = lib.context.get(player, "Factory")
+    if not recipe_proto or not factory or factory.archived or not factory.valid then return false end
+    local relative_object = OBJECT_INDEX[modal_data.add_after_line_id]
+    if modal_data.add_after_line_id and not relative_object then return false end
+    local floor = relative_object and relative_object.parent or lib.context.get(player, "Floor")
+    if not floor or lib.get_ancestor(floor, "Factory") ~= factory then return false end
+    local origin = OBJECT_INDEX[modal_data.recipe_id or modal_data.fuel_id]
+    if (modal_data.recipe_id or modal_data.fuel_id) and (not origin
+            or lib.get_ancestor(origin, "Factory") ~= factory) then return false end
 
-    -- If finding a machine fails, this line is invalid
-    if line:change_machine_to_default(player) == false then
+    local line = Object.detached(function()
+        local candidate = Line.init(recipe_proto)
+        if candidate:change_machine_to_default(player) then return candidate end
+    end)
+    if not line then
         lib.cursor.create_flying_text(player, {"fp.error_no_compatible_machine", recipe_proto.localised_name})
         return false
     else
-        local relative_object = OBJECT_INDEX[modal_data.add_after_line_id--[[@cast -nil]]]  ---@as LineObject?
-        local floor = (relative_object and relative_object.parent or lib.context.get(player, "Floor"))  ---@as Floor
-        floor:insert(line, relative_object, "next")  -- if not relative, insert uses last line
-
         local requested_proto = nil
         if modal_data.temperature then  -- fold in selected temperature if this is a base_fluid dialog
             local name = lib.temperature.name_with(modal_data.base_fluid--[[@cast -nil]].name, modal_data.temperature)
@@ -128,13 +132,17 @@ local function attempt_adding_line(player, recipe_id, modal_data)
         else
             requested_proto = prototyper.util.find("items", modal_data.product_id, modal_data.category_id)
         end  ---@cast requested_proto FPItemPrototype
+        if not requested_proto then return false end
+        floor:insert(line, relative_object, "next")
 
         -- Apply default as appropriate. The picker offers recipes that only produce the requested
         -- fluid at some temperatures, so the recipe needs to know which one was asked for.
         local produced = (modal_data.production_type == "produce") and requested_proto or nil
         line.recipe:apply_temperature_defaults(player, produced)
 
-        line.machine:reset(player)
+        -- The machine and fuel are already the selected defaults (or a compatible fallback).
+        local default = defaults.get(player, "machines", line.machine.proto.combined_category)
+        line.machine.module_set:ingest_default(default.modules)
         line:setup_beacon(player)
 
         -- Set ingredient temperature if this is a base_fluid dialog

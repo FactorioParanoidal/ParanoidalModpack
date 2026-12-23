@@ -1,3 +1,4 @@
+local Object = require("backend.data.Object")
 local Realm = require("backend.data.Realm")
 
 local loader = require("backend.handlers.loader")
@@ -281,7 +282,11 @@ listeners.game = {
             if ui_state and ui_state.modal_dialog_type == "import" then
                 lib.porter.discard_import(ui_state.modal_data)
             end
-            for district in player_table.realm:iterator() do player_table.realm:remove(district) end
+            local realm = player_table.realm
+            if realm then
+                for district in realm:iterator() do realm:remove(district) end
+                Object.unindex(realm)
+            end
         end
         lib.nth_tick.cancel_player(index)
         storage.players[index] = nil
@@ -296,14 +301,17 @@ listeners.game = {
         -- Players brought along keep factories built against the force they left
         local running_tick = game.tick + 1  ---@type MapTick?
         for _, player in pairs(event.destination.players) do
-            local realm = lib.globals.player_table(player).realm
-            running_tick = realm:refresh_lines(player, running_tick)
+            local player_table = storage.players[player.index]
+            local realm = player_table and player_table.realm
+            if realm then running_tick = realm:refresh_lines(player, running_tick) end
         end
     end),
     on_player_changed_force = (function(event)
-        local player = game.get_player(event.player_index)  ---@cast player -nil
-        local realm = lib.globals.player_table(player).realm
-        realm:refresh_lines(player, (game.tick + 1))
+        local player = game.get_player(event.player_index)
+        local player_table = storage.players[event.player_index]
+        if player and player_table and player_table.realm then
+            player_table.realm:refresh_lines(player, game.tick + 1)
+        end
     end)
 }
 

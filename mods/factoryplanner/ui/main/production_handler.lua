@@ -1,3 +1,4 @@
+local Object = require("backend.data.Object")
 local Floor = require("backend.data.Floor")
 local Beacon = require("backend.data.Beacon")
 local SimpleItem = require("backend.data.SimpleItem")
@@ -9,10 +10,12 @@ local function place_line(player, tags, _)
     local ui_state = lib.globals.ui_state(player)
     local held_line = OBJECT_INDEX[ui_state.held_object_id]  ---@as LineObject
     local relative_line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
-    local floor = relative_line.parent  ---@as Floor
-
+    ui_state.held_object_id = nil
+    if not relative_line or not held_line or relative_line == held_line then return end
+    local floor = relative_line.parent
+    if not floor or held_line.parent ~= floor or floor.class ~= "Floor"
+            or lib.get_ancestor(floor, "Factory") ~= lib.context.get(player, "Factory") then return end
     floor:move(held_line, relative_line, tags.direction)
-    ui_state.held_object_id = nil  -- consume the held object
 
     solver.update(player)
     lib.gui.run_refresh(player, "production")
@@ -34,8 +37,8 @@ end
 ---@param tags ActOnLineObjectRecipe
 ---@param action string
 local function handle_line_recipe_click(player, tags, action)
-    local line = OBJECT_INDEX[tags.line_id]  ---@as Line
-    local relevant_line = (line.class == "Floor") and line.first or line
+    local line, relevant_line = lib.gui.production_row(player, tags.line_id, true)
+    if not line or not relevant_line then return end
 
     if action == "open_subfloor" then
         local new_context = line  ---@as LineObject
@@ -90,6 +93,7 @@ end
 ---@param action string
 local function handle_machine_click(player, tags, action)
     local machine = OBJECT_INDEX[tags.machine_id]  ---@as Machine
+    if not machine or not machine.parent or machine.parent.machine ~= machine then return end
     local line = machine.parent
 
     if action == "pipette" then
@@ -115,6 +119,7 @@ end
 ---@param event EventData.on_gui_click
 local function handle_module_add(player, tags, event)
     local object = OBJECT_INDEX[tags.object_id]  ---@as Machine | Beacon
+    if not object or not object.parent then return end
 
     if event.shift then  -- paste
         lib.clipboard.paste(player, object)
@@ -132,6 +137,7 @@ end
 ---@param action string
 local function handle_beacon_click(player, tags, action)
     local beacon = OBJECT_INDEX[tags.beacon_id]  ---@as Beacon
+    if not beacon or not beacon.parent or beacon.parent.beacon ~= beacon then return end
     local line = beacon.parent
 
     if action == "pipette" then
@@ -165,8 +171,9 @@ end
 local function handle_beacon_add(player, tags, event)
     local line = OBJECT_INDEX[tags.line_id]  ---@as Line
 
+    if not line or line.beacon or not line:uses_beacon_effects() then return end
     if event.shift then  -- paste
-        local dummy_beacon = Beacon.init(line)
+        local dummy_beacon = Object.detached(Beacon.init, line)
         lib.clipboard.paste(player, dummy_beacon)
     else
         lib.gui.open_dialog(player, {dialog="beacon", modal_data={line_id=line.id}})
@@ -178,6 +185,7 @@ end
 ---@param action string
 local function handle_module_click(player, tags, action)
     local module = OBJECT_INDEX[tags.module_id]  ---@as Module
+    if not module or not module.parent then return end
 
     if action == "edit" then
         local line = module.parent.parent.parent
@@ -220,8 +228,11 @@ end
 ---@param action string
 local function handle_item_click(player, tags, action)
     local line = OBJECT_INDEX[tags.line_id]  ---@as LineObject
-    local item_list = (tags.flags.catalyst) and line--[[@as Line]].recipe.catalysts or line
-    local item = item_list[tags.item_category .. "s"][tags.item_index]
+    if not line or not line.parent then return end
+    local item_list = tags.flags.catalyst and line.recipe.catalysts or line
+    local items = item_list[tags.item_category .. "s"]
+    local item = items and items[tags.item_index]
+    if not item then return end
     local amount
     if tags.flags.catalyst then
         amount = item.amount * line--[[@as Line]].production_ratio
@@ -302,6 +313,7 @@ end
 ---@param action string
 local function handle_fuel_click(player, tags, action)
     local fuel = OBJECT_INDEX[tags.fuel_id]  ---@as Fuel
+    if not fuel or not fuel.parent or fuel.parent.fuel ~= fuel then return end
     local line = fuel.parent.parent
 
     if action == "add_producing_recipe" or action == "add_recipe_below" then
@@ -312,6 +324,7 @@ local function handle_fuel_click(player, tags, action)
             proto = prototyper.util.find("items", fuel:get_name_with_temperature(), "fluid")
             -- If a no-temperature fluid is passed, it'll show all compatible temperatures/recipes
         end  ---@cast proto FPItemPrototype
+        if not proto then return end
 
         lib.gui.open_dialog(player, {dialog="recipe", modal_data={fuel_id=fuel.id,
             add_after_line_id=add_after_line_id, production_type="produce",
@@ -526,23 +539,22 @@ listeners.gui = {
     on_gui_checked_state_changed = {
         {
             name = "checkmark_line",
-            handler = function(_, tags, _)
+            handler = function(player, tags, _)
                 ---@cast tags CheckmarkLineTags
-                local line = OBJECT_INDEX[tags.line_id]  ---@as Line
-                local relevant_line = (line.class == "Floor") and line.first or line
-                relevant_line.done = not relevant_line.done
+                local _, relevant_line = lib.gui.production_row(player, tags.line_id, true)
+                if relevant_line then relevant_line.done = not relevant_line.done end
             end
         }
     },
     on_gui_text_changed = {
         {
             name = "line_comment",
-            handler = function(_, tags, event)
+            handler = function(player, tags, event)
                 ---@cast tags LineCommentTags
                 ---@cast event EventData.on_gui_text_changed
-                local line = OBJECT_INDEX[tags.line_id]  ---@as Line
-                local relevant_line = (line.class == "Floor") and line.first or line
-                relevant_line.comment = event.element.text
+                local _, relevant_line = lib.gui.production_row(player, tags.line_id, true)
+                if not relevant_line or not event.element.valid then return end
+                if relevant_line.class == "Line" then relevant_line.comment = event.element.text end
             end
         }
     }

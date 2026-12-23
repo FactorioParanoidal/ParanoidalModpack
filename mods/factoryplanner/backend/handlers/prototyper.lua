@@ -177,7 +177,9 @@ end
 ---@param category_designation CategoryDesignation?
 ---@return FPPackedPrototype
 function prototyper.util.simplify_prototype(prototype, category_designation)
-    return {name = prototype.name, category = prototype[category_designation],
+    local category = prototype[category_designation]
+    if prototype.simplified then category = prototype.category end
+    return {name = prototype.name, category = category,
         data_type = prototype.data_type, simplified = true}
 end
 

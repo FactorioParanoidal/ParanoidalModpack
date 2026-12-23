@@ -1,3 +1,5 @@
+local Object = require("backend.data.Object")
+
 ---@class MachineDialogModalData: ModuleConfiguratorModalData
 ---@field machine_id ObjectID
 ---@field object Machine
@@ -192,14 +194,13 @@ local function handle_machine_choice(player, _, event)
     local new_machine_proto = prototyper.util.find("machines", elem_value.name, machine.proto.combined_category)
     local new_quality_proto = prototyper.util.find("qualities", elem_value.quality, nil)
 
-    -- Can't use Line:change_machine_to_proto() as that modifies the line, which we can't do
-    machine.proto = new_machine_proto
-    machine.quality_proto = new_quality_proto
-    machine:normalize_fuel(player)
-    machine.module_set:normalize({compatibility=true, trim=true, effects=true})
-
-    -- Make sure the line's beacon is removed if this machine no longer supports it
-    if not machine.parent:uses_beacon_effects() then machine.parent:set_beacon(nil) end
+    if not new_machine_proto or not new_quality_proto
+            or not machine.parent:is_machine_compatible(new_machine_proto)
+            or not lib.availability.is_machine_available(player.force, new_machine_proto) then
+        event.element.elem_value = machine:elem_value()
+        return
+    end
+    machine.parent:change_machine_to_proto(player, new_machine_proto, new_quality_proto)
 
     refresh_fuel_frame(player)
     module_configurator.refresh_modules_flow(player, false)
@@ -211,6 +212,7 @@ end
 local function handle_fuel_choice(player, _, event)
     local modal_data = lib.globals.modal_data(player)  ---@as MachineDialogModalData
     local machine = modal_data.object  ---@cast machine.fuel -nil
+    if not machine.fuel or not machine.proto.burner then return end
     local elem_value = event.element.elem_value  ---@as string
 
     if not elem_value then
@@ -221,6 +223,7 @@ local function handle_fuel_choice(player, _, event)
 
     local combined_category = machine.proto.burner--[[@cast -nil]].combined_category
     local proto = prototyper.util.find("fuels", elem_value, combined_category)  ---@as FPFuelPrototype
+    if not proto then event.element.elem_value = machine.fuel.proto.name; return end
     machine.fuel:set_proto(proto, player)
 
     refresh_defaults_buttons(player)
@@ -255,15 +258,24 @@ end
 local function close_machine_dialog(player, action)
     local modal_data = lib.globals.modal_data(player)  ---@as MachineDialogModalData
     local machine, line = modal_data.object, modal_data.line
+    if OBJECT_INDEX[line.id] ~= line or line.machine ~= machine then
+        Object.unindex(modal_data.machine_backup)
+        Object.unindex(modal_data.beacon_backup)
+        return
+    end
 
     if action == "submit" then
+        Object.unindex(modal_data.machine_backup)
+        Object.unindex(modal_data.beacon_backup)
         machine.module_set:normalize({sort=true})
 
         solver.update(player)
         lib.gui.run_refresh(player, "production")
 
     else  -- action == "cancel"
+        Object.unindex(machine)
         line.machine = modal_data.machine_backup
+        Object.publish(line.machine)
         line.machine.module_set:normalize({effects=true})
         line:set_beacon(modal_data.beacon_backup)
         -- Need to refresh so the buttons have the 'new' backup machine for further actions

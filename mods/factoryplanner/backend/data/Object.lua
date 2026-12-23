@@ -19,12 +19,49 @@ local defer_index = false
 
 -- A preview owns its objects until it is inserted into a district. Keep the existing
 -- index readable to the callback, but do not publish partial or abandoned objects.
-function Object.try_without_index(callback)
+function Object.try_without_index(callback, ...)
     local previous = defer_index
     defer_index = true
-    local ok, err = pcall(callback)
+    local ok, result = pcall(callback, ...)
     defer_index = previous
-    return ok, err
+    return ok, result
+end
+
+-- Temporary clipboard and dialog objects need IDs, not permanent index entries.
+function Object.detached(constructor, ...)
+    local ok, result = Object.try_without_index(constructor, ...)
+    if not ok then error(result, 0) end
+    return result
+end
+
+function Object.publish(object)
+    if object and OBJECT_INDEX and not defer_index and OBJECT_INDEX[object.id] ~= object then
+        object:index()
+    end
+end
+
+-- Mirror the ownership edges followed by :index(), not references into the
+-- surrounding plan, cached solver data, prototypes or a detached clipboard.
+local owned = {
+    District = {"item_set"}, Factory = {"top_floor"},
+    Line = {"recipe", "machine", "beacon"}, Machine = {"fuel", "module_set"},
+    Beacon = {"module_set"}
+}
+function Object.unindex(object)
+    if not object or not OBJECT_INDEX or OBJECT_INDEX[object.id] ~= object then return end
+    OBJECT_INDEX[object.id] = nil
+    local fields = owned[object.class]
+    if fields then
+        for _, name in ipairs(fields) do
+            local child = object[name]
+            if child and (not child.parent or child.parent == object) then Object.unindex(child) end
+        end
+    end
+    local child = object.first
+    while child and child.parent == object do
+        Object.unindex(child)
+        child = child.next
+    end
 end
 
 ---@param data table
@@ -95,6 +132,8 @@ end
 ---@param relative_object Object?
 ---@param direction NeighbourDirection?
 function methods:_insert(new_object, relative_object, direction)
+    if self == new_object or new_object == relative_object then return end
+    if OBJECT_INDEX and OBJECT_INDEX[self.id] == self then Object.publish(new_object) end
     new_object.next, new_object.previous = nil, nil
 
     if self.first == nil then
@@ -126,29 +165,30 @@ end
 ---@protected
 ---@param object Object
 function methods:_remove(object)
-    if object.previous == nil then
-        self.first = object.next
-        if object.next then object.next.previous = nil end
+    local previous, following = object.previous, object.next
+    if previous then
+        previous.next = following
     else
-        object.previous.next = object.next
-        if object.next then object.next.previous = object.previous end
+        self.first = following
     end
+    if following then following.previous = previous end
+    -- Move and shift retain the parent and hence the published subtree.
+    if not object.parent then Object.unindex(object) end
+    object.next, object.previous = nil, nil
 end
 
 ---@protected
 ---@param object Object
 ---@param new_object Object
 function methods:_replace(object, new_object)
-    if object.previous == nil then
-        self.first = new_object
-    else
-        new_object.previous = object.previous
-        object.previous.next = new_object
-    end
-    if object.next then
-        new_object.next = object.next
-        object.next.previous = new_object
-    end
+    if object == new_object then return end
+    -- A promoted child has already been reparented and must survive the old floor.
+    Object.unindex(object)
+    new_object.previous, new_object.next = object.previous, object.next
+    if object.previous then object.previous.next = new_object else self.first = new_object end
+    if object.next then object.next.previous = new_object end
+    object.next, object.previous = nil, nil
+    if OBJECT_INDEX and OBJECT_INDEX[self.id] == self then Object.publish(new_object) end
 end
 
 
@@ -248,24 +288,22 @@ end
 ---@protected
 ---@param comparator function
 function methods:_sort(comparator)
-    local next_object = self.first  ---@type Object?
-    self.first = nil  -- clear to re-insert into below
-
-    while next_object ~= nil do
-        local current_object = next_object
-        next_object = next_object.next
-
-        local inserted = false
-        for object in self:_iterator() do
-            if comparator(object, current_object) then
-                self:_insert(current_object, object, "previous")
-                inserted = true
-                break
-            end
-        end
-        if not inserted then  -- first or last element
-            self:_insert(current_object)
-        end
+    if not self.first or not self.first.next then return end
+    local list, positions = {}, {}
+    for object in self:_iterator() do
+        list[#list + 1] = object
+        positions[object] = #list
+    end
+    -- Existing comparators say when the second object belongs before the
+    -- first. Retain insertion order on ties, independent of table.sort stability.
+    table.sort(list, function(a, b)
+        if comparator(b, a) then return true end
+        if comparator(a, b) then return false end
+        return positions[a] < positions[b]
+    end)
+    self.first = list[1]
+    for index, object in ipairs(list) do
+        object.previous, object.next = list[index - 1], list[index + 1]
     end
 end
 
@@ -327,8 +365,8 @@ function methods:_repair(player, pivot)
     for object in self:_iterator(nil, pivot) do
         if not object.valid and not object:repair(player) then
             local parent = object.parent  ---@as Object & ObjectMethods
-            parent:_remove(object)
             object.parent = nil
+            parent:_remove(object)
         end
     end
 end

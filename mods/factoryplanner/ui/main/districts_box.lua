@@ -9,6 +9,8 @@ local function save_district_name(player, tags, _)
     local district_elements = main_elements.districts_box[tags.district_id]
 
     local district = OBJECT_INDEX[tags.district_id]  ---@as District
+    if not district or district.parent ~= lib.globals.player_table(player).realm or not district_elements
+            or not district_elements.name_textfield.valid then return end
     district.name = district_elements.name_textfield.text
     district_elements.name_label.caption = district.name  -- saves the refresh
 
@@ -23,11 +25,14 @@ end
 ---@param event EventData.on_gui_selection_state_changed
 local function change_district_location(player, tags, event)
     local district = OBJECT_INDEX[tags.district_id]  ---@as District
-    local location_proto_id = event.element.selected_index
-    district.location_proto = prototyper.util.find("locations", location_proto_id, nil)  ---@as FPLocationPrototype
-
+    if not district or district.parent ~= lib.globals.player_table(player).realm then return end
+    local location = prototyper.util.find("locations", event.element.selected_index, nil)
+    if not location or location == district.location_proto then return end
+    district.location_proto = location
+    district.needs_refresh = true
     for factory in district:iterator() do
         factory.top_floor:reset_location()
+        factory:clear_solver_cache()
         solver.update(player, factory)
     end
     lib.gui.run_refresh(player, "all")
@@ -39,7 +44,16 @@ end
 local function handle_item_button_click(player, tags, action)
     local item = OBJECT_INDEX[tags.item_id]  ---@as DistrictItem
 
+    if not item or not item.parent then return end
     if action == "create_factory" then  -- only on net ingredients
+        local district = OBJECT_INDEX[tags.district_id]
+        if not district then
+            for candidate in lib.globals.player_table(player).realm:iterator() do
+                if candidate.item_set == item.parent then district = candidate; break end
+            end
+        end
+        if not district or district.item_set ~= item.parent or district.parent ~= lib.globals.player_table(player).realm then return end
+        lib.context.set(player, district, true)
         local factory = factory_list.add_factory(player, nil, item.proto)
         local top_level_item = FactoryItem.init(item.proto, "product")
         top_level_item.definition = {type="amount", amount=item.abs_diff}
@@ -289,6 +303,8 @@ local function refresh_districts_box(player)
     if not visible then return end
 
     main_flow.clear()
+    -- All per-district controls belonged to the old children of main_flow.
+    main_elements.districts_box = {main_flow=main_flow}
     local location_items = {}  ---@type LocalisedString[]
     for _, proto in pairs(storage.prototypes.locations) do
         table.insert(location_items, {"", "[img=" .. proto.sprite .. "] ", proto.localised_name})
@@ -340,8 +356,9 @@ listeners.gui = {
                 local held_district = OBJECT_INDEX[ui_state.held_object_id]  ---@as District
                 local relative_district = OBJECT_INDEX[tags.district_id]  ---@as District
 
+                ui_state.held_object_id = nil
+                if not relative_district or relative_district.parent ~= lib.globals.player_table(player).realm then return end
                 relative_district.parent:move(held_district, relative_district, tags.direction)
-                ui_state.held_object_id = nil  -- consume the held object
 
                 lib.gui.run_refresh(player, "districts_box")
                 lib.gui.run_refresh(player, "district_list")
@@ -363,6 +380,7 @@ listeners.gui = {
                 ---@cast tags EditDistrictNameTags
                 local main_elements = lib.globals.main_elements(player)
                 local district_elements = main_elements.districts_box[tags.district_id]
+                if not district_elements or not district_elements.name_flow.valid then return end
                 district_elements.name_flow.visible = false
                 district_elements.edit_flow.visible = true
             end
@@ -376,6 +394,7 @@ listeners.gui = {
             handler = function(player, tags, _)
                 ---@cast tags ToggleDistrictItemsTags
                 local district = OBJECT_INDEX[tags.district_id]  ---@as District
+                if not district or district.parent ~= lib.globals.player_table(player).realm then return end
                 district.collapsed = not district.collapsed
 
                 lib.gui.run_refresh(player, "districts_box")
@@ -387,6 +406,7 @@ listeners.gui = {
                 ---@cast tags DeleteDistrictToggleTags
                 local main_elements = lib.globals.main_elements(player)
                 local district_elements = main_elements.districts_box[tags.district_id]
+                if not district_elements or not district_elements.delete_toggle.valid then return end
                 district_elements.delete_toggle.visible = false
                 district_elements.delete_confirm.visible = true
             end
@@ -399,14 +419,13 @@ listeners.gui = {
 
                 local main_elements = lib.globals.main_elements(player)
                 local district_elements = main_elements.districts_box[tags.district_id]
-                district_elements.delete_toggle.visible = true
-                district_elements.delete_confirm.visible = false
-
-                -- Removal will always find an alterantive because there always exists at least one District
-                local adjacent_district = lib.context.remove(player, district)  ---@as District
+                if not district or district.parent ~= lib.globals.player_table(player).realm
+                        or not (district.next or district.previous) or not district_elements
+                        or not district_elements.delete_confirm.valid or not district_elements.delete_confirm.visible then return end
+                local selected = lib.context.get(player, "District")
+                local adjacent_district = lib.context.remove(player, district)
                 district.parent:remove(district)
-
-                lib.context.set(player, adjacent_district)
+                if selected == district or not selected then lib.context.set(player, adjacent_district) end
                 lib.gui.run_refresh(player, "all")
             end
         },
