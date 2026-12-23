@@ -175,6 +175,16 @@ local env = {
 	setting = setting,
 }
 
+-- Angel's optional Bob variants retain their unprefixed 1.x entity IDs.
+-- Use the declared pairs, not a prefix rule for unrelated resources.
+local bob_cores = {}
+if mods["angelsinfiniteores"] and mods["bobores"] then
+	for _, suffix in ipairs({"bauxite-ore", "cobalt-ore", "gem-ore", "gold-ore", "lead-ore", "nickel-ore",
+		"quartz", "rutile-ore", "silver-ore", "thorium-ore", "tin-ore", "zinc-ore"}) do
+		bob_cores["bob-" .. suffix] = "infinite-" .. suffix
+	end
+end
+
 local function collision_size(resource)
 	local box = resource.collision_box
 	if not box then return 1 end
@@ -364,7 +374,7 @@ local function build_planet(planet_name, config, ignored)
 	-- per-resource values (index order)
 	local V = {a = {}, liq = {}, smin = {}, sspan = {}, smean = {}, R = {}, Rspan = {}, minA = {}, multiC = {},
 		partner = {}, infC = {}, infMin = {}, infR = {}, spacing = {}, geo = {}, geoname = {}, dw = {}}
-	local radius_sum, ore_count = 0, 0
+	local radius_sum, ore_count, cores = 0, 0, {}
 	for k, name in ipairs(list) do
 		local cfg = config[name]
 		local control = cfg.autoplace_name or name
@@ -423,8 +433,10 @@ local function build_planet(planet_name, config, ignored)
 		end
 		-- infinite variant in the core
 		local infinite = "infinite-" .. name
+		if bob_cores[name] and not env.has(infinite) and not index[name:sub(5)] then infinite = bob_cores[name] end
 		local inf = not liquid and not ignored[infinite] and env.has(infinite) and data.raw.resource[infinite]
 		if inf then
+			cores[name] = infinite
 			-- core radius in field radii; RSO: metaball force above the threshold
 			V.infC[k] = fmt("(%s * %s * %s)", num(C.infinite_core * math.sqrt(1 - threshold)), slider(infinite, "size"), enabled(infinite))
 			V.infMin[k] = inf.minimum or 1
@@ -937,7 +949,7 @@ local function build_planet(planet_name, config, ignored)
 			end
 			expression(P("iprob" .. k), iprob)
 			expression(P("irich" .. k), irich)
-			names["infinite-" .. name] = {P("iprob" .. k), P("irich" .. k)}
+			names[cores[name]] = {P("iprob" .. k), P("irich" .. k)}
 		end
 	end
 
@@ -945,7 +957,7 @@ local function build_planet(planet_name, config, ignored)
 	for _, e in ipairs(enemies) do enemy_names[#enemy_names + 1] = e.name end
 	local managed = {}
 	for name in pairs(names) do managed[name] = true end
-	return names, enemies, {prefix = p, region = REGION, resources = list, managed = managed, enemies = enemy_names, forms = forms}
+	return names, enemies, {prefix = p, region = REGION, resources = list, managed = managed, cores = cores, enemies = enemy_names, forms = forms}
 end
 
 -- autoplace of an enemy prototype placed by RSO: before trees and rocks ("a[tree]", "a[doodad]")
@@ -986,6 +998,13 @@ return function(ignored_resources, ignored_planets, preserve_resource)
 						autoplace.probability_expression = pair[1]
 						autoplace.richness_expression = pair[2]
 						autoplace.local_expressions, autoplace.local_functions = nil, nil
+						-- A planet override wins over the entity prototype. Drop only
+						-- the two overrides already superseded by this generator.
+						local overrides = mgs.property_expression_names
+						if overrides then
+							overrides["entity:" .. resource .. ":probability"] = nil
+							overrides["entity:" .. resource .. ":richness"] = nil
+						end
 					end
 					for _, e in ipairs(enemies) do enemy_autoplace(data.raw[e.type][e.name], e.probability) end
 					free = info.prefix .. "free"

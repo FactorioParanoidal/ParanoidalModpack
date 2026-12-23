@@ -10,7 +10,10 @@ remote.add_interface("bobores", {
     local requested = {""}
     for _, name in ipairs(resource_names) do
       local prototype = prototypes.entity[name]
-      if prototype and prototype.autoplace_specification then
+      -- The Bob data stage deliberately leaves the Vulcanus deposit to
+      -- Space Age. The shared ID is not a request to regenerate that deposit.
+      local owned = name ~= "tungsten-ore" or not script.active_mods["space-age"]
+      if owned and prototype and prototype.type == "resource" and prototype.autoplace_specification then
         game.regenerate_entity(name)
         requested[#requested + 1] = (#requested > 1 and ", " or "") .. name
       end

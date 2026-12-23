@@ -43,6 +43,17 @@ function M.forget_forces(retired)
 end
 local function owner_key(i, j) return math.floor(i + 0.5) .. ":" .. math.floor(j + 0.5) end
 
+function M.core(info, name)
+  if not name then return nil end
+  if info.cores then return info.cores[name] end
+  local legacy = "infinite-" .. name
+  if info.managed[legacy] then return legacy end
+end
+
+local function belongs(info, site, name)
+  return name == site.resource or name == site.partner or name == M.core(info, site.resource) or name == M.core(info, site.partner)
+end
+
 -- Build a temporary index for the administrative command only. Old vein rows have a
 -- centre but no resource name: resolve them with the same noise used by query_cells.
 function M.command_claims(surface, info, clearing)
@@ -95,8 +106,7 @@ function M.command_observations(index, surface, info, chunk, positions, changes)
     local watches = index[owner_key(owners[ci][i], owners[cj][i])]
     for _, w in ipairs(watches or empty) do
       local name = change.name
-      if name == w.resource or (not w.cached and (name == w.partner or name == "infinite-" .. w.resource
-          or (w.partner and name == "infinite-" .. w.partner))) then
+      if name == w.resource or (not w.cached and belongs(info, w, name)) then
         if change.removed then w.removed = true
         elseif not w.cached or (w.force and w.force.is_chunk_charted(surface, chunk)) then w.present = true end
       end
@@ -141,7 +151,9 @@ function M.chart(e, surface, info)
   for key in pairs(anchors[current_key] or {}) do
     local site = pending[key]
     if site then
-      if site.verified_resource and not info.managed[site.verified_resource] then site.verified_resource = nil end
+      if site.verified_resource and (not info.managed[site.verified_resource] or not belongs(info, site, site.verified_resource)) then
+        site.verified_resource = nil
+      end
       site.confirmed_anchor = site.anchors[current_key];finish(pending, anchors, key, site, si, force)
     end
     if not surface.valid or not e.force.valid or by_force[force] ~= pending then return end
@@ -165,8 +177,7 @@ function M.chart(e, surface, info)
     local site = pending[key]
     -- Only a pending owner needs a live resource check after earlier callbacks.
     local name = site and entity.valid and entity.amount > 0 and entity.name
-    if name and info.managed[name] and (name == site.resource or name == site.partner or name == "infinite-" .. site.resource
-      or (site.partner and name == "infinite-" .. site.partner)) then
+    if name and info.managed[name] and belongs(info, site, name) then
       site.verified_resource = name
       if site.confirmed_anchor then
         finish(pending, anchors, key, site, si, force)

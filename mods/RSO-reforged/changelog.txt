@@ -1,11 +1,14 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.2.0
   Locale:
+    - Clarify the map controls required for starting crude oil wells on Nauvis and distinguish the starting ore, oil and natural gas settings. Resource generation is unchanged.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 7 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026.10.23
   Bugfixes:
     - Protect starts by entity position on clear and leave intersecting chunks alone on regeneration. Retire only affected future vein claims and survey evidence. Respect ignored planet resource expressions and exact ore variants, compare both ring coordinates, and gate guard forecasts on enemy placement. Clarify ring, starting well and experimental shape descriptions.
+    - Share actual Bob/Angel infinite core IDs between placement, surveys and regeneration. Respect tile-restricted planet properties, boolean autoplace and the RSO resource expression on Nauvis.
+    - Limit forecast anchors to the map, reset cached generation state on surface clear and refresh, and only report a depletion vein when creation returned a live resource.
     - Retire merged forces' discovery counters, site claims and forecast reservations together; retain the destination force's own record.
     - Explain which map generator controls affect infinite cores without changing the finite parent or core placement.
     - Regenerating or clearing a surface preserves mobile units, including scripted bosses, and only clears listed enemy bases of the enemy force.

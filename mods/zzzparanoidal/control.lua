@@ -36,13 +36,14 @@ end
 -- ###############################################################################################
 -- from some corpse marker
 script.on_event(defines.events.on_pre_player_died, function(event)
-	local player = game.players[event.player_index]
+	local player = game.get_player(event.player_index)
+	if not player then return end
 	local name = player.name
-	player.force.add_chart_tag(player.surface, {
-		position = player.position,
-		text = (name ~= "" and "Труп: " .. name or "Труп") .. "; Время: " .. math.floor(game.tick / 60 / 60 / 60) .. ":" .. (math.floor(
-			game.tick / 60 / 60
-		) % 60),
+	local minutes = math.floor(event.tick / 3600)
+	-- The viewed surface and camera can be far from the dying character.
+	player.force.add_chart_tag(player.physical_surface, {
+		position = player.physical_position,
+		text = (name ~= "" and "Труп: " .. name or "Труп") .. string.format("; Время: %d:%02d", math.floor(minutes / 60), minutes % 60),
 		icon = {
 			type = "virtual",
 			name = "signal-info",
@@ -54,9 +55,7 @@ local function off_evo() --удаление эволюции
 	game.map_settings.enemy_evolution.enabled = false
 end
 
--- ############################## Все ресурсы х5 на дефолт настройках
-
--- Список имен ресурсов, которые вы хотите изменить
+-- Богатство основных ресурсов на новых чанках Наувиса. Размер жил задаёт RSO.
 local resourceNames = {
 	"angels-ore1",
 	"angels-ore2",
@@ -78,18 +77,16 @@ for _, name in ipairs(resourceNames) do
 end
 
 if settings.startup["newbie_resourse"].value == true and resourceFilter[1] then
-	-- Обработчик события on_chunk_generated
 	script.on_event(defines.events.on_chunk_generated, function(event)
-		-- Проверяем, что это именно генерация ресурсов
-		if event.surface.name == "nauvis" then
-			-- Изменяем настройки генерации ресурсов в чанках
-			for _, entity in
-				pairs(event.surface.find_entities_filtered({
-					area = event.area,
-					type = "resource",
-					name = resourceFilter,
-				}))
-			do
+		if event.surface.name ~= "nauvis" then return end
+		local area = event.area
+		local lo, hi = area.left_top, area.right_bottom
+		for _, entity in pairs(event.surface.find_entities_filtered{
+			area = area, type = "resource", name = resourceFilter,
+		}) do
+			-- A large deposit can intersect more than one query. Only its centre owns the multiplier.
+			local p = entity.position
+			if p.x >= lo.x and p.x < hi.x and p.y >= lo.y and p.y < hi.y then
 				entity.amount = math.min(entity.amount * 5, 4294967294)
 			end
 		end
@@ -100,7 +97,6 @@ local function evo_and_dolly() --выключаем эволюцию
 	if (settings.global["paranoidal-disable-vanilla-evolution"] or {}).value then
 		off_evo()
 	end
-	-- configure_picker_dollies()
 end
 
 

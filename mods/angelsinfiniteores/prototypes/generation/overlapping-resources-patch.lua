@@ -175,11 +175,13 @@ end
 -- Use our custom "paired_resource_autoplace_all_patches" function for resources that are paired up (normal ore and infinite ore).
 local function patch_resource_pair(name1, name2)
   -- autoplace_sets is a global defined in core\lualib\resource-autoplace.lua
-  local autoplace_set = autoplace_sets.default
-  local resource1_regular_index = autoplace_set.regular.patch_set_indexes[name1]
-  local resource2_regular_index = autoplace_set.regular.patch_set_indexes[name2]
-  local resource1_starting_index = autoplace_set.starting.patch_set_indexes[name1] or 0
-  local resource2_starting_index = autoplace_set.starting.patch_set_indexes[name2] or 0
+  local autoplace_set = autoplace_sets and autoplace_sets.default
+  local regular = autoplace_set and autoplace_set.regular and autoplace_set.regular.patch_set_indexes
+  local starting = autoplace_set and autoplace_set.starting and autoplace_set.starting.patch_set_indexes
+  if not regular or name1 == name2 then return end
+  local resource1_regular_index, resource2_regular_index = regular[name1], regular[name2]
+  local resource1_starting_index = starting and starting[name1] or 0
+  local resource2_starting_index = starting and starting[name2] or 0
   local resource1_exp = data.raw["noise-expression"]["default-" .. name1 .. "-patches"]
   local resource2_exp = data.raw["noise-expression"]["default-" .. name2 .. "-patches"]
 
@@ -201,17 +203,32 @@ local function patch_resource_pair(name1, name2)
   local resource2_parameters =
     new_expression_format:format(name1, resource1_regular_index, resource2_other_starting_index)
 
-  resource1_exp.expression = resource1_exp.expression:gsub("resource_autoplace_all_patches{", resource1_parameters)
-  resource2_exp.expression = resource2_exp.expression:gsub("resource_autoplace_all_patches{", resource2_parameters)
+  -- Rewrite the two vanilla calls together. The original name is also a
+  -- suffix of our own function, so a plain substring match can double-patch
+  -- a parent or pair it with two different cores.
+  local function prepare(expression, parameters)
+    if type(expression) ~= "string" then return end
+    local changed, count = expression:gsub("%f[%w_]resource_autoplace_all_patches%s*{", function() return parameters end)
+    if count == 1 then return changed end
+  end
+  local first = prepare(resource1_exp.expression, resource1_parameters)
+  local second = prepare(resource2_exp.expression, resource2_parameters)
+  if first and second then resource1_exp.expression, resource2_exp.expression = first, second end
 end
 
 -- Go through the registered resources, find paired up resources, patch their noise expression
 function patch_overlapping_resources()
-  create_paired_autoplace_noise_function()
+  local functions = data.raw["noise-function"]
+  if not functions or not functions.resource_autoplace_all_patches or functions.paired_resource_autoplace_all_patches
+      or functions.paired_spot_noise or functions.normalized_spot_noise then return end
+  local controls, resources = data.raw["autoplace-control"], data.raw.resource
+  local loaded = false
   for _, input in pairs(angelsmods.functions.store.make) do
-    -- input.get is the original (non-infinite) resource
-    if input.get then
-      patch_resource_pair(input.name, input.get)
+    local name, parent = input.name, input.get
+    if parent and not input.inactive and input.infinite and resources[name] and resources[parent]
+        and controls[name] and controls[parent] then
+      if not loaded then create_paired_autoplace_noise_function(); loaded = true end
+      patch_resource_pair(name, parent)
     end
   end
 end

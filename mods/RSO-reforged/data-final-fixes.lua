@@ -58,9 +58,11 @@ for planet_name, planet in pairs(data.raw.planet) do
 	local names = planet.map_gen_settings and planet.map_gen_settings.property_expression_names
 	if names and not ignored_planets[planet_name] then
 		for key in pairs(names) do
-			local entity = key:match("^entity:([^:]+):[^:]+$")
-			if entity and data.raw.resource[entity] and not ignored_resources[entity] then
-				names[key] = "0"
+			local entity, prop = key:match("^entity:([^:]+):([^:]+)$")
+			local resource = entity and data.raw.resource[entity]
+			if (prop == "probability" or prop == "richness") and resource and not ignored_resources[entity]
+				and not (resource.autoplace and resource.autoplace.tile_restriction) then
+				names[key] = 0
 			end
 		end
 	end
@@ -97,7 +99,9 @@ local function keep_off_ore(prototypes, free)
 	for _, prototype in pairs(prototypes or {}) do
 		local autoplace = prototype.autoplace
 		if autoplace and autoplace.probability_expression ~= nil then
-			autoplace.probability_expression = "(" .. tostring(autoplace.probability_expression) .. ") * " .. free
+			local chance = autoplace.probability_expression
+			if type(chance) == "boolean" then chance = chance and 1 or 0 end
+			autoplace.probability_expression = "(" .. tostring(chance) .. ") * " .. free
 		end
 	end
 end

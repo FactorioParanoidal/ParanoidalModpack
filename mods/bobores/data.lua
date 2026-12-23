@@ -43,12 +43,10 @@ bobmods.ores.settings.LeadNickelRatio = settings.startup["bobmods-ores-leadnicke
 bobmods.ores.settings.NickelGivesCobalt = settings.startup["bobmods-ores-nickelgivescobalt"].value
 bobmods.ores.settings.NickelCobaltRatio = settings.startup["bobmods-ores-nickelcobaltratio"].value
 
-bobmods.gems.RubyRatio = settings.startup["bobmods-gems-rubyratio"].value
-bobmods.gems.SapphireRatio = settings.startup["bobmods-gems-sapphireratio"].value
-bobmods.gems.EmeraldRatio = settings.startup["bobmods-gems-emeraldratio"].value
-bobmods.gems.AmethystRatio = settings.startup["bobmods-gems-amethystratio"].value
-bobmods.gems.TopazRatio = settings.startup["bobmods-gems-topazratio"].value
-bobmods.gems.DiamondRatio = settings.startup["bobmods-gems-diamondratio"].value
+local gems = require("prototypes.gem-catalog")
+for _, gem in ipairs(gems.sorting) do
+  bobmods.gems[gems.key(gem)] = settings.startup["bobmods-gems-" .. gem .. "ratio"].value
+end
 
 require("prototypes.gems") -- must be after gem changes are defined.
 require("prototypes.tin-ore")
@@ -67,52 +65,24 @@ require("prototypes.gem-ore")
 
 require("prototypes.fluids")
 
-for i, ore in pairs(bobmods.ores) do
-  bobmods.lib.resource.generate_data_stage(ore)
+for _, ore in pairs(bobmods.ores) do
+  -- Space Age owns both prototypes of the Vulcanus deposit. Sharing the
+  -- material id does not authorize replacing its entity, icon or mining bill.
+  if type(ore) == "table" and ore.name and not (mods["space-age"] and ore == bobmods.ores.tungsten) then
+    bobmods.lib.resource.generate_data_stage(ore)
+  end
 end
 
-if settings.startup["bobmods-ores-enablebauxite"].value == true then
-  bobmods.ores.bauxite.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablecobaltore"].value == true then
-  bobmods.ores.cobalt.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablegemsore"].value == true then
-  bobmods.ores.gems.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablegoldore"].value == true then
-  bobmods.ores.gold.create_autoplace()
-end
-if settings.startup["bobmods-ores-enableleadore"].value == true then
-  bobmods.ores.lead.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablenickelore"].value == true then
-  bobmods.ores.nickel.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablequartz"].value == true then
-  bobmods.ores.quartz.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablerutile"].value == true then
-  bobmods.ores.rutile.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablesilverore"].value == true then
-  bobmods.ores.silver.create_autoplace()
-end
-if settings.startup["bobmods-ores-enabletinore"].value == true then
-  bobmods.ores.tin.create_autoplace()
-end
-if settings.startup["bobmods-ores-enabletungstenore"].value == true then
-  bobmods.ores.tungsten.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablezincore"].value == true then
-  bobmods.ores.zinc.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablewaterores"].value == true then
-  bobmods.ores.water.create_autoplace()
-  bobmods.ores.lithia_water.create_autoplace()
-end
-if settings.startup["bobmods-ores-enablethoriumore"].value == true then
-  bobmods.ores.thorium.create_autoplace()
+-- Keep placement order: Core assigns patch set indices at registration.
+for _, entry in ipairs({
+  {"bauxite", "bauxite"}, {"cobaltore", "cobalt"}, {"gemsore", "gems"}, {"goldore", "gold"},
+  {"leadore", "lead"}, {"nickelore", "nickel"}, {"quartz", "quartz"}, {"rutile", "rutile"},
+  {"silverore", "silver"}, {"tinore", "tin"}, {"tungstenore", "tungsten"}, {"zincore", "zinc"},
+  {"waterores", "water", "lithia_water"}, {"thoriumore", "thorium"},
+}) do
+  if settings.startup["bobmods-ores-enable" .. entry[1]].value then
+    for i = 2, #entry do bobmods.ores[entry[i]].create_autoplace() end
+  end
 end
 
 data.raw.item["copper-ore"].weight = 5000

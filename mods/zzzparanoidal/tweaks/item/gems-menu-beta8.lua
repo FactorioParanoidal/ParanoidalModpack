@@ -35,12 +35,10 @@ if not data.raw["item-subgroup"]["bob-gems-crystallization"] then
 		type = "item-subgroup", name = "bob-gems-crystallization", group = "bob-gems", order = "2-1",
 	} })
 end
-for _, gem in ipairs({ "ruby", "sapphire", "emerald", "amethyst", "topaz", "diamond" }) do
-	local item = data.raw.item["bob-" .. gem .. "-ore"]
+for _, stone in ipairs(require("tweaks.gem-tiers")) do
+	local item = data.raw.item[stone.ore]
 	if item then item.subgroup = "bob-gems-crystallization" end
-end
-for index = 1, 6 do
-	local recipe = data.raw.recipe["angels-ore7-crystallization-" .. index]
+	local recipe = data.raw.recipe[stone.recipe]
 	if recipe then recipe.subgroup = "bob-gems-crystallization" end
 end
 -- В Beta 8 предмет и рецепт шлифовального камня находились в разных рядах.

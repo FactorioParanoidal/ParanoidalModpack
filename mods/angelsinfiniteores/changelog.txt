@@ -6,13 +6,17 @@ Date: 04.06.2026
   Graphics:
     - Paranoidal build: removed 70 unused entity images (25,612,742 bytes). Angel's Refining loads first and supplies the resource builder, so this mod's standalone fallback graphics are not used in the modpack. Icons, resource generation, yields and prototype IDs are unchanged; this trimmed copy targets the full Paranoidal modset, not standalone use.
   Changes:
+    - Paranoidal: register the six refining cores from their fixed tier data. Restrict Bob bonus products to the assigned core and parent; avoid changing shared planet settings when a deposit is removed.
     - Use declared refining graphics for standalone infinite ores and the actual Bob ore IDs for optional deposits.
     - Supply quantities for Bob ore bonus products and keep unsorted ore until all replacement products exist.
+    - Register Bob cores from their deposit definitions. Preserve the infinite result probability when replacing unsorted gems with individual gem rolls; bonus ores remain per mining operation.
     - Consolidate the two historical 0.7.1 entries without dropping their release notes.
     - Paranoidal: the optional dependency on rso-mod follows its rename to RSO-reforged (same load order).
     - Added additional error checking (1250, 1290)
     - Prevented resources being removed from planets other than Nauvis (1289)
   Bugfixes:
+    - Keep the fallback builder aligned with Angel's Refining for registered Bob cores, skipped parents, inactive rows, shared controls and resource indices.
+    - Patch a surviving pair of noise expressions together, never a removed resource or an already paired parent. Preserve explicit planet placement settings and separate mining fluid fields.
     - Fixed crash with Bob's Ores and without Angel's Refining (1304)
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
