@@ -97,6 +97,7 @@ local function rails_of(state)
   end
   rails.bad = rails.bad or {}
   rails.own = rails.own or {}
+  rails.borrowed = rails.borrowed or {}
   rails.specs = rails.specs or {}
   rails.entities = rails.entities or {}
   rails.depot = rails.depot or {}
@@ -306,6 +307,10 @@ local function finish_plan(state, rails)
   local surface = game.get_surface(state.surface)
   local core = state.core.position
   local placed, tip = planning.placed, planning.tip
+  -- A player can remove an earlier temporary piece between planning batches.
+  for _, piece in ipairs(placed) do
+    if not piece.valid then return give_up(rails, planning.start, placed) end
+  end
   local heading = tip.rail.get_rail_end(tip.direction).location.direction
   local function straight_on(extension) return extension.name == "straight-rail" and extension.goal.direction == heading end
   for _ = 1, platform_pieces do
@@ -362,9 +367,13 @@ end
 
 -- Its pieces laid so far go again, and it starts over from another of the player's rails.
 local function replan(rails)
-  for _, piece in pairs(rails.entities) do
-    if piece.valid then piece.destroy() end
+  for index, piece in pairs(rails.entities) do
+    if piece.valid and rails.borrowed[index] ~= piece.unit_number then
+      local number = piece.unit_number
+      if piece.destroy() then rails.own[number] = nil end
+    end
   end
+  rails.borrowed, rails.routed, rails.no_route = {}, {}, {}
   if rails.station and rails.station.valid then rails.station.destroy() end
   if rails.start and rails.start.valid then rails.bad[rails.start.unit_number] = true end
   rails.entities, rails.specs, rails.last, rails.junction, rails.station, rails.lured = {}, {}, nil, nil, nil, nil
@@ -374,10 +383,13 @@ end
 
 local function lay_spec(rails, surface, index)
   local spec = rails.specs[index]
-  local rail = find_piece(surface, spec) or place(surface, spec)
+  local existing = find_piece(surface, spec)
+  local rail = existing or place(surface, spec)
   if not rail then return nil end
   rails.entities[index] = rail
-  rails.own[rail.unit_number] = true
+  -- A player may have filled the gap before the next repair. Never take that rail up on a replan.
+  rails.borrowed[index] = existing and not rails.own[rail.unit_number] and rail.unit_number or nil
+  if not existing then rails.own[rail.unit_number] = true end
   surface.create_trivial_smoke{name = "beast-spores", position = spec.position}
   return rail
 end
@@ -408,7 +420,7 @@ local function build_step(state, rails, free)
     rails.phase, rails.joining_since = "joining", game.tick
     return
   end
-  if not free and not outbreak.spend_energy(piece_energy) then return end
+  if not free and state.energy < piece_energy then return end
   local surface = game.get_surface(state.surface)
   local rail = lay_spec(rails, surface, index)
   if not rail then
@@ -416,6 +428,7 @@ local function build_step(state, rails, free)
     if rails.blocked >= blocked_tries then replan(rails) end
     return
   end
+  if not free and not rails.borrowed[index] then outbreak.spend_energy(piece_energy) end
   rails.blocked = 0
   rails.pieces = rails.pieces + 1
   if index == #rails.specs then rails.last = rail end
@@ -426,13 +439,15 @@ end
 local function join(state, rails, free)
   local surface = game.get_surface(state.surface)
   if not free and game.tick < rails.joining_since + quiet_patience and not unseen(surface, rails.specs[1].position) then return end
-  if not free and not outbreak.spend_energy(piece_energy) then return end
+  if not (rails.start and rails.start.valid) then return replan(rails) end
+  if not free and state.energy < piece_energy then return end
   local rail = lay_spec(rails, surface, 1)
   if not rail then
     rails.blocked = rails.blocked + 1
     if rails.blocked >= blocked_tries then replan(rails) end
     return
   end
+  if not free and not rails.borrowed[1] then outbreak.spend_energy(piece_energy) end
   rails.blocked = 0
   rails.junction = rail
   rails.phase, rails.joined = "done", game.tick
@@ -456,7 +471,7 @@ local function repair(state, rails)
       if outbreak.state().energy < piece_energy then return end
       local rail = lay_spec(rails, surface, index)
       if rail then
-        outbreak.spend_energy(piece_energy)
+        if not rails.borrowed[index] then outbreak.spend_energy(piece_energy) end
         if index == #rails.specs then rails.last = rail end
       end
       return
@@ -524,40 +539,55 @@ end
 
 -- The lair's trains -----------------------------------------------------------------------------------------------------
 
-local function locomotives_in_depot(rails)
-  local count = 0
-  for _, pack in pairs(rails.depot) do
-    local prototype = prototypes.entity[pack.name]
-    if prototype and prototype.type == "locomotive" then count = count + 1 end
-  end
-  return count
+local function ours(carriage)
+  return carriage.valid and carriage.force.name == force_name and infection.is_infected(carriage)
 end
 
--- Taken in: each carriage is kept with what's in it, and given as a sample.
+-- Taking the first carriage can invalidate the train. Snapshot the list, but transfer only cars still ours.
 local function absorb(rails, the_train)
-  local carriages = the_train.carriages
-  for _, carriage in pairs(carriages) do
-    if carriage.valid then
-      outbreak.add_samples{place = carriage.name, quality = carriage.quality.name}
+  local id, carriages = the_train.id, the_train.carriages
+  local taken = false
+  rails.routed[id], rails.no_route[id] = nil, nil
+  for _, carriage in ipairs(carriages) do
+    if ours(carriage) then
       local owner = infection.previous_force(carriage)
-      rails.depot[#rails.depot + 1] =
-      {
-        name = carriage.name, quality = carriage.quality.name, owner = owner and owner.name or target_force, color = carriage.color,
-        health = carriage.get_health_ratio(), contents = contents.pack(carriage)
+      local pack = {
+        name = carriage.name, quality = carriage.quality.name, owner = owner and owner.name or target_force,
+        color = carriage.color, health = carriage.get_health_ratio()
       }
-      carriage.surface.create_trivial_smoke{name = "beast-spores", position = carriage.position}
+      local surface, position = carriage.surface, carriage.position
+      local removed, cargo = contents.take(carriage)
+      if removed then
+        taken, pack.contents = true, cargo
+        rails.depot[#rails.depot + 1] = pack
+        outbreak.add_samples{place = pack.name, quality = pack.quality}
+        surface.create_trivial_smoke{name = "beast-spores", position = position}
+      end
     end
   end
-  for _, carriage in pairs(carriages) do
-    if carriage.valid then carriage.destroy{raise_destroy = true} end
-  end
-  rails.taken = (rails.taken or 0) + 1
+  if taken then rails.taken = (rails.taken or 0) + 1 end
+  return taken
 end
 
 -- How much track a carriage takes, joint to coupling: 7 tiles for the base game's.
 local function length_of(name)
   local prototype = prototypes.entity[name]
   return (prototype and prototype.joint_distance or 4) + (prototype and prototype.connection_distance or 3)
+end
+
+-- regrow drops wagons first. Only count directions it can actually launch from this platform.
+local function locomotives_in_depot(rails)
+  local count, length = 0, 0
+  for _, pack in ipairs(rails.depot) do
+    local prototype = prototypes.entity[pack.name]
+    if prototype and prototype.type == "locomotive" then
+      length = length + length_of(pack.name)
+      if length > (rails.platform or 0) then break end
+      count = count + 1
+      if count == max_locomotives then break end
+    end
+  end
+  return count
 end
 
 -- Along the platform from its end: the centre of the next carriage after one centred at along of length previous, or nil
@@ -640,13 +670,28 @@ local function regrow(rails, surface)
     entry.entity.connect_rolling_stock(defines.rail_direction.front)
     entry.entity.connect_rolling_stock(defines.rail_direction.back)
   end
-  local the_train = made[1].entity.train
-  if not (the_train and #the_train.carriages == #made) then
-    undo()
-    return nil
+  -- Coupling may have picked up foreign rolling stock. Equal lengths alone don't establish identity.
+  local function complete()
+    local first = made[1].entity
+    local consist = first.valid and first.train
+    if not (consist and consist.valid and #consist.carriages == #made) then return nil end
+    for _, entry in ipairs(made) do
+      if not entry.entity.valid or entry.entity.train ~= consist then return nil end
+    end
+    return consist
   end
+  if not complete() then undo(); return nil end
+  for _, entry in ipairs(made) do
+    if not infection.can_infect(entry.entity, true) then undo(); return nil end
+  end
+  -- Keep the originals in the depot until every empty shell belongs to this train and has taken the infection.
   local used = {}
-  for _, entry in pairs(made) do used[entry.index] = true end
+  for _, entry in ipairs(made) do
+    if not infection.infect(entry.entity, true) then undo(); return nil end
+    used[entry.index] = true
+  end
+  local the_train = complete()
+  if not the_train then undo(); return nil end
   local depot = {}
   for index, pack in ipairs(rails.depot) do
     if not used[index] then depot[#depot + 1] = pack end
@@ -659,12 +704,6 @@ local function regrow(rails, surface)
     if pack.color then carriage.color = pack.color end
     if pack.health then carriage.health = carriage.max_health * math.max(0.1, pack.health) end
     carriages[#carriages + 1] = carriage
-  end
-  for _, carriage in pairs(carriages) do
-    if not infection.infect(carriage, true) then
-      absorb(rails, carriage.train)
-      return nil
-    end
   end
   return the_train, carriages
 end
@@ -702,16 +741,23 @@ local function refuel(carriages, free)
     if carriage.valid and carriage.type == "locomotive" then
       local fuel = fuel_of(carriage)
       local inventory = fuel and carriage.get_fuel_inventory()
-      if inventory and inventory.get_item_count() < fuel_low and (free or outbreak.spend_mass(1)) then inventory.insert{name = fuel, count = fuel_load} end
+      if inventory and inventory.get_item_count() < fuel_low and (free or outbreak.state().mass >= 1) then
+        local inserted = inventory.insert{name = fuel, count = fuel_load}
+        if not free and inserted > 0 then outbreak.spend_mass(1) end
+      end
     end
   end
 end
 
 local function raider_train(raider)
-  for _, carriage in pairs(raider.carriages) do
-    if carriage.valid then return carriage.train, carriage end
+  local first
+  for _, carriage in ipairs(raider.carriages) do
+    if ours(carriage) and carriage.train and carriage.surface.index == outbreak.state().surface then
+      if carriage.type == "locomotive" then return carriage.train, carriage end
+      first = first or carriage
+    end
   end
-  return nil
+  if first then return first.train, first end
 end
 
 -- Beside a carriage, on either side, for whoever gets out.
@@ -844,6 +890,15 @@ local function update_raider(state, rails)
     rails.raider = nil
     return
   end
+  -- After a split, only this fragment carries the party. The others revert to the ordinary train watcher.
+  local remaining, members = {}, {}
+  for _, stock in ipairs(raider.carriages) do
+    if ours(stock) and stock.train == the_train then
+      remaining[#remaining + 1] = stock
+      members[stock.unit_number] = true
+    end
+  end
+  raider.carriages, raider.units = remaining, members
   local middle = raider.carriages[math.ceil(#raider.carriages / 2)]
   raider.position = (middle and middle.valid and middle or carriage).position
   refuel(raider.carriages)
@@ -852,8 +907,10 @@ local function update_raider(state, rails)
   if raider.phase == "out" then
     if not ours then return send_home(rails, raider, the_train) end
     local stop = raider.stop
-    local arrived = the_train.state == defines.train_state.wait_station
-      or (the_train.speed == 0 and stop.valid and near_any(raider, stop.position, 14))
+    if not stop.valid or stop.surface ~= carriage.surface then return send_home(rails, raider, the_train) end
+    -- The temporary rail destination may not expose a station. A different station is not our target.
+    local station = the_train.station
+    local arrived = the_train.speed == 0 and (station == stop or (not station and near_any(raider, stop.position, 14)))
     if arrived then
       the_train.manual_mode = true
       the_train.speed = 0
@@ -887,7 +944,7 @@ end
 -- A raid by train, for outbreak.start_raid: one of the player's stops it can get to and back from, with the best target
 -- around it. Nil and why not otherwise.
 local function plan_ride(state)
-  if not (config.get("rail-raids") and config.get("infect-trains")) then return nil, "off" end
+  if not (config.get("lair-rails") and config.get("rail-raids") and config.get("infect-trains")) then return nil, "off" end
   local rails = state.rails
   if not (rails and rails.phase == "done" and rails.last and rails.last.valid and rails.junction and rails.junction.valid) then return nil, "no-track" end
   if rails.raider then return nil, "busy" end
@@ -997,8 +1054,13 @@ local function take_in_creatures(state)
     end
   end
   for _, entry in pairs(found) do
-    local cargo = outbreak.take_apart(entry.record) or {place = entry.source, owner = target_force}
-    if not outbreak.store_carriage(cargo) then contents.discard(cargo.contents) end
+    local record = entry.record
+    local original = record.cargo or record.carried
+    if record.entity.valid and prototypes.entity[original and original.place or entry.source] then
+      local surface, position = record.entity.surface, record.entity.position
+      local cargo = outbreak.take_apart(record) or {place = entry.source, owner = target_force}
+      if not outbreak.store_carriage(cargo) then contents.spill(surface, position, cargo.contents) end
+    end
   end
 end
 
@@ -1006,9 +1068,24 @@ local function update(state)
   if state.phase ~= "lair" or not (state.core and state.core.valid) then return end
   local rails = rails_of(state)
   if rails.raider then update_raider(state, rails) end
-  if not config.get("lair-rails") then return end
+  if game.tick >= (rails.next_prune or 0) then
+    rails.next_prune = game.tick + minute
+    for _, routes in ipairs{rails.routed, rails.no_route} do
+      for id in pairs(routes) do
+        if not game.train_manager.get_train_by_id(id) then routes[id] = nil end
+      end
+    end
+  end
+  local enabled = config.get("lair-rails")
+  local can_lure = enabled and state.effects.lure and config.get("lure-station") and config.get("infect-trains")
+  if not (rails.station and rails.station.valid) then
+    rails.lured = nil
+  elseif rails.lured and not can_lure then
+    rails.station.backer_name, rails.lured = station_name, nil
+  end
+  if not enabled then return end
   if rails.phase == "done" or rails.phase == "joining" then
-    if state.effects.lure and config.get("lure-station") and not rails.lured then lure(state, rails) end
+    if can_lure and not rails.lured then lure(state, rails) end
     if game.tick >= (rails.next_depot or 0) then
       rails.next_depot = game.tick + depot_interval
       take_in_creatures(state)
@@ -1044,14 +1121,20 @@ function lair_rails.route_home(entry, the_train)
   local home = outbreak.home()
   local front = the_train.front_stock
   local last = rails.last and rails.last.valid and rails.last
-  local at_home = front and front.surface.index == state.surface
-    and (outbreak.distance_squared(front.position, home) <= core_reach * core_reach
+  if not front or front.surface.index ~= state.surface or not config.get("lair-rails") then
+    rails.routed[the_train.id] = nil
+    return false
+  end
+  local at_home = (outbreak.distance_squared(front.position, home) <= core_reach * core_reach
       or (last and outbreak.distance_squared(front.position, last.position) <= track_reach * track_reach))
   if at_home then
     absorb(rails, the_train)
     return true
   end
-  if not (rails.phase == "done" and last) or rails.no_route[the_train.id] then return false end
+  if not (rails.phase == "done" and last) or rails.no_route[the_train.id] then
+    rails.routed[the_train.id] = nil
+    return false
+  end
   local route = rails.routed[the_train.id]
   if not route then
     the_train.schedule = {current = 1, records = {{rail = last, rail_direction = rails.end_direction, temporary = true, wait_conditions = {{type = "inactivity", compare_type = "or", ticks = 60 * 60}}}}}
@@ -1073,6 +1156,12 @@ function lair_rails.route_home(entry, the_train)
   return true
 end
 
+function lair_rails.routed(the_train)
+  local state = outbreak.state()
+  local rails = state and state.rails
+  return rails and rails.routed and rails.routed[the_train.id] ~= nil
+end
+
 -- A train out on one of its raids, which this looks after rather than train.lua.
 function lair_rails.keeps(the_train)
   local state = outbreak.state()
@@ -1089,12 +1178,17 @@ local function on_train_changed_state(event)
   local the_train = event.train
   if not (the_train.valid and the_train.state == defines.train_state.wait_station and outbreak.active()) then return end
   local rails = outbreak.state().rails
-  if not (rails and rails.station and rails.station.valid and the_train.station == rails.station) then return end
+  if not (rails and rails.lured and rails.station and rails.station.valid and the_train.station == rails.station
+    and config.get("lair-rails") and config.get("lure-station") and config.get("infect-trains")) then return end
+  local carriages = the_train.carriages
+  for _, carriage in ipairs(carriages) do
+    if not ours(carriage) and not infection.can_infect(carriage, true) then return end
+  end
   local taken = 0
-  for _, carriage in pairs(the_train.carriages) do
+  for _, carriage in ipairs(carriages) do
     if infection.infect(carriage, true) then taken = taken + 1 end
   end
-  if taken > 0 then
+  if taken > 0 and the_train.valid then
     the_train.manual_mode = true
     rails.captured = (rails.captured or 0) + 1
   end
@@ -1114,16 +1208,29 @@ table.insert(outbreak.on_end, function(state)
     end
     rails.planning, rails.phase = nil, nil
   end
+  for id in pairs(rails.routed or {}) do
+    local train = game.train_manager.get_train_by_id(id)
+    if train and train.valid then
+      train.manual_mode, train.speed = true, 0
+      train.schedule = nil
+    end
+  end
+  rails.routed, rails.no_route = {}, {}
   local raider = rails.raider
   if raider then
     local the_train = raider_train(raider)
     unload(raider, surface, nil, nil)
-    if the_train then
+    if the_train and the_train.valid then
       the_train.schedule = nil
       the_train.manual_mode = true
       the_train.speed = 0
     end
     rails.raider = nil
+  end
+  if not surface then
+    for _, pack in ipairs(rails.depot or {}) do contents.discard(pack.contents) end
+    rails.depot = {}
+    return
   end
   local platform = rails.last and rails.last.valid
   local fallback = platform and rails.last.position or outbreak.home() or {x = 0, y = 0}
@@ -1131,7 +1238,7 @@ table.insert(outbreak.on_end, function(state)
   for _, pack in ipairs(rails.depot) do
     local carriage
     local spot, at, length
-    if platform then spot, at, length = next_spot(rails, along, previous, pack.name) end
+    if platform and rails.last.valid and prototypes.entity[pack.name] then spot, at, length = next_spot(rails, along, previous, pack.name) end
     if spot then
       local owner = game.forces[pack.owner] and pack.owner or target_force
       carriage = surface.create_entity
@@ -1151,12 +1258,13 @@ table.insert(outbreak.on_end, function(state)
       local prototype = prototypes.entity[pack.name]
       local items = prototype and prototype.items_to_place_this
       local item = items and items[1]
-      if item then surface.spill_item_stack{position = fallback, stack = {name = item.name, count = item.count or 1, quality = pack.quality, health = pack.health}, enable_looted = true, drop_full_stack = true} end
+      if item then surface.spill_item_stack{position = fallback, stack = {name = item.name, count = item.count or 1, quality = prototypes.quality[pack.quality or ""] and pack.quality or nil, health = pack.health}, enable_looted = true, drop_full_stack = true} end
       contents.spill(surface, fallback, pack.contents)
     end
   end
   rails.depot = {}
   if rails.station and rails.station.valid then rails.station.backer_name = station_name end
+  rails.lured = nil
 end)
 
 -- For admins and tests: the rest of the track at once, joined at once, without paying for it.

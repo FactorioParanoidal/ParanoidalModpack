@@ -1,71 +1,92 @@
--- What's inside a building, kept while the outbreak holds it, so that it comes back with it: its inventories (moved stack
--- by stack into script inventories, so items keep their own data: blueprints, armour with grids, remotes), its equipment
--- grid, its fluids. Used when inserters lift a building, when its lair takes a train in, and when either is set down
--- again. Script inventories stay in the save until destroyed, so every pack is restored, spilled or discarded once.
--- 2.1: get_max_inventory_index, create_inventory, get_fluid/set_fluid (LuaEntity.fluidbox is gone in 2.1 and isn't
--- used here), grid.put, spill_inventory and spill_item_stack are the same in 2.1.24.
+-- Inventories are moved, not copied: preserve each stack's identity, including blueprints and armour grids.
+-- Equipment and fluids are snapshots until the original entity has actually been destroyed. Every script
+-- inventory has one owner (a carrier, passenger or depot entry) and one terminal restore/spill/discard.
 local contents = {}
 
--- A pack of what's in it, or nil if there's nothing. The entity is left empty.
-function contents.pack(entity)
-  if not (entity and entity.valid) then return nil end
-  local pack
-  local ok, max = pcall(entity.get_max_inventory_index)
-  for index = 1, ok and max or 0 do
-    local inventory = entity.get_inventory(index)
-    if inventory and inventory.valid and not inventory.is_empty() then
-      local copy = game.create_inventory(#inventory)
-      for slot = 1, #inventory do
-        local stack = inventory[slot]
-        if stack.valid_for_read then copy[slot].transfer_stack(stack) end
-      end
-      pack = pack or {}
-      pack.inventories = pack.inventories or {}
-      pack.inventories[#pack.inventories + 1] = {index = index, inventory = copy}
-    end
+local function quality(name)
+  return name and prototypes.quality[name] and name or nil
+end
+
+local function burning(burner)
+  local item = burner and burner.currently_burning
+  if not item then return nil end
+  return {name = item.name.name, quality = item.quality and item.quality.name, remaining = burner.remaining_burning_fuel}
+end
+
+local function relight(burner, saved)
+  if not (burner and saved) or burner.currently_burning then return end
+  local item = prototypes.item[saved.name]
+  if not (item and item.fuel_value > 0 and item.fuel_category and burner.fuel_categories[item.fuel_category]) then return end
+  burner.currently_burning = {name = saved.name, quality = quality(saved.quality)}
+  burner.remaining_burning_fuel = math.min(saved.remaining, burner.remaining_burning_fuel)
+end
+
+local function move_inventory(pack, inventory, entry)
+  if not (inventory and inventory.valid) or inventory.is_empty() then return true end
+  local copy = game.create_inventory(#inventory)
+  entry.inventory = copy
+  pack.inventories = pack.inventories or {}
+  pack.inventories[#pack.inventories + 1] = entry
+  for slot = 1, #inventory do
+    local stack = inventory[slot]
+    if stack.valid_for_read and not copy[slot].transfer_stack(stack) then return false end
   end
+  return true
+end
+
+local function collect(entity, pack)
+  for index = 1, entity.get_max_inventory_index() do
+    if not move_inventory(pack, entity.get_inventory(index), {index = index}) then return false end
+  end
+  if entity.type == "inserter" and entity.held_stack.valid_for_read then
+    local hand = game.create_inventory(1)
+    pack.inventories = pack.inventories or {}
+    pack.inventories[#pack.inventories + 1] = {hand = true, inventory = hand}
+    if not hand[1].transfer_stack(entity.held_stack) then return false end
+  end
+  pack.burning = burning(entity.burner)
   local grid = entity.grid
-  if grid and grid.valid and #grid.equipment > 0 then
-    pack = pack or {}
-    pack.equipment = {}
-    for _, equipment in pairs(grid.equipment) do
-      pack.equipment[#pack.equipment + 1] = {
-        name = equipment.name, quality = equipment.quality.name, position = equipment.position, energy = equipment.energy,
-        shield = equipment.max_shield > 0 and equipment.shield or nil,
+  if grid and grid.valid then
+    for i, equipment in ipairs(grid.equipment) do
+      local ghost = equipment.type == "equipment-ghost"
+      pack.equipment = pack.equipment or {}
+      local saved = {
+        name = ghost and equipment.ghost_name or equipment.name, ghost = ghost or nil,
+        quality = equipment.quality.name, position = equipment.position
       }
+      pack.equipment[i] = saved
+      if not ghost then
+        saved.energy = equipment.energy
+        saved.shield = equipment.max_shield > 0 and equipment.shield or nil
+        local burner = equipment.burner
+        if burner then
+          saved.burning = burning(burner)
+          for _, kind in ipairs{"inventory", "burnt_result_inventory"} do
+            if not move_inventory(pack, burner[kind], {equipment = i, kind = kind}) then return false end
+          end
+        end
+      end
     end
   end
-  local fluids = entity.fluids_count or 0
-  for index = 1, fluids do
+  for index = 1, entity.fluids_count do
     local fluid = entity.get_fluid(index)
     if fluid then
-      pack = pack or {}
       pack.fluids = pack.fluids or {}
       pack.fluids[index] = fluid
     end
   end
-  return pack
+  return true
 end
 
-local function destroy_inventories(pack)
+function contents.discard(pack)
+  if not pack then return end
   for _, entry in pairs(pack.inventories or {}) do
     if entry.inventory.valid then entry.inventory.destroy() end
   end
-  pack.inventories = nil
+  pack.inventories, pack.equipment, pack.fluids, pack.burning = nil, nil, nil, nil
 end
 
--- Its equipment as items, for when there's no grid to put it back in.
-local function equipment_items(pack)
-  local items = {}
-  for _, equipment in pairs(pack.equipment or {}) do
-    local prototype = prototypes.equipment[equipment.name]
-    local result = prototype and prototype.take_result
-    if result then items[#items + 1] = {name = result.name, count = 1, quality = equipment.quality} end
-  end
-  return items
-end
-
--- On the ground where it stood: what's in it, as whole stacks, and its equipment as items. Fluids are lost.
+-- On the ground where it stood: whole stacks and the unplaced equipment as items. Fluids can't be spilled.
 function contents.spill(surface, position, pack)
   if not pack then return end
   if surface and surface.valid then
@@ -74,64 +95,88 @@ function contents.spill(surface, position, pack)
         surface.spill_inventory{position = position, inventory = entry.inventory, enable_looted = true, drop_full_stack = true, allow_belts = false}
       end
     end
-    for _, stack in pairs(equipment_items(pack)) do
-      if prototypes.item[stack.name] then surface.spill_item_stack{position = position, stack = stack, enable_looted = true, drop_full_stack = true, allow_belts = false} end
+    for _, saved in pairs(pack.equipment or {}) do
+      local prototype = not saved.ghost and prototypes.equipment[saved.name]
+      local item = prototype and prototype.take_result
+      if item then
+        local stack = {name = item.name, count = 1, quality = quality(saved.quality)}
+        surface.spill_item_stack{position = position, stack = stack, enable_looted = true, drop_full_stack = true, allow_belts = false}
+      end
     end
   end
-  destroy_inventories(pack)
-  pack.equipment, pack.fluids = nil, nil
+  contents.discard(pack)
 end
 
--- Back into the same kind of entity; whatever doesn't fit is spilled beside it.
-function contents.restore(entity, pack)
-  if not pack then return end
-  if not (entity and entity.valid) then return end
+local function restore_inventory(target, source)
+  if not (target and target.valid) then return end
+  for slot = 1, #source do
+    local stack = source[slot]
+    if stack.valid_for_read then
+      if slot <= #target and not target[slot].valid_for_read then target[slot].transfer_stack(stack) end
+      if stack.valid_for_read then target.transfer_from_stack(stack) end
+    end
+  end
+end
+
+local function restore_items(entity, pack, equipment)
   for _, entry in pairs(pack.inventories or {}) do
     local source = entry.inventory
-    local target = entity.get_inventory(entry.index)
-    if source.valid and target and target.valid then
-      for slot = 1, #source do
-        local stack = source[slot]
-        if stack.valid_for_read then
-          if slot <= #target and not target[slot].valid_for_read then target[slot].transfer_stack(stack) end
-          if stack.valid_for_read then
-            local empty = target.find_empty_stack{name = stack.name, quality = stack.quality.name}
-            if empty then empty.transfer_stack(stack) end
-          end
-          if stack.valid_for_read then
-            local inserted = target.insert(stack)
-            if inserted >= stack.count then stack.clear() elseif inserted > 0 then stack.count = stack.count - inserted end
-          end
-        end
+    if source.valid then
+      if entry.hand then
+        if entity.type == "inserter" and source[1].valid_for_read then entity.held_stack.transfer_stack(source[1]) end
+      elseif entry.equipment then
+        local put = equipment[entry.equipment]
+        local burner = put and put.valid and put.burner
+        if burner then restore_inventory(burner[entry.kind], source) end
+      elseif entry.index and entry.index <= entity.get_max_inventory_index() then
+        restore_inventory(entity.get_inventory(entry.index), source)
       end
     end
   end
-  local grid = entity.grid
-  local left = {}
-  for _, equipment in pairs(pack.equipment or {}) do
-    local put = grid and grid.valid and grid.put{name = equipment.name, position = equipment.position, quality = equipment.quality}
-    if put then
-      if equipment.energy and equipment.energy > 0 then put.energy = equipment.energy end
-      if equipment.shield ~= nil and put.max_shield > 0 then
-        put.shield = math.min(equipment.shield, put.max_shield)
-      end
-    else
-      left[#left + 1] = equipment
-    end
-  end
-  pack.equipment = #left > 0 and left or nil
-  for index, fluid in pairs(pack.fluids or {}) do
-    if index <= (entity.fluids_count or 0) then pcall(entity.set_fluid, index, fluid) end
-  end
-  pack.fluids = nil
   contents.spill(entity.surface, entity.position, pack)
 end
 
--- Gone for good, along with whatever was in it.
-function contents.discard(pack)
-  if not pack then return end
-  destroy_inventories(pack)
-  pack.equipment, pack.fluids = nil, nil
+-- A failed take must return just the stacks. The original grid, fluids and burning item never left the entity.
+function contents.take(entity)
+  if not (entity and entity.valid) then return false end
+  local pack = {}
+  if collect(entity, pack) and entity.destroy{raise_destroy = true} then
+    return true, next(pack) and pack or nil
+  end
+  local original = entity.grid
+  pack.equipment = nil
+  restore_items(entity, pack, original and original.valid and original.equipment or {})
+  return false
+end
+
+-- Restore the grid first: it may provide inventory space. Old packs have no burner entries.
+function contents.restore(entity, pack)
+  if not pack or not (entity and entity.valid) then return end
+  local grid, installed, left = entity.grid, {}, {}
+  for i, saved in ipairs(pack.equipment or {}) do
+    local prototype = prototypes.equipment[saved.name]
+    local put
+    if grid and grid.valid and prototype and saved.name ~= "equipment-ghost" then
+      local shape, at = prototype.shape, saved.position
+      if at.x + shape.width <= grid.width and at.y + shape.height <= grid.height then
+        put = grid.put{name = saved.name, position = at, quality = quality(saved.quality), ghost = saved.ghost}
+      end
+    end
+    if not put then
+      left[#left + 1] = saved
+    elseif not saved.ghost then
+      installed[i] = put
+      if saved.energy then put.energy = math.min(saved.energy, put.max_energy) end
+      if saved.shield and put.max_shield > 0 then put.shield = math.min(saved.shield, put.max_shield) end
+      relight(put.burner, saved.burning)
+    end
+  end
+  pack.equipment = left
+  relight(entity.burner, pack.burning)
+  for index, fluid in pairs(pack.fluids or {}) do
+    if index <= entity.fluids_count and prototypes.fluid[fluid.name] then entity.set_fluid(index, fluid) end
+  end
+  restore_items(entity, pack, installed)
 end
 
 return contents

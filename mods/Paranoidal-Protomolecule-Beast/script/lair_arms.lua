@@ -21,7 +21,6 @@ local lair_arms = {}
 
 local force_name = "the-beast"
 local target_force = "player"
-local update_interval = 60
 local shell_name = "artillery-projectile"
 local spore_shell_name = "beast-spore-shell"
 local shell_mass = 1
@@ -71,7 +70,9 @@ end
 
 local function watch_artillery(entity)
   local state = data()
-  if not (state and outbreak.active()) then return end
+  if not (state and outbreak.active() and entity.surface.index == state.surface) then return end
+  local existing = state.artillery[entity.unit_number]
+  if existing and existing.entity == entity then return end
   local parameters = gun_parameters(entity)
   state.artillery[entity.unit_number] =
   {
@@ -86,10 +87,11 @@ infection.on_infected["car"] = eject
 -- How it was set to target, kept to give it back that way.
 infection.on_infected["spider-vehicle"] = function(entity)
   eject(entity)
+  local state = data()
+  if not (state and outbreak.active() and entity.surface.index == state.surface) then return end
   local before = entity.vehicle_automatic_targeting_parameters
   entity.vehicle_automatic_targeting_parameters = {auto_target_with_gunner = true, auto_target_without_gunner = true}
-  local state = data()
-  if state and outbreak.active() then state.spiders[entity.unit_number] = {entity = entity, targeting = before} end
+  state.spiders[entity.unit_number] = {entity = entity, targeting = before}
 end
 
 -- No longer its own: it stops walking off and targets as it did.
@@ -111,12 +113,12 @@ local function targets_near(state, entry, spores)
   local entity = entry.entity
   local position = entity.position
   local cache = state.shell_targets
-  if cache and cache.spores == spores and cache.surface == entity.surface.index and game.tick - cache.tick < shell_interval
+  if cache and cache.spores == spores and cache.range == entry.range and cache.surface == entity.surface.index and game.tick - cache.tick < shell_interval
     and outbreak.distance_squared(cache.position, position) <= shared_search * shared_search then
     return cache.list
   end
   local list = entity.surface.find_entities_filtered{position = position, radius = entry.range, force = target_force, type = spores and infection.infectable_types or shell_targets, limit = 40}
-  state.shell_targets = {tick = game.tick, position = position, surface = entity.surface.index, spores = spores, list = list}
+  state.shell_targets = {tick = game.tick, position = position, surface = entity.surface.index, spores = spores, range = entry.range, list = list}
   return list
 end
 
@@ -124,9 +126,12 @@ end
 local function pick_target(state, entry, spores)
   local position = entry.entity.position
   local choices = {}
-  local nearest = entry.min_range * entry.min_range
+  local nearest, furthest = entry.min_range ^ 2, entry.range ^ 2
   for _, target in pairs(targets_near(state, entry, spores)) do
-    if target.valid and target.force.name == target_force and outbreak.distance_squared(target.position, position) >= nearest then choices[#choices + 1] = target end
+    if target.valid and target.surface == entry.entity.surface and target.force.name == target_force then
+      local distance = outbreak.distance_squared(target.position, position)
+      if distance >= nearest and distance <= furthest then choices[#choices + 1] = target end
+    end
   end
   if #choices == 0 then return nil end
   return choices[math.random(#choices)]
@@ -142,11 +147,14 @@ local function fire(state, entry)
     return false
   end
   local target = pick_target(state, entry, spores)
-  if not target or not outbreak.spend_mass(shell_mass) then
+  local projectile = target and state.mass >= shell_mass and entity.surface.create_entity{
+    name = spores and spore_shell_name or shell_name, position = entity.position, target = target, source = entity, force = force_name, speed = 1
+  }
+  if not projectile then
     entry.next_shot = game.tick + idle_interval
     return false
   end
-  entity.surface.create_entity{name = spores and spore_shell_name or shell_name, position = entity.position, target = target, source = entity, force = force_name, speed = 1}
+  outbreak.spend_mass(shell_mass)
   entry.next_shot = game.tick + (spores and spore_interval or shell_interval)
   state.shells_fired = (state.shells_fired or 0) + 1
   return true
@@ -155,7 +163,7 @@ end
 local function update_artillery(state, now)
   for unit_number, entry in pairs(state.artillery) do
     local entity = entry.entity
-    if not (entity.valid and entity.force.name == force_name) then
+    if not (entity.valid and entity.force.name == force_name and entity.surface.index == state.surface) then
       state.artillery[unit_number] = nil
     elseif now or game.tick >= entry.next_shot then
       fire(state, entry)
@@ -167,8 +175,8 @@ end
 local function arm_spider(entity)
   local ammo = outbreak.ammo_of(entity)
   local inventory = ammo and entity.get_inventory(defines.inventory.spider_ammo)
-  if inventory and inventory.get_item_count() < spider_ammo and outbreak.spend_mass(1) then
-    inventory.insert{name = ammo, count = spider_ammo}
+  if inventory and inventory.get_item_count() < spider_ammo and outbreak.state().mass >= 1 then
+    if inventory.insert{name = ammo, count = spider_ammo} > 0 then outbreak.spend_mass(1) end
   end
 end
 
@@ -178,10 +186,10 @@ local function plant(entry, raid)
   local name = shared.lone_name("inserter")
   if not (prototypes.entity[name] and outbreak.spawn_unit) then return end
   for i = 1, spider_inserters do
-    if not outbreak.spend_mass(1) then break end
+    if outbreak.state().mass < 1 then break end
     local angle = i / spider_inserters * 2 * math.pi
     local spot = entity.surface.find_non_colliding_position(name, {x = entity.position.x + math.cos(angle) * 3, y = entity.position.y + math.sin(angle) * 3}, 6, 0.5)
-    if spot then outbreak.spawn_unit(entity.surface, name, spot) end
+    if spot and outbreak.spawn_unit(entity.surface, name, spot) then outbreak.spend_mass(1) end
   end
   entry.planted = raid.id
 end
@@ -191,7 +199,7 @@ local function update_spiders(state)
   local home = outbreak.home()
   for unit_number, entry in pairs(state.spiders) do
     local entity = entry.entity
-    if not (entity.valid and entity.force.name == force_name) then
+    if not (entity.valid and entity.force.name == force_name and entity.surface.index == state.surface) then
       let_spider_go(entry)
       state.spiders[unit_number] = nil
     else
@@ -229,6 +237,7 @@ table.insert(outbreak.on_end, function(state)
   for _, entry in pairs(state.spiders or {}) do let_spider_go(entry) end
   state.spiders = {}
   state.artillery = {}
+  state.shell_targets = nil
 end)
 
 outbreak.hurry_hooks["fire"] = function(state)
@@ -237,7 +246,8 @@ outbreak.hurry_hooks["fire"] = function(state)
   state.shell_targets = nil
   local fired = 0
   for _, entry in pairs(state.artillery) do
-    if entry.entity.valid and fire(state, entry) then fired = fired + 1 end
+    local entity = entry.entity
+    if entity.valid and entity.force.name == force_name and entity.surface.index == state.surface and fire(state, entry) then fired = fired + 1 end
   end
   return fired
 end

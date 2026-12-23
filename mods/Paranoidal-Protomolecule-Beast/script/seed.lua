@@ -386,15 +386,10 @@ local function raise(s, surface, body, name)
   local info = shared.source_info(body.name)
   local group = shared.group_by_name(info.group)
   local owner = infection.previous_force(body)
-  local position, orientation = body.position, body.orientation
-  local cargo = {place = info.as, quality = body.quality.name, samples = info.samples, owner = owner and owner.name or target_force, contents = contents.pack(body)}
-  surface.create_trivial_smoke{name = "beast-spores", position = position}
-  body.destroy{raise_destroy = true}
-  local creature = outbreak.spawn_unit and outbreak.spawn_unit(surface, name, position, {}, cargo)
-  if not creature then
-    contents.spill(surface, position, cargo.contents)
-    return false
-  end
+  local orientation = group.vehicle and body.orientation
+  local cargo = {place = info.as, quality = body.quality.name, samples = info.samples, owner = owner and owner.name or target_force}
+  local creature = outbreak.stand_up and outbreak.stand_up(body, name, {}, cargo)
+  if not creature then return false end
   if group.vehicle then creature.orientation = orientation end
   s.raised = s.raised + 1
   return true
@@ -419,12 +414,13 @@ local function absorb(state, s, surface, keep)
     end
   end
   if not best then return false end
-  local position = best.position
-  contents.spill(surface, position, contents.pack(best))
-  s.mass = s.mass + area(best.name)
+  local position, mass = best.position, area(best.name)
+  local taken, pack = contents.take(best)
+  if not taken then return false end
+  contents.spill(surface, position, pack)
+  s.mass = s.mass + mass
   s.absorbed = s.absorbed + 1
   surface.create_trivial_smoke{name = "beast-spores", position = position}
-  best.destroy{raise_destroy = true}
   return true
 end
 

@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-11-03
   Changes:
+    - Removed an unused local interval from the lair armament script. Attack timing is unchanged.
     - Paranoidal: forward the existing landing, railway, and outbreak notifications to players in fully isolated Blueprint Sandboxes.
   Graphics:
     - Paranoidal: Recompress three creep and furnace fire PNGs losslessly.
@@ -9,6 +10,12 @@ Date: 2026-11-03
     - Stop the outpost drill count at the required size, and test a moving train's station with only as many fixed and walking inserters as are needed to hold it.
     - Limit wall, ore and guard counts where only a threshold decides the action. Fighting raids still weigh every turret; lair selection, target order and RNG are unchanged.
   Bugfixes:
+    - Stop a drill attack when a damage callback removes or reassigns its attacker. Do not hit victims moved to another surface or resume orders on a retired unit.
+    - Create walkers before consuming bodies, inserters or walls. Cancel stale gatherings and retry failed awakenings.
+    - Transfer stacks, burner contents, equipment and fluids with captured bodies; return moved stacks on failed removal.
+    - Keep unrelated rolling stock out of the depot, release detached raid cars and stop steering cured trains.
+    - Handle interrupted landings, lost surfaces, invalid rail plans and unsuccessful cloning, arming and rail placement.
+    - Select drawable machine layers and resolve compound variants and aliases before publishing their source mappings.
     - Return stored carriages with their recorded health, including when returned as items.
     - Restore shield charge separately from equipment energy when the equipment fits the receiving grid.
     - No automatic protomolecule landing on No Enemies maps or surfaces. Manual arrivals and existing outbreaks are unchanged.

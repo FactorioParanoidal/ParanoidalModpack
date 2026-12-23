@@ -4,6 +4,18 @@ local config = {}
 local prefix = "the-beast-"
 local cache
 
+-- Admin overrides may intentionally shorten timers below the UI limits. Keep that freedom, but do not
+-- pass a zero divisor, a non-finite value or a negative radius to the simulation.
+local divisors = {["spread-speed"] = true, ["seed-minutes"] = true, ["research-minutes"] = true}
+local function override(name, value)
+  if type(value) ~= type(cache[name]) then return end
+  if type(value) == "number" then
+    if value ~= value or value < 0 or value == math.huge or (divisors[name] and value == 0) then return end
+    if name == "arrival-min-evolution" or name == "arrival-max-evolution" then value = math.floor(value) end
+  end
+  cache[name] = value
+end
+
 -- Overrides for this save only, set by an admin or a test through the remote interface (configure), over the settings.
 local function read()
   cache = {}
@@ -11,13 +23,14 @@ local function read()
     if name:sub(1, #prefix) == prefix then cache[name:sub(#prefix + 1)] = setting.value end
   end
   local overrides = storage.the_beast and storage.the_beast.overrides
-  for name, value in pairs(overrides or {}) do
-    if cache[name] ~= nil and type(value) == type(cache[name]) then cache[name] = value end
+  if type(overrides) == "table" then
+    for name, value in pairs(overrides) do override(name, value) end
   end
 end
 
 -- name (without the prefix) -> value, or nil to clear them all.
 function config.configure(overrides)
+  if overrides ~= nil and type(overrides) ~= "table" then return false end
   storage.the_beast = storage.the_beast or {}
   storage.the_beast.overrides = overrides
   cache = nil

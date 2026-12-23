@@ -37,7 +37,19 @@ local function data()
 end
 
 local function watch(entity)
+  if entity.get_driver() then entity.set_driver(nil) end
   data().carriages[entity.unit_number] = {entity = entity, infected_tick = game.tick, travelled = 0}
+end
+
+local function watched(entry)
+  local entity = entry.entity
+  return entity.valid and entity.force.name == "the-beast" and infection.is_infected(entity)
+end
+
+local function kept(cache, consist)
+  local id = consist.id
+  if cache[id] == nil then cache[id] = lair_rails.keeps(consist) end
+  return cache[id]
 end
 
 infection.on_infected["locomotive"] = watch
@@ -68,8 +80,11 @@ local function drive(entry, the_train)
     entry.heading = -entry.heading
     entry.stalled = 0
   end
-  local top_speed = the_train.max_forward_speed
-  the_train.speed = math.max(-top_speed, math.min(top_speed, speed + entry.heading * acceleration))
+  local forward, backward = the_train.max_forward_speed, math.abs(the_train.max_backward_speed)
+  -- Single-ended engines can be rammed backwards manually as before; use the other end's limit if present.
+  if backward == 0 then backward = forward end
+  if forward == 0 then forward = backward end
+  the_train.speed = math.max(-backward, math.min(forward, speed + entry.heading * acceleration))
 end
 
 -- Whether inserters could ever carry any of it off. If not, there's no use in it running on once it's got somewhere.
@@ -142,47 +157,59 @@ end
 
 -- Much more often, or at full speed it'd be right past a station between one check and the next.
 local function check_moving_trains()
-  local state = data()
+  local state, raid_trains = data(), {}
   for _, entry in pairs(state.carriages) do
-    if entry.arrived and entry.entity.valid then
+    if entry.arrived and not entry.done_holding and watched(entry) then
       local the_train = entry.entity.train
-      if the_train.speed ~= 0 and not state.holds[the_train.id] and not lair_rails.keeps(the_train) then hold_if_at_a_station(state, entry, the_train) end
+      if the_train and the_train.valid and the_train.speed ~= 0 and not state.holds[the_train.id]
+        and not lair_rails.routed(the_train) and not kept(raid_trains, the_train) then
+        hold_if_at_a_station(state, entry, the_train)
+      end
     end
   end
 end
 
 local function check_trains()
   local state = data()
-  local driven = {}
+  local driven, raid_trains, holding = {}, {}, {}
   for unit_number, entry in pairs(state.carriages) do
-    if not entry.entity.valid then
+    if not watched(entry) then
       state.carriages[unit_number] = nil
     else
       local the_train = entry.entity.train
-      if math.random() < spew_chance then spew(entry.entity, the_train) end
-      local kept = lair_rails.keeps(the_train)
-      if kept then
-        driven[the_train.id] = true
-      elseif entry.arrived then
-        update_hold(state, entry, the_train)
-      else
-        update_leaving(entry, the_train)
-      end
-      if not kept and not state.holds[the_train.id] and not driven[the_train.id] then
-        driven[the_train.id] = true
-        -- In an outbreak with its own track, the train goes home along it instead, if it can find the way.
-        if not lair_rails.route_home(entry, the_train) then
-          if entry.arrived and not liftable(the_train) then park(the_train) else drive(entry, the_train) end
+      if the_train and the_train.valid then
+        local id = the_train.id
+        if math.random() < spew_chance then spew(entry.entity, the_train) end
+        if not kept(raid_trains, the_train) then
+          if lair_rails.routed(the_train) then
+            state.holds[id] = nil
+          elseif entry.arrived then
+            update_hold(state, entry, the_train)
+            if state.holds[id] then holding[id] = true end
+          else
+            update_leaving(entry, the_train)
+          end
+          if not state.holds[id] and not driven[id] then
+            driven[id] = true
+            -- Going home can absorb and invalidate this entire train.
+            if not lair_rails.route_home(entry, the_train) and the_train.valid then
+              if entry.arrived and not liftable(the_train) then park(the_train) else drive(entry, the_train) end
+            end
+          end
         end
       end
     end
+  end
+  for id in pairs(state.holds) do
+    if not holding[id] then state.holds[id] = nil end
   end
 end
 
 -- Whether inserters can pick it up yet, as it should carry the infection somewhere first. Never one of the lair's raid
 -- trains.
 function train.can_lift(carriage)
-  if carriage.train and lair_rails.keeps(carriage.train) then return false end
+  local consist = carriage.train
+  if not (consist and consist.valid) or lair_rails.routed(consist) or lair_rails.keeps(consist) then return false end
   local entry = data().carriages[carriage.unit_number]
   return not entry or entry.arrived
 end
@@ -190,7 +217,7 @@ end
 function train.arrived_count()
   local count = 0
   for _, entry in pairs(data().carriages) do
-    if entry.arrived then count = count + 1 end
+    if entry.arrived and watched(entry) then count = count + 1 end
   end
   return count
 end
@@ -200,7 +227,7 @@ local function setup()
   local state = storage.train
   state.carriages = state.carriages or {}
   for _, carriage in pairs(state.watched or {}) do
-    if carriage.valid then watch(carriage) end
+    if carriage.valid and infection.is_infected(carriage) then watch(carriage) end
   end
   state.watched = nil
 end
