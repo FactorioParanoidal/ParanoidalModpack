@@ -1,5 +1,6 @@
 local constants = {}
-constants.projectile_animation = {
+function constants.projectile_animation()
+return {
     layers = {
         {
             filename = '__nanobots-refined-reforged__/graphics/entity/nano-projectile.png',
@@ -25,6 +26,7 @@ constants.projectile_animation = {
         }
     }
 }
+end
 
 function constants.cloud_animation(scale)
     scale = scale or .4
@@ -43,7 +45,8 @@ function constants.cloud_animation(scale)
     }
 end
 
-constants.impact_splat = {
+function constants.impact_splat()
+return {
     type = 'play-sound',
     play_on_target_position = true,
     max_distance = 100,
@@ -58,5 +61,6 @@ constants.impact_splat = {
         aggregation = {max_count = 5, remove = true, count_already_playing = true, priority = "newest"}
     }
 }
+end
 
 return constants

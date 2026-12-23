@@ -38,23 +38,21 @@ local function poll_players(event)
         local i = 1
         while active[i] do
             local player = players[active[i]]
-            if auto.process_player(player, tick) then
-                i = i + 1
-            else
-                table.remove(active, i)
-            end
+            local keep = player and player.valid and auto.process_player(player, tick)
             if not players then return end
+            if keep then i = i + 1 else table.remove(active, i) end
         end
     end
 
     if tick % interval ~= 0 then return end
     local slot = (storage._last_player or 0) % #players + 1
     local player = players[slot]
+    if not (player and player.valid) then players = nil; return end
     local character = player.character
-    if character then
+    if character and character.valid then
         ArmorMods.prepare_chips(player, character)
-        if not players then return end
-        if auto then
+        if not players or not player.valid then return end
+        if auto and player.character == character and character.valid then
             auto.fill_player_queue(player)
             if not players then return end
             if auto.has_work(player) then track(slot) end

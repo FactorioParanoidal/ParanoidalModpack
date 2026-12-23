@@ -1,13 +1,8 @@
 
-local function NtoZ_c(x, y)
-    return (x >= 0 and x or (-0.5 - x)), (y >= 0 and y or (-0.5 - y))
-end
-
-local function cantorPair_v7(pos)
-    local x, y = NtoZ_c(math.floor(pos.x), math.floor(pos.y))
-    local s = x + y
-    local h = s * (s + 0.5) + x
-    return h + h
+local function owner_key(entity)
+    if entity.unit_number then return entity.unit_number end
+    local p = entity.position
+    return entity.surface_index .. ':' .. entity.name .. ':' .. p.x .. ':' .. p.y
 end
 
 local Queue = {}
@@ -21,7 +16,7 @@ function Queue.new(t)
 end
 
 function Queue.set_hash(t, data)
-    local index = data.entity.unit_number or cantorPair_v7(data.entity.position)
+    local index = owner_key(data.entity)
     local hash = t._hash
     hash[index] = hash[index] or {}
     local key = data.queue_key or data.action
@@ -55,8 +50,7 @@ function Queue.count(t)
 end
 
 function Queue.get_hash(t, entity)
-    local index = entity.unit_number or cantorPair_v7(entity.position)
-    return t._hash[index]
+    return t._hash[owner_key(entity)]
 end
 
 function Queue.insert(t, data, tick, count)
@@ -93,24 +87,20 @@ end
 
 -- An error in an older save could strand a bucket at a tick that will never recur.
 function Queue.discard_elapsed(t, tick)
-    local discarded = false
-    for when in pairs(t) do
-        if type(when) == 'number' and when < tick then
-            t[when] = nil
-            discarded = true
-        end
-    end
-    if not discarded then return end
     t._hash, t._n = {}, 0
     for when, bucket in pairs(t) do
         if type(when) == 'number' then
-            t._n = t._n + 1
-            for _, data in ipairs(bucket) do
-                local index, key = data.hash, data.queue_key or data.action
-                local hash = t._hash[index] or {}
-                hash[key] = key
-                t._hash[index] = hash
+            if when >= tick then
+                for i = #bucket, 1, -1 do
+                    local data = bucket[i]
+                    -- Old scan results do not identify their authorising interface.
+                    -- They can be rediscovered by a fresh sector scan.
+                    if data.port and data.port.valid and data.program and data.program.valid and data.entity and data.entity.valid then
+                        data.hash = Queue.set_hash(t, data)
+                    else table.remove(bucket, i) end
+                end
             end
+            if when < tick or not bucket[1] then t[when] = nil else t._n = t._n + 1 end
         end
     end
 end

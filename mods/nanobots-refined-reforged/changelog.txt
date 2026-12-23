@@ -1,8 +1,16 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.7
+  Changes:
+    - Retire a marked flight's stale reservation through the normal refund path when its target is gone, moved or cancelled. Keep unmarked native effects and later bookings independent.
+    - Separate flight reservations, item receipts, impact handling and request transfers. Match marked targets to the ordering force and the launched task; keep undelivered receipts across administrative resets.
+    - Use physical inventory slots for tower emptying and insertion/removal plans. Re-evaluate the owner's body, quality, tile and recipe cost before settling a flight. Move magazine replacements instead of copying and clearing them.
+    - Bind queued cell commands to their live combinator and network, choose the nearest eligible neighbour by distance, and wait for cloned companions. Obsolete interface scan rows without a source are rediscovered on later scans.
+    - Stop a batch of deconstruction orders if a synchronous marking event changes the command, cell, network or available robot budget. Never grow the original batch.
+    - Share equipment and technology generation. Account for successful orders only when spending chip energy and reuse charge across underpowered shields. Localise command output and clarify virtual signals.
   Graphics:
     - Use the byte-identical shared cloud animation in zzzparanoidal and remove the local copy. Standalone Nanobots use the base game's smoke animation.
   Optimizations:
+    - Removed the unused nano-sound-build-tiles grass-step sound prototype. Tile upgrades use the placed tile's own sound; projectile and notification sounds are unchanged.
     - Reuse eligible cell owners across commands in a single roboport scan and create the tick iterator only for new jobs.
     - Check the selected emitter and nano ammunition before a construction-network query. Cache the connected roster and only service players with outstanding work each tick.
     - Resume the target scan by group and cursor. Count all repair candidates against the same budget rather than collecting a separate damaged-entity list.
@@ -20,6 +28,7 @@ Version: 9.0.7
     - Return the reserved item when a construction ghost is gone or cannot be revived, including the part that does not fit in the player's inventory.
     - Place landfill on a paver impact in cheat mode even when there is no payment stack.
   Locale:
+    - Removed labels for obsolete queue, polling, inactivity and emitter selection options. Current speed and roboport controls are unchanged.
     - Internal event, pending-action, queue and inventory errors are logged and shown in chat only with paranoidal-debug-chat enabled. Action results and existing DEBUG traces are unchanged.
     - Russian hardcoded player-facing text: 104 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-21

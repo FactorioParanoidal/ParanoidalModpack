@@ -1,6 +1,7 @@
 if not settings.startup["nanobots-auto"].value then return end
 
-require('nanobots-common')
+local common = require('nanobots-common')
+local events = require('scripts/events')
 
 NanobotsAuto = {}
 
@@ -13,7 +14,7 @@ local max = math.max
 
 local config = require('config')
 require('scripts/armor-mods')
-local network_limit = true --keeping this here in case i decide to bring this option back
+local selected_nano_ammo = common.ammo
 
 --- Failed queue tasks are skipped at most this many times per player and tick; the rest wait
 --- for the next tick. A whole queue failing in one tick (the player walked away, ran out of
@@ -25,7 +26,6 @@ local MAX_CANDIDATES_PER_FILL = 250
 
 -- ----local function forward declarations---- --
 local nano_network_check
-local selected_nano_ammo
 local nano_state
 local forget_state
 local cooldown
@@ -91,6 +91,7 @@ local function run_player_queue(player, pdata, tick)
         tries = tries + 1
     until success or not queue.active or tries >= MAX_TRIES_PER_TICK
 
+    if not player.valid or storage.players[player.index] ~= pdata then return end
     if success or not queue.active then
         -- After a success the launcher has to cool down. A queue that ran dry on failures
         -- waits as long before the next scan, instead of rescanning the area every tick.
@@ -112,9 +113,9 @@ end
 NanobotsAuto.process_player = function(player, tick)
     local pdata = storage.players[player.index]
     if not has_work(pdata) then return false end
-    -- Keep a detached player's work until respawn, without accessing the old character.
-    if player.character then run_player_queue(player, pdata, tick) end
-    return has_work(pdata)
+    if not player.character then return false end
+    run_player_queue(player, pdata, tick)
+    return player.valid and storage.players[player.index] == pdata and has_work(pdata)
 end
 
 interface.queue_resets.nano_queue = function()
@@ -149,6 +150,10 @@ NanobotsAuto.fill_player_queue = function(player)
         pdata.nano_scan = nil
         return false
     end
+    -- A cooldown expiry and the roster poll can coincide. Charge only one
+    -- scan budget per tick to this player.
+    if pdata.nano_fill_tick == game.tick then return pdata.nano_scan ~= nil end
+    pdata.nano_fill_tick = game.tick
     return refill(player, pdata, state)
 end
 
@@ -185,11 +190,12 @@ nano_state = function(player)
         local ammo, ammo_name = selected_nano_ammo(character)
         if ammo then
             local position = character.position
-            if not network_limit or nano_network_check(character, position) then
+            if player.force.get_gun_speed_modifier('nano-ammo') > -1 and nano_network_check(character, position) then
                 state = {
                     character = character,
                     position = position,
                     surface_index = character.surface_index,
+                    force_index = player.force_index,
                     ammo = ammo,
                     ammo_name = ammo_name,
                     radius = get_ammo_radius(player, ammo),
@@ -221,11 +227,23 @@ end
 
 local function has_powered_equipment(character, eq_name)
     local grid = character.grid
-    if grid then
-        local eq = grid.find(eq_name)
-        return eq and eq.energy > 0
+    if not grid then return false end
+    -- find(string) only matches normal quality and returns the first chip.
+    for _, eq in ipairs(grid.equipment) do
+        if eq.name == eq_name and eq.energy > 0 then return true end
     end
+    return false
 end
+
+local function reset_player(event)
+    states[event.player_index] = nil
+    local pdata = storage.players[event.player_index]
+    if not pdata then return end
+    if pdata.queue then Queue.clear(pdata.queue) end
+    pdata.nano_scan, pdata.active, pdata.lacking_supplies, pdata.nano_fill_tick = nil, nil, nil, nil
+end
+
+events.on({defines.events.on_player_died, defines.events.on_player_changed_force, defines.events.on_player_respawned}, reset_player)
 
 --- Is the player character not in a logistic network or has a working nano-interface
 --- @param character LuaEntity
@@ -246,20 +264,6 @@ nano_network_check = function(character, position)
         end
         return true
     end
-end
-
--- Check the actual selected gun before touching its ammo slot or the world.
-selected_nano_ammo = function(character)
-    local index = character and character.selected_gun_index
-    if not index then return end
-    local guns = character.get_inventory(defines.inventory.character_guns)
-    local gun = guns and guns[index]
-    if not (gun and gun.valid_for_read and gun.name == 'gun-nano-emitter') then return end
-    local magazine = character.get_inventory(defines.inventory.character_ammo)
-    local ammo = magazine and magazine[index]
-    if not (ammo and ammo.valid_for_read) then return end
-    local name = ammo.name
-    if name == 'ammo-nano-constructors' or name == 'ammo-nano-levelers' then return ammo, name end
 end
 
 --- Is the target within the ammo radius of the character? The character, not the player: in
@@ -296,7 +300,9 @@ local function run_task(data, ammo_kind, target_finder)
 
     --perform ALL the checks again
     local state = player_using_ammo(player, ammo_kind)
-    if not state or not entity.valid or not in_reach(entity, state) then return false end
+    if not state or not entity.valid or not in_reach(entity, state) or state.character ~= player.character
+        or (data.actor and data.actor ~= state.character) or (data.force_index and data.force_index ~= player.force_index)
+        or state.force_index ~= player.force_index then return false end
 
     local target_type = target_finder(entity, player)
     if target_type ~= data.target_type then
@@ -317,9 +323,9 @@ local function run_task(data, ammo_kind, target_finder)
         return false
     end
 
+    forget_state(player)
     if perform_nanobot_action(entity, target_type, player) then
-        ammo_drain(player, state.ammo, 1)
-        forget_state(player)
+        ammo_drain(player, state.ammo, 1, state.ammo_name)
         if config.DEBUG then
             game.print("Действие выполнено: " .. target_type)
         end
@@ -343,9 +349,10 @@ function Queue.constructor(data)
         --these actions repeatedly target the same entity, so should be re-queued to save us polling
         --the region over and over
         local entity, player = data.entity, game.get_player(data.player_index)
-        data.target_type = entity.valid and NanobotsCommon.get_constructor_target_type(entity, player)
-        if data.target_type then
-            Queue.insert(storage.players[player.index].queue, data)
+        local pdata = player and storage.players[player.index]
+        if pdata and pdata.queue and player.character == data.actor and data.force_index == player.force_index and entity.valid then
+            data.target_type = common.get_constructor_target_type(entity, player)
+            if data.target_type and Queue.length(pdata.queue) < config.MAX_QUEUE_SIZE then Queue.insert(pdata.queue, data) end
         end
     end
     return true
@@ -394,10 +401,10 @@ refill = function(player, pdata, state)
     local marked_nature = not constructors and options['nanobots-levelers-destroy-targeted-nature'].value
     local force = player.force
     local scan = pdata.nano_scan
-    if not scan or scan.surface ~= state.surface_index or scan.force ~= force.index or scan.ammo ~= state.ammo_name
+    if not scan or scan.actor ~= state.character or scan.surface ~= state.surface_index or scan.force ~= force.index or scan.ammo ~= state.ammo_name
         or scan.radius ~= state.radius or scan.tiles ~= tiles or scan.cliffs ~= cliffs or scan.marked_nature ~= marked_nature
         or not within_radius(scan.origin, state) then
-        scan = {surface = state.surface_index, force = force.index, ammo = state.ammo_name, origin = state.position,
+        scan = {actor = state.character, surface = state.surface_index, force = force.index, ammo = state.ammo_name, origin = state.position,
             radius = state.radius, tiles = tiles, cliffs = cliffs, marked_nature = marked_nature, group = 1, cursor = 1}
     end
     local queue = pdata.queue
@@ -424,7 +431,7 @@ refill = function(player, pdata, state)
             return
         end
 
-        local key = SHARED_SUPPLY_ACTIONS[target_type] and target.ghost_name .. "|" .. target.quality.name
+        local key = SHARED_SUPPLY_ACTIONS[target_type] and target_type .. "|" .. target.ghost_name .. "|" .. target.quality.name
         if key and supplies[key] == false and pdata.lacking_supplies then
             -- Known to lack supplies and already reported: the checks below could only end the same
             -- way. Saves the placement test for every ghost of a blueprint the player can't afford.
@@ -457,7 +464,8 @@ refill = function(player, pdata, state)
             pdata.queue = queue
         end
         --- @class Nanobots.data
-        Queue.insert(queue, {player_index = index, entity = target, target_type = target_type, action = ammo_type}, key_at)
+        Queue.insert(queue, {player_index=index, actor=state.character, force_index=force.index,
+            entity=target, target_type=target_type, action=ammo_type}, key_at)
     end
 
     local left = MAX_CANDIDATES_PER_FILL

@@ -47,16 +47,10 @@ NANO.USABLE_EXPLOSIVES = {
 NANO.BOT_RADIUS = {[0] = 7, [1] = 9, [2] = 11, [3] = 13, [4] = 15}
 NANO.DEFAULT_AUTO_SPEED = 25
 
-local auto_speeds = { } 
-
-NANO.get_auto_speed = function(boost)
-    if auto_speeds[boost] then
-        return auto_speeds[boost]
-    end
-
-    auto_speeds[boost] = settings.startup["nanobots-auto-speed"].value / (1 + boost)
-
-    return auto_speeds[boost]
+local base_speed = settings.startup['nanobots-auto-speed'].value
+function NANO.get_auto_speed(boost)
+    if boost <= -1 then return NANO.POLL_RATE end
+    return math.max(1, math.ceil(base_speed / (1 + boost)))
 end
 
 NANO.MANUAL_RADIUS = 10

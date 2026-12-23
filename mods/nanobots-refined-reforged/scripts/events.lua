@@ -92,8 +92,9 @@ events.build_events = {
 }
 
 events.mined_events = {
-    defines.events.on_pre_player_mined_item,
-    defines.events.on_robot_pre_mined,
+    -- Failed mining can fire the pre-event while leaving the main body intact.
+    defines.events.on_player_mined_entity,
+    defines.events.on_robot_mined_entity,
     defines.events.script_raised_destroy
 }
 
