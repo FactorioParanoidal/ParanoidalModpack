@@ -1,12 +1,12 @@
 local mpp_util = require("mpp.mpp_util")
 local common   = require("layouts.common")
-local renderer = require("mpp.render_util")
-local drawing  = require("mpp.drawing")
+require("mpp.render_util")
+require("mpp.drawing")
 local pole_grid_mt = require("mpp.pole_grid_mt")
 
 local floor, ceil = math.floor, math.ceil
-local min, max, mina, maxa = math.min, math.max, math.mina, math.maxa
-local EAST, NORTH, SOUTH, WEST, ROTATION = mpp_util.directions()
+local min = math.min
+local _, NORTH, SOUTH = mpp_util.directions()
 
 local base = require("layouts.base")
 local simple = require("layouts.simple")
@@ -40,65 +40,9 @@ function layout:initialize(state)
 end
 
 ---@param state SimpleState
----@return PlacementAttempt
-function layout:_placement_attempt(state, attempt)
-	local grid = state.grid
-	local M = state.miner
-	local size, area = state.miner.size, state.miner.area
-	local miners = {}
-	local heuristic_values = common.init_heuristic_values()
-	local row_index = 1
-	local lane_layout = {}
-	local shift_x, shift_y = attempt[1], attempt[2]
-
-	for uy = shift_y, state.coords.th + size, area do
-		local column_index = 1
-		local y = uy - M.extent_negative
-		lane_layout[#lane_layout+1] = {y=y, row_index = row_index}
-		for ux = shift_x, state.coords.tw, area do
-			local x = ux - M.extent_negative
-			local tile = grid:get_tile(x, y) --[[@as GridTile]]
-			local miner = {
-				x = x,
-				y = y,
-				origin_x = x + M.x,
-				origin_y = y + M.y,
-				tile = tile,
-				line = row_index,
-				column = column_index,
-				direction = row_index % 2 == 1 and SOUTH or NORTH
-			}
-			if tile.forbidden then
-				-- no op
-			elseif tile.neighbors_outer > 0 then
-				miners[#miners+1] = miner
-			end
-			column_index = column_index + 1
-		end
-		row_index = row_index + 1
-	end
-
-	local result = {
-		sx=shift_x,
-		sy=shift_y,
-		bx = 1,
-		by = 1,
-		b2x = 1,
-		b2y = 1,
-		miners=miners,
-		postponed = {},
-		lane_layout=lane_layout,
-		heuristics = heuristic_values,
-		heuristic_score = #miners,
-		unconsumed = 0,
-		price = 0,
-	}
-
-	common.finalize_heuristic_values(result, heuristic_values, state.coords)
-
-	result.heuristic_score = #miners
-
-	return result
+---@return PlacementAttempt?
+function layout:_placement_attempt(state, attempt, budget)
+	return simple._placement_attempt(self, state, attempt, budget, "sparse")
 end
 
 ---@param self SimpleLayout
@@ -201,7 +145,7 @@ function layout:_get_pipe_layout_specification(state)
 			end
 		end
 		
-		if not front_connections and not lane[state.miner_max_column] then
+		if not front_connections and current_start and not lane[state.miner_max_column] then
 			local start_shift = 0
 			if current_start == 1 then start_shift = gutter * 2 end
 			pipe_layout:push{
@@ -253,14 +197,17 @@ function layout:prepare_pole_layout(state)
 	
 	local C, M, G, P, A = state.coords, state.miner, state.grid, state.pole, state.best_attempt
 	
-	local pole_struct = mpp_util.pole_struct(state.pole_choice, state.pole_quality_choice)
+	if not P or state.pole_choice == "none" or state.pole_choice == "zero_gap" then
+		state.builder_power_poles = {}
+		return next_step
+	end
+	local pole_struct = P
 	local supply_area = pole_struct.supply_width
 	local wire_distance = pole_struct.wire
 	
 	local power_grid = pole_grid_mt.new()
 	state.power_grid = power_grid
 	
-	local miner_lanes = state.miner_lanes
 	local y_provider = self:_mining_drill_lane_y_provider(state, A)
 	
 	local builder_power_poles = {}
@@ -326,8 +273,7 @@ function layout:prepare_pole_layout(state)
 	
 	local power_row_index = 1
 	for i = 1, state.miner_lane_count do
-		-- local lane = miner_lanes[i]
-		local even, odd = i % 2 == 0, i % 2 == 1
+		local even = i % 2 == 0
 		local y = y_provider(i) - M.size
 		
 		if i == 1 then
@@ -447,7 +393,7 @@ function layout:prepare_belt_layout(state)
 	state.belt_count = #belts
 	local belt_count = #belts
 
-	local belt_env, builder_belts, deconstruct_spec = common.create_belt_building_environment(state)
+	local belt_env, builder_belts = common.create_belt_building_environment(state)
 	
 	if state.belt_merge_choice and belt_count > 1 then
 		for i = 1, belt_count - 1 do
@@ -489,6 +435,7 @@ function layout:prepare_belt_layout(state)
 		self.do_power_pole_joiners
 		and state.pole_choice ~= "none"
 		and state.pole_choice ~= "zero_gap"
+		and P and state.power_grid
 		and M.size * 2 + 1 >= floor(P.wire)
 		and M.size < (P.wire - 1) * 2
 		and state.power_grid:get_y_gap() < P.wire * 2

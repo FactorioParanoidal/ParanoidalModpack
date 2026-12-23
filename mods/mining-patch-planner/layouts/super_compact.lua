@@ -2,7 +2,7 @@
 local common = require("layouts.common")
 local simple = require("layouts.simple")
 local mpp_util = require("mpp.mpp_util")
-local builder = require("mpp.builder")
+local placement = require("mpp.placement")
 
 local table_insert = table.insert
 local floor, ceil = math.floor, math.ceil
@@ -37,7 +37,7 @@ layout.do_power_pole_joiners = false
 ---@param self SuperCompactLayout
 ---@param state SuperCompactState
 function layout:validate(state)
-	return true
+	return simple.validate(self, state)
 end
 
 ---@param self SuperCompactLayout
@@ -48,89 +48,58 @@ end
 
 ---@param self SuperCompactLayout
 ---@param state SuperCompactState
----@return PlacementAttempt
-function layout:_placement_attempt(state, attempt)
-	local grid = state.grid
-	local M = state.miner
-	local size, area = M.size, M.area
-	local miners, postponed = {}, {}
-	local heuristic_values = common.init_heuristic_values()
-	local lane_layout = {}
-	local shift_x, shift_y = attempt[1], attempt[2]
-	local bx, by = state.coords.extent_x2 + shift_x, state.coords.extent_y2 + shift_x
-	local b2x, b2y = state.coords.extent_x1 + shift_y, state.coords.extent_y1 + shift_y
-	
-	--@param tile GridTile
-	--local function heuristic(tile) return tile.neighbor_count > 2 end
-
-	local heuristic = self:_get_miner_placement_heuristic(state)
-	
-	---@param start_x number
-	---@param start_y number
-	---@param direction defines.direction
-	---@param row_start number
-	local function miner_stagger(start_x, start_y, direction, row_start)
-		local row_index = row_start
-		for y = 1 + shift_y + start_y, state.coords.th + 2, size * 3 + 1 do
-			if not lane_layout[row_index] then lane_layout[row_index] = {y=y, row_index=row_index} end
-			local ix = 1
-			for x = 1 + shift_x + start_x, state.coords.tw + 2, size * 2 do
-				local tile = grid:get_tile(x, y) --[[@as GridTile]]
-				---@type MinerPlacementInit
-				local miner = {
-					x = x,
-					y = y,
-					origin_x = x + M.x,
-					origin_y = y + M.y,
-					tile = tile,
-					direction = direction,
-					stagger = row_start,
-					line = row_index,
-					column = ix,
-				}
-				if tile.forbidden then
-					-- no op
-				elseif tile.neighbors_outer > 0 and heuristic(tile) then
-					table_insert(miners, miner)
-					common.add_heuristic_values(heuristic_values, M, tile)
-					bx, by = min(bx, x-1), min(by, y-1)
-					b2x, b2y = max(b2x, x + size - 1), max(b2y, y + size - 1)
-				elseif tile.neighbors_outer > 0 then
-					postponed[#postponed+1] = miner
-				end
-				ix = ix + 1
-			end
-			row_index = row_index + 4
-
-		end
-	end
-
-	miner_stagger(0, -2, SOUTH, 1)
-	miner_stagger(3,  0, EAST,  1)
-	miner_stagger(0,  2, NORTH, 2)
-
-	-- the redundant calculation makes it easier to find the stagger offset
-	miner_stagger(0+size, -2+size+2, SOUTH, 3)
-	miner_stagger(3-size,  0+size+2, EAST,  3)
-	miner_stagger(0+size,  2+size+2, NORTH, 4)
-
-	local result = {
-		sx = shift_x,
-		sy = shift_y,
-		bx = bx,
-		by = by,
-		b2x = b2x,
-		b2y = b2y,
-		miners = miners,
-		postponed = postponed,
-		lane_layout = lane_layout,
-		heuristics = heuristic_values,
-		heuristic_score = -(0/0),
-		price = 0,
+---@return PlacementAttempt?
+function layout:_placement_attempt(state, attempt, budget)
+	local grid, m, c = state.grid, state.miner, state.coords
+	local sx, sy, size = attempt[1], attempt[2], m.size
+	local result = attempt.partial or {
+		sx=sx, sy=sy, bx=c.extent_x2+sx, by=c.extent_y2+sy,
+		b2x=c.extent_x1+sx, b2y=c.extent_y1+sy,
+		miners={}, postponed={}, lane_layout={}, heuristics=common.init_heuristic_values(),
 	}
-
-	common.finalize_heuristic_values(result, heuristic_values, state.coords)
-
+	-- Preserve stagger-major scan order, including two passes sharing one lane.
+	local offsets = {
+		{0, -2, SOUTH, 1}, {3, 0, EAST, 1}, {0, 2, NORTH, 2},
+		{size, size, SOUTH, 3}, {3-size, size+2, EAST, 3}, {size, size+4, NORTH, 4},
+	}
+	local heuristic = self:_get_miner_placement_heuristic(state)
+	local cap, spent = max(1, floor(budget or 12345 * state.performance_scaling)), 0
+	local row, column = attempt.scan_row or 0, attempt.scan_column or 1
+	for pass = attempt.scan_pass or 1, #offsets do
+		local step = offsets[pass]
+		local dy = size * 3 + 1
+		for y = 1 + sy + step[2] + row * dy, c.th + 2, dy do
+			local line = step[4] + row * 4
+			local lanes = result.lane_layout
+			if not lanes[line] then lanes[line] = {y=y, row_index=line} end
+			for x = 1 + sx + step[1] + (column - 1) * size * 2, c.tw + 2, size * 2 do
+				if spent >= cap then
+					attempt.partial, attempt.scan_pass, attempt.scan_row, attempt.scan_column = result, pass, row, column
+					return nil
+				end
+				spent = spent + 1
+				local tile = grid:get_tile(x, y)
+				if tile and not tile.forbidden and tile.neighbors_outer > 0 then
+					local drill = {x=x, y=y, origin_x=x+m.x, origin_y=y+m.y, tile=tile,
+						direction=step[3], stagger=step[4], line=line, column=column}
+					if heuristic(tile) then
+						result.miners[#result.miners+1] = drill
+						common.add_heuristic_values(result.heuristics, m, tile)
+						result.bx, result.by = min(result.bx, x-1), min(result.by, y-1)
+						result.b2x, result.b2y = max(result.b2x, x+size-1), max(result.b2y, y+size-1)
+					else
+						result.postponed[#result.postponed+1] = drill
+					end
+				end
+				column = column + 1
+			end
+			row, column = row + 1, 1
+		end
+		row = 0
+	end
+	attempt.partial, attempt.scan_pass, attempt.scan_row, attempt.scan_column = nil, nil, nil, nil
+	common.finalize_heuristic_values(result, result.heuristics, c)
+	result.price = max(result.price, spent)
 	return result
 end
 
@@ -141,6 +110,7 @@ end
 ---@param direction defines.direction.west | defines.direction.east | nil
 ---@return number, number
 function layout:_calculate_belt_throughput(state, belt, direction)
+	if not state.belt then return 0, 0 end -- logistics uses lane positions only
 	local belt_speed = state.belt.speed
 	local multiplier = common.get_mining_drill_production_from_state(state)
 	local lane1, lane2 = belt.lane1, belt.lane2
@@ -165,7 +135,6 @@ end
 ---@param state SuperCompactState
 ---@return List<BaseBeltSpecification>
 function layout:_process_mining_drill_lanes(state)
-	local G = state.grid
 	local m = state.miner
 	local m_size = m.size
 	local attempt = state.best_attempt
@@ -434,8 +403,8 @@ function layout:_apply_belt_merge_strategy(state, source, target, direction)
 		source.has_drills ~= true
 		or target.has_drills ~= true
 		or source.merge_direction
-		or source.merge_strategy == "target"
-		or target.merge_strategy == "target"
+		or source.merge_strategy
+		or target.merge_strategy
 		or source_total > target_total
 	) then
 		return
@@ -444,6 +413,7 @@ function layout:_apply_belt_merge_strategy(state, source, target, direction)
 		source.merge_direction = direction
 		source.is_output = false
 		source.merge_strategy = "back-merge"
+		source.unmerged1, source.unmerged2 = source_t1, source_t2
 		source.throughput1, source.throughput2 = source_west1, source_west2
 		source.merged_throughput1, source.merged_throughput2 = source_west1, source_west2
 		source_t1, source_t2 = source.throughput1, source.throughput2
@@ -451,21 +421,9 @@ function layout:_apply_belt_merge_strategy(state, source, target, direction)
 		target.merge_slave = true
 		target.merged_throughput2 = target_t2 + source_t1
 		target.merged_throughput1 = target_t1 + source_t2
-	elseif direction == SOUTH and source_total <= 1 - target_t1 then
-		source.merge_target = target
-		source.merge_direction = direction
-		source.is_output = false
-		source.merge_strategy = "side-merge"
-		target.merge_strategy = "target"
-		target.merged_throughput1 = target_t1 + source_total
-	elseif direction == NORTH and source_total <= 1 - target_t2 then
-		source.merge_target = target
-		source.merge_direction = direction
-		source.is_output = false
-		source.merge_strategy = "side-merge"
-		target.merge_strategy = "target"
-		target.merged_throughput2 = target_t2 + source_total
 	end
+	-- This layout only builds interleaved return bends. When a bend is too
+	-- full, both physical belts also remain separate in the output estimates.
 end
 
 ---@param self SuperCompactLayout
@@ -477,7 +435,7 @@ function layout:prepare_belt_layout(state)
 		belt.x_start = belt.x_start + state.belt_start_adjust
 	end
 	
-	local belt_env, builder_belts, deconstruct_spec = common.create_belt_building_environment(state)
+	local belt_env, builder_belts = common.create_belt_building_environment(state)
 	
 	if state.belt_merge_choice and belt_count > 1 then
 		for i = 1, belt_count - 1 do
@@ -493,11 +451,6 @@ function layout:prepare_belt_layout(state)
 				goto continue
 			elseif belt.merge_strategy == "back-merge" then
 				belt_env.make_interleaved_back_merge_belt(belt)
-				-- belt_env.make_interleaved_output_belt(target, target.x2 ~= merge_x)
-			elseif belt.is_output then
-				belt_env.make_interleaved_output_belt(belt)
-			-- elseif belt.merge_strategy == "side-merge" then
-			-- 	belt_env.make_side_merge_belt(belt)
 			else
 				belt_env.make_interleaved_output_belt(belt)
 			end
@@ -513,6 +466,7 @@ function layout:prepare_belt_layout(state)
 		end
 	end
 
+	if belt_env.blocked then return false end
 	state.builder_belts = builder_belts
 	common.commit_built_tiles_to_grid(state.grid, builder_belts, "belt")
 	
@@ -523,41 +477,7 @@ end
 ---@param state SuperCompactState
 ---@return CallbackState
 function layout:placement_miners(state)
-	local create_entity = builder.create_entity_builder(state)
-
-	local M = state.miner
-	local grid = state.grid
-	local module_inv_size = state.miner.module_inventory_size --[[@as uint]]
-
-	for _, miner in ipairs(state.best_attempt.miners) do
-		
-		local ghost = create_entity{
-			name = state.miner_choice,
-			quality = state.miner_quality_choice,
-			thing = "miner",
-			grid_x = miner.origin_x,
-			grid_y = miner.origin_y,
-			direction = mpp_util.clamped_rotation(miner.direction, M.rotation_bump),
-		}
-
-		if state.module_choice ~= "none" then
-			local item_plan = {}
-			for j = 1, module_inv_size do
-				item_plan[j] = {
-					inventory=defines.inventory.mining_drill_modules,
-					stack=j-1,
-				}
-			end
-			ghost.insert_plan = {
-				{
-					id={name=state.module_choice, quality=state.module_quality_choice},
-					items={in_inventory=item_plan},
-				}
-			}
-		end
-	end
-
-	return "placement_belts"
+	return placement.miners(state, true, "placement_belts")
 end
 
 return layout

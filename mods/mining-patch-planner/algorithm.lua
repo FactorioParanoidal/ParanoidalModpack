@@ -3,7 +3,7 @@ local mpp_util = require("mpp.mpp_util")
 local compatibility = require("mpp.compatibility")
 
 local floor, ceil = math.floor, math.ceil
-local min, max = math.min, math.max
+local max = math.max
 local table_insert = table.insert
 
 local algorithm = {}
@@ -19,7 +19,6 @@ require_layout("simple")
 require_layout("compact")
 require_layout("super_compact")
 require_layout("sparse")
--- require_layout("throughput_t1")
 require_layout("pipe")
 require_layout("logistics")
 require_layout("compact_logistics")
@@ -35,6 +34,7 @@ require_layout("blueprints")
 ---@field direction_choice string
 ---@field player LuaPlayer
 ---@field player_index uint32? Owner index, available even after the LuaPlayer becomes invalid
+---@field force LuaForce? Captured before any deferred placement
 ---@field surface LuaSurface
 ---@field coords Coords
 
@@ -111,6 +111,13 @@ require_layout("blueprints")
 --- false	- job is finished
 ---@alias CallbackState string|boolean
 
+local function selected_blueprint(data)
+	local item = data.choices.blueprint_choice
+	if not (item and item.valid and item.valid_for_read and item.is_blueprint) then return end
+	local cached = data.blueprints.cache[item.item_number]
+	if cached and cached:check_valid() then return cached end
+end
+
 ---@param event EventData.on_player_selected_area
 ---@return State|nil
 ---@return LocalisedString error status
@@ -135,6 +142,7 @@ local function create_state(event)
 	state.is_space = compatibility.is_space(event.surface.index)
 	state.player = game.get_player(event.player_index)
 	state.player_index = event.player_index
+	state.force = state.player.force
 
 	-- fill in player option properties
 	local player_choices = player_data.choices
@@ -156,15 +164,11 @@ local function create_state(event)
 	state.debug_dump = mpp_util.get_dump_state(event.player_index)
 
 	if state.layout_choice == "blueprints" then
-		local blueprint = player_data.choices.blueprint_choice
-		if blueprint == nil then
-			return nil, {"mpp.msg_unselected_blueprint"}
-		end
-		-- state.blueprint_inventory = game.create_inventory(1)
-		-- state.blueprint = state.blueprint_inventory.find_empty_stack()
-		-- state.blueprint.set_stack(blueprint)
-		state.cache = player_data.blueprints.cache[blueprint.item_number]
+		state.cache = selected_blueprint(player_data)
+		if not state.cache then return nil, {"mpp.msg_unselected_blueprint"} end
 		state.miner_choice = state.cache.miner_name
+		state.miner_quality_choice = state.cache.miner_quality or "normal"
+		state.blueprint_choice = nil -- a queued plan uses its metadata, not a removable inventory slot
 	end
 
 	return state
@@ -181,14 +185,14 @@ local function process_entities(entities, available_resource_categories)
 	local filtered, found_resources, counts = List(), {}, {}
 	local x1, y1 = math.huge, math.huge
 	local x2, y2 = -math.huge, -math.huge
-	local _, cached_resource_categories = enums.get_available_miners()
+	local _, cached_resource_categories, solid_resources = enums.get_available_miners()
 	for _, entity in pairs(entities) do
 		if not entity.valid then goto continue end
 		local name, proto = entity.name, entity.prototype
 		local category = proto.resource_category
 
 		found_resources[name] = category
-		if cached_resource_categories[category] and available_resource_categories[category] then
+		if solid_resources[name] and cached_resource_categories[category] and available_resource_categories[category] then
 			counts[name] = 1 + (counts[name] or 0)
 			filtered:push(entity)
 			local position = entity.position
@@ -203,7 +207,9 @@ local function process_entities(entities, available_resource_categories)
 
 	local resource_counts = {}
 	for k, v in pairs(counts) do table.insert(resource_counts, {name=k, count=v}) end
-	table.sort(resource_counts, function(a, b) return a.count > b.count end)
+	table.sort(resource_counts, function(a, b)
+		return a.count > b.count or (a.count == b.count and a.name < b.name)
+	end)
 
 	local coords = {
 		x1 = x1, y1 = y1, x2 = x2, y2 = y2,
@@ -219,9 +225,11 @@ end
 ---@return table<string, true>
 local function get_miner_categories(player_data)
 	if player_data.choices.layout_choice == "blueprints" then
-		return player_data.blueprints.cache[player_data.choices.blueprint_choice.item_number]:get_resource_categories()
+		local bp = selected_blueprint(player_data)
+		return bp and bp:get_resource_categories() or {}
 	else
-		return prototypes.entity[player_data.choices.miner_choice].resource_categories or {}
+		local proto = prototypes.entity[player_data.choices.miner_choice]
+		return proto and proto.resource_categories or {}
 	end
 end
 
@@ -231,15 +239,17 @@ end
 local function find_new_resources(resources, cache)
 	local new = {}
 	for _, resource in pairs(resources) do
-		local pos = resource.position
-		local x, y = floor(pos.x), floor(pos.y)
-		local row = cache[y]
-		if row == nil then
-			cache[y] = {[x] = true}
-			table_insert(new, resource)
-		elseif row[x] == nil then
-			row[x] = true
-			table_insert(new, resource)
+		if resource.valid then
+			local pos = resource.position
+			local x, y = floor(pos.x), floor(pos.y)
+			local row = cache[y]
+			if not row then row = {}; cache[y] = row end
+			local previous = row[x]
+			-- A depleted resource may have been replaced at the same coordinates.
+			if not previous or (previous ~= true and not previous.valid) then
+				row[x] = resource
+				table_insert(new, resource)
+			end
 		end
 	end
 	return new
@@ -256,7 +266,7 @@ function algorithm.on_player_selected_area(event)
 	if not state then return nil, err end
 	local layout = layouts[player_data.choices.layout_choice]
 
-	if state.miner_choice == "none" then
+	if not layout or state.miner_choice == "none" or not prototypes.entity[state.miner_choice] then
 		return nil, {"mpp.msg_miner_err_3"}
 	end
 
@@ -273,7 +283,7 @@ function algorithm.on_player_selected_area(event)
 	end
 	algorithm.clear_selection(player_data)
 
-	local layout_categories = get_miner_categories(player_data)
+	local layout_categories = state.cache and state.cache:get_resource_categories() or get_miner_categories(player_data)
 	local coords, filtered, found_resources, resource_counts = process_entities(collected_resources, layout_categories)
 	state.coords = coords
 	coords.is_horizontal = direction == "east" or direction == "west"
@@ -296,21 +306,18 @@ function algorithm.on_player_selected_area(event)
 	end
 
 	if state.ore_filtering_choice then -- determine filtered ore
-		local current_resource = event.entities[1].name
-		local homogenous_selection = true
-
+		-- A final single-ore pass can select the desired ore from a larger
+		-- accumulated patch, but never select a resource this drill cannot mine.
+		local eligible = {}
+		for _, resource in ipairs(resource_counts) do eligible[resource.name] = true end
+		local selected
 		for _, ent in pairs(event.entities) do
-			if ent.name ~= current_resource then
-				homogenous_selection = false
-				break
+			if ent.valid and eligible[ent.name] then
+				if selected and ent.name ~= selected then selected = nil; break end
+				selected = ent.name
 			end
 		end
-
-		if homogenous_selection then
-			state.ore_filtering_selected = current_resource
-		else
-			state.ore_filtering_selected = resource_counts[1].name
-		end
+		state.ore_filtering_selected = selected or resource_counts[1].name
 	end
 
 	if state.ore_filtering_selected then
@@ -330,48 +337,43 @@ function algorithm.on_player_selected_area(event)
 		return nil, {"cant-build-reason.mining-with-fluid-not-available"}
 	end
 
+	local valid, reason = layout:validate(state)
+	if not valid then return nil, reason end
+	layout:initialize(state)
+
 	local last_state = player_data.last_state --[[@as MinimumPreservedState]]
 	if last_state ~= nil then
-		local renderables = last_state._render_objects
+		local renderables = last_state._render_objects or {}
 
 		local same = mpp_util.coords_overlap(coords, last_state.coords) and last_state.surface == event.surface
 
-		if same then
+		if same and (not last_state.force or last_state.force == state.force) then
 			for _, renderObject in ipairs(renderables) do
-				renderObject.destroy()
+				if renderObject.valid then renderObject.destroy() end
 			end
 			state._previous_state = last_state
 		else
+			-- This is an undo fallback, never a request to deconstruct a different patch.
+			state._undo_fallback = last_state
 			local ttl = mpp_util.get_display_duration(event.player_index)
 			for _, renderObject in ipairs(renderables) do
 				if renderObject.valid then
-					renderObject.time_to_live = ttl
+					if ttl > 0 then renderObject.time_to_live = ttl else renderObject.destroy() end
 				end
 			end
 		end
 		player_data.last_state = nil
+		mpp_util.update_undo_button(player_data)
 	end
 
-	local validation_result, error = layout:validate(state)
-	if validation_result then
-		layout:initialize(state)
-		
-		-- "Progress" bar
-		local c = state.coords
-		state._preview_rectangle = rendering.draw_rectangle{
-			surface=state.surface,
-			left_top={state.coords.ix1, state.coords.iy1},
-			right_bottom={state.coords.ix1 + c.w, state.coords.iy1 + c.h},
-			filled=false, color={0, 0.8, 0.3, 1},
-			width = 8,
-			draw_on_ground = true,
-			players={state.player},
-		}
-
-		return state
-	else
-		return nil, error
-	end
+	local c = state.coords
+	state._preview_rectangle = rendering.draw_rectangle{
+		surface=state.surface,
+		left_top={c.ix1, c.iy1}, right_bottom={c.ix2, c.iy2},
+		filled=false, color={0, 0.8, 0.3, 1}, width=8,
+		draw_on_ground=true, players={state.player},
+	}
+	return state
 end
 
 function algorithm.on_player_alt_selected_area(event)
@@ -387,7 +389,7 @@ function algorithm.on_player_alt_selected_area(event)
 
 	local layout_categories = get_miner_categories(player_data)
 
-	local coords, filtered, found_resources, resource_counts = process_entities(event.entities, layout_categories)
+	local _, filtered = process_entities(event.entities, layout_categories)
 
 	local new = find_new_resources(filtered, player_data.selection_cache)
 
@@ -451,11 +453,18 @@ function algorithm.cleanup_last_state(player_data)
 	local state = player_data.last_state
 	if not state then return end
 
-	local force, ply = state.player.force, state.player
-	
+	local ply = state.player
+	if not ply.valid or not state.surface.valid then return end
+	local force = state.force or ply.force
+	if not force.valid or force ~= ply.force then return end
+	-- Retire the entry before nested deconstruction events can issue a second undo.
+	player_data.last_state = nil
+	mpp_util.update_undo_button(player_data)
 	if type(state._collected_ghosts) == "table" then
 		for _, ghost in pairs(state._collected_ghosts) do
-			if ghost.valid then
+			if not ply.valid or not force.valid or not state.surface.valid or ply.force ~= force then break end
+			if ghost.valid and ghost.force == force and ghost.surface == state.surface
+				and (ghost.type == "entity-ghost" or ghost.type == "tile-ghost") then
 				ghost.order_deconstruction(force, ply)
 			end
 		end
@@ -474,9 +483,6 @@ function algorithm.cleanup_last_state(player_data)
 	if state._preview_rectangle and state._preview_rectangle.valid then
 		state._preview_rectangle.destroy()
 	end
-	mpp_util.update_undo_button(player_data)
-
-	player_data.last_state = nil
 end
 
 ---@param player_data PlayerData

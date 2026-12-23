@@ -5,9 +5,10 @@ local cached_miners = {}
 ---@type table<string, boolean>
 local cached_resource_categories = {}
 
-local invalid_resource = { --fluid or otherwise
-	["se-core-mining"] = true,
-}
+-- A resource name is not a resource category. A mixed category may contain
+-- both ore and a deposit with fluid products; only the former fits a belt.
+local solid_resources = {}
+local excluded_categories = { ["se-core-mining"] = true }
 local miner_blacklist = {
 	["se-core-miner-drill"] = true
 }
@@ -24,7 +25,7 @@ local FMD_active = script.active_mods["Cursed-FMD"]
 ---Get mining drills and resource categories
 ---@return LuaEntityPrototype[], table
 function enums.get_available_miners()
-	enums.get_available_miners = function() return cached_miners, cached_resource_categories end
+	enums.get_available_miners = function() return cached_miners, cached_resource_categories, solid_resources end
 
 	local all_miners = prototypes.get_entity_filtered{{filter="type", type="mining-drill"}}
 	---@type table<string, LuaEntityPrototype>
@@ -34,18 +35,14 @@ function enums.get_available_miners()
 
 	for name, proto in pairs(all_resources) do
 		---@cast proto LuaEntityPrototype
-		local mineable_properties = proto.mineable_properties
-
-		if mineable_properties.products then
-			for _, product in ipairs(mineable_properties.products) do
-				if product.type == "fluid" then
-					invalid_resource[name] = true
-					break
-				end
+		local products = proto.mineable_properties.products
+		if products and not excluded_categories[proto.resource_category] then
+			local solid = false
+			for _, product in pairs(products) do
+				if product.type == "fluid" then solid = false; break end
+				if product.type == "item" then solid = true end
 			end
-		else
-			invalid_resource[name] = true
-			break
+			if solid then solid_resources[name] = true end
 		end
 	end
 
@@ -53,7 +50,7 @@ function enums.get_available_miners()
 		if miner_blacklist[miner_name] then goto continue_miner end
 		if miner_proto.resource_categories then
 			for resource_cat, bool in pairs(miner_proto.resource_categories) do
-				if invalid_resource[resource_cat] then
+				if excluded_categories[resource_cat] then
 					miner_blacklist[miner_name] = true
 				end
 			end

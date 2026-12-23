@@ -6,9 +6,8 @@ local common = require("layouts.common")
 local simple = require("layouts.simple")
 local mpp_util = require("mpp.mpp_util")
 local pole_grid_mt = require("mpp.pole_grid_mt")
-local drawing      = require("mpp.drawing")
-local EAST, NORTH, SOUTH, WEST = mpp_util.directions()
-local table_insert = table.insert
+require("mpp.drawing")
+local _, NORTH, SOUTH = mpp_util.directions()
 
 ---@class CompactLayout : SimpleLayout
 local layout = table.deepcopy(simple)
@@ -44,77 +43,15 @@ function layout:initialize(state)
 end
 
 ---@param state CompactState
----@return PlacementAttempt
-function layout:_placement_attempt(state, attempt)
-	local grid = state.grid
-	local M = state.miner
-	local size = M.size
-	local miners, postponed = {}, {}
-	local heuristic_values = common.init_heuristic_values()
-	local lane_layout = {}
-	local shift_x, shift_y = attempt[1], attempt[2]
-	local bx, by = state.coords.extent_x2 + shift_x, state.coords.extent_y2 + shift_x
-	local b2x, b2y = state.coords.extent_x1 + shift_y, state.coords.extent_y1 + shift_y
-
-	local heuristic = self:_get_miner_placement_heuristic(state)
-
-	local row_index = 1
-	for y_float = shift_y, state.coords.th + size, size + 0.5 do
-		local y = ceil(y_float)
-		local column_index = 1
-		lane_layout[#lane_layout+1] = {y = y, row_index = row_index}
-		for x = shift_x, state.coords.tw, size do
-			local tile = grid:get_tile(x, y) --[[@as GridTile]]
-			local miner = {
-				x = x,
-				y = y,
-				origin_x = x + M.x,
-				origin_y = y + M.y,
-				tile = tile,
-				line = row_index,
-				column = column_index,
-				direction = row_index % 2 == 1 and SOUTH or NORTH,
-			}
-			if tile.forbidden then
-				-- no op
-			elseif tile.neighbors_outer > 0 and heuristic(tile) then
-				miners[#miners+1] = miner
-				common.add_heuristic_values(heuristic_values, M, tile)
-				bx, by = min(bx, x-1), min(by, y-1)
-				b2x, b2y = max(b2x, x + size - 1), max(b2y, y + size - 1)
-			elseif tile.neighbors_outer > 0 then
-				postponed[#postponed+1] = miner
-			end
-			column_index = column_index + 1
-		end
-		row_index = row_index + 1
-	end
-	
-	local result = {
-		sx = shift_x,
-		sy = shift_y,
-		bx = bx,
-		by = by,
-		b2x = b2x,
-		b2y = b2y,
-		miners = miners,
-		postponed = postponed,
-		lane_layout = lane_layout,
-		heuristics = heuristic_values,
-		heuristic_score = -(0/0),
-		unconsumed = 0,
-		price = 0,
-	}
-
-	common.finalize_heuristic_values(result, heuristic_values, state.coords)
-	
-	return result
+---@return PlacementAttempt?
+function layout:_placement_attempt(state, attempt, budget)
+	return simple._placement_attempt(self, state, attempt, budget, "compact")
 end
 
 ---@param self CompactLayout
 ---@param state CompactState
 function layout:prepare_pole_layout(state)
-	local M, C, P, G = state.miner, state.coords, state.pole, state.grid
+	local G = state.grid
 	local power_grid = pole_grid_mt.new()
 	state.power_grid = power_grid
 	
@@ -184,7 +121,7 @@ end
 ---@param coverage PoleSpacingStruct
 ---@param power_grid PowerPoleGrid
 function layout:_placement_capable(state, coverage, power_grid)
-	local M, C, P, G = state.miner, state.coords, state.pole, state.grid
+	local P, G = state.pole, state.grid
 	
 	local pole_lanes = {}
 	
@@ -235,7 +172,7 @@ end
 ---@param coverage PoleSpacingStruct
 ---@param power_grid PowerPoleGrid
 function layout:_placement_incapable(state, coverage, power_grid)
-	local M, C, P, G = state.miner, state.coords, state.pole, state.grid
+	local P, G = state.pole, state.grid
 	
 	local pole_lanes = {}
 	
@@ -262,28 +199,8 @@ function layout:_placement_incapable(state, coverage, power_grid)
 			
 			power_grid:add_pole(pole)
 			
-			--[[ debug rendering - coverage power pole positions
-			rendering.draw_circle{
-				surface = state.surface, players = {state.player},
-				color = {1, 1, 1},
-				target = {C.gx + x, C.gy + y},
-				radius = 0.47,
-				width = 3,
-			} --]]
-			
 			ix = ix + 1
 		end
-		
-		--[[ debug rendering - bad power pole (and lamp) positions
-		for pos_x, _ in pairs(coverage.drill_output_positions) do
-			rendering.draw_circle{
-				surface = state.surface, players = {state.player},
-				color = {1, 0, 0},
-				target = {C.gx + sx + pos_x, C.gy + y},
-				radius = 0.47,
-				width = 3,
-			}
-		end --]]
 		
 		local backtrack_built = false
 		for pole_i = #pole_lane, 1, -1 do
@@ -311,13 +228,14 @@ function layout:_apply_belt_merge_strategy(state, source, target, direction)
 	local target_t1, target_t2 = target.merged_throughput1, target.merged_throughput2
 	local target_total = target_t1 + target_t2
 	
-	-- if source.merge_direction or target.merge_strategy == "target" then
+	-- The return pass must not make an existing feeder the target of a
+	-- second merge: each pair is emitted as a single route.
 	if (
 		source.has_drills ~= true
 		or target.has_drills ~= true
 		or source.merge_direction
-		or source.merge_strategy == "target"
-		or target.merge_strategy == "target"
+		or source.merge_strategy
+		or target.merge_strategy
 		or source_total > target_total
 	) then
 		return
@@ -336,11 +254,11 @@ end
 ---@param self CompactLayout
 ---@param state CompactState
 function layout:prepare_belt_layout(state)
-	local M, C, P, G = state.miner, state.coords, state.pole, state.grid
+	local M, P, G = state.miner, state.pole, state.grid
 
 	local belts = state.belts
 	local belt_count = #belts
-	local belt_env, builder_belts, deconstruct_spec = common.create_belt_building_environment(state)
+	local belt_env, builder_belts = common.create_belt_building_environment(state)
 
 	if state.belt_merge_choice and belt_count > 1 then
 		for i = 1, belt_count - 1 do
@@ -356,11 +274,6 @@ function layout:prepare_belt_layout(state)
 				goto continue
 			elseif belt.merge_strategy == "back-merge" then
 				belt_env.make_interleaved_back_merge_belt(belt)
-				-- belt_env.make_interleaved_output_belt(target, target.x2 ~= merge_x)
-			elseif belt.is_output then
-				belt_env.make_interleaved_output_belt(belt, false)
-			-- elseif belt.merge_strategy == "side-merge" then
-			-- 	belt_env.make_side_merge_belt(belt)
 			else
 				belt_env.make_interleaved_output_belt(belt)
 			end
@@ -376,6 +289,8 @@ function layout:prepare_belt_layout(state)
 		end
 	end
 
+	-- An impossible standalone span must not reach deconstruction or placement.
+	if belt_env.blocked then return false end
 	state.builder_belts = builder_belts
 	common.commit_built_tiles_to_grid(G, builder_belts, "belt")
 	

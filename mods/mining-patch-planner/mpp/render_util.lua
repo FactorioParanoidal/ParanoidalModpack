@@ -2,9 +2,9 @@ local mpp_util = require("mpp.mpp_util")
 local color = require("mpp.color")
 local cliffs = require("mpp.cliffs")
 
-local floor, ceil, min, max, abs = math.floor, math.ceil, math.min, math.max, math.abs
-local sin, cos, asin, acos = math.sin, math.cos, math.asin, math.acos
-local rad, atan, atan2 = math.rad, math.atan, math.atan2
+local floor, ceil = math.floor, math.ceil
+local sin, cos = math.sin, math.cos
+local rad, atan2 = math.rad, math.atan2
 local EAST, NORTH, SOUTH, WEST = mpp_util.directions()
 
 local render_util = {}
@@ -123,10 +123,6 @@ function render_util.renderer(event)
 		})
 	end
 
-	local function vec2_length(x, y)
-		return (x * x + y * y) ^ 0.5
-	end
-
 	---@param x number
 	---@param y number
 	---@return number, number
@@ -150,13 +146,10 @@ function render_util.renderer(event)
 		local from = params.from --[[@as MapPosition]]
 		local to = params.to --[[@as MapPosition]]
 		local x1, y1, x2, y2 = from.x or from[1], from.y or from[2], to.x or to[1], to.y or to[2]
-		local len = vec2_length(x2-x1, y2-y1)
 		local nx, ny = vec2_normal(x2-x1, y2-y1)
 		local ax_1, ay_1 = vec2_rotate(nx, ny, rad(-90-45))
 		local ax_2, ay_2 = vec2_rotate(nx, ny, rad(90+45))
-		-- rendering.draw_circle(params, {origin=from, radius=0.2, color = {1, 1, 1}})
 		rendering.draw_line(params)
-		--rendering.draw_line(params, {from = to, to = {x2 + nx, y2 + ny}, width = 1, color = {0, 0, 0}})
 		local arr_w = params.width ^ 0.5 * 0.3
 		local back = 0.00390625 * 4 * params.width
 		rendering.draw_line(params, {from = {x2 - ax_1 * back, y2 - ay_1 * back},  to = {x2 + ax_1 * arr_w, y2 + ay_1 * arr_w}})--, width = 1, color = {1,0,0}})
@@ -417,8 +410,6 @@ function render_util.draw_pole_layout_simple(player_data, event)
 end
 
 function render_util.draw_raw_drill_struct(player_data, event)
-	local direction = defines.direction[player_data.direction_choice]
-	
 	local renderer = render_util.renderer(event)
 	
 	local struct = mpp_util.miner_struct(player_data.choices.miner_choice, false)
@@ -637,11 +628,6 @@ end
 function render_util.draw_drill_convolution(player_data, event)
 	rendering.clear("mining-patch-planner")
 
-	local renderer = render_util.renderer(event)
-
-	local fx1, fy1 = event.area.left_top.x, event.area.left_top.y
-	fx1, fy1 = floor(fx1), floor(fy1)
-
 	local state = player_data.last_state --[[@as SimpleState?]]
 	if not state then return end
 
@@ -651,7 +637,6 @@ function render_util.draw_drill_convolution(player_data, event)
 	for _, row in pairs(grid) do
 		for _, tile in pairs(row) do
 			---@cast tile GridTile
-			--local c1, c2 = tile.neighbor_counts[m_size], tile.neighbor_counts[m_area]
 			local c1, c2 = tile.neighbors_inner, tile.neighbors_outer
 			
 			if c1 ~= 0 or c2 ~= 0 then
@@ -662,7 +647,6 @@ function render_util.draw_drill_convolution(player_data, event)
 				}
 			end
 			
-			local stagger = (.5 - (tile.x % 2)) * .25
 			local col = c1 == 0 and {0.3, 0.3, 0.3} or {0.6, 0.6, 0.6}
 			rendering.draw_text{
 				surface = state.surface, filled = false, color = col,
@@ -692,30 +676,23 @@ end
 function render_util.draw_power_grid(player_data, event)
 	local renderer = render_util.renderer(event)
 
-	local fx1, fy1 = event.area.left_top.x, event.area.left_top.y
-	fx1, fy1 = floor(fx1), floor(fy1)
-
 	local state = player_data.last_state
 	if not state then return end
 	---@cast state SimpleState
 
 	local C = state.coords
-	local grid = state.grid
 
 	local connectivity = state.power_connectivity
 	if not connectivity then
 		game.print("Связность отсутствует")
 		return
 	end
-	local rendered = {}
 
 	for set_id, set in pairs(connectivity) do
 		local set_color = color.hue_sequence(set_id)
 		if set_id == 0 then set_color = {1, 1, 1} end
 		for pole, _ in pairs(set) do
 			---@cast pole GridPole
-			-- if rendered[pole] then goto continue end
-			-- rendered[pole] = true
 			local pole_color = set_color
 			-- if not pole.backtracked and not pole.has_consumers then
 			-- 	pole_color = {0, 0, 0}
@@ -756,14 +733,10 @@ end
 function render_util.draw_centricity(player_data, event)
 	local renderer = render_util.renderer(event)
 
-	local fx1, fy1 = event.area.left_top.x, event.area.left_top.y
-	fx1, fy1 = floor(fx1), floor(fy1)
-
 	local state = player_data.last_state --[[@as SimpleState]]
 	if not state then return end
 
 	local C = state.coords
-	local grid = state.grid
 	
 	local attempt = state.best_attempt
 	
@@ -931,16 +904,10 @@ end
 ---@param player_data PlayerData
 ---@param event EventData.on_player_reverse_selected_area
 function render_util.draw_deconstruct_preview(player_data, event)
-	local renderer = render_util.renderer(event)
-
-	local fx1, fy1 = event.area.left_top.x, event.area.left_top.y
-	fx1, fy1 = floor(fx1), floor(fy1)
-
 	local state = player_data.last_state
 	if not state then return end
 
 	local c = state.coords
-	local grid = state.grid
 
 	local layout = algorithm.layouts[state.layout_choice]
 	if not layout._get_deconstruction_objects then return end
@@ -1155,10 +1122,6 @@ function render_util.draw_cliff_collisions(player_data, event)
 
 	rendering.clear("mining-patch-planner")
 	
-	local fx1, fy1 = event.area.left_top.x, event.area.left_top.y
-	fx1, fy1 = floor(fx1), floor(fy1)
-	local bx, by = fx1 + 0.5, fy1 + 0.5
-	
 	local ents = event.surface.find_entities{
 		left_top = event.area.left_top,
 		right_bottom = event.area.right_bottom,
@@ -1269,13 +1232,10 @@ function render_util.draw_consumed_resources(player_data, event)
 	local G = state.grid
 	local A = state.best_attempt
 	local M = state.miner
-	local area, size = M.area, M.size
+	local size = M.size
 	
-	local consume_cache = {}
 	local miners = A.miners
 	for _, miner in ipairs(miners) do
-		-- grid:consume(miner.x+ext_negative, miner.y+ext_negative, area)
-		-- G:consume_separable_horizontal(miner.x+M.extent_negative, miner.y+M.extent_negative, area, consume_cache)
 		renderer.draw_rectangle{
 			x = C.ix1 + miner.x - 1 + .1,
 			y = C.iy1 + miner.y - 1 + .1,
@@ -1293,10 +1253,6 @@ function render_util.draw_consumed_resources(player_data, event)
 			vertical_alignment = "top",
 		}
 	end
-	
-	-- for tile, _ in pairs(consume_cache) do
-	-- 	G:consume_separable_vertical(tile.x, tile.y, area)
-	-- end
 	
 	for index, postponed in ipairs(A.postponed) do
 		renderer.draw_rectangle{
@@ -1372,11 +1328,6 @@ function render_util.draw_belt_specification(player_data, event)
 	if not state then return end
 
 	local C = state.coords
-	local G = state.grid
-	local A = state.best_attempt
-	local M = state.miner
-	local area, size = M.area, M.size
-	
 	local belts = state.belts
 	
 	local coverage = mpp_util.calculate_pole_coverage_interleaved(state, state.miner_max_column, state.miner_lane_count, state.best_attempt.sx)
@@ -1485,7 +1436,6 @@ function render_util.draw_pole_joiner(player_data, event)
 	---@param x2 number
 	---@param y2 number
 	local function pole_joiner(x1, y1, x2, y2)
-		local gap = y2 - y1
 		renderer.draw_circle{
 			x = gx + x1,
 			y = gy + y1,

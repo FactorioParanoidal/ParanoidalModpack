@@ -1,4 +1,4 @@
-local enum = require("mpp.enums")
+require("mpp.enums")
 
 local compatibility = {}
 

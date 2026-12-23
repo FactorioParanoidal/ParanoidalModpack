@@ -1,4 +1,4 @@
-local util = require("util")
+require("util")
 local current_version = require("mpp.version")
 local conf = {}
 
@@ -169,7 +169,7 @@ conf.default_config = {
 }
 
 local function pass_same_type(old, new)
-	if old and type(old) == type(new) then
+	if old ~= nil and type(old) == type(new) then
 		return old
 	end
 	return new
@@ -193,7 +193,7 @@ function conf.get_locked_qualities(player)
 	local locked_qualities = List()
 	for name, quality in pairs(prototypes.quality) do
 		if quality.hidden then goto skip_quality end
-		if force.is_quality_unlocked(quality) then goto skip_quality end
+		if name == "normal" or force.is_quality_unlocked(quality) then goto skip_quality end
 		locked_qualities:push(name)
 		::skip_quality::
 	end
@@ -210,10 +210,13 @@ function conf.update_player_data(player_index)
 	new_config.blueprint_add_mode = pass_same_type(old_config.blueprint_add_mode, new_config.blueprint_add_mode)
 	new_config.blueprint_items = old_config.blueprint_items or game.create_inventory(1)
 	new_config.last_state = old_config.last_state
+	-- Pending belt jobs refer to these exact specifications, not copies.
+	new_config.belt_planner_stack = old_config.belt_planner_stack or {}
+	new_config.tick_expires = old_config.tick_expires or 0
 	new_config.filtered_entities = old_config.filtered_entities or new_config.filtered_entities
-	-- new_config.selection_render = old_config.selection_render
-	-- new_config.selection_cache = old_config.selection_cache
-	-- new_config.selection_collection = old_config.selection_collection
+	for _, obj in pairs(old_config.selection_render or {}) do
+		if obj.valid then obj.destroy() end
+	end
 	
 	for _, quality_name in pairs(conf.get_locked_qualities(game.get_player(player_index) --[[@as LuaPlayer]])) do
 		for _, quality_setting in pairs(quality_settings) do
@@ -234,12 +237,17 @@ end
 
 function conf.update_player_quality_data(player_index)
 	local player_data = storage.players[player_index]
+	local player = game.get_player(player_index)
+	if not player_data or not player then return end
 	local filtered_entities = player_data.filtered_entities
-	for _, quality_name in pairs(conf.get_locked_qualities(game.get_player(player_index) --[[@as LuaPlayer]])) do
-		for _, quality_setting in pairs(quality_settings) do
-			local concat = quality_setting..":"..quality_name
-			if filtered_entities[concat] == nil then
-				filtered_entities[concat] = "auto_hidden"
+	local force = player.force
+	for name, quality in pairs(prototypes.quality) do
+		local locked = not quality.hidden and name ~= "normal" and not force.is_quality_unlocked(quality)
+		for _, setting in ipairs(quality_settings) do
+			local key = setting..":"..name
+			-- Explicitly shown (false) and manually hidden choices belong to the user.
+			if filtered_entities[key] == nil or filtered_entities[key] == "auto_hidden" then
+				filtered_entities[key] = locked and "auto_hidden" or nil
 			end
 		end
 	end
@@ -249,7 +257,7 @@ function conf.update_player_quality_data(player_index)
 	for _, setting in ipairs(quality_settings) do
 		local setting_name = setting.."_choice"
 		local choice = choices[setting_name]
-		if quality_prototypes[choice] == nil then
+		if not choice or not quality_prototypes[choice] or quality_prototypes[choice].hidden then
 			choices[setting_name] = "normal"
 		end
 	end
@@ -298,13 +306,13 @@ function conf.unhide_qualities_for_force(force, qualities)
 	local game_players = game.players
 	for index, player_data in pairs(storage.players) do
 		local player = game_players[index]
-		if player.force ~= force then goto skip_player end
+		if not player or player.force ~= force then goto skip_player end
 		local filtered_entities = player_data.filtered_entities
 		for _, quality_setting in pairs(quality_settings) do
 			for _, quality_name in ipairs(qualities) do
 				local concat = quality_setting..":"..quality_name
 				if filtered_entities[concat] == "auto_hidden" then
-					filtered_entities[concat] = false
+					filtered_entities[concat] = nil
 				end
 			end
 		end

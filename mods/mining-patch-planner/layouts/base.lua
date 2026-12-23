@@ -1,6 +1,3 @@
-local floor, ceil = math.floor, math.ceil
-local min, max = math.min, math.max
-
 local mpp_util = require("mpp.mpp_util")
 
 ---@class Layout
@@ -67,7 +64,22 @@ end
 ---@param self Layout
 ---@param state State
 function layout:validate(state)
-	local r = self.restrictions
+	local drill = prototypes.entity[state.miner_choice]
+	if not drill or drill.type ~= "mining-drill" or not drill.vector_to_place_result then
+		return nil, {"mpp.msg_miner_err_3"}
+	end
+	if self.restrictions.belt_available then
+		local belt = prototypes.entity[state.belt_choice]
+		if not belt or belt.type ~= "transport-belt" then return nil, {"mpp.msg_missing_belt"} end
+		-- Saved selections bypass the GUI's underground-belt filter.
+		if self.restrictions.uses_underground_belts and not mpp_util.belt_struct(belt.name).related_underground_belt then
+			return nil, {"mpp.msg_missing_belt"}
+		end
+	end
+	if state.module_choice ~= "none" then
+		local item = prototypes.item[state.module_choice]
+		if not item or item.type ~= "module" then state.module_choice = "none" end
+	end
 	return true
 end
 
@@ -75,9 +87,9 @@ end
 ---@param self Layout
 ---@param state State
 function layout:initialize(state)
-	state.miner = mpp_util.miner_struct(state.miner_choice)
+	state.miner = mpp_util.miner_struct(state.miner_choice, false, state.miner_quality_choice)
 	state.pole = mpp_util.pole_struct(state.pole_choice, state.pole_quality_choice)
-	if layout.restrictions.belt_available then
+	if self.restrictions.belt_available then
 		state.belt = mpp_util.belt_struct(state.belt_choice)
 	end
 end
@@ -101,19 +113,9 @@ end
 ---@param self Layout
 ---@param state State
 function layout:deconstruct_previous_ghosts(state)
-	local next_step = "initialize_grid"
-	if state._previous_state == nil or state._previous_state._collected_ghosts == nil then
-		return next_step
-	end
-
-	local force, player = state.player.force, state.player
-	for _, ghost in pairs(state._previous_state._collected_ghosts) do
-		if ghost.valid then
-			ghost.order_deconstruction(force, player)
-		end
-	end
-
-	return next_step
+	-- Old queues can still name this callback. Only placement.clear retires
+	-- the previous plan, after a usable replacement has been calculated.
+	return "initialize_grid"
 end
 
 return layout

@@ -4,17 +4,14 @@ local simple = require("layouts.simple")
 local compact = require("layouts.compact")
 local common  = require("layouts.common")
 
-local table_insert, table_sort = table.insert, table.sort
-local floor, ceil = math.floor, math.ceil
-local min, max, mina, maxa = math.min, math.max, math.mina, math.maxa
-local EAST, NORTH, SOUTH, WEST = mpp_util.directions()
-
 ---@class PipeLayout : SimpleLayout
 local layout = table.deepcopy(simple)
 
 layout.name = "pipe"
 layout.translation = {"", "[entity=pipe] ", {"mpp.settings_layout_choice_pipe"}}
 
+-- This layout uses compact.prepare_belt_layout as well as an underground pipe.
+layout.restrictions.uses_underground_belts = true
 layout.restrictions.pole_zero_gap = false
 layout.restrictions.pole_width = {1, 1}
 
@@ -29,8 +26,14 @@ function layout:restriction_miner(proto)
 end
 
 function layout:validate(state)
-	if state.pipe_choice == "none" then
-		return false, {"mpp.msg_err_no_pipe_choice"}
+	local pipe = prototypes.entity[state.pipe_choice]
+	if not pipe or pipe.type ~= "pipe" then return false, {"mpp.msg_err_no_pipe_choice"} end
+	local _, ground = mpp_util.find_underground_pipe(state.pipe_choice)
+	if not ground then return false, {"mpp.msg_pipe_underground_required"} end
+	local ok, reason = base.validate(self, state)
+	if not ok then return false, reason end
+	if not self:restriction_miner(mpp_util.miner_struct(state.miner_choice, false, state.miner_quality_choice)) then
+		return false, {"mpp.msg_miner_err_3"}
 	end
 	return true
 end
@@ -58,13 +61,9 @@ function layout:prepare_pipe_layout(state)
 	local pipe = state.pipe_choice
 	local pipe_quality = state.pipe_quality_choice
 	local pipe_back = M.pipe_back
-	local ground_pipe, ground_proto = mpp_util.find_underground_pipe(pipe)
-	---@cast ground_pipe string
-	local step, span
-	if ground_proto then
-		step = ground_proto.max_underground_distance
-		span = step + 1
-	end
+	local _, ground_proto = mpp_util.find_underground_pipe(pipe)
+	if not ground_proto or not pipe_back then return false end
+	local span = ground_proto.max_underground_distance + 1
 	
 	local builder_pipes = List()
 	state.builder_pipes = builder_pipes
@@ -95,9 +94,8 @@ function layout:prepare_pipe_layout(state)
 			local function iterate_lane(lane)
 				if not lane then return end
 				for _, drill in ipairs(lane) do
-					pipe_backs[drill.x + pipe_back[drill.direction][1]] = true
-					if pipe_back[drill.direction][2] then
-						pipe_backs[drill.x + pipe_back[drill.direction][2]] = true
+					for _, port in ipairs(pipe_back[drill.direction] or {}) do
+						pipe_backs[drill.x + port] = true
 					end
 				end
 			end
@@ -147,7 +145,6 @@ function layout:prepare_pipe_layout(state)
 				h=y-previous_y,
 				belt_y=previous_y+M.size+1,
 			}
-			local a = 1
 		end
 		previous_y = y
 	end

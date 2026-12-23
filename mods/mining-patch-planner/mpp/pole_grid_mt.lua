@@ -1,6 +1,6 @@
 local table_insert = table.insert
-local min, max = math.min, math.max
-local floor, ceil = math.floor, math.ceil
+local max = math.max
+local floor = math.floor
 
 -- broke: implement power pole connection calculation yourself
 -- woke: place ghosts to make factorio calculate the connections
@@ -189,7 +189,7 @@ end
 function pole_grid_mt:ensure_connectivity(connectivity)
 	---@type GridPole[]
 	local connected = {}
-	local unconnecteds_set, main_set = connectivity[0], connectivity[1]
+	local unconnecteds_set = connectivity[0]
 
 	-- connect trivial power poles
 	for connector_pole in pairs(unconnecteds_set) do

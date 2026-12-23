@@ -1,4 +1,4 @@
-local floor, ceil, min, max = math.floor, math.ceil, math.min, math.max
+local ceil = math.ceil
 
 local mpp_util = require("mpp.mpp_util")
 
@@ -183,13 +183,14 @@ function grid_mt:convolve_separable_horizontal(ox, oy, extent, size, area, list,
 	local row = self[oy]
 	for x = nx_1, nx_2 do
 		local tile = row[x]
-		-- if tile == nil then goto continue_row end
+		-- This counter only increases during the horizontal pass. Its first
+		-- transition also schedules exactly one vertical visit, in scan order.
+		if tile.convolve_outer == 0 then list[#list+1] = tile end
 		tile.convolve_outer = tile.convolve_outer + 1
 		tile.convolve_amount = tile.convolve_amount + amount
 		if ox <= x and x <= nx then
 			tile.convolve_inner = tile.convolve_inner + 1
 		end
-		list[tile] = true
 	end
 end
 
@@ -202,19 +203,17 @@ end
 function grid_mt:convolve_separable_vertical(ox, oy, extent, size, area, target)
 	local ny_1, ny_2 = oy+extent, oy+extent+area-1
 	local ny = oy + size - 1
-	local neighbors_amount = 0
-	
-	local tgt_outer, tgt_inner = target.convolve_outer, target.convolve_inner
-	
+	local tgt_outer, tgt_inner, amount = target.convolve_outer, target.convolve_inner, target.convolve_amount
+	-- Distribute the horizontal total to the same candidate origins as the
+	-- tile count. A valid drill can sit on an otherwise empty row.
 	for y = ny_1, ny_2 do
 		local tile = self[y][ox]
-		neighbors_amount = neighbors_amount + tile.convolve_amount
+		tile.neighbors_amount = tile.neighbors_amount + amount
 		tile.neighbors_outer = tile.neighbors_outer + tgt_outer
 		if oy <= y and y <= ny then
 			tile.neighbors_inner = tile.neighbors_inner + tgt_inner
 		end
 	end
-	target.neighbors_amount = neighbors_amount
 end
 
 ---@deprecated
@@ -291,16 +290,19 @@ end
 ---@param ox number
 ---@param oy number
 ---@param area number
----@param list List<GridTile>
-function grid_mt:consume_separable_horizontal(ox, oy, area, list)
-	local nx_1, nx_2 = ox, ox+area-1
-	
+---@param seen table<number, table<number, boolean>>
+---@param columns GridTile[]
+function grid_mt:consume_separable_horizontal(ox, oy, area, seen, columns)
 	local row = self[oy]
-	for x = nx_1, nx_2 do
+	if not row then return end
+	local covered = seen[oy]
+	if not covered then covered = {}; seen[oy] = covered end
+	for x = ox, ox+area-1 do
 		local tile = row[x]
-		-- if tile == nil then goto continue_row end
-		-- tile.consume_horizontal = true
-		list[tile] = true
+		if tile and not covered[x] then
+			covered[x] = true
+			columns[#columns+1] = tile
+		end
 	end
 end
 
@@ -311,8 +313,8 @@ function grid_mt:consume_separable_vertical(ox, oy, area)
 	local ny_1, ny_2 = oy, oy+area-1
 	
 	for y = ny_1, ny_2 do
-		local tile = self[y][ox]
-		tile.consumed = true
+		local tile = self[y] and self[y][ox]
+		if tile then tile.consumed = true end
 	end
 end
 
@@ -469,8 +471,8 @@ function grid_mt:needs_power(mx, my, pole)
 	if type(pole) == "table" then
 		local size = pole.size
 		local extent = ceil((pole.supply_width-size) / 2)
-		nx1, nx2 = mx - extent, mx + extent
-		ny1, ny2 = my - extent, my + extent
+		nx1, nx2 = mx - extent, mx + size - 1 + extent
+		ny1, ny2 = my - extent, my + size - 1 + extent
 	else
 		nx1, nx2 = mx, mx+pole-1
 		ny1, ny2 = my, my+pole-1

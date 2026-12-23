@@ -208,26 +208,25 @@ end
 ---@field uses_force_mining_productivity_bonus boolean
 ---@field drops_full_belt_stacks boolean
 
----@type table<string, MinerStruct>
+---@type table<string, table<string, MinerStruct>>
 local miner_struct_cache = {}
 local miner_struct_bp_cache = {}
 
 ---Calculates values for drill sizes and extents
 ---@param mining_drill_name string
 ---@param for_blueprint? boolean Don't do rotation fixing
+---@param quality? string
 ---@return MinerStruct
-function mpp_util.miner_struct(mining_drill_name, for_blueprint)
-	if for_blueprint then
-		local cached = miner_struct_bp_cache[mining_drill_name]
-		if cached then return cached end
-	else
-		local cached = miner_struct_cache[mining_drill_name]
-		if cached then return cached end
-	end
+function mpp_util.miner_struct(mining_drill_name, for_blueprint, quality)
+	quality = script.feature_flags.quality and quality or "normal"
+	local cache = for_blueprint and miner_struct_bp_cache or miner_struct_cache
+	local by_name = cache[quality]
+	if not by_name then by_name = {}; cache[quality] = by_name end
+	if by_name[mining_drill_name] then return by_name[mining_drill_name] end
 
 	local miner_proto = prototypes.entity[mining_drill_name]
 
-	local miner = table.deepcopy(mpp_util.entity_struct(mining_drill_name)) --[[@as MinerStruct]]
+	local miner = table.deepcopy(mpp_util.entity_struct(mining_drill_name, quality)) --[[@as MinerStruct]]
 	miner.mining_speed = miner_proto.mining_speed
 	miner.uses_force_mining_productivity_bonus = miner_proto.uses_force_mining_productivity_bonus
 	
@@ -238,7 +237,7 @@ function mpp_util.miner_struct(mining_drill_name, for_blueprint)
 	miner.symmetric = miner.size % 2 == 1
 	miner.parity = miner.size % 2 - 1
 	miner.wrong_parity = 0
-	miner.radius = miner_proto.mining_drill_radius
+	miner.radius = miner_proto.get_mining_drill_radius(quality)
 	miner.area = ceil(miner.radius * 2)
 	miner.real_area = miner.area
 	if miner.parity == 0 and miner.area % 2 == 0 then
@@ -251,7 +250,7 @@ function mpp_util.miner_struct(mining_drill_name, for_blueprint)
 	miner.outer_span = floor((miner.area - miner.size) / 2)
 	miner.resource_categories = miner_proto.resource_categories
 	miner.name = miner_proto.name
-	miner.module_inventory_size = miner_proto.module_inventory_size or 0
+	miner.module_inventory_size = miner_proto.get_inventory_size(defines.inventory.mining_drill_modules, quality) or 0
 	miner.extent_negative = -miner.outer_span
 	miner.extent_positive = miner.extent_negative + miner.area - 1
 	miner.middle = floor(miner.size / 2) + miner.parity
@@ -286,36 +285,22 @@ function mpp_util.miner_struct(mining_drill_name, for_blueprint)
 		miner.out_y = floor(vector[2]+miner.h/2)
 	else
 		miner.filtered = true
+		vector = {0, 0} -- the GUI still requests the struct before discarding filtered drills
 		miner.drop_pos = {x=0, y=0}
 		miner.out_x, miner.out_y = 0, 0
 	end
 	
-	-- terrifying redefine to fix misbehaving drills
-	---@diagnostic disable-next-line: redefined-local
-	local NORTH = clamped_rotation(NORTH, rotation_bump)
-	---@diagnostic disable-next-line: redefined-local
-	local EAST = clamped_rotation(EAST, rotation_bump)
-	---@diagnostic disable-next-line: redefined-local
-	local SOUTH = clamped_rotation(SOUTH, rotation_bump)
-	---@diagnostic disable-next-line: redefined-local
-	local WEST = clamped_rotation(WEST, rotation_bump)
-	
-	local output_rotated = {}
-	do
-		local function rot(x, y, dir)
-			local out_x, out_y = rotate(x, y, dir)
-			return floor(miner.w / 2 + out_x), floor(miner.h / 2 + out_y)
-		end
-		output_rotated[NORTH] = {rot(vector[1], vector[2], NORTH-EAST)}
-		output_rotated[EAST] = {rot(vector[1], vector[2], EAST-EAST)}
-		output_rotated[SOUTH] = {rot(vector[1], vector[2], SOUTH-EAST)}
-		output_rotated[WEST] = {rot(vector[1], vector[2], WEST-EAST)}
-		
-		output_rotated[NORTH].x, output_rotated[NORTH].y = output_rotated[NORTH][1], output_rotated[NORTH][2]
-		output_rotated[SOUTH].x, output_rotated[SOUTH].y = output_rotated[SOUTH][1], output_rotated[SOUTH][2]
-		output_rotated[WEST].x, output_rotated[WEST].y = output_rotated[WEST][1], output_rotated[WEST][2]
-		output_rotated[EAST].x, output_rotated[EAST].y = output_rotated[EAST][1], output_rotated[EAST][2]
-		miner.output_rotated = output_rotated
+	-- Index by the layout direction. rotate() takes WEST as its identity;
+	-- compensate for the native product vector exactly as placement.miners does.
+	local function rotated(x, y, facing)
+		return rotate(x, y, facing - rotation_bump - EAST)
+	end
+	miner.output_rotated = {}
+	for _, facing in ipairs{NORTH, EAST, SOUTH, WEST} do
+		local x, y = rotated(vector[1], vector[2], facing)
+		local _, _, w, h = mpp_util.transpose_struct(miner, clamped_rotation(facing, -rotation_bump))
+		x, y = floor(w / 2 + x), floor(h / 2 + y)
+		miner.output_rotated[facing] = {x, y, x=x, y=y}
 	end
 	
 	--pipe height stuff
@@ -324,37 +309,42 @@ function mpp_util.miner_struct(mining_drill_name, for_blueprint)
 
 		for _, conn in pairs(connections) do
 			---@cast conn PipeConnectionDefinition
-			if conn.direction == WEST and miner.pipe_left == nil then
-				local pos = floor(conn.positions[1].y) + floor(miner.size/2)
+			local point = conn.positions and conn.positions[1]
+			if not point or not conn.direction then goto next_port end
+			local side = clamped_rotation(conn.direction, -rotation_bump)
+			local px, py = rotated(point.x, point.y, NORTH)
+			if side == WEST and miner.pipe_left == nil then
+				local pos = floor(py + miner.size/2)
 				miner.pipe_left = {
 					[NORTH] = pos,
 					[EAST] = pos,
 					[SOUTH] = miner.size - pos-1,
 					[WEST] = miner.size - pos-1,
 				}
-			elseif conn.direction == EAST and miner.pipe_right == nil then
-				local pos = floor(conn.positions[1].y) + floor(miner.size/2)
+			elseif side == EAST and miner.pipe_right == nil then
+				local pos = floor(py + miner.size/2)
 				miner.pipe_right = {
 					[NORTH] = pos,
 					[EAST] = pos,
 					[SOUTH] = miner.size - pos-1,
 					[WEST] = miner.size - pos-1,
 				}
-			elseif conn.direction == SOUTH and miner.pipe_back == nil then
-				local pos = floor(conn.positions[1].x) + floor(miner.size/2)
+			elseif side == SOUTH and miner.pipe_back == nil then
+				local pos = floor(px + miner.size/2)
 				miner.pipe_back = {
 					[NORTH] = {pos},
 					[EAST] = {pos},
 					[SOUTH] = {miner.size - pos-1},
 					[WEST] = {miner.size - pos-1},
 				}
-			elseif conn.direction == SOUTH then
-				local pos = conn.positions[1].x + floor(miner.size/2)
+			elseif side == SOUTH then
+				local pos = floor(px + miner.size/2)
 				table.insert(miner.pipe_back[NORTH], pos)
 				table.insert(miner.pipe_back[EAST], pos)
 				table.insert(miner.pipe_back[SOUTH], miner.size - pos-1)
 				table.insert(miner.pipe_back[WEST], miner.size - pos-1)
 			end
+			::next_port::
 		end
 
 		-- miner.pipe_left = floor(miner.size / 2) + miner.parity
@@ -393,11 +383,7 @@ function mpp_util.miner_struct(mining_drill_name, for_blueprint)
 		}
 	end
 
-	if for_blueprint then
-		miner_struct_bp_cache[mining_drill_name] = miner
-	else
-		miner_struct_cache[mining_drill_name] = miner
-	end
+	by_name[mining_drill_name] = miner
 	return miner
 end
 
@@ -473,18 +459,20 @@ local beacon_cache = {}
 
 ---@param beacon_name string
 ---@return BeaconStruct
-function mpp_util.beacon_struct(beacon_name)
-	local cached_struct = beacon_cache[beacon_name]
-	if cached_struct then return cached_struct end
+function mpp_util.beacon_struct(beacon_name, quality)
+	quality = script.feature_flags.quality and quality or "normal"
+	local cache = beacon_cache[quality]
+	if not cache then cache = {}; beacon_cache[quality] = cache end
+	if cache[beacon_name] then return cache[beacon_name] end
 
 	local beacon_proto = prototypes.entity[beacon_name]
-	local beacon = mpp_util.entity_struct(beacon_name) --[[@as BeaconStruct]]
+	local beacon = mpp_util.entity_struct(beacon_name, quality) --[[@as BeaconStruct]]
 
-	local distance = beacon_proto.get_supply_area_distance();
+	local distance = beacon_proto.get_supply_area_distance(quality)
 	beacon.area = beacon.size + distance * 2
 	beacon.extent_negative = -distance
 
-	beacon_cache[beacon_name] = beacon
+	cache[beacon_name] = beacon
 	return beacon
 end
 
@@ -499,15 +487,17 @@ function mpp_util.find_underground_pipe(pipe_name)
 	end
 	local ground_name = pipe_name.."-to-ground"
 	local ground_proto = prototypes.entity[ground_name]
-	if ground_proto then
+	if ground_proto and ground_proto.type == "pipe-to-ground" and (ground_proto.max_underground_distance or 0) > 0 then
+		hardcoded_pipes[pipe_name] = ground_name
 		return ground_name, ground_proto
 	end
 	return nil, nil
 end
 
+-- gx, gy are the first resource centre minus one grid step. Rotate around
+-- cell centres both for the ghost position and for the corners cleared for it.
 function mpp_util.revert(gx, gy, direction, x, y, w, h)
-	local tx, ty = coord_revert[direction](x-.5, y-.5, w, h)
-	return {gx + tx+.5, gy + ty + .5}
+	return {mpp_util.revert_ex(gx, gy, direction, x, y, w, h)}
 end
 
 ---@param gx any
@@ -522,11 +512,6 @@ end
 function mpp_util.revert_ex(gx, gy, direction, x, y, w, h)
 	local tx, ty = coord_revert[direction](x-.5, y-.5, w, h)
 	return gx + tx+.5, gy + ty + .5
-end
-
-function mpp_util.revert_world(gx, gy, direction, x, y, w, h)
-	local tx, ty = coord_revert[direction](x-.5, y-.5, w, h)
-	return {gx + tx, gy + ty}
 end
 
 ---Creates a local to world coord coverter delegate
@@ -562,7 +547,7 @@ function mpp_util.belt_struct(belt_name)
 	belt.name = belt_name
 
 	local related = belt_proto.related_underground_belt
-	if related then
+	if related and related.type == "underground-belt" and (related.max_underground_distance or 0) > 0 then
 		belt.related_underground_belt = related.name
 		belt.underground_reach = related.max_underground_distance
 	else
@@ -574,7 +559,7 @@ function mpp_util.belt_struct(belt_name)
 			local new_name = string.gsub(belt_name, pattern, replacement)
 			if new_name == belt_name then goto continue end
 			related = prototypes.entity[new_name]
-			if related then
+			if related and related.type == "underground-belt" and (related.max_underground_distance or 0) > 0 then
 				belt.related_underground_belt = new_name
 				belt.underground_reach = related.max_underground_distance
 				break
@@ -604,12 +589,12 @@ function mpp_util.inserter_struct(inserter_name)
 
 	---@return table<defines.direction, Vector>
 	local function rotations(_x, _y)
-		_x, _y = floor(_x), floor(_y)
+		_x, _y = floor(_x + .5), floor(_y + .5)
 		return {
 			[NORTH]	= { x =  _x, y =  _y},
-			[EAST]	= { x = -_y, y = -_x},
+			[EAST]	= { x = -_y, y =  _x},
 			[SOUTH]	= { x = -_x, y = -_y},
-			[WEST]	= { x =  _y, y =  _x},
+			[WEST]	= { x =  _y, y = -_x},
 		}
 	end
 
@@ -658,7 +643,7 @@ end
 ---@param lane_count number
 ---@return PoleSpacingStruct
 function mpp_util.calculate_pole_coverage_interleaved(state, miner_count, lane_count, x_shift)
-	local m = mpp_util.miner_struct(state.miner_choice)
+	local m = state.miner or mpp_util.miner_struct(state.miner_choice, false, state.miner_quality_choice)
 	local p = mpp_util.pole_struct(state.pole_choice, state.pole_quality_choice)
 	x_shift = x_shift or 0
 	
@@ -692,15 +677,10 @@ function mpp_util.calculate_pole_coverage_interleaved(state, miner_count, lane_c
 	if capable_span then
 		local initial_span = 1+ceil((p.radius-.5) / m.size)
 		local unused_span = ceil((p.radius - (m.size-.5)) / m.size)
-		local clipping = math.ceil(m.size / (p.radius-.5))
 		local divisor, remainder = math.divmod(max(0, miner_count-initial_span), covered_miners)
 		
 		if remainder > 0 and remainder <= unused_span then
 			pole_start = pole_start + m.size * min(abs(remainder), abs(unused_span))
-		-- elseif remainder > 0 then
-		-- 	pole_start = m.size * min(remainder, unused_span) - 1
-		-- elseif covered_miners % 2 == 0 then
-		-- 	pole_start = m.size * 2 - 1
 		end
 		
 		local output_north = m.output_rotated[NORTH]
@@ -725,10 +705,6 @@ function mpp_util.calculate_pole_coverage_interleaved(state, miner_count, lane_c
 		local output_south = m.output_rotated[SOUTH]
 		
 		local current_x = pole_start
-		-- if miner_count > 1 then
-		-- 	current_x = current_x + 1
-		-- end
-		local start_x = current_x
 		local max_step = min(floor(p.radius * 2) + m.size - 1, floor(p.wire))
 		local drill_output_positions = {}
 		for i = 1, miner_count do
@@ -744,10 +720,8 @@ function mpp_util.calculate_pole_coverage_interleaved(state, miner_count, lane_c
 		end
 		
 		local total_span = miner_count * m.size
-		local previous_x = current_x
 		pattern:push(current_x)
 		while current_x < total_span do
-			previous_x = current_x
 			local found_position = false
 			for ix = min(total_span, current_x + max_step), min(current_x + 1, total_span), -1 do
 				if drill_output_positions[x_shift + ix] == nil and ix < miner_count* m.size then
@@ -808,7 +782,7 @@ end
 ---@param lane_count number
 ---@return PoleSpacingStruct
 function mpp_util.calculate_pole_coverage_simple(state, miner_count, lane_count)
-	local m = mpp_util.miner_struct(state.miner_choice)
+	local m = state.miner or mpp_util.miner_struct(state.miner_choice, false, state.miner_quality_choice)
 	local p = mpp_util.pole_struct(state.pole_choice, state.pole_quality_choice)
 	
 	---@type PoleSpacingStruct
@@ -871,18 +845,11 @@ function mpp_util.table_find(t, func)
 	end
 end
 
----@param t table
----@param m LuaObject 
-function mpp_util.table_mapping(t, m)
-	for k, v in pairs(t) do
-		if k == m then return v end
-	end
-end
-
 ---@param player LuaPlayer
 ---@param blueprint LuaItemStack
 function mpp_util.validate_blueprint(player, blueprint)
-	if not blueprint.blueprint_snap_to_grid then
+	local grid = blueprint.blueprint_snap_to_grid
+	if not grid or grid.x <= 0 or grid.y <= 0 then
 		player.print({"", "[color=red]", {"mpp.msg_blueprint_undefined_grid"}, "[/color]"}, {sound_path="utility/cannot_build"})
 		return false
 	end
@@ -893,7 +860,11 @@ function mpp_util.validate_blueprint(player, blueprint)
 	for _, entity in ipairs(blueprint.get_blueprint_entities() or {}) do
 		local name = entity.name
 		local prototype = prototypes.entity[name]
-		if prototype and prototype.type == "mining-drill" and not seen[name] then
+		if not prototype or (entity.quality and not prototypes.quality[entity.quality]) then
+			player.print({"", {"mpp.msg_blueprint_filtered_entity"}, " ", name}, {sound_path="utility/cannot_build"})
+			return false
+		end
+		if prototype.type == "mining-drill" and not seen[name] then
 			seen[name] = true
 			drills[#drills+1] = prototype.localised_name
 		end
@@ -902,7 +873,8 @@ function mpp_util.validate_blueprint(player, blueprint)
 
 	if #drills > 1 then
 		local msg = {"", "[color=red]", {"mpp.msg_blueprint_different_miners"}, "[/color]" }
-		for _, name in pairs(drills) do
+		for index, name in ipairs(drills) do
+			if index > 7 then msg[#msg+1] = "\n…"; break end
 			msg[#msg+1] = "\n"
 			msg[#msg+1] = name
 		end
@@ -914,20 +886,6 @@ function mpp_util.validate_blueprint(player, blueprint)
 	end
 	
 	return true
-end
-
-function mpp_util.keys_to_set(...)
-	local set, temp = {}, {}
-	for _, t in pairs{...} do
-		for k, _ in pairs(t) do
-			temp[k] = true
-		end
-	end
-	for k, _  in pairs(temp) do
-		set[#set+1] = k
-	end
-	table.sort(set)
-	return set
 end
 
 function mpp_util.list_to_keys(t)
@@ -942,38 +900,11 @@ end
 function mpp_util.blueprint_label(bp)
 	local label = bp.label
 	if label then
-		if #label > 30 then
-			return string.sub(label, 0, 28) .. "...", label
-		end
-		return label
+		-- The GUI clips the display. Byte slicing could split UTF-8 or a rich-text tag.
+		return label, label
 	else
 		return {"", {"gui-blueprint.unnamed-blueprint"}, " ", bp.item_number}
 	end
-end
-
----@class CollisionBoxProperties
----@field w number
----@field h number
----@field near number
----@field [1] boolean
----@field [2] boolean
-
--- LuaEntityPrototype#tile_height was added in 1.1.64, I'm developing on 1.1.61
-local even_width_memoize = {}
----Gets properties of entity collision box
----@param name string
----@return CollisionBoxProperties
-function mpp_util.entity_even_width(name)
-	local check = even_width_memoize[name]
-	if check then return check end
-	local proto = prototypes.entity[name]
-	local cbox = proto.collision_box
-	local cbox_tl, cbox_br = cbox.left_top, cbox.right_bottom
-	local cw, ch = cbox_br.x - cbox_tl.x, cbox_br.y - cbox_tl.y
-	local w, h = ceil(cw), ceil(ch)
-	local res = {w % 2 ~= 1, h % 2 ~= 1, w=w, h=h, near=floor(w/2)}
-	even_width_memoize[name] = res
-	return res
 end
 
 --- local EAST, NORTH, SOUTH, WEST, ROTATION = mpp_util.directions()
@@ -1026,11 +957,8 @@ end
 ---@param c1 Coords
 ---@param c2 Coords
 function mpp_util.coords_overlap(c1, c2)
-	local x = (c1.ix1 <= c2.ix1 and c2.ix1 <= c1.ix2) or (c1.ix1 <= c2.ix2 and c2.ix2 <= c1.ix2) or
-		(c2.ix1 <= c1.ix1 and c1.ix1 <= c2.ix2) or (c2.ix1 <= c1.ix2 and c1.ix2 <= c2.ix2)
-	local y = (c1.iy1 <= c2.iy1 and c2.iy1 <= c1.iy2) or (c1.iy1 <= c2.iy2 and c2.iy2 <= c1.iy2) or
-		(c2.iy1 <= c1.iy1 and c1.iy1 <= c2.iy2) or (c2.iy1 <= c1.iy2 and c1.iy2 <= c2.iy2)
-	return x and y
+	-- The upper boundaries are exclusive. Adjacent patches need independent ghosts.
+	return c1.ix1 < c2.ix2 and c2.ix1 < c1.ix2 and c1.iy1 < c2.iy2 and c2.iy1 < c1.iy2
 end
 
 ---Checks if thing (entity) should never appear as a choice
@@ -1041,13 +969,6 @@ function mpp_util.check_filtered(thing)
 		blacklist[thing.name]
 		or not thing.items_to_place_this
 		or thing.hidden
-end
-
----@param player_data any
----@param category MppSettingSections
----@param name string
-function mpp_util.set_entity_hidden(player_data, category, name, value)
-	player_data.filtered_entities[category..":"..name] = value
 end
 
 function mpp_util.get_entity_hidden(player_data, category, name)
@@ -1063,20 +984,37 @@ function mpp_util.check_entity_hidden(player_data, category, thing)
 	return (not player_data.entity_filtering_mode and player_data.filtered_entities[category..":"..thing.name])
 end
 
+-- A revived/destroyed ghost still occupies a slot in the saved list. Search
+-- for a drill only on normal completion, for the placement sound.
+function mpp_util.undo_targets(state, find_drill)
+	local any = false
+	local force = state.force or state.player.force
+	for _, ghost in pairs(state._collected_ghosts or {}) do
+		if ghost.valid and ghost.surface == state.surface and ghost.force == force
+			and (ghost.type == "entity-ghost" or ghost.type == "tile-ghost") then
+			if not find_drill then return true end
+			if ghost.type == "entity-ghost" and ghost.ghost_type == "mining-drill" then return true, true end
+			any = true
+		end
+	end
+	return any
+end
+
+---@param player_data PlayerData
+function mpp_util.can_undo(player_data)
+	local state = player_data.last_state
+	if not state or game.tick >= (player_data.tick_expires or 0) then return false end
+	local player, surface = state.player, state.surface
+	if not player or not player.valid or not surface or not surface.valid then return false end
+	if state.force and state.force ~= player.force then return false end
+	return mpp_util.undo_targets(state)
+end
+
 ---@param player_data PlayerData
 function mpp_util.update_undo_button(player_data)
-	
-	local enabled = false
-	local undo_button = player_data.gui.undo_button
-	
-	if not undo_button or undo_button.valid ~= true then return end
-	
-	local last_state = player_data.last_state
-	
-	if last_state then
-		--local duration = mpp_util.get_display_duration(last_state.player.index)
-		enabled = enabled or (last_state and last_state._collected_ghosts and #last_state._collected_ghosts > 0 and game.tick < player_data.tick_expires)
-	end
+	local undo_button = player_data.gui and player_data.gui.undo_button
+	if not undo_button or not undo_button.valid then return end
+	local enabled = mpp_util.can_undo(player_data)
 
 	undo_button.enabled = enabled
 	undo_button.sprite = enabled and "mpp_undo_enabled" or "mpp_undo_disabled"
@@ -1089,9 +1027,7 @@ function mpp_util.protype_has_script_create_effect(prototype)
 	if create_effect == nil then return false end
 
 	for _, effect in pairs(create_effect) do
-		if effect.action_delivery == nil then return false end
-
-		for _, delivery in pairs(effect.action_delivery) do
+		for _, delivery in pairs(effect.action_delivery or {}) do
 			if delivery.type == "instant" then
 				if delivery.source_effects then
 					for _, source_effect in pairs(delivery.source_effects) do
@@ -1128,7 +1064,7 @@ function mpp_util.quality_list()
 			value = name,
 			icon = "quality/"..name,
 			filterable = true,
-			tooltip = {"quality-name."..name},
+			tooltip = quality.localised_name,
 		}
 		::skip_quality::
 	end
@@ -1164,7 +1100,7 @@ if script.feature_flags.quality and #prototypes.quality > 2 then
 	---@param quality_name string
 	---@return LocalisedString
 	function mpp_util.entity_name_with_quality(name, quality_name)
-		local quality = quality_cache[quality_name]
+		local quality = quality_cache[quality_name] or quality_cache.normal
 		return {"", "[font=default-bold]", name, " [color="..quality.text_color.."](", quality.localised_name, ")[/color][/font]"}
 	end
 else

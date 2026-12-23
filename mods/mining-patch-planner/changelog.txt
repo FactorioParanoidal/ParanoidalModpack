@@ -1,10 +1,37 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.7.19
+Date: 2026-06-02
+  Changes:
+    - Removed an unreachable loop that repeated area selections. Normal selections and debug adapter controls are unchanged.
+    - Removed unused shortcut and advanced settings images, old shortcut definitions and the unreferenced empty belt task layout.
+    - Removed an unreachable pole connectivity toggle from the GUI builder. Saved choices and pole placement are unchanged.
+    - Removed the two sprite definitions and obsolete English label for the manual stacking option. The layout still reads the drill's stacking capability.
+    - Translate private blueprint requests to manual sections on compatible requester and buffer ghosts before notifying builders. Keep slot positions, counts, quality, activation and multipliers separate from item insertions. Do not edit named groups.
+    - Carry drill filters, chest bars and slot filters, inserter spoil priority and pipe controls from blueprint rows to placement. Include item plans on poles, belts and pipes. Exclude a requested ghost moved during its build notification from the original grid and Undo.
+    - Keep the header outside the scrolling settings area. Show individual quality buttons when filtering, save the visible quality names with each list and refresh automatic filters after research reversal, force reset and merge.
+    - Rebind pending layouts to live targets after a configuration change before continuing with deconstruction. Inspect saved blueprint and pipe rows in batches, preserving a partial Undo instead of repeating placements. Require a paired belt for the interleaved pipe layout.
+    - Keep a partially placed plan available for Undo if a layout step disappears. Clearing another surface or changing unrelated cursor items no longer restarts the Undo timer.
+    - Restore the previous Undo entry if an interrupted layout has no surviving ghosts of its own. Exclude plain entity and tile ghosts moved by build notifications, not just ghosts with requests.
+    - Resume simple, compact, sparse and staggered drill rows and the coverage pass between ticks. Schedule each horizontal convolution cell on its first visit. Account for rejected cells and retain the original score order on tied coverage.
+    - Pair compact underground endpoints within the planned segment and current reach. Discard both legs of an impossible merge before retrying as separate outputs; stop before deconstruction if a standalone row is impassable.
+    - Restore separate belt outputs and lane estimates when a return bend is obstructed. Keep a feeder out of further merges. Rotate fluid ports along with the drill's output.
+    - Filter by the resource's own products, compensate for sideways drill outputs and ignore empty pipe gaps. Explain missing underground connections and report planned drill and belt outputs rather than claiming construction.
+    - Place belt continuations in batches of up to 64 cells, keeping the active route available for cancellation during build events. Preserve the previous undo entry when a layout callback disappears before construction.
+    - Limit grid initialization, deconstruction orders and placement work per tick. Simple layouts now place drills, pipes, belts, chests, poles and lamps in resumable batches. Defer clearing a previous plan until the new layout reaches construction.
+    - Query water and space in 32×32 windows and place at most 64 candidate tiles per step. Resume old tile lists without rescanning them.
+    - Set requests on drill and blueprint ghosts before announcing them to instant builders. Keep an unrelated undo entry on a failed calculation without marking its ghosts for removal.
+    - Use the same cell centre for ghost placement and clearing. Respect rotated blueprint footprints and keep drill selection resumable across blueprint repetitions.
+    - Use drill reach, requested modules and expected ore yield in nominal lane estimates. Divide a blueprint network's output equally, apply each exit's own speed and count researched stack capacity once. Show excess production, not unused capacity.
+    - Track belt loops and joins, match underground pairs, and keep pipes and machines in blueprints without belts. Use the actual drill drop tile for logistics layouts.
+    - Keep belt routing tied to its owner and surface. Do not replace unrelated items or blueprints in the cursor after background planning.
   Locale:
+    - Polish placement summaries now report planned drills and resource tiles considered, not completed construction. Belt layouts also report the number of outputs; layouts without belts omit that field.
+    - Fixed the Polish missed-resource message and throughput overlay. The overlay separates throughput per second from the estimated number of belts. All four messages use count labels instead of mixed English text or invalid translated plural operators.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 35 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
-Date: 2026-06-02
   Optimizations:
+    - Dropped four unused utility functions and an unused collision size cache. Entity filtering and layout dispatch are unchanged.
+    - Removed unused local values in selection, GUI, layout and grid helpers, obsolete debug paths and messages from the retired minimum span check. Quality controls, active overlays and blueprint operations are unchanged.
     - Skip coordinate and player lookups for disposable belt markers. Ignore invalid ghosts and release layout resources on debug-only early exits.
     - Seed the pole connectivity work set directly in row order and test it for presence without counting a whole component.
   Bugfixes:
