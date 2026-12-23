@@ -56,18 +56,30 @@ function sort_requests(requests)
     for _, request in pairs(requests) do table.insert(requests_sorted, request) end
 
     table.sort(requests_sorted, function(a, b)
-        if a.count > b.count then
-            return true
-        elseif a.count < b.count then
-            return false
-        elseif a.name < b.name then
-            return true
-        else
-            return false
-        end
+        if a.count ~= b.count then return a.count > b.count end
+        if a.name ~= b.name then return a.name < b.name end
+        return a.quality < b.quality
     end)
 
     return requests_sorted
+end
+
+-- Prototypes in different namespaces may share a name and a missing placer is
+-- also worth caching on large selections.
+local function placer(cache, source, name)
+    local item = cache[name]
+    if item == nil then
+        local prototype = source[name]
+        local items = prototype and prototype.items_to_place_this
+        item = items and items[1] or false
+        cache[name] = item
+    end
+    return item
+end
+
+local function track(entity)
+    local registration, unit = script.register_on_object_destroyed(entity)
+    return unit ~= 0 and unit or -registration
 end
 
 ---Iterates over passed entities and counts items needed to build all ghost entities and tiles.
@@ -77,31 +89,25 @@ end
 ---@return table requests table of requests, indexed by request name
 function get_selection_counts(entities, ignore_tiles)
     local ghosts, requests = {}, {}
-    local cache = {}
+    local cache, tile_cache = {}, {}
 
     -- Iterate over entities and filter out anything that's not a ghost
     local insert = table.insert
     for _, entity in pairs(entities) do
+        if not entity.valid then goto continue end
         local entity_type = entity.type
         if entity_type == "entity-ghost" or (entity_type == "tile-ghost" and not ignore_tiles) then
             local ghost_name = entity.ghost_name
             local quality = entity.quality.name
-            local unit_number = entity.unit_number --[[@as uint]]
-
-            -- Get item to place entity, from prototype if necessary
-            if not cache[ghost_name] then
-                local prototype = entity_type == "entity-ghost" and
-                                    prototypes.entity[ghost_name] or
-                                    prototypes.tile[ghost_name]
-                cache[ghost_name] = {
-                    item = prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-                }
-            end
-
+            local unit_number = track(entity)
+            if ghosts[unit_number] then goto continue end
             ghosts[unit_number] = {}
-
-            -- If entity is associated with item, increment request for that item by `item.count`
-            local item = cache[ghost_name].item
+            local item
+            if entity_type == "tile-ghost" then
+                item = placer(tile_cache, prototypes.tile, ghost_name)
+            else
+                item = placer(cache, prototypes.entity, ghost_name)
+            end
 
             if item then
                 ---@cast item ItemStackDefinition
@@ -127,13 +133,12 @@ function get_selection_counts(entities, ignore_tiles)
                 end
             end
 
-            script.register_on_object_destroyed(entity)
         elseif entity_type == "item-request-proxy" then
-            local unit_number = entity.unit_number --[[@as uint]]
-
+            local unit_number = track(entity)
+            if ghosts[unit_number] then goto continue end
             ghosts[unit_number] = {}
 
-            for _, item_request in pairs(entity.item_requests) do
+            for _, item_request in pairs(entity.item_requests or {}) do
                 local item_request_quality = item_request.quality --[[@as string]]
                 local name_and_quality = item_request.name .. "+" .. item_request_quality
 
@@ -143,25 +148,14 @@ function get_selection_counts(entities, ignore_tiles)
 
                 insert(ghosts[unit_number], {name=item_request.name, quality=item_request_quality, count=item_request.count})
             end
-            script.register_on_object_destroyed(entity)
-        elseif entity.to_be_upgraded() then
-            local unit_number = entity.unit_number --[[@as uint]]
+        elseif entity_type ~= "tile-ghost" and entity.to_be_upgraded() then
             local prototype, target_quality = entity.get_upgrade_target()
-            if not (prototype and target_quality and unit_number) then goto continue end
+            if not (prototype and target_quality) then goto continue end
+            local unit_number = track(entity)
+            if ghosts[unit_number] then goto continue end
             local quality = target_quality.name
-            local ghost_name = prototype.name
-
-            -- Get item to place entity, from prototype if necessary
-            if not cache[ghost_name] then
-                cache[ghost_name] = {
-                    item=prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-                }
-            end
-
             ghosts[unit_number] = {}
-
-            -- If entity is associated with item, increment request for that item by `item.count`
-            local item = cache[ghost_name].item
+            local item = placer(cache, prototypes.entity, prototype.name)
             if item then
                 local name_and_quality = item.name .. "+" .. quality
 
@@ -170,8 +164,6 @@ function get_selection_counts(entities, ignore_tiles)
 
                 insert(ghosts[unit_number], {name=item.name, quality=quality, count= item.count})
             end
-
-            script.register_on_object_destroyed(entity)
         end
         ::continue::
     end
@@ -179,16 +171,24 @@ function get_selection_counts(entities, ignore_tiles)
     return ghosts, requests
 end
 
----Returns the blueprint tiles contained within a given item stack.
----@param item_stack LuaItemStack Must be a blueprint or a blueprint-book
----@return Tile[] tiles
-function get_blueprint_tiles(item_stack)
-    if item_stack.is_blueprint_book then
-        local inventory = item_stack.get_inventory(defines.inventory.item_main) --[[@as LuaInventory]]
-        return get_blueprint_tiles(inventory[item_stack.active_index])
-    else
-        return (item_stack.get_blueprint_tiles() or {})
+-- Both lists must come from the same selected leaf. Library books have
+-- per-player selections; item books have an active stack index instead.
+function selected_blueprint(player)
+    local record = player.cursor_record
+    if record and record.valid then
+        while record and record.valid and record.type == "blueprint-book" do
+            record = record.get_selected_record(player)
+        end
+        if record and record.valid and record.type == "blueprint" and not record.is_preview then return record end
+        return
     end
+    local stack = player.cursor_stack
+    while stack and stack.valid_for_read and stack.is_blueprint_book do
+        local inv, index = stack.get_inventory(defines.inventory.item_main), stack.active_index
+        if not (inv and index and index >= 1 and index <= #inv) then return end
+        stack = inv[index]
+    end
+    if stack and stack.valid_for_read and stack.is_blueprint then return stack end
 end
 
 ---Processes blueprint entities and tiles to generate item request counts.
@@ -196,8 +196,7 @@ end
 ---@param tiles table array of blueprint tiles
 ---@return table requests
 function get_blueprint_counts(entities, tiles)
-    local requests = {}
-    local cache = {}
+    local requests, cache, tile_cache = {}, {}, {}
     local base_quality = get_base_quality()
 
     -- Iterate over blueprint entities
@@ -206,15 +205,7 @@ function get_blueprint_counts(entities, tiles)
             local entity_name = entity.name
             local entity_quality = entity.quality or base_quality
 
-            if not cache[entity_name] then
-                local prototype = prototypes.entity[entity_name]
-                cache[entity_name] = {
-                    item=prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-                }
-            end
-
-            -- If entity is associated with item, increment request for that item by `item.count`
-            local item = cache[entity_name].item
+            local item = placer(cache, prototypes.entity, entity_name)
             if item then
                 local name_and_quality = item.name .. "+" .. entity_quality
 
@@ -230,24 +221,24 @@ function get_blueprint_counts(entities, tiles)
                     local quality = item_request.id.quality or base_quality--[[@as string]]
                     local name_and_quality = name .. "+" .. quality
 
-                    requests[name_and_quality] = requests[name_and_quality] or make_empty_request(name, quality)
-                    requests[name_and_quality].count = requests[name_and_quality].count + 1
+                    local positions = item_request.items
+                    local amount = positions.grid_count or 0
+                    for _, stack in pairs(positions.in_inventory or {}) do
+                        amount = amount + (stack.count or 1)
+                    end
+                    if amount > 0 and prototypes.item[name] and prototypes.quality[quality] then
+                        local request = requests[name_and_quality] or make_empty_request(name, quality)
+                        request.count = request.count + amount
+                        requests[name_and_quality] = request
+                    end
                 end
             end
         end
     end
 
     -- Iterate over blueprint tiles
-    for _, tile in pairs(tiles) do
-        if not cache[tile.name] then
-            local prototype = prototypes.tile[tile.name]
-            cache[tile.name] = {
-                item=prototype.items_to_place_this and prototype.items_to_place_this[1] or nil
-            }
-        end
-
-        -- If tile is associated with item, increment request for that item by `item.count`
-        local item = cache[tile.name].item
+    for _, tile in pairs(tiles or {}) do
+        local item = placer(tile_cache, prototypes.tile, tile.name)
         if item then
             local name_and_quality = item.name .. "+" .. base_quality
 
@@ -291,21 +282,12 @@ function make_combinator_blueprint(player_index)
     -- Try to clear the cursor
     local is_successful = playerdata.luaplayer.clear_cursor()
 
-    if is_successful then
-        playerdata.luaplayer.cursor_stack.set_stack("blueprint")
-        playerdata.luaplayer.cursor_stack.set_blueprint_entities({combinator})
+    local cursor = playerdata.luaplayer.cursor_stack
+    if is_successful and cursor and cursor.set_stack("blueprint") then
+        cursor.set_blueprint_entities({combinator})
         playerdata.luaplayer.cursor_stack_temporary = true
     else
         playerdata.luaplayer.print({"ghost-counter-message.failed-to-clear-cursor"})
-    end
-end
-
----Deletes requests with zero ghosts from the `job.requests` table.
----@param player_index uint Player index
-function remove_empty_requests(player_index)
-    local playerdata = get_make_playerdata(player_index)
-    for name, request in pairs(playerdata.job.requests) do
-        if request.count <= 0 then playerdata.job.requests[name] = nil end
     end
 end
 
@@ -319,10 +301,8 @@ function update_inventory_info(player_index)
     local requests = playerdata.job.requests
 
     -- Iterate over each request and get the count in inventory
-    if inventory then
-        for _, request in pairs(requests) do
-            request.inventory = inventory.get_item_count({name=request.name, quality=request.quality}) or 0
-        end
+    for _, request in pairs(requests) do
+        request.inventory = inventory and inventory.get_item_count({name=request.name, quality=request.quality}) or 0
     end
 
     -- Add cursor contents to request count
@@ -346,11 +326,24 @@ function update_one_time_logistic_requests(player_index)
 end
 
 function make_one_time_logistic_request(player_index, key)
-    if Requests.make(get_make_playerdata(player_index), key) then
+    local data = get_make_playerdata(player_index)
+    update_inventory_info(player_index)
+    local changed = false
+    if key then
+        changed = Requests.make(data, key)
+    else
+        for _, request in ipairs(data.job.requests_sorted) do
+            if request.count > request.inventory and Requests.make(data, request.name .. "+" .. request.quality) then
+                changed = true
+            end
+        end
+    end
+    if changed then
         register_inventory_monitoring(true)
         register_logistics_monitoring(true)
         register_update(player_index, game.tick)
     end
+    -- One aggregate refresh, not one full scan per row of Request all.
     update_logistics_info(player_index)
 end
 
@@ -434,8 +427,8 @@ function craft_request(player_index, request)
     -- Abort if player already has more of item in inventory than needed
     if request.inventory >= request.count then return "no-crafts-needed" end
 
-    -- Abort if quality of item is higher than a player can craft
-    if prototypes.quality[request.quality].level ~= 0 then return "cannot-craft-quality" end
+    -- Hand crafting takes no quality argument. A modded level-zero quality is not normal.
+    if request.quality ~= get_base_quality() then return "cannot-craft-quality" end
 
     -- Calculate item need; abort if 0 (or less)
     local crafting_yield, crafting_recipes = get_item_count_from_character_crafting_queue(character, request.name)

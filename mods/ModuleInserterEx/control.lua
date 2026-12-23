@@ -5,9 +5,6 @@ local mi_gui = require("scripts.gui")
 local types = require("scripts.types")
 local util = require("scripts.util")
 
---- @type GlobalData
-storage = {} ---@diagnostic disable-line: missing-fields
-
 local control = {}
 
 --- @param e GuiEventData|EventData|EventData.on_mod_item_opened|EventData.CustomInputEvent|EventData.on_lua_shortcut
@@ -77,18 +74,24 @@ local function update_on_tick_listener()
     end
 end
 
-local function service_target(work, entity)
+local function service_target(work, entity, key)
     if not entity.valid or entity.type == "tile-ghost" then return end
-    local name = util.convert_entity_name(entity.type == "entity-ghost" and entity.ghost_name or entity.name)
+    if work.force and (not work.force.valid or entity.force ~= work.force) then return end
+    local surface = work.surface or (work.target_surfaces and work.target_surfaces[key])
+    if surface and (not surface.valid or entity.surface ~= surface) then return end
+    local name = util.convert_entity_name(util.get_entity_name(entity))
     if not storage.name_to_slot_count[name] then return end
+    local slots = util.entity_slots(entity)
+    if slots == 0 then return end
     local recipe = util.recipe_pair_from_entity(entity)
-    local key = recipe and (name .. "|" .. recipe.name .. "|" .. recipe.quality) or name
+    local key = slots .. ":" .. #name .. ":" .. name
+    if recipe then key = key .. ":" .. #recipe.name .. ":" .. recipe.name .. ":" .. recipe.quality end
     local config = work.entity_recipe_to_config_cache[key]
     local messages
     if config == nil then
-        local set = util.find_module_set_to_use_for_entity(name, recipe, work.preset)
+        local set = util.find_module_set_to_use_for_entity(name, recipe, work.preset, slots)
         if set == true then config = true -- don't change this entity type
-        else config, messages = util.choose_module_config_from_set(name, recipe, set) end
+        else config, messages = util.choose_module_config_from_set(name, recipe, set, slots) end
         work.entity_recipe_to_config_cache[key] = config
     end
     if config == true then return end
@@ -116,7 +119,8 @@ function control.delayed_creation(e)
             local entity = entities[key]
             local following = next(entities, key) -- never call next with a deleted key
             entities[key] = nil
-            service_target(work_data, entity)
+            service_target(work_data, entity, key)
+            if work_data.target_surfaces then work_data.target_surfaces[key] = nil end
             key = following
             if key ~= nil and not entities[key] then key = next(entities) end
             remaining = remaining - 1 -- skipped/invalid targets consume a visit too
@@ -199,14 +203,51 @@ local function discard_older_targets(entities)
     end
 end
 
---- Adds the given data to the delayed work queue
-local function add_work_data(player_index, preset, entities)
+-- A selection may have been forwarded after another handler moved a target.
+-- Only admitted targets may supersede an earlier selection. Remote lists may
+-- span worlds; bind each slot to its original surface without reordering it.
+local function first_remote_target(seen, entity)
+    local number = entity.unit_number
+    if number then
+        if seen[number] then return false end
+        seen[number] = true
+    else
+        -- LuaObject wrappers can compare equal without being the same table key.
+        local other = seen.unnumbered or {}
+        for _, previous in ipairs(other) do if previous == entity then return false end end
+        other[#other + 1] = entity
+        seen.unnumbered = other
+    end
+    return true
+end
+
+local function selection(force, surface, candidates)
+    local entities, surfaces = {}, not surface and {} or nil
+    local seen = not surface and {} or nil -- native area selections already contain unique targets
+    for _, entity in pairs(candidates) do
+        if entity and entity.valid and entity.force == force and (not surface or entity.surface == surface)
+            and util.inventory_defines_map[util.get_entity_type(entity)] and (not seen or first_remote_target(seen, entity)) then
+            entities[#entities + 1] = entity
+            if surfaces then surfaces[#entities] = entity.surface end
+        end
+    end
+    return entities, surfaces
+end
+
+local function add_work_data(player, preset, candidates, surface)
+    if not preset or not next(candidates) then return end
+    local entities, surfaces = selection(player.force, surface, candidates)
+    if not entities[1] then return end
     discard_older_targets(entities)
     --- @type DelayedWorkData
     local work_data = {
-        preset = preset,
+        -- GUI edits after dispatch must not change the remaining queued targets.
+        preset = flib_table.deep_copy(preset),
         entities = entities,
-        player_index = player_index,
+        player_index = player.index,
+        force = player.force,
+        surface = surface,
+        target_surfaces = surfaces,
         clear = false,
         result_messages = {},
         entity_recipe_to_config_cache = {},
@@ -227,31 +268,28 @@ local function on_player_selected_area(e)
         player.print({ "module-inserter-ex-config-not-set" })
         return
     end
-    preset = flib_table.deep_copy(preset)
-
-    add_work_data(e.player_index, preset, e.entities)
+    add_work_data(player, preset, e.entities, e.surface)
 end
 
----@param e EventData.on_player_alt_selected_area
-local function on_player_alt_selected_area(e)
-    if e.item ~= "module-inserter-ex" then return end
-    discard_older_targets(e.entities)
+local function clear_selection(e, remove_installed)
+    if e.item ~= "module-inserter-ex" or not e.player_index then return end
+    local player, surface = game.get_player(e.player_index), e.surface
+    if not (player and player.valid and surface and surface.valid) then return end
+    local force = player.force
+    local entities = selection(force, surface, e.entities)
+    discard_older_targets(entities)
     local empty_config = types.make_module_config()
-    for _, entity in pairs(e.entities) do
-        util.create_request_proxy(entity, empty_config, false)
+    for _, entity in ipairs(entities) do
+        -- Creating a removal proxy raises a synchronous build event.
+        if not (player.valid and force.valid and surface.valid and player.force == force) then return end
+        if entity.valid and entity.force == force and entity.surface == surface then
+            util.create_request_proxy(entity, empty_config, remove_installed)
+        end
     end
 end
 
----@param e EventData.on_player_reverse_selected_area
-local function on_player_reverse_selected_area(e)
-    local player_index = e.player_index
-    if e.item ~= "module-inserter-ex" or not player_index then return end
-    discard_older_targets(e.entities)
-    local empty_config = types.make_module_config()
-    for _, entity in pairs(e.entities) do
-        util.create_request_proxy(entity, empty_config, true)
-    end
-end
+local function on_player_alt_selected_area(e) clear_selection(e, false) end
+local function on_player_reverse_selected_area(e) clear_selection(e, true) end
 
 ---@param prototype LuaEntityPrototype
 local function is_ignored_entity(prototype)
@@ -267,39 +305,34 @@ local function is_ignored_entity(prototype)
 end
 
 local function create_lookup_tables()
-    storage.type_to_slot_bonus = {}
+    storage.type_to_slot_bonus = nil -- superseded by the prototype's quality-aware inventory size
     storage.name_to_slot_count = {}
     storage.module_entities = {}
     storage.min_slot_count = 0
     storage.max_slot_count = 0
 
-    local function update_bonus_entry(key, new_value)
-        storage.type_to_slot_bonus[key] = math.max(storage.type_to_slot_bonus[key] or 0, new_value)
-    end
-    for _, prototype in pairs(prototypes.quality) do
-        update_bonus_entry("assembling-machine", prototype.crafting_machine_module_slots_bonus)
-        update_bonus_entry("furnace", prototype.crafting_machine_module_slots_bonus)
-        update_bonus_entry("rocket-silo", prototype.crafting_machine_module_slots_bonus)
-        update_bonus_entry("beacon", prototype.beacon_module_slots_bonus)
-        update_bonus_entry("lab", prototype.lab_module_slots_bonus)
-        update_bonus_entry("mining-drill", prototype.mining_drill_module_slots_bonus)
-    end
-
     for name, prototype in pairs(prototypes.entity) do
-        local base_slots = prototype.module_inventory_size
-        if base_slots > 0 then
-            if not is_ignored_entity(prototype) then
-                local max_slots = base_slots
-                if prototype.quality_affects_module_slots then
-                    max_slots = base_slots + storage.type_to_slot_bonus[prototype.type]
+        -- Unsupported prototypes can return nil. Only ask for a module
+        -- inventory on types the request writer can address.
+        if util.inventory_defines_map[prototype.type] and not is_ignored_entity(prototype) then
+            local min_slots, max_slots = math.huge, 0
+            local function include(size)
+                if size and size > 0 then
+                    min_slots, max_slots = math.min(min_slots, size), math.max(max_slots, size)
                 end
-                if base_slots and base_slots > 0 then
-                    storage.name_to_slot_count[name] = max_slots
-                    table.insert(storage.module_entities, name)
-                    storage.max_slot_count = math.max(storage.max_slot_count, max_slots)
-                    if storage.min_slot_count == 0 or storage.min_slot_count > base_slots then
-                        storage.min_slot_count = base_slots
-                    end
+            end
+            include(prototype.module_inventory_size)
+            if prototype.quality_affects_module_slots then
+                for quality in pairs(prototypes.quality) do
+                    if quality ~= "unknown" then include(util.prototype_slots(prototype, quality)) end
+                end
+            end
+            if max_slots > 0 then
+                storage.name_to_slot_count[name] = max_slots
+                table.insert(storage.module_entities, name)
+                storage.max_slot_count = math.max(storage.max_slot_count, max_slots)
+                if storage.min_slot_count == 0 or storage.min_slot_count > min_slots then
+                    storage.min_slot_count = min_slots
                 end
             end
         end
@@ -328,9 +361,10 @@ local function remove_invalid_items()
                     local quality = m and m.module and m.module.quality
                     ---@diagnostic disable-next-line
                     quality = quality or m and m.quality
-                    if name and not prototypes.item[name] then
+                    if name and (not prototypes.item[name] or prototypes.item[name].type ~= "module") then
                         removed_modules[name] = true
-                        table.remove(mc.module_list, i)
+                        -- Don't shift all subsequent modules into the missing group's slots.
+                        mc.module_list[i] = {count = m.count or 1}
                     elseif quality and not prototypes.quality[quality] then
                         removed_qualities[quality] = true
                         local module = m.module or m
@@ -340,7 +374,10 @@ local function remove_invalid_items()
             end
         end
         _clean_module_config(preset.default)
-        for _, row in pairs(preset.rows) do
+        for index = #preset.rows, 1, -1 do
+            local row = preset.rows[index]
+            local had_entities = #row.target.entities > 0
+            local had_recipes = row.target.recipes and #row.target.recipes > 0
             for i = #row.target.entities, 1, -1 do
                 local target = row.target.entities[i]
                 -- Checks both if an entity was removed, or if its module slots were removed
@@ -355,16 +392,24 @@ local function remove_invalid_items()
                     if target and not prototypes.recipe[target.name] then
                         removed_recipes[target.name] = true
                         table.remove(row.target.recipes, i)
+                    elseif target and target.quality and not prototypes.quality[target.quality] then
+                        -- Normal quality is a wildcard for recipes. Do not silently widen this rule.
+                        removed_qualities[target.quality] = true
+                        table.remove(row.target.recipes, i)
                     end
                 end
             end
-            _clean_module_config(row.module_configs)
+            if (had_entities and #row.target.entities == 0) or (had_recipes and #row.target.recipes == 0) then
+                table.remove(preset.rows, index)
+            else
+                _clean_module_config(row.module_configs)
+            end
         end
     end
     for _, pdata in pairs(storage._pdata) do
         _clean(pdata.active_config)
         for _, preset in pairs(pdata.saved_presets) do
-            _clean(preset)
+            if preset ~= pdata.active_config then _clean(preset) end
         end
     end
     for _, work in pairs(storage.delayed_work) do
@@ -440,13 +485,19 @@ end
 script.on_configuration_changed(function()
     target_keys = {}
     next_target = nil
+    init_global()
     create_lookup_tables()
     remove_invalid_items()
     normalize_all_presets()
     -- Always remove/rebuild guis
     for pi, pdata in pairs(storage._pdata) do
-        mi_gui.destroy(pdata, game.get_player(pi) --[[@as LuaPlayer]])
-        mi_gui.create(pi)
+        local player = game.get_player(pi)
+        if player then
+            mi_gui.destroy(pdata, player)
+            mi_gui.create(pi)
+        else
+            storage._pdata[pi] = nil
+        end
     end
     update_on_tick_listener()
 end)
@@ -494,6 +545,7 @@ local function make_handler_table()
 end
 
 gui.add_handlers(make_handler_table(), function(e, handler)
+    if not storage._pdata[e.player_index] or (e.element and not e.element.valid) then return end
     handler(make_event_info(e))
 end)
 
@@ -541,13 +593,13 @@ remote.add_interface("ModuleInserterEx", {
         local pdata = storage._pdata[player.index]
         local module_count = storage.name_to_slot_count[ent_name]
         if not pdata or not module_count then return end
-        if type(entity) ~= "string" and entity.type ~= "entity-ghost" then
-            local inventory = entity.get_module_inventory()
-            if inventory then module_count = #inventory end
+        if type(entity) ~= "string" then
+            module_count = util.entity_slots(entity)
+            if module_count == 0 then return end
         end
-        local set_to_use = util.find_module_set_to_use_for_entity(ent_name, recipe, pdata.active_config)
+        local set_to_use = util.find_module_set_to_use_for_entity(ent_name, recipe, pdata.active_config, module_count)
         if set_to_use == true then return end -- Don't set anything on this entity type
-        local module_config = util.choose_module_config_from_set(ent_name, recipe, set_to_use)
+        local module_config = util.choose_module_config_from_set(ent_name, recipe, set_to_use, module_count)
         if not module_config then return end
 
         local result = {}
@@ -565,26 +617,9 @@ remote.add_interface("ModuleInserterEx", {
         if type(player) == "number" then player = game.players[player] end
         if not player or not player.valid then return end
 
-        -- Filter the entities we get to only valid ones
-        local valid_types = {
-            ["mining-drill"] = true,
-            ["furnace"] = true,
-            ["assembling-machine"] = true,
-            ["lab"] = true,
-            ["beacon"] = true,
-            ["rocket-silo"] = true,
-        }
-        for key, entity in pairs(entity_list) do
-            if not entity or not entity.valid then
-                entity_list[key] = nil
-            else
-                if not valid_types[util.get_entity_type(entity)] then
-                    entity_list[key] = nil
-                end
-            end
-        end
-
-        add_work_data(player.index, storage._pdata[player.index].active_config, entity_list)
+        local pdata = storage._pdata[player.index]
+        if not pdata then return end
+        add_work_data(player, pdata.active_config, entity_list)
     end
 
 })

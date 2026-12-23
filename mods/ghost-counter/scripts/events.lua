@@ -14,16 +14,11 @@ function on_lua_shortcut(event)
     local player = game.get_player(event.player_index) --[[@as LuaPlayer]]
     local cursor_stack = player.cursor_stack
 
-    -- Abort if player has no cursor stack as they are presumably a spectator
-    if not cursor_stack then return end
-
     if player.is_cursor_blueprint() then
         on_player_selected_blueprint(event)
-    else
-        local clear_cursor = player.clear_cursor()
-        if clear_cursor then
-            cursor_stack.set_stack({name=NAME.tool.ghost_counter})
-        end
+    elseif cursor_stack and player.clear_cursor() then
+        local cursor = player.cursor_stack
+        if cursor then cursor.set_stack({name=NAME.tool.ghost_counter}) end
     end
 end
 script.on_event(defines.events.on_lua_shortcut, on_lua_shortcut)
@@ -59,8 +54,8 @@ end
 script.on_event(defines.events.on_player_selected_area,
     ---@param event EventData.on_player_selected_area
     function(event) on_player_selected_area(event, true) end)
-    script.on_event(defines.events.on_player_alt_selected_area,
-    ---@param event EventData.on_player_selected_area
+script.on_event(defines.events.on_player_alt_selected_area,
+    ---@param event EventData.on_player_alt_selected_area
     function(event) on_player_selected_area(event, false) end)
 
 ---Handles Ghost counter being activated with a blueprint in cursor.
@@ -68,20 +63,10 @@ script.on_event(defines.events.on_player_selected_area,
 function on_player_selected_blueprint(event)
     local player_index = event.player_index
     local playerdata = get_make_playerdata(player_index)
-    -- local entities = playerdata.luaplayer.get_blueprint_entities() or {}
-    local entities
-
-    local tiles = {}
-    if (playerdata.luaplayer.is_cursor_blueprint() and
-        playerdata.luaplayer.cursor_stack.valid_for_read) then
-        entities = playerdata.luaplayer.cursor_stack.get_blueprint_entities()
-        tiles = get_blueprint_tiles(playerdata.luaplayer.cursor_stack)
-    end
-
-    -- Abort if player not holding blueprint or empty blueprint
-    if not (entities and #entities > 0) and not (tiles and #tiles > 0) then return end
-
-    local requests = get_blueprint_counts(entities, tiles)
+    local blueprint = selected_blueprint(playerdata.luaplayer)
+    if not (blueprint and blueprint.is_blueprint_setup()) then return end
+    local requests = get_blueprint_counts(blueprint.get_blueprint_entities(), blueprint.get_blueprint_tiles())
+    if not next(requests) then return end
 
     playerdata.job = {
         area={},
@@ -101,18 +86,18 @@ end
 ---considered fulfilled
 ---@param event EventData.on_player_main_inventory_changed Event table
 function on_player_main_inventory_changed(event)
-    local playerdata = get_make_playerdata(event.player_index)
-    if not playerdata.is_active and not next(playerdata.logistic_requests) then return end
-    if playerdata.luaplayer.controller_type ~= defines.controllers.character then return end
-
+    local playerdata = storage.playerdata[event.player_index]
+    if not playerdata or not (playerdata.is_active or next(playerdata.logistic_requests)) then return end
+    -- Cursor, remote view and character changes can affect the count independently.
     register_update(playerdata.index, event.tick)
 end
+script.on_event(defines.events.on_player_controller_changed, on_player_main_inventory_changed)
 
 ---Updates one-time logistic requests table as well as `job.requests`
 ---@param event EventData.on_entity_logistic_slot_changed Event table
 function on_entity_logistic_slot_changed(event)
     -- Exit if event does not involve a player character
-    if event.entity.type ~= "character" then return end
+    if not event.entity.valid or event.entity.type ~= "character" then return end
 
     local player = event.entity.player or event.entity.associated_player
     if not player then return end
@@ -143,7 +128,10 @@ script.on_event(defines.events.on_player_died, on_player_died)
 local function subtract_items(job, items)
     for _, item in pairs(items) do
         local request = job.requests[item.name .. "+" .. item.quality]
-        if request then request.count = math.max(0, request.count - item.count) end
+        if request then
+            request.count = math.max(0, request.count - item.count)
+            job.needs_sort = true
+        end
     end
 end
 
@@ -172,7 +160,7 @@ local function on_upgrade_order_changed(event)
                 end
             end
             job.ghosts[unit] = items -- remember the selected entity if it is marked again
-            job.requests_sorted = sort_requests(job.requests)
+            job.needs_sort = true
             register_update(player_index, event.tick)
         end
     end
@@ -221,9 +209,9 @@ end
 ---requests tables where appropriate
 ---@param event EventData.on_object_destroyed Event table
 on_ghost_destroyed = function(event)
-    if event.type ~= defines.target_type.entity or event.useful_id == 0 then return end
+    if event.type ~= defines.target_type.entity then return end
 
-    local unit = event.useful_id
+    local unit = event.useful_id ~= 0 and event.useful_id or -event.registration_number
     if not watched[unit] then return end
     watched[unit] = nil
     -- Keep handling shared selections in the previous player order.

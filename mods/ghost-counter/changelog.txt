@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
   Bugfixes:
+    - Count all requested inventory stacks and grid equipment in the selected blueprint, including book and library selections. Keep tile and entity placing items separate.
+    - Include held items when fulfilling requests, refresh counts after controller changes, and reorder rows once per batch of changes. Refresh the combined request display once after Request all.
+    - Suspend requests left on a parked character instead of dropping them or using another body's inventory. Recheck private sections after synchronous slot changes and resume pending cleanup on reconnect even after the last request is gone.
     - Track the destruction of selected ghosts, upgrade targets and request proxies while their owners are offline. Ignore destruction notifications for non-entities and stop listening when no selected objects remain.
   Locale:
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
@@ -22,6 +25,8 @@ Date: 2026-06-24
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: product chances are read from independent_probability and the shared_probability range (Product::probability was removed in 2.1).
+  Changes:
+    - Removed a redundant prefix variable and an unused routine for deleting empty rows. The display toggle and one-time requests are unchanged.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
 Date: 2024-11-04

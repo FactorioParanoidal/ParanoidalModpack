@@ -1,5 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.2.24
+  Changes:
+    - Keep remote item callbacks bound to the same visit, including when a panel reopens on the same entity. Use the actual mining area of a placed drill and stop suggesting module upgrades barred by a recipe, result or quality chain.
+    - Limit request edits to a manual, ungrouped section. Preserve the auto-trash limit and unrelated slots. Report refusal or clipping to the player using the tool.
+    - Use the drill's actual quality and supported resource categories. Consider quality modules requested for module slots separately from recipe ingredients.
+    - Bind panel buttons and refreshes to the active entity. Use the appropriate trunk inventory and relative panel anchor.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
@@ -20,6 +25,7 @@ Date: 2026-02-20
     - Pass a chunk ID instead of an item filter to asteroid collectors.
     - Use effective request counts after the section multiplier, rounding to whole slot units without changing the multiplier.
     - Exact item actions no longer mistake range or any-quality filters for the selected item quality, preserving auto-trash rules when editing requests.
+    - Warn instead of silently replacing a non-exact item filter on splitters and single-filter entities. Preserve explicit bulk replacement of inventory filters.
     - Paranoidal: closing a GUI no longer errors for a player without Filter Helper data.
     - Paranoidal: closing a GUI or rebuilding the panel no longer errors when the panel was already destroyed from outside.
   Compatibility:

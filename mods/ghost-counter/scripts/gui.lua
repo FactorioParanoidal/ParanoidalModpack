@@ -8,7 +8,7 @@ Gui = {}
 ---@param state boolean true -> on, false -> off
 function Gui.toggle(player_index, state)
     local playerdata = get_make_playerdata(player_index)
-    state = state or not playerdata.is_active
+    if state == nil then state = not playerdata.is_active end
 
     if state then
         playerdata.is_active = true
@@ -51,8 +51,8 @@ function Gui.make_gui(player_index)
         local location = playerdata.gui.last_location
         local resolution = playerdata.luaplayer.display_resolution
 
-        window_loc_x = location.x < resolution.width and location.x or nil
-        window_loc_y = location.y < resolution.height and location.y or nil
+        window_loc_x = location.x >= 0 and location.x < resolution.width and location.x or nil
+        window_loc_y = location.y >= 0 and location.y < resolution.height and location.y or nil
     end
 
     -- Destory existing mod GUI if one exists
@@ -71,8 +71,9 @@ function Gui.make_gui(player_index)
 
     do
         local resolution = playerdata.luaplayer.display_resolution
-        local x = window_loc_x or 50
-        local y = window_loc_y or (resolution.height / 2) - 300
+        local scale = playerdata.luaplayer.display_scale
+        local x = math.max(0, math.min(window_loc_x or 50, resolution.width - 450 * scale))
+        local y = math.max(0, math.min(window_loc_y or resolution.height / 2 - 300 * scale, resolution.height - 70 * scale))
         playerdata.gui.root.location = {x, y}
     end
 
@@ -85,7 +86,7 @@ function Gui.make_gui(player_index)
     titlebar_flow.drag_target = playerdata.gui.root
     titlebar_flow.add{
         type="label",
-        caption="Счётчик призраков",
+        caption={"shortcut.make-ghost-counter"},
         ignored_by_interaction=true,
         style="frame_title"
     }
@@ -183,7 +184,11 @@ function Gui.make_list(player_index)
 
     -- Create a new row frame for each request
     playerdata.gui.requests = {}
-    for _, request in pairs(playerdata.job.requests_sorted) do
+    if playerdata.job.needs_sort then
+        playerdata.job.requests_sorted = sort_requests(playerdata.job.requests)
+        playerdata.job.needs_sort = nil
+    end
+    for _, request in ipairs(playerdata.job.requests_sorted) do
         Gui.make_row(player_index, request, quality_feature)
     end
 end
@@ -218,11 +223,35 @@ end
 ---@param player_index uint Player index
 function Gui.update_list(player_index)
     local playerdata = get_make_playerdata(player_index)
-    if not playerdata.is_active or not playerdata.gui.requests then return end
-
-    for _, request in ipairs(playerdata.job.requests_sorted) do
-        if not playerdata.gui.requests[request.name .. "+" .. request.quality] then
-            Gui.make_row(player_index, request, script.feature_flags.quality)
+    if not playerdata.is_active then return end
+    local gui, job = playerdata.gui, playerdata.job
+    if not (gui.root and gui.root.valid and gui.requests_container and gui.requests_container.valid and gui.requests) then
+        Gui.make_gui(player_index)
+        return
+    end
+    if job.needs_sort then
+        job.requests_sorted = sort_requests(job.requests)
+        job.needs_sort = nil
+        -- Coalesce a whole batch of destroyed ghosts or changed upgrades. Keep
+        -- existing rows and the scroll pane; only move children out of order.
+        local pane, at = gui.requests_container, {}
+        local rows = pane.children
+        for i, row in ipairs(rows) do at[row.index] = i end
+        for i, request in ipairs(job.requests_sorted) do
+            local key = request.name .. "+" .. request.quality
+            local row = gui.requests[key]
+            if not (row and row.valid) then
+                Gui.make_row(player_index, request, script.feature_flags.quality)
+                row = gui.requests[key]
+                rows[#rows + 1] = row
+                at[row.index] = #rows
+            end
+            local j = at[row.index]
+            if i ~= j then
+                pane.swap_children(i, j)
+                at[rows[i].index], at[row.index] = j, i
+                rows[i], rows[j] = row, rows[i]
+            end
         end
     end
     local indices = script.feature_flags.quality and
@@ -319,7 +348,7 @@ function Gui.make_row(player_index, request, quality_feature)
         frame.add{
             type="sprite",
             sprite="quality/" .. request.quality,
-            tooltip={"quality-name." .. request.quality},
+            tooltip=prototypes.quality[request.quality].localised_name,
             resize_to_sprite=false,
             style=NAME.style.ghost_sprite
         }
@@ -375,6 +404,7 @@ end
 function Gui.on_gui_click(event)
     local player_index = event.player_index
     local element = event.element
+    if not (element and element.valid and element.get_mod() == script.mod_name) then return end
     local element_name = element.name
 
     if element.name == NAME.gui.close_button then
@@ -385,6 +415,7 @@ function Gui.on_gui_click(event)
         local playerdata = get_make_playerdata(player_index)
         local request_name = element.tags.ghost_counter_request .. "+" .. element.tags.ghost_counter_quality --[[@as string]]
         if event.shift == true then
+            update_inventory_info(player_index)
             local request = playerdata.job.requests[request_name]
             if request then
                 local result, crafted = craft_request(event.player_index, request)
@@ -430,17 +461,12 @@ function Gui.on_gui_click(event)
         make_combinator_blueprint(event.player_index)
     elseif element_name == NAME.gui.craft_all_button then
         local playerdata = get_make_playerdata(player_index)
+        update_inventory_info(player_index)
         for _, request in pairs(playerdata.job.requests) do
             craft_request(player_index, request)
         end
     elseif element_name == NAME.gui.request_all_button then
-        local playerdata = get_make_playerdata(player_index)
-        for name_and_quality, request in pairs(playerdata.job.requests) do
-            if request.count > 0 and not Requests.claimed(playerdata, name_and_quality) then
-                make_one_time_logistic_request(player_index, name_and_quality)
-            end
-        end
-
+        make_one_time_logistic_request(player_index)
         Gui.update_list(player_index)
     elseif element_name == NAME.gui.cancel_all_button then
         cancel_all_one_time_requests(player_index)

@@ -1,4 +1,3 @@
-mod_prefix = "ghost-counter-"
 NAME = require("shared/constants")
 
 local stop_unused_monitoring = require("scripts/core")
@@ -53,15 +52,34 @@ function on_configuration_changed()
         playerdata.job.area = playerdata.job.area or {}
         playerdata.job.ghosts = playerdata.job.ghosts or {}
         playerdata.job.requests = playerdata.job.requests or {}
-        playerdata.job.requests_sorted = playerdata.job.requests_sorted or {}
         playerdata.logistic_requests = playerdata.logistic_requests or {}
-        if playerdata.luaplayer.connected and next(playerdata.logistic_requests) then
+        for key, request in pairs(playerdata.job.requests) do
+            if not (prototypes.item[request.name] and request.quality and prototypes.quality[request.quality]) then
+                playerdata.job.requests[key] = nil
+            end
+        end
+        -- A removed prototype cannot be queried. Drop only the bookkeeping,
+        -- never clear a possibly repurposed logistic slot during configuration.
+        for key, claim in pairs(playerdata.logistic_requests) do
+            if not (claim.name and prototypes.item[claim.name] and claim.quality and prototypes.quality[claim.quality]) then
+                playerdata.logistic_requests[key] = nil
+            end
+        end
+        playerdata.job.requests_sorted = sort_requests(playerdata.job.requests)
+        playerdata.job.needs_sort = nil
+        if playerdata.is_active then
+            playerdata.gui = playerdata.gui or {}
+            playerdata.options = playerdata.options or {}
+            Gui.make_gui(playerdata.index)
+        end
+        if playerdata.luaplayer.connected and (playerdata.is_active or next(playerdata.logistic_requests) or playerdata.has_updates) then
             register_inventory_monitoring(true)
             register_logistics_monitoring(true)
             register_update(playerdata.index, game.tick)
         end
     end
     sync_ghost_monitoring()
+    stop_unused_monitoring()
 end
 script.on_configuration_changed(on_configuration_changed)
 
@@ -70,7 +88,9 @@ script.on_configuration_changed(on_configuration_changed)
 function on_player_joined_game(event)
     local playerdata = get_make_playerdata(event.player_index)
 
-    if playerdata.is_active or next(playerdata.logistic_requests) then
+    -- The last claim may have disappeared while the owner was offline. The
+    -- deferred cleanup must still retire that job and its destruction watches.
+    if playerdata.is_active or next(playerdata.logistic_requests) or playerdata.has_updates then
         register_inventory_monitoring(true)
         register_logistics_monitoring(true)
         register_update(playerdata.index, event.tick)

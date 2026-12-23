@@ -1,7 +1,16 @@
 ---------------------------------------------------------------------------------------------------
 Version: 7.4.1
 Date: 2026-02-04
+  Bugfixes:
+    - Apply a remote preset once per distinct machine or ghost, preserving the first occurrence and its surface.
+    - Distinguish imported layouts with the same normalized machine name but different capacities, including fixed-slot aliases. Report a conflict if the editor cannot express the distinction.
+  Changes:
+    - Restrict cancellation and removal to the selecting force and surface, including after a proxy build event. Keep the original surface of each queued remote target without splitting the selection.
+    - Match actual machine and ghost module capacity, including quality. Evaluate alternate sets only on applicable slots and preserve item delivery plans outside the module inventory.
+    - Import the selected page of a blueprint book. Report conflicting layouts and invalid module slots rather than silently selecting a different layout.
+    - Scope queued applications to their original force and area surface. Snapshot remote presets and update the GUI once per JSON batch.
   Optimizations:
+    - Removed two unused private helpers for module lists and ghost properties. Target checks and the remote interface are unchanged.
     - Resume large module selections at the next surviving target instead of restarting each tick at the cleared prefix. Keep the visit budget, job order and later selections' precedence.
     - Resolve the message recipient only on job completion. Keep pending work when a player is deleted, but do not send its notices to a new owner of the index.
     - Read module groups once for consecutive request and remote slots; preserve empty slots and quality.

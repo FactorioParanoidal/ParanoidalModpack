@@ -1,7 +1,6 @@
 --- @class (exact) GlobalData
 --- @field delayed_work DelayedWorkData[]
---- @field type_to_slot_bonus {[string]:int} Entity types to their highest module slot bonus from quality
---- @field name_to_slot_count {[string]:int} Name of all entities mapped to their module slot count
+--- @field name_to_slot_count {[string]:int} Maximum editor capacity per supported prototype, not an actual entity's slot count
 --- @field min_slot_count int Number of slots the entity with the fewest has
 --- @field max_slot_count int Number of slots the entity with the most has (used for default config slot count)
 --- @field use_slot_count_target boolean Whether the slot count target is available (disabled when everything has the same number of slots)
@@ -80,6 +79,9 @@
 --- @class (exact) DelayedWorkData
 --- @field preset PresetConfig
 --- @field entities LuaEntity[]
+--- @field force LuaForce? Selection force; absent for earlier jobs
+--- @field surface LuaSurface? Area selection surface; remote lists can span surfaces
+--- @field target_surfaces table<integer, LuaSurface>? Original surfaces by remote selection key
 --- @field player_index int
 --- @field clear boolean If true, remove all current modules
 --- @field result_messages {[LocalisedString]: LocalisedString}

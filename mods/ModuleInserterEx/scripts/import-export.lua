@@ -128,7 +128,7 @@ function checker.target_config_set(config_set)
         entities = function(x)
             return check_array("entities", x, function(ent)
                 -- TODO instead of failing with a missing prototype, maybe do a clean after and notify of the missing things?
-                if type(ent) ~= "string" or prototypes.entity[ent] == nil then
+                if type(ent) ~= "string" or not storage.name_to_slot_count[ent] then
                     return "entity not valid: " .. tostring(ent)
                 end
             end)
@@ -137,7 +137,7 @@ function checker.target_config_set(config_set)
             return check_array("recipes", x, checker.recipe_with_quality)
         end,
         slot_count = function(x)
-            if x ~= nil and (type(x) ~= "number" or x < 1 or x % 1 ~= 0
+            if x ~= nil and (type(x) ~= "number" or x < math.max(1, storage.min_slot_count) or x % 1 ~= 0
                 or x > storage.max_slot_count) then
                 return "slot_count out of range"
             end
@@ -166,6 +166,7 @@ end
 function checker.module_config_set(config_set)
     return check_all("config_set", config_set, {
         configs = function(x)
+            if type(x) == "table" and not x[1] then return "missing module specification" end
             return check_array("configs", x, checker.module_config)
         end,
     })

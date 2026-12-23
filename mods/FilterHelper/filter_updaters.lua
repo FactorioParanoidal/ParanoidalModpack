@@ -1,16 +1,20 @@
 local fh_util = require("fh_util")
 
+-- Inventory IDs are contextual. The same number can address a different
+-- inventory on a different prototype; never try trunk IDs on arbitrary entities.
+local storage_inventories = {
+    container = defines.inventory.chest, ["logistic-container"] = defines.inventory.chest,
+    ["linked-container"] = defines.inventory.chest, ["infinity-container"] = defines.inventory.chest,
+    car = defines.inventory.car_trunk, ["cargo-wagon"] = defines.inventory.cargo_wagon,
+    ["spider-vehicle"] = defines.inventory.spider_trunk,
+}
 local function get_storage_inventory(entity)
-    local inventory = entity.get_output_inventory()
-    if inventory then
-        return inventory
-    end
-    for _, inventory_type in pairs { "chest", "car_trunk", "cargo_wagon", "spider_trunk" } do
-        inventory = entity.get_inventory(defines.inventory[inventory_type])
-        if inventory then
-            return inventory
-        end
-    end
+    local id = storage_inventories[fh_util.get_effective_type(entity)]
+    if not id then return end
+    local inventory = entity.get_inventory(id)
+    if inventory and inventory.valid and inventory.supports_filters() then return inventory end
+    inventory = entity.get_output_inventory()
+    if inventory and inventory.valid and inventory.supports_filters() then return inventory end
 end
 
 local function update_filter_slot(entity, slot, clicked_item)
@@ -26,13 +30,13 @@ end
 
 local filtered_inventory_updater = {
     condition = function(entity)
-        local inventory = get_storage_inventory(entity)
-        return inventory and inventory.supports_filters()
+        return get_storage_inventory(entity) ~= nil
     end,
     button_description = { "fh.tooltip-container-filters" },
     get_active_items = function(entity)
         local inventory = get_storage_inventory(entity)
         local active_items = {}
+        if not inventory then return active_items end
         for i = 1, #inventory do
             local filter = inventory.get_filter(i)
             if fh_util.is_exact_item_filter(filter) then fh_util.add_item_to_table(active_items, filter) end
@@ -41,26 +45,20 @@ local filtered_inventory_updater = {
     end,
     add = function(entity, clicked_item, modifiers)
         local inventory = get_storage_inventory(entity)
-        if modifiers.shift and not modifiers.control then
+        if not inventory then return {"fh.filters-unavailable"} end
+        if modifiers.shift or modifiers.control then
+            local all = modifiers.control and modifiers.shift
+            local refused, eligible = 0, 0
             for i = 1, #inventory do
-                if not inventory.get_filter(i) and inventory[i].valid_for_read and fh_util.is_same_item({ name = inventory[i].name, quality = inventory[i].quality.name }, clicked_item) then
-                    inventory.set_filter(i, clicked_item)
+                local stack = inventory[i]
+                local match = stack.valid_for_read and fh_util.is_same_item(stack, clicked_item)
+                if all or (not inventory.get_filter(i) and (match or (modifiers.control and not stack.valid_for_read))) then
+                    eligible = eligible + 1
+                    if not inventory.set_filter(i, clicked_item) then refused = refused + 1 end
                 end
             end
-            return
-        end
-        if modifiers.control and not modifiers.shift then
-            for i = 1, #inventory do
-                if not inventory.get_filter(i) and (not inventory[i].valid_for_read or fh_util.is_same_item(inventory[i], clicked_item)) then
-                    inventory.set_filter(i, clicked_item)
-                end
-            end
-            return
-        end
-        if modifiers.control and modifiers.shift then
-            for i = 1, #inventory do
-                inventory.set_filter(i, clicked_item)
-            end
+            if refused > 0 then return {"fh.filters-refused", refused} end
+            if eligible == 0 then return {"fh.filters-no-match"} end
             return
         end
         local found_index
@@ -77,20 +75,25 @@ local filtered_inventory_updater = {
             end
         end
         if found_index then
-            inventory.set_filter(found_index, clicked_item)
+            if not inventory.set_filter(found_index, clicked_item) then return {"fh.filters-refused", 1} end
             return
         end
         return { "fh.filters-full" }
     end,
     remove = function(entity, clicked_item, modifiers)
         local inventory = get_storage_inventory(entity)
+        if not inventory then return {"fh.filters-unavailable"} end
         local found_index
         if modifiers.shift or modifiers.control then
+            local refused = 0
             for i = 1, #inventory do
                 if fh_util.is_exact_item_filter(inventory.get_filter(i), clicked_item) then
-                    inventory.set_filter(i, nil)
+                    found_index = i
+                    if not inventory.set_filter(i, nil) then refused = refused + 1 end
                 end
             end
+            if refused > 0 then return {"fh.filters-refused", refused} end
+            if not found_index then return {"fh.filters-empty"} end
             return
         end
         for i = #inventory, 1, -1 do
@@ -104,7 +107,7 @@ local filtered_inventory_updater = {
             end
         end
         if found_index then
-            inventory.set_filter(found_index, nil)
+            if not inventory.set_filter(found_index, nil) then return {"fh.filters-refused", 1} end
             return
         end
         return { "fh.filters-empty" }
@@ -112,8 +115,11 @@ local filtered_inventory_updater = {
 }
 
 local function find_section(entity)
-    for _, section in pairs(entity.get_logistic_point(defines.logistic_member_index.logistic_container).sections) do
-        if section.is_manual then
+    local point = entity.get_logistic_point(defines.logistic_member_index.logistic_container)
+    if not point or not point.valid then return end
+    for _, section in ipairs(point.sections) do
+        -- A group edit would silently change every other member of the group.
+        if section.valid and section.is_manual and section.group == "" then
             return section
         end
     end
@@ -123,7 +129,13 @@ end
 -- the section's multiplier afterwards. Round up to the nearest whole unit.
 local REQUEST_MAX = 2147483647
 local function request_units(items, multiplier)
-    return math.min(REQUEST_MAX, math.ceil(items / multiplier))
+    return math.ceil(items / multiplier)
+end
+
+local function set_request(section, index, filter)
+    if index > 65535 then return {"fh.requests-full"} end
+    local conflict = section.set_slot(index, filter)
+    if conflict then return {"gui-logistic-section.conflict-error", conflict} end
 end
 
 local logistic_chest_updater = {
@@ -151,17 +163,17 @@ local logistic_chest_updater = {
     end,
     add = function(entity, clicked_item, modifiers)
         local found_section = find_section(entity)
-        if not found_section then
-            return
-        end
-        local found_index, found_filter
-        for index, filter in ipairs(found_section.filters) do
-            local value = filter.value
+        if not found_section then return {"fh.requests-no-section"} end
+        local found_index, found_filter, vacant
+        local filters = found_section.filters
+        for index = 1, found_section.filters_count do
+            local filter = filters[index]
+            local value = filter and filter.value
             if fh_util.is_exact_item_filter(value, clicked_item) then
                 found_index, found_filter = index, filter
                 break
-            elseif not value and not found_index then
-                found_index, found_filter = index, filter
+            elseif not value and not vacant then
+                vacant = index
             end
         end
         local multiplier = found_section.multiplier
@@ -171,40 +183,41 @@ local logistic_chest_updater = {
         local amount_to_set
         if modifiers.control then
             local slots = fh_util.get_effective_prototype(entity).get_inventory_size(defines.inventory.chest, entity.quality)
+            if not slots or slots == 0 then return {"fh.filters-unavailable"} end
             amount_to_set = request_units(stack_size * slots, multiplier)
         else
             local delta = request_units(stack_size * (modifiers.shift and 5 or 1), multiplier)
             amount_to_set = found_count + delta
         end
         found_filter = found_filter or {}
-        found_filter.value = found_filter.value or { name = clicked_item.name, quality = clicked_item.quality, comparator = "=" }
-        found_filter.min = math.min(amount_to_set, found_filter.max or REQUEST_MAX, REQUEST_MAX)
-        -- Let the engine report an overlapping range rather than silently adding a masked request.
-        local conflict = found_section.set_slot(found_index or found_section.filters_count + 1, found_filter)
-        if conflict then return { "gui-logistic-section.conflict-error", conflict } end
+        found_filter.value = found_filter.value or {type = "item", name = clicked_item.name, quality = clicked_item.quality, comparator = "="}
+        local limit = math.min(found_filter.max or REQUEST_MAX, REQUEST_MAX)
+        found_filter.min = math.min(amount_to_set, limit)
+        if not found_index then
+            found_index = vacant or found_section.filters_count + 1
+            local capacity = fh_util.get_effective_prototype(entity).filter_count
+            if capacity and found_index > capacity then return {"fh.requests-full"} end
+        end
+        local failure = set_request(found_section, found_index, found_filter)
+        if failure then return failure end
+        if amount_to_set > limit then return {"fh.requests-limited"} end
     end,
     remove = function(entity, clicked_item, modifiers)
         local found_section = find_section(entity)
-        if not found_section then
-            return
-        end
+        if not found_section then return {"fh.requests-no-section"} end
         local multiplier = found_section.multiplier
         if multiplier <= 0 and not modifiers.control then return { "fh.requests-zero-multiplier" } end
         local stack_size = prototypes.item[clicked_item.name].stack_size
         local amount_to_remove = not modifiers.control and request_units(stack_size * (modifiers.shift and 5 or 1), multiplier)
-        local new_filters = found_section.filters
-        for _, filter in pairs(new_filters) do
+        for index, filter in pairs(found_section.filters) do
             local value = filter.value
             if fh_util.is_exact_item_filter(value, clicked_item) and (filter.min or 0) > 0 then
                 local new_count = modifiers.control and 0 or math.max(0, filter.min - amount_to_remove)
                 if new_count > 0 or filter.max ~= nil then
                     filter.min = new_count
-                else
-                    for v in pairs(filter) do
-                        filter[v] = nil
-                    end
+                    return set_request(found_section, index, filter)
                 end
-                found_section.filters = new_filters
+                found_section.clear_slot(index)
                 return
             end
         end
@@ -236,6 +249,10 @@ local one_filter_updater = {
         return active_items
     end,
     add = function(entity, clicked_item)
+        local filter = entity.get_filter(1)
+        if filter and not is_non_item_slot(entity) and not fh_util.is_exact_item_filter(filter) then
+            return {"fh.filters-custom"}
+        end
         update_filter_slot(entity, 1, clicked_item)
     end,
     remove = function(entity, clicked_item)
@@ -303,10 +320,12 @@ local splitter_filter_updater = {
         return active_items
     end,
     add = function(entity, clicked_item)
+        local filter = entity.splitter_filter
+        if filter and not fh_util.is_exact_item_filter(filter) then return {"fh.filters-custom"} end
         entity.splitter_filter = { name = clicked_item.name, quality = clicked_item.quality }
         if entity.splitter_output_priority == "none" then
             local outputs = entity.belt_neighbours.outputs
-            if #outputs == 1 then
+            if #outputs == 1 and outputs[1].valid then
                 local vec_x = outputs[1].position.x - entity.position.x
                 local vec_y = outputs[1].position.y - entity.position.y
                 local on_right = (
@@ -331,7 +350,10 @@ local splitter_filter_updater = {
 }
 
 return function(entity)
-    for _, updater in pairs { logistic_chest_updater, filtered_inventory_updater, many_filters_updater, one_filter_updater, splitter_filter_updater } do
+    if not (entity and entity.valid) then return end
+    -- Storage chests have an entity-level logistic filter as well as (in
+    -- some mod packs) filterable slots. Keep their primary control reachable.
+    for _, updater in ipairs { logistic_chest_updater, splitter_filter_updater, many_filters_updater, one_filter_updater, filtered_inventory_updater } do
         if updater.condition(entity) then
             return {
                 get_active_items = function()

@@ -12,9 +12,27 @@ util.inventory_defines_map = {
     ["beacon"] = defines.inventory.beacon_modules,
 }
 
+-- A name-only query uses the editor's maximum. A real device or ghost
+-- has its own capacity, which can differ even within one prototype name.
+function util.prototype_slots(proto, quality)
+    local inventory = proto and util.inventory_defines_map[proto.type]
+    if not inventory then return 0 end
+    return proto.get_inventory_size(inventory, quality or "normal") or 0
+end
+
+function util.entity_slots(entity)
+    if entity.type == "entity-ghost" then
+        return util.prototype_slots(entity.ghost_prototype, entity.quality)
+    end
+    local inventory = entity.get_module_inventory()
+    return inventory and #inventory or 0
+end
+
 --- @return string
 function util.generate_random_name()
-    return game.backer_names[math.random(1, #game.backer_names)]
+    local names = game.backer_names
+    if #names == 0 then return "Module Inserter" end
+    return names[math.random(1, #names)]
 end
 
 --- @param table table
@@ -64,7 +82,9 @@ function util.normalize_recipe_id_quality_pair(pair)
     else
         string_pair.name = pair.name.name
     end
-    if type(pair.quality) == "string" then
+    if not pair.quality then
+        string_pair.quality = "normal"
+    elseif type(pair.quality) == "string" then
         string_pair.quality = pair.quality
     else
         string_pair.quality = pair.quality.name
@@ -79,15 +99,11 @@ function util.recipe_pair_from_entity(entity)
 
     local type = util.get_entity_type(entity)
 
-    if type == "assembling-machine" or type == "rocket-silo" then
+    if type == "assembling-machine" or type == "rocket-silo" or type == "furnace" then
         local r, q = entity.get_recipe()
-        if r and q then
-            return {
-                name = r.name,
-                quality = q.name,
-            }
-        end
-    elseif type == "furnace" then
+        if r then return {name = r.name, quality = q and q.name or "normal"} end
+    end
+    if type == "furnace" and entity.type ~= "entity-ghost" then
         return util.normalize_recipe_id_quality_pair(entity.previous_recipe)
     end
     return nil
@@ -135,9 +151,9 @@ end
 --- @param module string
 --- @param target_config TargetConfig
 --- @return boolean, LocalisedString True if valid, else false and a localised error message
-function util.module_valid_for_config(module, target_config)
+function util.module_valid_for_config(module, target_config, quality)
     local proto = prototypes.item[module]
-    local itemEffects = proto.module_effects
+    local itemEffects = proto.get_module_effects(quality or "normal")
     for _, entity in pairs(target_config.entities) do
         local entity_proto = prototypes.entity[entity]
         if entity_proto.allowed_module_categories and not entity_proto.allowed_module_categories[proto.category] then
@@ -166,7 +182,7 @@ end
 local function createBlueprintInsertPlan(module, stack_index, inventory_define)
     --- @type BlueprintInsertPlan
     return {
-        id = module,
+        id = {name = module.name, quality = module.quality or "normal"},
         items = {
             in_inventory = { {
                 inventory = inventory_define,
@@ -219,23 +235,24 @@ end
 --- @param module_config ModuleConfig
 --- @param clear boolean If true, remove all current modules
 function util.create_request_proxy(entity, module_config, clear)
+    if not (entity and entity.valid) or entity.type == "tile-ghost" then return end
     if entity.type == "entity-ghost" then
         local inventory_define = util.inventory_defines_map[entity.ghost_type]
+        if not inventory_define then return end
+        local slots = util.entity_slots(entity)
+        if slots == 0 then return end
         local insert_plan = entity.insert_plan
         removePlansWithInventoryTarget(insert_plan, inventory_define)
-        local slots = storage.name_to_slot_count[entity.ghost_name]
-        if slots then
-            if #module_config.module_list > 0 then
-                local module_at = util.modules_by_slot(module_config)
-                for i = 1, slots do
-                    local insert_module = module_at(i)
-                    if insert_module then
-                        table.insert(insert_plan, createBlueprintInsertPlan(insert_module, i, inventory_define))
-                    end
+        if #module_config.module_list > 0 then
+            local module_at = util.modules_by_slot(module_config)
+            for i = 1, slots do
+                local insert_module = module_at(i)
+                if insert_module then
+                    table.insert(insert_plan, createBlueprintInsertPlan(insert_module, i, inventory_define))
                 end
             end
-            entity.insert_plan = insert_plan
         end
+        entity.insert_plan = insert_plan
         return
     end
 
@@ -248,7 +265,7 @@ function util.create_request_proxy(entity, module_config, clear)
     if not inventory_define then
         paranoidal_debug.print("Ошибка ModuleInserterEx: неизвестный тип инвентаря: " .. entity.type)
         if not paranoidal_debug.enabled() then
-            entity.force.print({"", "Не удалось настроить модули: эта постройка пока не поддерживается — ", entity.localised_name, "."})
+            entity.force.print({"miex-feedback.unsupported-machine", entity.localised_name})
         end
         return
     end
@@ -268,7 +285,7 @@ function util.create_request_proxy(entity, module_config, clear)
         local need_to_add = not not target
         if stack.valid_for_read then
             -- If it's already the target module, then do nothing
-            if target and stack.name == target.name and stack.quality.name == target.quality then
+            if target and stack.name == target.name and stack.quality.name == (target.quality or "normal") then
                 need_to_add = false
                 need_to_remove = false
             elseif need_to_add then
@@ -277,44 +294,32 @@ function util.create_request_proxy(entity, module_config, clear)
         end
 
         if target and need_to_add then
-            module_requests[i] = createBlueprintInsertPlan(target, i, inventory_define)
+            -- Plan arrays must be dense. The physical slot belongs in items.in_inventory.
+            module_requests[#module_requests + 1] = createBlueprintInsertPlan(target, i, inventory_define)
         end
         if need_to_remove and stack.valid_for_read then
-            new_removal_plan[i] = createBlueprintInsertPlan({ name = stack.name, quality = stack.quality.name }, i,
+            new_removal_plan[#new_removal_plan + 1] = createBlueprintInsertPlan({ name = stack.name, quality = stack.quality.name }, i,
                 inventory_define)
         end
     end
 
     local proxy = entity.item_request_proxy
-    if next(module_requests) == nil and next(new_removal_plan) == nil then
-        -- Nothing needs to change, so skip creating anything, but remove any existing plans
-        if proxy then
-            local insert_plan = proxy.insert_plan
-            removePlansWithInventoryTarget(insert_plan, inventory_define)
-            proxy.insert_plan = insert_plan
-            local removal_plan = proxy.removal_plan
-            removePlansWithInventoryTarget(removal_plan, inventory_define)
-            proxy.removal_plan = removal_plan
-        end
-        return
-    end
-
-    if proxy then
-        -- Remove any existing module requests/removals, and add our requests/removals
-        local insert_plan = proxy.insert_plan
+    if proxy and proxy.valid then
+        -- Capture both halves first. When changing from delivery to removal
+        -- (or vice versa), don't briefly leave the proxy without any work.
+        local insert_plan, removal_plan = proxy.insert_plan, proxy.removal_plan
         removePlansWithInventoryTarget(insert_plan, inventory_define)
-        for _, to_add in pairs(module_requests) do
-            table.insert(insert_plan, to_add)
-        end
-        proxy.insert_plan = insert_plan
-
-        local removal_plan = proxy.removal_plan
         removePlansWithInventoryTarget(removal_plan, inventory_define)
-        for _, to_add in pairs(new_removal_plan) do
-            table.insert(removal_plan, to_add)
+        for _, plan in ipairs(module_requests) do insert_plan[#insert_plan + 1] = plan end
+        for _, plan in ipairs(new_removal_plan) do removal_plan[#removal_plan + 1] = plan end
+        if #insert_plan == 0 then
+            proxy.removal_plan = removal_plan
+            if proxy.valid then proxy.insert_plan = insert_plan end
+        else
+            proxy.insert_plan = insert_plan
+            if proxy.valid then proxy.removal_plan = removal_plan end
         end
-        proxy.removal_plan = removal_plan
-    else
+    elseif #module_requests > 0 or #new_removal_plan > 0 then
         -- Else make a new proxy with our requests/removals
         local create_info = {
             name = "item-request-proxy",
@@ -345,15 +350,6 @@ function util.get_localised_recipe_name(entity_name, fallback)
     return name and prototypes.recipe[name] and prototypes.recipe[name].localised_name or fallback
 end
 
---- @param module_config ModuleConfig
---- @return boolean
-function util.module_config_has_entries(module_config)
-    for _, value in ipairs(module_config.module_list) do
-        if value then return true end
-    end
-    return false
-end
-
 --- @param target_config TargetConfig
 --- @return boolean
 function util.target_config_has_entries(target_config)
@@ -371,7 +367,7 @@ function util.get_target_config_max_slots(target_config)
     end
     local max_slots = 0
     for _, target in pairs(target_config.entities) do
-        max_slots = math.max(max_slots, storage.name_to_slot_count[target])
+        max_slots = math.max(max_slots, storage.name_to_slot_count[target] or 0)
     end
     return max_slots
 end
@@ -386,7 +382,7 @@ function util.check_bp_pairs_equal(a, b)
     if not a or not b then
         return false
     end
-    return a.name == b.name and a.quality == b.quality
+    return a.name == b.name and (a.quality or "normal") == (b.quality or "normal")
 end
 
 --- Resize the module lists if needed
@@ -441,9 +437,10 @@ function util.normalize_module_config(slots, module_config)
             local name = module_entry.module.name
             ---@cast name string
             local module_proto = prototypes.item[name]
-            if module_proto then
+            if module_proto and module_proto.type == "module" then
+                local quality = module_entry.module.quality or "normal"
                 module_config.categories[module_proto.category] = name
-                for cat, val in pairs(module_proto.module_effects) do
+                for cat, val in pairs(module_proto.get_module_effects(quality) or {}) do
                     if val > 0 then
                         module_config.effects[cat] = name
                     end
@@ -457,7 +454,7 @@ end
 --- @param slots int Number of slots in each row
 --- @param module_set ModuleConfigSet
 function util.normalize_module_set(slots, module_set)
-    -- Remove all empty configs
+    if not module_set.configs[1] then module_set.configs[1] = types.make_module_config() end
     local index = 1
     while index <= #module_set.configs do
         util.normalize_module_config(slots, module_set.configs[index])
@@ -625,9 +622,10 @@ end
 
 --- @param tab PrototypeWithQuality[]
 --- @param recipe PrototypeWithQuality
-function util.array_contains_recipe(tab, recipe)
-    for _, value in ipairs(tab) do
-        if value.name == recipe.name and (value.quality == "normal" or value.quality == recipe.quality) then
+function util.array_contains_recipe(tab, recipe, ignore_index)
+    for index, value in ipairs(tab) do
+        if index ~= ignore_index and value.name == recipe.name and
+            (not value.quality or value.quality == "normal" or value.quality == recipe.quality) then
             return true
         end
     end
@@ -639,11 +637,11 @@ end
 --- @param recipe PrototypeWithQuality?
 --- @param target TargetConfig
 --- @return boolean True if the entity/recipe matches the given target config
-function util.target_config_matches_entity(entity_name, recipe, target)
+function util.target_config_matches_entity(entity_name, recipe, target, slots)
     if not target.slot_count and #target.entities == 0 and #target.recipes == 0 then
         return false
     end
-    if target.slot_count and target.slot_count ~= storage.name_to_slot_count[entity_name] then
+    if target.slot_count and target.slot_count ~= (slots or storage.name_to_slot_count[entity_name]) then
         -- Using slot count, and candidate has a different number of slots
         return false
     end
@@ -664,10 +662,10 @@ end
 --- @param recipe PrototypeWithQuality?
 --- @param preset PresetConfig
 --- @return ModuleConfigSet|true Module config set to use for this entity, or true if none
-function util.find_module_set_to_use_for_entity(entity_name, recipe, preset)
-    -- Next check any entity-only and recipe-only rows in order
-    for _, row in pairs(preset.rows) do
-        if util.target_config_matches_entity(entity_name, recipe, row.target) then
+function util.find_module_set_to_use_for_entity(entity_name, recipe, preset, slots)
+    -- The first matching row wins, including slot-only conditions.
+    for _, row in ipairs(preset.rows) do
+        if util.target_config_matches_entity(entity_name, recipe, row.target, slots) then
             return row.module_configs
         end
     end
@@ -682,11 +680,28 @@ end
 --- @param recipe PrototypeWithQuality?
 --- @param module_config_set ModuleConfigSet
 --- @return ModuleConfig|false, {[LocalisedString]: LocalisedString}? Module config to use for this entity, or false if none, with table of error messages
-function util.choose_module_config_from_set(name, recipe, module_config_set)
+function util.choose_module_config_from_set(name, recipe, module_config_set, slots)
     --- @type ModuleConfig?
     local config_to_use = nil
     local messages = {}
-    for _, module_config in pairs(module_config_set.configs) do
+    for _, configured in ipairs(module_config_set.configs) do
+        local module_config = configured
+        if slots then
+            -- Ignore prohibited effects in slots the target does not have.
+            -- Never truncate the shared preset; cache the prefix per capacity.
+            local used = 0
+            for _, run in ipairs(configured.module_list) do
+                used = used + run.count
+                if used > slots then
+                    module_config = types.make_module_config()
+                    for i, entry in ipairs(configured.module_list) do
+                        module_config.module_list[i] = {module = entry.module, count = entry.count}
+                    end
+                    util.normalize_module_config(slots, module_config)
+                    break
+                end
+            end
+        end
         local valid, message = util.entity_valid_for_modules(name, module_config)
         if valid then
             if recipe then
@@ -710,14 +725,6 @@ function util.choose_module_config_from_set(name, recipe, module_config_set)
     else
         return false, messages
     end
-end
-
---- @param entity LuaEntity
---- @param is_ghost boolean
---- @param field string
---- @param ghost_field string
-function util.maybe_ghost_property(entity, is_ghost, field, ghost_field)
-    return is_ghost and entity[ghost_field] or entity[field]
 end
 
 return util
