@@ -106,8 +106,12 @@ function CreateCameraForPlayer(player, object, surface, text, size, close_tick, 
     size = size or storage.camera_size[player.name] or Camera_Default_Size
     zoom = zoom or Camera_Default_Zoon
     if size <= 0 or zoom <= 0 then return end
-    local parent, id = root_for(player), game.tick
+    local parent = root_for(player)
+    -- Two camera batches can run in a single tick. Never recycle the ID of a
+    -- frame destroyed outside the owner before the next maintenance tick.
+    local id = math.max(game.tick, (storage.mf_last_camera_id or -1) + 1)
     while parent["mf_framecam" .. id] or in_list(names, "mf_framecam" .. id) do id = id + 1 end
+    storage.mf_last_camera_id = id
     local frame = parent.add{type = "frame", name = "mf_framecam" .. id, direction = "vertical", tags = {num = id}}
     add_title(frame, id, text or Camera_Default_Text, size, parent == player.gui.screen)
     local cam = frame.add{type = "camera", name = "mf_camera" .. id, position = position,
@@ -118,7 +122,10 @@ function CreateCameraForPlayer(player, object, surface, text, size, close_tick, 
     job.autoclosetick = close_tick or (Camera_Default_Time and game.tick + Camera_Default_Time)
     local jobs = storage.mf_frame_cameras
     jobs[#jobs + 1], names[#names + 1] = job, frame.name
-    if script.mod_name ~= "mferrari_lib" then remote.call("mf_lib", "register_camera", job) end
+    if script.mod_name ~= "mferrari_lib" then
+        local api = remote.interfaces.mf_lib
+        if api and api.register_camera then remote.call("mf_lib", "register_camera", job) end
+    end
 end
 
 local function show(players, object, surface, text, size, seconds, zoom)
@@ -137,7 +144,13 @@ local function discard(jobs, index)
         local names = storage.active_player_cameras[player.name]
         if names then del_list(names, "mf_framecam" .. job.tick) end
     end
-    if frame and frame.valid then frame.destroy() end
+    if frame and frame.valid then
+        if script.mod_name ~= "mferrari_lib" then
+            local api = remote.interfaces.mf_lib
+            if api and api.unregister_camera then remote.call("mf_lib", "unregister_camera", frame) end
+        end
+        frame.destroy()
+    end
 end
 
 function CloseAllCameras()
@@ -159,7 +172,7 @@ function CameraClose(player, gui)
     for i = #jobs, 1, -1 do
         if jobs[i].camframe == frame then discard(jobs, i); return end
     end
-    frame.destroy()
+    -- A matching button name by itself is not authority to destroy an unknown frame.
     cam_player_list_validate_cams(player)
 end
 
@@ -176,41 +189,59 @@ function ClickCamera(player, gui, id)
     if not cam then return end
     local entity = cam.entity
     local pos = entity and entity.valid and entity.position or cam.position
-    local surface = game.surfaces[cam.surface_index]
+    local surface = entity and entity.valid and entity.surface or game.surfaces[cam.surface_index]
     if pos and surface then player.print("[gps=" .. math.floor(pos.x) .. "," .. math.floor(pos.y) .. "," .. surface.name .. "]") end
 end
 
 local actions = {close = CameraClose, zoomin = CameraZoomIn, zoomout = CameraZoomOut}
 function cam_on_gui_click(event)
     local gui = event and event.element
-    if not (gui and gui.valid and event.player_index) or gui.get_mod() ~= (mf_mod_name or script.mod_name) then return end
+    if not (gui and gui.valid and event.player_index == gui.player_index)
+        or gui.get_mod() ~= (mf_mod_name or script.mod_name) then return end
     local player = game.get_player(event.player_index)
     if not player then return end
     local action, id = gui.name:match("^mf_bt_camera(%a+)(%d+)$")
-    if actions[action] then actions[action](player, gui, id); return end
+    if actions[action] then
+        local row = gui.parent
+        local frame = row and row.parent
+        if row and row.name == "title_table" and frame and frame.name == "mf_framecam" .. id then
+            actions[action](player, gui, id)
+        end
+        return
+    end
     id = gui.name:match("^mf_camera(%d+)$")
-    if id then ClickCamera(player, gui, id) end
+    if id and gui.type == "camera" and gui.parent and gui.parent.name == "mf_framecam" .. id then
+        ClickCamera(player, gui, id)
+    end
 end
 
+-- remote.call copies the job table, not the LuaObjects. The cached surface in
+-- the registry may therefore lag behind a teleported entity or render target.
 local function live(job)
-    return job.camframe and job.camframe.valid and job.surface and job.surface.valid and job.player and job.player.valid
+    if not (job and job.camframe and job.camframe.valid and job.player and job.player.valid
+        and job.camframe.player_index == job.player.index) then return false end
+    local camera = job.camera
+    if not camera and job.tick then
+        camera = job.camframe["mf_camera" .. job.tick]
+        job.camera = camera
+    end
+    if not (camera and camera.valid and camera.type == "camera" and camera.parent == job.camframe) then return false end
+    local surface
+    if job.entity and job.entity.valid then surface = job.entity.surface
+    elseif job.render and job.render.valid then surface = job.render.surface
+    else surface = game.get_surface(camera.surface_index) end
+    if not (surface and surface.valid) then return false end
+    job.surface = surface
+    if camera.surface_index ~= surface.index then camera.surface_index = surface.index end
+    return true
 end
 
 local function update(job, now, chart)
     if not live(job) or (job.autoclosetick and now >= job.autoclosetick) then return false end
     local cam = job.camera
-    if not cam then -- saved frames from before the direct reference
-        cam = job.camframe["mf_camera" .. job.tick]
-        job.camera = cam
-    end
-    if not (cam and cam.valid) then return false end
     local entity, pos = job.entity
     if entity and entity.valid then
-        -- An entity-bound camera follows its native target without Lua writes.
-        if entity.surface ~= job.surface then
-            job.surface = entity.surface
-            cam.surface_index = job.surface.index
-        end
+        -- An entity-bound camera follows its native target without position writes.
         if chart then pos = entity.position end
     else
         job.entity = nil
@@ -245,15 +276,30 @@ function validate_all_cameras()
     end
 end
 function register_camera(camera)
-    validate_all_cameras()
-    if live(camera) then table.insert(storage.mf_frame_cameras, camera) end
+    if not live(camera) then return end
+    local jobs = storage.mf_frame_cameras
+    for i = #jobs, 1, -1 do
+        local job = jobs[i]
+        if job.camframe == camera.camframe then jobs[i] = camera; return end
+        if not (job.camframe and job.camframe.valid) then table.remove(jobs, i) end
+    end
+    jobs[#jobs + 1] = camera
+end
+
+-- The owner is about to destroy this frame. Only release the registry copy.
+function unregister_camera(frame)
+    local jobs = storage.mf_frame_cameras
+    for i = #jobs, 1, -1 do
+        local old = jobs[i].camframe
+        if old == frame or not (old and old.valid) then table.remove(jobs, i) end
+    end
 end
 function close_all_cameras_from_surface(surface)
     if type(surface) == "number" or type(surface) == "string" then surface = game.get_surface(surface) end
     local jobs = storage.mf_frame_cameras
     for i = #jobs, 1, -1 do
         local job = jobs[i]
-        if not live(job) or job.surface == surface or (job.camera and job.camera.valid and surface and job.camera.surface_index == surface.index) then
+        if not live(job) or job.surface == surface then
             discard(jobs, i)
         end
     end

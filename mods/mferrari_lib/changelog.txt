@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.6
   Changes:
+    - Drop unused references to newly created close buttons without changing the controls.
     - Paranoidal: isolate generated attacks, loot and resistances. Respect fire cluster sizes, explicit weakness types and infantry options; distinguish boss death sounds and normal and boss nest settings.
     - Separate market item and fluid calculations, use the expected named output and cache unresolved dependencies per pass. Do not edit the caller's exclusion list.
     - Share the builders for blast effects, underground nests and melee attacks with their respective variants. Keep the existing entity IDs and optional integrations.
@@ -20,6 +21,10 @@ Version: 0.6.6
     - Read temperature and aux together when choosing worms for a scripted attack.
     - Keep an existing speech bubble when the text is unchanged.
   Bugfixes:
+    - Detach closed cameras from the cross-mod registry and follow the current target surface. Limit long message boards and protect other mods' frames.
+    - Keep partial payments separate for shared cost rows; handle unavailable qualities, platform refunds and transfers between connected fluid systems.
+    - Pass equipment directly to order_removal and keep marked equipment in the source grid if its removal order cannot be transferred.
+    - Revive blueprint terrain and rail supports before track and rolling stock. Release temporary inventories when a replacement fails.
     - Credit each removed item once in partial payments.
     - Remove only the closed camera's slot and retire camera records for the surface being deleted.
     - Use Factorio 2.1 direction units in turn, orientation and position conversions.

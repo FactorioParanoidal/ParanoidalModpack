@@ -1,10 +1,19 @@
 -- Inventory and build-event helpers exported by utils.lua. A transfer drains
 -- only accepted stacks. Legacy loose copies and list spills leave the input.
+local function name_set(names)
+    if type(names) == 'string' then return {[names] = true} end
+    local set = {}
+    for key, value in pairs(names or {}) do
+        if type(value) == 'string' then set[value] = true
+        elseif value == true and type(key) == 'string' then set[key] = true end
+    end
+    return set
+end
+
 local function remove_forbidden(owner, ids, names)
     if not (owner and owner.valid) then return end
-    if type(names) == 'string' then names = {names} end
-    local forbidden = {}
-    for _, name in pairs(names) do forbidden[name] = true end
+    local forbidden = name_set(names)
+    if not next(forbidden) then return end
     for _, id in ipairs(ids) do
         local inv = owner.get_inventory(id)
         if inv then
@@ -15,7 +24,9 @@ local function remove_forbidden(owner, ids, names)
     end
 end
 function remove_forbidden_items_from_player(player, names)
-    remove_forbidden(player.character, {defines.inventory.character_main, defines.inventory.character_trash}, names)
+    if player and player.valid then
+        remove_forbidden(player.character, {defines.inventory.character_main, defines.inventory.character_trash}, names)
+    end
 end
 function remove_forbidden_items_from_spider(vehicle, names)
     remove_forbidden(vehicle, {defines.inventory.spider_trunk, defines.inventory.spider_trash}, names)
@@ -24,14 +35,24 @@ end
 local function quality_name(quality)
     if not quality then return 'normal' end
     if type(quality) == 'string' then return quality end
-    return quality.name
+    if quality.valid ~= false then return quality.name end
+end
+local function request(item)
+    local count = item.count or 1
+    local quality = quality_name(item.quality)
+    if not (item.name and prototypes.item[item.name] and quality and prototypes.quality[quality])
+        or type(count) ~= 'number' or count < 0 or count % 1 ~= 0 then return end
+    return {name = item.name, count = count, quality = quality}
 end
 function check_container_for_items(container, items)
+    if not (container and container.valid) then return false end
     -- Requests can contain the same ingredient on several lines. Do not
     -- spend the same stock twice or pay a normal cost with a defect.
     local available = {}
-    for _, item in ipairs(items) do
-        local name, quality = item.name, quality_name(item.quality)
+    for _, entry in ipairs(items) do
+        local item = request(entry)
+        if not item then return false end
+        local name, quality = item.name, item.quality
         local amounts = available[name]
         if not amounts then amounts = {}; available[name] = amounts end
         local remaining = amounts[quality] or container.get_item_count{name = name, quality = quality}
@@ -41,17 +62,38 @@ function check_container_for_items(container, items)
     return true
 end
 function remove_items_from_container(container, items)
-    for _, item in ipairs(items) do container.remove_item(item) end
+    if not (container and container.valid) then return 0 end
+    local paid = 0
+    for _, entry in ipairs(items) do
+        local item = request(entry)
+        if item and item.count > 0 then paid = paid + container.remove_item(item) end
+    end
+    return paid
 end
 function check_container_for_items_pay_part(container, items)
-    local paid = 0
-    for i = #items, 1, -1 do
-        local item = items[i]
-        local count = container.remove_item(item)
-        paid = paid + count
-        if count == item.count then table.remove(items, i) else item.count = item.count - count end
+    if not (container and container.valid) then return false, 0 end
+    -- Keep reverse payment priority but compact once. Two lines may share a
+    -- template; reducing the unpaid balance must not change another request.
+    local paid, old_size = 0, #items
+    for i = old_size, 1, -1 do
+        local item = request(items[i])
+        if item then
+            local count = item.count > 0 and container.remove_item(item) or 0
+            paid = paid + count
+            if count == item.count then items[i] = nil
+            elseif count > 0 then
+                local remaining = table.deepcopy(items[i])
+                remaining.count = item.count - count
+                items[i] = remaining
+            end
+        end
     end
-    return #items == 0, paid
+    local kept = 0
+    for i = 1, old_size do
+        if items[i] then kept = kept + 1; items[kept] = items[i] end
+    end
+    for i = kept + 1, old_size do items[i] = nil end
+    return kept == 0, paid
 end
 function clear_chest(chest, inventory_type)
     local inv = chest.get_inventory(inventory_type or defines.inventory.chest)
@@ -59,8 +101,9 @@ function clear_chest(chest, inventory_type)
 end
 
 function transfer_inventory_loose(source, dest, kind)
+    if not (source and source.valid and dest and dest.valid) or source == dest then return 0 end
     local inv = source.get_inventory(kind)
-    if not inv or source == dest then return 0 end
+    if not inv then return 0 end
     local copied = 0
     for i = 1, #inv do
         local stack = inv[i]
@@ -69,11 +112,11 @@ function transfer_inventory_loose(source, dest, kind)
     return copied
 end
 function transfer_inventory(source, dest, kind, other_kind, filters)
+    if not (source and source.valid and dest and dest.valid) then return 0 end
     local from, to = source.get_inventory(kind), dest.get_inventory(other_kind or kind)
     if not from or not to or from == to then return 0 end
     if not filters then return to.transfer_from_inventory(from) end
-    local allowed, moved = {}, 0
-    for _, name in pairs(filters) do allowed[name] = true end
+    local allowed, moved = name_set(filters), 0
     for i = 1, #from do
         local stack = from[i]
         if stack.valid_for_read and allowed[stack.name] then moved = moved + to.transfer_from_stack(stack) end
@@ -114,6 +157,7 @@ local function copy_energy(from, to)
     return true
 end
 function transfer_quipment_grid_from_entities(source, dest)
+    if not (source and source.valid and dest and dest.valid) then return 0 end
     local from, to = source.grid, dest.grid
     if not from or not to then return end
     if from == to then return 0 end
@@ -125,10 +169,16 @@ function transfer_quipment_grid_from_entities(source, dest)
             local placed = to.put{name = ghost and eq.ghost_name or eq.name, quality = eq.quality.name, position = pos, ghost = ghost}
             if placed then
                 local marked = eq.to_be_removed
-                if ghost or copy_energy(eq, placed) then from.take{equipment = eq} end
-                if eq.valid then to.take{equipment = placed}
+                local ok, copied = true, true
+                if not ghost then ok, copied = pcall(copy_energy, eq, placed) end
+                -- Unlike take, order_removal takes a LuaEquipment directly.
+                -- Retain the source until the destination also accepts its mark.
+                if ok and copied and marked and not ghost then copied = to.order_removal(placed) end
+                if ok and copied then from.take{equipment = eq} end
+                if eq.valid then
+                    if placed.valid then to.take{equipment = placed} end
+                    if not ok then error(copied, 0) end
                 else
-                    if marked then to.order_removal{equipment = placed} end
                     moved = moved + 1
                 end
             end
@@ -140,24 +190,33 @@ end
 -- Historical interface moves one fluid kind. Work storage by storage so two
 -- inputs containing the same fluid at different temperatures keep their heat.
 function transfer_fluid(source, dest)
+    if not (source and source.valid and dest and dest.valid) then return nil, 0 end
     local name = next(source.get_fluid_contents())
     if not name or source == dest then return name, 0 end
-    local existing = next(dest.get_fluid_contents())
-    if existing and existing ~= name then return name, 0 end
+    for existing in pairs(dest.get_fluid_contents()) do
+        if existing ~= name then return name, 0 end
+    end
+    -- Insertion into a shared network can put the offered fluid straight back
+    -- into the source. Never count that circulation as a transfer.
+    local segments = {}
+    if source.surface == dest.surface then
+        for i = 1, dest.fluids_count do
+            if dest.has_fluid_segment(i) then segments[dest.get_fluid_segment_id(i)] = true end
+        end
+    end
     local moved = 0
     for i = 1, source.fluids_count do
         local fluid = source.get_fluid(i)
-        if fluid and fluid.name == name and fluid.amount > 0 then
-            local taken = source.remove_fluid(i, fluid.amount)
-            if taken then
-                local accepted = dest.insert_fluid(taken)
+        if fluid and fluid.name == name and fluid.amount > 0
+            and not (source.has_fluid_segment(i) and segments[source.get_fluid_segment_id(i)]) then
+            -- These native operations do not advance the simulation. The stock
+            -- in the disjoint source is still present when we debit acceptance.
+            local accepted = dest.insert_fluid(fluid)
+            if accepted > 0 then
+                source.remove_fluid(i, accepted)
                 moved = moved + accepted
-                if accepted < taken.amount then
-                    taken.amount = taken.amount - accepted
-                    source.add_fluid(i, taken)
-                    break
-                end
             end
+            if accepted < fluid.amount then break end
         end
     end
     return name, moved
@@ -193,10 +252,10 @@ function secure_destroy_spill_items(entity, kind)
     return destroyed
 end
 
-local function refund(player, surface, position, stack)
-    if not stack.valid_for_read then return end
+local function refund(recipient, surface, position, stack)
+    if not (stack.valid and stack.valid_for_read) then return end
     local count = stack.count
-    local inserted = player and player.character and player.insert(stack) or 0
+    local inserted = recipient and recipient.valid and recipient.insert(stack) or 0
     if inserted >= count then return end
     if inserted == 0 then spill(surface, position, stack, false); return end
     -- Event inventories are owned by the engine. A temporary copy keeps tags,
@@ -218,10 +277,17 @@ function forbidden_construction_give_back_item(event, message, color)
     if site and prototypes.item['rsc-excavation-site'] then
         spill(surface, position, {name = 'rsc-excavation-site', count = 1, quality = quality}, false)
         recipient = force
+    elseif event.platform and event.stack then
+        local platform = event.platform
+        refund(platform.valid and platform.hub, surface, position, event.stack)
+        recipient = force
     elseif event.robot and event.stack then refund(nil, surface, position, event.stack)
     elseif event.consumed_items and event.player_index then
         recipient = game.get_player(event.player_index)
-        for i = 1, #event.consumed_items do refund(recipient, surface, position, event.consumed_items[i]) end
+        local character = recipient and recipient.character
+        -- A remote controller can build on a different surface from its body.
+        local receiver = character and character.valid and character.surface == surface and recipient
+        for i = 1, #event.consumed_items do refund(receiver, surface, position, event.consumed_items[i]) end
     end
     if message and recipient then mf_print(recipient, message, color or colors.lightred) end
 end
