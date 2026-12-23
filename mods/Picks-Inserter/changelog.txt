@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.4
   Changes:
+    - Removed inactive debug output, unused debug state and obsolete commented save and removal handlers.
+    - Split the selection registry, train checks and item returns. Use native hand transfers to inventories and count ground returns. Clip line insertion probes and preserve the explicit delete-remainder option and wagon exception.
+    - Pause selected entries while the planner is off. Index entries directly by unit and attach force-visible icons to the oriented entity. Keep the legacy marker prototype and limit orphan cleanup to the invoking force.
+    - Check matching cargo wagon endpoints, skip diagonal wagons and avoid repeated checks across overlapping departure areas.
     - Remove the unused selector recipe. The selection tool, key binding and shortcut stay available.
 Date: 31.01.2026
   Locale:

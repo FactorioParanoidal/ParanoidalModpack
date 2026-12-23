@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
 Date: 2026-11-03
+  Changes:
+    - Reuse empty rail observations only within a single pump pass. On large networks, query current primitive rail counts before materialising moving trains; pending damage is serviced first.
+    - Keep the source pump's script lock on a clone even when the status label belongs to another mod. Share rail observations during registry rebuild and charge a repeated rail at most once per train sample.
+    - Return rejected infrastructure only to a robot still on the same surface and force. Report an unconfirmed drop without creating a second item.
+    - Share rail observations between neighbouring MK0 pumps within one construction event. Handle a missing rail target and loss of the refund surface during a destruction callback.
+    - Check rail occupancy as well as wagon overlap for MK0 pumps. Respect an existing script disable and custom status, and reject ambiguous bidirectional ground ports.
+    - When a robot cannot place primitive infrastructure, keep the item's health and quality, notify destruction listeners and include the location in the message.
   Graphics:
     - Paranoidal build: repacked 10 PNG assets to reduce their file size without changing image dimensions.
     - Paranoidal build: removed graphics/nothing.png, already redirected to the canonical empty image by zzzparanoidal's final graphics pass. Train sprites, prototypes and runtime code are unchanged.
