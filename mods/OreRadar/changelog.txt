@@ -24,6 +24,10 @@ Date: 2026-10-14
     - Dropping the last indexed ore chunk no longer swaps it with itself or looks up its coordinates twice.
     - Change the tick subscription only when the queues start or stop. Scan probes waiting for an index no longer use up its work slots; paid scans stay queued in order.
   Bugfixes:
+    - Keep a paid scan waiting for pending chunks if its last indexed ore patch disappears during selection. Do not retry an already attempted remote mode.
+    - Bind pending chunk deletions to their original index, split large batches and ignore stale removals after regeneration.
+    - Check access to the actual radar on each mode change, refresh panels after configuration changes and replace stale signal and survey blueprint tags.
+    - Let a waiting scan try each remote mode once when switching modes during indexing. Keep the legacy attempted flag on older queued scans.
     - Enable Geological survey when RSO provides only survey_forecast. Keep the legacy forecast fallback and scan timing.
     - Retire disconnected or removed radar viewers before refreshing other players' panels.
     - Restore the scan mode tags when a script revives a radar from a blueprint.

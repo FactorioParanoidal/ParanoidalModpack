@@ -107,7 +107,10 @@ local function work_step()
     end
   elseif job.positions then
     local index = storage.surfaces[job.surface_index]
-    if index then remove_chunk(index, job.positions[job.cursor]) end
+    local position = job.positions[job.cursor]
+    -- Old queues have no index reference. Never erase a regenerated chunk
+    -- on behalf of an old deletion; its generation job owns the next update.
+    if index and not surface.is_chunk_generated(position) then remove_chunk(index, position) end
     job.cursor = job.cursor + 1
     if job.cursor > #job.positions then pop(q) end
   else
@@ -133,7 +136,8 @@ local function reveal_ore(surface, force, index)
     -- Keep every draw. The fallback was already checked in this scan; no world
     -- change or remote call intervenes before we either chart or try another pick.
     if position ~= fallback then
-      if surface.count_entities_filtered{area = area(position), type = "resource", limit = 1} == 0 then
+      if not surface.is_chunk_generated(position)
+          or surface.count_entities_filtered{area = area(position), type = "resource", limit = 1} == 0 then
         -- Swap with the last entry instead of shifting a potentially large ore index.
         remove_chunk(index, position)
       elseif not force.is_chunk_charted(surface, position) then
@@ -153,7 +157,8 @@ local function reveal_ruin(surface, force)
   local interface = remote.interfaces[RUINS]
   if not (interface and interface.signal_ruin) then return false end
   local position = remote.call(RUINS, "signal_ruin", surface.index, force.index)
-  if not position then return false end
+  if not (type(position) == "table" and type(position.x) == "number" and type(position.y) == "number"
+      and surface.valid and force.valid) then return false end
   chart_chunk(force, surface, {x = math.floor(position.x / 32), y = math.floor(position.y / 32)})
   force.print({"ore-radar.unusual-signal",
     string.format("[gps=%d,%d,%s]", math.floor(position.x), math.floor(position.y), surface.name)})
@@ -164,7 +169,7 @@ local function forecast(surface, force, position)
   local interface = remote.interfaces[RSO]
   if not interface then return false end
   local method = interface.survey_forecast and "survey_forecast" or interface.forecast and "forecast"
-  return method ~= nil and remote.call(RSO, method, surface.index, force.index, position) ~= nil
+  return method ~= nil and not not remote.call(RSO, method, surface.index, force.index, position)
 end
 
 local function modes()
@@ -182,20 +187,20 @@ local function scan_step()
   local entry = pop(storage.scans)
   if type(entry) ~= "table" then entry = {radar = entry} end
   local radar = entry.radar
-  if not radar.valid then return true end
+  if not (radar and radar.valid and radar.name == NAME) then return true end
   local surface, force = radar.surface, radar.force
-  local tried_mode = false
-  -- The mode is read when the scan is processed; a kept scan looks for a ruin only once.
-  if not entry.tried then
-    local mode = mode_of(radar)
-    if mode then
-      entry.tried, tried_mode = true, true
-      if mode == SURVEY then
-        if forecast(surface, force, radar.position) then return true end
-      elseif reveal_ruin(surface, force) then
-        return true
-      end
+  local mode, tried_mode = mode_of(radar), false
+  -- Old saves only recorded whether either remote mode was attempted. Keep
+  -- that decision. New paid scans may try each distinct mode at most once.
+  if mode and not entry.tried then
+    if mode == SURVEY and not entry.tried_survey then
+      entry.tried_survey, tried_mode = true, true
+      if forecast(surface, force, radar.position) then return true end
+    elseif mode == true and not entry.tried_signal then
+      entry.tried_signal, tried_mode = true, true
+      if reveal_ruin(surface, force) then return true end
     end
+    if not (radar.valid and surface.valid and force.valid and radar.force == force and radar.surface == surface) then return true end
   end
   local index = storage.surfaces[surface.index]
   if index and (not index.ready or (#index.chunks == 0 and index.pending > 0)) then
@@ -204,7 +209,12 @@ local function scan_step()
     push(storage.scans, entry)
     return tried_mode
   end
-  if index then reveal_ore(surface, force, index) end
+  -- The last indexed chunk may have been depleted or deleted since the
+  -- readiness check. If generation work is still queued, keep the same paid
+  -- scan (and its remote attempts). The probes above still cost a work slot.
+  if index and not reveal_ore(surface, force, index) and #index.chunks == 0 and index.pending > 0 then
+    push(storage.scans, entry)
+  end
   return true
 end
 
@@ -235,15 +245,6 @@ local function rebuild()
 end
 
 script.on_init(rebuild)
-script.on_configuration_changed(function(event)
-  -- The standalone mode window of the 2.0 version is replaced by the panel next to the radar window.
-  for _, player in pairs(game.players) do
-    local old = player.gui.screen[FRAME]
-    if old then old.destroy() end
-  end
-  -- Depleted and deleted chunks are dropped lazily, so only a new radar version needs a full rescan.
-  if not storage.surfaces or event.mod_changes[script.mod_name] then rebuild() end
-end)
 script.on_load(function()
   set_ticking(not not pending())
 end)
@@ -256,6 +257,7 @@ script.on_event(defines.events.on_chunk_generated, function(event)
 end)
 
 script.on_event(defines.events.on_sector_scanned, function(event)
+  if not event.radar.valid then return end
   push(storage.scans, {radar = event.radar})
   set_ticking(true)
 end, {{filter = "name", name = NAME}})
@@ -274,6 +276,15 @@ end
 local function survey_available()
   local interface = remote.interfaces[RSO]
   return interface ~= nil and (interface.survey_forecast ~= nil or interface.forecast ~= nil)
+end
+
+local function is_radar(entity)
+  return entity and entity.valid and entity.name == NAME and entity.unit_number ~= nil
+end
+
+local function can_operate(player, entity)
+  return player and player.valid and player.connected and is_radar(entity)
+    and (entity.force == player.force or entity.force.get_friend(player.force))
 end
 
 local function close_window(player_index, player)
@@ -315,7 +326,20 @@ local function open_window(player, entity)
   update_window(player, entity)
 end
 
+script.on_configuration_changed(function(event)
+  -- Optional interfaces may have changed without a change of radar version.
+  for _, player in pairs(game.players) do
+    local old = player.gui.screen[FRAME]
+    if old then old.destroy() end
+    local entity = storage.open and storage.open[player.index]
+    if can_operate(player, entity) and player.opened == entity then open_window(player, entity)
+    else close_window(player.index, player) end
+  end
+  if not storage.surfaces or event.mod_changes[script.mod_name] then rebuild() end
+end)
+
 local function set_mode(entity, mode)
+  if not is_radar(entity) then return end
   if mode then
     modes()[entity.unit_number] = mode
     script.register_on_object_destroyed(entity)
@@ -324,7 +348,7 @@ local function set_mode(entity, mode)
   end
   for player_index, opened in pairs(storage.open or {}) do
     local player = game.get_player(player_index)
-    if not (opened.valid and player and player.valid and player.connected) then
+    if not can_operate(player, opened) or player.opened ~= opened then
       close_window(player_index, player)
     elseif opened == entity then
       update_window(player, entity)
@@ -334,10 +358,9 @@ end
 
 script.on_event(defines.events.on_gui_opened, function(event)
   local entity = event.entity
-  if not (entity and entity.valid and entity.name == NAME) then return end
+  if not is_radar(entity) then return end
   local player = game.get_player(event.player_index)
-  if not (player and player.valid and player.connected) then return end
-  if not (entity.force == player.force or player.force.get_friend(entity.force)) then
+  if not can_operate(player, entity) then
     close_window(event.player_index, player)
     return
   end
@@ -345,12 +368,22 @@ script.on_event(defines.events.on_gui_opened, function(event)
 end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
-  local entity = event.entity
-  if entity and entity.valid and entity.name == NAME then close_window(event.player_index) end
+  local opened = storage.open and storage.open[event.player_index]
+  if opened and (not opened.valid or event.entity == opened) then close_window(event.player_index) end
 end)
 
-script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, function(event)
-  close_window(event.player_index)
+script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed,
+  defines.events.on_player_changed_force, defines.events.on_player_died,
+  defines.events.on_player_controller_changed}, function(event)
+  if storage.open and storage.open[event.player_index] then close_window(event.player_index) end
+end)
+
+script.on_event(defines.events.on_force_friends_changed, function(event)
+  if event.added then return end
+  for index, entity in pairs(storage.open or {}) do
+    local player = game.get_player(index)
+    if not can_operate(player, entity) then close_window(index, player) end
+  end
 end)
 
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
@@ -359,11 +392,18 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   if mode == nil then return end
   local player = game.get_player(event.player_index)
   local entity = storage.open and storage.open[event.player_index]
-  if not (entity and entity.valid and player and player.valid and player.connected) then
+  if not can_operate(player, entity) or player.opened ~= entity then
     close_window(event.player_index, player)
     return
   end
-  set_mode(entity, mode)
+  local frame = player.gui.relative[FRAME]
+  if not (frame and frame.valid and event.element.parent == frame.inner) then return end
+  if not event.element.state or (mode == true and not ruins_available())
+      or (mode == SURVEY and not survey_available()) then
+    update_window(player, entity)
+    return
+  end
+  if mode == false or mode == true or mode == SURVEY then set_mode(entity, mode) end
 end)
 
 script.on_event(defines.events.on_object_destroyed, function(event)
@@ -375,37 +415,42 @@ end)
 -- Copy-paste, cloning and blueprints keep the mode.
 script.on_event(defines.events.on_entity_settings_pasted, function(event)
   local source, destination = event.source, event.destination
-  if source.name == NAME and destination.name == NAME then set_mode(destination, mode_of(source)) end
+  if is_radar(source) and is_radar(destination) and can_operate(game.get_player(event.player_index), destination) then
+    set_mode(destination, mode_of(source))
+  end
 end)
 
 script.on_event(defines.events.on_entity_cloned, function(event)
-  local mode = mode_of(event.source)
-  if mode then set_mode(event.destination, mode) end
+  if is_radar(event.source) then set_mode(event.destination, mode_of(event.source)) end
 end, {{filter = "name", name = NAME}})
 
 local function on_built(event)
   local tags = event.tags
-  if tags and tags.ore_radar_signal then set_mode(event.entity, true) end
-  if tags and tags.ore_radar_survey then set_mode(event.entity, SURVEY) end
+  if not tags then return end
+  if tags.ore_radar_survey == true then set_mode(event.entity, SURVEY)
+  elseif tags.ore_radar_signal == true then set_mode(event.entity, true) end
 end
 script.on_event(defines.events.on_built_entity, on_built, {{filter = "name", name = NAME}})
 script.on_event(defines.events.on_robot_built_entity, on_built, {{filter = "name", name = NAME}})
 script.on_event(defines.events.script_raised_built, on_built, {{filter = "name", name = NAME}})
 script.on_event(defines.events.script_raised_revive, on_built, {{filter = "name", name = NAME}})
+script.on_event(defines.events.on_space_platform_built_entity, on_built, {{filter = "name", name = NAME}})
 
 script.on_event(defines.events.on_player_setup_blueprint, function(event)
-  if not storage.modes or next(storage.modes) == nil then return end
-  local blueprint = event.stack
-  if not (blueprint and blueprint.valid_for_read and blueprint.is_blueprint) then blueprint = event.record end
-  if not (blueprint and blueprint.valid) then return end
+  if not event.record and (not storage.modes or next(storage.modes) == nil) then return end
+  local blueprint = event.record
+  if blueprint then
+    if not (blueprint.valid and blueprint.valid_for_write and blueprint.type == "blueprint") then return end
+  else
+    blueprint = event.stack
+    if not (blueprint and blueprint.valid and blueprint.valid_for_read and blueprint.is_blueprint) then return end
+  end
   for i, entity in pairs(event.mapping.get()) do
-    if entity.valid and entity.name == NAME then
+    if is_radar(entity) then
+      -- A reassigned blueprint can carry a previous mode. Only touch our two tags.
       local mode = mode_of(entity)
-      if mode == true then
-        blueprint.set_blueprint_entity_tag(i, "ore_radar_signal", true)
-      elseif mode == SURVEY then
-        blueprint.set_blueprint_entity_tag(i, "ore_radar_survey", true)
-      end
+      blueprint.set_blueprint_entity_tag(i, "ore_radar_signal", mode == true or nil)
+      blueprint.set_blueprint_entity_tag(i, "ore_radar_survey", mode == SURVEY or nil)
     end
   end
 end)
@@ -413,15 +458,25 @@ end)
 script.on_event(defines.events.on_chunk_deleted, function(event)
   local count = #event.positions
   if count == 0 then return end
+  local index = storage.surfaces[event.surface_index]
+  if not index then return end
   local work = storage.work
   local tail = work[work.last]
-  local positions = tail and tail.positions
+  -- Match the actual index, not just its surface number. Deletion events can
+  -- contain more than a batch; preserve ordering relative to generation jobs.
+  local positions = tail and tail.index == index and tail.positions
   local size = positions and #positions or 0
-  -- Only adjacent deletes on this surface. Index/generation jobs keep their exact places.
-  if positions and tail.surface_index == event.surface_index and size + count <= MAX_DELETIONS_PER_JOB then
-    for i = 1, count do positions[size + i] = event.positions[i] end
+  if not positions and count <= MAX_DELETIONS_PER_JOB then
+    push(work, {surface_index = event.surface_index, index = index, positions = event.positions, cursor = 1})
   else
-    push(work, {surface_index = event.surface_index, positions = event.positions, cursor = 1})
+    for i = 1, count do
+      if not positions or size >= MAX_DELETIONS_PER_JOB then
+        positions, size = {}, 0
+        push(work, {surface_index = event.surface_index, index = index, positions = positions, cursor = 1})
+      end
+      size = size + 1
+      positions[size] = event.positions[i]
+    end
   end
   set_ticking(true)
 end)

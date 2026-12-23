@@ -1,7 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.14
 Date: 2026-07-29
+  Changes:
+    - Preserve authorised belt cleanup and its cancellation index across drill rescans, without extending timeouts. Route legacy checks through drill deduplication. Recheck the original receiver and drill geometry across synchronous orders before marking auxiliary entities or paving.
+    - Removed disconnected belt logging helpers and the superseded downstream traversal example.
+    - Cancel queued belt passes with the initiating drill, even after its first check has retired. Do not resume a cancelled pass after mining or re-marking the drill. Stop following a moved or rotated source.
+    - Scope drill and auxiliary orders by force and surface, retire unscoped legacy belt orders and respect player cancellations. Re-read the current receiver while waiting, but do not claim a replacement chest or belt for cleanup.
+    - Keep one pending job per drill and remember a later depletion signal. Use drill mining areas and quality-aware bounds. Skip excluded surfaces when rebuilding.
+    - Use tile orders instead of forced area deconstruction. Preserve existing chest orders and apply exclusions to feeding inserters.
+    - Check all splitter exits, loader lines and buried lines before the empty-belt shortcut. Propagate protected inputs and refused orders downstream at timeout.
+    - Choose ordinary pipes against the entire planned path, real placement item costs and a common construction network. Require agreement with existing pipe quality and avoid joining distinct fluid boxes.
+    - Restrict diagnostics and the queue rebuild command to administrators in multiplayer.
   Locale:
+    - The Vietnamese pipe configuration warning now quotes the exact name that could not be matched to a suitable pipe. The old message ended at the opening quote and omitted the name.
+    - Translated the remaining English text in that warning. Pipe selection, the saved preference list and the handling of valid entries are unchanged.
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Runtime debug prose is Russian. Internal deconstruction-failure details are logged and shown in chat only with the existing debug mode or paranoidal-debug-chat enabled. User configuration warnings and explicit debug commands remain available.
