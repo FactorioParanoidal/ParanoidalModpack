@@ -74,5 +74,4 @@ return {
     train_drive_tie_sound = variants("__paranoidal-sound__/sound/immersive/train/train-tie-%d.ogg", 6, 0.6),
     train_engine_working_sound = {deactivate_sound = variants("__paranoidal-sound__/sound/immersive/train/train-engine-stop-%d.ogg", 2, 0.5), match_speed_to_activity = true, sound = variants("__paranoidal-sound__/sound/immersive/train/train-engine-%d.ogg", 3, 0.5)},
     train_wagon_working_sound = {match_speed_to_activity = true, sound = variants("__paranoidal-sound__/sound/immersive/train/train-wheels-%d.ogg", 2, 0.4)},
-    tree_leaves_sound = variants("__paranoidal-sound__/sound/immersive/particles/tree-leaves-%d.ogg", 4, 0.35),
 }

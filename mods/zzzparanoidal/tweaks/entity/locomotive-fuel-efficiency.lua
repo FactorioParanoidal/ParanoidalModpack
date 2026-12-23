@@ -26,8 +26,13 @@ end
 
 for name, effectivity in pairs(EFFECTIVITY) do
   local loco = data.raw.locomotive[name]
-  local source = loco and (loco.energy_source or loco.burner)
-  if source and source.type ~= "electric" and source.type ~= "void" then
-    source.effectivity = effectivity
+  local field = loco and loco.energy_source and "energy_source" or "burner"
+  local source = loco and loco[field]
+  if source and (not source.type or source.type == "burner") and source.effectivity ~= effectivity then
+    -- Cloned locomotives may share the same burner, including its smoke and
+    -- category arrays. Never let the last tier change the donor's efficiency.
+    local private = table.deepcopy(source)
+    private.effectivity = effectivity
+    loco[field] = private
   end
 end

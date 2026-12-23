@@ -1,35 +1,13 @@
 require("names")
 
-local function player_print(player_index, msg)
-	local printer = (player_index and game.get_player(player_index)) or game
-	printer.print(msg)
-end
-
+local return_battery = require("battery-return")
 
 local function on_loc_remove(event)
-	-- Only successful mining has a result buffer. A mark or a failed mining
-	-- attempt must not consume the active battery.
-	local entity = event.entity
-	local burner = entity.valid and entity.burner
-	local burning = burner and burner.currently_burning
-
-	if not burning then
-		return
-	end
-
-	local fuel = burning.name.name:match("^(.+)-full$")
-
-	if not fuel then
-		log("BatteryElectricTrain: неожиданный тип топлива: " .. burning.name.name)
-		player_print(event.player_index, {"bet-notice.unknown-fuel"})
-		return
-	end
-
-	if event.buffer.insert({name=fuel.."-empty", quality=burning.quality}) == 1 then
-		burner.currently_burning = nil
-	else
-		player_print(event.player_index, {"bet-notice.full"})
-	end
+	local issue, fuel = return_battery(event)
+	if not issue then return end
+	log("BatteryElectricTrain: " .. issue .. ": " .. fuel)
+	local recipient = event.player_index and game.get_player(event.player_index) or event.entity.force
+	recipient.print({"bet-notice." .. issue})
 end
 
 
@@ -46,6 +24,7 @@ local function maybe_install_locomotive_handler()
 
 	install_handler(defines.events.on_player_mined_entity, handler)
 	install_handler(defines.events.on_robot_mined_entity, handler)
+	install_handler(defines.events.on_space_platform_mined_entity, handler)
 end
 
 
@@ -61,6 +40,7 @@ end
 
 script.on_init(on_initload)
 script.on_load(on_initload)
+script.on_configuration_changed(maybe_install_locomotive_handler)
 
 
 

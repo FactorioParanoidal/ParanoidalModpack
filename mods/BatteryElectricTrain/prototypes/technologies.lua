@@ -1,182 +1,38 @@
-data:extend({
-	{
-		type = "technology",
-		name = name_tech_bet,
-		icon = graphics_path..name_tech_bet..".png",
-		icon_size = 256,
-		effects = {
-			{type = "unlock-recipe", recipe = name_locomotive},
-			{type = "unlock-recipe", recipe = name_chg1},
-			{type = "unlock-recipe", recipe = name_fuel1.."-empty"},
-			{type = "unlock-recipe", recipe = name_fuel1.."-full"},
-		},
-		prerequisites = {"railway", "electric-engine"},
-		unit = {
-			count = 100,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "g-j-a"
-	},
-	{
-		type = "technology",
-		name = name_tech_chg2,
-		icon = graphics_path..name_tech_chg2.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_chg2},
-		},
-		prerequisites = {name_tech_bet, "speed-module"},
-		unit = {
-			count = 150,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		upgrade = true,
-		order = "g-j-c-2"
-	},
-	{
-		type = "technology",
-		name = name_tech_chg3,
-		icon = graphics_path..name_tech_chg3.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_chg3},
-		},
-		prerequisites = {name_tech_chg2, "speed-module-2"},
-		unit = {
-			count = 200,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		upgrade = true,
-		order = "g-j-c-3"
-	},
-	{
-		type = "technology",
-		name = name_tech_chg_tertiary,
-		icon = graphics_path..name_tech_chg_tertiary.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_chg1t},
-			{type = "unlock-recipe", recipe = name_chg2t},
-			{type = "unlock-recipe", recipe = name_chg3t},
-		},
-		prerequisites = {name_tech_chg3, "electric-energy-distribution-2"},
-		unit = {
-			count = 200,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 45
-		},
-		order = "g-j-c-4"
-	},
-	{
-		type = "technology",
-		name = name_tech_fuel2,
-		icon = graphics_path..name_tech_fuel2.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_fuel2.."-empty"},
-			{type = "unlock-recipe", recipe = name_fuel2.."-full"},
-		},
-		prerequisites = {name_tech_bet, "processing-unit"},
-		unit = {
-			count = 300,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		upgrade = true,
-		order = "i-j-b-2"
-	},
-	{
-		type = "technology",
-		name = name_tech_fuel3,
-		icon = graphics_path..name_tech_fuel3.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_fuel3.."-empty"},
-			{type = "unlock-recipe", recipe = name_fuel3.."-full"},
-		},
-		prerequisites = {name_tech_fuel2, "low-density-structure"},
-		unit = {
-			count = 300,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 45
-		},
-		upgrade = true,
-		order = "i-j-b-3"
-	},
-	{
-		type = "technology",
-		name = name_tech_fuel4,
-		icon = graphics_path..name_tech_fuel4.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_fuel4.."-empty"},
-			{type = "unlock-recipe", recipe = name_fuel4.."-full"},
-		},
-		prerequisites = {name_tech_fuel3, "efficiency-module-3"},
-		unit = {
-			count = 300,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-				{"production-science-pack", 1},
-			},
-			time = 60
-		},
-		upgrade = true,
-		order = "i-j-b-4"
-	},
-})
-
-if settings.startup[setting_recycling].value then
-	data:extend({{
-		type = "technology",
-		name = name_tech_recycling,
-		icon = graphics_path..name_tech_recycling.."-tech.png",
-		icon_size = 128,
-		effects = {
-			{type = "unlock-recipe", recipe = name_fuel1.."-recycling"},
-			{type = "unlock-recipe", recipe = name_fuel2.."-recycling"},
-			{type = "unlock-recipe", recipe = name_fuel3.."-recycling"},
-			{type = "unlock-recipe", recipe = name_fuel4.."-recycling"},
-		},
-		prerequisites = {name_tech_bet},
-		unit = {
-			count = 300,
-			ingredients = {
-				{"automation-science-pack", 1},
-				{"logistic-science-pack", 1},
-				{"chemical-science-pack", 1},
-			},
-			time = 30
-		},
-		order = "g-j-b"
-	}})
+local packs = require("prototypes.pack-tiers")
+local technologies = {}
+local function unlock(recipe)
+  return {type = "unlock-recipe", recipe = recipe}
 end
+local function add(name, order, parents, count, time, effects, upgrade, production)
+  local science = {{"automation-science-pack", 1}, {"logistic-science-pack", 1}, {"chemical-science-pack", 1}}
+  if production then science[#science + 1] = {"production-science-pack", 1} end
+  local base = name == name_tech_bet
+  technologies[#technologies + 1] = {
+    type = "technology", name = name, order = order,
+    icon = graphics_path .. name .. (base and ".png" or "-tech.png"), icon_size = base and 256 or 128,
+    effects = effects, prerequisites = parents, upgrade = upgrade,
+    unit = {count = count, time = time, ingredients = science},
+  }
+end
+
+local first = packs[1]
+add(first.technology, "g-j-a", {"railway", "electric-engine"}, 100, 30, {
+  unlock(name_locomotive), unlock(name_chg1), unlock(first.name .. "-empty"), unlock(first.name .. "-full"),
+})
+add(name_tech_chg2, "g-j-c-2", {name_tech_bet, "speed-module"}, 150, 30, {unlock(name_chg2)}, true)
+add(name_tech_chg3, "g-j-c-3", {name_tech_chg2, "speed-module-2"}, 200, 30, {unlock(name_chg3)}, true)
+add(name_tech_chg_tertiary, "g-j-c-4", {name_tech_chg3, "electric-energy-distribution-2"}, 200, 45, {
+  unlock(name_chg1t), unlock(name_chg2t), unlock(name_chg3t),
+})
+for level = 2, #packs do
+  local pack = packs[level]
+  add(pack.technology, "i-j-b-" .. level, {packs[level - 1].technology, pack.part}, 300, pack.time, {
+    unlock(pack.name .. "-empty"), unlock(pack.name .. "-full"),
+  }, true, pack.production)
+end
+if settings.startup[setting_recycling].value then
+  local effects = {}
+  for i, pack in ipairs(packs) do effects[i] = unlock(pack.name .. "-recycling") end
+  add(name_tech_recycling, "g-j-b", {name_tech_bet}, 300, 30, effects)
+end
+data:extend(technologies)

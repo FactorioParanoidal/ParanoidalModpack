@@ -5,7 +5,10 @@ Version: 9.0.0
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-07
+  Bugfixes:
+    - Separate conflicting wheel-clatter selections when rolling stock shares a sound wrapper, retaining the locomotive trigger used by BatteryElectricTrain.
   Changes:
+    - Removed the unused private tree-leaf variation table. Retained all four audio files as alternatives.
     - Шесть звуков шагов по рельсам и два звука дверей поезда берутся из base; удалены их копии и семь неиспользуемых дублей шагов по руде. Остальные варианты и громкость сохранены.
     - Paranoidal packaging: moved standalone mock tests to the local test collection; all audio, including retained alternatives, is unchanged.
   Features:

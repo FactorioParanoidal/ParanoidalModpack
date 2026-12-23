@@ -42,10 +42,21 @@ if selected("train-brakes", "newtrainsfx2") then
         end
     end
 end
-for name, prototype in pairs({["locomotive-ties"] = locomotive, ["cargo-ties"] = cargo}) do
-    -- Keep the trigger identity: BatteryElectricTrain made a shallow copy before us.
-    prototype.drive_over_tie_trigger.sound.variations = selected(name, "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound
+-- Assign the locomotive first: BatteryElectricTrain intentionally shares its trigger.
+-- Detach only a conflicting wagon, whether the whole trigger or just its sound is aliased.
+local tie_choices = {}
+local function set_ties(prototype, samples)
+    local trigger = prototype.drive_over_tie_trigger
+    local previous = tie_choices[trigger.sound]
+    if previous and previous ~= samples then
+        trigger = table.deepcopy(trigger)
+        prototype.drive_over_tie_trigger = trigger
+    end
+    tie_choices[trigger.sound] = samples
+    trigger.sound.variations = samples
 end
+set_ties(locomotive, selected("locomotive-ties", "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound)
+set_ties(cargo, selected("cargo-ties", "newtrainsfx2") and trains.stuk_sounds or immersive.train_drive_tie_sound)
 -- These have no Immersive alternative in the old mods, so they are not fake two-way choices.
 -- Base aliases the fluid and artillery working sounds. The fluid-wagon
 -- wheel replacement is not an implicit change to artillery wheel noise.
@@ -53,5 +64,5 @@ local fluid = raw["fluid-wagon"]["fluid-wagon"]
 fluid.working_sound = table.deepcopy(fluid.working_sound)
 fluid.working_sound.sound = trains.working_sound
 for _, kind in ipairs{"fluid-wagon", "artillery-wagon"} do
-    raw[kind][kind].drive_over_tie_trigger.sound.variations = trains.stuk_sounds
+    set_ties(raw[kind][kind], trains.stuk_sounds)
 end

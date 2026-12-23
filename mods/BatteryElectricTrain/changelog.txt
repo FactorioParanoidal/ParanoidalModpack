@@ -1,10 +1,18 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
 Date: 2025-11-21
+  Changes:
+    - Use a shared tier list for reference fuels, cumulative pack components, charging, recycling and research. Do not infer the tier from the last character of a recipe name.
+    - Cache the return by active fuel prototype, including non-battery fuels and missing results. Let variants use the same decision without enumerating locomotive prototypes.
+    - Include successful platform mining in the same optional battery return as player and robot mining.
+    - Use the actual battery fuel's burnt result on successful mining, with the original quality. Share recovery logic with the pack's MU and high-end locomotive integration.
+    - Reject a pack that returns itself as spent fuel. Ignore unrelated fuel on both the original locomotive and its variants when other fuel categories are enabled.
+    - Derive reference fuel slots from the locomotive energy source. Limit oversized capacities and battery costs together, and round charging time up to a whole second.
+    - Isolate locomotive, charger visuals and tier ingredients; select charger priority explicitly and respect the no-grid option.
   Features:
     - Paranoidal: add native circuit control to standard and low-priority battery chargers at all three tiers, keeping power priorities unchanged.
   Locale:
-    - EN/RU battery-return warnings describe the failed return, not an unconfirmed battery loss: the same handler also runs when a locomotive is only marked for deconstruction. Battery handling and event registration are unchanged.
+    - EN/RU battery-return warnings describe a failed return to the mining buffer, not an unconfirmed loss. Marking a locomotive for deconstruction does not trigger a return.
     - Fuel recognition and lost battery-pack warnings are Russian. The unrecognised fuel identifier is written to the log; battery handling is unchanged.
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - Brazilian Portuguese locale added, provided by Slondo (https://mods.factorio.com/user/Slondo).

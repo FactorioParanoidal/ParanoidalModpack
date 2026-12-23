@@ -1,6 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.0
 Date: 2026-10-27
+  Changes:
+    - Avoid cargo and fluid reads for zero-weight simulation channels without hiding actual loads in the panel. Keep the wheel armed across synchronous speed events and bind alerts to their destruction registration.
+    - Follow the open train across an MU window handoff or reconnect and update only changed, rounded panel values.
+    - Preserve an earlier live wake across driver events. Consider the player's physical vehicle after a locomotive handoff and reacquire an untracked moving train on a state change.
+    - Read total fluid directly from the train during acceleration. Use the player's physical vehicle as the inspection fallback in remote view.
+    - Refresh open load panels in place, share observations between viewers of the same train, and use the train's travel direction for the displayed speed limit.
+    - Identify the current train and show its unclamped acceleration on overload. Retire outdated departure alerts when the weight model changes. Keep the last speed after a synchronous wake during speed correction.
+    - Sample cargo again on acceleration after a delay, including empty wagons loaded in motion. Reconsider the route on schedule changes, direction changes and path discontinuities; retain the limit for curves under the tail on a new path.
+    - Scope alert removal to the original recipients and message. Drop departure notices on train destruction, force changes or opt-out.
   Bugfixes:
     - Refresh fluid inertia on an acceleration wake and read the force braking bonus when evaluating curves.
     - Restart pathless look-ahead from the new leading end on reversal; retain the limit for curves actually under the train.
