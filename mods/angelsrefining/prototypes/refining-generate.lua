@@ -1,42 +1,21 @@
-local OV = angelsmods.functions.OV
-
-if angelsmods.refining then
-  --CREATE BARRELS
-  angelsmods.functions.make_void("angels-thermal-water", "water")
-  angelsmods.functions.make_void("angels-mineral-sludge", "water")
-  angelsmods.functions.make_void("angels-slag-slurry", "water")
-  angelsmods.functions.make_void("angels-crystal-slurry", "water")
-  angelsmods.functions.make_void("angels-crystal-seedling", "water")
-
-  angelsmods.functions.make_void("water", "water")
-  angelsmods.functions.make_void("angels-water-purified", "water")
-  angelsmods.functions.make_void("angels-water-yellow-waste", "water")
-  angelsmods.functions.make_void("angels-water-saline", "water")
-  angelsmods.functions.make_void("angels-water-mineralized", "water")
-
-  if angelsmods.petrochem then
-    angelsmods.functions.make_void("angels-water-red-waste", "water")
-    angelsmods.functions.make_void("angels-water-green-waste", "water")
-    angelsmods.functions.make_void("angels-water-greenyellow-waste", "water")
-  end
-
-  if angelsmods.smelting then
-    angelsmods.functions.make_void("angels-water-viscous-mud", "water")
-    angelsmods.functions.make_void("angels-water-heavy-mud", "water")
-    angelsmods.functions.make_void("angels-water-concentrated-mud", "water")
-    angelsmods.functions.make_void("angels-water-light-mud", "water")
-    angelsmods.functions.make_void("angels-water-thin-mud", "water")
-  end
-
-  --ADD THE BARRELING PUMP
-  angelsmods.functions.OV.add_unlock("fluid-handling", "angels-barreling-pump")
-
-  --MOVE EMPTY BARREL
-  data.raw["item-subgroup"]["fill-barrel"].group = "angels-fluid-control"
-  data.raw["item-subgroup"]["barrel"].group = "angels-fluid-control"
-  angelsmods.functions.move_item("barrel", "angels-fluid-control", "h")
-  angelsmods.functions.move_item("barrel", "angels-fluid-control", "h", "recipe")
-
-  --MOVE STORAGE TANK
-  angelsmods.functions.move_item("storage-tank", "angels-fluid-tanks", "b[medium-tank]-a[mk1]-a[regular]")
+if not angelsmods.refining then return end
+local api = angelsmods.functions
+local water = {
+  "angels-thermal-water", "angels-mineral-sludge", "angels-slag-slurry", "angels-crystal-slurry", "angels-crystal-seedling",
+  "water", "angels-water-purified", "angels-water-yellow-waste", "angels-water-saline", "angels-water-mineralized",
+}
+if angelsmods.petrochem then
+  for _, color in ipairs({"red", "green", "greenyellow"}) do water[#water + 1] = "angels-water-" .. color .. "-waste" end
 end
+if angelsmods.smelting then
+  for _, kind in ipairs({"viscous", "heavy", "concentrated", "light", "thin"}) do water[#water + 1] = "angels-water-" .. kind .. "-mud" end
+end
+api.make_void_batch("water", water)
+api.OV.add_unlock("fluid-handling", "angels-barreling-pump")
+for _, name in ipairs({"fill-barrel", "barrel"}) do
+  local subgroup = data.raw["item-subgroup"][name]
+  if subgroup then subgroup.group = "angels-fluid-control" end
+end
+api.move_item("barrel", "angels-fluid-control", "h")
+api.move_item("barrel", "angels-fluid-control", "h", "recipe")
+api.move_item("storage-tank", "angels-fluid-tanks", "b[medium-tank]-a[mk1]-a[regular]")

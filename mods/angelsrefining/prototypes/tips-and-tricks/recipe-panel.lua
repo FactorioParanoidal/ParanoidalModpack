@@ -16,8 +16,12 @@ local function row(entries,y,color)
     local x=-8.5+(i-(#entries+1)/2)*2.5
     rendering.draw_sprite{sprite=v.type..'/'..v.name,surface=surface,target={x,y},render_layer='light-effect'}
     local n=tostring(v.amount or (v.amount_min..'–'..v.amount_max))
-    local chance=v.independent_probability or v.shared_probability or 1
-    if chance<1 then n=n..' · '..math.floor(chance*100+0.5)..'%' end
+    local shared=v.shared_probability
+    local chance=(v.independent_probability or 1)*(shared and (shared.max-shared.min) or 1)
+    if (v.extra_count_fraction or 0)>0 then
+      n=n..' +1 ('..string.format('%.3g%%',v.extra_count_fraction*100)..')'
+    end
+    if chance<1 then n=n..' · '..string.format('%.3g%%',chance*100) end
     label(x,y+0.93,n,color)
   end
 end

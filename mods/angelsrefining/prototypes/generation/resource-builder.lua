@@ -2,6 +2,7 @@ local resource_autoplace = require("resource-autoplace")
 
 --Create autoplace
 local function make_resautoplace(input)
+  if data.raw["autoplace-control"][input.name] then return end
   data:extend({
     {
       type = "autoplace-control",
@@ -694,6 +695,45 @@ function angelsmods.functions.add_resource(action, input)
   end
 end
 
+local function branch(source)
+  local copy = {}
+  for key, value in pairs(source or {}) do copy[key] = value end
+  return copy
+end
+
+-- A second planet can inherit a whole map, just its control set, or only
+-- the entity filter. Detach each path we change, not the noise expressions.
+local function map_entry(planet, name, add)
+  local map = planet and planet.map_gen_settings
+  if not (map and name) then return end
+  local controls, filters = map.autoplace_controls, map.autoplace_settings
+  local entities = filters and filters.entity
+  local rows = entities and entities.settings
+  local control_present = controls and controls[name] ~= nil or false
+  local entity_present = rows and rows[name] ~= nil or false
+  if control_present == add and (not entities or entity_present == add) then return end
+  local own = branch(map)
+  if control_present ~= add then
+    own.autoplace_controls = branch(controls)
+    own.autoplace_controls[name] = add and {} or nil
+  end
+  if entities and entity_present ~= add then
+    own.autoplace_settings = branch(filters)
+    own.autoplace_settings.entity = branch(entities)
+    local entries = branch(rows)
+    entries[name] = add and {} or nil
+    own.autoplace_settings.entity.settings = entries
+  end
+  planet.map_gen_settings = own
+end
+
+local function needs_fluid(input)
+  if angelsmods.ores and angelsmods.ores.enablefluidreq and input.acid_to_mine then return true end
+  local uranium = input.name == "uranium-ore" or input.name == "infinite-uranium-ore"
+  local keep = uranium and settings.startup["angels-keepuranacid"]
+  return keep and keep.value
+end
+
 --CREATE RESOURCE FROM STORE
 function angelsmods.functions.make_resource()
   for r, input in pairs(angelsmods.functions.store.make) do
@@ -720,15 +760,14 @@ function angelsmods.functions.make_resource()
       richness_post_multiplier = input.autoplace.richness_post_multiplier or nil,
       -- richness_post_multiplier = 0.1 --Maybe make that an option?
     }
-    if not data.raw.resource[input.name] then
+    if not input.inactive and not data.raw.resource[input.name] and (not input.get or data.raw.resource[input.get]) then
       --Setup autoplace (base game)
       resource_autoplace.initialize_patch_set(input.name, input.autoplace.starting_area)
       --Create Autopace for the resource
       make_resautoplace(input)
       generate_presets(input.name)
       for _, planet_name in pairs(input.planets or { "nauvis" }) do
-        data.raw.planet[planet_name].map_gen_settings.autoplace_controls[input.name] = {}
-        data.raw.planet[planet_name].map_gen_settings.autoplace_settings.entity.settings[input.name] = {}
+        map_entry(data.raw.planet[planet_name], input.name, true)
       end
       --Create Particle if resource yields items
       if input.type == "item" then
@@ -746,7 +785,7 @@ function angelsmods.functions.make_resource()
         input.particle = nil
       end
       --Set infinite yields according to mod options or default
-      if angelsmods.ores and angelsmods.ores.yield then
+      if input.infinite and angelsmods.ores and angelsmods.ores.yield then
         input.minimum = angelsmods.ores.yield * 15
         input.output_probability = angelsmods.ores.loweryield
       else
@@ -801,16 +840,10 @@ function angelsmods.functions.make_resource()
         input.selection_box = { { -0.5, -0.5 }, { 0.5, 0.5 } }
       end
       --Add fluidrequirements according to mod options
-      if
-        input.acid_to_mine and angelsmods.ores and angelsmods.ores.enablefluidreq
-        or (input.name == "uranium-ore" or input.name == "infinite-uranium-ore")
-          and settings.startup["angels-keepuranacid"].value
-      then
-        input.acid_amount = 10
-      end
+      if needs_fluid(input) then input.acid_amount = input.acid_amount or 10 end
       --Get map_color and icon from the regular resource
       if input.get then
-        input.map_color = data.raw.resource[input.get].map_color
+        input.map_color = table.deepcopy(data.raw.resource[input.get].map_color or input.map_color)
         if data.raw.resource[input.get] then
           if data.raw.resource[input.get].icon_size then
             input.icon_size = data.raw.resource[input.get].icon_size
@@ -821,7 +854,7 @@ function angelsmods.functions.make_resource()
             ret_table.icon = data.raw.resource[input.get].icon
           end
           if data.raw.resource[input.get].icons then
-            ret_table.icons = data.raw.resource[input.get].icons
+            ret_table.icons = table.deepcopy(data.raw.resource[input.get].icons)
           end
         end
       elseif not input.icon_size then
@@ -832,6 +865,7 @@ function angelsmods.functions.make_resource()
         if not input.icon_size then
           input.icon_size = 64
         end
+        ret_table.icon = nil
         ret_table.icons = { { icon = input.icon, icon_size = input.icon_size } }
       end
       ret_table.name = input.name
@@ -874,6 +908,8 @@ function angelsmods.functions.make_resource()
       ret_table.map_grid = input.map_grid
       ret_table.autoplace = resource_autoplace.resource_autoplace_settings(autoplace_ret_table)
       data:extend({ ret_table })
+      -- A registration that lost an ID collision never reaches this point.
+      input.created_resource = data.raw.resource[input.name]
     end
   end
 end
@@ -901,10 +937,8 @@ local function planet_has_resource_autoplace(planet, resource)
 
   local autoplace_controls = planet.map_gen_settings.autoplace_controls
   if autoplace_controls then
-    for _, control_name in pairs(get_resource_control_names(resource)) do
-      if autoplace_controls[control_name] then
-        return true
-      end
+    for _, control_name in ipairs(get_resource_control_names(resource)) do
+      if autoplace_controls[control_name] or autoplace_controls[planet.name .. "_" .. control_name] then return true end
     end
   end
 
@@ -921,21 +955,7 @@ local function resource_is_used_off_nauvis(resource)
 end
 
 local function remove_resource_from_planet(planet, resource)
-  if not (resource and planet and planet.map_gen_settings) then
-    return
-  end
-
-  local autoplace_controls = planet.map_gen_settings.autoplace_controls
-  if autoplace_controls then
-    autoplace_controls[resource] = nil
-  end
-
-  local entity_settings = planet.map_gen_settings.autoplace_settings
-    and planet.map_gen_settings.autoplace_settings.entity
-    and planet.map_gen_settings.autoplace_settings.entity.settings
-  if entity_settings then
-    entity_settings[resource] = nil
-  end
+  map_entry(planet, resource, false)
 end
 
 local function remove_autoplace_control_prototypes(resource)
@@ -946,10 +966,10 @@ end
 
 local function remove_resource_prototype_if_unused_off_nauvis(resource)
   local keep_resource_prototype = resource_is_used_off_nauvis(resource)
-  if data.raw.resource[resource] and not keep_resource_prototype then
+  if not keep_resource_prototype then
     data.raw.resource[resource] = nil
+    remove_autoplace_control_prototypes(resource)
   end
-  remove_autoplace_control_prototypes(resource)
   return keep_resource_prototype
 end
 
@@ -985,9 +1005,14 @@ local function remove_legacy_planet_control_prototypes_if_unused(resource, keep_
 end
 
 local function get_infinite_resource(resource)
-  local infinite_resource = "infinite-" .. resource
-  if data.raw.resource[infinite_resource] then
-    return infinite_resource
+  local store = angelsmods.functions.store.make
+  local conventional = "infinite-" .. resource
+  -- Keep the old convention for external roots without a registration.
+  -- A registered but skipped/replaced core, however, is not ours to retire.
+  if not store[conventional] and data.raw.resource[conventional] and not resource:match("^bob%-") then return conventional end
+  for name, spec in pairs(store) do
+    if spec.infinite and spec.get == resource and spec.created_resource
+        and spec.created_resource == data.raw.resource[name] then return name end
   end
 end
 
@@ -1008,31 +1033,25 @@ function angelsmods.functions.remove_resource(resource)
   remove_legacy_planet_control_prototypes_if_unused(resource, keep_resource_prototype)
   remove_legacy_planet_control_prototypes_if_unused(infinite_resource, keep_infinite_resource_prototype)
 
-  for r, subdir in pairs(angelsmods.functions.store) do
-    for r, input in pairs(subdir) do
-      if input == resource then
-        input.inactive = true
-      end
-    end
+  for _, subdir in pairs(angelsmods.functions.store) do
+    local primary = subdir[resource]
+    local core = infinite_resource and subdir[infinite_resource]
+    if primary and not keep_resource_prototype then primary.inactive = true end
+    if core and not keep_infinite_resource_prototype then core.inactive = true end
   end
 end
 
 --SET DYNAMIC RESOURCE_INDEX
 --set new index if not .get, set same index if .get
 function angelsmods.functions.set_index()
-  for r, subdir in pairs(angelsmods.functions.store) do
-    for r, input in pairs(subdir) do
-      if not input.get then
-        input.autoplace.resource_index = get_next_resource_index()
-      end
-    end
-    for r, input in pairs(subdir) do
-      if input.get then
-        if angelsmods.functions.store.update[input.get] then
-          input.autoplace.resource_index = angelsmods.functions.store.update[input.get].autoplace.resource_index
-        else
-          input.autoplace.resource_index = angelsmods.functions.store.make[input.get].autoplace.resource_index
-        end
+  -- The legacy entry point can also see a Bob parent registered outside this store.
+  local ids, count = {}, 0
+  for _, subdir in pairs(angelsmods.functions.store) do
+    for _, input in pairs(subdir) do
+      if not input.inactive and input.autoplace then
+        local root = input.get or input.name
+        if not ids[root] then count = count + 1; ids[root] = count end
+        input.autoplace.resource_index = ids[root]
       end
     end
   end
@@ -1048,25 +1067,16 @@ function angelsmods.functions.update_autoplace()
         else
           input.richness_post_multiplier = 1
         end
-        --Add autoplace to resource
-        if data.raw.resource[input.name] then
-          if
-            input.acid_to_mine and (angelsmods.ores and angelsmods.ores.enablefluidreq)
-            or (input.name == "uranium-ore" or input.name == "infinite-uranium-ore")
-              and settings.startup["angels-keepuranacid"].value
-          then
-            if angelsmods.petrochem then
-              input.acid_req = input.acid_to_mine
-            else
-              if data.raw.fluid[input.acid_to_mine] then
-                input.acid_req = input.acid_to_mine
-              else
-                input.acid_req = "sulfuric-acid"
-              end
-            end
-            data.raw.resource[input.name].minable.required_fluid = input.acid_req
-            -- log(serpent.block(input.acid_req))
-            -- log(serpent.block(data.raw.resource[input.name].minable.required_fluid))
+        local ore = data.raw.resource[input.name]
+        local owned = subdir ~= angelsmods.functions.store.make or input.created_resource == ore
+        if owned and ore and ore.minable and needs_fluid(input) then
+          local fluid = data.raw.fluid[input.acid_to_mine] or data.raw.fluid["sulfuric-acid"]
+          if fluid then
+            local mining = {}
+            for k, v in pairs(ore.minable) do mining[k] = v end
+            input.acid_req, mining.required_fluid = fluid.name, fluid.name
+            mining.fluid_amount = input.acid_amount or mining.fluid_amount or 10
+            ore.minable = mining
           end
         end
       end
@@ -1087,7 +1097,7 @@ function angelsmods.functions.update_resource()
         if garbage.name then
           totalcount = totalcount + 1
         end
-        if garbage.autoplace.starting_area then
+        if garbage.autoplace and garbage.autoplace.starting_area then
           startcount = startcount + 1
         end
         if regioncount <= 1536 then

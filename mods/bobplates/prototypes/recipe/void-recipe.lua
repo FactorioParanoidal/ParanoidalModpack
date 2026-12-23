@@ -5,11 +5,13 @@ end
 
 function bobmods.plates.make_void_fluid_recipe(name, amount, polution)
   if type(name) == "string" and data.raw.fluid[name] then
+    if data.raw.recipe["void-" .. name] then return end
+    local label = data.raw.fluid[name].localised_name or {"fluid-name." .. name}
     data:extend({
       {
         type = "recipe",
         name = "void-" .. name,
-        localised_name = { "recipe-name.bob-void", name },
+        localised_name = { "recipe-name.bob-void", label },
         icons = bobmods.plates.get_void_icon(name),
         subgroup = "bob-void",
         order = name,

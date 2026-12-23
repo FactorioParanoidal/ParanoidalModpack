@@ -214,7 +214,9 @@ data:extend({
       { type = "fluid", name = "water", amount = 5 },
     },
     results = {
-      { type = "fluid", name = "steam", amount = 20, temperature = 500 },
+      -- The third steam grade only exists with Bob's steam overhaul.
+      { type = "fluid", name = "steam", amount = 20, temperature =
+        (mods.bobpower and settings.startup["bobmods-power-steam"].value) and 465 or 500 },
     },
     main_product = "",
     crafting_machine_tint = {
@@ -946,13 +948,9 @@ data:extend({
   },
 })
 
-if mods["bobpower"] then
-  data.raw.recipe["bob-sodium-hydroxide-sink"].results[1].temperature = 465
-end
-
 if mods["space-age"] then
-  bobmods.lib.recipe.replace_ingredient("bob-lithium-chloride", "bob-lithia-water", "lithium-brine")
-  bobmods.lib.recipe.hide("bob-pure-water-from-lithia")
+  bobmods.lib.recipe.replace_ingredient("bob-lithium-chloride", "bob-lithia-water", "lithium-brine", "fluid")
+  if data.raw.recipe["bob-pure-water-from-lithia"] then bobmods.lib.recipe.hide("bob-pure-water-from-lithia") end
   data.raw.recipe["bob-liquid-air"].surface_conditions = {
     {
       property = "pressure",

@@ -1,1015 +1,252 @@
+-- Shared OV entry point used by Refining, Petrochem, Smelting, Bio and the
+-- pack. Preserve the order of the public passes: substitutions, recipe
+-- patches, technologies, then entities. No prototype is cached between calls.
 local RB = require("prototypes.recipe-builder")
+local recipe_icons = require("prototypes.override-icons")
 require("prototypes.angels-functions")
+local OV = {}
+local apply_technologies = require("prototypes.override-technology")(OV)
+require("prototypes.override-barrels")(OV)
 
-local ov_functions = {}
--- OVERRIDE DATA TABLES
-local substitution_table, disable_table, modify_table, override_table, patch_table
--- HELPER FUNCTIONS
+local patches, categories, disabled = {}, {}, {}
+local replacements, fluids, icons = {}, {}, {}
 local entity_types = {
-  "assembling-machine",
-  "mining-drill",
-  "lab",
-  "furnace",
-  "offshore-pump",
-  "pump",
-  "rocket-silo",
-  "radar",
-  "beacon",
-  "boiler",
-  "generator",
-  "solar-panel",
-  "accumulator",
-  "reactor",
-  "electric-pole",
-  "wall",
-  "gate",
-  "resource",
+  "assembling-machine", "mining-drill", "lab", "furnace", "offshore-pump", "pump", "rocket-silo",
+  "radar", "beacon", "boiler", "generator", "solar-panel", "accumulator", "reactor", "electric-pole",
+  "wall", "gate", "resource",
 }
-
-local function initialize_tables()
-  substitution_table = {
-    recipe_icons = {},
-    recipe_items = {},
-    technologies = {},
-    science_packs = {},
-  }
-
-  disable_table = {
-    recipes = {},
-    technologies = {},
-  }
-
-  modify_table = {
-    recipes = {},
-    technologies = {},
-  }
-
-  override_table = {
-    technologies = {},
-  }
-
-  patch_table = {}
+local function names(arg)
+  if type(arg) == "table" then return arg end
+  return {arg}
 end
 
-local function guarantee_subtable(t, s)
-  if not t[s] then
-    t[s] = {}
+local function patch_for(name)
+  local patch = patches[name]
+  if not patch then
+    patch = {name = name}
+    patches[name] = patch
   end
+  return patch
 end
 
-local function d_c(t)
-  if type(t) == "table" then
-    local result = {}
-    for k, v in pairs(t) do
-      result[k] = d_c(t[k])
-    end
-    return result
-  else
-    return t
-  end
+-- Each directive belongs to the queue, not the caller's possibly reused
+-- catalogue. Operations within a bill are deliberately sequential, including
+-- a later '!!' clear. Scalar fields, including false, are last-writer-wins.
+local function append(patch, field, operation)
+  local rows = patch[field] or {}
+  rows[#rows + 1] = table.deepcopy(operation)
+  patch[field] = rows
 end
-
-local function merge_ops(old, new)
-  local i = #old + 1
-  for j = 1, #new do
-    old[i] = new[j]
-    i = i + 1
-  end
-end
-
-local function merge_patches(old, new)
-  for k, v in pairs(new) do
-    if k == "ingredients" or k == "results" then
-      if old[k] then
-        merge_ops(old[k], v)
-      else
-        old[k] = v
-      end
-    else
-      old[k] = v
-    end
-  end
-end
-
-local function generate_gas_canister_icons(fluid)
-  if mods["boblibrary"] then
-    return {
-      { icon = "__boblibrary__/graphics/icons/cylinder/gas-canister.png", icon_size = 32 },
-      { icon = "__boblibrary__/graphics/icons/cylinder/cylinder-top.png", icon_size = 32, tint = fluid.flow_color },
-      { icon = "__boblibrary__/graphics/icons/cylinder/cylinder-mid.png", icon_size = 32, tint = fluid.base_color },
-    }
-  else
-    --something is wrong here but we need to return something
-    return {
-      { icon = "__angelsrefininggraphics__/graphics/icons/void.png", icon_size = 32 },
-    }
-  end
-end
-
-local function generate_liquid_canister_icons(fluid)
-  if mods["boblibrary"] then
-    return {
-      { icon = "__boblibrary__/graphics/icons/cylinder/empty-canister.png", icon_size = 32 },
-      { icon = "__boblibrary__/graphics/icons/cylinder/canister-top.png", icon_size = 32, tint = fluid.flow_color },
-      { icon = "__boblibrary__/graphics/icons/cylinder/canister-bottom.png", icon_size = 32, tint = fluid.base_color },
-    }
-  else
-    --something is wrong here but we need to return something
-    return {
-      { icon = "__angelsrefininggraphics__/graphics/icons/void.png", icon_size = 32 },
-    }
-  end
-end
-
--- Generates the icons definition for a full-barrel recipe with the provided barrel name and fluid definition
-local function generate_fill_barrel_icons(fluid, style)
-  local f_icon
-  if style == "gas" then
-    f_icon = generate_gas_canister_icons(fluid)
-  elseif style == "acid" then
-    f_icon = generate_liquid_canister_icons(fluid)
-  else
-    f_icon = {
-      { icon = "__base__/graphics/icons/fluid/barreling/barrel-fill.png", icon_size = 64 },
-      {
-        icon = "__base__/graphics/icons/fluid/barreling/barrel-fill-side-mask.png",
-        icon_size = 64,
-        tint = fluid.base_color,
-      },
-      {
-        icon = "__base__/graphics/icons/fluid/barreling/barrel-fill-top-mask.png",
-        icon_size = 64,
-        tint = fluid.flow_color,
-      },
-    }
-  end
-  if fluid.icon and fluid.icon_size then
-    table.insert(
-      f_icon,
-      { icon = fluid.icon, icon_size = fluid.icon_size, scale = 16.0 / fluid.icon_size, shift = { 4, -8 } }
-    )
-  elseif fluid.icons and util.combine_icons then
-    f_icon = util.combine_icons(f_icon, util.table.deepcopy(fluid.icons), { scale = 0.5, shift = { 4, -8 } })
-  end
-  return f_icon
-end
-
--- Generates the icons definition for a full-barrel item with the provided barrel name and fluid definition
-local function generate_barrel_icons(fluid, style)
-  local f_icon
-  if style == "gas" then
-    f_icon = generate_gas_canister_icons(fluid)
-  elseif style == "acid" then
-    f_icon = generate_liquid_canister_icons(fluid)
-  else
-    f_icon = {
-      { icon = "__base__/graphics/icons/fluid/barreling/barrel-fill.png", icon_size = 64 },
-      {
-        icon = "__base__/graphics/icons/fluid/barreling/barrel-side-mask.png",
-        icon_size = 64,
-        tint = fluid.base_color,
-      },
-      {
-        icon = "__base__/graphics/icons/fluid/barreling/barrel-hoop-top-mask.png",
-        icon_size = 64,
-        tint = fluid.flow_color,
-      },
-    }
-  end
-  return f_icon
-end
-
--- Generates the icons definition for a empty-barrel recipe with the provided barrel name and fluid definition
-local function generate_empty_barrel_icons(fluid, style)
-  local e_icon
-  if style == "gas" then
-    e_icon = generate_gas_canister_icons(fluid)
-  elseif style == "acid" then
-    e_icon = generate_liquid_canister_icons(fluid)
-  else
-    e_icon = {
-      { icon = "__base__/graphics/icons/fluid/barreling/barrel-empty.png", icon_size = 64 },
-      {
-        icon = "__base__/graphics/icons/fluid/barreling/barrel-empty-side-mask.png",
-        icon_size = 64,
-        tint = fluid.base_color,
-      },
-      {
-        icon = "__base__/graphics/icons/fluid/barreling/barrel-empty-top-mask.png",
-        icon_size = 64,
-        tint = fluid.flow_color,
-      },
-    }
-  end
-  if fluid.icon and fluid.icon_size then
-    table.insert(
-      e_icon,
-      { icon = fluid.icon, icon_size = fluid.icon_size, scale = 16.0 / fluid.icon_size, shift = { 7, 8 } }
-    )
-  elseif fluid.icons and util.combine_icons then
-    e_icon = util.combine_icons(e_icon, util.table.deepcopy(fluid.icons), { scale = 0.5, shift = { 7, 8 } })
-  end
-  return e_icon
-end
-
--------------------------------------------------------------------------------
--- OVERRIDE TECHNOLOGY FUNCTIONS ----------------------------------------------
--------------------------------------------------------------------------------
-ov_functions.add_unlock = function(technology, recipe)
-  guarantee_subtable(modify_table.technologies, technology)
-  guarantee_subtable(modify_table.technologies[technology], "unlocks")
-  modify_table.technologies[technology].unlocks[recipe] = true
-end
-
-ov_functions.remove_unlock = function(technology, recipe)
-  guarantee_subtable(modify_table.technologies, technology)
-  guarantee_subtable(modify_table.technologies[technology], "unlocks")
-  modify_table.technologies[technology].unlocks[recipe] = false
-end
-
-ov_functions.add_prereq = function(technology, prereq) --handles tech OR prereq as table
-  if type(technology) == "table" then
-    for tk, tech in pairs(technology) do
-      guarantee_subtable(modify_table.technologies, tech)
-      guarantee_subtable(modify_table.technologies[tech], "prereqs")
-      modify_table.technologies[tech].prereqs[prereq] = true
-    end
-  else
-    guarantee_subtable(modify_table.technologies, technology)
-    guarantee_subtable(modify_table.technologies[technology], "prereqs")
-    if type(prereq) == "table" then
-      for pr, req in pairs(prereq) do
-        modify_table.technologies[technology].prereqs[req] = true
-      end
-    else
-      modify_table.technologies[technology].prereqs[prereq] = true
-    end
-  end
-end
-
-ov_functions.remove_prereq = function(technology, prereq) --handles tech OR prereq as table
-  if type(technology) == "table" then
-    for tk, tech in pairs(technology) do
-      guarantee_subtable(modify_table.technologies, tech)
-      guarantee_subtable(modify_table.technologies[tech], "prereqs")
-      modify_table.technologies[tech].prereqs[prereq] = false
-    end
-  else
-    guarantee_subtable(modify_table.technologies, technology)
-    guarantee_subtable(modify_table.technologies[technology], "prereqs")
-    if type(prereq) == "table" then
-      for pr, req in pairs(prereq) do
-        modify_table.technologies[technology].prereqs[req] = false
-      end
-    else
-      modify_table.technologies[technology].prereqs[prereq] = false
-    end
-  end
-end
-
-ov_functions.global_replace_technology = function(old, new)
-  substitution_table.technologies[old] = new
-end
-
-ov_functions.disable_technology = function(technology) -- disable technology (may be a table containing a list of technologies)
-  if type(technology) == "table" then
-    for tk, tech in pairs(technology) do
-      disable_table.technologies[tech] = true
-    end
-  else
-    disable_table.technologies[technology] = true
-  end
-end
-
-ov_functions.set_special_technology_override = function(technology, t)
-  if type(technology) == "table" then
-    for _, tech in pairs(technology) do
-      override_table.technologies[tech] = t
-    end
-  else
-    override_table.technologies[technology] = t
-  end
-end
-
--------------------------------------------------------------------------------
--- OVERRIDE RECIPE FUNCTIONS --------------------------------------------------
--------------------------------------------------------------------------------
-ov_functions.patch_recipes = function(patch_list)
-  for _, patch in pairs(patch_list) do
-    local name = patch.name
-    if name then
-      if patch_table[name] then
-        merge_patches(patch_table[name], patch)
-      else
-        patch_table[name] = patch
-      end
-    end
-  end
-end
-
-ov_functions.modify_input = function(recipe, i_data)
-  guarantee_subtable(patch_table, recipe)
-  local patch = patch_table[recipe]
-  guarantee_subtable(patch, "ingredients")
-  table.insert(patch.ingredients, i_data)
-end
-
-ov_functions.modify_output = function(recipe, i_data)
-  guarantee_subtable(patch_table, recipe)
-  local patch = patch_table[recipe]
-  guarantee_subtable(patch, "results")
-  table.insert(patch.results, i_data)
-end
-
-ov_functions.remove_input = function(recipe, item)
-  if type(item) == "table" then
-    for _, it in pairs(item) do
-      ov_functions.modify_input(recipe, { it, 0 })
-    end
-  else
-    ov_functions.modify_input(recipe, { item, 0 })
-  end
-end
-
-ov_functions.remove_output = function(recipe, item)
-  if type(item) == "table" then
-    for _, it in pairs(item) do
-      ov_functions.modify_output(recipe, { it, 0 })
-    end
-  else
-    ov_functions.modify_output(recipe, { item, 0 })
-  end
-end
-
-ov_functions.global_replace_item = function(old, new) -- replace all occurrences of old in recipes with new (old may be a table containing a list of items)
-  local old_table
-  if type(old) == "table" then
-    old_table = old
-  else
-    old_table = { old }
-  end
-
-  for _, item in pairs(old_table) do
-    substitution_table.recipe_items[item] = new
-  end
-end
-
-ov_functions.copy_item_properties = function(from, to)
-  local from_item = data.raw.item[from]
-  local to_item = data.raw.item[to]
-  to_item.localised_name = { "item-name." .. from_item.name }
-  to_item.icon = from_item.icon
-  to_item.icon_size = from_item.icon_size
-  to_item.icons = from_item.icons
-  to_item.pictures = from_item.pictures
-  to_item.subgroup = from_item.subgroup
-  to_item.order = from_item.order
-end
-
-ov_functions.converter_fluid = function(old_fluid_name, new_fluid_name)
-  local new_fluid = data.raw.fluid[new_fluid_name]
-  local old_fluid = data.raw.fluid[old_fluid_name]
-  if not (new_fluid and old_fluid) then
-    return
-  end
-
-  ov_functions.global_replace_item(old_fluid_name, new_fluid_name)
-  angelsmods.functions.hide(old_fluid_name)
-  angelsmods.functions.disable_barreling_recipes(old_fluid_name)
-end
-
-ov_functions.global_replace_icon = function(old, new)
-  substitution_table.recipe_icons[old] = new
-end
-
-ov_functions.hide_recipe = function(recipe) -- hides recipe (may be a table containing a list of recipes)
-  if type(recipe) == "table" then
-    for _, rec in pairs(recipe) do
-      guarantee_subtable(patch_table, rec)
-      patch_table[rec].hidden = true
-      patch_table[rec].localised_name = { "item-name.angels-void" }
-    end
-  else
-    guarantee_subtable(patch_table, recipe)
-    patch_table[recipe].hidden = true
-    patch_table[recipe].localised_name = { "item-name.angels-void" }
-  end
-end
-
-ov_functions.disable_recipe = function(recipe) -- disables recipe (may be a table containing a list of recipes)
-  if type(recipe) == "table" then
-    for _, rec in pairs(recipe) do
-      guarantee_subtable(patch_table, rec)
-      local patch = patch_table[rec]
-      patch.enabled = false
-      disable_table.recipes[rec] = true
-      ov_functions.hide_recipe(rec)
-    end
-  else
-    guarantee_subtable(patch_table, recipe)
-    local patch = patch_table[recipe]
-    patch.enabled = false
-    disable_table.recipes[recipe] = true
-    ov_functions.hide_recipe(recipe)
-  end
-end
-
-ov_functions.add_additional_category = function(recipe, category)
-  if type(recipe) == "table" then
-    for _, rec in pairs(recipe) do
-      ov_functions.add_additional_category(rec, category)
-    end
-  else
-    guarantee_subtable(modify_table.recipes, recipe)
-    local modify = modify_table.recipes[recipe]
-    guarantee_subtable(modify, "additional_categories")
-    modify.additional_categories[category] = true
-  end
-end
-
-ov_functions.remove_additional_category = function(recipe, category)
-  if type(recipe) == "table" then
-    for _, rec in pairs(recipe) do
-      ov_functions.remove_additional_category(rec, category)
-    end
-  else
-    guarantee_subtable(modify_table.recipes, recipe)
-    local modify = modify_table.recipes[recipe]
-    guarantee_subtable(modify, "additional_categories")
-    modify.additional_categories[category] = false
-  end
-end
-
--------------------------------------------------------------------------------
--- OVERRIDE ITEM FUNCTIONS ----------------------------------------------------
--------------------------------------------------------------------------------
-ov_functions.global_replace_science_packs = function(primary_old, secondary_old, new, amount)
-  -- if a technology uses primary_old science packs for research, replaces them with new science packs and also removes any science packs in secondary_old (may be a table containing a list of packs)
-  substitution_table.science_packs[primary_old] = { add = new, amount = amount or 1 }
-  if secondary_old then
-    if type(secondary_old) == "table" then
-      substitution_table.science_packs[primary_old].remove = secondary_old
-    else
-      substitution_table.science_packs[primary_old].remove = { secondary_old }
-    end
-  end
-end
-
-ov_functions.set_science_pack = function(technology, pack, amount)
-  -- adds science packs of type pack to technology (both may be tables), may optionally take an amount of science packs (or a table if packs is a table) to set to (default 1)
-  if type(technology) == "table" then
-    for _, tech in pairs(technology) do
-      ov_functions.set_science_pack(tech, pack, amount)
-    end
-  elseif type(pack) == "table" then
-    for k, sp in pairs(pack) do
-      if type(amount) == "table" then
-        ov_functions.set_science_pack(technology, sp, amount[k])
-      else
-        ov_functions.set_science_pack(technology, sp, amount)
-      end
-    end
-  else
-    guarantee_subtable(modify_table.technologies, technology)
-    guarantee_subtable(modify_table.technologies[technology], "packs")
-    modify_table.technologies[technology].packs[pack] = amount or 1
-  end
-end
-
-ov_functions.remove_science_pack = function(technology, pack)
-  -- removes science packs of type pack from technology (both may be tables)
-  ov_functions.set_science_pack(technology, pack, 0)
-end
-
-ov_functions.set_research_difficulty = function(technology, unit_time, unit_amount, trigger)
-  -- technology is the technology name, or a table of names
-  -- unit_time is either time for pack technologies or entity_name used in the trigger format
-  -- trigger is unit for default technologies, or the type of trigger:
-  --[[
-  mine-entity
-  craft-item
-  craft-fluid
-  send-item-to-orbit
-  capture-spawner
-  build-entity
-  create-space-platform
-  ]]
-  local tab_form = { -- allow for triggered technologies
-    ["unit"] = {
-      time = unit_time,
-      amount = unit_amount,
-    },
-    ["craft-item"] = {
-      count = unit_amount,
-      item = unit_time,
-      type = trigger,
-    },
-    ["craft-fluid"] = {
-      count = unit_amount,
-      fluid = unit_time,
-      type = "craft-fluid",
-    },
-    ["mine-entity"] = { -- Factorio 2.1: MineEntityTechnologyTrigger::entity became the list entities
-      entities = { unit_time },
-      type = "mine-entity",
-    },
-    ["send-item-to-orbit"] = {
-      item = unit_time,
-      type = "send-item-to-orbit",
-    },
-    ["capture-spawner"] = {
-      item = unit_time,
-      type = "capture-spawner",
-    },
-    ["build-entity"] = {
-      entity = unit_time,
-      type = "build-entity",
-    },
-    ["create-space-platform"] = {
-      type = "create-space-platform",
-    },
-  }
-  if type(technology) == "table" then
-    for _, tech in pairs(technology) do --two types, {unit={count,{ings},time},research_trigger={count,item,type}}
-      ov_functions.set_research_difficulty(tech, unit_time, unit_amount, trigger)
-    end
-  else
-    guarantee_subtable(modify_table.technologies, technology)
-    guarantee_subtable(modify_table.technologies[technology], "difficulty")
-    if trigger == nil then
-      local tech = data.raw.technology[technology]
-      if tech and type(tech.research_trigger) == "table" then
-        trigger = tech.research_trigger.type
-      elseif tech and type(tech.unit) == "table" then
-        trigger = "unit"
-      else
-        log("technology " .. technology .. " does not have an unlock condition")
-      end
-    end
-    if trigger == nil or trigger == "unit" then
-      modify_table.technologies[technology].difficulty = tab_form["unit"]
-    else
-      modify_table.technologies[technology].difficulty = tab_form[trigger]
-    end
-  end
-end
-
-ov_functions.set_temperature_barreling = function(fluid, temp, min_temp, max_temp)
-  temp = temp or nil
-  min_temp = min_temp or nil
-  max_temp = max_temp or nil
-  if data.raw.fluid[fluid] then
-    local fluid = data.raw.fluid[fluid]
-    local fill_barrel = data.raw.recipe[fluid.name .. "-barrel"]
-    local empty_barrel = data.raw.recipe["empty-" .. fluid.name .. "-barrel"]
-    if fill_barrel then
-      for _, ingredient in pairs(fill_barrel.ingredients) do
-        if ingredient.type == "fluid" and ingredient.name == fluid.name then
-          if temp then
-            ingredient.temperature = temp
-          else
-            ingredient.minimum_temperature = min_temp
-            ingredient.maximum_temperature = max_temp
-          end
-        end
-      end
-    end
-    if empty_barrel then
-      for _, ingredient in pairs(empty_barrel.results) do
-        if ingredient.type == "fluid" and ingredient.name == fluid.name then
-          if temp then
-            ingredient.temperature = temp
-          else
-            ingredient.minimum_temperature = min_temp
-            ingredient.maximum_temperature = max_temp
-          end
+function OV.patch_recipes(list)
+  for _, source in pairs(list) do
+    if source.name then
+      local patch = patch_for(source.name)
+      for key, value in pairs(source) do
+        if key == "ingredients" or key == "results" then
+          for _, op in ipairs(value) do append(patch, key, op) end
+        elseif key ~= "name" then
+          patch[key] = type(value) == "table" and table.deepcopy(value) or value
         end
       end
     end
   end
 end
-
-ov_functions.barrel_overrides = function(fluid, style) --Bottling override functions for icons, localisation and tech unlocks
-  if data.raw.fluid[fluid] then
-    --declare variables moving forward
-    local fluid_s = data.raw.fluid[fluid]
-    local fluid_i
-    local F_Fill
-    local F_Empty
-    --check that the barrel actually exists
-    if data.raw.recipe[fluid_s.name .. "-barrel"] then
-      --define local function variables
-      F_Fill = data.raw.recipe[fluid_s.name .. "-barrel"] --define F_Fill
-      F_Empty = data.raw.recipe["empty-" .. fluid_s.name .. "-barrel"] --define F_Empty
-      fluid_i = data.raw.item[fluid .. "-barrel"] --define barrel name
-      if not (F_Empty and fluid_i) then return end
-      --set common properties
-      F_Fill.icons = generate_fill_barrel_icons(fluid_s, style)
-      F_Empty.icons = generate_empty_barrel_icons(fluid_s, style)
-      fluid_i.icons = generate_barrel_icons(fluid_s, style)
-      --results are generic for filled barrels
-      F_Fill.results = {
-        { type = "item", name = fluid_s.name .. "-barrel", amount = 1 },
-      }
-      --ingredients are common for emptying recipes
-      F_Empty.ingredients = {
-        { type = "item", name = fluid_s.name .. "-barrel", amount = 1 },
-      }
-
-      -- Decanting must not count the same liquid or reusable empty container again.
-      -- The filled package retains its separate consumption/production statistics.
-      local empty = style == "gas" and "bob-gas-canister" or style == "acid" and "bob-empty-canister" or "barrel"
-      F_Fill.ingredients = {
-        { type = "fluid", name = fluid_s.name, amount = 50, ignored_by_stats = 50 },
-        { type = "item", name = empty, amount = 1, ignored_by_stats = 1 },
-      }
-      F_Empty.results = util.table.deepcopy(F_Fill.ingredients)
-
-      if style == "gas" then -- Gas Bottles
-        F_Fill.localised_name = {
-          "recipe-name.fill-gas-canister",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        F_Empty.localised_name = {
-          "recipe-name.empty-filled-gas-canister",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        fluid_i.localised_name = {
-          "item-name.filled-gas-canister",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        ov_functions.remove_unlock("bob-fluid-barrel-processing", fluid_s.name .. "-barrel")
-        ov_functions.add_unlock("bob-gas-canisters", fluid_s.name .. "-barrel")
-        ov_functions.remove_unlock("bob-fluid-barrel-processing", "empty-" .. fluid_s.name .. "-barrel")
-        ov_functions.add_unlock("bob-gas-canisters", "empty-" .. fluid_s.name .. "-barrel")
-      elseif style == "acid" then -- Liquid Fuel Canisters
-        F_Fill.localised_name = {
-          "recipe-name.fill-canister",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        F_Empty.localised_name = {
-          "recipe-name.empty-filled-canister",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        fluid_i.localised_name = {
-          "item-name.filled-canister",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        ov_functions.remove_unlock("bob-fluid-barrel-processing", fluid_s.name .. "-barrel")
-        ov_functions.add_unlock("bob-fluid-canister-processing", fluid_s.name .. "-barrel")
-        ov_functions.remove_unlock("bob-fluid-barrel-processing", "empty-" .. fluid_s.name .. "-barrel")
-        ov_functions.add_unlock("bob-fluid-canister-processing", "empty-" .. fluid_s.name .. "-barrel")
-      else -- Vanilla Barrel
-        F_Fill.localised_name = {
-          "recipe-name.fill-barrel",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        F_Empty.localised_name = {
-          "recipe-name.empty-filled-barrel",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-        fluid_i.localised_name = {
-          "item-name.filled-barrel",
-          fluid_s.localised_name or { "fluid-name." .. fluid_s.name },
-        }
-      end
-      angelsmods.functions.patch_recycling_recipes({ F_Fill.name })
-    end
+function OV.modify_input(name, row) append(patch_for(name), "ingredients", row) end
+function OV.modify_output(name, row) append(patch_for(name), "results", row) end
+function OV.remove_input(name, items)
+  for _, id in pairs(names(items)) do OV.modify_input(name, {id, 0}) end
+end
+function OV.remove_output(name, items)
+  for _, id in pairs(names(items)) do OV.modify_output(name, {id, 0}) end
+end
+function OV.hide_recipe(targets)
+  for _, name in pairs(names(targets)) do
+    local patch = patch_for(name)
+    patch.hidden, patch.localised_name = true, {"item-name.angels-void"}
   end
 end
+function OV.disable_recipe(targets)
+  for _, name in pairs(names(targets)) do
+    patch_for(name).enabled, disabled[name] = false, true
+    OV.hide_recipe(name)
+  end
+end
+local function category_change(targets, category, add)
+  for _, name in pairs(names(targets)) do
+    local edits = categories[name] or {}
+    edits[category] = add
+    categories[name] = edits
+  end
+end
+function OV.add_additional_category(targets, category) category_change(targets, category, true) end
+function OV.remove_additional_category(targets, category) category_change(targets, category, false) end
 
--------------------------------------------------------------------------------
--- OVERRIDE EXECUTION FUNCTIONS -----------------------------------------------
--------------------------------------------------------------------------------
-local function adjust_member(parent, member, substitutions)
-  local old = parent[member]
-  local new = old and substitutions[old]
-  if new then parent[member] = new end
+function OV.global_replace_icon(old, new) recipe_icons.queue(icons, old, new) end
+
+-- Target existence is evaluated when the batch is flushed. A tool, rail
+-- planner or module is an item too. Never reinterpret an item-to-item
+-- substitution as a fluid conversion simply because both IDs also name fluids.
+local function item_exists(id)
+  if data.raw.item[id] then return true end
+  for kind in pairs(defines.prototypes.item) do
+    if data.raw[kind] and data.raw[kind][id] then return true end
+  end
+  return false
+end
+function OV.global_replace_item(old, new)
+  for _, name in pairs(names(old)) do replacements[name] = new end
+end
+function OV.copy_item_properties(from, to)
+  local source, target = data.raw.item[from], data.raw.item[to]
+  if not (source and target) then return end
+  target.localised_name = {"item-name." .. source.name}
+  target.icon, target.icon_size = source.icon, source.icon_size
+  target.icons = source.icons and table.deepcopy(source.icons)
+  target.pictures = source.pictures and table.deepcopy(source.pictures)
+  target.subgroup, target.order = source.subgroup, source.order
+end
+function OV.converter_fluid(old, new)
+  if old == new or not (data.raw.fluid[old] and data.raw.fluid[new]) then return end
+  fluids[old] = new
+  angelsmods.functions.hide_fluid(old)
 end
 
-local function adjust_subtable(parent, subtable, substitutions)
-  local st = parent[subtable]
-  if not st then return end
-  local rows, seen = {}, { item = {}, fluid = {} }
-  for _, item in ipairs(st) do
-    local name = item.name or item[1]
-    local new = substitutions[name]
-    local names = seen[item.type or "item"]
+local function change_categories(recipe, edits)
+  local current = recipe.categories or {"crafting"}
+  local list, seen = {}, {}
+  for i, category in ipairs(current) do
+    if not seen[category] and (i == 1 or edits[category] ~= false) then
+      list[#list + 1], seen[category] = category, true
+    end
+  end
+  for category, add in pairs(edits) do
+    if add and not seen[category] and data.raw["recipe-category"][category] then
+      list[#list + 1] = category
+    end
+  end
+  -- A removed category can have been replaced by another of the same length.
+  if #list == #current then
+    local changed = false
+    for i, category in ipairs(list) do if current[i] ~= category then changed = true; break end end
+    if not changed then return end
+  end
+  recipe.categories = list
+end
+
+local function renamed(row, new)
+  local copy = table.deepcopy(row)
+  if copy.name then copy.name = new else copy[1] = new end
+  return copy
+end
+
+-- Global substitutions are simultaneous. Avoid reconstructing every bill in
+-- every OV phase: a row carrying no alias need not even have a private copy.
+local function replace_rows(recipe, field, aliases)
+  local source = recipe[field]
+  if not source then return end
+  local changed = false
+  for _, row in ipairs(source) do
+    local map = aliases[row.type or "item"]
+    if map and map[row.name or row[1]] then changed = true; break end
+  end
+  if not changed then return end
+  local ingredients = field == "ingredients"
+  local rows, seen = {}, {item = {}, fluid = {}}
+  local primary = recipe.main_product
+  for _, row in ipairs(source) do
+    local kind, name = row.type or "item", row.name or row[1]
+    local new = aliases[kind][name]
     local key = new or name
-    local previous = names[key]
+    local previous = seen[kind][key]
     if new then
-      -- Rows can be shared by multiple prototypes, so don't rename the original table.
-      item = table.deepcopy(item)
-      if item.name then item.name = new else item[1] = new end
+      row = renamed(row, new)
+      if not ingredients and name == recipe.main_product then primary = new end
     end
-    -- Coalesce matching deterministic aliases only. Same-name rolls are separate
-    -- events, even when their probabilities happen to be equal.
-    if previous and previous.original ~= name and RB.same_alias(previous.row, item, subtable == "ingredients") then
-      if subtable == "ingredients" then
-        rows[previous.index] = item -- retain the existing precedence for compatible input aliases
-        previous.row = item
-      end
+    if previous and previous.original ~= name and RB.same_alias(previous.row, row, ingredients) then
+      -- Historical alias precedence is last input / first identical product,
+      -- not addition. Independent rolls and distinct yield rows stay separate.
+      if ingredients then rows[previous.index], previous.row = row, row end
+    elseif previous and ingredients and previous.original ~= name then
+      -- A distinct port, temperature or return rule cannot be silently lost.
+      -- Leave the entire bill attached. A result-only conversion would
+      -- produce a different material from an unconverted input recipe.
+      log("Angel's: incompatible input aliases in " .. recipe.name .. ": " .. key)
+      return false
     else
-      rows[#rows + 1] = item
-      names[key] = { original = name, row = item, index = #rows }
+      rows[#rows + 1] = row
+      seen[kind][key] = {original = name, row = row, index = #rows}
     end
   end
-  parent[subtable] = rows
+  recipe[field] = rows
+  if not ingredients then recipe.main_product = primary end
 end
 
-local function safe_insert(array, new_item)
-  for _, item in pairs(array) do
-    if item == new_item then return end
-  end
-  table.insert(array, new_item)
-end
-
-local function adjust_recipe(recipe, items, icons)
-  if items then
-    adjust_subtable(recipe, "ingredients", items)
-    adjust_subtable(recipe, "results", items)
-    adjust_member(recipe, "main_product", items)
-  end
-  if icons then adjust_member(recipe, "icon", icons) end
-  local modifications = modify_table.recipes[recipe.name]
-  if not modifications then return end
-  for category_name, flag in pairs(modifications.additional_categories) do
-    if flag then
-      local category = data.raw["recipe-category"][category_name]
-      if category then
-        -- Factorio 2.1: the additional categories are the entries after categories[1] (main).
-        recipe.categories = recipe.categories or { "crafting" }
-        safe_insert(recipe.categories, category_name)
+local function replace_entity_items(kind, aliases)
+  local entities = data.raw[kind]
+  if not entities then return end
+  for name, entity in pairs(entities) do
+    local upgrade = entity.next_upgrade and aliases.item[entity.next_upgrade]
+    if upgrade and upgrade ~= name and entities[upgrade] then
+      angelsmods.functions.set_next_upgrade(kind, name, upgrade)
+    end
+    local original = entity.minable
+    if original then
+      local result = original.result and aliases.item[original.result]
+      local fluid = original.required_fluid and aliases.fluid[original.required_fluid]
+      local copy
+      if result or fluid then
+        copy = table.deepcopy(original)
+        copy.result, copy.required_fluid = result or original.result, fluid or original.required_fluid
       end
-    elseif recipe.categories then
-      for i, category in ipairs(recipe.categories) do
-        if i > 1 and category == category_name then
-          table.remove(recipe.categories, i)
-          break
+      for i, product in ipairs(original.results or {}) do
+        local alias = aliases[product.type or "item"][product.name or product[1]]
+        if alias then
+          copy = copy or table.deepcopy(original)
+          local row = copy.results[i]
+          if row.name then row.name = alias else row[1] = alias end
         end
       end
+      if copy then entity.minable = copy end
     end
   end
 end
 
-local function override_subtable(subtable, o_subtable) -- partial deep copy/overwrite
-  if type(o_subtable) == "string" then
-    o_subtable = { o_subtable }
-  end
-  for ok, ov in pairs(o_subtable) do
-    if type(ov) == "table" then
-      if not subtable[ok] then
-        subtable[ok] = {}
-      end
-      override_subtable(subtable[ok], ov)
-    elseif ov == "set_to_nil" then
-      subtable[ok] = nil
-    elseif ov ~= "do_not_modify" then
-      subtable[ok] = ov
-    end
-  end
-end
-
-local function adjust_technology(tech, tech_name, disabled_recipes, replace_techs, replace_packs)
-  local tech_mods = modify_table.technologies[tech_name]
-  if disable_table.technologies[tech_name] or substitution_table.technologies[tech_name] then
-    data.raw.technology[tech_name].enabled = false
-    data.raw.technology[tech_name].hidden = true
-  end
-  -- adjust effects
-  local dup_table
-  local modifications = tech_mods and tech_mods.unlocks
-  if tech.effects and (disabled_recipes or modifications) then
-    dup_table = {}
-    local to_remove = {}
-    for ek, effect in pairs(tech.effects) do
-      if effect.type == "unlock-recipe" then
-        if disable_table.recipes[effect.recipe] or (modifications and modifications[effect.recipe] == false) then
-          to_remove[ek] = true
-        else
-          dup_table[effect.recipe] = true
-        end
-      end
-    end
-    for ek = #tech.effects, 1, -1 do
-      if to_remove[ek] then
-        table.remove(tech.effects, ek)
-      end
-    end
-  end
-  if modifications then
-    if not tech.effects then
-      tech.effects = {}
-    end
-    for name, add in pairs(modifications) do
-      if add and not (dup_table and dup_table[name]) then
-        table.insert(tech.effects, { type = "unlock-recipe", recipe = name })
-      end
-    end
-  end
-  -- adjust prerequisites
-  dup_table = nil
-  modifications = tech_mods and tech_mods.prereqs
-  if tech.prerequisites and (replace_techs or modifications) then
-    dup_table = {}
-    local to_remove = {}
-    for pk, prereq in pairs(tech.prerequisites) do
-      local new = substitution_table.technologies[prereq]
-      if new then
-        if dup_table[new] then
-          -- new prerequisite already exists; remove this entry instead of duplicating
-          to_remove[pk] = true
-        else
-          tech.prerequisites[pk] = new
-          dup_table[new] = true
-        end
+function OV.execute()
+  -- The old generic API also accepts fluid IDs. An explicit converter owns
+  -- only the fluid, even in a mod with an item of exactly the same name.
+  local raw, items = data.raw, {}
+  for old, new in pairs(replacements) do
+    if old ~= new then
+      local target_item = item_exists(new)
+      if raw.fluid[new] and (not target_item or (raw.fluid[old] and not item_exists(old))) then
+        fluids[old] = fluids[old] or new
+      elseif target_item then
+        items[old] = new
       else
-        dup_table[prereq] = true
-      end
-      if modifications and modifications[prereq] == false then
-        to_remove[pk] = true
-      end
-    end
-    local actual_remove = {}
-    for pk, prereq in pairs(tech.prerequisites) do
-      if to_remove[pk] then
-        table.insert(actual_remove, pk)
-      end
-    end
-    for i = #actual_remove, 1, -1 do
-      table.remove(tech.prerequisites, actual_remove[i])
-    end
-  end
-  if modifications then
-    if not tech.prerequisites then
-      tech.prerequisites = {}
-    end
-    for name, add in pairs(modifications) do
-      if add and not (dup_table and dup_table[name]) then
-        table.insert(tech.prerequisites, name)
+        log("Angel's: skipping absent material replacement " .. old .. " -> " .. new)
       end
     end
   end
-  local overrides = override_table.technologies[tech_name]
-  if overrides then
-    if type(overrides) == "string" then
-      tech[overrides] = not tech[overrides]
-    else
-      override_subtable(tech, overrides)
+  local aliases = {item = items, fluid = fluids}
+  local materials, image = next(items) or next(fluids), next(icons)
+  if materials or image then
+    for _, recipe in pairs(raw.recipe) do
+      if materials and replace_rows(recipe, "ingredients", aliases) ~= false then
+        replace_rows(recipe, "results", aliases)
+      end
+      if image then recipe_icons.apply(recipe, icons) end
     end
   end
-  --adjust difficulty (time and amount of ingredients)
-  if tech_mods then
-    modifications = tech_mods.difficulty
-    if modifications then
-      if modifications.type then -- not a unit based technology
-        tech.unit = nil
-        tech.research_trigger = modifications
-      else
-        tech.unit = tech.unit or {}
-        tech.unit.time = modifications.time
-        tech.unit.count = modifications.amount
-      end
-    end
+  for name, edits in pairs(categories) do
+    local recipe = raw.recipe[name]
+    if recipe then change_categories(recipe, edits) end
   end
-  --adjust ingredient list only if unit based tech
-  if tech.unit then
-    -- Keep normalizing unit technologies even when no override is queued.
-    tech.unit.ingredients = tech.unit.ingredients or {}
-    modifications = tech_mods and tech_mods.packs
-    if not (replace_packs or modifications) then return end
-    dup_table = {}
-    local to_remove = {}
-    for pk, pack in pairs(tech.unit.ingredients) do
-      if substitution_table.science_packs[pack[1]] and substitution_table.science_packs[pack[1]].remove then
-        for _, rem in pairs(substitution_table.science_packs[pack[1]].remove) do
-          to_remove[rem] = true
-        end
-      end
-    end
-    for i = #tech.unit.ingredients, 1, -1 do
-      local pack = tech.unit.ingredients[i]
-      if pack then
-        if to_remove[pack[1]] then
-          table.remove(tech.unit.ingredients, i)
-        else
-          if substitution_table.science_packs[pack[1]] then
-            pack[2] = substitution_table.science_packs[pack[1]].amount
-            pack[1] = substitution_table.science_packs[pack[1]].add
-          end
-          if modifications and modifications[pack[1]] then
-            if modifications[pack[1]] > 0 then
-              dup_table[pack[1]] = true
-              pack[2] = modifications[pack[1]]
-            else
-              table.remove(tech.unit.ingredients, i)
-            end
-          else
-            dup_table[pack[1]] = true
-          end
-        end
-      end
-    end
-    if modifications then
-      for name, add in pairs(modifications) do
-        if add > 0 and not dup_table[name] then
-          table.insert(tech.unit.ingredients, { name, add })
-        end
-      end
-    end
+  if next(patches) then RB.patch(patches) end
+  apply_technologies(disabled, items, fluids)
+  if materials then
+    for _, kind in ipairs(entity_types) do replace_entity_items(kind, aliases) end
   end
+  patches, categories, disabled = {}, {}, {}
+  replacements, fluids, icons = {}, {}, {}
 end
-
-local function replace_technology_items(tech)
-  if tech.unit then
-    for _, ingredient in pairs(tech.unit.ingredients) do
-      local new = substitution_table.recipe_items[ingredient[1]]
-      if new then
-        ingredient[1] = new
-      end
-    end
-  elseif tech.research_trigger then
-    local trigger = tech.research_trigger
-    if trigger.type == "mine-entity" then
-      -- Factorio 2.1: MineEntityTechnologyTrigger::entity became the list entities
-      for i, old in pairs(trigger.entities or {}) do
-        local new = substitution_table.recipe_items[old]
-        if new then
-          trigger.entities[i] = new
-        end
-      end
-    elseif trigger.type == "craft-item" then
-      local old = trigger.item
-      local new = substitution_table.recipe_items[old]
-      if new then
-        trigger.item = new
-      end
-    elseif trigger.type == "craft-fluid" then
-      local old = trigger.fluid
-      local new = substitution_table.recipe_items[old]
-      if new then
-        trigger.fluid = new
-      end
-    end
-  end
-end
-
-local function replace_entity_items(entity_type)
-  for entity_name, entity in pairs(data.raw[entity_type]) do
-    if entity.next_upgrade and substitution_table.recipe_items[entity.next_upgrade] then
-      local new = substitution_table.recipe_items[entity.next_upgrade]
-      angelsmods.functions.set_next_upgrade(entity_type, entity_name, new)
-    end
-    if entity.minable then
-      if entity.minable.result and substitution_table.recipe_items[entity.minable.result] then
-        local new = substitution_table.recipe_items[entity.minable.result]
-        entity.minable.result = new
-      end
-      if entity.minable.results then
-        for _, product in pairs(entity.minable.results) do
-          if substitution_table.recipe_items[product.name] then
-            local new = substitution_table.recipe_items[product.name]
-            product.name = new
-          end
-        end
-      end
-      if entity.minable.required_fluid and substitution_table.recipe_items[entity.minable.required_fluid] then
-        local new = substitution_table.recipe_items[entity.minable.required_fluid]
-        entity.minable.required_fluid = new
-      end
-    end
-  end
-end
-
-ov_functions.execute = function()
-  local items = next(substitution_table.recipe_items) and substitution_table.recipe_items
-  local icons = next(substitution_table.recipe_icons) and substitution_table.recipe_icons
-  if items or icons or next(modify_table.recipes) then
-    for _, recipe in pairs(data.raw.recipe) do
-      adjust_recipe(recipe, items, icons)
-    end
-  end
-  for name, patch in pairs(patch_table) do
-    patch.name = name
-  end
-  RB.patch(patch_table)
-
-  local replace_items = next(substitution_table.recipe_items)
-  local disabled_recipes = next(disable_table.recipes)
-  local replace_techs = next(substitution_table.technologies)
-  local replace_packs = next(substitution_table.science_packs)
-  for tech_name, tech in pairs(data.raw.technology) do
-    adjust_technology(tech, tech_name, disabled_recipes, replace_techs, replace_packs)
-    if replace_items then replace_technology_items(tech) end
-  end
-
-  if replace_items then
-    for _, entity_type in pairs(entity_types) do replace_entity_items(entity_type) end
-  end
-
-  initialize_tables() -- reset the data tables after execution to allow for multiple points of execution (eg, one set of adjustments in data-updates and another in data-final-fixes)
-end
-
-initialize_tables()
-
-return ov_functions
+return OV

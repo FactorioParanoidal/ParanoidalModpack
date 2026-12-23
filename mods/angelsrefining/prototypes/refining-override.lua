@@ -59,37 +59,39 @@ if mods["bobplates"] then
       },
     })
   end
-  OV.remove_unlock("fluid-handling", "angels-barreling-pump")
-  OV.add_unlock("bob-fluid-barrel-processing", "angels-barreling-pump")
+  local owner = data.raw.technology["bob-fluid-barrel-processing"]
+  if owner and owner.enabled ~= false and not owner.hidden and owner.max_level ~= "infinite" then
+    OV.remove_unlock("fluid-handling", "angels-barreling-pump")
+    OV.add_unlock(owner.name, "angels-barreling-pump")
+  end
 end
---General barrelling fix
-for _, fluid_n in pairs(data.raw.fluid) do
-  if not (fluid_n.auto_barrel == false) then
-    OV.patch_recipes({
-      {
-        name = fluid_n.name .. "-barrel",
-        category = "angels-barreling-pump",
-        hide_from_player_crafting = angelsmods.trigger.enable_hide_barreling,
-      },
-      {
-        name = "empty-" .. fluid_n.name .. "-barrel",
-        category = "angels-barreling-pump",
-        hide_from_player_crafting = angelsmods.trigger.enable_hide_barreling,
-      },
-    })
-
+-- A filled item has one return recipe and may have two filling IDs.
+-- Queue the pump category on both, the Recycler update only once.
+local canisters = {
+  ["angels-liquid-ferric-chloride-solution"] = true,
+  ["angels-liquid-cupric-chloride-solution"] = true,
+}
+local pending_barrels = {}
+local function pump_recipe(recipe)
+  if not recipe then return end
+  OV.patch_recipes({{
+    name = recipe.name, category = "angels-barreling-pump",
+    hide_from_player_crafting = angelsmods.trigger.enable_hide_barreling,
+  }})
+end
+for name, fluid in pairs(data.raw.fluid) do
+  if fluid.auto_barrel ~= false then
+    angelsmods.functions.barrel_routes(name .. "-barrel", pump_recipe)
     if mods["bobplates"] then
-      if string.sub(fluid_n.name, 1, 10) == "angels-gas" then
-        OV.barrel_overrides(fluid_n.name, "gas")
-      elseif string.sub(fluid_n.name, -4) == "acid" then
-        OV.barrel_overrides(fluid_n.name, "acid")
+      if name:sub(1, 10) == "angels-gas" then
+        OV.barrel_overrides(name, "gas", pending_barrels)
+      elseif canisters[name] or name:sub(-4) == "acid" then
+        OV.barrel_overrides(name, "acid", pending_barrels)
       end
-      --insert custom barrel replacements
-      OV.barrel_overrides("angels-liquid-ferric-chloride-solution", "acid")
-      OV.barrel_overrides("angels-liquid-cupric-chloride-solution", "acid")
     end
   end
 end
+if pending_barrels[1] then angelsmods.functions.patch_recycling_recipes(pending_barrels) end
 
 --OVERRIDE FOR YUOKI
 if data.raw.item["y-res1"] then

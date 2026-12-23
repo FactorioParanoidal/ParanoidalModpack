@@ -12,49 +12,7 @@ end
 data.raw.recipe["sulfur"].allow_productivity = false
 data.raw.recipe["sulfuric-acid"].allow_productivity = false
 
---Electrolyser power
-if settings.startup["bobmods-plates-expensive-electrolysis"].value == true then
-  if feature_flags["quality"] then
-    data.raw.fluid["bob-hydrogen"].fuel_value = "25kJ"
-    data.raw.fluid["bob-deuterium"].fuel_value = "25kJ"
-    data.raw.recipe["bob-petroleum-gas-cracking"].results[1].amount = 250
-    data.raw.recipe["bob-water-electrolysis"].energy_required = 2
-    data.raw.recipe["bob-deuterium"].energy_required = 2
-    if data.raw.recipe["bob-sodium-chlorate"] then
-      data.raw.recipe["bob-sodium-chlorate"].energy_required = 6
-      data.raw.recipe["bob-sodium-perchlorate"].energy_required = 2
-    else
-      data.raw.recipe["bob-lithium-perchlorate"].energy_required = 2
-    end
-  else
-    data.raw.fluid["bob-hydrogen"].fuel_value = "35kJ"
-    data.raw.fluid["bob-deuterium"].fuel_value = "35kJ"
-    data.raw.recipe["bob-petroleum-gas-cracking"].results[1].amount = 180
-  end
-  data.raw["assembling-machine"]["bob-electrolyser"].energy_usage = "960kW"
-  data.raw["assembling-machine"]["bob-electrolyser"].energy_source.drain = "11kW"
-  data.raw.recipe["bob-water-electrolysis"].allow_consumption = false
-  data.raw.recipe["bob-salt-water-electrolysis"].allow_consumption = false
-  data.raw.recipe["bob-deuterium"].allow_consumption = false
-  if data.raw.recipe["bob-sodium-chlorate"] then
-    data.raw.recipe["bob-sodium-chlorate"].allow_consumption = false
-    data.raw.recipe["bob-sodium-perchlorate"].allow_consumption = false
-  else
-    data.raw.recipe["bob-lithium-perchlorate"].allow_consumption = false
-  end
-  if data.raw.recipe["bob-brine-electrolysis"] then
-    data.raw.recipe["bob-brine-electrolysis"].allow_consumption = false
-  end
-  --Change other electrolysis recipes to require less time to compensate.
-  data.raw.recipe["bob-zinc-plate"].energy_required = 1.6
-  data.raw.recipe["bob-nickel-plate"].energy_required = 1.6
-  data.raw.recipe["bob-aluminium-plate"].energy_required = 3.2
-  data.raw.recipe["bob-titanium-plate"].energy_required = 3.2
-  data.raw.recipe["bob-silicon-plate"].energy_required = 3.2
-  if not mods["space-age"] then
-    data.raw.recipe["lithium-plate"].energy_required = 1.6
-  end
-end
+require("prototypes.electrolysis-updates")
 
 data.raw.item["battery"].icon = "__bobplates__/graphics/icons/battery.png"
 data.raw.item["battery"].icon_size = 64
@@ -70,55 +28,32 @@ if not data.raw.furnace["bob-distillery"] then
   bobmods.lib.machine.type_if_add_category("assembling-machine", "crafting-with-fluid", "bob-distillery") -- Adds distilling recipies to assembling machines that can handle fluids
 end
 
--- Reduce cost of Steel and new Steel
-if settings.startup["bobmods-plates-cheapersteel"].value == true then
-  data:extend({
-    {
-      type = "recipe",
-      name = "steel-plate",
-      categories = {"bob-chemical-furnace"},
-      enabled = false,
-      energy_required = 3.2,
-      ingredients = {
-        { type = "item", name = "iron-plate", amount = 2 },
-        { type = "fluid", name = "bob-oxygen", amount = 10 },
-      },
-      results = { { type = "item", name = "steel-plate", amount = 1 } },
-      allow_decomposition = false,
-      allow_productivity = true,
-    },
-  })
-else
-  data:extend({
-    {
-      type = "recipe",
-      name = "steel-plate",
-      categories = {"bob-chemical-furnace"},
-      enabled = false,
-      energy_required = 16,
-      ingredients = {
-        { type = "item", name = "iron-plate", amount = 5 },
-        { type = "fluid", name = "bob-oxygen", amount = 50 },
-      },
-      results = { { type = "item", name = "steel-plate", amount = 2 } },
-      allow_decomposition = false,
-      allow_productivity = true,
-    },
-  })
+-- Keep the existing recipe object, any secondary routes and other products.
+-- Never change its inputs without a unique fixed steel yield to resize.
+local api, tech = bobmods.lib.recipe, bobmods.lib.tech
+local steel = data.raw.recipe["steel-plate"]
+local cheap = settings.startup["bobmods-plates-cheapersteel"].value
+local results = api.prepare_fixed_yield(steel, "steel-plate", cheap and 1 or 2)
+if results and api.set_ingredients(steel.name, {
+  {type = "item", name = "iron-plate", amount = cheap and 2 or 5},
+  {type = "fluid", name = "bob-oxygen", amount = cheap and 10 or 50},
+}) then
+  steel.results, steel.energy_required = results, cheap and 3.2 or 16
+  steel.enabled, steel.allow_decomposition, steel.allow_productivity = false, false, true
+  api.set_main_category(steel, "bob-chemical-furnace")
+  tech.add_prerequisite("steel-processing", "bob-electrolysis-1")
+  tech.add_prerequisite("steel-processing", "bob-chemical-processing-1")
 end
 
-if settings.startup["bobmods-plates-batteryupdate"].value == true then
-  data.raw.technology["battery"].prerequisites = { "sulfur-processing", "bob-lead-processing" }
-  bobmods.lib.recipe.clear_ingredients("battery")
-
-  bobmods.lib.recipe.add_ingredient("battery", { type = "item", name = "bob-lead-plate", amount = 2 })
-  bobmods.lib.recipe.add_ingredient("battery", { type = "fluid", name = "sulfuric-acid", amount = 20 })
-  bobmods.lib.recipe.add_ingredient("battery", { type = "item", name = "steel-plate", amount = 1 })
+if settings.startup["bobmods-plates-batteryupdate"].value and data.raw.technology.battery
+    and data.raw.technology["bob-lead-processing"] and api.set_ingredients("battery", {
+      {type = "item", name = "bob-lead-plate", amount = 2},
+      {type = "fluid", name = "sulfuric-acid", amount = 20},
+      {type = "item", name = "steel-plate", amount = 1},
+    }) then
+  tech.add_prerequisite("battery", "sulfur-processing")
+  tech.add_prerequisite("battery", "bob-lead-processing")
 end
-
-bobmods.lib.recipe.set_category("steel-plate", "bob-chemical-furnace")
-bobmods.lib.tech.add_prerequisite("steel-processing", "bob-electrolysis-1")
-bobmods.lib.tech.add_prerequisite("steel-processing", "bob-chemical-processing-1")
 
 --Nuclear fuel update.
 data.raw.item["uranium-fuel-cell"].fuel_glow_color = { r = 0, g = 1, b = 0 }
@@ -131,11 +66,12 @@ bobmods.lib.recipe.set_subgroup("uranium-processing", "bob-nuclear")
 bobmods.lib.recipe.set_subgroup("kovarex-enrichment-process", "bob-nuclear")
 
 bobmods.lib.recipe.disallow_productivity("uranium-fuel-cell")
-bobmods.lib.recipe.remove_ingredient("uranium-fuel-cell", "iron-plate")
-bobmods.lib.recipe.add_ingredient(
-  "uranium-fuel-cell",
-  { type = "item", name = "bob-empty-nuclear-fuel-cell", amount = 10, ignored_by_stats = 10 }
-)
+local fuel_cell = data.raw.recipe["uranium-fuel-cell"]
+local bill = api.prepare_changes(fuel_cell, {
+  {"remove", "iron-plate"},
+  {"add", {type = "item", name = "bob-empty-nuclear-fuel-cell", amount = 10, ignored_by_stats = 10}},
+})
+if bill then fuel_cell.ingredients = bill end
 
 data.raw.technology["nuclear-fuel-reprocessing"].icon =
   "__bobplates__/graphics/icons/technology/uranium-nuclear-fuel-reprocessing-new.png"
@@ -146,7 +82,9 @@ data.raw.recipe["nuclear-fuel-reprocessing"].icon_size = 32
 
 -- #427 Since we initialize crafting_machine_tint in the earlier data stage, another mod may have modified the recipe in between.
 if data.raw.recipe["nuclear-fuel-reprocessing"].crafting_machine_tint then
-  data.raw.recipe["nuclear-fuel-reprocessing"].crafting_machine_tint.secondary = { r = 1, g = 0.7, b = 0 } --Right hand module glows plutonium orange-yellow.
+  local reprocessing = data.raw.recipe["nuclear-fuel-reprocessing"]
+  reprocessing.crafting_machine_tint = table.deepcopy(reprocessing.crafting_machine_tint)
+  reprocessing.crafting_machine_tint.secondary = { r = 1, g = 0.7, b = 0 } -- plutonium glow
 end
 
 data.raw.recipe["nuclear-fuel-reprocessing"].energy_required = 120 --up from 60
@@ -186,7 +124,9 @@ if mods["bobpower"] and settings.startup["bobmods-power-nuclear"].value then
     { "", { "entity-description.bob-uranium-reactor" }, { "entity-description.bob-reactor-max-temperature", "1000" } }
 
   -- T2: Thorium
-  data.raw.reactor["bob-nuclear-reactor-2"].energy_source.fuel_categories = { "bob-thorium" }
+  local thorium = data.raw.reactor["bob-nuclear-reactor-2"]
+  thorium.energy_source = table.deepcopy(thorium.energy_source)
+  thorium.energy_source.fuel_categories = { "bob-thorium" }
   data.raw.reactor["bob-nuclear-reactor-2"].localised_name = { "entity-name.bob-thorium-reactor" }
   data.raw.reactor["bob-nuclear-reactor-2"].localised_description =
     { "", { "entity-description.bob-thorium-reactor" }, { "entity-description.bob-reactor-max-temperature", "1250" } }
@@ -205,7 +145,9 @@ if mods["bobpower"] and settings.startup["bobmods-power-nuclear"].value then
   data.raw.technology["bob-nuclear-power-2"].icon_size = 128
 
   -- T3: Deuterium
-  data.raw.reactor["bob-nuclear-reactor-3"].energy_source.fuel_categories = { "bob-deuterium" }
+  local deuterium = data.raw.reactor["bob-nuclear-reactor-3"]
+  deuterium.energy_source = table.deepcopy(deuterium.energy_source)
+  deuterium.energy_source.fuel_categories = { "bob-deuterium" }
   data.raw.reactor["bob-nuclear-reactor-3"].localised_name = { "entity-name.bob-deuterium-reactor" }
   data.raw.reactor["bob-nuclear-reactor-3"].localised_description =
     { "", { "entity-description.bob-deuterium-reactor" }, { "entity-description.bob-reactor-max-temperature", "1500" } }
@@ -236,7 +178,7 @@ if mods["bobpower"] and settings.startup["bobmods-power-nuclear"].value then
       "__bobplates__/graphics/icons/technology/deuterium-nuclear-power.png"
   end
 
-  if mods["quality"] then
+  if mods["recycler"] then
     bobmods.lib.recipe.update_recycling_recipe_single("bob-nuclear-reactor-2", true)
     bobmods.lib.recipe.update_recycling_recipe_single("bob-nuclear-reactor-3", true)
   end
@@ -255,36 +197,57 @@ if data.raw["item-subgroup"]["bob-alien-artifact"] then
   data.raw["item-subgroup"]["bob-alien-artifact"].group = "bob-resource-products"
 end
 
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-hydrogen"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-oxygen"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-nitrogen"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-chlorine"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-hydrogen-chloride"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-nitrogen-dioxide"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-sulfur-dioxide"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-deuterium"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["bob-hydrogen-sulfide"])
-bobmods.lib.create_gas_bottle(data.raw.fluid["petroleum-gas"])
+-- Assign special containers first. Only the remaining Base conversions
+-- travel from fluid handling to barrel processing; preserve recipe order.
+for _, name in ipairs({
+  "bob-hydrogen", "bob-oxygen", "bob-nitrogen", "bob-chlorine", "bob-hydrogen-chloride",
+  "bob-nitrogen-dioxide", "bob-sulfur-dioxide", "bob-deuterium", "bob-hydrogen-sulfide", "petroleum-gas",
+}) do bobmods.lib.create_gas_bottle(data.raw.fluid[name]) end
+for _, name in ipairs({
+  "bob-liquid-fuel", "bob-ferric-chloride-solution", "sulfuric-acid", "bob-nitric-acid", "bob-sulfuric-nitric-acid",
+  "bob-alien-acid", "bob-alien-explosive", "bob-alien-poison", "bob-alien-fire", "bob-tungstic-acid",
+}) do bobmods.lib.create_fluid_canister(data.raw.fluid[name]) end
 
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-liquid-fuel"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-ferric-chloride-solution"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["sulfuric-acid"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-nitric-acid"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-sulfuric-nitric-acid"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-alien-acid"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-alien-explosive"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-alien-poison"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-alien-fire"])
-bobmods.lib.create_fluid_canister(data.raw.fluid["bob-tungstic-acid"])
-
-for i, recipe in pairs(data.raw.recipe) do
-  if string.sub(recipe.name, -7) == "-barrel" and bobmods.lib.recipe.get_category(recipe) == "crafting-with-fluid" then
-    bobmods.lib.recipe.set_main_category(recipe, "barrelling")
-    if bobmods.lib.tech.has_recipe_unlock("fluid-handling", recipe.name) then
-      bobmods.lib.tech.remove_recipe_unlock("fluid-handling", recipe.name)
-      bobmods.lib.tech.add_recipe_unlock("bob-fluid-barrel-processing", recipe.name)
+local barrel_recipes = {}
+local barrel_owner = data.raw.technology["bob-fluid-barrel-processing"]
+local barrel_ready = barrel_owner and not barrel_owner.hidden and barrel_owner.enabled ~= false
+  and barrel_owner.max_level ~= "infinite" and data.raw["recipe-category"].barrelling
+local function container_pair(rows, fluid, barrel)
+  local found_fluid, found_barrel = false, false
+  for _, row in ipairs(rows or {}) do
+    local name = row.name or row[1]
+    if row.type == "fluid" and name == fluid then found_fluid = true
+    elseif (row.type or "item") == "item" and name == barrel then found_barrel = true end
+  end
+  return found_fluid and found_barrel
+end
+local function package_present(rows, fluid)
+  local full = fluid .. "-barrel"
+  for _, row in ipairs(rows or {}) do
+    if (row.type or "item") == "item" and (row.name or row[1]) == full then return true end
+  end
+end
+local function conversion(recipe, name)
+  local base = name:sub(1, -8)
+  if data.raw.fluid[base] and container_pair(recipe.ingredients, base, "barrel")
+      and package_present(recipe.results, base) then return true end
+  local fill = base:match("^fill%-(.+)$")
+  if fill and data.raw.fluid[fill] and container_pair(recipe.ingredients, fill, "barrel")
+      and package_present(recipe.results, fill) then return true end
+  local empty = base:match("^empty%-(.+)$")
+  return empty and data.raw.fluid[empty] and container_pair(recipe.results, empty, "barrel")
+    and package_present(recipe.ingredients, empty)
+end
+if barrel_ready then
+  for name, recipe in pairs(data.raw.recipe) do
+    if name:sub(-7) == "-barrel" and api.get_category(recipe) == "crafting-with-fluid" and conversion(recipe, name) then
+      api.set_main_category(recipe, "barrelling")
+      barrel_recipes[#barrel_recipes + 1] = name
     end
   end
+  tech.transfer_recipe_unlocks("fluid-handling", barrel_owner.name, barrel_recipes)
+  tech.add_prerequisite("cliff-explosives", barrel_owner.name)
+  tech.redirect_recipe_unlocks("fluid-handling", barrel_owner.name, {"barrel"})
 end
 
 if settings.startup["bobmods-plates-vanillabarrelling"].value == true then
@@ -292,20 +255,15 @@ if settings.startup["bobmods-plates-vanillabarrelling"].value == true then
   bobmods.lib.machine.type_if_add_category("assembling-machine", "crafting-with-fluid", "bob-air-pump") -- Adds barrelling to assembling machines
 end
 
-bobmods.lib.tech.add_prerequisite("cliff-explosives", "bob-fluid-barrel-processing")
-bobmods.lib.tech.remove_recipe_unlock("fluid-handling", "barrel")
-
 if bobmods.greenhouse then
   bobmods.lib.recipe.replace_ingredient("bob-polishing-wheel", "plastic-bar", "wood")
 end
 
 if settings.startup["bobmods-plates-purewater"].value == true then
-  bobmods.lib.recipe.replace_ingredient("bob-water-electrolysis", "water", "bob-pure-water")
-  bobmods.lib.recipe.replace_ingredient("bob-salt-water-electrolysis", "water", "bob-pure-water")
-  bobmods.lib.recipe.replace_ingredient("bob-lithium-perchlorate", "water", "bob-pure-water")
-
-  bobmods.lib.recipe.remove_result("bob-heavy-water", "water") -- There is no replace_result.
-  bobmods.lib.recipe.add_result("bob-heavy-water", { type = "fluid", name = "bob-pure-water", amount = 99.5 })
+  for _, name in ipairs({"bob-water-electrolysis", "bob-salt-water-electrolysis", "bob-lithium-perchlorate"}) do
+    bobmods.lib.recipe.replace_ingredient(name, "water", "bob-pure-water", "fluid")
+  end
+  bobmods.lib.recipe.replace_product("bob-heavy-water", "fluid", "water", "bob-pure-water")
 
   bobmods.lib.tech.add_recipe_unlock("bob-electrolysis-1", "bob-distillery")
   bobmods.lib.tech.add_recipe_unlock("bob-electrolysis-1", "bob-pure-water")
@@ -411,17 +369,14 @@ if not mods["space-age"] then
   bobmods.lib.tech.add_prerequisite("rocket-silo", "bob-advanced-processing-unit")
 end
 
-bobmods.lib.recipe.replace_ingredient("speed-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-bobmods.lib.recipe.replace_ingredient("efficiency-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-bobmods.lib.recipe.replace_ingredient("productivity-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-bobmods.lib.tech.add_prerequisite("speed-module-3", "bob-advanced-processing-unit")
-bobmods.lib.tech.add_prerequisite("efficiency-module-3", "bob-advanced-processing-unit")
-bobmods.lib.tech.add_prerequisite("productivity-module-3", "bob-advanced-processing-unit")
+local module_recipes = {"speed-module-3", "efficiency-module-3", "productivity-module-3"}
+if mods.quality then module_recipes[#module_recipes + 1] = "quality-module-3" end
+for _, name in ipairs(module_recipes) do
+  bobmods.lib.recipe.replace_ingredient(name, "advanced-circuit", "bob-advanced-processing-unit", "item")
+  bobmods.lib.tech.add_prerequisite(name, "bob-advanced-processing-unit")
+end
 
-if mods["quality"] then
-  bobmods.lib.recipe.replace_ingredient("quality-module-3", "advanced-circuit", "bob-advanced-processing-unit")
-  bobmods.lib.tech.add_prerequisite("quality-module-3", "bob-advanced-processing-unit")
-
+if mods["recycler"] then
   bobmods.lib.recipe.update_recycling_recipe({
     "bob-air-pump",
     "bob-air-pump-2",
@@ -449,11 +404,8 @@ if mods["quality"] then
     "battery",
     "cargo-landing-pad",
     "rocket-silo",
-    "speed-module-3",
-    "efficiency-module-3",
-    "productivity-module-3",
-    "quality-module-3",
   })
+  bobmods.lib.recipe.update_recycling_recipe(module_recipes)
   if not mods["space-age"] then
     bobmods.lib.recipe.update_recycling_recipe({
       "satellite",
@@ -462,11 +414,15 @@ if mods["quality"] then
 end
 
 if mods["space-age"] then
-  data.raw.fluid["bob-lithia-water"].hidden = true
-  data.raw.resource["bob-lithia-water"].hidden = true
-  data.raw.item["bob-lithia-water-barrel"].hidden = true
-  data.raw.recipe["bob-lithia-water-barrel"].hidden = true
-  data.raw.recipe["empty-bob-lithia-water-barrel"].hidden = true
-  bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", "bob-lithia-water-barrel")
-  bobmods.lib.tech.remove_recipe_unlock("bob-fluid-barrel-processing", "empty-bob-lithia-water-barrel")
+  local name = "bob-lithia-water"
+  local barrel = name .. "-barrel"
+  for _, kind in ipairs({"fluid", "resource", "item", "recipe"}) do
+    local prototype = data.raw[kind] and data.raw[kind][kind == "item" and barrel or name]
+    if prototype then prototype.hidden = true end
+  end
+  for _, id in ipairs({barrel, "fill-" .. barrel, "empty-" .. barrel}) do
+    if data.raw.recipe[id] then data.raw.recipe[id].hidden = true end
+    tech.remove_recipe_unlock("bob-fluid-barrel-processing", id)
+    tech.remove_recipe_unlock("fluid-handling", id)
+  end
 end

@@ -1,80 +1,29 @@
-local OV = angelsmods.functions.OV
-
-local create_single_gem_crystallization = function(recipe_bace_name, ores)
-  local recipes = {}
-  for ore_index, ore_data in pairs(ores or {}) do
-    local recipe = {
-      name = string.format(recipe_bace_name, ore_index),
-      results = { { "!!" } },
-    }
-    local recipe_used = false
-    local ore_name = type(ore_data) == "table" and ore_data[1] or ore_data
-    local ore_amount = type(ore_data) == "table" and ore_data[2] or 1
-    if data.raw.item[ore_name] and ore_amount > 0 then
-      table.insert(recipe.results, { name = ore_name, amount = ore_amount })
-      recipe.order = type(ore_data) == "table" and ore_data[3] or nil
-      recipe.icons = angelsmods.functions.create_liquid_recipe_icon(
-        { ore_name },
-        { { 184, 231, 043 }, { 080, 172, 033 }, { 055, 126, 017 } }
-      )
-      recipe.localised_name = {
-        string.format("recipe-name.%s", recipe.name),
-        { string.format("item-name.%s", ore_name) },
+local OV, raw = angelsmods.functions.OV, data.raw
+-- These are recipe IDs, not Bob's ore order. A missing stone leaves a hole
+-- in the six slots rather than changing the products of later recipes.
+local slots = {{"sapphire", "b"}, {"topaz", "e"}, {"ruby", "a"}, {"emerald", "c"}, {"amethyst", "d"}, {"diamond", "f"}}
+local cut, crystal, disabled, hidden = {}, {}, {}, {}
+for i, spec in ipairs(slots) do
+  local stem = "bob-" .. spec[1]
+  local gem, ore, recipe = stem .. "-3", stem .. "-ore", "angels-ore7-crystallization-" .. i
+  if mods.bobplates and raw.item[gem] and raw.recipe[gem] then
+    cut[#cut + 1] = {name = gem, results = {{type = "item", name = gem, amount = 1}}}
+  end
+  if raw.recipe[recipe] then
+    if mods.bobplates and raw.item[ore] then
+      raw.item[ore].order = spec[2]
+      crystal[#crystal + 1] = {
+        name = recipe, order = spec[2], results = {{"!!"}, {type = "item", name = ore, amount = 1}},
+        icons = angelsmods.functions.create_liquid_recipe_icon({ore}, {{184, 231, 43}, {80, 172, 33}, {55, 126, 17}}),
+        localised_name = {"recipe-name." .. recipe, {"item-name." .. ore}},
       }
-      recipe_used = true
-    end
-    if recipe_used then
-      data.raw.item[ore_name].order = recipe.order
-      table.insert(recipes, recipe)
     else
-      OV.disable_recipe({ recipe.name })
+      disabled[#disabled + 1] = recipe
     end
   end
-  return recipes
+  if not mods.bobplates and mods.bobores and raw.item[ore] then hidden[#hidden + 1] = ore end
 end
-
--------------------------------------------------------------------------------
---GEM PROCESSING ------------------------------------------------------------
--------------------------------------------------------------------------------
-if mods["bobplates"] then
-  OV.patch_recipes({
-    { name = "bob-ruby-3", results = { { type = "item", name = "bob-ruby-3", amount = 1 } } },
-    { name = "bob-sapphire-3", results = { { type = "item", name = "bob-sapphire-3", amount = 1 } } },
-    { name = "bob-emerald-3", results = { { type = "item", name = "bob-emerald-3", amount = 1 } } },
-    { name = "bob-amethyst-3", results = { { type = "item", name = "bob-amethyst-3", amount = 1 } } },
-    { name = "bob-topaz-3", results = { { type = "item", name = "bob-topaz-3", amount = 1 } } },
-    { name = "bob-diamond-3", results = { { type = "item", name = "bob-diamond-3", amount = 1 } } },
-  })
-end
-
--------------------------------------------------------------------------------
---SINGLE GEM CRYSTALLIZATION --------------------------------------------------
--------------------------------------------------------------------------------
-if mods["bobplates"] then
-  OV.patch_recipes(create_single_gem_crystallization("angels-ore7-crystallization-%i", {
-    { "bob-sapphire-ore", 1, "b" },
-    { "bob-topaz-ore", 1, "e" },
-    { "bob-ruby-ore", 1, "a" },
-    { "bob-emerald-ore", 1, "c" },
-    { "bob-amethyst-ore", 1, "d" },
-    { "bob-diamond-ore", 1, "f" },
-  }))
-else
-  OV.disable_recipe("angels-ore7-crystallization-1")
-  OV.disable_recipe("angels-ore7-crystallization-2")
-  OV.disable_recipe("angels-ore7-crystallization-3")
-  OV.disable_recipe("angels-ore7-crystallization-4")
-  OV.disable_recipe("angels-ore7-crystallization-5")
-  OV.disable_recipe("angels-ore7-crystallization-6")
-
-  if mods["bobores"] then
-    angelsmods.functions.hide({
-      "bob-ruby-ore",
-      "bob-sapphire-ore",
-      "bob-emerald-ore",
-      "bob-amethyst-ore",
-      "bob-topaz-ore",
-      "bob-diamond-ore",
-    })
-  end
-end
+if cut[1] then OV.patch_recipes(cut) end
+if crystal[1] then OV.patch_recipes(crystal) end
+if disabled[1] then OV.disable_recipe(disabled) end
+if hidden[1] then angelsmods.functions.hide(hidden) end

@@ -1,63 +1,39 @@
 -------------------------------------------------------------------------------
 -- GET ICON/ICONS FROM FLUID/ITEM ---------------------------------------------
 -------------------------------------------------------------------------------
-local function get_icons(object_name)
-  for _, prototype in pairs({ "item", "fluid", "ammo", "capsule" }) do
-    local object = data.raw[prototype][object_name]
-    if object then
-      if object.icons then -- icons has precedence over icon
-        return object.icons
-      end
-      if object.icon then
-        return {
-          {
-            icon = object.icon,
-            icon_size = object.icon_size or 64,
-            scale = 32 / (object.icon_size or 64),
-          },
-        }
-      end
-    end
+local void_icon = "__angelsrefininggraphics__/graphics/icons/void.png"
+local function object_icons(object)
+  if not object then return end
+  if object.icons and object.icons[1] then return object.icons end
+  if object.icon then
+    local size = object.icon_size or 64
+    return {{icon = object.icon, icon_size = size, scale = 32 / size}}
   end
-  --something is wrong here but we need to return something
-  return "__angelsrefininggraphics__/graphics/icons/void.png"
+end
+local icon_sources = {"item", "fluid", "ammo", "capsule"}
+local function get_icons(object_name)
+  for _, kind in ipairs(icon_sources) do
+    local icons = object_icons(data.raw[kind] and data.raw[kind][object_name])
+    if icons then return icons end
+  end
+  -- Public sentinel: the molecule builder also accepts literal filenames.
+  return void_icon
 end
 angelsmods.functions.get_object_icons = get_icons
 
 function angelsmods.functions.add_icon_layer(icon_layers, layers_to_add, layer_shift, layer_scale)
-  local icon_layers = util.table.deepcopy(icon_layers)
-
-  if layers_to_add[1] then
-    for _, layer_to_add in pairs(layers_to_add) do
-      table.insert(icon_layers, {
-        icon = layer_to_add.icon,
-        icon_size = layer_to_add.icon_size,
-        tint = layer_to_add.tint,
-        scale = (layer_to_add.scale or 1) * (layer_scale or 1),
-        shift = {
-          (layer_to_add.shift and (layer_to_add.shift[1] or layer_to_add.shift.x) or 0) * (layer_scale or 1)
-            + (layer_shift and (layer_shift[1] or layer_shift.x) or 0),
-          (layer_to_add.shift and (layer_to_add.shift[2] or layer_to_add.shift.y) or 0) * (layer_scale or 1)
-            + (layer_shift and (layer_shift[2] or layer_shift.y) or 0),
-        },
-      })
-    end
-  else
-    table.insert(icon_layers, {
-      icon = layers_to_add.icon,
-      icon_size = layers_to_add.icon_size,
-      tint = layers_to_add.tint,
-      scale = (layers_to_add.scale or 1) * (layer_scale or 1),
-      shift = {
-        (layers_to_add.shift and (layers_to_add.shift[1] or layers_to_add.shift.x) or 0) * (layer_scale or 1)
-          + (layer_shift and (layer_shift[1] or layer_shift.x) or 0),
-        (layers_to_add.shift and (layers_to_add.shift[2] or layers_to_add.shift.y) or 0) * (layer_scale or 1)
-          + (layer_shift and (layer_shift[2] or layer_shift.y) or 0),
-      },
-    })
+  local result = type(icon_layers) == "string" and {{icon = icon_layers, icon_size = 32}} or table.deepcopy(icon_layers)
+  local scale, offset = layer_scale or 1, layer_shift or {}
+  local dx, dy = offset[1] or offset.x or 0, offset[2] or offset.y or 0
+  if type(layers_to_add) == "string" then layers_to_add = {icon = layers_to_add, icon_size = 32} end
+  if layers_to_add.icon then layers_to_add = {layers_to_add} end
+  for _, original in ipairs(layers_to_add) do
+    local layer, shift = table.deepcopy(original), original.shift or {}
+    layer.scale = (original.scale or 1) * scale
+    layer.shift = {(shift[1] or shift.x or 0) * scale + dx, (shift[2] or shift.y or 0) * scale + dy}
+    result[#result + 1] = layer
   end
-
-  return icon_layers
+  return result
 end
 
 function angelsmods.functions.modify_icon_layers(icon_layers, layer_shift, layer_scale)
@@ -95,14 +71,19 @@ local function clean_table(t)
   if type(t) ~= "table" then
     return t
   end
-  local clone = {}
-  for k, v in pairs(t or {}) do
-    t[k] = nil
-    table.insert(clone, v)
+  -- Sparse numeric keys need not be returned in layer order by pairs().
+  -- Retain the public in-place contract, including any non-numeric tail.
+  local keys, tail = {}, {}
+  for key in pairs(t) do
+    local list = type(key) == "number" and keys or tail
+    list[#list + 1] = key
   end
-  for i, v in ipairs(clone) do
-    t[i] = v
+  table.sort(keys)
+  local rows = {}
+  for _, list in ipairs({keys, tail}) do
+    for _, key in ipairs(list) do rows[#rows + 1], t[key] = t[key], nil end
   end
+  for i, value in ipairs(rows) do t[i] = value end
   return t
 end
 angelsmods.functions.clean_ingredient_list = clean_table
@@ -291,60 +272,81 @@ local icon_tints_table = {
   Fm = {{179, 031, 186}}, Md = {{179, 013, 166}}, No = {{189, 013, 135}}, Lr = {{199, 000, 102}}, Rf = {{204, 000, 089}}, Db = {{209, 000, 079}}, Sg = {{217, 000, 069}}, Bh = {{224, 000, 056}}, 
   Hs = {{230, 000, 046}}, Mt = {{235, 000, 038}}, }]]
 
-local function get_molecule_codes(molec_formula)
-  local orig = molec_formula
-  local string_codes = {} --subtables of tint codes eg. {{form = Ws ,amount = 12},}
-  while string.len(molec_formula) > 0 do
-    --take first segment (or throw error) and trim each code off and repeat until empty or error
-    local trim = 1 --always trim at least 1 per code
-    if string.find(molec_formula, "^%u%l%d+") == 1 then --Two letter code with number
-      table.insert(string_codes, {
-        form = string.sub(molec_formula, 1, 2),
-        amount = tonumber(string.sub(molec_formula, string.find(molec_formula, "%d+"))),
-      })
-      trim = string.len(tostring(string_codes[#string_codes].amount)) + 1
-    elseif string.find(molec_formula, "^%u%l") == 1 then --Two letter code without number
-      table.insert(string_codes, { form = string.sub(molec_formula, 1, 2), amount = 1 }) --no amount-default 1
-    elseif string.find(molec_formula, "^%u%d+") == 1 then --One letter code with number
-      table.insert(string_codes, {
-        form = string.sub(molec_formula, 1, 1),
-        amount = tonumber(string.sub(molec_formula, string.find(molec_formula, "%d+"))),
-      })
-      trim = string.len(tostring(string_codes[#string_codes].amount)) + 1
-    elseif string.find(molec_formula, "^%u") == 1 then --One letter code without number
-      table.insert(string_codes, { form = string.sub(molec_formula, 1, 1), amount = 1 }) --no amount-default 1
-    else --none of the above segments
-      error(
-        "Не удалось определить следующий код строки в '"
-          .. (molec_formula or "")
-          .. " исходного кода "
-          .. orig
-          .. "'. Пожалуйста, сообщите об этом команде разработчиков Angel's."
-      )
+local function get_molecule_codes(formula)
+  -- Use the matched byte range, not the length of a round-tripped number.
+  local codes, pos = {}, 1
+  while pos <= #formula do
+    local first, last, symbol, count = formula:find("(%u%l?)(%d*)", pos)
+    if first ~= pos then
+      error("Не удалось определить следующий код строки в '" .. formula:sub(pos) .. " исходного кода " .. formula
+        .. "'. Пожалуйста, сообщите об этом команде разработчиков Angel's.")
     end
-    --trim string correctly
-    local symbol = string_codes[#string_codes].form
-    trim = trim + string.len(symbol)
-    molec_formula = string.sub(molec_formula, trim)
+    codes[#codes + 1] = {form = symbol, amount = tonumber(count) or 1}
+    pos = last + 1
   end
-  return string_codes
+  return codes
+end
+
+local function molecule_badge(input, default_size)
+  if not input then return end
+  local layer = type(input) == "table" and table.deepcopy(input) or {icon = input}
+  layer.icon = layer.icon or layer[1]
+  if type(layer.icon) ~= "string" then layer.icon, layer.icon_size = void_icon, 32 end
+  layer.icon_size = layer.icon_size or layer[2] or default_size
+  layer.shift = layer.shift or layer[3] or {-10, -10}
+  layer.scale = layer.scale or layer[4] or 15 / layer.icon_size
+  layer.tint = layer.tint or layer[5]
+  for i = 1, 5 do layer[i] = nil end
+  return layer
+end
+
+local function molecule_tints(input)
+  if type(input) == "string" then
+    local codes = get_molecule_codes(input)
+    local function shade(index)
+      local code = codes[index] or codes[#codes]
+      local palette = code and icon_tints_table[code.form]
+      if palette then return unify_tint(palette[index] or palette[1]) end
+    end
+    return {top = shade(1), mid = shade(2), bot = shade(3)}
+  end
+  if type(input) ~= "table" then return {} end
+  return {top = unify_tint(input.top or input[1]), mid = unify_tint(input.mid or input[2]), bot = unify_tint(input.bot or input[3])}
+end
+
+local function viscous_tints(input)
+  if type(input) ~= "table" then return {} end
+  local result = {
+    top = unify_tint(input.top or input[1]), top_mask = unify_tint(input.top_mask or input[3]),
+    bot_mask = unify_tint(input.bot_mask or input[4]),
+  }
+  local left, right = input.bot_left or input[2], input.bot_right or input[5]
+  if left and right then
+    result.bot_left, result.bot_right = unify_tint(left), unify_tint(right)
+  else
+    result.bot = unify_tint(left or right or input.bot)
+  end
+  return result
 end
 
 local function create_recipe_molecule_icons(molecules_icon, molecules_shift, molecules_scale)
-  molecules_icon = clean_table(molecules_icon) or {}
+  -- Compact into a new list: callers can reuse the same molecule table for
+  -- the bottom and top rows and for more than one recipe.
+  local inputs = {}
+  for index, value in pairs(molecules_icon or {}) do inputs[index] = value end
+  molecules_icon = {}
+  for _, value in ipairs(clean_table(inputs)) do
+    if type(value) == "table" then
+      molecules_icon[#molecules_icon + 1] = table.deepcopy(value)
+    else
+      local icons = get_icons(value)
+      molecules_icon[#molecules_icon + 1] = icons == void_icon and value or table.deepcopy(icons)
+    end
+  end
   molecules_shift = molecules_shift or { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } }
   molecules_scale = molecules_scale or (10.24 / 32) -- assume base 64 size, scaled by 0.5
 
-  for molecule_index, molecule_icon in pairs(molecules_icon) do
-    if
-      type(molecule_icon) ~= "table"
-      and get_icons(molecule_icon) ~= "__angelsrefininggraphics__/graphics/icons/void.png"
-    then
-      molecules_icon[molecule_index] = util.table.deepcopy(get_icons(molecule_icon))
-    end
-  end
-
-  for molecule_index, molecule_icon in pairs(molecules_icon) do
+  for molecule_index, molecule_icon in ipairs(molecules_icon) do
     if type(molecule_icon) ~= "table" then
       molecules_icon[molecule_index] = {
         {
@@ -353,7 +355,7 @@ local function create_recipe_molecule_icons(molecules_icon, molecules_shift, mol
         },
       }
     elseif type(molecule_icon[1]) ~= "table" then
-      local mi = util.table.deepcopy(molecule_icon)
+      local mi = molecule_icon
       molecules_icon[molecule_index] = {
         {
           icon = mi.icon or mi[1] or nil,
@@ -382,8 +384,8 @@ local function create_recipe_molecule_icons(molecules_icon, molecules_shift, mol
     else
       for molecule_icon_layer_index, molecule_icon_layer in pairs(molecule_icon) do
         if not molecule_icon_layer.icon_size then
-          molecules_icon[molecule_index][molecule_icon_layer_index].icon_size = 64
-          molecules_icon[molecule_index][molecule_icon_layer_index].scale = 0.5
+          molecule_icon_layer.icon_size = 64
+          molecule_icon_layer.scale = molecule_icon_layer.scale or 0.5
         end
       end
     end
@@ -391,76 +393,23 @@ local function create_recipe_molecule_icons(molecules_icon, molecules_shift, mol
 
     -- now shift this icon to its correct position
     local molecule_shift = molecules_shift[molecule_index] or { 0, 0 }
-    local molecule_scale = molecules_scale
-    for layer_index, layer in pairs(molecule_icon) do
-      layer.scale = layer.scale or 1
-      layer.shift = { (layer.shift or {})[1] or 0, (layer.shift or {})[2] or 0 }
-
+    for _, layer in pairs(molecule_icon) do
+      local shift = layer.shift or {}
       layer.shift = {
-        layer.shift[1] * molecule_scale + molecule_shift[1],
-        layer.shift[2] * molecule_scale + molecule_shift[2],
+        (shift[1] or shift.x or 0) * molecules_scale + (molecule_shift[1] or molecule_shift.x or 0),
+        (shift[2] or shift.y or 0) * molecules_scale + (molecule_shift[2] or molecule_shift.y or 0),
       }
-      layer.scale = layer.scale * molecule_scale
-
-      molecule_icon[layer_index].scale = layer.scale
-      molecule_icon[layer_index].shift = layer.shift
+      layer.scale = (layer.scale or 1) * molecules_scale
     end
     molecules_icon[molecule_index] = clean_table(molecule_icon)
   end
-
-  return clean_table(molecules_icon)
+  return molecules_icon
 end
 
 -- CREATE GAS FLUID ICONS (NOT FOR RECIPES)
 function angelsmods.functions.create_gas_fluid_icon(molecule_icon, tints)
-  -- molecule_icon can be a string (assumes icon_size 32)
-  -- or be a table with size defined
-  if molecule_icon then
-    if type(molecule_icon) ~= "table" then
-      molecule_icon = {
-        icon = molecule_icon,
-        icon_size = 32,
-      }
-    else
-      molecule_icon.icon = molecule_icon.icon or molecule_icon[1] or nil
-      if molecule_icon.icon then
-        molecule_icon.icon_size = molecule_icon.icon_size or molecule_icon[2] or 32
-      else
-        --something is wrong here but we need to return something
-        molecule_icon.icon = "__angelsrefininggraphics__/graphics/icons/void.png"
-        molecule_icon.icon_size = 32
-      end
-    end
-
-    molecule_icon.shift = molecule_icon.shift or molecule_icon[3] or { -10, -10 }
-    molecule_icon.scale = molecule_icon.scale or molecule_icon[4] or 15 / molecule_icon.icon_size
-
-    molecule_icon[1] = nil
-    molecule_icon[2] = nil
-    molecule_icon[3] = nil
-    molecule_icon[4] = nil
-  else
-    molecule_icon = nil
-  end
-
-  -- tints is a table of 3 tints, for the top, mid and bot section,
-  -- allows a string of max 3 characters for default tints
-  if tints then
-    if type(tints) ~= "table" then
-      local reference = get_molecule_codes(tints)
-      tints = {
-        top = unify_tint(icon_tints_table[(reference[1] or { form = "unknown" }).form][1] or {}),
-        mid = unify_tint(icon_tints_table[(reference[2] or { form = "unknown" }).form][2] or {}),
-        bot = unify_tint(icon_tints_table[(reference[3] or { form = "unknown" }).form][3] or {}),
-      }
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.mid = unify_tint(tints.mid or tints[2] or nil)
-      tints.bot = unify_tint(tints.bot or tints[3] or nil)
-    end
-  else
-    tints = {}
-  end
+  molecule_icon = molecule_badge(molecule_icon, 32)
+  tints = molecule_tints(tints)
 
   return {
     {
@@ -503,25 +452,7 @@ function angelsmods.functions.create_gas_recipe_icon(bot_molecules_icon, tints, 
   bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
   top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
 
-  -- tints is a table of 3 tints, for the top, mid and bot section,
-  -- uses the get_molecule_codes for default tints
-  if tints then
-    if type(tints) ~= "table" then
-      local reference = get_molecule_codes(tints)
-      tints = {
-        top = unify_tint(icon_tints_table[(reference[1] or { form = "unknown" }).form][1] or {}),
-        mid = unify_tint(icon_tints_table[(reference[2] or { form = "unknown" }).form][2] or {}),
-        bot = unify_tint(icon_tints_table[(reference[3] or { form = "unknown" }).form][3] or {}),
-      }
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.mid = unify_tint(tints.mid or tints[2] or nil)
-      tints.bot = unify_tint(tints.bot or tints[3] or nil)
-    end
-  else
-    tints = {}
-  end
-
+  tints = molecule_tints(tints)
   local recipe_icons = {
     {
       -- base layer required for background shadow
@@ -564,24 +495,7 @@ end
 
 -- CREATE GAS TECH ICONS
 function angelsmods.functions.create_gas_tech_icon(tints)
-  -- tints is a table of 3 tints, for the top, mid and bot section,
-  -- uses the get_molecule_codes for default tints
-  if tints then
-    if type(tints) ~= "table" then
-      local reference = get_molecule_codes(tints)
-      tints = {
-        top = unify_tint(icon_tints_table[(reference[1] or { form = "unknown" }).form][1] or {}),
-        mid = unify_tint(icon_tints_table[(reference[2] or { form = "unknown" }).form][2] or {}),
-        bot = unify_tint(icon_tints_table[(reference[3] or { form = "unknown" }).form][3] or {}),
-      }
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.mid = unify_tint(tints.mid or tints[2] or nil)
-      tints.bot = unify_tint(tints.bot or tints[3] or nil)
-    end
-  else
-    tints = {}
-  end
+  tints = molecule_tints(tints)
 
   return {
     {
@@ -614,56 +528,8 @@ end
 
 -- CREATE LIQUID FLUID ICONS (NOT FOR RECIPES)
 function angelsmods.functions.create_liquid_fluid_icon(molecule_icon, tints)
-  -- molecule_icon can be a string (assumes icon_size 64)
-  -- or be a table with size defined
-  if molecule_icon then
-    if type(molecule_icon) ~= "table" then
-      molecule_icon = {
-        icon = molecule_icon,
-        icon_size = 64,
-      }
-    else
-      molecule_icon.icon = molecule_icon.icon or molecule_icon[1] or nil
-      if molecule_icon.icon then
-        molecule_icon.icon_size = molecule_icon.icon_size or molecule_icon[2] or 64
-      else
-        --something is wrong here but we need to return something
-        molecule_icon.icon = "__angelsrefininggraphics__/graphics/icons/void.png"
-        molecule_icon.icon_size = 32
-      end
-    end
-
-    molecule_icon.shift = molecule_icon.shift or molecule_icon[3] or { -10, -10 }
-    molecule_icon.scale = molecule_icon.scale or molecule_icon[4] or 15 / molecule_icon.icon_size
-    molecule_icon.tint = molecule_icon.tint or molecule_icon[5] or nil
-
-    molecule_icon[1] = nil
-    molecule_icon[2] = nil
-    molecule_icon[3] = nil
-    molecule_icon[4] = nil
-    molecule_icon[5] = nil
-  else
-    molecule_icon = nil
-  end
-
-  -- tints is a table of 3 tints, for the top, mid and bot section,
-  -- uses the get_molecule_codes for default tints
-  if tints then
-    if type(tints) ~= "table" then
-      local reference = get_molecule_codes(tints)
-      tints = {
-        top = unify_tint(icon_tints_table[(reference[1] or { form = "unknown" }).form][1] or {}),
-        mid = unify_tint(icon_tints_table[(reference[2] or { form = "unknown" }).form][2] or {}),
-        bot = unify_tint(icon_tints_table[(reference[3] or { form = "unknown" }).form][3] or {}),
-      }
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.mid = unify_tint(tints.mid or tints[2] or nil)
-      tints.bot = unify_tint(tints.bot or tints[3] or nil)
-    end
-  else
-    tints = {}
-  end
+  molecule_icon = molecule_badge(molecule_icon, 64)
+  tints = molecule_tints(tints)
 
   return {
     {
@@ -706,25 +572,7 @@ function angelsmods.functions.create_liquid_recipe_icon(bot_molecules_icon, tint
   bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
   top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
 
-  -- tints is a table of 3 tints, for the top, mid and bot section,
-  -- uses the get_molecule_codes for default tints
-  if tints then
-    if type(tints) ~= "table" then
-      local reference = get_molecule_codes(tints)
-      tints = {
-        top = unify_tint(icon_tints_table[(reference[1] or { form = "unknown" }).form][1] or {}),
-        mid = unify_tint(icon_tints_table[(reference[2] or { form = "unknown" }).form][2] or {}),
-        bot = unify_tint(icon_tints_table[(reference[3] or { form = "unknown" }).form][3] or {}),
-      }
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.mid = unify_tint(tints.mid or tints[2] or nil)
-      tints.bot = unify_tint(tints.bot or tints[3] or nil)
-    end
-  else
-    tints = {}
-  end
-
+  tints = molecule_tints(tints)
   local recipe_icons = {
     {
       -- base layer required for background shadow
@@ -767,61 +615,8 @@ end
 
 -- CREATE VISCOUS LIQUID FLUID ICONS (NOT FOR RECIPES)
 function angelsmods.functions.create_viscous_liquid_fluid_icon(molecule_icon, tints, disable_shift)
-  -- molecule_icon can be a string (assumes icon_size 64)
-  -- or be a table with size defined
-  if molecule_icon then
-    if type(molecule_icon) ~= "table" then
-      molecule_icon = {
-        icon = molecule_icon,
-        icon_size = 64,
-      }
-    else
-      molecule_icon.icon = molecule_icon.icon or molecule_icon[1] or nil
-      if molecule_icon.icon then
-        molecule_icon.icon_size = molecule_icon.icon_size or molecule_icon[2] or 64
-      else
-        --something is wrong here but we need to return something
-        molecule_icon.icon = "__angelsrefininggraphics__/graphics/icons/void.png"
-        molecule_icon.icon_size = 32
-      end
-    end
-
-    molecule_icon.shift = molecule_icon.shift or molecule_icon[3] or { -10, -10 }
-    molecule_icon.scale = molecule_icon.scale or molecule_icon[4] or 15 / molecule_icon.icon_size
-
-    molecule_icon[1] = nil
-    molecule_icon[2] = nil
-    molecule_icon[3] = nil
-    molecule_icon[4] = nil
-  else
-    molecule_icon = nil
-  end
-
-  -- tints is a table of 5 tints, for the top, bot_left top_mask, bot_mask, bot_right,
-  -- if bot_left is present, but not bot_right (nil), then both bottom sides will have
-  -- the same tint as defined in bot_left
-  if tints then
-    if type(tints) ~= "table" then
-      tints = {}
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.bot_left = unify_tint(tints.bot_left or tints[2] or nil)
-      tints.bot_right = unify_tint(tints.bot_right or tints[5] or nil)
-
-      tints.top_mask = unify_tint(tints.top_mask or tints[3] or nil)
-      tints.bot_mask = unify_tint(tints.bot_mask or tints[4] or nil)
-
-      if tints.bot_left and tints.bot_right then
-        tints.bot = nil
-      else
-        tints.bot = tints.bot_left or tints.bot_right or nil
-        tints.bot_left = nil
-        tints.bot_right = nil
-      end
-    end
-  else
-    tints = {}
-  end
+  molecule_icon = molecule_badge(molecule_icon, 64)
+  tints = viscous_tints(tints)
 
   return clean_table({
     (tints.bot or tints.bot_left or tints.bot_right or tints.bot_mask) and {
@@ -885,77 +680,9 @@ function angelsmods.functions.create_viscous_liquid_recipe_icon(bot_molecules_ic
   bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
   top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
 
-  -- tints is a table of 5 tints, for the top, bot_left top_mask, bot_mask, bot_right,
-  -- if bot_left is present, but not bot_right (nil), then both bottom sides will have
-  -- the same tint as defined in bot_left
-  if tints then
-    if type(tints) ~= "table" then
-      tints = {}
-    else
-      tints.top = unify_tint(tints.top or tints[1] or nil)
-      tints.bot_left = unify_tint(tints.bot_left or tints[2] or nil)
-      tints.bot_right = unify_tint(tints.bot_right or tints[5] or nil)
-
-      tints.top_mask = unify_tint(tints.top_mask or tints[3] or nil)
-      tints.bot_mask = unify_tint(tints.bot_mask or tints[4] or nil)
-
-      if tints.bot_left and tints.bot_right then
-        tints.bot = nil
-      else
-        tints.bot = tints.bot_left or tints.bot_right or nil
-        tints.bot_left = nil
-        tints.bot_right = nil
-      end
-    end
-  else
-    tints = {}
-  end
-
-  local recipe_icons = {
-    (tints.bot or tints.bot_left or tints.bot_right or tints.bot_mask) and {
-      -- base layer required for background shadow
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-base.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = { r = 0.25, g = 0.25, b = 0.25, a = 0.7 },
-    } or nil,
-    tints.bot and {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-bot.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = tints.bot,
-    } or nil,
-    tints.bot_left and {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-bot-left.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = tints.bot_left,
-    } or nil,
-    tints.bot_left and {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-bot-right.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = tints.bot_right,
-    } or nil,
-    tints.bot_mask and {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-bot-mask.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = tints.bot_mask,
-    } or nil,
-    {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-top.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = tints.top,
-    },
-    tints.top_mask and {
-      icon = "__angelsrefininggraphics__/graphics/icons/angels-liquid/liquid-viscous-item-top-mask.png",
-      icon_size = 256,
-      scale = 32 / 256,
-      tint = tints.top_mask,
-    } or nil,
-  }
+  -- Compact optional layers before appending badges; # on a sparse array
+  -- can select a hole in the middle and overwrite a later mask.
+  local recipe_icons = angelsmods.functions.create_viscous_liquid_fluid_icon(nil, tints, true)
   for _, bot_molecule_icon in pairs(bot_molecules_icon) do
     for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
       table.insert(recipe_icons, bot_molecule_icon_layer)
@@ -1028,7 +755,8 @@ function angelsmods.functions.create_solid_recipe_icon(bot_molecules_icon, solid
   bot_molecules_icon = create_recipe_molecule_icons(bot_molecules_icon, { { -11.5, 12 }, { 11.5, 12 }, { 0, 12 } })
   top_molecules_icon = create_recipe_molecule_icons(top_molecules_icon, { { -11.5, -12 }, { 11.5, -12 }, { 0, -12 } })
 
-  local recipe_icons = util.table.deepcopy(get_icons(solid_item_name))
+  local icons = get_icons(solid_item_name)
+  local recipe_icons = icons == void_icon and {{icon = void_icon, icon_size = 32}} or table.deepcopy(icons)
 
   for _, bot_molecule_icon in pairs(bot_molecules_icon) do
     for _, bot_molecule_icon_layer in pairs(bot_molecule_icon) do
@@ -1043,78 +771,37 @@ function angelsmods.functions.create_solid_recipe_icon(bot_molecules_icon, solid
   return recipe_icons
 end
 
-function angelsmods.functions.get_fluid_recipe_tint(fluid_name)
-  -- returns a crafting_machine_tint depending on the fluid color
-  local fluid = data.raw.fluid[fluid_name]
-  return fluid
-      and {
-        primary = {
-          r = fluid.base_color.r or 0,
-          g = fluid.base_color.g or 0,
-          b = fluid.base_color.b or 0,
-          a = 185 / 255,
-        },
-        secondary = {
-          r = fluid.flow_color.r or 0,
-          g = fluid.flow_color.g or 0,
-          b = fluid.flow_color.b or 0,
-          a = 185 / 255,
-        },
-      }
-    or nil
+local function recipe_tint(color, alpha, keep_alpha)
+  if not color then return end
+  local tint = unify_tint(color)
+  if not keep_alpha or (color.a == nil and color[4] == nil) then tint.a = alpha end
+  return tint
 end
 
+function angelsmods.functions.get_fluid_recipe_tint(fluid_name)
+  local fluid = data.raw.fluid[fluid_name]
+  if fluid then
+    return {primary = recipe_tint(fluid.base_color, 185 / 255), secondary = recipe_tint(fluid.flow_color, 185 / 255)}
+  end
+end
+
+local tint_keys = {"primary", "secondary", "tertiary", "quaternary"}
 function angelsmods.functions.get_recipe_tints(layers, opacity)
-  --can parse direct colours or search for items (currently only works for multiple fluids)
+  -- Keep gaps between layers. Normalise array and named colours on a private
+  -- table, never writing opacity back to a shared ore or fluid palette.
   local tints = {}
-  local opacity = opacity or 185 / 255
-  local alpha = opacity > 1 and opacity / 255 or opacity
-  for index, name in pairs(layers) do
-    if type(name) == "table" then
-      tints[index] = name
-      --ammend alpha
-      tints[index].a = opacity
-        or (
-          tints[index].a and tints[index].a --if alpha, maintain
-          or ((tints[index].r < 1 and tints[index].g < 1) and alpha or alpha * 255)
-        )
-    elseif name == nil then --skip
-    elseif type(name) == "string" then
-      --search through items and fluids
-      local found = ""
-      for _, type in pairs({
-        "fluid",--[[,"item"]]
-      }) do
-        if data.raw[type][name] then
-          local base = data.raw[type][name]
-          tints[index] = {
-            r = base.base_color.r or 0,
-            g = base.base_color.g or 0,
-            b = base.base_color.b or 0,
-            a = base.base_color.a --if alpha, maintain
-              or (
-                ((base.base_color.r or base.base_color[1]) < 1 and (base.base_color.g or base.base_color[2]) < 1)
-                  and alpha
-                or alpha * 255
-              ),
-          }
-          break
-        end
-      end
+  local alpha = opacity or 185 / 255
+  if alpha > 1 then alpha = alpha / 255 end
+  for index, key in ipairs(tint_keys) do
+    local source = layers[index]
+    if type(source) == "table" then
+      tints[key] = recipe_tint(source, alpha)
+    elseif type(source) == "string" then
+      local fluid = data.raw.fluid[source]
+      if fluid then tints[key] = recipe_tint(fluid.base_color, alpha, true) end
     end
   end
-  return {
-    primary = (layers[1] ~= nil) and tints[1] or nil,
-    secondary = (layers[2] ~= nil) and tints[2] or nil,
-    tertiary = (layers[3] ~= nil) and tints[3] or nil,
-    quaternary = (layers[4] ~= nil) and tints[4] or nil,
-    --[[quinary = (layers[5] ~= nil) and tints[5] or nil, --this and the remaining ones are not currently supported by base game
-    senary = (layers[6] ~= nil) and tints[6] or nil,
-    septenary = (layers[7] ~= nil) and tints[7] or nil,
-    octanry = (layers[8] ~= nil) and tints[8] or nil,
-    nonary = (layers[9] ~= nil) and tints[9] or nil,
-    denary = (layers[10] ~= nil) and tints[10] or nil]]
-  }
+  return tints
 end
 
 --COMPARES ARGUMENT (ARG) AGAINST A TABLE (EXCEP), RETURNS FALSE IF ARG == EXCEP ELSE TRUE
@@ -1130,86 +817,8 @@ end
 -- FLUID FLOW AND RECIPE COLOUR FUNCTIONS -------------------------------------
 -------------------------------------------------------------------------------
 --the following functions were gratefully donated by @Maxreader on Discord
-local function isColor(input)
-  if type(input) ~= "table" then
-    return nil
-  end
-  local length = table_size(input)
-  if length ~= 3 and length ~= 4 then
-    return nil
-  end
-  local is_small = true
-  for _, v in pairs(input) do
-    if v > 1 then
-      is_small = false
-      break
-    end
-  end
-  if not is_small then
-    for k, v in pairs(input) do
-      input[k] = v / 255
-    end
-  end
-  local color = {
-    r = input.r or input[1],
-    g = input.g or input[2],
-    b = input.b or input[3],
-    a = input.a or input[4] or 1,
-  }
-  return color
-end
-
-local function findRGB(inputString)
-  if type(inputString) ~= "string" then
-    return nil
-  end
-  if inputString:find("%a") then
-    return nil
-  end
-  local rawColor = util.split(inputString:gsub("%D", " "), " ")
-  if #rawColor < 3 then
-    return nil
-  end
-  local color = {}
-  for k, v in pairs(rawColor) do
-    color[k] = v / 255
-  end
-  return {
-    r = color[1],
-    g = color[2],
-    b = color[3],
-    a = color[4] or 1,
-  }
-end
-
---modified version of util.color provided by API
-local function findHex(hex)
-  if type(hex) ~= "string" then
-    return nil
-  end
-  if hex:find("%X") or #hex > 8 or #hex == 5 or #hex == 7 then
-    return nil
-  end
-
-  local function h(i, j)
-    return j and tonumber("0x" .. hex:sub(i, j)) / 255 or tonumber("0x" .. hex:sub(i, i)) / 15
-  end
-
-  hex = hex:gsub("#", "")
-  return #hex == 6 and { r = h(1, 2), g = h(3, 4), b = h(5, 6) }
-    or #hex == 3 and { r = h(1), g = h(2), b = h(3) }
-    or #hex == 8 and { r = h(1, 2), g = h(3, 4), b = h(5, 6), a = h(7, 8) }
-    or #hex == 4 and { r = h(1), g = h(2), b = h(3), a = h(4) }
-    or #hex == 2 and { r = h(1, 2), g = h(1, 2), b = h(1, 2) }
-    or #hex == 1 and { r = h(1), g = h(1), b = h(1) }
-    or { r = 1, g = 1, b = 1 }
-end
-
-local function toColor(color)
-  return isColor(color) or findHex(color) or findRGB(color) or { r = 0, g = 0, b = 0, a = 1 }
-end
+-- The only caller supplies a normalised RGB table, not text or byte values.
 local function RGBtoHSV(color)
-  color = toColor(color)
   local r, g, b = color.r, color.g, color.b
   local max = math.max(r, g, b)
   local min = math.min(r, g, b)
@@ -1228,7 +837,7 @@ local function RGBtoHSV(color)
     h = h + 360
   end
   local v = max
-  local s = range / max
+  local s = max == 0 and 0 or range / max
   return {
     h = h,
     s = s,
@@ -1238,7 +847,7 @@ local function RGBtoHSV(color)
 end
 
 local function HSVtoRGB(color)
-  local h, s, v, a = color.h, color.s, color.v, color.a
+  local h, s, v = color.h, color.s, color.v
   local function f(n)
     local k = (n + h / 60) % 6
     return v - v * s * math.max(math.min(k, 4 - k, 1), 0)
@@ -1251,85 +860,47 @@ local function HSVtoRGB(color)
   }
 end
 
-local function rgb_fetch(chemical_formula)
-  local rgb = {}
-  local codes = get_molecule_codes(chemical_formula)
-  for i = 1, #codes do
-    local tint_table = icon_tints_table[codes[i].form]
-    if tint_table then
-      rgb[i] = #tint_table <= i and tint_table[i] or tint_table[1]
-    else
-      rgb[i] = { 0, 0, 0 }
+local function blend(codes)
+  if #codes == 2 then
+    local carbon, hydrogen = codes[1], codes[2]
+    if carbon.form == "H" then carbon, hydrogen = hydrogen, carbon end
+    if carbon.form == "C" and hydrogen.form == "H" and carbon.amount > 0 then
+      local ratio = (hydrogen.amount / 12) / (carbon.amount / 8)
+      local intensity = ((ratio / 4) ^ 2.2) / 0.41
+      local value = 1 / (1 + 2 ^ (-20 * (intensity - 0.25)))
+      return {r = value, g = value, b = value}
     end
   end
-  return rgb
+  local r, g, b, total = 0, 0, 0, 0
+  for i, code in ipairs(codes) do
+    local palette = icon_tints_table[code.form]
+    -- Fluid shading uses the final swatch in its corresponding slot and
+    -- the primary swatch elsewhere. Icon layering has a separate palette.
+    local color = palette and (i == #palette and palette[i] or palette[1])
+    local weight = code.amount * (color and color[4] or 1)
+    if color then
+      r = r + (color[1] / 255) ^ 2 * weight
+      g = g + (color[2] / 255) ^ 2 * weight
+      b = b + (color[3] / 255) ^ 2 * weight
+    end
+    total = total + weight
+  end
+  if total == 0 then return {r = 0, g = 0, b = 0, a = 1} end
+  local hsv = RGBtoHSV({r = math.sqrt(r / total), g = math.sqrt(g / total), b = math.sqrt(b / total)})
+  hsv.v = 0.8 * hsv.v
+  hsv.s = 1 - 0.60 * (1 - hsv.s)
+  return HSVtoRGB(hsv)
 end
 
-local function total_shade(chemical_formula)
-  local change = 0
-  local array = get_molecule_codes(chemical_formula)
-  for i = 1, #array do
-    change = change + array[i].amount
-  end
-  return change
+function angelsmods.functions.fluid_color(formula)
+  return blend(get_molecule_codes(formula))
 end
 
-function angelsmods.functions.fluid_color(chemical_formula) --color blending based on a general chemical formula
-  local color = {}
-  local arrays = get_molecule_codes(chemical_formula)
-  local lettering, multi, rgb = {}, {}, {}
-  for i = 1, #arrays do
-    table.insert(lettering, arrays[i].form)
-    table.insert(multi, arrays[i].amount)
-    --table.insert(rgb, arrays[i].rgb)
-  end
-  rgb = rgb_fetch(chemical_formula)
-  --local rgb = formula_extraction_1a(chemical_formula)--formula_extraction_1(chemical_formula)
-  --local multi = formula_extraction_2(chemical_formula)
-  --should only consist of the first 3 items, with an optional 4th
-  local red, green, blue, alpha, comb = 0, 0, 0, 0, 0
-  local ave_denom = #rgb
-  if
-    ave_denom == 2
-    and (
-      (rgb[1] == icon_tints_table["C"][1] and rgb[2] == icon_tints_table["H"][1])
-      or (rgb[1] == icon_tints_table["H"][1] and rgb[2] == icon_tints_table["C"][1])
-    )
-  then
-    -- Hydrocarbon only
-    local m_c = tonumber(multi[1]) / 8
-    local m_h = tonumber(multi[2]) / 12
-    local value = ((m_h / m_c / 4) ^ 2.2) / 0.41
-    local function sigmoid(x, b, c) --more maxreader madness :D
-      return 1 / (1 + 2 ^ (-b * (x + c)))
-    end
-    value = sigmoid(value, 20, -0.25)
-    for i, j in pairs({ "r", "g", "b" }) do
-      color[j] = value
-    end
-  else --everything else
-    for i, colour in pairs(rgb) do
-      alpha = colour[4] or 1
-      red = red + ((colour[1] / 255) ^ 2 * tonumber(multi[i]) * alpha)
-      green = green + ((colour[2] / 255) ^ 2 * tonumber(multi[i]) * alpha)
-      blue = blue + ((colour[3] / 255) ^ 2 * tonumber(multi[i]) * alpha)
-      comb = comb + tonumber(multi[i] * alpha)
-    end
-    color = { r = math.sqrt(red / comb), g = math.sqrt(green / comb), b = math.sqrt(blue / comb), a = 1 }
-    --normalise
-    local HSV = RGBtoHSV(color)
-    HSV.v = 0.8 * HSV.v
-    HSV.s = 1 - 0.60 * (1 - HSV.s)
-    color = HSVtoRGB(HSV)
-  end
-  return color
-end
-
-function angelsmods.functions.flow_color(chemical_formula) --makes it lighter by some margin
-  local change = total_shade(chemical_formula) * 6
-  local chemical_formula = chemical_formula .. "H" .. change --table.insert(chemical_formula,"H"..change)
-  local color = angelsmods.functions.fluid_color(chemical_formula)
-  return color
+function angelsmods.functions.flow_color(formula)
+  local codes, amount = get_molecule_codes(formula), 0
+  for _, code in ipairs(codes) do amount = amount + code.amount end
+  codes[#codes + 1] = {form = "H", amount = amount * 6}
+  return blend(codes)
 end
 
 -------------------------------------------------------------------------------
@@ -1424,13 +995,15 @@ function angelsmods.functions.add_flag(entity, flag) -- Adds a flag to an item/f
     return
   end
 
-  for _, type in pairs({ "item", "tool", "item-with-entity-data", "fluid" }) do --list of things to hide
-    local to_add = data.raw[type][entity] or nil
-    if to_add then
-      if to_add.flags then
-        table.insert(to_add.flags, flag)
-      else
-        to_add.flags = { flag }
+  for _, kind in ipairs({ "item", "tool", "item-with-entity-data", "fluid" }) do
+    local prototype = data.raw[kind] and data.raw[kind][entity]
+    if prototype then
+      local found = false
+      for _, current in ipairs(prototype.flags or {}) do if current == flag then found = true; break end end
+      if not found then
+        local flags = table.deepcopy(prototype.flags or {})
+        flags[#flags + 1] = flag
+        prototype.flags = flags
       end
     end
   end
@@ -1450,15 +1023,14 @@ function angelsmods.functions.remove_flag(entity, flag_to_remove) -- Removes a f
     return
   end
 
-  for _, type in pairs({ "item", "tool", "item-with-entity-data", "fluid" }) do
-    local to_remove = data.raw[type][entity]
-    if to_remove and to_remove.flags then
-      for i, f in pairs(to_remove.flags) do
-        if f == flag_to_remove then
-          table.remove(to_remove.flags, i)
-          break
-        end
+  for _, kind in ipairs({ "item", "tool", "item-with-entity-data", "fluid" }) do
+    local prototype = data.raw[kind] and data.raw[kind][entity]
+    if prototype and prototype.flags then
+      local flags = {}
+      for _, flag in ipairs(prototype.flags) do
+        if flag ~= flag_to_remove then flags[#flags + 1] = flag end
       end
+      if #flags ~= #prototype.flags then prototype.flags = flags end
     end
   end
 end
@@ -1466,6 +1038,15 @@ end
 -------------------------------------------------------------------------------
 -- HIDE / UNHIDE --------------------------------------------------------------
 -------------------------------------------------------------------------------
+-- A fluid alias need not retire an unrelated item of the same name.
+function angelsmods.functions.hide_fluid(name)
+  local fluid = data.raw.fluid[name]
+  if not fluid then return end
+  fluid.hidden = true
+  angelsmods.functions.disable_barreling_recipes(name)
+  angelsmods.functions.OV.disable_recipe({"void-" .. name, "angels-water-void-" .. name, "angels-chemical-void-" .. name})
+end
+
 function angelsmods.functions.hide(entity)
   if type(entity) == "table" then
     for _, ent in pairs(entity) do
@@ -1475,36 +1056,25 @@ function angelsmods.functions.hide(entity)
   end
 
   for _, type in pairs({ "item", "tool", "item-with-entity-data", "fluid" }) do --list of things to hide
-    local to_add = data.raw[type][entity] or nil
+    local to_add = data.raw[type] and data.raw[type][entity]
     if to_add then
-      to_add.hidden = true
-      if type == "fluid" then --also remove barrel if a fluid
-        angelsmods.functions.disable_barreling_recipes(entity)
-
-        -- disable bob's voiding recipe
-        angelsmods.functions.OV.disable_recipe("void-" .. entity)
-
-        -- ...and angel's voiding recipe(s)
-        for _, void_category in pairs({ "water", "chemical" }) do
-          angelsmods.functions.OV.disable_recipe("angels-" .. void_category .. "-void-" .. entity)
-        end
-      end
+      if type == "fluid" then angelsmods.functions.hide_fluid(entity) else to_add.hidden = true end
 
       -- hide actual (building) entity if not not just an item
       if to_add.place_result == entity then
         for _, type in pairs(building_types) do
-          to_add = data.raw[type][entity] -- entity-types...
+          to_add = data.raw[type] and data.raw[type][entity] -- entity-types...
           if to_add and not to_add.autoplace then -- do not hide entities that are autoplaced (required for editor mode)
             to_add.hidden = true
             -- also have to make sure next_upgrade is not set to this (hidden) entity
             if to_add.fast_replaceable_group then
               for _, type in pairs(building_types) do
-                for _, entity in pairs(data.raw[type]) do
+                for _, entity in pairs(data.raw[type] or {}) do
                   if
                     entity.fast_replaceable_group == to_add.fast_replaceable_group
                     and entity.next_upgrade == to_add.name
                   then
-                    entity.next_upgrade = to_add.next_upgrade
+                    entity.next_upgrade = to_add.next_upgrade ~= entity.name and to_add.next_upgrade or nil
                   end
                 end
               end
@@ -1525,7 +1095,7 @@ function angelsmods.functions.unhide(entity)
   end
 
   for _, type in pairs({ "item", "tool", "item-with-entity-data", "fluid" }) do
-    local to_remove = data.raw[type][entity]
+    local to_remove = data.raw[type] and data.raw[type][entity]
     if to_remove then
       to_remove.hidden = false
       -- THIS DOES NOT RE-ENABLE THE BARRELING RECIPES FOR THIS FLUID!
@@ -1533,7 +1103,7 @@ function angelsmods.functions.unhide(entity)
       -- actual entity if not not just an item
       if to_remove.place_result == entity then
         for _, type in pairs(building_types) do
-          to_remove = data.raw[type][entity] --entity-types...
+          to_remove = data.raw[type] and data.raw[type][entity] --entity-types...
           if to_remove then
             to_remove.hidden = false
           end
@@ -1558,37 +1128,23 @@ end
 -- MODIFY BARRELING RECIPES ---------------------------------------------------
 -------------------------------------------------------------------------------
 function angelsmods.functions.disable_barreling_recipes(fluid_to_disable)
-  angelsmods.functions.OV.disable_recipe(fluid_to_disable .. "-barrel")
-  angelsmods.functions.OV.disable_recipe("empty-" .. fluid_to_disable .. "-barrel")
-  --angelsmods.functions.OV.disable_recipe(fluid_to_disable .. "-liquid-bot")
-  --angelsmods.functions.OV.disable_recipe("empty-" .. fluid_to_disable .. "-liquid-bot")
-  angelsmods.functions.hide(fluid_to_disable .. "-barrel")
+  local full = fluid_to_disable .. "-barrel"
+  local ov = angelsmods.functions.OV
+  ov.disable_recipe({full, "empty-" .. full})
+  if data.raw.recipe["fill-" .. full] then ov.disable_recipe("fill-" .. full) end
+  if data.raw.item[full] then data.raw.item[full].hidden = true end
 end
 
 function angelsmods.functions.modify_barreling_icon()
-  local fluids_by_name
-  for _, item in pairs(data.raw.item) do
-    if item.icons and item.subgroup and string.sub(item.name, -6) == "barrel" then
-      if not fluids_by_name then
-        fluids_by_name = {}
-        for _, fluid in pairs(data.raw.fluid) do
-          if fluid.name then
-            local list = fluids_by_name[fluid.name] or {}
-            list[#list + 1] = fluid
-            fluids_by_name[fluid.name] = list
-          end
-        end
-      end
-      local matches = fluids_by_name[string.sub(item.name, 1, -8)]
-      if matches then
-        for _, fluid in ipairs(matches) do
-          if fluid.icons then
-            item.icons = util.combine_icons(item.icons, fluid.icons, { scale = 0.5, shift = { 0, 5 } }, 64)
-          elseif fluid.icon then
-            local size = fluid.icon_size or 64
-            table.insert(item.icons, {icon = fluid.icon, icon_size = size, shift = { 0, 5 }, scale = 16 / size})
-          end
-        end
+  for name, fluid in pairs(data.raw.fluid) do
+    local item = data.raw.item[name .. "-barrel"]
+    if item and item.icons and item.subgroup then
+      if fluid.icons then
+        item.icons = util.combine_icons(table.deepcopy(item.icons), table.deepcopy(fluid.icons), {scale = 0.5, shift = {0, 5}}, 64)
+      elseif fluid.icon then
+        local size, layers = fluid.icon_size or 64, table.deepcopy(item.icons)
+        layers[#layers + 1] = {icon = fluid.icon, icon_size = size, shift = {0, 5}, scale = 16 / size}
+        item.icons = layers
       end
     end
   end
@@ -1602,43 +1158,65 @@ function angelsmods.functions.get_recipe_category(recipe) -- recipe table; the m
 end
 
 function angelsmods.functions.set_recipe_category(recipe, category) -- recipe table; keeps the additional ones
-  local list = { category }
+  local list, seen = {category}, {[category] = true}
   for i, other in ipairs(recipe.categories or {}) do
-    if i > 1 and other ~= category then
-      table.insert(list, other)
-    end
+    if i > 1 and not seen[other] then list[#list + 1], seen[other] = other, true end
   end
   recipe.categories = list
 end
 
+-- A filled package is a traded item. Count it on both legs; the empty
+-- container and recirculated fluid retain their own statistics exclusions.
+local function package_index(rows, full)
+  local index
+  for i, row in ipairs(rows or {}) do
+    if (row.type or "item") == "item" and (row.name or row[1]) == full then
+      if index then return end
+      index = i
+    end
+  end
+  return index
+end
+local function count_package(recipe, field, index)
+  if recipe[field][index].ignored_by_stats == nil then return end
+  local rows = table.deepcopy(recipe[field])
+  rows[index].ignored_by_stats = nil
+  recipe[field] = rows
+end
+
+-- A Base fill and a Bob fill can coexist. Match the package on the correct
+-- side rather than confusing an unrelated recipe with the same spelling.
+local function barrel_routes(full, visit)
+  local recipes = data.raw.recipe
+  local empty = recipes["empty-" .. full]
+  local used = package_index(empty and empty.ingredients, full)
+  local paired = false
+  for _, name in ipairs({full, "fill-" .. full}) do
+    local fill = recipes[name]
+    local made = package_index(fill and fill.results, full)
+    if made then
+      visit(fill, true, made, used ~= nil)
+      paired = true
+    end
+  end
+  if used then visit(empty, false, used, paired) end
+end
+angelsmods.functions.barrel_routes = barrel_routes
+
+local function configure_barrel(recipe, filling, index, paired)
+  if angelsmods.trigger.enable_auto_barreling then
+    recipe.hidden = true
+    angelsmods.functions.set_recipe_category(recipe, "angels-barreling-pump")
+  end
+  if paired then count_package(recipe, filling and "results" or "ingredients", index) end
+  if filling then recipe.hide_from_signal_gui = true end
+end
+
 function angelsmods.functions.modify_barreling_recipes()
   angelsmods.functions.modify_barreling_icon()
-
-  local items = data.raw.item
-  local recipes = data.raw.recipe
-
-  for fn, _ in pairs(data.raw.fluid) do
-    if data.raw.item[fn .. "-barrel"] then
-      if angelsmods.trigger.enable_auto_barreling then
-        if recipes[fn .. "-barrel"] then
-          recipes[fn .. "-barrel"].hidden = true
-          angelsmods.functions.set_recipe_category(recipes[fn .. "-barrel"], "angels-barreling-pump")
-        end
-        if recipes["empty-" .. fn .. "-barrel"] then
-          recipes["empty-" .. fn .. "-barrel"].hidden = true
-          angelsmods.functions.set_recipe_category(recipes["empty-" .. fn .. "-barrel"], "angels-barreling-pump")
-        end
-      end
-      if
-        recipes[fn .. "-barrel"]
-        and recipes[fn .. "-barrel"].results
-        and recipes[fn .. "-barrel"].results[1]
-        and recipes[fn .. "-barrel"].results[1].name == fn .. "-barrel"
-      then
-        recipes[fn .. "-barrel"].results[1].ignored_by_stats = nil
-        recipes[fn .. "-barrel"].hide_from_signal_gui = true
-      end
-    end
+  for name in pairs(data.raw.fluid) do
+    local full = name .. "-barrel"
+    if data.raw.item[full] then barrel_routes(full, configure_barrel) end
   end
 end
 
@@ -1649,17 +1227,17 @@ function angelsmods.functions.create_barreling_fluid_subgroup(fluids_to_move)
   local items = data.raw.item
   local recipes = data.raw.recipe
 
-  if not fluids_to_move or #fluids_to_move == 0 then
-    fluids_to_move = data.raw.fluid
-  end
+  if not fluids_to_move or not next(fluids_to_move) then fluids_to_move = data.raw.fluid end
 
-  for fn, fd in pairs(fluids_to_move) do
-    local barrel = items[fn .. "-barrel"]
+  for key, entry in pairs(fluids_to_move) do
+    local fn = type(entry) == "table" and entry.name or type(entry) == "string" and entry or key
+    local fd = data.raw.fluid[fn]
+    local barrel = fd and items[fn .. "-barrel"]
 
     if barrel then
       local recipe = recipes[fn]
       local subgroup_name
-      if barrel.subgroup ~= "barrel" then
+      if barrel.subgroup and barrel.subgroup ~= "barrel" then
         subgroup_name = barrel.subgroup
       elseif fd.subgroup then
         subgroup_name = fd.subgroup
@@ -1692,12 +1270,9 @@ function angelsmods.functions.create_barreling_fluid_subgroup(fluids_to_move)
         })
       end
 
-      if recipes[fn .. "-barrel"] then
-        recipes[fn .. "-barrel"].subgroup = barrel.subgroup
-        recipes[fn .. "-barrel"].order = barrel.order .. "-a"
-        recipes["empty-" .. fn .. "-barrel"].subgroup = barrel.subgroup
-        recipes["empty-" .. fn .. "-barrel"].order = barrel.order .. "-b"
-      end
+      barrel_routes(barrel.name, function(route, filling)
+        route.subgroup, route.order = barrel.subgroup, barrel.order .. (filling and "-a" or "-b")
+      end)
     end
   end
 end
@@ -1705,121 +1280,7 @@ end
 -------------------------------------------------------------------------------
 -- CREATE VOID RECIPES --------------------------------------------------------
 -------------------------------------------------------------------------------
-function angelsmods.functions.make_void(fluid_name, void_category, void_amount) -- categories: chemical (fluid, flare-stack)
-  --LOCAL DEFINITIONS                                                           --             water (fluild, clarifier)
-  local recipe = {} --             bio (item, compost)
-  local void_input_amount -- amount(optional): amount of input/output, default 1
-  local void_input_type
-  local void_input_subgroup
-  local void_process_time
-  local void_output_item
-  local void_output_amount
-  local void_output_probability
-  local void_tint
-
-  if data.raw.fluid[fluid_name] then -- fluid voids
-    if void_category == "water" then
-      void_amount = void_amount or 400
-      void_input_amount = void_amount > 1 and void_amount or 1
-      void_input_type = "fluid"
-      void_input_subgroup = data.raw.fluid[fluid_name].subgroup or "angels-void"
-      void_process_time = 5
-      void_output_item = "angels-water-void"
-      void_output_amount = void_amount < 1 and void_amount or 1
-      void_output_probability = 0
-      void_tint = angelsmods.functions.get_fluid_recipe_tint(fluid_name--[[,"water"]])
-    elseif void_category == "chemical" then
-      void_amount = void_amount or 100
-      void_input_amount = void_amount > 1 and void_amount or 1
-      void_input_type = "fluid"
-      void_input_subgroup = data.raw.fluid[fluid_name].subgroup or "angels-void"
-      void_process_time = 1
-      void_output_item = "angels-chemical-void"
-      void_output_amount = void_amount < 1 and void_amount or 1
-      void_output_probability = 0
-      void_tint = angelsmods.functions.get_fluid_recipe_tint(fluid_name)
-    else
-      recipe = nil -- no valid void category found
-    end
-  elseif data.raw.item[fluid_name] then -- item voids
-    if void_category == "bio" then
-      void_amount = void_amount or 1
-      void_input_amount = void_amount > 1 and void_amount or 1
-      void_input_type = "item"
-      void_input_subgroup = data.raw.item[fluid_name].subgroup or "angels-void"
-      void_process_time = 1
-      void_output_item = "angels-solid-compost"
-      void_output_amount = void_amount < 1 and 1 / void_amount or 1
-      void_output_probability = 1
-    else
-      recipe = nil -- no valid void category found
-    end
-  else
-    recipe = nil -- no valid void object found
-  end
-
-  if recipe then -- valid
-    recipe.type = "recipe"
-    recipe.name = "angels-" .. void_category .. "-void-" .. fluid_name
-    recipe.localised_name =
-      { "recipe-name.angels-" .. void_category .. "-void", { void_input_type .. "-name." .. fluid_name } }
-    recipe.categories = { "angels-" .. void_category .. "-void" }
-    recipe.enabled = true
-    recipe.hide_from_signal_gui = true
-    recipe.hide_from_player_crafting = angelsmods.trigger.enable_hide_void
-    recipe.energy_required = void_process_time
-    recipe.ingredients = {
-      {
-        type = void_input_type,
-        name = fluid_name,
-        amount = void_input_amount,
-      },
-    }
-    recipe.results = {
-      {
-        type = "item",
-        name = void_output_item,
-        amount = void_output_amount,
-        independent_probability = void_output_probability ~= 1 and void_output_probability or nil,
-      },
-    }
-    recipe.main_product = void_output_item
-    recipe.always_show_made_in = true
-    recipe.allow_decomposition = false
-    recipe.allow_as_intermediate = false
-    recipe.crafting_machine_tint = void_tint or nil
-    recipe.hide_from_stats = false
-    recipe.subgroup = "angels-" .. void_category .. "-void"
-    recipe.order = data.raw["item-group"][data.raw["item-subgroup"][void_input_subgroup].group].order or "z"
-    --recipe.order = recipe.order .. "[" .. data.raw["item-subgroup"][void_input_subgroup].group .. "]"
-    recipe.order = recipe.order .. "-"
-    recipe.order = recipe.order .. data.raw["item-subgroup"][void_input_subgroup].order
-    --recipe.order = recipe.order .. "[" .. void_input_subgroup .. "]"
-    recipe.order = recipe.order .. "-"
-    recipe.order = recipe.order .. ((data.raw.fluid[fluid_name] or data.raw.item[fluid_name] or {}).order or "z")
-    --recipe.order = recipe.order .. "[" .. fluid_name .. "]"
-    recipe.order = string.len(recipe.order) <= 200 and recipe.order or recipe.order:sub(1, 200) -- order limited to 200 characters
-
-    recipe.icons = util.table.deepcopy(
-      get_icons(void_output_item) or { { icon = "__angelsrefininggraphics__/graphics/icons/void.png", icon_size = 32 } }
-    )
-    local fluid_icon = util.table.deepcopy(get_icons(fluid_name) or {})
-    for _, iconLayer in pairs(fluid_icon) do
-      table.insert(recipe.icons, {
-        icon = iconLayer.icon,
-        icon_size = iconLayer.icon_size or nil,
-        scale = (iconLayer.scale or 32 / (iconLayer.icon_size or 64)) * 0.5,
-        shift = {
-          ((iconLayer.shift or {})[1] or (iconLayer.shift or {})["x"] or 0) * 0.5 - 8,
-          ((iconLayer.shift or {})[2] or (iconLayer.shift or {})["y"] or 0) * 0.5 - 8,
-        },
-        tint = iconLayer.tint,
-      })
-    end
-
-    data:extend({ recipe })
-  end
-end
+require("__angelsrefining__/prototypes/void-recipes")(angelsmods.functions, object_icons, void_icon)
 
 -------------------------------------------------------------------------------
 -- ORE HANDLING ---------------------------------------------------------------
@@ -1925,73 +1386,38 @@ end
 -------------------------------------------------------------------------------
 -- MODIFY CRAFTING_CATEGORY ---------------------------------------------------
 -------------------------------------------------------------------------------
-function angelsmods.functions.add_crafting_category(crafting_machine_type, crafting_machine_name, crafting_category)
-  if not data.raw[crafting_machine_type] then
-    return
-  end
-  if not data.raw[crafting_machine_type][crafting_machine_name] then
-    return
-  end
-
-  if type(crafting_category) == "table" then
-    for _, category in pairs(crafting_category) do
-      angelsmods.functions.add_crafting_category(crafting_machine_type, crafting_machine_name, category)
+local function change_machine_categories(kind, name, request, adding)
+  local machine = data.raw[kind] and data.raw[kind][name]
+  if not machine then return end
+  local current = machine.crafting_categories
+  if not current and not adding then return end
+  local requested = type(request) == "table" and request or {request}
+  local list, seen, remove = {}, {}, {}
+  local unused = "angels-unused-machine"
+  if not adding then for _, category in pairs(requested) do remove[category] = true end end
+  local function include(category)
+    if category ~= unused and not remove[category] and not seen[category] then
+      list[#list + 1], seen[category] = category, true
     end
   end
-  if not data.raw["recipe-category"][crafting_category] then
-    return
-  end
-
-  local crafting_machine_prototype = data.raw[crafting_machine_type][crafting_machine_name]
-  crafting_machine_prototype.crafting_categories = crafting_machine_prototype.crafting_categories or {}
-
-  for _, category_name in pairs(crafting_machine_prototype.crafting_categories) do
-    if category_name == crafting_category then
-      return -- already present
+  for _, category in ipairs(current or {}) do include(category) end
+  if adding then
+    for _, category in pairs(requested) do
+      if data.raw["recipe-category"][category] then include(category) end
     end
   end
-
-  table.insert(crafting_machine_prototype.crafting_categories, crafting_category)
-
-  if crafting_category ~= "angels-unused-machine" then
-    angelsmods.functions.remove_crafting_category(crafting_machine_type, crafting_machine_name, "angels-unused-machine")
+  if not list[1] then
+    if not (current and current[1]) and not (adding and requested[1] == unused) then return end
+    if not data.raw["recipe-category"][unused] then return end
+    list[1] = unused
   end
+  machine.crafting_categories = list
 end
-
-function angelsmods.functions.remove_crafting_category(crafting_machine_type, crafting_machine_name, crafting_category)
-  if not data.raw[crafting_machine_type] then
-    return
-  end
-  if not data.raw[crafting_machine_type][crafting_machine_name] then
-    return
-  end
-
-  local crafting_machine_categories = data.raw[crafting_machine_type][crafting_machine_name].crafting_categories
-  if not crafting_machine_categories then
-    return
-  end
-
-  if type(crafting_category) == "table" then
-    for _, category in pairs(crafting_category) do
-      angelsmods.functions.remove_crafting_category(crafting_machine_type, crafting_machine_name, category)
-    end
-  end
-
-  for category_index, category_name in pairs(crafting_machine_categories) do
-    if category_name == crafting_category then
-      table.remove(crafting_machine_categories, category_index)
-
-      if next(crafting_machine_categories) then
-        return
-      else
-        angelsmods.functions.add_crafting_category(
-          crafting_machine_type,
-          crafting_machine_name,
-          "angels-unused-machine"
-        )
-      end
-    end
-  end
+function angelsmods.functions.add_crafting_category(kind, name, category)
+  change_machine_categories(kind, name, category, true)
+end
+function angelsmods.functions.remove_crafting_category(kind, name, category)
+  change_machine_categories(kind, name, category, false)
 end
 
 local function box_equal(b1, b2)
@@ -2100,7 +1526,6 @@ function angelsmods.functions.tech_uses_science_pack(tech_name, pack)
   if type(tech_name) == "string" then
     local technology = data.raw.technology[tech_name]
     if technology and technology.unit and technology.unit.ingredients then
-      local addit = true
       for i, ingredient in pairs(technology.unit.ingredients) do
         if ingredient[1] == pack then
           return true
@@ -2125,7 +1550,7 @@ function angelsmods.functions.set_building_collision_mask(b_type, layers_to_add)
   local mask_util = require("__core__/lualib/collision-mask-util")
 
   -- Default layers for buildings that elevated rails can pass over freely
-  local collision_mask = mask_util.get_default_mask(b_type)
+  local collision_mask = table.deepcopy(mask_util.get_default_mask(b_type))
 
   -- Add elevated rail collision layer (and any other layers if applicable)
   for _, layer in pairs(layers_to_add) do
@@ -2138,26 +1563,6 @@ end
 -------------------------------------------------------------------------------
 -- PATCH RECYCLING RECIPES IF QUALITY IS ENABLED ------------------------------
 -------------------------------------------------------------------------------
-function angelsmods.functions.patch_recycling_recipes(updated_recipes)
-  if mods["recycler"] then
-    local recycling = require("__recycler__.recycling")
-    for _, recipe_name in pairs(updated_recipes) do
-      local recipe = data.raw.recipe[recipe_name]
-      if recipe then
-        recycling.generate_recycling_recipe(recipe)
-      end
-    end
-  end
-end
-
-function angelsmods.functions.patch_self_recycling_recipes(updated_items)
-  if mods["recycler"] then
-    local recycling = require("__recycler__.recycling")
-    for _, item_name in pairs(updated_items) do
-      local item = data.raw.item[item_name]
-      if item then
-        recycling.generate_self_recycling_recipe(item)
-      end
-    end
-  end
-end
+local recycling_updates = require("prototypes.recycling-updates")
+angelsmods.functions.patch_recycling_recipes = recycling_updates.recipes
+angelsmods.functions.patch_self_recycling_recipes = recycling_updates.items

@@ -1,77 +1,29 @@
+if not mods.bobmodules then return end
 local OV = angelsmods.functions.OV
---check for smelting
-local pt_enabled = (mods["angelssmelting"] and angelsmods.trigger.smelting_products["platinum"].wire) and true or false
--------------------------------------------------------------------------------
--- MODULE UPDATE --------------------------------------------------------------
--------------------------------------------------------------------------------
-if mods["bobmodules"] then
-  if mods["angelspetrochem"] then
-    OV.add_prereq("modules", "angels-chlorine-processing-1")
-  end
+if mods.angelspetrochem then OV.add_prereq("modules", "angels-chlorine-processing-1") end
+local metal = mods.angelssmelting and "angels-silver-smelting-1" or mods.bobplates and "bob-lead-processing" or "plastics"
+OV.add_prereq("modules", metal)
+OV.remove_prereq("modules", "bob-gold-processing")
+if not mods.bobplates then return end
 
-  if mods["angelssmelting"] then
-    OV.add_prereq("modules", "angels-silver-smelting-1")
-  elseif mods["bobplates"] then
-    OV.add_prereq("modules", "bob-lead-processing")
-  else
-    OV.add_prereq("modules", "plastics")
-  end
+local function item(name, amount) return {type = "item", name = name, amount = amount} end
+if data.raw.item["bob-silver-plate"] then
+  OV.patch_recipes({{name = "bob-module-contact", ingredients = {
+    {"!!"}, item("copper-plate", 1), item("bob-silver-plate", 1),
+  }}})
+end
+local products = mods.angelssmelting and angelsmods.trigger.smelting_products
+if not (products and products.platinum and products.platinum.wire) then return end
 
-  OV.remove_prereq("modules", "bob-gold-processing")
-  if pt_enabled == true and mods["bobplates"] then
-    OV.patch_recipes({
-      {
-        name = "bob-module-contact",
-        ingredients = {
-          { "!!" },
-          { type = "item", name = "copper-plate", amount = 1 },
-          { type = "item", name = "bob-silver-plate", amount = 1 },
-        },
-      },
-      {
-        name = "bob-module-circuit-board",
-        ingredients = {
-          { type = "item", name = "angels-wire-tin", amount = 2 },
-          { type = "item", name = "bob-tin-plate", amount = 0 },
-          { type = "item", name = "copper-plate", amount = 0 },
-        },
-      },
-      {
-        name = "bob-module-processor-board",
-        ingredients = {
-          { type = "item", name = "angels-wire-silver", amount = 4 },
-          { type = "item", name = "bob-tin-plate", amount = 0 },
-          { type = "item", name = "copper-plate", amount = 0 },
-        },
-      },
-      {
-        name = "bob-module-processor-board-2",
-        ingredients = {
-          { type = "item", name = "angels-wire-gold", amount = 8 },
-          { type = "item", name = "bob-silver-plate", amount = 0 },
-          { type = "item", name = "copper-plate", amount = 0 },
-        },
-      },
-      {
-        name = "bob-module-processor-board-3",
-        ingredients = {
-          { type = "item", name = "angels-wire-platinum", amount = 16 },
-          { type = "item", name = "bob-gold-plate", amount = 0 },
-          { type = "item", name = "copper-plate", amount = 0 },
-        },
-      },
-    })
-  elseif mods["bobplates"] then
-    OV.patch_recipes({
-      {
-        name = "bob-module-contact",
-        ingredients = {
-          { "!!" },
-          { type = "item", name = "copper-plate", amount = 1 },
-          { type = "item", name = "bob-silver-plate", amount = 1 },
-        },
-      },
-    })
-    --else --without bobplates the modules are just vanilla items regardless, so no need to change things
+-- Never strip the old conductors from a board when its own wire is absent.
+for _, row in ipairs({
+  {"bob-module-circuit-board", "tin", 2, "bob-tin-plate"},
+  {"bob-module-processor-board", "silver", 4, "bob-tin-plate"},
+  {"bob-module-processor-board-2", "gold", 8, "bob-silver-plate"},
+  {"bob-module-processor-board-3", "platinum", 16, "bob-gold-plate"},
+}) do
+  local wire = "angels-wire-" .. row[2]
+  if data.raw.item[wire] then
+    OV.patch_recipes({{name = row[1], ingredients = {item(wire, row[3]), item(row[4], 0), item("copper-plate", 0)}}})
   end
 end

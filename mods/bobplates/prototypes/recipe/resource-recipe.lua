@@ -112,7 +112,6 @@ data:extend({
     },
     results = { { type = "item", name = "bob-silicon-wafer", amount = 8 } },
     allow_productivity = true,
-    allow_productivity = true,
   },
 
   {
@@ -238,7 +237,7 @@ data:extend({
     name = "bob-carbon-from-wood",
     localised_name = { "item-name.carbon" },
     categories = {"bob-chemical-furnace"},
-    subgroup = "bob-material-chemical",
+    subgroup = "bob-resource",
     enabled = false,
     auto_recycle = false,
     energy_required = 1.6,
@@ -246,7 +245,6 @@ data:extend({
       { type = "item", name = "wood", amount = 1 },
     },
     results = { { type = "item", name = "carbon", amount = 1 } },
-    subgroup = "bob-resource",
     order = "c",
     allow_decomposition = false,
   },

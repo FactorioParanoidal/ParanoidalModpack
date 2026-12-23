@@ -1,4 +1,4 @@
-local hit_effects = require("__base__.prototypes.entity.hit-effects")
+require("__base__.prototypes.entity.hit-effects")
 
 -- On the front arc of the fixed frame, not on the water outlet at the corner.
 local connector = circuit_connector_definitions.create_single(universal_connector_template,
