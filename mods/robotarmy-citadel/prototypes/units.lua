@@ -22,7 +22,9 @@ end
 local function resistances(base, mark, focus)
   local by_type, out = {}, {}
   for _, r in pairs(base or {}) do
-    by_type[r.type] = {type = r.type, decrease = r.decrease or 0, percent = r.percent or 0}
+    local copy = G.copy(r)
+    copy.decrease, copy.percent = copy.decrease or 0, copy.percent or 0
+    by_type[r.type] = copy
   end
   if mark > 0 then
     for _, t in pairs(RESIST_TYPES) do
@@ -49,8 +51,8 @@ local function family(base)
   u.factoriopedia_simulation = nil
   u.subgroup = "enemies"
   u.friendly_map_color = nil
-  u.enemy_map_color = MAP
-  u.map_color = MAP
+  u.enemy_map_color = G.copy(MAP)
+  u.map_color = G.copy(MAP)
   u.ai_settings = {destroy_when_commands_fail = false, allow_try_return_to_spawner = false, do_separation = true}
   u.absorptions_to_join_attack = {}
   u.can_open_gates = true
@@ -70,7 +72,7 @@ local function variant(u, base, kind, mark, focus)
   u.max_health = base.max_health * (1 + S.mark_health * mark)
   u.healing_per_tick = (base.healing_per_tick or 0) + mark * 0.5 / 60
   u.resistances = resistances(base.resistances, mark, focus)
-  local droid_name = base.localised_name or {"entity-name." .. kind}
+  local droid_name = base.localised_name and G.copy(base.localised_name) or {"entity-name." .. kind}
   if mark == 0 then
     u.localised_name = {"entity-name.replicator-unit", droid_name}
   else
@@ -105,4 +107,4 @@ for _, kind in pairs(S.kinds) do
     log("robotarmy-citadel: droid " .. kind .. " not found, no replicator copies")
   end
 end
-data:extend(list)
+require("prototypes.catalog").extend(list)

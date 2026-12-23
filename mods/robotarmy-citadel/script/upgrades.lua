@@ -29,17 +29,13 @@ local applying = false
 
 local function set_level(tech, done)
   if not tech then return end
-  local max = tech.prototype.max_level
-  if done <= 0 then
-    if tech.researched then tech.researched = false end
-    if tech.level ~= tech.prototype.level then tech.level = tech.prototype.level end
-  elseif max and done >= max then
-    tech.level = max
-    tech.researched = true
-  else
-    if tech.researched then tech.researched = false end
-    tech.level = tech.prototype.level + done
-  end
+  local first, last = tech.prototype.level, tech.prototype.max_level
+  local next_level = first + math.max(done, 0)
+  local complete = last and next_level > last or false
+  local desired = complete and last or next_level
+  if tech.researched and not complete then tech.researched = false end
+  if tech.level ~= desired then tech.level = desired end
+  if complete and not tech.researched then tech.researched = true end
 end
 
 --- Shields need Defence Tower Reforged (its tower and, with its research setting on, its research).
@@ -53,7 +49,7 @@ end
 function UP.shield_limit(kind)
   if not UP.shields_available() or not settings.startup["kts-research"].value then return 0 end
   local tech = prototypes.technology[SHIELD_TECH[kind]]
-  return tech and tech.max_level or 0
+  return tech and tech.max_level and math.max(0, tech.max_level - tech.level + 1) or 0
 end
 
 local function apply_force(c, force)
@@ -70,9 +66,10 @@ end
 
 --- Recomputes the upgrades from the standing modules and applies them to the force.
 function UP.apply(c)
-  if applying then return end
-  applying = true
+  if applying or c.surface_retired or c.phase == "suspended_merge" then return end
   local force = forces.get()
+  if not (force and force.valid) then return end
+  applying = true
   local a = c.alive
   local u = c.upgrades
   u.armor = math.min(S.marks, a.armory or 0)
@@ -91,7 +88,9 @@ function UP.apply(c)
   if mode and (mode ~= u.shield_mode or size ~= u.shield_size or rate ~= u.shield_rate) then
     u.shield_size, u.shield_rate, u.shield_on, u.shield_mode = size, rate, true, mode
     local techs = force.technologies
-    if mode == "research" then techs[SHIELD_BASE].researched = true end
+    if mode == "research" and techs[SHIELD_BASE] and not techs[SHIELD_BASE].researched then
+      techs[SHIELD_BASE].researched = true
+    end
     for i = 1, TOWER_RANGE_LEVELS do
       local t = techs[TOWER_RANGE .. i]
       if t and not t.researched then t.researched = true end
@@ -110,7 +109,7 @@ end
 
 --- Another script reset the technology effects of the citadel force: set the bonuses again.
 function UP.on_effects_reset(c, force)
-  if applying or not c then return end
+  if applying or not c or c.surface_retired or c.phase == "suspended_merge" then return end
   apply_force(c, force)
 end
 

@@ -32,7 +32,8 @@ state.SCHEMA = 3
 --- Fresh state. Anything left from another schema (or the original mod) is dropped.
 function state.init()
   for key in pairs(storage) do
-    storage[key] = nil
+    -- These are undelivered items, not live squads or scheduler state.
+    if key ~= "undelivered_returns" then storage[key] = nil end
   end
   rendering.clear(script.mod_name) -- selection marks of the dropped state
   storage.schema = state.SCHEMA
@@ -107,20 +108,72 @@ end
 --- Registers a building of the mod.
 function state.track_structure(entity, kind)
   local unit_number = entity.unit_number
+  -- A second built notification must not replace a paid queue, increment
+  -- the scheduler population, or restore default garrison settings.
+  local previous = storage.structures[unit_number]
+  if previous then
+    previous.force = entity.force.index
+    return
+  end
   script.register_on_object_destroyed(entity)
   storage.structures[unit_number] = {kind = kind, force = entity.force.index}
   if kind == "assemblers" or kind == "stations" then
+    local recipe, quality = entity.get_recipe()
     storage.spawners[unit_number] = {
       entity = entity,
+      unit = recipe and shared.deploy_to_unit[recipe.name],
+      quality = quality and quality.name or "normal",
+      held = false,
       station = (kind == "stations"),
       surface = entity.surface,
+      surface_index = entity.surface_index,
       position = entity.position,
       finished = entity.products_finished,
+      event_accounting = state.deployment_events,
       pending = {},
       garrison = (kind == "stations") and shared.garrison.default or nil,
     }
     storage.spawner_count = storage.spawner_count + 1
   end
+end
+
+-- A guard station that vanished or changed hands no longer owns its old
+-- garrison. Finish any response, then return to ordinary squad decisions.
+function state.release_garrison(fd, unit_number, assemble_mode)
+  local id = fd.station_squad[unit_number]
+  fd.station_squad[unit_number] = nil
+  local squad = id and fd.squads[id]
+  if not squad or squad.station ~= unit_number then return end
+  squad.station = nil
+  if squad.qrf then squad.qrf.mode = assemble_mode else squad.mode = assemble_mode end
+  squad.order.dirty = true
+end
+
+-- A script may assign a different force without raising a build event.
+-- Preserve the record and round-robin key: only the force indices change.
+function state.bind_structure(entity, assemble_mode)
+  local number, force = entity.unit_number, entity.force
+  local record = storage.structures[number]
+  if not record or record.force == force.index then return false end
+  local old, new = storage.forces[record.force], state.force_data(force)
+  local kind = record.kind
+  if kind == "loot" then
+    if old and old.loot_chest == entity then old.loot_chest = nil end
+    if not (new.loot_chest and new.loot_chest.valid) then new.loot_chest = entity end
+  else
+    if old then
+      old[kind][number] = nil
+      if kind == "stations" then
+        state.release_garrison(old, number, assemble_mode)
+      elseif kind == "assemblers" then
+        old.retreats[number], old.threats[number] = nil, nil
+      end
+    end
+    new[kind][number] = entity
+    if kind == "counters" then new.counters_dirty = true end
+  end
+  record.force = force.index
+  return true
 end
 
 --- Forgets a building (on destruction). Returns its structure record and spawner record.

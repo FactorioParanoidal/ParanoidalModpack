@@ -45,6 +45,7 @@ local function on_configuration_changed()
     -- no migrations: an unknown state starts over (the city of an old state stays as ruins)
     c = C.init()
   end
+  if not state.pin(c) then B.pause(); return end
   B.sync(c)
   if c.phase == "suspended_merge" then return end
   forces.ensure()
@@ -64,6 +65,13 @@ script.on_nth_tick(HEARTBEAT, C.heartbeat)
 
 script.on_event(defines.events.on_entity_died, C.on_entity_died, died_filter())
 
+script.on_event(defines.events.on_surface_deleted, function(event)
+  local c = state.get()
+  if not c or c.surface ~= event.surface_index then return end
+  c.surface_retired = true
+  B.pause()
+end)
+
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting_type == "runtime-global" and string.sub(event.setting, 1, #S.mod) == S.mod then
     state.read_settings()
@@ -74,7 +82,8 @@ end)
 -- New forces: truce with the biters, war with the players; players get the decryption recipe.
 local function on_forces_changed()
   local c = state.get()
-  if c and c.phase == "suspended_merge" then return end
+  if c and (c.phase == "suspended_merge" or c.surface_retired) then return end
+  forces.invalidate()
   forces.ensure()
   C.unlock_recipes(c)
 end
@@ -98,7 +107,7 @@ script.on_event(defines.events.on_player_created, on_forces_changed)
 
 script.on_event(defines.events.on_technology_effects_reset, function(event)
   local c = state.get()
-  if not c or c.phase == "suspended_merge" then return end
+  if not c or c.phase == "suspended_merge" or c.surface_retired then return end
   if event.force.name == S.force then
     UP.on_effects_reset(c, event.force)
   else
@@ -134,6 +143,10 @@ commands.add_command("signal", {"replicator-message.command-help"}, function(com
   local status = C.status()
   local print = player and player.print or game.print
   if not status then return end
+  if status.surface_missing then
+    print({"replicator-message.surface-missing", status.queued_jobs})
+    return
+  end
   if status.phase ~= "active" and status.phase ~= "destroyed" then
     if status.phase == "dormant" then
       print({"replicator-message.status-silent"})

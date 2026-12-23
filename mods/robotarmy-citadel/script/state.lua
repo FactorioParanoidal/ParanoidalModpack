@@ -4,7 +4,9 @@
 --   schema, phase        "dormant" | "warned" | "siting" | "active" | "destroyed" | "suspended_merge"
 --   suspension           prior phase, source force index, merge destination and tick; assets/work retained
 --   rng                  random generator state (script/util.lua)
---   surface              surface index (Nauvis)
+--   surface              surface index (Nauvis); surface_ref pins its identity
+--   surface_retired      deletion suspends this campaign, even if an index is reused
+--   frontier             ordered neighbouring chunks (script/frontier.lua)
 --   base                 centre of the player base (spawn position), set when the citadel is placed
 --   spawn_tick           earliest tick the citadel may appear (late start in a save past the threshold)
 --   forced               placed through the remote interface: stays on a peaceful map
@@ -27,7 +29,7 @@
 --   danger               chunk key -> {v, t} losses of the droids there (decaying)
 --   alarm                {position, tick} a citadel building or droid was destroyed by a player
 --   salvage              recycled parts (a free droid at 1)
---   work                 build queue (script/builder.lua)
+--   work, work_head, work_tail   FIFO of build jobs (script/builder.lua)
 --   cull_next, cull_cursor, beat
 local S = require("lib.shared")
 local U = require("script.util")
@@ -43,6 +45,7 @@ function state.new()
     phase = "dormant",
     rng = U.seed(seed * 7 + 12345),
     surface = surface and surface.index or 1,
+    surface_ref = surface,
     modules = {},
     order = {},
     count = 0,
@@ -130,7 +133,18 @@ function state.read_settings()
 end
 
 function state.surface(c)
+  if not c or c.surface_retired then return nil end
+  local surface = c.surface_ref
+  if surface then return surface.valid and surface or nil end
   return game.get_surface(c.surface)
+end
+
+-- Only from writable events. A missing world is not a request to rebuild
+-- the old city on an unrelated surface that now has the same number.
+function state.pin(c)
+  local surface = state.surface(c)
+  if surface then c.surface_ref = surface else c.surface_retired = true end
+  return surface
 end
 
 return state

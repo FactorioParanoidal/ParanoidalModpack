@@ -19,6 +19,8 @@ local spawners = require("script.spawners")
 local territory = require("script.territory")
 local pods = require("script.pods")
 local circuit = require("script.circuit")
+local queue = require("script.deployments")
+local PAGE_SIZE = 12
 
 local gui = {}
 
@@ -40,16 +42,13 @@ end
 --- Sets a squad threshold of a force; keeps retreat size below hunt size.
 function gui.set_threshold(fd, key, value)
   local spec = shared.thresholds[key]
-  if not spec or type(value) ~= "number" then return end
+  if not spec or type(value) ~= "number" or value ~= value then return end
   local t = fd.thresholds
   t[key] = clamp(value, spec)
-  if key == "hunt_size" and t.retreat_size >= t.hunt_size then
-    t.retreat_size = math.max(1, t.hunt_size - 1)
-  elseif key == "retreat_size" and t.retreat_size >= t.hunt_size then
-    t.retreat_size = math.max(1, t.hunt_size - 1)
-  end
+  if t.retreat_size >= t.hunt_size then t.retreat_size = math.max(1, t.hunt_size - 1) end
+  fd.threshold_revision = (fd.threshold_revision or 0) + 1
   for _, squad in pairs(fd.squads) do
-    if squad.mode ~= Squad.MODE.guard then squad.order.dirty = true end
+    if not Squad.is_guard(squad) then squad.order.dirty = true end
   end
 end
 
@@ -78,7 +77,7 @@ local function composition(squad)
   local health, max_health, kills, veterans = 0, 0, 0, 0
   local kill_table = storage.kills
   for unit_number, member in pairs(squad.members) do
-    if member.valid then
+    if Squad.owns(squad, member) then
       health = health + member.health
       max_health = max_health + member.max_health
       kills = kills + (kill_table[unit_number] or 0)
@@ -136,7 +135,7 @@ end
 
 local function fill_row(row, squad)
   row.robotarmy_status.caption = {"robotarmy-gui.status-" .. Squad.status(squad)}
-  local garrison = squad.mode == Squad.MODE.guard
+  local garrison = Squad.is_guard(squad)
   local hold = row.robotarmy_hold
   hold.visible = not garrison
   hold.sprite = squad.hold and "utility/play" or "utility/backward_arrow_black"
@@ -191,35 +190,64 @@ local function add_row(list, squad)
   fill_row(row, squad)
 end
 
-local function refresh_window(player, window)
-  local fd = storage.forces[player.force.index]
-  local body = window.robotarmy_body
-  local list = window.robotarmy_list_frame.robotarmy_scroll.robotarmy_list
-  local squads = fd and fd.squads or {}
-
-  local droids, count = 0, 0
-  for _, squad in pairs(squads) do
-    count = count + 1
-    droids = droids + squad.size
-  end
-  body.robotarmy_summary_flow.robotarmy_summary.caption = {"robotarmy-gui.summary", count, droids}
-
-  -- update the rows in place; squad ids only grow, so new rows go to the end
-  for _, row in pairs(list.children) do
-    local squad = squads[tonumber(row.name) or -1]
-    if squad and squad.size > 0 then
-      fill_row(row, squad)
-    else
-      row.destroy()
+-- Reused only within one refresh, never across ticks or ownership changes.
+local function roster(fd)
+  local view = {ids = {}, total = 0}
+  for id, squad in pairs(fd.squads) do
+    if squad.size > 0 then
+      view.ids[#view.ids + 1] = id
+      view.total = view.total + squad.size
     end
   end
-  local ids = {}
-  for id, squad in pairs(squads) do
-    if squad.size > 0 and not list[tostring(id)] then ids[#ids + 1] = id end
+  table.sort(view.ids)
+  return view
+end
+
+local function pager_of(body)
+  if body.robotarmy_pages then return body.robotarmy_pages end
+  local pager = body.add({type = "flow", name = "robotarmy_pages", direction = "horizontal"})
+  pager.style.vertical_align = "center"
+  pager.add({type = "button", name = "previous", caption = {"robotarmy-gui.previous"}, tags = {robotarmy = "previous"}})
+  pager.add({type = "label", name = "page_number", style = "bold_label"})
+  pager.add({type = "button", name = "following", caption = {"robotarmy-gui.next"}, tags = {robotarmy = "next"}})
+  return pager
+end
+
+local function refresh_window(player, window, view)
+  if not window.valid then return end
+  local fd = state.force_data(player.force)
+  view = view or roster(fd)
+  local body, frame = window.robotarmy_body, window.robotarmy_list_frame
+  local list, ids = frame.robotarmy_scroll.robotarmy_list, view.ids
+  local pages = math.max(1, math.ceil(#ids / PAGE_SIZE))
+  local saved = storage.windows[player.index]
+  local page = math.max(1, math.min(pages, type(saved) == "number" and saved or 1))
+  storage.windows[player.index] = page
+  local pager = pager_of(body)
+  pager.visible = pages > 1
+  pager.previous.enabled = page > 1
+  pager.following.enabled = page < pages
+  pager.page_number.caption = {"robotarmy-gui.page", page, pages}
+  body.robotarmy_summary_flow.robotarmy_summary.caption = {"robotarmy-gui.summary", #ids, view.total}
+  if body.tags.revision ~= (fd.threshold_revision or 0) then
+    sync_thresholds(window, fd)
+    body.tags = {revision = fd.threshold_revision or 0}
   end
-  table.sort(ids)
-  for _, id in pairs(ids) do add_row(list, squads[id]) end
-  window.robotarmy_list_frame.robotarmy_empty.visible = (#list.children == 0)
+  local first = (page - 1) * PAGE_SIZE + 1
+  local last = math.min(#ids, first + PAGE_SIZE - 1)
+  local rows = list.children
+  local replace = #rows ~= last - first + 1
+  if not replace then
+    for i, row in ipairs(rows) do
+      if tonumber(row.name) ~= ids[first + i - 1] then replace = true; break end
+    end
+  end
+  if replace then list.clear() end
+  for i = first, last do
+    local squad = fd.squads[ids[i]]
+    if replace then add_row(list, squad) else fill_row(rows[i - first + 1], squad) end
+  end
+  frame.robotarmy_empty.visible = #ids == 0
 end
 
 function gui.close_window(player)
@@ -307,7 +335,7 @@ function gui.open_window(player)
   empty.style.maximal_width = 520
   empty.style.padding = 8
 
-  storage.windows[player.index] = true
+  storage.windows[player.index] = 1
   player.set_shortcut_toggled(shared.army_shortcut, true)
   player.opened = window -- E / Esc close it
   refresh_window(player, window)
@@ -321,7 +349,7 @@ end
 -- Spawner panel (next to the machine window)
 
 local function spawner_status(record)
-  local waiting = #record.pending
+  local waiting = queue.size(record)
   if waiting > 0 then
     return {"robotarmy-gui.spawner-waiting", waiting}
   end
@@ -340,20 +368,25 @@ local function gathering(record)
   local entity = record.entity
   local fd = storage.forces[entity.force.index]
   if not fd then return nil end
-  local squad = Squad.find_near(fd, entity.surface_index, Squad.retreat_position(entity), config.AT_ASSEMBLER_RANGE)
-  if squad and squad.mode ~= Squad.MODE.guard then return squad, fd end
+  local squad = Squad.find_near(fd, entity.surface_index, Squad.retreat_position(entity), config.AT_ASSEMBLER_RANGE, nil, true)
+  if squad then return squad, fd end
   return nil, fd
 end
 
 local function refresh_panel(player, panel)
   local record = storage.spawners[panel.tags.unit_number]
-  if not (record and record.entity.valid) then
+  if not (record and record.entity.valid and record.entity.force == player.force) then
     panel.destroy()
     return
   end
   local inner = panel.robotarmy_inner
   inner.robotarmy_status.caption = spawner_status(record)
   if record.station then
+    local controls = inner.robotarmy_garrison_flow
+    if controls.robotarmy_garrison_slider.slider_value ~= record.garrison then
+      controls.robotarmy_garrison_slider.slider_value = record.garrison
+      controls.robotarmy_garrison_field.text = tostring(record.garrison)
+    end
     inner.robotarmy_garrison_now.caption = {"robotarmy-gui.garrison-now", garrison_now(record), record.garrison}
   else
     local squad, fd = gathering(record)
@@ -445,6 +478,9 @@ end
 
 local function refresh_counter_panel(player, panel)
   local fd = storage.forces[player.force.index]
+  local number = panel.tags.unit_number
+  local entity = fd and number and fd.counters[number]
+  if not (entity and entity.valid and entity.force == player.force) then panel.destroy(); return end
   local values = {}
   if fd then values = next(fd.counter_values) and fd.counter_values or circuit.values(fd) end
   local list = panel.robotarmy_inner.robotarmy_signals
@@ -452,22 +488,32 @@ local function refresh_counter_panel(player, panel)
     list["robotarmy_value_" .. s.name].caption = tostring(values[s.name] or 0)
   end
   local kinds = panel.robotarmy_inner.robotarmy_kinds
-  kinds.clear()
-  for _, kind in pairs(droids.kinds) do
+  for _, kind in ipairs(droids.kinds) do
     local n = values[kind.unit] or 0
-    if n > 0 then
-      kinds.add({type = "sprite-button", sprite = "item/" .. kind.unit, number = n, style = "transparent_slot",
-        tooltip = {"robotarmy-gui.counter-kind", {"entity-name." .. kind.unit}}, ignored_by_interaction = true})
+    local slot = kinds[kind.unit]
+    if not slot and n > 0 then
+      slot = kinds.add({type = "sprite-button", name = kind.unit, sprite = "item/" .. kind.unit,
+        number = n, style = "transparent_slot", tooltip = {"robotarmy-gui.counter-kind", {"entity-name." .. kind.unit}}})
+    end
+    if slot then
+      slot.visible = n > 0
+      if n > 0 and slot.number ~= n then slot.number = n end
     end
   end
 end
 
-function gui.open_counter_panel(player)
+function gui.close_counter_panel(player)
+  local panel = player.gui.relative[COUNTER_PANEL]
+  if panel then panel.destroy() end
+end
+
+function gui.open_counter_panel(player, entity)
   local anchor_gui = player.gui.relative
   if anchor_gui[COUNTER_PANEL] then anchor_gui[COUNTER_PANEL].destroy() end
   local panel = anchor_gui.add({
     type = "frame",
     name = COUNTER_PANEL,
+    tags = {unit_number = entity.unit_number},
     direction = "vertical",
     caption = {"robotarmy-gui.counter-title"},
     anchor = {
@@ -492,7 +538,7 @@ function gui.open_counter_panel(player)
   end
   inner.add({type = "line"})
   inner.add({type = "label", caption = {"robotarmy-gui.counter-kinds"}, style = "caption_label"})
-  local kinds = inner.add({type = "flow", name = "robotarmy_kinds", direction = "horizontal"})
+  local kinds = inner.add({type = "table", name = "robotarmy_kinds", column_count = 7})
   kinds.style.horizontal_spacing = 0
   refresh_counter_panel(player, panel)
 end
@@ -519,11 +565,15 @@ end
 -- Events
 
 function gui.refresh()
+  local views
   for player_index in pairs(storage.windows) do
     local player = game.get_player(player_index)
     local window = player and window_of(player)
     if window then
-      refresh_window(player, window)
+      views = views or {}
+      local force = player.force
+      views[force.index] = views[force.index] or roster(state.force_data(force))
+      refresh_window(player, window, views[force.index])
     else
       storage.windows[player_index] = nil
     end
@@ -573,7 +623,7 @@ end
 --- Recall (stay at the nearest assembler) or release (hunt again) a squad; garrisons are not touched.
 --- A squad holding its landing site counts as released for "recall".
 local function set_hold(squad, hold)
-  if squad.mode == Squad.MODE.guard or squad.size <= 0 then return end
+  if Squad.is_guard(squad) or squad.size <= 0 then return end
   if not hold then
     if squad.hold then
       squad.hold = nil -- back to automatic hunting
@@ -591,7 +641,7 @@ end
 
 --- Starts (on) or ends a patrol of the base; a garrison cannot patrol.
 function gui.set_patrol(squad, on)
-  if squad.mode == Squad.MODE.guard or squad.size <= 0 or not Squad.ensure_group(squad) then return end
+  if Squad.is_guard(squad) or squad.size <= 0 or not Squad.ensure_group(squad) then return end
   if on then
     squad.hold, squad.hold_pos = nil, nil
     Squad.leave_retreat(squad)
@@ -613,9 +663,19 @@ function gui.on_click(event)
   local element = event.element
   if not element.valid then return end
   local action = element.tags.robotarmy
-  if not action then return end
+  if not action or element.get_mod() ~= script.mod_name then return end
   local player = game.get_player(event.player_index)
   if not player then return end
+  if action == "previous" or action == "next" then
+    local window = window_of(player)
+    if window then
+      local old = storage.windows[player.index]
+      storage.windows[player.index] = (type(old) == "number" and old or 1) + (action == "next" and 1 or -1)
+      refresh_window(player, window)
+      window.robotarmy_list_frame.robotarmy_scroll.scroll_to_top()
+    end
+    return
+  end
   if action == "close" then
     gui.close_window(player)
     return
@@ -670,8 +730,9 @@ function gui.on_opened(event)
   if not (entity and entity.valid) then return end
   local player = game.get_player(event.player_index)
   if not player then return end
+  if entity.force ~= player.force then return end
   if entity.name == shared.buildings.counter then
-    gui.open_counter_panel(player)
+    gui.open_counter_panel(player, entity)
   elseif entity.name == shared.buildings.assembler or entity.name == shared.buildings.station then
     gui.open_panel(player, entity)
   end
@@ -688,8 +749,7 @@ function gui.on_closed(event)
     gui.close_panel(player)
   end
   if entity and entity.valid and entity.name == shared.buildings.counter then
-    local counter = player.gui.relative[COUNTER_PANEL]
-    if counter then counter.destroy() end
+    gui.close_counter_panel(player)
   end
 end
 
@@ -697,7 +757,7 @@ end
 --- point (at the same offset from the machine).
 function gui.on_settings_pasted(event)
   local source, destination = event.source, event.destination
-  if not (source.valid and destination.valid) or source.name ~= destination.name then return end
+  if not (source.valid and destination.valid) or source.name ~= destination.name or source.force ~= destination.force then return end
   local from, to = storage.spawners[source.unit_number], storage.spawners[destination.unit_number]
   if not (from and to) then return end
   if source.name == shared.buildings.station then

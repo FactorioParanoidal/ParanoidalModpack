@@ -1,7 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026.10.25
+  Changes:
+    - Use one accounting source for fully event-covered deployment intervals. Keep the counter fallback for legacy intervals and missing event hooks.
+    - Keep unconfirmed drops and tagged pods in custody after removal, avoid transfers to a replacement controller and move artifacts directly from their ground stacks. Refund only a paid duplicate loot chest after successful removal.
+    - Use Factorio 2.1 recipe completion events for paid deployments, keeping recipe quality through circuit changes. Compress consecutive queue entries without merging different qualities.
+    - Keep the guard roster distinct during responses and manual sorties. A hunt radius of zero disables automatic hunts. Refresh the location and ownership of moved deployers.
+    - Preserve pod quality on scripted placement, avoid duplicate loading during removal callbacks and back off blocked landings. Return unspent mines on command-tool pickup.
+    - Page the army list by squad ID, reuse selection marks and counter icons, and keep automatic output out of named logistic groups.
   Bugfixes:
+    - Keep paid runs of unavailable droid kinds with their deployer without blocking later kinds. Count them while parked, reconsider them after configuration changes and include them in normal removal accounting.
     - Recover droids from deploy crafts that finished just before mining, death or a script-raised removal, even if the deployer had not been polled yet. Ignore destruction notifications belonging to non-entity IDs.
     - Resume deployer rotation at the immediate successor of a removed deployer.
     - Remove the trailing changelog separator without a version.

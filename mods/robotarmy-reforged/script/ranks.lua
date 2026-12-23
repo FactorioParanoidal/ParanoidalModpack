@@ -10,9 +10,11 @@
 -- kills and land mines. Rank droids show the insignia of their rank (HeroTurrets) over them, or a
 -- star and the rank number without that mod.
 local shared = require("lib.shared")
+local config = require("script.config")
 local state = require("script.state")
 local Squad = require("script.squad")
 local droids = require("script.droids")
+local custody = require("script.custody")
 
 local ranks = {}
 
@@ -73,16 +75,28 @@ local function promote(old, rank)
   if not new then return old end
   new.health = math.max(1, new.max_health * old.health / old.max_health)
   local old_number = old.unit_number
+  if not custody.destroy(old) then
+    if new.valid then new.destroy() end
+    return old
+  end
+  if not new.valid then return nil end
   transfer(old_number, new.unit_number)
   state.track_unit(new)
   local id = storage.unit_squad[old_number]
   local squad = id and storage.squads[id]
   if squad and not squad.deleted then
-    Squad.add(squad, new) -- first: removing the last member would delete the squad
+    if not Squad.owns(squad, new) then
+      local fd = state.force_data(new.force)
+      local other = Squad.find_near(fd, new.surface_index, new.position, config.SQUAD_CHECK_RANGE, nil, true)
+        or Squad.create(fd, new)
+      Squad.add(other, new)
+    else
+      Squad.add(squad, new) -- first: removing the last member would delete the squad
+    end
     Squad.remove(squad, old_number, true)
   end
-  storage.units[old_number] = nil
-  old.destroy({raise_destroy = true})
+  custody.forget(old_number)
+  if not new.valid then return nil end
   ranks.mark(new)
   rendering.draw_text({
     text = {"robotarmy-message.promoted", {"robotarmy-rank.rank-" .. rank}},
@@ -101,7 +115,7 @@ end
 --- A droid killed an enemy.
 function ranks.on_kill(droid)
   local unit_number = droid.unit_number
-  if not storage.units[unit_number] then return end -- not in the army (a Bob's drone placed before its research)
+  if storage.units[unit_number] ~= droid or custody.busy(unit_number) then return end
   local kills = (storage.kills[unit_number] or 0) + 1
   storage.kills[unit_number] = kills
   local rank = droids.rank[droid.name] or 0
@@ -153,7 +167,7 @@ function ranks.refresh_hover()
   for player_index, object in pairs(storage.hover) do
     local target = object.valid and object.target
     local entity = target and target.entity
-    if entity and entity.valid then
+    if entity and entity.valid and storage.units[entity.unit_number] == entity then
       object.text = ranks.caption(entity)
     else
       clear_hover(player_index)

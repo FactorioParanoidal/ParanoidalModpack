@@ -8,8 +8,11 @@ local S = require("lib.shared")
 local subgroups, rows = {}, 0
 
 local function new_row()
-  rows = rows + 1
-  local name = string.format("paranoidal-enemies-g-%03d", rows)
+  local name
+  repeat
+    rows = rows + 1
+    name = string.format("paranoidal-enemies-g-%03d", rows)
+  until not (data.raw["item-subgroup"] and data.raw["item-subgroup"][name])
   subgroups[#subgroups + 1] = {type = "item-subgroup", name = name, group = "enemies",
     order = string.format("c-g-%03d", rows)}
   return name
@@ -40,24 +43,23 @@ local TOWER_TYPES = {["ammo-turret"] = true, ["electric-turret"] = true, ["fluid
 -- military targets are listed as priority targets, the other buildings (walls, gates, lamps) keep their subgroup.
 local MILITARY_BY_DEFAULT = {radar = true, ["land-mine"] = true, ["simple-entity-with-force"] = true}
 for t in pairs(TOWER_TYPES) do MILITARY_BY_DEFAULT[t] = true end
--- (the data mock of tests/ has no defines: there the buildings keep their subgroup)
-local entity_types = defines and defines.prototypes and defines.prototypes.entity or {}
 local towers, buildings = {}, {}
-for entity_type in pairs(entity_types) do
-  if entity_type ~= "unit" then
-    for name, proto in pairs(data.raw[entity_type] or {}) do
-      local military = proto.is_military_target
-      if military == nil then military = MILITARY_BY_DEFAULT[entity_type] or false end
-      if name:sub(1, #S.prefix) == S.prefix and proto.subgroup == "enemies" and military then
-        local list = TOWER_TYPES[entity_type] and towers or buildings
-        list[#list + 1] = proto
-      end
-    end
+require("prototypes.catalog").each(function(proto, entity_type)
+  if entity_type == "unit" or proto.subgroup ~= "enemies" then return end
+  local military = proto.is_military_target
+  if military == nil then military = MILITARY_BY_DEFAULT[entity_type] or false end
+  if military then
+    local list = TOWER_TYPES[entity_type] and towers or buildings
+    list[#list + 1] = proto
   end
-end
+end)
 local function sort_key(proto) return proto.order or proto.name end
 for _, list in ipairs({towers, buildings}) do
-  table.sort(list, function(a, b) return sort_key(a) < sort_key(b) end)
+  table.sort(list, function(a, b)
+    local left, right = sort_key(a), sort_key(b)
+    if left == right then return a.name < b.name end
+    return left < right
+  end)
   local row
   for i, proto in ipairs(list) do
     if i % 10 == 1 then row = new_row() end

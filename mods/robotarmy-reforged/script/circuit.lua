@@ -8,6 +8,8 @@
 local shared = require("lib.shared")
 local Squad = require("script.squad")
 local droids = require("script.droids")
+local queue = require("script.deployments")
+local state = require("script.state")
 
 local circuit = {}
 
@@ -27,10 +29,18 @@ local STATUS_SIGNAL = {
 local function write_counter(counter, filters)
   local behavior = counter.get_or_create_control_behavior()
   if not behavior then return end
-  local section = behavior.sections_count > 0 and behavior.get_section(1) or behavior.add_section()
-  if section and section.is_manual then
-    section.filters = filters
+  -- Never publish automatic counts into a shared logistic group. Select
+  -- the first ungrouped manual section, leaving every named group intact.
+  local section
+  for i = 1, behavior.sections_count do
+    local candidate = behavior.get_section(i)
+    if candidate and candidate.is_manual and candidate.group == "" then
+      section = candidate
+      break
+    end
   end
+  section = section or behavior.add_section()
+  if section and section.is_manual then section.filters = filters end
 end
 
 -- One pass across all deployers until the next counter write. Read live force
@@ -38,7 +48,7 @@ end
 local function pending_by_force()
   local pending = {}
   for _, record in pairs(storage.spawners) do
-    local n = #record.pending
+    local n = queue.size(record)
     if n > 0 and record.entity.valid then
       local index = record.entity.force.index
       pending[index] = (pending[index] or 0) + n
@@ -81,15 +91,28 @@ function circuit.update_counters(fd, pending)
   pending = pending or pending_by_force()
   local values = circuit.values(fd, pending)
   local old = fd.counter_values
-  local changed = fd.counters_dirty
+  local changed = fd.counters_dirty or next(old) == nil
   for name, n in pairs(values) do
     if old[name] ~= n then
       changed = true
       break
     end
   end
+  if not changed then
+    for name in pairs(old) do
+      if values[name] == nil then changed = true; break end
+    end
+  end
   fd.counter_values = values
-  if not changed then return pending end
+  -- Ownership can change without changing any of the signal values.
+  for number, counter in pairs(fd.counters) do
+    if not counter.valid then
+      fd.counters[number] = nil
+    elseif counter.force ~= fd.force then
+      state.bind_structure(counter, Squad.MODE.assemble)
+    end
+  end
+  if not changed or not next(fd.counters) then return pending end
   -- Do not carry totals across synchronous slot events raised below.
   fd.counters_dirty = false
 
@@ -104,9 +127,9 @@ function circuit.update_counters(fd, pending)
     end
   end
   for unit_number, counter in pairs(fd.counters) do
-    if counter.valid then
+    if counter.valid and counter.force == fd.force then
       write_counter(counter, filters)
-    else
+    elseif not counter.valid then
       fd.counters[unit_number] = nil
     end
   end

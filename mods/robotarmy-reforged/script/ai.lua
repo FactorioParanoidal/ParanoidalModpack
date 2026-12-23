@@ -33,11 +33,19 @@ local function assembler_threat(fd, assembler)
     fd.threats[unit_number] = threat
   end
   local enemy = threat.enemy
-  if not (enemy and enemy.valid) or not threat.tick or now > threat.tick + config.ASSEMBLER_THREAT_REFRESH then
+  if not enemy and threat.tick == now then return threat end
+  if not (enemy and enemy.valid and enemy.surface_index == assembler.surface_index
+    and assembler.force.is_enemy(enemy.force)) or not threat.tick or now > threat.tick + config.ASSEMBLER_THREAT_REFRESH then
     enemy = nearest_enemy(assembler.surface, assembler.position, config.KEEP_RADIUS_CLEAR, assembler.force)
     threat.enemy = enemy
     threat.tick = now
-    threat.distance = enemy and distance(assembler.position, enemy.position) or nil
+  end
+  -- A cached enemy can keep moving between full searches.
+  threat.distance = enemy and distance(assembler.position, enemy.position) or nil
+  if threat.distance and threat.distance > config.KEEP_RADIUS_CLEAR then
+    -- An entity's collision box can touch the search radius while its centre
+    -- lies outside it. Fall back to the squad search instead of recursing.
+    threat.enemy, threat.distance, threat.tick = nil, nil, now
   end
   return threat
 end
@@ -93,7 +101,8 @@ end
 
 local function merge_at_assembler(squad, fd)
   local assembler = fd.assemblers[squad.retreat]
-  if not (assembler and assembler.valid) or Squad.should_hunt(squad, fd) then
+  if not (assembler and assembler.valid and assembler.force == fd.force and assembler.surface_index == squad.surface_index)
+    or Squad.should_hunt(squad, fd) then
     Squad.leave_retreat(squad)
     squad.order.dirty = true
     return squad
@@ -169,7 +178,8 @@ end
 --- a returning one is retargeted but keeps the state it will return to.
 function ai.start_qrf(squad, position)
   local group = squad.group
-  if not (group and group.valid) or squad.size <= 0 then return false end
+  if not (group and group.valid and group.force == squad.force and group.surface == squad.surface)
+    or squad.size <= 0 then return false end
   local qrf = squad.qrf
   if qrf then
     if not qrf.returning then return false end
@@ -256,10 +266,12 @@ local function base_repair(squad, fd)
   if share <= 0 or squad.qrf then return 0 end
   if squad.mode == MODE.guard then
     local station = squad.station and fd.stations[squad.station]
-    if station and station.valid and distance2(squad.pos, squad.home) < GUARD_HOME2 then return share end
+    if station and station.valid and station.force == fd.force and station.surface_index == squad.surface_index
+      and distance2(squad.pos, station.position) < GUARD_HOME2 then return share end
   elseif squad.mode == MODE.assemble and squad.retreat then
     local assembler = fd.assemblers[squad.retreat]
-    if assembler and assembler.valid and distance2(Squad.retreat_position(assembler), squad.pos) < AT_BASE2 then return share end
+    if assembler and assembler.valid and assembler.force == fd.force and assembler.surface_index == squad.surface_index
+      and distance2(Squad.retreat_position(assembler), squad.pos) < AT_BASE2 then return share end
   end
   return 0
 end
@@ -273,7 +285,7 @@ local function repair(squad, fd)
     local members = squad.members
     for unit_number in pairs(repairers) do
       local droid = members[unit_number]
-      if droid and droid.valid then
+      if droid and Squad.owns(squad, droid) and distance2(droid.position, squad.pos) < REPAIR_RANGE2 then
         pool = pool + REPAIR_HP * (1 + REPAIR_GROWTH * (droids.rank[droid.name] or 0))
       end
     end
@@ -282,19 +294,20 @@ local function repair(squad, fd)
   if pool <= 0 and share <= 0 then return end
   local center = squad.pos
   for _, member in pairs(squad.members) do
-    if member.valid then
+    if Squad.owns(squad, member) then
       local max_health = member.max_health
       local health = member.health
       if health < max_health then
-        local add = share * max_health
-        if pool > 0 and distance2(member.position, center) < REPAIR_RANGE2 then
+        local nearby = distance2(member.position, center) < REPAIR_RANGE2
+        local add = nearby and share * max_health or 0
+        if pool > 0 and nearby then
           local use = min(pool, max_health - health - add)
           if use > 0 then
             add = add + use
             pool = pool - use
           end
         end
-        if add > 0 then member.health = health + add end
+        if add > 0 then member.health = min(max_health, health + add) end
       end
     end
   end
@@ -325,15 +338,20 @@ local function lay_mines(squad)
   for unit_number in pairs(miners) do
     local miner = members[unit_number]
     local left = mines[unit_number]
-    if miner and miner.valid and left and left > 0 and now >= (next_mine[unit_number] or 0)
+    if miner and left and left > 0 and now >= (next_mine[unit_number] or 0) and Squad.owns(squad, miner)
       and in_battle(miner, group_attacking) then
       next_mine[unit_number] = now + config.MINE_COOLDOWN
       local surface, force = miner.surface, miner.force
       local position = surface.find_non_colliding_position(MINE, miner.position, 3, 0.5)
       if position and surface.count_entities_filtered({position = position, radius = config.MINE_SPACING,
           type = "land-mine", force = force, limit = 1}) == 0 then
-        if surface.create_entity({name = MINE, position = position, force = force, raise_built = true}) then
+        local mine = surface.create_entity({name = MINE, position = position, force = force, quality = miner.quality})
+        if mine then
+          -- A built listener may promote or load the miner. Transfer only
+          -- its remaining ammunition to the replacement or the pod.
           mines[unit_number] = left - 1
+          script.raise_script_built({entity = mine})
+          if squad.deleted or not squad.surface.valid then return end
         end
       end
     end
@@ -370,14 +388,21 @@ end
 --- Periodic update of one squad.
 function ai.update(squad)
   if squad.deleted then return end
-  if squad.size <= 0 or not squad.surface.valid then
+  if squad.size <= 0 or not squad.surface.valid or not squad.force.valid then
     Squad.delete(squad, true)
     return
   end
   local fd = storage.forces[squad.force_index]
+  if not fd then return end
+  local group = squad.group
+  if group and group.valid and (group.surface ~= squad.surface or group.force ~= squad.force) then
+    -- Never issue a command to a group taken over by another force.
+    if not Squad.ensure_group(squad) then return end
+  end
   Squad.position(squad)
   repair(squad, fd)
   lay_mines(squad)
+  if squad.deleted or not squad.surface.valid or not squad.force.valid then return end
   if squad.qrf and qrf_step(squad) then return end
   if squad.mode == MODE.guard then
     guard(squad)

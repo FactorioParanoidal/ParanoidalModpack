@@ -36,13 +36,13 @@ local NOT_BUILDING = {}
 for _, t in pairs({
   "unit", "character", "car", "spider-vehicle", "spider-leg", "spider-unit", "segmented-unit", "segment",
   "combat-robot", "construction-robot", "logistic-robot", "capture-robot",
-  "locomotive", "cargo-wagon", "fluid-wagon", "artillery-wagon", "land-mine",
+  "locomotive", "cargo-wagon", "infinity-cargo-wagon", "fluid-wagon", "artillery-wagon", "land-mine",
   "entity-ghost", "tile-ghost", "item-request-proxy", "item-entity", "deconstructible-tile-proxy",
   "fire", "stream", "smoke-with-trigger", "sticker", "projectile", "artillery-projectile", "beam",
   "explosion", "corpse", "character-corpse", "highlight-box", "speech-bubble", "particle-source",
   "arrow", "artillery-flare", "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod",
   "asteroid", "lightning", "temporary-container", "tree", "fish", "resource", "cliff", "simple-entity",
-  "plant", "unit-spawner", "spider-leg",
+  "plant", "unit-spawner",
 }) do NOT_BUILDING[t] = true end
 
 local BUILDING_TYPES = {}
@@ -54,6 +54,10 @@ table.sort(BUILDING_TYPES)
 local function get(force, surface, create)
   local by_force = storage.territories[force.index]
   local t = by_force and by_force[surface.index]
+  if t and (t.surface ~= surface or t.force ~= force) then
+    by_force[surface.index] = nil
+    t = nil
+  end
   if t or not create then return t end
   if not by_force then
     by_force = {}
@@ -96,6 +100,7 @@ local function step(t)
     key = t.queue[t.head]
     t.queue[t.head] = nil
     t.head = t.head + 1
+    if t.head > t.tail then t.head, t.tail = 1, 0 end
   else
     key = next(t.seen, t.verify) -- `seen` only grows, so `verify` is always a key of it
     if key == nil then key = next(t.seen) end
@@ -113,7 +118,7 @@ local function step(t)
       end
     end
   else
-    t.occupied[key] = nil
+    t.occupied[key], t.visits[key] = nil, nil
   end
 end
 
@@ -150,6 +155,7 @@ end
 
 --- Every TERRITORY_PERIOD ticks: one chunk of the next territory that has a patrol.
 function territory.on_nth_tick()
+  if not next(storage.territories) then return end
   local active = {}
   for force_index, by_force in pairs(storage.territories) do
     collect_active(active, force_index, by_force)
@@ -208,13 +214,20 @@ local function chunk_center(t, key, squad)
   local position = {x = cx * 32 + 16 + random(-8, 8), y = cy * 32 + 16 + random(-8, 8)}
   local leader
   for _, member in pairs(squad.members) do
-    if member.valid then
+    if Squad.owns(squad, member) then
       leader = member
       break
     end
   end
   if leader then
-    position = t.surface.find_non_colliding_position(leader.name, position, 12, 1) or position
+    local free = t.surface.find_non_colliding_position(leader.name, position, 12, 1)
+    if free then
+      local x, y = chunk_at(free)
+      if x == cx and y == cy then return free end
+    end
+    -- Do not let a collision search jump into the next, possibly empty chunk.
+    local center = {x = cx * 32 + 16, y = cy * 32 + 16}
+    return t.surface.find_non_colliding_position(leader.name, center, 14, 1)
   end
   return position
 end

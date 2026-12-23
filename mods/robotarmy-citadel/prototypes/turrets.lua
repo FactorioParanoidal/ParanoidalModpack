@@ -26,17 +26,19 @@ local function tower(name, from, tint, health, energy, attack)
   local p = G.copy(from)
   p.type = "electric-turret"
   p.name = name
-  for _, k in pairs(GRAPHICS) do
-    if p[k] then G.tint_all(p[k], tint) end
+  p.localised_name, p.localised_description = nil, nil
+  local seen = {}
+  for _, k in ipairs(GRAPHICS) do
+    if p[k] then G.tint_all(p[k], tint, seen) end
   end
   p.energy_source = {type = "electric", usage_priority = "primary-input", buffer_capacity = energy.buffer,
     input_flow_limit = energy.flow, drain = energy.drain}
-  p.attack_parameters = attack
+  p.attack_parameters = G.copy(attack)
   p.inventory_size = nil
   p.automated_ammo_count = nil
   p.flags = {"placeable-enemy", "player-creation", "not-blueprintable", "not-deconstructable", "not-rotatable"}
   p.max_health = health
-  p.resistances = RESIST
+  p.resistances = G.copy(RESIST)
   p.minable = nil
   p.placeable_by = nil
   p.fast_replaceable_group = nil
@@ -95,7 +97,7 @@ tesla_attack.projectile_center = {0, -0.8}
 tesla_attack.projectile_creation_distance = 1.2
 tesla_attack.ammo_type.energy_consumption = "600kJ"
 
-data:extend({
+require("prototypes.catalog").extend({
   shell,
   tower(E.gun_tower, gun, {r = 0.75, g = 0.45, b = 0.45}, 2200,
     {buffer = "1MJ", flow = "1MW", drain = "15kW"},

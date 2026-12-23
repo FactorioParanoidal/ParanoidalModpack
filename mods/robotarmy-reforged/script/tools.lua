@@ -18,12 +18,11 @@ local droids = require("script.droids")
 local spawners = require("script.spawners")
 
 local is_droid = droids.is_droid
-local rendering = rendering
+local custody = require("script.custody")
+local marks = require("script.marks")
+local ai = require("script.ai")
 
 local tools = {}
-
-local LINE_COLOR = {r = 0.2, g = 0.9, b = 0.2, a = 0.6}
-local TEXT_COLOR = {r = 0.6, g = 1, b = 0.6}
 
 local function area_center(area)
   local lt, rb = area.left_top, area.right_bottom
@@ -37,80 +36,7 @@ end
 ------------------------------------------------------------------------------------------
 -- Selection visuals
 
-local function clear_objects(selection)
-  for _, object in pairs(selection.objects) do
-    if object.valid then object.destroy() end
-  end
-  selection.objects = {}
-end
-
-local function draw(player, selection, squad)
-  clear_objects(selection)
-  local objects = selection.objects
-  local players = {player}
-  local leader
-  for _, member in pairs(squad.members) do
-    if member.valid then
-      leader = leader or member
-      objects[#objects + 1] = rendering.draw_sprite({
-        sprite = shared.selection_sprite,
-        target = member,
-        surface = member.surface,
-        players = players,
-        x_scale = 0.5,
-        y_scale = 0.5,
-        render_layer = "selection-box",
-      })
-    end
-  end
-  if not leader then return end
-  local label = {"robotarmy-gui.squad-label", squad.id, squad.size}
-  objects[#objects + 1] = rendering.draw_text({
-    text = label,
-    target = {entity = leader, offset = {0, -2.2}},
-    surface = leader.surface,
-    players = players,
-    color = TEXT_COLOR,
-    alignment = "center",
-    scale = 1.2,
-  })
-  -- map view: the label at the squad and the line (redrawn with the marks every GUI period)
-  local at = leader.position
-  objects[#objects + 1] = rendering.draw_text({
-    text = label,
-    target = {at.x, at.y - 3},
-    surface = leader.surface,
-    players = players,
-    color = TEXT_COLOR,
-    alignment = "center",
-    scale = 3,
-    render_mode = "chart",
-  })
-  local destination = Squad.destination(squad)
-  if destination and util.distance2(at, destination) > 25 then
-    objects[#objects + 1] = rendering.draw_line({
-      from = leader,
-      to = destination,
-      surface = leader.surface,
-      players = players,
-      color = LINE_COLOR,
-      width = 2,
-      dash_length = 0.6,
-      gap_length = 0.4,
-    })
-    objects[#objects + 1] = rendering.draw_line({
-      from = at,
-      to = destination,
-      surface = leader.surface,
-      players = players,
-      color = LINE_COLOR,
-      width = 3,
-      dash_length = 2,
-      gap_length = 1,
-      render_mode = "chart",
-    })
-  end
-end
+local clear_objects, draw = marks.clear, marks.draw
 
 function tools.deselect(player_index)
   local selection = storage.selection[player_index]
@@ -120,6 +46,7 @@ function tools.deselect(player_index)
 end
 
 function tools.select(player, squad)
+  if squad.deleted or player.force ~= squad.force or not squad.surface.valid then return end
   tools.deselect(player.index)
   local selection = {squad = squad.id, objects = {}}
   storage.selection[player.index] = selection
@@ -159,8 +86,8 @@ local function squad_from_event(fd, event)
   local counts, best, best_count = {}, nil, 0
   local unit_squad = storage.unit_squad
   for _, entity in pairs(event.entities) do
-    local id = entity.valid and unit_squad[entity.unit_number]
-    if id then
+    local id = entity.valid and entity.force == fd.force and entity.surface == event.surface and unit_squad[entity.unit_number]
+    if id and fd.squads[id] and fd.squads[id].surface_index == event.surface.index then
       local n = (counts[id] or 0) + 1
       counts[id] = n
       if n > best_count then
@@ -178,10 +105,12 @@ end
 
 --- The panel button: the next click with the tool sets the rally point of the assembler.
 function tools.start_rally_pick(player, unit_number)
+  storage.rally_pick[player.index] = nil
+  if not player.clear_cursor() then return end
+  local stack = player.cursor_stack
+  if not stack or not stack.set_stack({name = shared.tool}) then return end
+  -- Clearing the old item can itself raise the cursor-changed event.
   storage.rally_pick[player.index] = unit_number
-  if player.clear_cursor() then
-    player.cursor_stack.set_stack({name = shared.tool})
-  end
   player.opened = nil
   flying_text(player, {"robotarmy-gui.rally-pick", shared.rally_range})
 end
@@ -230,8 +159,13 @@ end
 function tools.order_attack(squad, position)
   local group = Squad.ensure_group(squad)
   if not group then return false end
-  squad.qrf = nil
-  squad.hold = nil
+  if Squad.is_guard(squad) then
+    -- An explicit sortie may interrupt a response, but cannot turn the
+    -- station's roster into a regular hunting squad.
+    squad.mode, squad.qrf = Squad.MODE.guard, nil
+    return ai.start_qrf(squad, position)
+  end
+  squad.qrf, squad.hold, squad.hold_pos = nil, nil, nil
   Squad.order_attack(squad, position)
   return true
 end
@@ -247,30 +181,48 @@ local function on_command(player, event)
     return
   end
   tools.order_attack(squad, area_center(event.area))
-  tools.refresh()
+  draw(player, storage.selection[player.index], squad)
+end
+
+local function give_back(actor, surface, origin, stack)
+  local taken = custody.current(actor) and actor.player.insert(stack) or 0
+  if taken < stack.count then
+    stack.count = stack.count - taken
+    custody.spill(surface, origin, stack)
+  end
 end
 
 local function pick_up(player, event)
   local picked, full, veterans = 0, false, 0
+  local actor = custody.actor(player)
   for _, unit in pairs(event.entities) do
-    if unit.valid and is_droid[unit.name] and (droids.rank[unit.name] or 0) > 0 then
-      veterans = veterans + 1 -- the rank would be lost: only a drop pod carries veterans
-    elseif unit.valid and is_droid[unit.name] then
-      local max_health = unit.max_health
-      local stack = {
-        name = droids.kind[unit.name],
-        count = 1,
-        quality = unit.quality.name,
-        health = max_health > 0 and unit.health / max_health or 1,
-      }
-      if player.insert(stack) == 0 then
-        full = true
-        break
+    if not custody.current(actor) then return end
+    if unit.valid and unit.force == player.force and unit.surface == event.surface and is_droid[unit.name]
+      and not custody.busy(unit.unit_number) then
+      if (droids.rank[unit.name] or 0) > 0 then
+        veterans = veterans + 1
+      else
+        local number, position, surface = unit.unit_number, unit.position, unit.surface
+        local stack = {name = droids.kind[unit.name], count = 1, quality = unit.quality.name,
+          health = math.min(1, unit.health / unit.max_health)}
+        if not player.can_insert(stack) then full = true; break end
+        local mines = storage.mines[number] or 0
+        local origin = {position = position, surface_index = surface.index, force_index = unit.force_index,
+          unit_number = number, player_index = player.index}
+        if custody.destroy(unit) then
+          local squad = storage.squads[storage.unit_squad[number]]
+          if squad then Squad.remove(squad, number, true) end
+          custody.forget(number)
+          give_back(actor, surface, origin, stack)
+          if mines > 0 and prototypes.item[shared.miner_mine] then
+            give_back(actor, surface, origin, {name = shared.miner_mine, count = mines, quality = stack.quality})
+          end
+          picked = picked + 1
+        end
       end
-      unit.destroy({raise_destroy = true})
-      picked = picked + 1
     end
   end
+  if not player.valid then return end
   if full then
     flying_text(player, {"robotarmy-gui.pickup-no-space", picked})
   elseif veterans > 0 then
@@ -286,11 +238,11 @@ local function merge_selected(player, event)
   local ids, list = {}, {}
   local unit_squad = storage.unit_squad
   for _, entity in pairs(event.entities) do
-    local id = entity.valid and unit_squad[entity.unit_number]
-    local squad = id and not ids[id] and storage.squads[id]
+    local id = entity.valid and entity.force == fd.force and entity.surface == event.surface and unit_squad[entity.unit_number]
+    local squad = id and not ids[id] and fd.squads[id]
     if squad then
       ids[id] = true
-      if squad.force_index == fd.force.index and not squad.station and squad.mode ~= Squad.MODE.guard then
+      if squad.surface_index == event.surface.index and not Squad.is_guard(squad) then
         list[#list + 1] = squad
       end
     end
@@ -299,7 +251,10 @@ local function merge_selected(player, event)
     flying_text(player, {"robotarmy-gui.merge-nothing"})
     return
   end
-  table.sort(list, function(a, b) return a.size > b.size end)
+  table.sort(list, function(a, b)
+    if a.size == b.size then return a.id < b.id end
+    return a.size > b.size
+  end)
   local into = list[1]
   local merged = 1
   for i = 2, #list do

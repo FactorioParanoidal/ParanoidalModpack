@@ -11,6 +11,7 @@
 local S = require("lib.shared")
 local U = require("script.util")
 local state = require("script.state")
+local forces = require("script.forces")
 local UP = require("script.upgrades")
 local E = S.entity
 
@@ -73,7 +74,7 @@ end
 M.is_key = seen
 M.towers = TOWERS
 
---- Power the citadel needs and has, MW.
+--- Planning estimate in MW, not a reading of output or electrical connectivity.
 function M.power(c)
   local demand, supply = 0, 0
   for name, n in pairs(c.alive) do
@@ -104,10 +105,10 @@ function M.powered_radars(c, surface)
   local n = 0
   for _, k in ipairs(keys) do
     local m = c.modules[k]
-    if m.built and not m.ruined then
-      for id, e in pairs(m.keys) do
-        if e.valid and c.key_of[id] == k and e.surface == surface and e.force.name == S.force
-          and e.name == E.radar and e.status == defines.entity_status.working then
+    if m and m.built and not m.ruined then
+      for _, e in pairs(m.keys) do
+        if forces.key(c, m, e) and e.surface == surface and e.name == E.radar
+          and e.status == defines.entity_status.working then
           n = n + 1
           if n == 4 then return n end
         end

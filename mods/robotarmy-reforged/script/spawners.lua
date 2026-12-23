@@ -1,6 +1,7 @@
 -- Droid assemblers and guard stations deploy droids: the deploy recipe consumes a droid item
--- and produces nothing; every finished craft (LuaEntity::products_finished) becomes a unit
--- with the quality of the recipe, i.e. of the consumed droid item. Quality modules have no
+-- and produces nothing; each Factorio 2.1 RecipeCraftedEvent supplies the exact unit
+-- and paid recipe quality. The lifetime counter covers unobserved completions on upgrade
+-- or if another mod removes raise_on_crafted. Quality modules have no
 -- product to roll on, so they cannot raise the quality of droids.
 --
 -- When there is no room for more droids (assembler: too many droids around; guard station:
@@ -9,7 +10,7 @@
 --
 -- spawner record (storage.spawners[unit_number]):
 --   entity, station (bool), surface, position, finished (last products_finished),
---   unit / quality (deploy recipe at the last check), pending = {{unit, quality}, ...},
+--   unit / quality (fallback recipe), pending (FIFO in script/deployments.lua), observed (craft events),
 --   garrison (guard stations: wanted garrison size),
 --   rally = {x, y} and rally_objects (assemblers: rally point set by a player and its marks)
 local shared = require("lib.shared")
@@ -19,6 +20,7 @@ local Squad = require("script.squad")
 local compat = require("script.compat")
 local droids = require("script.droids")
 local util = require("script.util")
+local queue = require("script.deployments")
 
 local random, floor, min = math.random, math.floor, math.min
 local direction = defines.direction
@@ -31,21 +33,28 @@ local spawners = {}
 --- `station` is the guard station that spawned it; `manual` marks droids placed by a player.
 function spawners.adopt(droid, station, manual)
   local unit_number = droid.unit_number
-  if not state.track_unit(droid) and storage.unit_squad[unit_number] then return end
+  if not state.track_unit(droid) then
+    local current = storage.squads[storage.unit_squad[unit_number]]
+    if current and current.surface_index == droid.surface_index and current.force == droid.force then return end
+    if current then Squad.remove(current, unit_number, true) end
+  end
   if compat.unit_control then return end
   local fd = state.force_data(droid.force)
   local squad
   if station then
     local id = fd.station_squad[station.unit_number]
     squad = id and storage.squads[id]
-    if squad and squad.surface_index ~= droid.surface_index then squad = nil end
+    if squad and (squad.surface_index ~= droid.surface_index or squad.force ~= droid.force) then
+      state.release_garrison(fd, station.unit_number, Squad.MODE.assemble)
+      squad = nil
+    end
     if not squad then
       squad = Squad.create(fd, droid, Squad.MODE.guard, station.position)
       squad.station = station.unit_number
       fd.station_squad[station.unit_number] = squad.id
     end
   else
-    squad = Squad.find_near(fd, droid.surface_index, droid.position, config.SQUAD_CHECK_RANGE)
+    squad = Squad.find_near(fd, droid.surface_index, droid.position, config.SQUAD_CHECK_RANGE, nil, true)
       or Squad.create(fd, droid)
   end
   Squad.add(squad, droid)
@@ -86,6 +95,11 @@ end
 local function room(record, fd)
   local entity = record.entity
   if record.station then
+    if compat.unit_control then
+      local n = entity.surface.count_entities_filtered({position = entity.position,
+        radius = config.GUARD_HOME_RADIUS, name = unit_names, force = entity.force, limit = record.garrison})
+      return record.garrison - n
+    end
     local id = fd.station_squad[entity.unit_number]
     local squad = id and storage.squads[id]
     return record.garrison - (squad and squad.size or 0)
@@ -118,8 +132,10 @@ end
 
 local function deploy(record, unit_name, quality)
   local entity = record.entity
-  local position = record.station and station_spawn_position(entity, unit_name)
-    or assembler_spawn_position(entity, unit_name)
+  if not droids.is_droid[unit_name] then return false end
+  if not (quality and prototypes.quality[quality]) then quality = "normal" end
+  local choose = record.station and station_spawn_position or assembler_spawn_position
+  local position = choose(entity, unit_name)
   if not position then return false end
   local droid = entity.surface.create_entity({
     name = unit_name,
@@ -128,7 +144,8 @@ local function deploy(record, unit_name, quality)
     force = entity.force,
     quality = quality,
   })
-  if not droid then return false end
+  if not (droid and droid.valid) then return false end
+  queue.consume(record)
   if droids.role[unit_name] == "miner" and prototypes.item[shared.miner_mine] then
     storage.mines[droid.unit_number] = shared.miner_mines -- the deploy recipe consumed them
   end
@@ -138,32 +155,79 @@ local function deploy(record, unit_name, quality)
   else
     spawners.adopt(droid, record.station and entity or nil, false)
   end
-  script.raise_script_built({entity = droid})
+  if droid.valid then script.raise_script_built({entity = droid}) end
   return true
 end
 
--- Turn completed crafts into queued droids without deploying them. Before removal this
--- also captures crafts that finished between checks, while the machine is still readable.
+-- Keep the physical drop location, rally offset and force indices current,
+-- including a move without a raised teleport event. Never move a garrison
+-- across surfaces merely because its station was moved there.
+function spawners.sync(record)
+  local entity = record.entity
+  if not entity.valid then return end
+  local owner_changed = state.bind_structure(entity, Squad.MODE.assemble)
+  local p, old = entity.position, record.position
+  local surface_changed = entity.surface ~= record.surface
+  if surface_changed or not record.surface_index then record.surface_index = entity.surface_index end
+  if not owner_changed and not surface_changed and old.x == p.x and old.y == p.y then return end
+  record.surface, record.position = entity.surface, p
+  local fd = state.force_data(entity.force)
+  local number = entity.unit_number
+  if record.station then
+    local id = fd.station_squad[number]
+    local squad = id and fd.squads[id]
+    if squad and squad.surface_index ~= entity.surface_index then
+      state.release_garrison(fd, number, Squad.MODE.assemble)
+    elseif squad then
+      squad.home, squad.order.dirty = util.copy_position(p), true
+    end
+  else
+    fd.threats[number] = nil
+    local rally = record.rally
+    if rally then
+      local shifted = {x = p.x + rally.x - old.x, y = p.y + rally.y - old.y}
+      if not spawners.set_rally(record, shifted) then spawners.set_rally(record, nil) end
+    end
+    for id in pairs(fd.retreats[number] or {}) do
+      local squad = fd.squads[id]
+      if squad then squad.order.dirty = true end
+    end
+  end
+end
+
+-- Do not infer this craft from an assembler's current circuit-selected recipe.
+-- Even a bonus event must be discounted when reconciling the lifetime counter.
+function spawners.on_crafted(record, event)
+  local unit = deploy_to_unit[event.recipe]
+  if not unit then return end
+  record.observed = (record.observed or 0) + 1
+  if not event.bonus then queue.append(record, unit, event.recipe_quality, 1) end
+end
+
 function spawners.collect_completed(record)
   local entity = record.entity
-  local pending = record.pending
-
-  -- finished deploy crafts since the last check
+  if not entity.valid then return end
+  spawners.sync(record)
+  if record.held == nil then
+    record.held = queue.size(record) > 0 and entity.disabled_by_script
+  end
   local finished = entity.products_finished
-  local done = finished - record.finished
-  record.finished = finished
+  -- With complete event coverage, an interval belongs to the event stream
+  -- alone. Its counter may be sampled on the other side of a callback. Keep
+  -- the old reconciliation for the first legacy interval or missing events.
+  local done = 0
+  if not (record.event_accounting and state.deployment_events) then
+    done = finished - record.finished - (record.observed or 0)
+  end
+  record.finished, record.observed = finished, nil
+  record.event_accounting = state.deployment_events
   local recipe, quality = entity.get_recipe()
   local unit = recipe and deploy_to_unit[recipe.name]
   local quality_name = quality and quality.name or "normal"
   if done > 0 then
-    -- crafts finished since the last check used the recipe seen then (or the current one)
-    local done_unit = record.unit or unit
-    local done_quality = record.unit and record.quality or quality_name
-    if done_unit then
-      for _ = 1, done do
-        pending[#pending + 1] = {done_unit, done_quality}
-      end
-    end
+    -- Legacy, unobserved crafts can only be approximated. Never re-enqueue
+    -- a craft that was already accounted for by its recipe event.
+    queue.append(record, record.unit or unit, record.unit and record.quality or quality_name, done)
   end
   record.unit, record.quality = unit, quality_name
 end
@@ -172,26 +236,31 @@ local function process(record)
   local entity = record.entity
   if not entity.valid then return end
   spawners.collect_completed(record)
-  local pending = record.pending
-
-  if #pending > 0 then
+  local first = queue.front(record)
+  if first then
     local fd = state.force_data(entity.force)
-    local free = min(room(record, fd), config.MAX_SPAWNS_PER_CHECK)
-    while free > 0 and entity.valid and #record.pending > 0 do
-      -- A raised built event may remove the machine and spill the remaining queue.
-      local next_droid = table.remove(record.pending, 1)
-      if not deploy(record, next_droid[1], next_droid[2]) then
-        table.insert(record.pending, 1, next_droid)
-        break
+    local allowance = min(room(record, fd), config.MAX_SPAWNS_PER_CHECK)
+    for i = 1, allowance do
+      if i > 1 then
+        -- Built callbacks can move the station, remove it or fill the last slot.
+        if not entity.valid or storage.spawners[entity.unit_number] ~= record then return end
+        first = queue.front(record)
+        if not first then break end
+        spawners.sync(record)
+        if room(record, state.force_data(entity.force)) <= 0 then break end
       end
-      free = free - 1
+      if not deploy(record, first[1], first[2]) then break end
     end
   end
-  if entity.valid then
-    local hold = #record.pending > 0
-    if entity.disabled_by_script ~= hold then
-      entity.disabled_by_script = hold
+  if not entity.valid or storage.spawners[entity.unit_number] ~= record then return end
+  if queue.front(record) then
+    if not entity.disabled_by_script then
+      entity.disabled_by_script = true
+      record.held = true
     end
+  elseif record.held then
+    entity.disabled_by_script = false
+    record.held = false
   end
 end
 spawners.process = process
@@ -273,21 +342,10 @@ function spawners.set_rally(record, position)
 end
 
 --- A spawner was removed: its waiting droids drop as items where it stood.
-function spawners.removed(record)
+function spawners.removed(record, number, force_index)
   if not record then return end
   clear_rally_marks(record)
-  if #record.pending == 0 then return end
-  local surface = record.surface
-  if not (surface and surface.valid) then return end
-  for _, waiting in pairs(record.pending) do
-    surface.spill_item_stack({
-      position = record.position,
-      stack = {name = waiting[1], count = 1, quality = waiting[2]},
-      enable_looted = true,
-      allow_belts = false,
-    })
-  end
-  record.pending = {}
+  queue.spill(record, number, force_index)
 end
 
 return spawners

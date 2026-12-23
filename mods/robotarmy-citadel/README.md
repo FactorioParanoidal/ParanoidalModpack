@@ -61,6 +61,8 @@ Droids transferred to another force or surface leave the registry on its next vi
 ## Performance
 
 - No unit spawner prototypes and no on_tick: the citadel creates its droids by script.
+- The expansion frontier stores only the neighbouring unoccupied chunks and their neighbour counts. Candidate scoring keeps eight sites for terrain queries. Ruins keep their footprint. The ordered frontier is populated lazily from the existing construction order.
+- Production and salvage require a live foundry key in its own module. A captured or displaced hub is not wired into the city. Failed copper links can be retried on a later module visit. The power estimate is installed capacity, not a reading of the connected grid.
 - One heartbeat every 60 ticks: up to 30 foundries and up to 30 bonus salvage attempts (a failed attempt stops the bonus batch). Each attacking squad is checked every 2 seconds. Registered radar modules are checked for power each heartbeat, with up to 4 chunk looks.
 - Every 5 seconds the registry sweep checks up to 25 droid entries, one repair dock and up to 4 modules are checked. At the population cap the additional local recruitment search can inspect the whole 400-tile circle before retiring a droid.
 - The build queue (`on_nth_tick(4)`) is registered only while something is built: 3 buildings per
@@ -86,7 +88,9 @@ Remote interface `robotarmy-citadel`: `status()`, `modules()`, `squads()`, `spaw
 can queue construction while disabled, but it does not advance until enabled. `spawn()` without
 coordinates uses the normal site search, which also waits for enablement. `grow` can force chunk
 generation and is meant for tests and admins. It returns 0 for `core` or a shield upgrade without its research.
-The citadel removes only chart tags it actually created and retained; an unidentifiable old skull is left alone.
+The citadel removes only chart tags it actually created and retained; an unidentifiable old skull is left alone. Its tracked marker follows a successfully relocated hive.
+
+`status().queued_jobs` counts retained construction or cleanup jobs, including the current one. If the campaign surface disappears, `surface_missing` is true and `/signal` reports the stop. The queue stays suspended; a different world that reuses the same surface index does not inherit it. `modules().wire_retry` on a module record is the earliest tick for retrying a failed hub link.
 
 `squads()` keeps `size0` (launched), `size` (currently grouped) and `position` (group estimate).
 It also returns `detached` (known living ungrouped launch members, including those ordered home),

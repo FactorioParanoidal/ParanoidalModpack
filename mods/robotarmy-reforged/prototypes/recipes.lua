@@ -93,6 +93,10 @@ local function deploy(name, deploy_time, extra)
     enabled = false,
     hide_from_player_crafting = true,
     auto_recycle = false,
+    -- Use the consumed recipe quality, not a random product quality. Each
+    -- real craft pays for one unit; productivity never creates extra troops.
+    raise_on_crafted = true,
+    allow_productivity = false,
     categories = {"droids"},
     energy_required = deploy_time,
     ingredients = list,

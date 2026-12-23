@@ -117,13 +117,24 @@ end
 -- Count or confirm it only in the chunk containing its position.
 local function check_chunk(surface, x, y, presence_only)
   local soft, def, power = 0, 0, 0
-  for _, e in ipairs(surface.find_entities_filtered({area = U.area(x, y), force = forces.player_names(),
-    type = I.TARGETS})) do
+  local filter = {area = U.area(x, y), force = forces.player_names(), type = I.TARGETS}
+  if presence_only then
+    -- One actual centre confirms the target. A hit box over the border
+    -- proves neither presence nor absence, so only that case needs more.
+    filter.limit = 1
+    local first = surface.find_entities_filtered(filter)[1]
+    if not first then return false end
+    local ex, ey = U.chunk_of(first.position)
+    if ex == x and ey == y then return true end
+    filter.limit = nil
+  end
+  for _, e in ipairs(surface.find_entities_filtered(filter)) do
     local ex, ey = U.chunk_of(e.position)
     if ex == x and ey == y then
       if presence_only then return true end
       if IS_DEFENSE[e.type] then def = def + 1 else soft = soft + 1 end
       if IS_POWER[e.type] then power = power + 1 end
+      if soft >= 60 and def >= 30 and power >= 30 then return 60, 30, 30 end
     end
   end
   if presence_only then return false end
@@ -166,6 +177,10 @@ end
 function I.scan(c, surface, radius)
   local intel = c.intel
   if not c.base then return end
+  -- A radius change invalidates only the unfinished flood fill. Existing
+  -- observations and their expiry clocks remain independent of it.
+  if intel.radius ~= nil and intel.radius ~= radius then intel.head, intel.tail = 1, 0 end
+  intel.radius = radius
   if intel.head > (intel.tail or 0) then
     -- a new pass: start again from the centre (records are refreshed, not dropped)
     local bx, by = U.chunk_of(c.base)
@@ -224,7 +239,8 @@ local function delayed(c, key)
 end
 
 local function far_from(r, exclude)
-  for _, p in pairs(exclude or {}) do
+  if not exclude then return true end
+  for _, p in ipairs(exclude) do
     local dx, dy = r.x * 32 + 16 - p.x, r.y * 32 + 16 - p.y
     if dx * dx + dy * dy < 128 * 128 then return false end
   end

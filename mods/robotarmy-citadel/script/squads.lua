@@ -30,18 +30,22 @@ local cmd, dist, compound = defines.command, defines.distraction, defines.compou
 ---------------------------------------------------------------------------------------------------
 -- Muster point and the gathering squad.
 ---------------------------------------------------------------------------------------------------
-local function usable(m)
-  return m and m.built and not m.ruined
+local function usable(c, m)
+  if not (m and m.built and not m.ruined) then return false end
+  for _, e in pairs(m.keys) do
+    if forces.key(c, m, e) then return true end
+  end
+  return false
 end
 
 --- Module whose plaza is the muster point: the core, else the first foundry module, else any.
 function Q.muster_module(c)
   local m = c.core_key and c.modules[c.core_key]
-  if usable(m) then return m end
+  if usable(c, m) then return m end
   local any
   for _, k in ipairs(c.order) do
     local o = c.modules[k]
-    if usable(o) then
+    if usable(c, o) then
       if M.types[o.type].cat == "production" then return o end
       any = any or o
     end
@@ -65,7 +69,8 @@ end
 
 local function forming(c, surface)
   local f = c.forming
-  if f and f.group and f.group.valid then return f end
+  if f and forces.owns(c, f.group) then return f end
+  c.forming = nil
   local position = Q.muster(c)
   if not position then return nil end
   c.forming = {group = surface.create_unit_group({position = position, force = forces.get()}), count = 0, target = 1}
@@ -75,7 +80,7 @@ end
 --- A new droid: into the gathering squad if it needs one.
 function Q.assign(c, e)
   local f = c.forming
-  if f and f.group and f.group.valid and not f.defending and f.count < (f.target or 1) then
+  if f and not f.defending and f.count < (f.target or 1) and forces.owns(c, f.group) and forces.owns(c, e) then
     f.group.add_member(e)
     f.count = f.count + 1
   end
@@ -90,13 +95,15 @@ local function launch_size(c, f)
 end
 
 local function idle(a)
-  return not a.distraction_command and (not a.command or a.command.type == cmd.wander)
+  if not a or a.distraction_command or a.parent_group then return false end
+  local order = a.command
+  return not order or order.type == cmd.wander
 end
 
 local function recall_order(e, r)
   local a = e.commandable
   local order = a and a.command
-  return not a.distraction_command and order and order.type == cmd.go_to_location and order.destination
+  return a and not a.distraction_command and order and order.type == cmd.go_to_location and order.destination
     and U.dist2(order.destination, r.to) < 1 and order.radius == 10
 end
 
@@ -105,7 +112,7 @@ end
 function Q.recruit(c, cfg)
   local f = c.forming
   local g = f and f.group
-  local recruiting = g and g.valid and not f.defending
+  local recruiting = forces.owns(c, g) and not f.defending
   if recruiting then
     f.target, f.count = Q.target_size(c, cfg), #g.members
   end
@@ -144,7 +151,7 @@ function Q.recruit(c, cfg)
     end
   end
   P.sweep_units(c, looks, function(e) inspect(e, at_cap) end)
-  if not strays or f.count >= launch_size(c, f) then return end
+  if not strays or f.count >= launch_size(c, f) or not P.has_producer(c) then return end
   local origin = g.position
   for _, e in ipairs(strays[1].surface.find_entities_filtered({position = origin, radius = ABSORB_RANGE,
     force = force, type = "unit"})) do
@@ -154,14 +161,14 @@ function Q.recruit(c, cfg)
   local count, pending = P.unit_count(c), 0
   for id, r in pairs(f.recalls or {}) do
     local e = r.e
-    if e.valid and e.force == force and e.surface.index == c.surface and e.commandable and not e.commandable.parent_group
+    if forces.owns(c, e) and c.units.index[id] and e.commandable and not e.commandable.parent_group
       and r.until_tick > game.tick and recall_order(e, r) then pending = pending + 1
     else f.recalls[id] = nil end
   end
   local missing = launch_size(c, f) - f.count - pending - math.max(0, cfg.unit_limit - count)
   for _, e in ipairs(strays) do
     if missing <= 0 then break end
-    if forces.owns(c, e) and idle(e.commandable) then
+    if forces.owns(c, e) and c.units.index[e.unit_number] and idle(e.commandable) then
       local id = e.unit_number
       if count > cfg.unit_limit then
         e.commandable.set_command({type = cmd.go_to_location, destination = origin, radius = 10,
@@ -233,7 +240,7 @@ local function home(c, from, level)
     local best, best_d
     for _, k in ipairs(c.order) do
       local m = c.modules[k]
-      if usable(m) and m.type == "repair-dock" then
+      if m.type == "repair-dock" and usable(c, m) then
         local p = P.muster_of(m)
         local d = U.dist2(from, p)
         if not best_d or d < best_d then best, best_d = p, d end
@@ -263,7 +270,7 @@ end
 local function release_return(c, w, arrived)
   -- Unlink only: survivors keep their entities and registry entries. M0 can reclaim them once
   -- ungrouped and idle, without kill credit or loot; this also leaves an active distraction alone.
-  if w.group.valid then w.group.destroy() end
+  if forces.owns(c, w.group) then w.group.destroy() end
   local stat = arrived and "returned" or "retreat_abandoned"
   c.stats[stat] = (c.stats[stat] or 0) + 1
   return false
@@ -286,9 +293,10 @@ end
 
 function Q.retreat(c, w, level, reason)
   local g = w.group
+  if not forces.owns(c, g) then return false end
   local to = home(c, g.position, level)
   if w.raid_members then
-    local force, surface = g.force, g.members[1].surface
+    local force, surface = g.force, g.surface
     for _, e in ipairs(w.raid_members) do
       if recoverable(e, force, surface) then send_home(c, e, level) end
     end
@@ -437,6 +445,9 @@ end
 local function poll(c, surface, w)
   local g = w.group
   if not g then return false end
+  -- A living group can have been teleported or reassigned. Do not send it
+  -- back, destroy it, count it as a loss or penalise its former target.
+  if g.valid and not forces.owns(c, g) then return false end
   local level = level_of(c)
   local members = g.valid and g.members or {}
   if #members == 0 then
@@ -446,7 +457,9 @@ local function poll(c, surface, w)
   end
   -- Track one real member, not the group's predicted position. Replacing the witness is not motion.
   local witness = w.witness
-  if not (witness and witness.valid and witness.commandable and witness.commandable.parent_group == g) then
+  local changed_witness = not (forces.owns(c, witness) and w.witness_pos and witness.commandable
+    and witness.commandable.parent_group == g)
+  if changed_witness then
     witness = members[1]
     w.witness, w.witness_pos = witness, witness.position
   elseif U.dist2(witness.position, w.witness_pos) >= 4 then
@@ -473,8 +486,14 @@ local function poll(c, surface, w)
   local ended = not g.has_command or state == gs.finished or w.still >= STILL_LIMIT
   if w.phase == "retreat" then return poll_return(c, surface, w, level, ended) end
   if w.phase == "march" and (state == gs.pathfinding or state == gs.gathering) then
-    local actual = members[1].position
-    if not w.wait_pos or U.dist2(actual, w.wait_pos) >= 4 then w.wait_pos, w.wait_tick = actual, game.tick end
+    local actual = witness.position
+    if not w.wait_pos or not w.wait_tick then
+      w.wait_pos, w.wait_tick = actual, game.tick
+    elseif changed_witness then
+      w.wait_pos = actual -- changing the witness is not progress and cannot restart the timeout
+    elseif U.dist2(actual, w.wait_pos) >= 4 then
+      w.wait_pos, w.wait_tick = actual, game.tick
+    end
     ended = ended or game.tick - w.wait_tick >= MARCH_WAIT
   else
     w.wait_pos, w.wait_tick = nil, nil
@@ -500,6 +519,7 @@ end
 
 function Q.launch(c, cfg, surface)
   local f = c.forming
+  if not (f and forces.owns(c, f.group)) then return end
   local g = f.group
   local level = level_of(c)
   local origin = g.position
@@ -574,10 +594,10 @@ end
 --- Stops every squad (the citadel is destroyed).
 function Q.disband_all(c)
   for _, w in pairs(c.waves) do
-    if w.group and w.group.valid then w.group.destroy() end
+    if forces.owns(c, w.group) then w.group.destroy() end
   end
   c.waves = {}
-  if c.forming and c.forming.group and c.forming.group.valid then c.forming.group.destroy() end
+  if c.forming and forces.owns(c, c.forming.group) then c.forming.group.destroy() end
   c.forming = nil
 end
 
