@@ -9,10 +9,14 @@ Date: 2026-11-01
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - ru: the mod description names the renamed Paranoidal Rampant.
   Changes:
+    - Removed an unused Milestones comparison helper. Progress thresholds and validation are unchanged.
     - Page the Milestones editor without limiting export or selection to the visible page. Preserve unavailable targets and handle changes between single and repeatable research.
     - Advance repeated goals by configured row, compact pending lists in one pass and share historical samples across thresholds. Keep inactive chains while their preset revision is unchanged.
     - Cache Atlas catalogues, translate names for active searches, and refresh only open views. Invalidate merged-force snapshots and distinguish consumption and exact quality in the chronicle.
   Bugfixes:
+    - Track the uninterrupted turbine observation window separately for each force. Restart unowned legacy windows and merged-force streaks.
+    - Credit World Eraser only for confirmed manual eraser requests when the tool supplies that count. Retain the former trim exclusion for older tool versions.
+    - Restore missing preset rows on force merge and refresh open milestone views after a scripted setting change without a player.
     - Preserve repeated milestone histories, reject stale time edits, apply typed aliases and sandbox renames before counting, advance manual completions, and compose ordered preset addons consistently.
     - Count possible fractional products, retain quality badge tint, time full wind from an observed interval and replay an earned personal award for its offline recipient.
     - Distinguish item and fluid producers when validating achievement targets with the same name.

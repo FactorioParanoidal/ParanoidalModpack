@@ -1,6 +1,7 @@
 local flib_table = require("__flib__.table")
 local identity = require("milestones.identity")
 local sandbox = require("scripts.sandbox")
+local unavailable = require("milestones.unavailable")
 local M = {}
 
 local function key(milestone)
@@ -67,6 +68,9 @@ function M.merge(source_name, destination)
         end
         own.item_stats, own.fluid_stats, own.kill_stats = {}, {}, {}
         add_flow_statistics_to_storage_force(destination)
+        -- The new destination may have had no storage, and the source only a subset of this preset.
+        -- Seed missing roots without adding another root to a completed or repeated chain.
+        unavailable.reconcile(own)
         remove_invalid_milestones_for_force(own)
         own.list_revision = (own.list_revision or 0) + 1
         identity.ensure(own)

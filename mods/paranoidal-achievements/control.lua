@@ -165,7 +165,11 @@ events.on(defines.events.on_runtime_mod_setting_changed, function(event)
         or setting_name == "milestones_list_by_group"
         or setting_name == "milestones_show_estimations"
         or setting_name == "milestones_show_incomplete" then
-        refresh_gui_for_player(game.get_player(event.player_index))
+        if event.player_index then
+            refresh_gui_for_player(game.get_player(event.player_index))
+        else
+            for _, player in pairs(game.connected_players) do refresh_gui_for_player(player) end
+        end
     end
 end)
 
@@ -198,7 +202,7 @@ local function milestones_on_configuration_changed(event)
         end
     end
     for _, player in pairs(game.players) do
-        if storage.players[player.index] and storage.players[player.index].gui_version ~= 1 then
+        if not storage.players[player.index] or storage.players[player.index].gui_version ~= 1 then
             reinitialize_player(player.index)
         else
             refresh_gui_for_player(player)

@@ -50,6 +50,11 @@ function M.merge(state, event)
         own.quiet_ticks, own.quiet_crashes, own.quiet_sky = nil, nil, nil
         state.unlocked.forces[destination_index] = union(state.unlocked.forces[destination_index], state.unlocked.forces[source_index])
     end
+    -- Force indices may be reused before the next weather poll. A streak is not a transferable counter.
+    for _, windows in pairs(state.world.storms or {}) do
+        windows[source_index] = nil
+        if not ignored then windows[destination_index] = nil end
+    end
     for unit, record in pairs(state.world.cargo_pods or {}) do
         if record.force == source_index then
             if ignored then state.world.cargo_pods[unit] = nil else record.force = destination_index end

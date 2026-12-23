@@ -60,25 +60,26 @@ function M.storm(entries, core)
     return
   end
   local forces = core.player_forces()
-  local windows = world.storms or {}
-  world.storms = windows
-  if world.storm_first and not windows.hurricane then
-    windows.hurricane = {first = world.storm_first, last = world.storm_last}
-  end
+  -- Wind is global; ownership is not. Legacy global windows don't identify an owner.
+  local previous, current = world.storms or {}, {}
   world.storm_first, world.storm_last = nil, nil
   for _, entry in ipairs(entries) do
-    local window = windows[entry.id]
-    local first = window and window.last == now - PERIOD and window.first or now
-    first = math.max(first, wind.full_since)
-    local present = false
+    local old, active = previous[entry.id] or {}, {}
     for _, force in ipairs(forces) do
-      if core.count_entities(force, entry.turbines) > 0 then
-        present = true
-        if now - first >= entry.amounts[1] * 60 then core.unlock(force, entry) end
+      if not core.is_done(force, entry) and core.count_entities(force, entry.turbines) > 0 then
+        local window = old[force.index]
+        local first = window and window.last == now - PERIOD and window.first or now
+        first = math.max(first, wind.full_since)
+        if now - first >= entry.amounts[1] * 60 then
+          core.unlock(force, entry)
+        else
+          active[force.index] = {first = first, last = now}
+        end
       end
     end
-    windows[entry.id] = present and {first = first, last = now} or nil
+    if next(active) then current[entry.id] = active end
   end
+  world.storms = next(current) and current or nil
 end
 
 M.period = PERIOD
