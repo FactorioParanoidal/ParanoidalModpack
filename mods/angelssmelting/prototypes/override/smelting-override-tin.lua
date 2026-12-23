@@ -83,7 +83,7 @@ if angelsmods.trigger.smelting_products["tin"].wire then
     OV.disable_recipe({ "bob-tinned-copper-cable" })
     OV.global_replace_icon(
       "__bobelectronics__/graphics/icons/tinned-copper-cable.png",
-      "__angelssmeltinggraphics__/graphics/icons/wire-tin.png"
+      { icon = "__angelssmeltinggraphics__/graphics/icons/wire-tin.png", icon_size = 32 }
     )
   end
 

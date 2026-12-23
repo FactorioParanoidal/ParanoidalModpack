@@ -312,7 +312,7 @@ data:extend({
     type = "recipe",
     name = "angels-wire-platinum",
     subgroup = "angels-platinum-casting",
-    order = "m",
+    order = "l[angels-wire-platinum]-a",
     enabled = false,
     categories = {"crafting"},
     energy_required = 0.5,
@@ -330,7 +330,6 @@ data:extend({
       { -10, -10 },
       0.4375
     ),
-    order = "l[angels-wire-platinum]-a",
   },
   {
     type = "recipe",

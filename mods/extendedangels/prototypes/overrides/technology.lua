@@ -164,27 +164,12 @@ if angelsmods.bioprocessing then
   end
 end
 
-if mods["angelsaddons-storage"] then
-  if data.raw.tool["bob-advanced-logistic-science-pack"] and not mods["angelsindustries"] then
-    bobmods.lib.tech.replace_science_pack(
-      "angels-logistic-warehouses-2",
-      "utility-science-pack",
-      "bob-advanced-logistic-science-pack"
-    )
-    bobmods.lib.tech.replace_science_pack(
-      "angels-logistic-warehouses-3",
-      "production-science-pack",
-      "bob-advanced-logistic-science-pack"
-    )
-    bobmods.lib.tech.add_science_pack(
-      "angels-logistic-warehouses-4",
-      "bob-advanced-logistic-science-pack",
-      1
-    )
-    bobmods.lib.tech.add_science_pack(
-      "angels-warehouses-4",
-      "bob-advanced-logistic-science-pack",
-      1
-    )
-  end
+local logistics = "bob-advanced-logistic-science-pack"
+local tech = bobmods and bobmods.lib and bobmods.lib.tech
+if mods["angelsaddons-storage"] and angelsmods.addons.storage.warehouses
+    and tech and data.raw.tool[logistics] and not mods["angelsindustries"] then
+  tech.replace_science_pack("angels-logistic-warehouses-2", "utility-science-pack", logistics)
+  tech.replace_science_pack("angels-logistic-warehouses-3", "production-science-pack", logistics)
+  tech.add_new_science_pack("angels-logistic-warehouses-4", logistics, 1)
+  tech.add_new_science_pack("angels-warehouses-4", logistics, 1)
 end

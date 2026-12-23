@@ -431,49 +431,7 @@ local bioprocessing_buildings = {
 }
 
 for name, params in pairs(bioprocessing_buildings) do
-    -- Check for source entity
-    local source_entity = data.raw[params.type and params.type or "assembling-machine"][params.source]
-    if not source_entity then goto continue end
-
-    -- Fetch the icon with numeral overlay
-    local icons = extangels.numeral_tier({ icon = params.icon, icon_size = params.icon_size or 32 }, params.tier, params.tint or tint)
-
-    data:extend({
-        -- Create the item
-        {
-            type = "item",
-            name = name,
-            icons = icons,
-            subgroup = params.subgroup or nil,
-            order = params.order,
-            place_result = name,
-            stack_size = params.stack_size or 10,
-        },
-
-        -- Create the entity
-        util.merge { source_entity, {
-            name = name,
-            minable = { result = name },
-            next_upgrade = params.next_upgrade or nil,
-            crafting_speed = params.crafting_speed or nil,
-            energy_source = params.emissions_per_minute and { 
-                emissions_per_minute = {
-                    pollution = params.emissions_per_minute,
-                },
-            } or nil,
-            energy_usage = params.energy_usage or nil,
-        } },
-    })
-
-    -- Set entity icon
-    data.raw[params.type and params.type or "assembling-machine"][name].icons = icons
-
-    if params.allow_bio_productivity then
-        angelsmods.functions.allow_bio_productivity(name)
-    end
-
-    -- Continue
-    ::continue::
+    extangels.extend_building(name, params, tint)
 end
 
 -- Fix properties for Angel buildings
@@ -506,31 +464,8 @@ for name, params in pairs(buildings) do
     local item = data.raw.item[name]
     local entity = data.raw[params.prototype][name]
 
-    if item and (item.icons or item.icon) then
-        local item_icon, item_icon_size
-        if item.icons then
-            item_icon = item.icons[1].icon
-            item_icon_size = item.icons[1].icon_size or item.icon_size or 32
-        elseif item.icon then
-            item_icon = item.icon
-            item_icon_size = item.icon_size or 32
-        end
-
-        item.icons = extangels.numeral_tier({ icon = item_icon, icon_size = item_icon_size }, params.tier, tint)
-    end
-
-    if entity and (entity.icons or entity.icon) then
-        local entity_icon, entity_icon_size
-        if entity.icons then
-            entity_icon = entity.icons[1].icon
-            entity_icon_size = entity.icons[1].icon_size or entity.icon_size or 32
-        elseif entity.icon then
-            entity_icon = entity.icon
-            entity_icon_size = entity.icon_size or 32
-        end
-
-        entity.icons = extangels.numeral_tier({ icon = entity_icon, icon_size = entity_icon_size }, params.tier, tint)
-    end
+    extangels.number_existing(item, params.tier, tint)
+    extangels.number_existing(entity, params.tier, tint)
 
     if item and params.order then
         item.order = params.order

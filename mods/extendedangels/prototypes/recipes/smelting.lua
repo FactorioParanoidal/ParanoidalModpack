@@ -1,5 +1,12 @@
 local OV = angelsmods.functions.OV
 
+local function powder_icons(name, tier)
+  local item = data.raw.item[name]
+  local icon = { icon = item.icon, icon_size = item.icon_size, icons = item.icons }
+  extangels.number_existing(icon, tier, angelsmods.smelting.number_tint)
+  return icon.icons
+end
+
 data:extend({
   -- Tungsten trioxide
   {
@@ -56,10 +63,7 @@ data:extend({
     results = {
       { type = "item", name = "angels-powder-tungsten", amount = 30 },
     },
-    icons = extangels.numeral_tier({
-      icon = data.raw.item["angels-powder-tungsten"].icon,
-      icon_size = data.raw.item["angels-powder-tungsten"].icon_size,
-    }, 2, angelsmods.smelting.number_tint),
+    icons = powder_icons("angels-powder-tungsten", 2),
     order = "h[powder-tungsten]-c",
   },
 
@@ -79,10 +83,7 @@ data:extend({
     results = {
       { type = "item", name = "angels-casting-powder-tungsten", amount = 24 },
     },
-    icons = extangels.numeral_tier({
-      icon = data.raw.item["angels-casting-powder-tungsten"].icon,
-      icon_size = data.raw.item["angels-casting-powder-tungsten"].icon_size,
-    }, 3, angelsmods.smelting.number_tint),
+    icons = powder_icons("angels-casting-powder-tungsten", 3),
     order = "i[casting-powder-tungsten]-c",
   },
 

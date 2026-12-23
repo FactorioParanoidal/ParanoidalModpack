@@ -1,202 +1,85 @@
----@param direction "north" | "east" | "south" | "west"
----@param variant "capped" | "connected"
----@param is_flipped boolean?
----@return data.Animation
-local function get_pipe_picture(direction, variant, is_flipped)
-    local flipped = is_flipped == true and "-flipped" or ""
-
-    ---@type data.Animation
-    local animation = {
-        layers = {
-        util.sprite_load(
-            "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-pipe-"
-            .. variant
-            .. "-"
-            .. direction
-            .. flipped,
-            {
-            priority = "high",
-            scale = 0.5,
-            }
-        ),
-        util.sprite_load(
-            "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-pipe-"
-            .. variant
-            .. "-"
-            .. direction
-            .. "-shadow"
-            .. flipped,
-            {
-            priority = "high",
-            draw_as_shadow = true,
-            scale = 0.5,
-            }
-        ),
-        },
-    }
-
-    return animation
+-- Only furnace IV has the extra south inlet. Keep the donor's output at
+-- (2, -2) and do not duplicate a connection already installed by another mod.
+local entity = data.raw["assembling-machine"]["angels-induction-furnace-4"]
+if not entity then return end
+local boxes = entity.fluid_boxes or {}
+for _, box in ipairs(boxes) do
+  for _, port in ipairs(box.pipe_connections or {}) do
+    local p = port.position
+    if p and (p[1] or p.x) == -2 and (p[2] or p.y) == 2 and port.direction == defines.direction.south then
+      return
+    end
+  end
 end
-
-local function get_secondary_pipe_pictures(is_flipped)
-    return {
-        always_draw = true,
-        north_animation = {
-            layers = {
-                get_pipe_picture("north", "connected"),
-                get_pipe_picture("west", "capped"),
-            },
-        },
-        east_animation = {
-            layers = {
-                get_pipe_picture("north", "capped"),
-                get_pipe_picture("west", "connected"),
-            },
-        },
-        south_animation = {
-            layers = {
-                get_pipe_picture("north", "connected"),
-                get_pipe_picture("west", "capped"),
-            },
-        },
-        west_animation = {
-            layers = {
-                get_pipe_picture("north", "capped"),
-                get_pipe_picture("west", "connected"),
-            },
-        },
-        secondary_draw_order = -1,
-    }
-
-end
-
-local function get_primary_pipe_pictures()
-    return {
-        always_draw = true,
-        north_animation = {
-            layers = {
-                get_pipe_picture("east", "capped"),
-                get_pipe_picture("south", "connected"),
-                angelsmods.functions.get_vertical_pipe_shadow({ 2, -2 }),
-            },
-        },
-        east_animation = {
-            layers = {
-                get_pipe_picture("east", "connected"),
-                get_pipe_picture("south", "capped"),
-                angelsmods.functions.get_horizontal_pipe_shadow({ -2, -2 }),
-            },
-        },
-        south_animation = {
-            layers = {
-                get_pipe_picture("east", "capped"),
-                get_pipe_picture("south", "connected"),
-                angelsmods.functions.get_vertical_pipe_shadow({ 2, -2 }),
-            },
-        },
-        west_animation = {
-            layers = {
-                get_pipe_picture("east", "connected"),
-                get_pipe_picture("south", "capped"),
-                angelsmods.functions.get_horizontal_pipe_shadow({ -2, -2 }),
-            },
-        },
-    }
-end
-
-local function get_secondary_pipe_pictures_flipped()
-    local flipped = true
-    return {
-        always_draw = true,
-        north_animation = {
-            layers = {
-                get_pipe_picture("north", "connected", flipped),
-                get_pipe_picture("east", "capped", flipped),
-            },
-        },
-        east_animation = {
-            layers = {
-                get_pipe_picture("north", "capped", flipped),
-                get_pipe_picture("east", "connected", flipped),
-            },
-        },
-        south_animation = {
-            layers = {
-                get_pipe_picture("north", "connected", flipped),
-                get_pipe_picture("east", "capped", flipped),
-            },
-        },
-        west_animation = {
-            layers = {
-                get_pipe_picture("north", "capped", flipped),
-                get_pipe_picture("east", "connected", flipped),
-            },
-        },
-        secondary_draw_order = -1,
-    }
-end
-
-local function get_primary_pipe_pictures_flipped()
-    local flipped = true
-    return {
-        always_draw = true,
-        north_animation = {
-            layers = {
-                get_pipe_picture("south", "connected", flipped),
-                get_pipe_picture("west", "capped", flipped),
-            },
-        },
-        east_animation = {
-            layers = {
-                get_pipe_picture("south", "capped", flipped),
-                get_pipe_picture("west", "connected", flipped),
-                angelsmods.functions.get_horizontal_pipe_shadow({ -2, 2 }),
-            },
-        },
-        south_animation = {
-            layers = {
-                get_pipe_picture("south", "connected", flipped),
-                get_pipe_picture("west", "capped", flipped),
-            },
-        },
-        west_animation = {
-            layers = {
-                get_pipe_picture("south", "capped", flipped),
-                get_pipe_picture("west", "connected", flipped),
-                angelsmods.functions.get_horizontal_pipe_shadow({ -2, 2 }),
-            },
-        },
-    }
-end
-
-local furnace_names = {
-    ["angels-induction-furnace"] = false,
-    ["angels-induction-furnace-2"] = false,
-    ["angels-induction-furnace-3"] = false,
-    ["angels-induction-furnace-4"] = true,
+local extended = {}
+for k, box in pairs(boxes) do extended[k] = box end
+extended[#extended + 1] = {
+  production_type = "input", pipe_covers = pipecoverspictures(), volume = 1000,
+  pipe_connections = { { flow_direction = "input", position = { -2, 2 }, direction = defines.direction.south } },
 }
-for name, insert_fluid_box in pairs(furnace_names) do
-    if not insert_fluid_box then goto continue end
+entity.fluid_boxes = extended
 
-    local entity = data.raw["assembling-machine"][name]
-    if not entity then goto continue end
-
-    -- Add input fluid_box to Induction Furnace
-    table.insert(entity.fluid_boxes, {
-        production_type = "input",
-        pipe_covers = pipecoverspictures(),
-        volume = 1000,
-        pipe_connections = {
-            { flow_direction = "input", position = { -2, 2 }, direction = defines.direction.south }
-        },
-    })
-
-    -- Update working visualisation pipes. Assume working_visualisation and all layers are present.
-    -- Need to update the first two elements.
-    entity.graphics_set.working_visualisations[1] = get_secondary_pipe_pictures()
-    entity.graphics_set.working_visualisations[2] = get_primary_pipe_pictures()
-    entity.graphics_set_flipped.working_visualisations[1] = get_secondary_pipe_pictures_flipped()
-    entity.graphics_set_flipped.working_visualisations[2] = get_primary_pipe_pictures_flipped()
-
-    ::continue::
+local path = "__angelssmeltinggraphics__/graphics/entity/induction-furnace/induction-furnace-pipe-"
+local function picture(direction, connected, flipped)
+  local prefix = path .. (connected and "connected-" or "capped-") .. direction
+  local suffix = flipped and "-flipped" or ""
+  return { layers = {
+    util.sprite_load(prefix .. suffix, { priority = "high", scale = 0.5 }),
+    util.sprite_load(prefix .. "-shadow" .. suffix, { priority = "high", scale = 0.5, draw_as_shadow = true }),
+  } }
 end
+
+local function pipe_view(secondary, flipped)
+  local first, second
+  if secondary then
+    first, second = "north", flipped and "east" or "west"
+  elseif flipped then
+    first, second = "south", "west"
+  else
+    first, second = "east", "south"
+  end
+  local function animation(vertical)
+    local first_connected = (secondary or flipped) == vertical
+    local layers = { picture(first, first_connected, flipped), picture(second, not first_connected, flipped) }
+    if not secondary then
+      if not vertical then
+        layers[3] = angelsmods.functions.get_horizontal_pipe_shadow({ -2, flipped and 2 or -2 })
+      elseif not flipped then
+        layers[3] = angelsmods.functions.get_vertical_pipe_shadow({ 2, -2 })
+      end
+    end
+    return { layers = layers }
+  end
+  local north, east = animation(true), animation(false)
+  return {
+    always_draw = true, secondary_draw_order = secondary and -1 or nil,
+    north_animation = north, south_animation = table.deepcopy(north),
+    east_animation = east, west_animation = table.deepcopy(east),
+  }
+end
+
+-- A skin can insert a badge before the pipes or supply a completely different
+-- graphics set. Identify Angel's pipe layers by their sheet, never by position.
+local function update_view(field, flipped)
+  local set = entity[field]
+  if not (set and set.working_visualisations) then return end
+  local primary, secondary
+  for index, view in ipairs(set.working_visualisations) do
+    local north = view.north_animation
+    local pipe = north and north.layers and north.layers[1]
+    local layer = pipe and pipe.layers and pipe.layers[1]
+    local file = layer and layer.filename
+    if file and file:sub(1, #path) == path then
+      if view.secondary_draw_order == -1 then secondary = index else primary = index end
+    end
+  end
+  if not (primary and secondary) then return end
+  local copy, views = {}, {}
+  for k, v in pairs(set) do copy[k] = v end
+  for k, v in pairs(set.working_visualisations) do views[k] = v end
+  views[primary], views[secondary] = pipe_view(false, flipped), pipe_view(true, flipped)
+  copy.working_visualisations = views
+  entity[field] = copy
+end
+update_view("graphics_set", false)
+update_view("graphics_set_flipped", true)

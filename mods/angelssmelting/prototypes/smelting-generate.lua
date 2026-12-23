@@ -1,16 +1,11 @@
-if angelsmods.refining then
-  if bobmods and bobmods.plates then
-    angelsmods.functions.OV.converter_fluid("bob-tungstic-acid", "angels-liquid-tungstic-acid")
-  end
-
-  --CREATE BARRELS
-  angelsmods.functions.make_void("angels-liquid-chlorauric-acid", "chemical")
-  angelsmods.functions.make_void("angels-liquid-hexachloroplatinic-acid", "chemical")
-  angelsmods.functions.make_void("angels-gas-silane", "chemical")
-  angelsmods.functions.make_void("angels-liquid-trichlorosilane", "chemical")
-  angelsmods.functions.make_void("angels-liquid-titanium-tetrachloride", "chemical")
-  angelsmods.functions.make_void("angels-gas-tungsten-hexafluoride", "chemical")
-  angelsmods.functions.make_void("angels-liquid-hexafluorosilicic-acid", "chemical")
-  angelsmods.functions.make_void("angels-liquid-tungstic-acid", "chemical")
-  angelsmods.functions.make_void("angels-liquid-coolant", "water")
+if not angelsmods.refining then return end
+local api = angelsmods.functions
+if bobmods and bobmods.plates then
+  api.OV.converter_fluid("bob-tungstic-acid", "angels-liquid-tungstic-acid")
 end
+api.make_void_batch("chemical", {
+  "angels-liquid-chlorauric-acid", "angels-liquid-hexachloroplatinic-acid", "angels-gas-silane",
+  "angels-liquid-trichlorosilane", "angels-liquid-titanium-tetrachloride", "angels-gas-tungsten-hexafluoride",
+  "angels-liquid-hexafluorosilicic-acid", "angels-liquid-tungstic-acid",
+})
+api.make_void("angels-liquid-coolant", "water")

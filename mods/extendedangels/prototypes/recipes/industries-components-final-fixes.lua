@@ -1,4 +1,4 @@
-if not (mods["angelsindustries"] and angelsmods.industries.components) then
+if not (mods["angelsindustries"] and angelsmods.industries and angelsmods.industries.components) then
   return
 end
 
@@ -30,14 +30,35 @@ local recipe_ingredient_changes = {
   },
 }
 
-for recipe_name, ingredient_changes in pairs(recipe_ingredient_changes) do
-  local ingredients = data.raw.recipe[recipe_name].ingredients
-  if ingredients then
-    for _, ingredient in pairs(ingredients) do
-      if ingredient.name == ingredient_changes.old_name then
-        ingredient.name = ingredient_changes.new_name
+-- Plan the changes against the original rows. Shared prices and chained aliases
+-- must not cause another building to descend two tiers or lose a component.
+local function remap(recipe, changes)
+  if not (recipe and recipe.ingredients) then return end
+  local changed, destinations = {}, {}
+  for i, ingredient in ipairs(recipe.ingredients) do
+    if not ingredient.type or ingredient.type == "item" then
+      local name = ingredient.name or ingredient[1]
+      local target = changes[name] or name
+      if destinations[target] then return end -- never collapse two different bills
+      destinations[target] = true
+      if target ~= name then
+        if not data.raw.item[target] then return end
+        changed[i] = target
       end
     end
+  end
+  if not next(changed) then return end
+  local ingredients = table.deepcopy(recipe.ingredients)
+  for i, target in pairs(changed) do
+    local ingredient = ingredients[i]
+    if ingredient.name then ingredient.name = target else ingredient[1] = target end
+  end
+  recipe.ingredients = ingredients
+end
+
+for recipe_name, change in pairs(recipe_ingredient_changes) do
+  if change.old_name ~= change.new_name then
+    remap(data.raw.recipe[recipe_name], { [change.old_name] = change.new_name })
   end
 end
 
@@ -51,20 +72,12 @@ local remapped_ingredients = {
   ["angels-titanium-concrete-brick"] = "block-construction-5",
 }
 
-local function try_remap_block_ingredient(ingredient)
-  -- If the ingredient has a defined remap, apply it.
-  if remapped_ingredients[ingredient.name] then
-    ingredient.name = remapped_ingredients[ingredient.name]
-  end
-end
-
+local handled = {}
 local function try_remap_block_ingredients(type_name)
-  for prototype_name, _ in pairs(data.raw[type_name]) do
-    local recipe = data.raw.recipe[prototype_name]
-    if recipe then
-      for _, ingredient in pairs(recipe.ingredients) do
-        try_remap_block_ingredient(ingredient)
-      end
+  for name in pairs(data.raw[type_name] or {}) do
+    if not handled[name] then
+      handled[name] = true
+      remap(data.raw.recipe[name], remapped_ingredients)
     end
   end
 end
@@ -94,7 +107,7 @@ for _, type_name in pairs(building_type_names) do
 end
 
 -- Component/Tech overhaul recipe corrections
-local recipes_to_remove_first_entry = {
+local upgrade_recipes = {
   "angels-algae-farm-5",
   "angels-bio-generator-temperate-2",
   "angels-bio-generator-temperate-3",
@@ -144,14 +157,27 @@ local recipes_to_remove_first_entry = {
   "angels-seed-extractor-3",
 }
 
-for _, recipe_name in pairs(recipes_to_remove_first_entry) do
+-- Only the single previous machine is replaced by components. Some first
+-- tiers carry a -1 suffix; garden upgrades and tree seeds are separate costs.
+for _, recipe_name in ipairs(upgrade_recipes) do
   local recipe = data.raw.recipe[recipe_name]
-  if recipe and recipe.ingredients and #recipe.ingredients > 0 then
-    table.remove(recipe.ingredients, 1)
+  local root, tier = recipe_name:match("^(.*)%-(%d+)$")
+  if recipe and recipe.ingredients and root then
+    local previous = root .. "-" .. (tonumber(tier) - 1)
+    if tier == "2" and not data.raw.item[previous] then previous = root end
+    for i, row in ipairs(recipe.ingredients) do
+      if (not row.type or row.type == "item") and (row.name or row[1]) == previous
+          and (row.amount or row[2]) == 1 then
+        recipe.ingredients = table.deepcopy(recipe.ingredients)
+        table.remove(recipe.ingredients, i)
+        break
+      end
+    end
   end
 end
 
-if settings.startup["angels-return-ingredients"].value then
+local return_ingredients = settings.startup["angels-return-ingredients"]
+if return_ingredients and return_ingredients.value then
   angelsmods.functions.AI.add_minable_results()
   angelsmods.functions.OV.execute()
 end

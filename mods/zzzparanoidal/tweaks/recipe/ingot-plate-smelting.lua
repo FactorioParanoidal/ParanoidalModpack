@@ -56,21 +56,23 @@ local function ancestors(name)
 end
 
 -- Технология, которая открывает первый рецепт слитка (нескрытая и не выключенная).
+local recycling = require("tweaks.recipe.recycling-categories").any
 local wanted, best, producers = {}, nil, nil
 for _, metal in ipairs(metals) do wanted[metal.ingot] = true end
 local function index_unlocks()
 	best, producers = {}, {}
 	for name, recipe in pairs(raw.recipe) do
 		for _, result in pairs(recipe.results or {}) do
-			local ingot = result.name
-			if wanted[ingot] and bobmods.lib.recipe.get_category(recipe) ~= "recycling" then
+			local ingot = result.name or result[1]
+			if wanted[ingot] and (result.type or "item") == "item" and not recipe.hidden and not recycling(recipe)
+				and (result.probability or 1) > 0 and (result.amount or result.amount_max or result[2] or 0) > 0 then
 				producers[name] = producers[name] or {}
 				producers[name][ingot] = true
 			end
 		end
 	end
 	for name, technology in pairs(raw.technology) do
-		if not technology.hidden and technology.enabled ~= false then
+		if not technology.hidden and technology.enabled ~= false and technology.max_level ~= "infinite" then
 			for _, effect in pairs(technology.effects or {}) do
 				if effect.type == "unlock-recipe" and producers[effect.recipe] then
 					-- Детерминированно: из подходящих — с наименьшим числом предков, затем по имени.
@@ -104,7 +106,7 @@ table.sort(module_categories)
 local added = {}
 for _, metal in ipairs(metals) do
 	local ingot, plate = raw.item[metal.ingot], raw.item[metal.plate]
-	local technology_name = ingot and plate and unlocking_technology(metal.ingot)
+	local technology_name = ingot and not ingot.hidden and plate and not plate.hidden and unlocking_technology(metal.ingot)
 	if technology_name then
 		local name = "paranoidal-" .. metal.plate .. "-from-ingot"
 		data:extend({{
@@ -126,9 +128,7 @@ for _, metal in ipairs(metals) do
 		}})
 		-- The new recipe yields only plate. Re-index if it displaced an older ingot producer.
 		if producers[name] then best = nil end
-		local technology = raw.technology[technology_name]
-		technology.effects = technology.effects or {}
-		table.insert(technology.effects, {type = "unlock-recipe", recipe = name})
+		bobmods.lib.tech.add_recipe_unlock(technology_name, name)
 		added[#added + 1] = name .. " (" .. metal.ingots .. "->" .. metal.plates .. ", " .. technology_name .. ")"
 	else
 		log("Paranoidal ingot->plate: skipped " .. metal.plate .. " (no item or no unlocking technology)")

@@ -1,20 +1,56 @@
 -- Баланс партий после правок Beta 8, до пересборки рецептов переработки.
 local recipes = data.raw.recipe
+local private = require("__boblibrary__/private-list")
 
-local function amount(entries, name, value)
-	for _, entry in ipairs(entries) do
-		if entry.name == name then
-			entry.amount = value
-			return entry
+-- A late substitution can remove a row, introduce a second port, or leave
+-- the original list shared with a sibling. Publish a complete batch or none.
+local function resize(rows, kind, name, amount)
+	local index
+	for i, row in ipairs(rows or {}) do
+		if (row.type or "item") == kind and (row.name or row[1]) == name then
+			if index then return false end
+			index = i
 		end
 	end
-	error("Missing casting batch component: " .. name)
+	if not index then return false end
+	local row = rows[index]
+	local old = row.amount or row[2]
+	if type(old) ~= "number" or old <= 0 or row.amount_min or row.amount_max or row.shared_probability
+		or (row.extra_count_fraction or 0) ~= 0 or (row.independent_probability or 1) ~= 1
+		or (row.probability or 1) ~= 1 then return false end
+	local part = table.deepcopy(row)
+	part.type, part.name, part.amount = kind, name, amount
+	part[1], part[2] = nil, nil
+	for _, key in ipairs({"ignored_by_stats", "ignored_by_productivity"}) do
+		if part[key] then part[key] = part[key] == old and amount or math.min(part[key], amount) end
+	end
+	rows[index] = part
+	return part
 end
 
-local function water_batch(recipe, material, input, water, product, output)
-	amount(recipe.ingredients, material, input)
-	amount(recipe.ingredients, "water", water)
-	amount(recipe.results, product, output)
+local function batch(name, inputs, product, output, kind)
+	local recipe = recipes[name]
+	if not recipe then return end
+	local ingredients, results
+	if inputs then
+		ingredients = private(recipe.ingredients)
+		for _, spec in ipairs(inputs) do
+			if not resize(ingredients, spec[1], spec[2], spec[3]) then return end
+		end
+	end
+	local result
+	if product then
+		results = private(recipe.results)
+		result = resize(results, kind or "item", product, output)
+		if not result then return end
+	end
+	if ingredients then recipe.ingredients = ingredients end
+	if results then recipe.results = results end
+	return result
+end
+
+local function water_batch(name, material, input, water, product, output)
+	batch(name, {{"fluid", material, input}, {"fluid", "water", water}}, product, output)
 end
 
 -- 4 пластины из рулона: 9 расплава на пластину с водой, 8 с хладагентом.
@@ -22,8 +58,8 @@ local function rolls(metals, suffix, fast_suffix, water)
 	for _, metal in ipairs(metals) do
 		local roll = "angels-roll-" .. metal
 		local molten = "angels-liquid-molten-" .. metal
-		water_batch(recipes[roll .. suffix], molten, 108, water, roll, 3)
-		amount(recipes[roll .. fast_suffix].ingredients, molten, 128)
+		water_batch(roll .. suffix, molten, 108, water, roll, 3)
+		batch(roll .. fast_suffix, {{"fluid", molten, 128}})
 	end
 end
 
@@ -32,46 +68,47 @@ rolls({ "iron", "copper", "steel", "lead", "tin", "aluminium", "nickel", "silver
 rolls({ "brass", "bronze", "nitinol", "invar", "cobalt-steel", "gunmetal" },
 	"-casting", "-casting-fast", 15)
 -- У вольфрама сохраняем расход газа на рулон и быстрый рецепт.
-water_batch(recipes["angels-roll-tungsten-casting"], "angels-gas-tungsten-hexafluoride", 30, 15,
+water_batch("angels-roll-tungsten-casting", "angels-gas-tungsten-hexafluoride", 30, 15,
 	"angels-roll-tungsten", 3)
 
 -- В паке по-прежнему пять изделий. За цикл распаковываем два пака.
-local function unpack_pair(recipe, pack, product)
-	amount(recipe.ingredients, pack, 2)
-	amount(recipe.results, product, 10)
+local function unpack_pair(name, pack, product)
+	batch(name, {{"item", pack, 2}}, product, 10)
 end
 
 local iron = "angels-iron-gear-wheel-stack"
 local steel = "angels-steel-gear-wheel-stack"
 local rods = "angels-rod-stack-iron"
-water_batch(recipes[iron .. "-casting"], "angels-liquid-molten-iron", 160, 80, iron, 4)
-water_batch(recipes[steel .. "-casting"], "angels-liquid-molten-steel", 80, 80, steel, 4)
-water_batch(recipes[rods], "angels-liquid-molten-iron", 160, 80, rods, 4)
-amount(recipes[steel .. "-casting-fast"].ingredients, "angels-liquid-molten-steel", 70)
-unpack_pair(recipes[iron .. "-converting"], iron, "iron-gear-wheel")
-unpack_pair(recipes[steel .. "-converting"], steel, "bob-steel-gear-wheel")
-unpack_pair(recipes["angels-rod-iron-2"], rods, "iron-stick")
+water_batch(iron .. "-casting", "angels-liquid-molten-iron", 160, 80, iron, 4)
+water_batch(steel .. "-casting", "angels-liquid-molten-steel", 80, 80, steel, 4)
+water_batch(rods, "angels-liquid-molten-iron", 160, 80, rods, 4)
+batch(steel .. "-casting-fast", {{"fluid", "angels-liquid-molten-steel", 70}})
+unpack_pair(iron .. "-converting", iron, "iron-gear-wheel")
+unpack_pair(steel .. "-converting", steel, "bob-steel-gear-wheel")
+unpack_pair("angels-rod-iron-2", rods, "iron-stick")
 
 -- Две формы стоят 7 песка, из них 5 возвращаются после литья.
-amount(recipes["ASE-sand-die"].ingredients, "angels-solid-sand", 28)
-amount(recipes["ASE-iron-gear-casting-expendable"].results, "iron-gear-wheel", 14)
-amount(recipes["ASE-steel-gear-casting-expendable"].results, "bob-steel-gear-wheel", 13)
+batch("ASE-sand-die", {{"item", "angels-solid-sand", 28}})
+batch("ASE-iron-gear-casting-expendable", nil, "iron-gear-wheel", 14)
+batch("ASE-steel-gear-casting-expendable", nil, "bob-steel-gear-wheel", 13)
 
 if mods["paranoidal-petrochem"] then
-	amount(recipes["angels-roll-rubber-converting"].results, "bob-rubber", 5)
+	batch("angels-roll-rubber-converting", nil, "bob-rubber", 5)
 end
-amount(recipes["angels-wire-silver-2"].results, "angels-wire-silver", 12)
-amount(recipes["angels-wire-gold-2"].results, "bob-gilded-copper-cable", 12)
-amount(recipes["angels-wire-platinum-2"].results, "angels-wire-platinum", 12)
+batch("angels-wire-silver-2", nil, "angels-wire-silver", 12)
+batch("angels-wire-gold-2", nil, "bob-gilded-copper-cable", 12)
+batch("angels-wire-platinum-2", nil, "angels-wire-platinum", 12)
 
 -- Кобальтовый вариант остаётся на 24 единицах смеси.
-amount(recipes["angels-casting-powder-tungsten-2"].results, "angels-casting-powder-tungsten", 26)
+batch("angels-casting-powder-tungsten-2", nil, "angels-casting-powder-tungsten", 26)
 if mods["extendedangels"] then
-	amount(recipes["angels-casting-powder-tungsten-3"].results, "angels-casting-powder-tungsten", 28)
+	batch("angels-casting-powder-tungsten-3", nil, "angels-casting-powder-tungsten", 28)
 end
 
 -- Весь возвращённый хладагент исключаем из статистики производства свежего.
-local filtration = recipes["angels-coolant-used-filtration-2"]
-filtration.energy_required = 4
-local coolant = amount(filtration.results, "angels-liquid-coolant", 180)
-coolant.ignored_by_stats = coolant.amount
+local filtration = "angels-coolant-used-filtration-2"
+local coolant = batch(filtration, nil, "angels-liquid-coolant", 180, "fluid")
+if coolant then
+	recipes[filtration].energy_required = 4
+	coolant.ignored_by_stats = coolant.amount
+end

@@ -4,9 +4,12 @@ Date: 04.06.2026
   Optimizations:
     - Align compact pellet press and flipped idle furnace sheets in standalone mode.
     - Skip the empty data-updates override flush after recycling is updated.
+    - Group chemical disposal recipes and use one sintering schedule for disabled tiers, technology labels and the two optional oven badges. Resolve optional Bob furnaces individually.
   Features:
     - Paranoidal: add circuit network support to the two available sintering ovens (internal tiers 4 and 5).
   Bugfixes:
+    - Match the Base plate and cable icon paths and supply actual sprite sizes to Angel's recipe icon substitutions, including Bob's wire and solder.
+    - When solder smelting replaces Bob's alloys, remove the tin recipe unlock from either of its possible technologies.
     - Remove the redundant direct nitrogen prerequisite of battery III when silver smelting supplies it, including the Petrochem substitution.
     - Use the existing names of the resin casting pattern and both molds in their recipes.
     - Preserve scenario tutorial-grid tiles when applying the legacy brick migration; their origin cannot be determined.
@@ -18,6 +21,7 @@ Date: 04.06.2026
     - Paranoidal: clarified the existing hexachloroplatinic-acid composition as H2PtCl6·2H2O (dihydrate), with an explanatory tooltip; fluid properties and recipes are unchanged.
     - Paranoidal: angelssmeltinggraphics is now a plain required dependency instead of "~" (load order is unchanged): Factorio 2.0 never reuses the data stage cache (cache-prototype-data) while any enabled mod has a "~" dependency.
   Changes:
+    - Removed shadowed order fields in the platinum, silver and tin wire recipes. Sorting is unchanged.
     - Paranoidal: all three coolant cooling recipes emit 165 °C steam to match the first boiler tier; water, steam and coolant amounts are unchanged.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: ore/plate stack minimums and the iron-stick stack rule moved to paranoidal-stack-sizes; product triggers and other overrides are retained.

@@ -12,14 +12,37 @@ local metals = {
 	{ name = "chrome", category = "angels-induction-smelting-3", unlock = "angels-chrome-smelting-1", old = "angels-chrome-smelting-2" },
 }
 
-local function remove_unlock(technology, recipe)
+-- OV leaves disabled items and recipes in data.raw. The first smelt must still
+-- yield the ingot and be available by default or on this very research.
+local function supplies_ingot(technology, name)
+	local item, source = data.raw.item[name], data.raw.recipe[name]
+	if not item or item.hidden or not source or source.hidden then return false end
+	local available = source.enabled ~= false
+	for _, effect in ipairs(technology.effects or {}) do
+		if effect.type == "unlock-recipe" and effect.recipe == name then available = true; break end
+	end
+	if not available then return false end
+	for _, row in ipairs(source.results or {}) do
+		if (row.type or "item") == "item" and (row.name or row[1]) == name
+			and (row.probability or 1) > 0 and (row.amount or row.amount_max or row[2] or 0) > 0 then return true end
+	end
+	return false
+end
+
+-- Read the owner's original effects even if two technologies share one list.
+local function detach_unlock(technology, recipe)
 	local effects = technology and technology.effects
 	if not effects then return end
-	for index = #effects, 1, -1 do
-		if effects[index].type == "unlock-recipe" and effects[index].recipe == recipe then
-			table.remove(effects, index)
+	local kept, donor = {}, nil
+	for _, effect in ipairs(effects) do
+		if effect.type == "unlock-recipe" and effect.recipe == recipe then
+			if not donor or (donor.hidden and not effect.hidden) then donor = effect end
+		else
+			kept[#kept + 1] = effect
 		end
 	end
+	if donor then technology.effects = kept end
+	return donor
 end
 
 for _, metal in ipairs(metals) do
@@ -28,20 +51,25 @@ for _, metal in ipairs(metals) do
 	local recipe = data.raw.recipe[recipe_name]
 	local fluid = data.raw.fluid[fluid_name]
 	local technology = data.raw.technology[metal.unlock]
-	if recipe and fluid and technology and data.raw.item["angels-ingot-" .. metal.name] then
+	local ingot = "angels-ingot-" .. metal.name
+	if recipe and fluid and technology and not technology.hidden and technology.enabled ~= false
+		and technology.max_level ~= "infinite" and data.raw["recipe-category"][metal.category]
+		and supplies_ingot(technology, ingot) then
 		bobmods.lib.recipe.set_main_category(recipe, metal.category) -- Factorio 2.1: categories[1]
 		recipe.energy_required = 4
-		recipe.ingredients = { { type = "item", name = "angels-ingot-" .. metal.name, amount = 12 } }
+		recipe.ingredients = { { type = "item", name = ingot, amount = 12 } }
 		recipe.results = { { type = "fluid", name = fluid_name, amount = 120 } }
+		recipe.main_product = fluid_name
 		recipe.enabled = false
 		recipe.hidden = nil
 
-		remove_unlock(data.raw.technology[metal.old], recipe_name)
-		-- The non-smooth branch already declares the same recipe on tier 2.
-		remove_unlock(data.raw.technology["remelting-tier-2"], recipe_name)
-		remove_unlock(technology, recipe_name)
-		technology.effects = technology.effects or {}
-		table.insert(technology.effects, { type = "unlock-recipe", recipe = recipe_name })
+		local original = detach_unlock(data.raw.technology[metal.old], recipe_name)
+		local separate = detach_unlock(data.raw.technology["remelting-tier-2"], recipe_name)
+		local own = detach_unlock(technology, recipe_name)
+		local effects = {}
+		for i, effect in ipairs(technology.effects or {}) do effects[i] = effect end
+		effects[#effects + 1] = table.deepcopy(own or original or separate or { type = "unlock-recipe", recipe = recipe_name })
+		technology.effects = effects
 
 		-- Жидкость видна и стоит рядом со своим рецептом в меню литья.
 		fluid.hidden = nil

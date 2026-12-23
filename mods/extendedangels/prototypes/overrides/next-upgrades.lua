@@ -1,49 +1,47 @@
+local function link(kind, from, to)
+  local prototypes = data.raw[kind]
+  local source, target = prototypes[from], prototypes[to]
+  if not source or not target or not source.fast_replaceable_group then return end
+  if target.fast_replaceable_group ~= source.fast_replaceable_group then return end
+  if not source.next_upgrade or source.next_upgrade == to then source.next_upgrade = to end
+end
+
 if angelsmods.bioprocessing then
-  data.raw["assembling-machine"]["angels-algae-farm-4"].next_upgrade = "angels-algae-farm-5"
-  data.raw["assembling-machine"]["angels-bio-arboretum-1"].next_upgrade = "angels-bio-arboretum-2"
-  data.raw["assembling-machine"]["angels-bio-generator-temperate-1"].next_upgrade = "angels-bio-generator-temperate-2"
-  data.raw["assembling-machine"]["angels-bio-generator-swamp-1"].next_upgrade = "angels-bio-generator-swamp-2"
-  data.raw["assembling-machine"]["angels-bio-generator-desert-1"].next_upgrade = "angels-bio-generator-desert-2"
-  data.raw["assembling-machine"]["angels-bio-press"].next_upgrade = "angels-bio-press-2"
-  data.raw["assembling-machine"]["angels-bio-processor"].next_upgrade = "angels-bio-processor-2"
-  data.raw["assembling-machine"]["angels-crop-farm"].next_upgrade = "angels-crop-farm-2"
-  data.raw["assembling-machine"]["angels-seed-extractor"].next_upgrade = "angels-seed-extractor-2"
-  data.raw["assembling-machine"]["angels-temperate-farm"].next_upgrade = "angels-temperate-farm-2"
-  data.raw["assembling-machine"]["angels-desert-farm"].next_upgrade = "angels-desert-farm-2"
-  data.raw["recipe"]["angels-desert-farm"].order = "bd"
-  data.raw["assembling-machine"]["angels-swamp-farm"].next_upgrade = "angels-swamp-farm-2"
-  data.raw["assembling-machine"]["angels-nutrient-extractor"].next_upgrade = "angels-nutrient-extractor-2"
-  data.raw["assembling-machine"]["angels-bio-refugium-fish"].next_upgrade = "angels-bio-refugium-fish-2"
-  data.raw["assembling-machine"]["angels-bio-refugium-puffer"].next_upgrade = "angels-bio-refugium-puffer-2"
-  data.raw["assembling-machine"]["angels-bio-refugium-biter"].next_upgrade = "angels-bio-refugium-biter-2"
-  data.raw["recipe"]["angels-swamp-farm"].order = "bg"
-  data.raw["furnace"]["angels-bio-hatchery"].next_upgrade = "angels-bio-hatchery-2"
-  data.raw["furnace"]["angels-bio-butchery"].next_upgrade = "angels-bio-butchery-2"
-  data.raw["furnace"]["angels-composter"].next_upgrade = "angels-composter-2"
+  for _, family in ipairs({
+    "angels-bio-press", "angels-bio-processor", "angels-crop-farm", "angels-seed-extractor",
+    "angels-temperate-farm", "angels-desert-farm", "angels-swamp-farm", "angels-nutrient-extractor",
+    "angels-bio-refugium-fish", "angels-bio-refugium-puffer", "angels-bio-refugium-biter",
+  }) do link("assembling-machine", family, family .. "-2") end
+  for _, family in ipairs({ "angels-bio-arboretum", "angels-bio-generator-temperate",
+      "angels-bio-generator-swamp", "angels-bio-generator-desert" }) do
+    link("assembling-machine", family .. "-1", family .. "-2")
+  end
+  link("assembling-machine", "angels-algae-farm-4", "angels-algae-farm-5")
+  for _, family in ipairs({ "angels-bio-hatchery", "angels-bio-butchery", "angels-composter" }) do
+    link("furnace", family, family .. "-2")
+  end
+  for name, order in pairs({ ["angels-desert-farm"] = "bd", ["angels-swamp-farm"] = "bg" }) do
+    if data.raw.recipe[name] then data.raw.recipe[name].order = order end
+  end
 end
 
 if angelsmods.petrochem then
-  data.raw["assembling-machine"]["angels-advanced-chemical-plant-2"].next_upgrade = "angels-advanced-chemical-plant-3"
-  data.raw["assembling-machine"]["angels-air-filter-3"].next_upgrade = "angels-air-filter-4"
+  link("assembling-machine", "angels-advanced-chemical-plant-2", "angels-advanced-chemical-plant-3")
+  link("assembling-machine", "angels-air-filter-3", "angels-air-filter-4")
 end
 
 if angelsmods.refining then
-  data.raw["assembling-machine"]["angels-hydro-plant-3"].next_upgrade = "angels-hydro-plant-4"
-  data.raw["assembling-machine"]["angels-salination-plant-2"].next_upgrade = "angels-salination-plant-3"
-  data.raw["assembling-machine"]["angels-washing-plant-2"].next_upgrade = "angels-washing-plant-3"
-  data.raw["assembling-machine"]["angels-ore-crusher-3"].next_upgrade = "angels-ore-crusher-4"
-  data.raw["assembling-machine"]["angels-ore-floatation-cell-3"].next_upgrade = "angels-ore-floatation-cell-4"
-  data.raw["assembling-machine"]["angels-ore-leaching-plant-3"].next_upgrade = "angels-ore-leaching-plant-4"
-  data.raw["assembling-machine"]["angels-ore-refinery-2"].next_upgrade = "angels-ore-refinery-3"
+  for family, tier in pairs({
+    ["angels-hydro-plant"] = 3, ["angels-salination-plant"] = 2, ["angels-washing-plant"] = 2,
+    ["angels-ore-crusher"] = 3, ["angels-ore-floatation-cell"] = 3, ["angels-ore-leaching-plant"] = 3,
+    ["angels-ore-refinery"] = 2,
+  }) do
+    link("assembling-machine", family .. "-" .. tier, family .. "-" .. (tier + 1))
+  end
 end
 
 if mods["angelsaddons-storage"] and angelsmods.addons.storage.warehouses then
-  data.raw["container"]["angels-warehouse"].next_upgrade = "angels-warehouse-mk2"
-  data.raw["logistic-container"]["angels-warehouse-passive-provider"].next_upgrade =
-    "angels-warehouse-passive-provider-mk2"
-  data.raw["logistic-container"]["angels-warehouse-active-provider"].next_upgrade =
-    "angels-warehouse-active-provider-mk2"
-  data.raw["logistic-container"]["angels-warehouse-storage"].next_upgrade = "angels-warehouse-storage-mk2"
-  data.raw["logistic-container"]["angels-warehouse-requester"].next_upgrade = "angels-warehouse-requester-mk2"
-  data.raw["logistic-container"]["angels-warehouse-buffer"].next_upgrade = "angels-warehouse-buffer-mk2"
+  for _, family in ipairs(require("prototypes.warehouse-families")) do
+    link(family.type, family.name, family.names[2])
+  end
 end

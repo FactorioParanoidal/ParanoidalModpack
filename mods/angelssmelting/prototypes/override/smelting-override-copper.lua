@@ -41,8 +41,8 @@ if angelsmods.trigger.smelting_products["copper"].plate then
   data.raw["item"]["copper-plate"].icon = "__angelssmeltinggraphics__/graphics/icons/plate-copper.png"
   data.raw["item"]["copper-plate"].icon_size = 32
   OV.global_replace_icon(
-    "__base__/graphics/icons/plate/copper-plate.png",
-    "__angelssmeltinggraphics__/graphics/icons/plate-copper.png"
+    "__base__/graphics/icons/copper-plate.png",
+    { icon = "__angelssmeltinggraphics__/graphics/icons/plate-copper.png", icon_size = 32 }
   )
 
   OV.patch_recipes({
@@ -92,8 +92,8 @@ if angelsmods.trigger.smelting_products["copper"].wire then
   data.raw["item"]["copper-cable"].icon = "__angelssmeltinggraphics__/graphics/icons/wire-copper.png"
   data.raw["item"]["copper-cable"].icon_size = 32
   OV.global_replace_icon(
-    "__base__/graphics/icons/plate/copper-cable.png",
-    "__angelssmeltinggraphics__/graphics/icons/wire-copper.png"
+    "__base__/graphics/icons/copper-cable.png",
+    { icon = "__angelssmeltinggraphics__/graphics/icons/wire-copper.png", icon_size = 32 }
   )
 
   if mods["bobassembly"] and settings.startup["bobmods-assembly-electronicmachines"].value then

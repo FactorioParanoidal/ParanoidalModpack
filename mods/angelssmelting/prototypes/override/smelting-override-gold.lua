@@ -90,7 +90,7 @@ if angelsmods.trigger.smelting_products["gold"].wire then
     OV.disable_recipe({ "bob-gilded-copper-cable" })
     OV.global_replace_icon(
       "__bobelectronics__/graphics/icons/gilded-copper-cable.png",
-      "__angelssmeltinggraphics__/graphics/icons/wire-gold.png"
+      { icon = "__angelssmeltinggraphics__/graphics/icons/wire-gold.png", icon_size = 32 }
     )
 
     OV.patch_recipes({

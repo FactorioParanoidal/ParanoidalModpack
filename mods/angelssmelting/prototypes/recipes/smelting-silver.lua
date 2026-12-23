@@ -324,7 +324,7 @@ data:extend({
     type = "recipe",
     name = "angels-wire-silver",
     subgroup = "angels-silver-casting",
-    order = "m",
+    order = "n[angels-wire-silver]-a",
     enabled = false,
     categories = {"crafting"},
     energy_required = 0.5,
@@ -342,7 +342,6 @@ data:extend({
       { -10, -10 },
       0.4375
     ),
-    order = "n[angels-wire-silver]-a",
   },
   {
     type = "recipe",

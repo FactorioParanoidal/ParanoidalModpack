@@ -32,14 +32,16 @@ if mods["bobplates"] then
   OV.global_replace_item("bob-electric-chemical-furnace", "electric-furnace")
   angelsmods.functions.hide("bob-electric-chemical-furnace")
   angelsmods.functions.set_next_upgrade("assembling-machine", "bob-electric-chemical-furnace", nil)
-  data.raw["assembling-machine"]["bob-electric-chemical-furnace"].crafting_categories = { "bob-chemical-furnace" }
+  local chemical = data.raw["assembling-machine"]["bob-electric-chemical-furnace"]
+  if chemical then chemical.crafting_categories = { "bob-chemical-furnace" } end
   OV.disable_recipe("bob-electric-chemical-furnace")
   OV.disable_technology("bob-electric-chemical-furnace")
   OV.remove_prereq("bob-multi-purpose-furnace-1", "bob-electric-chemical-furnace")
 
-  if mods["bobassembly"] and settings.startup["bobmods-assembly-multipurposefurnaces"].value then
+  local multipurpose = mods.bobassembly and settings.startup["bobmods-assembly-multipurposefurnaces"]
+  if multipurpose and multipurpose.value then
     -- keep metal mixing furnaces around
-    if mods["bobassembly"] and data.raw.technology["basic-automation"] then
+    if data.raw.technology["basic-automation"] then
       OV.add_unlock("basic-automation", "bob-stone-mixing-furnace")
     else
       OV.add_unlock("automation", "bob-stone-mixing-furnace")
@@ -52,7 +54,7 @@ if mods["bobplates"] then
       { name = "bob-electric-mixing-furnace", locale = "angels-electric-ingredient-furnace-1" },
       { name = "bob-electric-chemical-mixing-furnace", locale = "angels-electric-ingredient-furnace-2" },
       { name = "bob-electric-chemical-mixing-furnace-2", locale = "angels-electric-ingredient-furnace-3" },
-      settings.startup["bobmods-assembly-oilfurnaces"].value
+      settings.startup["bobmods-assembly-oilfurnaces"] and settings.startup["bobmods-assembly-oilfurnaces"].value
           and { name = "bob-fluid-mixing-furnace", locale = "angels-fluid-ingredient-furnace" }
         or nil,
     }) do
@@ -66,10 +68,10 @@ if mods["bobplates"] then
     OV.add_prereq("bob-electric-mixing-furnace", "bob-steel-mixing-furnace")
     OV.remove_prereq("bob-steel-mixing-furnace", "bob-alloy-processing")
     OV.remove_prereq("bob-electric-mixing-furnace", "bob-alloy-processing")
-    data.raw.technology["bob-multi-purpose-furnace-1"].localised_name =
-      { "technology-name.angels-multi-purpose-furnace-1" }
-    data.raw.technology["bob-multi-purpose-furnace-2"].localised_name =
-      { "technology-name.angels-multi-purpose-furnace-2" }
+    for tier = 1, 2 do
+      local technology = data.raw.technology["bob-multi-purpose-furnace-" .. tier]
+      if technology then technology.localised_name = {"technology-name.angels-multi-purpose-furnace-" .. tier} end
+    end
   else --remove metal mixing furnaces if multi-purpose are also removed
     -- remove stone mixing furnace
     OV.global_replace_item("bob-stone-mixing-furnace", "stone-furnace")

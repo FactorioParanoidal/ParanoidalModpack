@@ -91,8 +91,8 @@ if angelsmods.trigger.smelting_products["iron"].plate then
   data.raw["item"]["iron-plate"].icon = "__angelssmeltinggraphics__/graphics/icons/plate-iron.png"
   data.raw["item"]["iron-plate"].icon_size = 32
   OV.global_replace_icon(
-    "__base__/graphics/icons/plate/iron-plate.png",
-    "__angelssmeltinggraphics__/graphics/icons/plate-iron.png"
+    "__base__/graphics/icons/iron-plate.png",
+    { icon = "__angelssmeltinggraphics__/graphics/icons/plate-iron.png", icon_size = 32 }
   )
 
   OV.patch_recipes({

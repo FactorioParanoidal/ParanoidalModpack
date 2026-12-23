@@ -150,21 +150,6 @@ data:extend({
 		results = { { type = "item", name = "bob-cobalt-steel-alloy", amount = 1 } },
 		allow_decomposition = false,
 	},
-
-	{
-		type = "recipe",
-		name = "bob-cobalt-steel-alloy-x",
-		enabled = false,
-		hidden = false,
-		categories = {"bob-mixing-furnace"},
-		energy_required = 32,
-		ingredients = {
-			{ type = "item", name = "iron-plate", amount = 14 },
-			{ type = "item", name = "bob-cobalt-plate", amount = 1 },
-		},
-		results = { { type = "item", name = "bob-cobalt-steel-alloy", amount = 1 } },
-		allow_decomposition = false,
-	},
 	{
 		type = "recipe",
 		name = "bob-nickel-electrolysis-x",

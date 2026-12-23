@@ -19,6 +19,8 @@ for index, name in ipairs(names) do
 		table.insert(recipe.ingredients, { type = "item", name = "bob-cobalt-steel-bearing-ball", amount = 16 })
 	end
 	recipe.results = { { type = "item", name = name, amount = amounts[index] } }
+	-- The former brass output can also be named explicitly by main_product.
+	if recipe.main_product and recipe.main_product ~= "" then recipe.main_product = name end
 	recipe.hidden = false
 	recipe.enabled = false
 	data.raw.item[name].hidden = false
@@ -26,12 +28,5 @@ end
 technology.enabled = true
 technology.hidden = false
 technology.prerequisites = { "angels-cobalt-steel-smelting-1" }
-technology.effects = technology.effects or {}
-for _, name in ipairs(names) do
-	local found = false
-	for _, effect in ipairs(technology.effects) do
-		if effect.type == "unlock-recipe" and effect.recipe == name then found = true end
-	end
-	if not found then table.insert(technology.effects, { type = "unlock-recipe", recipe = name }) end
-end
+for _, name in ipairs(names) do bobmods.lib.tech.add_recipe_unlock(technology.name, name) end
 -- Unit 80 x 30 с уже совпадает. Иконки и описания остаются прежними.

@@ -15,7 +15,8 @@ local R_LAYER = {
 	shift = { -12, -12 },
 }
 local MIXER = "remelting-alloy-mixer-"
-local CATEGORY = { "molten-alloy-mixing", "molten-alloy-mixing-2", "molten-alloy-mixing-3", "molten-alloy-mixing-4" }
+local mixers = require("tweaks.recipe.alloy-mixer-tiers")
+local CATEGORY = mixers.categories
 
 -- Вход: "metal" (120 расплава), { "metal", N } (N расплава) или { item = name, amount = N }.
 local function ingredient(spec)
@@ -27,9 +28,20 @@ local function ingredient(spec)
 	return { type = "fluid", name = "angels-liquid-molten-" .. spec[1], amount = spec[2] }
 end
 
-local function ingredient_exists(spec)
-	if type(spec) == "table" and spec.item then return data.raw.item[spec.item] ~= nil end
-	return data.raw.fluid["angels-liquid-molten-" .. (type(spec) == "string" and spec or spec[1])] ~= nil
+-- After OV a disabled material may still have a prototype. Read the actual
+-- bill: in particular the tungsten powder can now be Bob's item, while the
+-- production recipe still uses the original Angel ID.
+local function visible(kind, name)
+	local material = data.raw[kind] and data.raw[kind][name]
+	return material and not material.hidden
+end
+
+local function usable_inputs(rows)
+	if not rows or not rows[1] then return false end
+	for _, row in ipairs(rows) do
+		if not visible(row.type or "item", row.name or row[1]) then return false end
+	end
+	return true
 end
 
 -- name, тир, пара из слитков, входы, выход
@@ -70,7 +82,7 @@ local old_recipes = {
 
 local function twin_icons(twin)
 	local icons
-	if twin.icons then
+	if twin.icons and twin.icons[1] then
 		icons = table.deepcopy(twin.icons)
 	elseif twin.icon then
 		icons = { { icon = twin.icon, icon_size = twin.icon_size or 64 } }
@@ -81,23 +93,27 @@ local function twin_icons(twin)
 	return icons
 end
 
-local transfers = {}
-local function unlock_in_mixer(recipe_name, tier)
-	local technology = data.raw.technology[MIXER .. tier]
-	if not technology then
-		log("[alloy-mixing-molten] missing technology " .. MIXER .. tier)
-		return
+local transfers, destinations = {}, {}
+for tier = 1, #CATEGORY do
+	local owner = data.raw.technology[MIXER .. tier]
+	if owner and owner.enabled ~= false and not owner.hidden and owner.max_level ~= "infinite" and mixers.supports(tier) then
+		destinations[tier] = owner.name
 	end
-	transfers[#transfers + 1] = { recipe_name, { MIXER .. tier } }
+end
+local function unlock_in_mixer(recipe_name, tier)
+	transfers[#transfers + 1] = { recipe_name, { destinations[tier] } }
 end
 
 -- The recipe set stays unchanged until data:extend(added). Do not include added recipes.
 -- false represents an absent subgroup (nil is not a Lua table key).
 local max_order = {}
+for _, spec in ipairs(new_recipes) do
+	local twin = data.raw.recipe[spec[3]]
+	if twin then max_order[twin.subgroup or false] = "" end
+end
 for _, recipe in pairs(data.raw.recipe) do
 	local key = recipe.subgroup or false
-	local order = recipe.order or ""
-	if order > (max_order[key] or "") then max_order[key] = order end
+	if max_order[key] and recipe.order and recipe.order > max_order[key] then max_order[key] = recipe.order end
 end
 local function last_order(subgroup)
 	return max_order[subgroup or false] or ""
@@ -107,15 +123,13 @@ local added = {}
 for index, spec in ipairs(new_recipes) do
 	local name, tier, twin_name, inputs, output, amount = table.unpack(spec)
 	local twin = data.raw.recipe[twin_name]
-	local ok = twin and not twin.hidden and not data.raw.recipe[name]
-	for _, input in ipairs(inputs) do
-		ok = ok and ingredient_exists(input)
-	end
-	if ok then
-		local ingredients = {}
-		for _, input in ipairs(inputs) do table.insert(ingredients, ingredient(input)) end
-		local result = "angels-liquid-molten-" .. output
+	local result = "angels-liquid-molten-" .. output
+	local ingredients = {}
+	for _, input in ipairs(inputs) do ingredients[#ingredients + 1] = ingredient(input) end
+	if twin and not twin.hidden and not data.raw.recipe[name] and destinations[tier]
+		and visible("fluid", result) and usable_inputs(ingredients) then
 		local subgroup = twin.subgroup
+		unlock_in_mixer(name, tier)
 		table.insert(added, {
 			type = "recipe",
 			name = name,
@@ -134,16 +148,12 @@ for index, spec in ipairs(new_recipes) do
 	end
 end
 if #added > 0 then data:extend(added) end
-for _, recipe in ipairs(added) do
-	unlock_in_mixer(recipe.name, tonumber(bobmods.lib.recipe.get_category(recipe):match("%-(%d)$")) or 1)
-end
 
 for _, spec in ipairs(old_recipes) do
 	local name, tier, twin_name = spec[1], spec[2], spec[3]
 	local recipe = data.raw.recipe[name]
-	if recipe then
-		if tier then
-			bobmods.lib.recipe.set_main_category(recipe, CATEGORY[tier]) -- Factorio 2.1: categories[1]
+	if recipe and not recipe.hidden then
+		if tier and destinations[tier] and usable_inputs(recipe.ingredients) and mixers.assign(recipe, tier) then
 			unlock_in_mixer(name, tier)
 		end
 		local twin = twin_name and data.raw.recipe[twin_name]
