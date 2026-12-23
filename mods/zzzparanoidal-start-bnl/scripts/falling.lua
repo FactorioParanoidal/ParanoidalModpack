@@ -280,6 +280,7 @@ function M.plan(surface)
     end
     scheduler.at(recorder_impact + 60 * 60, "falling-recorder-check", {surface = surface.index})
     storage.bnl.falling.ends = ends
+    storage.bnl.falling.origin_surface = surface.index
 end
 
 -- Consume all-clear jobs already queued in older saves without announcing the hidden timer.
@@ -409,5 +410,38 @@ local function on_trigger(event)
 end
 
 events.on(defines.events.on_script_trigger_effect, on_trigger)
+
+local terrain_jobs = {['falling-warn']=true, ['falling-launch']=true, ['falling-sound']=true,
+    ['falling-incoming']=true, ['falling-recorder-check']=true, ['pod-launch']=true}
+local function forget_surface(event)
+    local f = storage.bnl and storage.bnl.falling
+    if not f then return end
+    local index = event.surface_index
+    local retired = scheduler.take_surface(index, terrain_jobs)
+    local lost_pods = {}
+    for _, job in ipairs(retired) do
+        if job.kind == 'pod-launch' then lost_pods[#lost_pods + 1] = job.data end
+        if job.kind == 'falling-warn' or job.kind == 'falling-launch' then f.ends = game.tick end
+    end
+    if f.origin_surface == index then f.ends = game.tick end
+    for i = #f.incoming, 1, -1 do
+        local rec = f.incoming[i]
+        if rec.surface == index then
+            table.remove(f.incoming, i)
+            if rec.kind == 'pod' and rec.data then lost_pods[#lost_pods + 1] = rec.data end
+        end
+    end
+    if not f.incoming[1] and f.expiring then
+        f.expiring = nil
+        scheduler.cancel('falling-expire')
+    end
+    -- Pass no coordinates to the fallback: these now belong to other terrain.
+    if M.lost.pod then
+        for _, data in ipairs(lost_pods) do M.lost.pod(nil, nil, data) end
+    end
+end
+
+events.on(defines.events.on_surface_deleted, forget_surface)
+events.on(defines.events.on_surface_cleared, forget_surface)
 
 return M

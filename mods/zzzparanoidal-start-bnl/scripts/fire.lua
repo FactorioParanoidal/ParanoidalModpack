@@ -107,6 +107,9 @@ local function absorb(rec, entity)
         if stack.valid_for_read then
             local slot = held.find_empty_stack()
             if not slot then
+                -- A script inventory has a uint16 size. Leave excess in the
+                -- locked chest for the next pass instead of wrapping the size.
+                if #held >= 65535 then return end
                 held.resize(#held + 1)
                 slot = held[#held]
             end
@@ -153,9 +156,15 @@ local function lock(rec, entity)
     if entity.type == "container" then entity.operable = false end
     entity.minable_flag = false
     -- a robot sent to take it apart would find it locked: the order goes, mark it again when it is out
-    if entity.to_be_deconstructed() then entity.cancel_deconstruction(util.player_force()) end
+    if entity.to_be_deconstructed() then
+        entity.cancel_deconstruction(util.player_force())
+        if not (entity.valid and rec.burning) then return false end
+    end
     for _, player in pairs(game.players) do
-        if player.opened == entity then player.opened = nil end
+        if player.opened == entity then
+            player.opened = nil
+            if not (entity.valid and rec.burning) then return false end
+        end
     end
     local s = storage.shipwreck
     local id = entity.unit_number
@@ -165,6 +174,7 @@ local function lock(rec, entity)
         if entry.target.valid then entry.target.destroy() end
     end
     absorb(rec, entity)
+    return true
 end
 
 -- Item entries of a hazard kind for a wreck size and the count factor of the size.
@@ -416,7 +426,10 @@ end
 -- wreck never burns again.
 function M.ignite(entity_or_rec, duration)
     local rec = entity_or_rec
-    if rec and rec.object_name == "LuaEntity" then rec = state().wrecks[reg_of(rec)] end
+    if rec and rec.object_name == "LuaEntity" then
+        if not rec.valid then return false end
+        rec = state().wrecks[reg_of(rec)]
+    end
     if not rec or rec.burning or rec.burnt then return false end
     local entity = rec.entity
     if not (entity and entity.valid) then return false end
@@ -429,7 +442,7 @@ function M.ignite(entity_or_rec, duration)
         return false, "wet"
     end
     rec.burning = true
-    lock(rec, entity)
+    if not lock(rec, entity) then return false end
     tooltip.refresh(entity, true)
     -- Only the fire itself (scripted health) burns a wreck down; ground fires, impacts and
     -- explosions around can no longer destroy it with its cargo. Stays so after the fire.
@@ -737,39 +750,61 @@ local function take(rec, r, units)
     local h = r.hazard and hazard[r.hazard]
     if not h or (rec.budget or 0) <= 0 then return nil, 0 end
     if units == "all" or units > rec.budget then units = rec.budget end
-    local stack = r.stack
-    if stack and stack.valid_for_read then
-        local n = math.min(units, stack.count)
-        if n >= stack.count then stack.clear() else stack.count = stack.count - n end
-        rec.budget = rec.budget - n
-        return h, n
-    end
-    local v = rec.virtual
-    if v and v.count > 0 then
-        local n = math.min(units, v.count)
-        v.count = v.count - n
+    -- The surveyed amount can span several slots and a virtual remainder.
+    -- Stack-size changes must not split an 'all' burst into repeated blasts.
+    units = math.min(units, r.count)
+    local taken, v = 0, rec.virtual
+    if v and v.name == r.hazard and v.count > 0 then
+        taken = math.min(units, v.count)
+        v.count = v.count - taken
         if v.count <= 0 then rec.virtual = nil end
-        rec.budget = rec.budget - n
-        return h, n
     end
+    local function consume(stack)
+        if stack and stack.valid_for_read and stack.name == r.hazard then
+            local n = math.min(units - taken, stack.count)
+            if n == stack.count then stack.clear() else stack.count = stack.count - n end
+            taken = taken + n
+        end
+    end
+    if taken < units then consume(r.stack) end
+    if taken < units then
+        local inventory = cargo(rec, rec.entity)
+        if inventory then
+            for i = 1, #inventory do
+                consume(inventory[i])
+                if taken == units then break end
+            end
+        end
+    end
+    rec.budget = rec.budget - taken
+    if taken > 0 then return h, taken end
     return nil, 0
 end
 
-local function hurt(entity, radius, damage)
-    for _, character in pairs(entity.surface.find_entities_filtered({type = "character", position = entity.position,
+local function hurt(rec, entity, radius, damage)
+    local surface = entity.surface
+    for _, character in pairs(surface.find_entities_filtered({type = "character", position = entity.position,
         radius = radius + entity.get_radius()})) do
-        if character.valid and character.destructible then character.damage(damage, "neutral", "explosion") end
+        if character.valid and character.surface == surface and character.destructible then
+            character.damage(damage, "neutral", "explosion")
+            if not (entity.valid and entity.surface == surface and rec.burning) then return end
+        end
     end
+    return entity.valid
 end
 
 -- Big blasts also hit what the players built close to the wreck.
-local function hit_buildings(entity, radius, damage)
-    for _, target in pairs(entity.surface.find_entities_filtered({force = "player", position = entity.position,
+local function hit_buildings(rec, entity, radius, damage)
+    local surface = entity.surface
+    for _, target in pairs(surface.find_entities_filtered({force = "player", position = entity.position,
         radius = math.min(radius, cfg.building_radius) + entity.get_radius()})) do
-        if target.valid and target.type ~= "character" and target.is_entity_with_health and target.destructible then
+        if target.valid and target.surface == surface and target.force == game.forces.player and target ~= entity
+            and target.type ~= "character" and target.is_entity_with_health and target.destructible then
             target.damage(damage, "neutral", "explosion")
+            if not (entity.valid and entity.surface == surface and rec.burning) then return end
         end
     end
+    return entity.valid
 end
 
 local function scatter(rec, entity, distance)
@@ -800,7 +835,7 @@ local effects = {}
 effects.ammo = function(entity, h, rec)
     local surface = entity.surface
     surface.create_entity({name = h.explosion, position = around(entity, entity.get_radius())})
-    hurt(entity, cfg.splash_radius, cfg.splash_damage)
+    if not hurt(rec, entity, cfg.splash_radius, cfg.splash_damage) then return end
     if h.fire or math.random() < cfg.spark_chance then ground_fire(surface, around(entity, entity.get_radius() + 3), 3) end
     if math.random() < cfg.scatter_chance then scatter(rec, entity) end
 end
@@ -810,15 +845,15 @@ effects.barrel = function(entity, h, rec)
     surface.create_entity({name = spec.explosion, position = around(entity, entity.get_radius())})
     local reach = entity.get_radius() + util.float(spec.pool_radius)
     for _ = 1, util.int(spec.pool_flames) do ground_fire(surface, around(entity, reach), 4) end
-    hurt(entity, spec.hurt[1], spec.hurt[2])
-    hit_buildings(entity, spec.hurt[1], spec.hurt[2])
+    if not hurt(rec, entity, spec.hurt[1], spec.hurt[2]) then return end
+    if not hit_buildings(rec, entity, spec.hurt[1], spec.hurt[2]) then return end
     if math.random() < cfg.scatter_chance then scatter(rec, entity) end
 end
 
-effects.gas = function(entity, h)
+effects.gas = function(entity, h, rec)
     local spec, surface = h.spec, entity.surface
     surface.create_entity({name = spec.explosion, position = entity.position})
-    hurt(entity, spec.hurt[1], spec.hurt[2])
+    if not hurt(rec, entity, spec.hurt[1], spec.hurt[2]) then return end
     if util.entity_exists("bnl-flying-cylinder") then
         local distance = util.float(spec.fly)
         local target = util.add(entity.position, util.vector(math.random(), distance))
@@ -839,8 +874,8 @@ effects.explosive = function(entity, h, rec)
     for _ = 1, spec.blasts do
         surface.create_entity({name = "big-explosion", position = around(entity, entity.get_radius() + 3)})
     end
-    hurt(entity, spec.hurt[1], spec.hurt[2])
-    hit_buildings(entity, spec.hurt[1], spec.hurt[2])
+    if not hurt(rec, entity, spec.hurt[1], spec.hurt[2]) then return end
+    if not hit_buildings(rec, entity, spec.hurt[1], spec.hurt[2]) then return end
     for _ = 1, spec.scatter do scatter(rec, entity, 8) end
     ground_fire(surface, around(entity, entity.get_radius() + 2), 4)
 end
@@ -896,8 +931,9 @@ local function burn_out(rec, entity)
     end
     entity.surface.create_entity({name = blasts > 0 and "massive-explosion" or "big-explosion", position = entity.position})
     if blasts > 0 then
-        hurt(entity, cfg.burnout_radius, cfg.burnout_damage)
-        hit_buildings(entity, cfg.burnout_radius, cfg.burnout_damage)
+        if not hurt(rec, entity, cfg.burnout_radius, cfg.burnout_damage) then return end
+        if not hit_buildings(rec, entity, cfg.burnout_radius, cfg.burnout_damage) then return end
+        if not rec.burning then return end
     end
     if toxic then poison(entity) end
     local afterglow = temper_of(rec).afterglow
@@ -918,11 +954,6 @@ local function quench(rec, entity)
     local radius = entity.get_radius() * 1.41 -- twice the area of the first version
     M.steam(entity.surface, entity.position, radius, math.max(20, math.floor(radius * 12)), "bnl-steam")
     float_text(entity, {"bnl.fire-quenched"}, -1.6, {r = 0.5, g = 0.8, b = 1}, 1.3, 240)
-end
-
-function M.is_tracked(entity)
-    local s = storage.bnl and storage.bnl.fire
-    return s ~= nil and WRECK[entity.name] == true and s.wrecks[reg_of(entity)] ~= nil
 end
 
 function M.is_burning(entity)
@@ -1015,6 +1046,7 @@ local function burn(rec, entity, tick)
         if spec then
             health = health - max * spec.damage * (spec.spec.pop_units == "all" and 1 or taken)
             effects[spec.kind](entity, spec, rec)
+            if not (entity.valid and rec.burning) then return end
             rec.next_pop = tick + util.int(spec.spec.pop_interval)
         else
             rec.next_pop = tick + util.int(cfg.idle_interval)
@@ -1121,6 +1153,24 @@ function M.degrade_loot(stack, steps)
     stack.quality = target
     return stack
 end
+
+local function forget_surface(event)
+    local s = storage.bnl and storage.bnl.fire
+    if not s then return end
+    if s.boxes then s.boxes[event.surface_index] = nil end
+    local wet = s.wet
+    if not wet then return end
+    for i = #wet, 1, -1 do
+        if wet[i].surface == event.surface_index then table.remove(wet, i) end
+    end
+    if not wet[1] and s.drying then
+        s.drying = false
+        scheduler.cancel("fire-wet")
+    end
+end
+
+events.on(defines.events.on_surface_cleared, forget_surface)
+events.on(defines.events.on_surface_deleted, forget_surface)
 
 function M.on_destroyed(registration)
     local s = storage.bnl and storage.bnl.fire

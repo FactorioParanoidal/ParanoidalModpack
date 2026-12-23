@@ -86,15 +86,23 @@ end
 
 -- Plain rewards only. Never change a pre-rolled reward in storage, and
 -- never silently truncate it if a mod changes the item or chest stack size.
-function M.supply(entity, name, count, quality, inventory)
-    if count <= 0 or not prototypes.item[name] then return end
+function M.deliver(surface, position, name, count, quality, inventory)
+    if count <= 0 or not prototypes.item[name] then return 0 end -- missing mods are skipped
+    if not (surface and surface.valid and position) then return count end
     local stack = {name = name, count = count, quality = quality and prototypes.quality[quality] and quality or "normal"}
-    local inserted = (inventory or entity).insert(stack)
-    if inserted < count then
-        stack.count = count - inserted
-        entity.surface.spill_item_stack({position = entity.position, stack = stack,
-            enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+    local left = count - (inventory and inventory.insert(stack) or 0)
+    if left <= 0 then return 0 end
+    stack.count = left
+    local dropped = surface.spill_item_stack({position = position, stack = stack,
+        enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
+    for _, item in ipairs(dropped) do
+        if item.valid and item.stack.valid_for_read then left = left - item.stack.count end
     end
+    return math.max(0, left)
+end
+
+function M.supply(entity, name, count, quality, inventory)
+    return M.deliver(entity.surface, entity.position, name, count, quality, inventory or entity)
 end
 
 function M.body(player)
@@ -148,27 +156,6 @@ function M.language(force)
         return player.locale == "ru" and "ru" or "en"
     end
     return "en"
-end
-
-M.TAGS = {
-    beacon = {ru = "Аварийный маяк BnL", en = "BnL emergency beacon"},
-    reactor = {ru = "Реакторный отсек", en = "Reactor compartment"},
-    medbay = {ru = "Медотсек", en = "Medical bay"},
-    armory = {ru = "Оружейная", en = "Armory"},
-    hydroponics = {ru = "Гидропонный отсек", en = "Hydroponics bay"},
-    engineering = {ru = "Инженерный отсек (в озере)", en = "Engineering bay (in the lake)"},
-    recorder = {ru = "Сигнал бортового самописца", en = "Flight recorder signal"},
-    expedition = {ru = "Corpse: Инженер №7; Time: 6666:06", en = "Corpse: Engineer #7; Time: 6666:06"},
-    pod = {ru = "Капсула BnL", en = "BnL pod"},
-    turret = {ru = "Ветеран крушения", en = "Crash veteran"},
-    escape = {ru = "Спасательная капсула", en = "Escape pod"},
-}
-
-function M.tag_text(force, key, suffix)
-    local texts = M.TAGS[key]
-    local text = texts and texts[M.language(force)] or key
-    if suffix then text = text .. " " .. suffix end
-    return text
 end
 
 function M.chart(force, surface, position, radius)

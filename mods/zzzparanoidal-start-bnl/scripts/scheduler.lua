@@ -60,16 +60,39 @@ end
 function M.cancel(kind, match)
     local q = queue()
     if not q then return end
-    local n, kept = #q, 0
+    local n, kept, first = #q, 0, nil
     for i = 1, n do
         local job = q[i]
         if job.kind ~= kind or (match and not match(job.data)) then
             kept = kept + 1
             if kept ~= i then q[kept] = job end
+        elseif not first or job.tick < first then
+            first = job.tick
         end
     end
     for i = kept + 1, n do q[i] = nil end
     if kept == 0 then subscribe(false) end
+    return first
+end
+
+-- A clear keeps the surface index, not its announced landing sites. Extract
+-- first: recovery may enqueue new work and must not mutate a queue mid-pass.
+function M.take_surface(index, kinds)
+    local q, removed = queue(), {}
+    if not q then return removed end
+    local kept = 0
+    for i = 1, #q do
+        local job = q[i]
+        if kinds[job.kind] and job.data and job.data.surface == index then
+            removed[#removed + 1] = job
+        else
+            kept = kept + 1
+            if kept ~= i then q[kept] = job end
+        end
+    end
+    for i = #q, kept + 1, -1 do q[i] = nil end
+    if kept == 0 then subscribe(false) end
+    return removed
 end
 
 function M.has(kind)

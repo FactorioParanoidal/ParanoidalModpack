@@ -72,7 +72,7 @@ local function to_receiver(entity)
     receiver.energy = math.min(entity.energy, receiver.electric_buffer_size or entity.energy)
     receiver.disabled_by_script = entity.disabled_by_script
     if not entity.destroy({raise_destroy = true}) then
-        receiver.destroy()
+        if receiver.valid then receiver.destroy() end
         return entity
     end
     if receiver.valid then script.raise_script_built({entity = receiver}) end
@@ -109,7 +109,7 @@ local function on_built(event)
 end
 
 local filter = {{filter = "name", name = NAME}}
-for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive", "on_entity_cloned"}) do
+for _, id in ipairs({"on_built_entity", "on_robot_built_entity", "on_space_platform_built_entity", "script_raised_built", "script_raised_revive", "on_entity_cloned"}) do
     events.on(defines.events[id], on_built, filter)
 end
 
@@ -163,21 +163,32 @@ scheduler.handler("distress-reply", function()
     for _, extra in pairs(receivers or {}) do
         if extra.valid then to_receiver(extra) end
     end
-    local surface = game.get_surface(s.surface or 1)
-    if surface and s.position then
-        pods.sos(surface, s.position, cfg.insurance_bonus)
-        scheduler.after(cfg.severance_delay, "distress-severance")
-    end
+    local surface = not s.retired_site and game.get_surface(s.surface or 1)
+    if surface and s.position then pods.sos(surface, s.position, cfg.insurance_bonus) end
+    scheduler.after(cfg.severance_delay, "distress-severance")
     goals.act_later()
     goals.refresh()
     goals.wake()
 end)
 
+-- Losing the transmission site does not undo an SOS or its promised payment.
+local function retire_site(event)
+    local s = state()
+    if s and s.sent and (s.surface or 1) == event.surface_index then
+        s.retired_site = true
+        s.position = nil
+    end
+end
+
+events.on(defines.events.on_surface_cleared, retire_site)
+events.on(defines.events.on_surface_deleted, retire_site)
+
 -- Severance pay: one pod with several kinds of items next to the beacon.
 scheduler.handler("distress-severance", function()
     local s = state()
-    local surface = s and game.get_surface(s.surface or 1)
-    if not (surface and s.position) then return end
+    if not (s and s.replied) or s.severance_dispatched then return end
+    s.severance_dispatched = true
+    local surface = not s.retired_site and game.get_surface(s.surface or 1)
     local beacon = s.beacon
     local center = beacon and beacon.valid and beacon.surface == surface and util.pos(beacon.position) or s.position
     local reward = loot.get("severance")
@@ -186,7 +197,7 @@ end)
 
 events.on(defines.events.on_research_finished, function(event)
     local s = state()
-    if not (s and s.replied) then return end
+    if not (s and s.replied) or event.research.force ~= util.player_force() then return end
     local name = event.research.name
     for _, letter in ipairs(cfg.letters) do
         if letter == name and not s.letters[name] then
@@ -196,9 +207,11 @@ events.on(defines.events.on_research_finished, function(event)
     end
 end)
 
-events.on(defines.events.on_rocket_launched, function()
+events.on(defines.events.on_rocket_launched, function(event)
     local s = state()
     if not (s and s.replied) or s.letters.rocket then return end
+    local source = event.rocket_silo and event.rocket_silo.valid and event.rocket_silo or event.rocket
+    if not (source and source.valid and source.force == util.player_force()) then return end
     s.letters.rocket = true
     journal.add("letter-rocket", nil, {open = true})
 end)

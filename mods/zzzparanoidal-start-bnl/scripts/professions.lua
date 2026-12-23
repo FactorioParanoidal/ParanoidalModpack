@@ -491,6 +491,13 @@ scheduler.handler("profession-probation", function(job)
         release_reserve(s, job.player)
         return
     end
+    -- Late choices have no map-age deadline. Only a reconnect can advance
+    -- online time, so don't leave an offline account on a permanent timer.
+    if late and not player.connected then
+        s.parked = s.parked or {}
+        s.parked[job.player] = player
+        return
+    end
     local wait = player.connected and util.probation_left(player) or config.probation.check
     if wait > 0 then
         scheduler.after(math.max(wait, config.probation.check), "profession-probation", job)
@@ -506,7 +513,7 @@ function M.retire(index)
     local s = state()
     if not s then return end
     release_reserve(s, index)
-    for _, field in ipairs({"chosen", "open", "late", "pending", "watered", "forfeited"}) do
+    for _, field in ipairs({"chosen", "open", "late", "pending", "parked", "watered", "forfeited"}) do
         if s[field] then s[field][index] = nil end
     end
     for i = #(s.guards or {}), 1, -1 do
@@ -550,6 +557,12 @@ end
 function M.on_joined(player)
     M.migrate()
     local s = state()
+    if s and s.parked and s.parked[player.index] == player then
+        s.parked[player.index] = nil
+        if s.pending and s.pending[player.index] then
+            scheduler.after(util.probation_left(player), "profession-probation", {player = player.index, player_ref = player})
+        end
+    end
     if not (s and M.enabled() and storage.bnl.landing_tick) or s.chosen[player.index] then return end
     if not player.gui.screen[FRAME] then M.show(player) end
 end
@@ -594,9 +607,13 @@ end
 
 -- Resume a deferred migration as soon as professions are enabled, without requiring a rejoin.
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)
-    if event.setting ~= "bnl-start-professions" then return end
     local s = state()
     if not s then return end
+    if event.setting == "bnl-start-pause" and s.paused and not util.enabled("bnl-start-pause") then
+        s.paused = nil
+        game.tick_paused = false
+    end
+    if event.setting ~= "bnl-start-professions" then return end
     if M.enabled() then
         M.migrate()
         for _, player in pairs(game.connected_players) do

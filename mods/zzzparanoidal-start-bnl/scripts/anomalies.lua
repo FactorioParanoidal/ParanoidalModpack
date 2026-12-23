@@ -115,10 +115,14 @@ scheduler.handler("storm-start", function(job)
     scheduler.after(util.int(cfg.magnetic_storm.length), "storm-stop", {surface = job.surface, claims = claims})
 end)
 
-scheduler.handler("storm-stop", function(job)
+local function release_radars(job)
     for _, radar in pairs(job.claims or job.jammed or {}) do
         if radar.valid and not lightning_claim(radar, true) then radar.disabled_by_script = false end
     end
+end
+
+scheduler.handler("storm-stop", function(job)
+    release_radars(job)
     if game.get_surface(job.surface) and not storm_over(util.player_force()) then
         scheduler.after(util.int(cfg.magnetic_storm.every), "storm-start", {surface = job.surface})
     end
@@ -171,7 +175,7 @@ end
 -- quiet planet -------------------------------------------------------------------------------
 scheduler.handler("quiet-end", function(job)
     local surface = game.get_surface(job.surface)
-    if not surface then return end
+    if not (surface and surface.peaceful_mode) then return end
     surface.peaceful_mode = false
     util.say({"bnl.anomaly-quiet-planet-end"}, "utility/alert_destroyed")
     local rampant = remote.interfaces.rampantFixed
@@ -264,5 +268,27 @@ function M.start(surface, landing)
     end
     journal.add("anomaly-" .. name, params)
 end
+
+local terrain_jobs = {['night-freeze']=true, ['night-thaw']=true, ['storm-start']=true,
+    ['storm-stop']=true, ['quiet-end']=true, ['dust-warn']=true, ['dust-hit']=true}
+local function forget_surface(event)
+    local s = state()
+    if not s then return end
+    if s.vein and s.vein.surface == event.surface_index then s.vein = nil end
+    local surface = game.get_surface(event.surface_index)
+    for _, job in ipairs(scheduler.take_surface(event.surface_index, terrain_jobs)) do
+        if job.kind == 'storm-stop' then
+            release_radars(job.data)
+        elseif surface and job.kind == 'night-thaw' then
+            surface.freeze_daytime = false
+        elseif surface and job.kind == 'quiet-end' then
+            -- Undo our flag without ordering a strike on a fresh map.
+            surface.peaceful_mode = false
+        end
+    end
+end
+
+events.on(defines.events.on_surface_deleted, forget_surface)
+events.on(defines.events.on_surface_cleared, forget_surface)
 
 return M

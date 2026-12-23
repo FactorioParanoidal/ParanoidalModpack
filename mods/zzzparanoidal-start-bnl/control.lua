@@ -7,6 +7,7 @@ local events = require("scripts.events")
 local scheduler = require("scripts.scheduler")
 local start = require("scripts.start")
 local mining = require("scripts.mining")
+local cargo = require("scripts.cargo")
 local generator = require("scripts.generator")
 local journal = require("scripts.journal")
 local tags = require("scripts.tags")
@@ -77,19 +78,18 @@ start.on_ready = function(shipwreck, ship, wrecks)
         if wreck.valid and wreck ~= ship and util.distance(wreck.position, decal) < config.ship_decal.clear_radius then
             local inventory = wreck.get_inventory(defines.inventory.chest)
             local target = ship.get_inventory(defines.inventory.chest)
-            if inventory and target then
+            if inventory then
                 for i = 1, #inventory do
                     local stack = inventory[i]
-                    if stack.valid_for_read then
-                        local n = target.insert(stack)
-                        if n < stack.count then
-                            stack.count = stack.count - n
-                            surface.spill_item_stack({position = ship.position, stack = stack, enable_looted = true, allow_belts = false})
-                        end
-                    end
+                    if stack.valid_for_read and target then target.transfer_from_stack(stack) end
+                    if stack.valid_for_read then cargo.unload(shipwreck, surface, ship.position, stack) end
                 end
             end
-            wreck.destroy()
+            if inventory and not inventory.is_empty() then
+                kept[#kept + 1] = wreck
+            else
+                wreck.destroy()
+            end
         elseif wreck.valid then
             kept[#kept + 1] = wreck
         end
@@ -133,6 +133,7 @@ script.on_configuration_changed(function()
     util.ship_decal(s.ship) -- maps started before the logo (2.0.0) get it on the starliner too
     generator.refresh()
     professions.migrate()
+    pods.recover()
     fire.refresh_tooltips()
     events.refresh()
 end)
@@ -222,6 +223,7 @@ if not mined_filters[1] then mined_filters = nil end
 local function on_mined(event) mining.on_mined(state(), event) end
 events.on(defines.events.on_player_mined_entity, on_mined, mined_filters)
 events.on(defines.events.on_robot_mined_entity, on_mined, mined_filters)
+events.on(defines.events.on_space_platform_mined_entity, on_mined, mined_filters)
 events.on(defines.events.on_pre_player_mined_item, function(event)
     mining.on_pre_player_mined(state(), event)
 end, mined_filters)
@@ -240,7 +242,7 @@ end)
 
 local built_filters = generator.filters()
 if built_filters then
-    for _, name in ipairs({"on_built_entity", "on_robot_built_entity", "script_raised_built", "script_raised_revive"}) do
+    for _, name in ipairs({"on_built_entity", "on_robot_built_entity", "on_space_platform_built_entity", "script_raised_built", "script_raised_revive"}) do
         events.on(defines.events[name], generator.on_built, built_filters)
     end
     events.on(defines.events.on_entity_cloned, generator.on_built, built_filters)

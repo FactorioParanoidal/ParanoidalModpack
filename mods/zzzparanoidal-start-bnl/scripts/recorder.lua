@@ -22,27 +22,23 @@ local function give_packs(force, count)
     if not players[1] then return 0 end
     local each = math.floor(count / #players)
     local extra = count - each * #players
+    local issued = 0
     for i, player in ipairs(players) do
         local n = each + (i <= extra and 1 or 0)
         if n > 0 then
-            local inserted = player.insert({name = PACK, count = n})
-            if inserted < n then
-                local character = player.character
-                if not (character and character.valid) then character = player.cutscene_character end
-                local body = character and character.valid and character
-                local surface = body and body.surface or player.physical_surface
-                local position = body and body.position or player.physical_position
-                surface.spill_item_stack({position = position, stack = {name = PACK, count = n - inserted},
-                    enable_looted = true, allow_belts = false, use_start_position_on_failure = true})
-            end
+            local body = util.body(player)
+            local surface = body and body.surface or player.physical_surface
+            local position = body and body.position or player.physical_position
+            local left = util.deliver(surface, position, PACK, n, "normal", body)
+            issued = issued + n - left
         end
     end
-    return count
+    return issued
 end
 
 local function on_research_finished(event)
     local research = event.research
-    if research.name ~= TECH or not storage.bnl then return end
+    if research.name ~= TECH or not storage.bnl or research.force ~= util.player_force() then return end
     local s = storage.bnl
     if s.recorder_done then return end
     s.recorder_done = true

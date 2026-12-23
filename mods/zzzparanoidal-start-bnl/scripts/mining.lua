@@ -38,7 +38,9 @@ function M.on_tick(state)
     local players = next(entries) and game.connected_players
     for id, entry in pairs(entries) do
         local active = false
-        if entry.wreck.valid and entry.target.valid then
+        if entry.wreck.valid and entry.target.valid and entry.wreck.minable
+            and entry.wreck.surface == entry.target.surface
+            and entry.wreck.position.x == entry.target.position.x and entry.wreck.position.y == entry.target.position.y then
             for _, player in pairs(players) do
                 if mining(player, entry.target) then active = true; break end
             end
@@ -48,7 +50,7 @@ function M.on_tick(state)
             if entry.target.valid then
                 for _, player in pairs(players) do
                     if player.selected == entry.target then
-                        player.selected = entry.wreck.valid and entry.wreck or nil
+                        player.selected = entry.wreck.valid and entry.wreck.surface == player.surface and entry.wreck or nil
                     end
                 end
                 entry.target.destroy()
@@ -72,7 +74,8 @@ function M.on_tick(state)
         elseif trying and wreck.minable and player.can_reach_entity(wreck) then
             local entry = entries[wreck.unit_number]
             if not entry then
-                local target = wreck.surface.create_entity({name = target_name, position = wreck.position, force = wreck.force})
+                local target = wreck.surface.create_entity({name = target_name, position = wreck.position,
+                    force = wreck.force, snap_to_grid = false})
                 if target then
                     target.destructible = false
                     target.health = target.max_health * wreck.get_health_ratio()
@@ -122,17 +125,18 @@ function M.on_pre_player_mined(state, event)
     if inventory.is_empty() then return end
     local surface = entity.surface
     local position = player.physical_surface == surface and player.physical_position or entity.position
+    local main = player.character and player.character.get_main_inventory()
     for i = 1, #inventory do
         local stack = inventory[i]
         if stack.valid_for_read then
-            local count = stack.count
-            local inserted = player.insert(stack)
-            if inserted >= count then
-                stack.clear()
+            -- Let the engine split spent magazines and tools exactly once.
+            if main and (stack.is_ammo or stack.is_tool or stack.is_repair_tool or stack.item) then
+                main.transfer_from_stack(stack)
             else
-                stack.count = count - inserted
-                cargo.unload(state, surface, position, stack)
+                local inserted = player.insert(stack)
+                if inserted >= stack.count then stack.clear() else stack.count = stack.count - inserted end
             end
+            if stack.valid_for_read then cargo.unload(state, surface, position, stack) end
         end
     end
 end
@@ -182,8 +186,9 @@ function M.on_mined(state, event)
                     -- Finish through normal player mining so contents, loot and other mods'
                     -- mining handlers are processed by the engine exactly once.
                     local wreck = entry.wreck
-                    if wreck.minable and not fire.is_burning(wreck) and not player.mine_entity(wreck, true)
-                        and wreck.valid and player.valid and player.can_reach_entity(wreck) then
+                    if wreck.surface == entity.surface and wreck.position.x == entity.position.x and wreck.position.y == entity.position.y
+                        and wreck.minable and not fire.is_burning(wreck) and player.can_reach_entity(wreck)
+                        and not player.mine_entity(wreck, true) and wreck.valid and player.valid and player.can_reach_entity(wreck) then
                         player.selected = wreck
                     end
                 end
