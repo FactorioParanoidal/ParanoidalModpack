@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-01
+  Bugfixes:
+    - Match whole noise identifiers and quoted names in by-control mode, handle boolean probabilities and include platform construction in automatic cleanup.
   Optimizations:
     - Skip the rock noise dependency scan at zero decorative density and reuse empty iteration lists at other densities.
   Locale:

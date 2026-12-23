@@ -55,11 +55,19 @@ for name, tile in pairs(biomes.tiles_all) do
     for tag in pairs(tile.tags) do append(geo.tiles, tag, name) end
     local colour = biome.axis
     if tile.tags.volcanic then
-      geo.enabled.volcanic = true
+      geo.enabled.volcanic = geo.enabled.volcanic or {}
+      geo.enabled.volcanic[colour] = true
       if signs then index_rock(name, biome, "volcanic") end
     elseif tile.tags.grass or tile.tags.dirt or tile.tags.sand then
       local group = tile.tags.grass and "vegetation" or "mineral"
-      geo.enabled[group][colour] = true
+      if group == "mineral" then
+        local variants = geo.enabled.mineral[colour] or {}
+        geo.enabled.mineral[colour] = variants
+        if tile.tags.dirt then variants.dirt = true end
+        if tile.tags.sand then variants.sand = true end
+      else
+        geo.enabled[group][colour] = true
+      end
       local resource = map.BY_COLOUR[colour]
       if signs and (mods["angelsrefining"] or resource == "coal") then index_rock(name, biome, resource) end
     end

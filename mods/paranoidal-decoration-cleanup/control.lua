@@ -20,6 +20,7 @@ local filters = {{filter = "type", type = "resource", invert = true}, {filter = 
 for _, event in pairs({
 	defines.events.on_built_entity,
 	defines.events.on_robot_built_entity,
+	defines.events.on_space_platform_built_entity,
 	defines.events.script_raised_built,
 	defines.events.script_raised_revive,
 }) do

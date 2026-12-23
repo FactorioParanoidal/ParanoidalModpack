@@ -1,22 +1,10 @@
 -- note: planet temperature controls could be controlled by altering noise-expression parameters
 -- allow snow decals near snow transition zone
---local noise = require("noise")
 local Particles = require("particles")
 local biomes = {}
 
 local tile_noise_weight = 0.5
-local tile_noise_enabled = true
---local tile_noise_persistence = 0.75
-
---local tile_noise_influence = 2/3
-local size_control_influence = 1
-local plateau_influence = 1
-local beach_influence = 1
 local beach_range = 5
-
-local dimension_influence = nil
-local noise_influence = 0.02 -- 0.05
-local terrain_noise_scale = 4
 
 local tint_matrices = require("prototypes/tint-matrices")
 biomes.transitions = require("prototypes/tile/tile-transitions-static")
@@ -121,7 +109,6 @@ end
 
 
 local function scaled_noise_layer_expression(noise_name, scale)
-  --if tile_noise_enabled == false then return noise.to_noise_expression(0) end
   return "multioctave_noise{x = x,\z
                             y = y,\z
                             persistence = 0.75,\z
@@ -130,20 +117,6 @@ local function scaled_noise_layer_expression(noise_name, scale)
                             octaves = 5,\z
                             input_scale = 1/6/"..scale..",\z
                             output_scale = 0.666}"
-  --[[
-  return noise.function_application("factorio-multioctave-noise",
-    {
-      x = noise.var("x") / scale,
-      y = noise.var("y") / scale,
-      persistence = tile_noise_persistence,
-      seed0 = noise.var("map_seed"),
-      seed1 = noise.noise_layer_name_to_id(noise_name),
-      input_scale = noise.fraction(1, 6),
-      output_scale = tile_noise_influence,
-      octaves = 5,
-    }
-  )
-  ]]
 end
 
 local function terrain_noise_layer_expression(i)
@@ -156,19 +129,6 @@ local function terrain_noise_layer_expression(i)
                             octaves = 6,\z
                             input_scale = 1/6/4,\z
                             output_scale = 0.666}"
-  --[[
-  return noise.function_application("factorio-multioctave-noise",
-    {
-      x = noise.var("x") / terrain_noise_scale + 1000 * i,
-      y = noise.var("y") / terrain_noise_scale,
-      persistence = tile_noise_persistence,
-      seed0 = noise.var("map_seed"),
-      seed1 = noise.noise_layer_name_to_id("terrain-variation"),
-      input_scale = noise.fraction(1, 6),
-      output_scale = tile_noise_influence,
-      octaves = 6,
-    }
-  )]]
 end
 
 data:extend({
@@ -186,21 +146,7 @@ data:extend({
   },
 })
 
---[[
-local function peak_to_noise_expression(variable, optimal, range)
-  local distance_from_optimal = noise.ridge(variable - optimal, 0, math.huge)
-  -- Idea is to have a plateau in the center of the rectangle,
-  -- edges that taper off at a consistent slope for all rectangles (so that interactions between rectangles are predictable),
-  return range - distance_from_optimal
-end
-
-local function plateau_peak_to_noise_expression(variable, optimal, range)
-  -- Clamp rectangle-based peaks so that large rectangles don't become
-  -- super powerful at their centers, because we want to be able to override
-  -- them e.g. with beach peaks or whatever
-  return noise.min(peak_to_noise_expression(variable, optimal, range) * 20, 1) * plateau_influence
-end
-]]
+-- The plateau keeps the centre flat and the slopes consistent. Clamping lets beach peaks override it.
 local function string_min(a, b)
   return "min(" .. a .. ", ".. b .. ")"
 end
@@ -212,7 +158,6 @@ local function volume_to_noise_expression(volume, ignore_moisture)
     local aux_center = (volume["aux_min"] + volume["aux_max"]) / 2
     local aux_range = math.abs(volume["aux_min"] - volume["aux_max"]) / 2
 
-    --local aux_fitness = plateau_peak_to_noise_expression(noise.var("aux"), aux_center, aux_range)
     local aux_fitness = "plateau_peak_to_noise_expression(aux,"..aux_center..","..aux_range..")"
     result = aux_fitness
   end
@@ -220,7 +165,6 @@ local function volume_to_noise_expression(volume, ignore_moisture)
   if not ignore_moisture and volume["moisture_min"] and volume["moisture_max"] then
     local moisture_center = (volume["moisture_min"] + volume["moisture_max"]) / 2
     local moisture_range = math.abs(volume["moisture_min"] - volume["moisture_max"]) / 2
-    --local water_fitness = plateau_peak_to_noise_expression(noise.var("moisture"), water_center, water_range)
     local moisture_fitness = "plateau_peak_to_noise_expression(moisture,"..moisture_center..","..moisture_range..")"
     if(result == nil) then
       result = moisture_fitness
@@ -232,7 +176,6 @@ local function volume_to_noise_expression(volume, ignore_moisture)
   if (volume["temperature_min"] and  volume["temperature_max"]) then
     local temperature_center = (volume["temperature_min"] + volume["temperature_max"]) / 2
     local temperature_range = math.abs(volume["temperature_min"] - volume["temperature_max"]) / 2
-    --local temperature_fitness = plateau_peak_to_noise_expression(noise.var("temperature"), temperature_center, temperature_range)
     local temperature_fitness = "plateau_peak_to_noise_expression(temperature,"..temperature_center..","..temperature_range..")"
     if(result == nil) then
       result = temperature_fitness
@@ -244,7 +187,6 @@ local function volume_to_noise_expression(volume, ignore_moisture)
   if (volume["elevation_min"] and  volume["elevation_max"]) then
     local elevation_center = (volume["elevation_min"] + volume["elevation_max"]) / 2
     local elevation_range = math.abs(volume["elevation_min"] - volume["elevation_max"]) / 2
-    --local elevation_fitness = plateau_peak_to_noise_expression(noise.var("elevation"), elevation_center, elevation_range)
     local elevation_fitness = "plateau_peak_to_noise_expression(elevation,"..elevation_center..","..elevation_range..")"
     if(result == nil) then
       result = elevation_fitness

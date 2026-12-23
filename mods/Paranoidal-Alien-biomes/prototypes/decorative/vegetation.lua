@@ -1,4 +1,4 @@
-local util = require('data-util')
+require('data-util')
 
 local exclude = alien_biomes.exclude_tags
 local list = alien_biomes.list_tiles
@@ -52,7 +52,6 @@ end
 
 local veg_spec = alien_biomes.spec.vegetation
 local biome_axes = alien_biomes.axes
-local temperature_range = {0.25, 0.75}
 
 local dimension_autoplace = function(local_expressions, peak_string, axis, point_a, point_b)
   local r_point_a, r_point_b = point_a, point_b
@@ -126,18 +125,6 @@ local clockwise2 = {
   ["blue"] = "green",
   ["turquoise"] = "olive",
 }
-local anticlockwise = {
-  ["green"] = "turquoise",
-  ["olive"] = "green",
-  ["yellow"] = "olive",
-  ["orange"] = "yellow",
-  ["red"] = "orange",
-  ["violet"] = "red",
-  ["purple"] = "violet",
-  ["mauve"] = "purple",
-  ["blue"] = "mauve",
-  ["turquoise"] = "blue",
-}
 
 local vegetation_map = {
   ["carpet-grass"] = match,
@@ -194,24 +181,9 @@ for plant_name, color_map in pairs(vegetation_map) do
     if plant_name == "asterisk" and plant_color == "blue" then
       tint = {60,80,100}
     end
-    --util.replace_filenames_recursive(plant.pictures, '|color|', plant_color)
     for _, pic in pairs(plant.pictures) do
       pic.tint = tint
     end
-
-    -- local peak = nil
-    -- for _, test_peak in pairs(plant.autoplace.peaks) do
-    --   if test_peak["water_optimal"] then
-    --     peak = test_peak
-    --   end
-    -- end
-    -- if not peak then
-    --   peak = {}
-    --   peak["water_optimal"] = 1
-    --   peak["water_range"] = 0.3
-    --   peak["water_max_range"] = 0.4
-    --   table.insert(plant.autoplace.peaks, peak)
-    -- end
 
     local peak_string
     for expression, expr in pairs(plant.autoplace.local_expressions) do
@@ -235,7 +207,6 @@ for plant_name, color_map in pairs(vegetation_map) do
     for dimension_name, dimension in pairs(axis.dimensions) do
       dimension_autoplace(plant.autoplace.local_expressions, peak_string, dimension_name, dimension[1], dimension[2])
     end
-    --log(plant.name.." AUTOPLACE: "..serpent.block(plant.autoplace.local_expressions))
     if plant_name == "asterisk" then
       plant.autoplace.tile_restriction = table.deepcopy(not_extreme)
     elseif plant_name ~= "desert-bush" then

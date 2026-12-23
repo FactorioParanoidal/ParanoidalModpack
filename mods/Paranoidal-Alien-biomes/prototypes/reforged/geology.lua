@@ -31,14 +31,35 @@ function geology.boxes(spec, axes, enabled)
     for colour, axis in pairs(group.axes) do
       if map.BY_COLOUR[colour] and (not enabled or enabled[group_name][colour]) then
         local volume = constrain(constrain({}, axes, group.dimensions), axes, axis.dimensions)
+        local variants = enabled and group_name == "mineral" and enabled.mineral[colour]
+        if type(variants) == "table" and not (variants.dirt and variants.sand) then
+          -- The two families have independent switches. Within the mineral
+          -- zone the sand/dirt boundary is the top of the sand volume.
+          local edge = constrain({}, axes, group.variants["sand-1"].dimensions).moisture_max
+          if variants.sand then volume.moisture_max = edge else volume.moisture_min = edge end
+        end
         boxes[#boxes + 1] = {category = colour, group = group_name, volume = volume}
       end
     end
   end
   if not enabled or enabled.volcanic then
-    boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", volume = constrain({}, axes, spec.volcanic.dimensions)}
+    local live = enabled and enabled.volcanic
+    local all = true
+    if type(live) == "table" then
+      for colour in pairs(spec.volcanic.axes) do if not live[colour] then all = false; break end end
+    end
+    if all then
+      boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", volume = constrain({}, axes, spec.volcanic.dimensions)}
+    else
+      for colour, axis in pairs(spec.volcanic.axes) do
+        if live[colour] then
+          local volume = constrain(constrain({}, axes, spec.volcanic.dimensions), axes, axis.dimensions)
+          boxes[#boxes + 1] = {category = "volcanic", group = "volcanic", colour = colour, volume = volume}
+        end
+      end
+    end
   end
-  table.sort(boxes, function(a, b) return a.group .. a.category < b.group .. b.category end)
+  table.sort(boxes, function(a, b) return a.group .. a.category .. (a.colour or "") < b.group .. b.category .. (b.colour or "") end)
   return boxes
 end
 

@@ -1,4 +1,3 @@
-local rock_coverage_multiplier = 3
 local rock_max_prob_multiplier = 6
 return {
 {
@@ -46,16 +45,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 1.5,
     },
-    -- coverage = 0.00125 * rock_coverage_multiplier,
-    -- max_probability = 0.0875 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {
@@ -218,16 +207,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 1.4,
     },
-    -- coverage = 0.002 * rock_coverage_multiplier,
-    -- max_probability = 0.16 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {
@@ -394,16 +373,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 0.85,
     },
-    -- coverage = 0.005 * rock_coverage_multiplier,
-    -- max_probability = 0.35 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {
@@ -525,16 +494,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 0.7,
     },
-    -- coverage = 0.01 * rock_coverage_multiplier,
-    -- max_probability = 0.7 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {
@@ -688,16 +647,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 0.7,
     },
-    -- coverage = 0.011000000000000001 * rock_coverage_multiplier,
-    -- max_probability = 0.77000000000000002 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {
@@ -857,16 +806,6 @@ return {
       influence_modifier = "0.5 - quantile",
       quantile = 1.9,
     },
-    -- coverage = 0.0025 * rock_coverage_multiplier,
-    -- max_probability = 0.175 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   minable =
   {
@@ -1024,16 +963,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 1.2,
     },
-    -- coverage = 0.004 * rock_coverage_multiplier,
-    -- max_probability = 0.27999999999999998 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {
@@ -1188,16 +1117,6 @@ return {
       influence_modifier = "0.5 - quantile - 0.3",
       quantile = 1.0,
     },
-    -- coverage = 0.011000000000000001 * rock_coverage_multiplier,
-    -- max_probability = 0.77000000000000002 * rock_max_prob_multiplier,
-    -- peaks = {
-    --   {
-    --     noise_layer = "rocks",
-    --     noise_octaves_difference = -2,
-    --     noise_persistence = 0.9,
-    --   }
-    -- },
-    -- sharpness = 0.7
   },
   pictures =
   {

@@ -549,7 +549,7 @@ noxy_trees.alive = {
   "tree-grassland-l",
   "tree-grassland-m",
   "tree-grassland-n",
-  "tree-grassland-0",
+  "tree-grassland-o",
   "tree-grassland-p",
   "tree-grassland-q",
   "tree-dryland-a",
@@ -614,20 +614,24 @@ local function near_enemies(surface, position)
 end
 
 local function kill_tree(tree)
-  tree.die()
+  local killed = tree.die()
   -- on_entity_died handlers in other mods can change forces or their players.
   player_forces = nil
+  return killed
 end
 
 local function cache_surfaces()
   if game then
     local surfaces = {}
     for s in string.gmatch(config.surfaces, '([^,;]+)') do
+      -- Prefer exact names, even numeric names. Do not feed signed, fractional
+      -- or overflowing numbers from a text setting to a uint32 API.
       local su = game.get_surface(s)
       if not su then
-        if tonumber(s) then
-          su = game.get_surface(tonumber(s))
-        end
+        local trimmed = s:match('^%s*(.-)%s*$')
+        if trimmed ~= '' and trimmed ~= s then su = game.get_surface(trimmed) end
+        local index = trimmed:match('^%d+$') and tonumber(trimmed)
+        if not su and index and index > 0 and index <= 4294967295 then su = game.get_surface(index) end
       end
       if su and su.valid then
         surfaces[#surfaces + 1] = su.index
@@ -651,18 +655,22 @@ local function cache_surfaces()
 end
 
 local function initialize()
-  storage.surfaces         = {}
-  storage.last_surface     = nil
-  storage.forces           = nil -- Discard the old, unused append-only force cache.
-  scheduler.initialize(storage, game.tick)
-  storage.rng              = game.create_random_generator()
-  storage.spawnedcount     = 0
-  storage.deadedcount      = 0
-  storage.killedcount      = 0
-  storage.degradedcount    = 0
-  storage.resurrected      = 0
-  storage.lastdebugmessage = 0
-  storage.chunksprocessed  = 0
+  storage.forces = nil -- Discard the old, unused append-only force cache.
+  if storage.scheduler_tick and storage.tick and storage.pending_operations then
+    -- Keep the RNG, cycle cursor and elapsed fraction across unrelated updates.
+    scheduler.advance(storage, game.tick, storage.forest_interval or config.ticks_between_operations,
+        storage.forest_enabled == true or (storage.forest_enabled == nil and config.enabled))
+    scheduler.change_interval(storage, config.ticks_between_operations)
+  else scheduler.initialize(storage, game.tick) end
+  storage.forest_interval, storage.forest_enabled = config.ticks_between_operations, config.enabled
+  storage.rng = storage.rng or game.create_random_generator()
+  storage.spawnedcount = storage.spawnedcount or 0
+  storage.deadedcount = storage.deadedcount or 0
+  storage.killedcount = storage.killedcount or 0
+  storage.degradedcount = storage.degradedcount or 0
+  storage.resurrected = storage.resurrected or 0
+  storage.lastdebugmessage = storage.lastdebugmessage or game.tick
+  storage.chunksprocessed = storage.chunksprocessed or 0
 
   cache_surfaces()
   player_forces = nil
@@ -715,8 +723,7 @@ local function deadening_tree(surface, tree, near_player)
   if noxy_trees.protected[name] then return end
   local dead = noxy_trees.dead[name]
   if dead == true then
-    kill_tree(tree)
-    storage.killedcount = storage.killedcount + 1
+    if kill_tree(tree) then storage.killedcount = storage.killedcount + 1 end
     return
   end
 
@@ -726,15 +733,41 @@ local function deadening_tree(surface, tree, near_player)
     near_player = near_player_entities(surface, position)
   end
   if near_player then
-    kill_tree(tree)
-    storage.deadedcount = storage.deadedcount + 1
+    if kill_tree(tree) then storage.deadedcount = storage.deadedcount + 1 end
     return
   end
 
   local deadtree = dead or noxy_trees.deathselector[storage.rng(1, #noxy_trees.deathselector)]
-  surface.create_entity { name = deadtree, position = position }
-  kill_tree(tree)
-  storage.deadedcount = storage.deadedcount + 1
+  local target = prototypes.entity[deadtree]
+  if not (target and target.type == 'tree') then return end
+  local replacement = surface.create_entity {name=deadtree, position=position, quality=tree.quality}
+  if not replacement then return end
+  if kill_tree(tree) then storage.deadedcount = storage.deadedcount + 1
+  elseif replacement.valid then replacement.destroy() end
+end
+
+-- Several attempts may hit the same floor. Apply one layer at most, in first-hit
+-- order, and do not overwrite a tile replaced in an intervening death callback.
+local function degrade(changes, tile, target)
+  local position = tile.position
+  local key = position.x .. ':' .. position.y
+  if changes[key] then return end
+  changes[key] = true
+  changes[#changes+1] = {position=position, name=target, original=tile.name}
+end
+
+local function apply_degradation(surface, changes)
+  local tiles = {}
+  for _, change in ipairs(changes) do
+    local current = surface.get_tile(change.position)
+    if current.valid and current.name == change.original then
+      tiles[#tiles+1] = {name=change.name, position=change.position}
+    end
+  end
+  if #tiles > 0 then
+    surface.set_tiles(tiles)
+    storage.degradedcount = storage.degradedcount + #tiles
+  end
 end
 
 local function spawn_trees(surface, parent, tilestoupdate, newpos)
@@ -763,7 +796,7 @@ local function spawn_trees(surface, parent, tilestoupdate, newpos)
     if degrade_to ~= nil then
       if degrade_to == true then
         if tile.hidden_tile then
-          tilestoupdate[#tilestoupdate + 1] = { ["name"] = tile.hidden_tile, ["position"] = tile.position }
+          degrade(tilestoupdate, tile, tile.hidden_tile)
         else
           nx_debug("Ошибка: покрытие нельзя изменить, отсутствует скрытый тайл: " .. tile.name)
         end
@@ -771,7 +804,7 @@ local function spawn_trees(surface, parent, tilestoupdate, newpos)
         if
             prototypes.tile[degrade_to]
         then
-          tilestoupdate[#tilestoupdate + 1] = { ["name"] = degrade_to, ["position"] = tile.position }
+          degrade(tilestoupdate, tile, degrade_to)
         else
           nx_debug("Ошибка: неизвестный тайл: " .. degrade_to .. "; исходное покрытие: " .. tile.name)
         end
@@ -798,26 +831,30 @@ local function spawn_trees(surface, parent, tilestoupdate, newpos)
         return
       end
       local tr = config.minimum_distance_to_degradetiles
-      if tr > 0 then
+      if tr > 0 and noxy_trees.tilefilter[1] then
         if surface.count_tiles_filtered { position = newpos, radius = tr, name = noxy_trees.tilefilter, limit = 1, has_hidden_tile = true } > 0 then
           return
         end
       end
-      surface.create_entity { name = parent_name, position = newpos }
-      storage.spawnedcount = storage.spawnedcount + 1
+      if surface.create_entity { name = parent_name, position = newpos } then
+        storage.spawnedcount = storage.spawnedcount + 1
+      end
     elseif -- Tree resurrections
         fertility > 0 and
         noxy_trees.dead[parent_name] and
         fertility > storage.rng()
     then
-      -- Only if polution is low enough we do a resurrect (which can also be seen as a mutation)
-      if surface.get_pollution(parent_position) / config.deaths_by_pollution_bias < 1 + storage.rng() then
-        -- We can skip the distance checks here since the parent tree already exists and we are just going to replace that one.
+      -- Preserve the species exclusions above. A future eligible dead species
+      -- must not divide by zero or destroy its parent before creation succeeds.
+      local bias = config.deaths_by_pollution_bias
+      local pollution = surface.pollutant_type and surface.get_pollution(parent_position) or 0
+      if noxy_trees.combined[1] and (bias == 0 or pollution / bias < 1 + storage.rng()) then
         local newname = noxy_trees.combined[storage.rng(#noxy_trees.combined)]
-        newpos = parent_position
-        parent.destroy()
-        surface.create_entity { name = newname, position = newpos }
-        storage.resurrected = storage.resurrected + 1
+        local replacement = surface.create_entity {name=newname, position=parent_position, quality=parent.quality}
+        if replacement then
+          if parent.destroy() then storage.resurrected = storage.resurrected + 1
+          elseif replacement.valid then replacement.destroy() end
+        end
       end
     end
   end
@@ -855,7 +892,8 @@ local function process_chunk(surface, chunk)
   -- Check random trees for things that would kill them nearby (enemies / uranium / players / fertility)
   if config.kill_trees_near_unwanted then
     local tokill = 1 + mathceil(trees_count * config.trees_to_grow_per_chunk_percentage)
-    if config.deaths_by_pollution_bias > 0 then
+    local pollution_checks = config.deaths_by_pollution_bias > 0 and surface.pollutant_type ~= nil
+    if pollution_checks then
       tokill = tokill +
           mathceil(surface.get_pollution { chunk.x * 32 + 16, chunk.y * 32 + 16 } / config.deaths_by_pollution_bias)
     end
@@ -889,7 +927,7 @@ local function process_chunk(surface, chunk)
           end
         end
       end
-      if config.deaths_by_pollution_bias > 0 then
+      if pollution_checks then
         if treetocheck and treetocheck.valid == true then
           if surface.get_pollution(position or treetocheck.position) / config.deaths_by_pollution_bias > 1 + storage.rng() then
             deadening_tree(surface, treetocheck)
@@ -899,10 +937,7 @@ local function process_chunk(surface, chunk)
       tokill = tokill - 1
     until tokill <= 0
   end
-  if #tilestoupdate > 0 then
-    surface.set_tiles(tilestoupdate)
-    storage.degradedcount = storage.degradedcount + #tilestoupdate
-  end
+  if #tilestoupdate > 0 and surface.valid then apply_degradation(surface, tilestoupdate) end
 end
 
 local function prepare_tree_prototypes()
@@ -941,7 +976,10 @@ local function process_operation()
       local chunkstodo = config.chunks_per_operation
       if chunkstodo < 1 then chunkstodo = 1 end
       repeat
-        process_chunk(surface, surface.get_random_chunk())
+        if not surface.valid then break end
+        local chunk = surface.get_random_chunk()
+        if not chunk then break end
+        process_chunk(surface, chunk)
         storage.chunksprocessed = storage.chunksprocessed + 1
         chunksdone = chunksdone + 1
       until chunksdone >= chunkstodo
@@ -954,7 +992,7 @@ end
 local function service(event)
   scheduler.advance(storage, event.tick, config.ticks_between_operations, config.enabled)
   prepare_tree_prototypes()
-  if config.debug and storage.lastdebugmessage + config.debug_interval < event.tick then
+  if config.debug and storage.lastdebugmessage + config.debug_interval <= event.tick then
     local timegap = (event.tick - storage.lastdebugmessage) / 60
     nx_debug("Обработано чанков: " .. storage.chunksprocessed .. ". "
       .. " Выросло деревьев: " .. storage.spawnedcount .. " (" .. round(storage.spawnedcount / timegap, 2) .. "/с)."
@@ -964,6 +1002,7 @@ local function service(event)
       .. " Восстановлено деревьев: " .. storage.resurrected .. " (" .. round(storage.resurrected / timegap, 2) .. "/с)."
     )
     storage.lastdebugmessage = event.tick
+    storage.chunksprocessed  = 0
     storage.spawnedcount     = 0
     storage.deadedcount      = 0
     storage.killedcount      = 0
@@ -999,12 +1038,17 @@ end)
 
 script.on_load(register_service)
 
+script.on_event({defines.events.on_surface_created, defines.events.on_surface_deleted, defines.events.on_surface_renamed}, function()
+  if storage.surfaces then cache_surfaces() end
+end)
+
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   if event.setting:sub(1, 12) ~= "Noxys_Trees-" then return end
   -- Settle the old interval and enabled time before changing settings. World work
   -- stays queued until the next 30-tick service; disabled time never accumulates.
   scheduler.advance(storage, event.tick, config.ticks_between_operations, config.enabled)
   cache_settings()
+  storage.forest_interval, storage.forest_enabled = config.ticks_between_operations, config.enabled
   scheduler.change_interval(storage, config.ticks_between_operations)
   register_service()
 end)

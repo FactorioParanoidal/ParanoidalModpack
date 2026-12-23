@@ -1,9 +1,7 @@
---local inspect = require('inspect')
 require('tree-stump')
 
 local data_util = require('data-util')
-local util = require('util')
-local merge = util.merge
+require('util')
 local tree_models = require('tree-models')
 local color_limit = 32
 
@@ -145,10 +143,6 @@ local function tree_autoplace_with_peaks(treedata)
     autoplace.local_expressions.peak3_elevation_range = (treedata.elevation_high - treedata.elevation_low) * 0.5
     autoplace.local_expressions.peak3_elevation_max_range = (treedata.elevation_high - treedata.elevation_low) * 0.5  + 0.05
   end
-  -- data:extend{{type="noise-layer", name=noise_layer_name}}
-
-  --log( treedata.name )
-  --log( serpent.block( autoplace, {comment = false, numformat = '%1.8g' } ) )
   autoplace.tile_restriction = tree_tiles(treedata)
   return autoplace
 end
@@ -187,137 +181,11 @@ data:extend({
   }
 })
 
-local function make_spec_tree_noise(name)
-  if data.raw["noise-expression"][name] then
-    return name
-  else
-    data:extend({
-      {
-        type = "noise-expression",
-        name = name,
-        expression = "multioctave_noise{\z
-          x = base_x,\z
-          y = base_y,\z
-          persistence = 0.65,\z
-          seed0 = map_seed,\z
-          seed1 = '"..name.."',\z
-          octaves=3,\z
-          input_scale=1/32* input_scale_mod,\z
-          output_scale=0.6\z
-        }",
-        local_expressions = {
-          base_x = "x * var('control:trees:frequency')",
-          base_y = "y * var('control:trees:frequency')",
-          input_scale_mod = "1",--"var('control:trees:frequency')",
-        }
-      }
-    })
-    return name
-  end
-end
-
-local function tree_autoplace_with_noise(treedata)
-  local order = "z[tree]-b[forest]"
-  local autoplace_control_name = "trees"
-  
-  local aux_function
-  if treedata.aux_low and treedata.aux_high then
-    aux_function = "asymmetric_ramps{\z
-                      input=aux,\z
-                      from_bottom="..treedata.aux_low-max_peak_ranges["aux"]..",\z
-                      from_top="..treedata.aux_low..",\z
-                      to_top="..treedata.aux_high..",\z
-                      to_bottom="..treedata.aux_high+max_peak_ranges["aux"].."\z
-                    }"
-  end
-
-  -- The water peak has a single point optimal value, not a range of optimal values
-  -- So we can simplify the noise here
-  local moisture_function
-  local moisture_optimal
-  local moist_mult = 1
-  local max_range_mod = 0.05
-  if treedata.water_band then
-    moisture_optimal = water_bands[treedata.water_band][1]
-    treedata.water_low = moisture_optimal - (moist_mult * max_range_mod)
-    treedata.water_high = moisture_optimal + (moist_mult * max_range_mod)
-  end
-  if treedata.water_low and treedata.water_high then
-    moisture_function = "asymmetric_ramps{\z
-                          input=moisture,\z
-                          from_bottom="..treedata.water_low-max_peak_ranges["moisture"]..",\z
-                          from_top="..treedata.water_low..",\z
-                          to_top="..treedata.water_high..",\z
-                          to_bottom="..treedata.water_high+max_peak_ranges["moisture"].."\z
-                        }"
-  end
-
-  local temp_low = map_temperature(treedata.temperature_low)
-  local temp_high = map_temperature(treedata.temperature_high)
-  local temp_function
-  if treedata.temperature_low and treedata.temperature_high then
-    temp_function = "asymmetric_ramps{\z
-                       input=temperature,\z
-                       from_bottom="..temp_low-max_peak_ranges["temperature"]..",\z
-                       from_top="..temp_low..",\z
-                       to_top="..temp_high..",\z
-                       to_bottom="..temp_high+max_peak_ranges["temperature"].."\z
-                     }"
-  end
-
-  local elev_function
-  if treedata.elevation_low and treedata.elevation_high then
-    elev_function = "asymmetric_ramps{\z
-                       input=elevation,\z
-                       from_bottom="..treedata.elevation_low-max_peak_ranges["elevation"]..",\z
-                       from_top="..treedata.elevation_low..",\z
-                       to_top="..treedata.elevation_high..",\z
-                       to_bottom="..treedata.elevation_high+max_peak_ranges["elevation"].."\z
-                     }"
-  end
-
-  -- A -inf to 0 range of values for every point on the map, where the maximum value of the function
-  -- is the minimum of each individual function in the set.
-  local dimensions_function = "min(0"
-                            ..(aux_function and ","..aux_function or "")
-                            ..(moisture_function and ","..moisture_function or "")
-                            ..(temp_function and ","..temp_function or "")
-                            ..(elev_function and ","..elev_function or "")
-                            ..")"
-  -- So if a tree is in it's optimal area, this will evaluate to 0 allowing the noise functions to
-  -- bring the value positive.
-                          
-
-  local all_trees_noise_function = "trees_shared"
-  local spec_tree_noise_function = make_spec_tree_noise(treedata.noise)
-
-  local noise_function = ""..all_trees_noise_function.."+"..spec_tree_noise_function .."- 0.5 + 0.2 * var('control:trees:size')".."-trees_basis_edge_breaker"
-  
-  local random_penalty_max = 0.02 + 0.01 * (1 - (treedata.density or 1)/4)
-  local starting_area_clearing = "min(0, distance/20 - 3)"
-
-  local probability_expression = dimensions_function.." + "..noise_function.." + "..starting_area_clearing 
-
-  local max_prob_function = "min(0.5*"..(treedata.density or 1).."/4,"..probability_expression..") - random_penalty_between(0,"..random_penalty_max..",1)"
-
-  local richness_expression = "clamp(random_penalty_at(6,1), 0, 1)"
-
-  local ret = {
-    order = order,
-    control = autoplace_control_name,
-    probability_expression = max_prob_function,
-    richness_expression = richness_expression,
-    tile_restriction = tree_tiles(treedata)
-  }
-  return ret
-end
-
 local function clamp_color(value)
   return math.min(math.max(value, 0), 255)
 end
 
 local function table_add_color(table, color)
-  local step = 5
   color.r = clamp_color(math.ceil(color.r/5)*5)
   color.g = clamp_color(math.ceil(color.g/5)*5)
   color.b = clamp_color(math.ceil(color.b/5)*5)
@@ -390,11 +258,9 @@ local function make_tree(treedata)
   end
   if tree_models[treedata.model] then
     treedata.model = tree_models[treedata.model]
-    local ab = treedata.model.alien_biomes_texture == true
     local tree = {
       type = "tree",
       name = treedata.name,
-      --icon =  ab and "__base__/graphics/icons/tree-01.png" or "__base__/graphics/icons/tree-" .. treedata.model.type_name .. ".png",
       icons = {
         {icon = "__Paranoidal-Alien-biomes__/graphics/icons/tree-" .. treedata.model.type_name .. "-trunk.png", icon_size = 64 },
         {icon = "__Paranoidal-Alien-biomes__/graphics/icons/tree-" .. treedata.model.type_name .. "-leaves.png", icon_size = 64, tint = colors[1] },
@@ -423,7 +289,6 @@ local function make_tree(treedata)
       --vehicle_impact_sound =  { filename = "__base__/sound/car-wood-impact.ogg", volume = 1.0 },
       impact_category = "tree", --?
       autoplace = tree_autoplace_with_peaks(treedata),
-      --autoplace = tree_autoplace_with_noise(treedata),
       variations = treedata.model.tree_variations,
       colors = colors,
       darkness_of_burnt_tree = 0.5,

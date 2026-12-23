@@ -5404,8 +5404,6 @@ for tree_index, tree_type in pairs(tree_types) do
       -- note: old trees had shadow baked into the trunk texture
 
       newTree.trunk.frame_count = variation.trunk.frame_count or 1
-
-      newTree.trunk.frame_count = variation.trunk.frame_count or 1
       newTree.shadow = {
         draw_as_shadow = true,
         filename = path_start.."/graphics/entity/tree/" .. variation_path .. "-shadow.png",

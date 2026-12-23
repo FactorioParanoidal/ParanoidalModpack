@@ -390,7 +390,7 @@ local function update_nauvis_autoplace()
       end
     end
     for name in pairs(ab_by_name) do
-      if not nauvis_tile_settings[name] and data.raw.tile[name].autoplace ~= nil then
+      if not nauvis_tile_settings[name] and tiles_enabled(name) then
         nauvis_tile_settings[name] = {}
       end
     end
@@ -402,8 +402,8 @@ local function update_nauvis_autoplace()
   end
   if nauvis_controls then
     -- Add the hot and cold controls to nauvis
-    nauvis_controls["cold"] = {}
-    nauvis_controls["hot"] = {}
+    nauvis_controls["cold"] = nauvis_controls["cold"] or {}
+    nauvis_controls["hot"] = nauvis_controls["hot"] or {}
   end
 end
 update_nauvis_autoplace()
@@ -412,7 +412,8 @@ update_nauvis_autoplace()
 require("prototypes/reforged/meadows")(ab_by_name)
 require("prototypes/reforged/field-guide")(ab_by_name)
 
-data.raw["utility-constants"].default.entity_renderer_search_box_limits.bottom = 6 -- reduce tall tree pop
+local limits = data.raw["utility-constants"].default.entity_renderer_search_box_limits
+limits.bottom = math.max(limits.bottom or 0, 6) -- never shrink a larger tree search margin
 
 --log( serpent.block( data.raw, {comment = false, numformat = '%1.8g' } ) )
 --log( serpent.block( data.raw["tree"], {comment = false, numformat = '%1.8g' } ) )
