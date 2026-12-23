@@ -23,7 +23,9 @@ function Take_item:succeed()
 end
 
 function Take_item:update()
-  if not self.target.valid then
+  local body = self.character.entity
+  if not self.target.valid or self.target.force ~= body.force or self.target.surface ~= body.surface
+    or not prototypes.item[self.name] then
     self:fail()
     return
   end
@@ -37,7 +39,7 @@ function Take_item:update()
   end
 
   -- we are in range of the pickup target
-  self.character.direction = self.character:get_direction_to(self.target)
+  self.character:look_at(self.target)
 
   local inventory = self.target.get_output_inventory()
   if not inventory then
@@ -45,7 +47,7 @@ function Take_item:update()
     return
   end
 
-  local stack = inventory.find_item_stack(self.name)
+  local stack = inventory.find_item_stack{name = self.name, quality = "normal"}
   if not stack then
     self:fail()
     return

@@ -8,6 +8,7 @@ function Moving_vehicle.new(Character, destination, radius, timeout)
     {
         type = "moving_vehicle",
         character = Character,
+        vehicle = Character:get_vehicle(),
         destination = destination or error("Для создания состояния перемещения не указано место назначения."),
         radius = radius or 0.5,
         fail_count = -1,
@@ -39,7 +40,7 @@ function Moving_vehicle:render_path()
     local path = self.path
     if not path then return end
     for k, node in pairs(path) do
-        local next_index, next_node = next(path, k)
+        local next_node = path[k + 1]
         if next_node then
             node.rendering = rendering.draw_line
                 {
@@ -68,8 +69,8 @@ end
 local flags = { cache = false, allow_destroy_friendly_entities = false, prefer_straight_paths = true, no_break = true }
 
 function Moving_vehicle:request_path()
-    if self.path_request_index then return end
-    local entity = self.character:get_vehicle()
+    if self.path_request_index or (self.retry_tick and game.tick < self.retry_tick) then return end
+    local entity = self.vehicle
     local destination = self:get_destination()
     local radius = self:get_destination_radius()
     --error(serpent.block(destination))
@@ -86,13 +87,12 @@ function Moving_vehicle:request_path()
     end
     ]]
 
-    self.path_request_index = entity.surface.request_path({
+    self.character:request_path(self, entity.surface, {
         bounding_box = { { -r, -r }, { r, r } },
         collision_mask = collision_mask,
         start = entity.position,
         goal = destination,
-        --force = entity.force,
-        force = "neutral",
+        force = entity.force,
         radius = radius,
         can_open_gates = true,
         path_resolution_modifier = -3,
@@ -104,9 +104,16 @@ function Moving_vehicle:request_path()
     self.character:print("Запрошен путь. ")
 end
 
+local function still_driving(self)
+    local vehicle, character = self.vehicle, self.character
+    if not (vehicle and vehicle.valid and vehicle.type == "car" and character:get_vehicle() == vehicle) then return false end
+    local driver = vehicle.get_driver()
+    return driver and (driver == character.entity or driver == character.player)
+end
+
 function Moving_vehicle:finish(reached)
-    if self.character:get_vehicle() then
-        self.character:get_vehicle().riding_state = { acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight }
+    if still_driving(self) then
+        self.vehicle.riding_state = { acceleration = defines.riding.acceleration.braking, direction = defines.riding.direction.straight }
     end
     self:cleanup()
     self.character:finish_movement(reached)
@@ -172,7 +179,7 @@ function Moving_vehicle:follow_path()
         node = waypoint(self, head)
         if not node then
             util.drop_waypoints(self, head - 1)
-            self:finish()
+            self:finish(self.character:distance(self.destination) <= self:get_destination_radius() + 7.5)
             return
         end
         distance_to_node = util.distance(position, node.position)
@@ -215,8 +222,6 @@ function Moving_vehicle:follow_path()
     end
     util.drop_waypoints(self, head - 1)
 
-    local total_orientation_diff = math.abs(orientation_diff)
-
     local acceleration = defines.riding.acceleration.accelerating
 
     local direction = defines.riding.direction.straight
@@ -237,10 +242,6 @@ function Moving_vehicle:follow_path()
     end
 
     vehicle.riding_state = { acceleration = acceleration, direction = direction }
-end
-
-local is_near = function(a, b)
-    return math.abs(a - b) < 1
 end
 
 local rect_dist = function(position_1, position_2)
@@ -315,12 +316,9 @@ function Moving_vehicle:update()
     self:follow_path()
 end
 
-local remove = table.remove
-
 function Moving_vehicle:can_drive()
-    local vehicle = self.character:get_vehicle()
-    return vehicle and vehicle.type == "car" and self.destination.valid ~= false
-        and (not self.destination.surface or self.destination.surface == vehicle.surface)
+    return still_driving(self) and self.destination.valid ~= false
+        and (not self.destination.surface or self.destination.surface == self.vehicle.surface)
         and (not self.tick_to_timeout or game.tick <= self.tick_to_timeout)
 end
 
@@ -331,6 +329,8 @@ function Moving_vehicle:on_path_recieved(event)
     end
 
     self.path_request_index = nil
+    if event.try_again_later then self.retry_tick = game.tick + 30; return end
+    self.retry_tick = nil
     self.character:print("Запрос пути завершён")
     local path = event.path
     self:clear_path()
@@ -345,23 +345,10 @@ function Moving_vehicle:on_path_recieved(event)
 
     local destination = self:get_destination()
 
-    local self_position = self.character:get_position()
-    local dist_to_dest = util.distance(self_position, destination)
-
-    for k, node in pairs(path) do
-        local next = path[k + 1]
-        if not next then break end
-
-        local distance = util.distance(node.position, destination)
-        if distance > util.distance(next.position, destination) and distance > dist_to_dest then
-            remove(path, k)
-        else
-            break
-        end
-    end
+    util.trim_path(path, self.character:get_position(), destination, util.distance)
 
     local total = 0
-    for k, node in pairs(path) do
+    for k, node in ipairs(path) do
         local next = path[k + 1]
         if not next then break end
         node.distance_to_next = util.distance(node.position, next.position)

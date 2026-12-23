@@ -1,5 +1,6 @@
 local States = require("script/character_interface/states/states")
 local util = require("script/character_script_util")
+local Cargo = require("script/character_interface/cargo")
 
 local script_data =
 {
@@ -9,6 +10,16 @@ local script_data =
 -- Only the character library consumes on_tick. Rebuild this local set on load;
 -- keep the original character order, not the order in which jobs were started.
 local active, ticking, on_tick = {}, false, nil
+local ordered, requests = nil, {}
+
+local function active_characters()
+    if ordered then return ordered end
+    ordered = {}
+    for id, character in pairs(script_data.characters) do
+        if active[id] then ordered[#ordered + 1] = character end
+    end
+    return ordered
+end
 local function sync_tick()
     local needed = next(active) ~= nil
     if needed == ticking then return end
@@ -19,7 +30,9 @@ end
 local function stack_changed(character)
     local id = character.index
     if script_data.characters[id] ~= character then return end
-    active[id] = character.state_stack[1] and true or nil
+    local running = character.state_stack[1] and true or nil
+    if active[id] ~= running then ordered = nil end
+    active[id] = running
     sync_tick()
 end
 
@@ -42,11 +55,17 @@ function Character.new(character_entity)
         error("Интерфейс персонажа работает только с сущностями типа character." .. character_entity.type)
     end
 
-    script.register_on_object_destroyed(character_entity)
+    local old = script_data.characters[character_entity.unit_number]
+    if old then old:clear_state(); old:clear_remark() end
+    local registration = script.register_on_object_destroyed(character_entity)
 
     local character =
     {
         entity = character_entity,
+        player = character_entity.player,
+        force = character_entity.force,
+        surface = character_entity.surface,
+        registration = registration,
         state_stack = {},
         index = character_entity.unit_number,
     }
@@ -58,21 +77,64 @@ function Character.new(character_entity)
     return character
 end
 
-function Character:update()
-    local state = self.state_stack[1]
-    if state and self.entity.valid and state.update then
-        state:update()
+function Character:owns_body()
+    local body = self.entity
+    if not (body.valid and script_data.characters[self.index] == self) then return false end
+    local owner = body.player
+    if not (owner and owner.valid and owner.connected and owner.controller_type == defines.controllers.character
+        and owner.character == body) then return false end
+    if not self.player then
+        -- Older saves link the player through the client, not the wrapper.
+        local clients = storage.kruise_kontrol and storage.kruise_kontrol.klients
+        if not (clients and clients[owner.index] and clients[owner.index].character == self) then return false end
+        self.player, self.force, self.surface = owner, body.force, body.surface
     end
+    return self.player == owner and self.force == body.force and self.surface == body.surface
+end
+
+function Character:request_path(state, surface, parameters)
+    if self.state_stack[1] ~= state or state.path_request_index then return end
+    local id = surface.request_path(parameters)
+    if id then state.path_request_index, requests[id] = id, state end
+end
+
+local function forget_request(state)
+    local id = state.path_request_index
+    if id and requests[id] == state then requests[id] = nil end
+    state.path_request_index, state.ready_path = nil, nil
+end
+
+-- A long chain of failed jobs must not recursively run the whole batch in
+-- one tick. Preserve immediate parent resumption for short command stacks.
+local executing, resume = {}, {}
+function Character:update()
+    if executing[self] then resume[self] = true; return end
+    executing[self] = true
+    for _ = 1, 16 do
+        resume[self] = nil
+        local state = self.state_stack[1]
+        if not state then break end
+        if not self:owns_body() then self:clear_state(); break end
+        if state.ready_path then
+            local event = state.ready_path
+            state.ready_path = nil
+            state:on_script_path_request_finished(event)
+        elseif state.update then
+            state:update()
+        end
+        if not resume[self] then break end
+    end
+    executing[self], resume[self] = nil, nil
 end
 
 function Character:pop_state(dont_update_state)
-    self:print("Снято состояние " .. self.state_stack[1].type)
+    local state = self.state_stack[1]
+    if not state then return end
+    self:print("Снято состояние " .. state.type)
+    forget_request(state)
     table.remove(self.state_stack, 1)
-    if not self.state_stack[1] then stack_changed(self) end
-    --maybe?
-    if dont_update_state == nil or dont_update_state == false then
-        self:update()
-    end
+    if not self.state_stack[1] then stack_changed(self)
+    elseif not dont_update_state then self:update() end
 end
 
 function Character:push_state(state)
@@ -88,13 +150,20 @@ function Character:emplace_state(state)
 end
 
 function Character:clear_state()
-    for k, state in pairs(self.state_stack) do
-        if state.cleanup then
-            state:cleanup()
-        end
-    end
+    local previous = self.state_stack
     self.state_stack = {}
     stack_changed(self)
+    local body = self.entity
+    for _, state in ipairs(previous) do
+        forget_request(state)
+        if state.cleanup and body.valid and (not body.player or body.player == self.player) then
+            state:cleanup()
+        elseif state.clear_path then
+            state:clear_path()
+        elseif state.release_selection then
+            state:release_selection()
+        end
+    end
 end
 
 function Character:follow(target, distance)
@@ -177,8 +246,8 @@ function Character:mine(entity, amount)
     self:push_state(States.mining(self, entity, amount))
 end
 
-function Character:batch_job(job_type, entities, force_index)
-    self:push_state(States.batch_job(self, job_type, entities, force_index))
+function Character:batch_job(job_type, entities, force_index, marked)
+    self:push_state(States.batch_job(self, job_type, entities, force_index, marked))
 end
 
 function Character:find_and_batch(job_type, param, first_target)
@@ -231,8 +300,8 @@ function Character:is_idle()
 end
 
 function Character:clear_remark()
-    if not self.remark_id then return end
-    return self.remark_id.destroy()
+    if self.remark_id and self.remark_id.valid then self.remark_id.destroy() end
+    self.remark_id = nil
 end
 
 function Character:remark(string, color)
@@ -286,23 +355,16 @@ function Character:determine_job(entity, position)
     local force = entity.force
 
     if force == self.entity.force then
-        if entity.type == "entity-ghost" then
+        if entity.type == "entity-ghost" or entity.type == "tile-ghost" then
             self:remark { "build-command" }
-            self:find_and_batch("build", { type = "entity-ghost", force = force })
-            self:build_ghost(entity, -1)
+            self:find_and_batch("build", { type = entity.type, force = force }, entity)
+            self:build_ghost(entity)
             return
         end
 
-        if entity.type == "tile-ghost" then
-            self:remark { "build-command" }
-            self:find_and_batch("build", { type = "tile-ghost", force = force })
-            self:build_ghost(entity, -1)
-            return
-        end
-
-        if entity.to_be_deconstructed() then
+        if entity.to_be_deconstructed(force) then
             self:remark { "deconstruct-command" }
-            self:find_and_batch("mine", { to_be_deconstructed = true, force = force })
+            self:find_and_batch("mine", { to_be_deconstructed = true, force = force }, entity)
             self:mine(entity, -1)
             return
         end
@@ -316,49 +378,50 @@ function Character:determine_job(entity, position)
 
         if entity.to_be_upgraded() then
             self:remark { "upgrade-command" }
-            self:find_and_batch("upgrade", { to_be_upgraded = true, force = force.index })
+            self:find_and_batch("upgrade", { to_be_upgraded = true, force = force.index }, entity)
             self:upgrade(entity, force.index)
             return
         end
 
         local fuel_inventory = entity.get_fuel_inventory()
-        if fuel_inventory and fuel_inventory.is_empty() then
+        if fuel_inventory and entity.burner and fuel_inventory.is_empty() then
             self:remark { "fuel-command" }
-            self:find_and_batch("fuel", { radius = 50, force = force })
+            self:find_and_batch("fuel", { radius = 50, force = force }, entity)
             self:fuel_entity(entity)
             return
         end
     end
 
-    if entity.to_be_deconstructed() and (force.name == "neutral") then
+    if force.name == "neutral" and entity.to_be_deconstructed(self.entity.force) then
         self:remark { "deconstruct-command" }
-        self:find_and_batch("mine", { to_be_deconstructed = true, force = { "neutral", self.entity.force.name } })
+        self:find_and_batch("mine", { to_be_deconstructed = true, force = { "neutral", self.entity.force.name } }, entity)
         self:mine(entity, -1)
         return
     end
 
     if entity.type == "resource" then
         self:remark { "mine-entity-command", entity.localised_name }
-        self:find_and_batch("mine", { type = "resource", name = entity.name, amount = -1 })
+        self:find_and_batch("mine", { type = "resource", name = entity.name, force = force }, entity)
         self:mine(entity, -1)
         return
     end
 
     if entity.type == "tree" then
         self:remark { "mine-trees-command" }
-        self:find_and_batch("mine", { type = "tree" })
+        self:find_and_batch("mine", { type = "tree", force = force }, entity)
         self:mine(entity, -1)
         return
     end
 
     if entity.type == "simple-entity" and force.name == "neutral" then
         self:remark { "mine-entity-command", entity.localised_name }
-        self:find_and_batch("mine", { type = "simple-entity" })
+        self:find_and_batch("mine", { type = "simple-entity", force = "neutral" }, entity)
         self:mine(entity, -1)
         return
     end
 
-    if self.entity.force.get_cease_fire(entity.force) == false then
+    if force ~= self.entity.force and force.name ~= "neutral" and not self.entity.force.get_friend(force)
+        and not self.entity.force.get_cease_fire(force) then
         self:remark { "attack-command" }
         --self:find_and_batch("attack", {radius = 50, force = entity.force})
         self:attack_area(entity.position, 64)
@@ -375,7 +438,8 @@ function Character:determine_job(entity, position)
 end
 
 function Character:is_moving()
-    return self.state_stack[1] and self.state_stack[1].type == States.moving.type
+    local kind = self.state_stack[1] and self.state_stack[1].type
+    return kind == "moving" or kind == "moving_vehicle" or kind == "moving_spider"
 end
 
 function Character:craft_item(name, count)
@@ -392,11 +456,12 @@ function Character:find_item(name, count)
 end
 
 function Character:has_item(name, count)
-    return self.entity.get_item_count(name) >= ((count or 1))
+    return self:get_item_count(name) >= (count or 1)
 end
 
 function Character:get_item_count(name)
-    return self.entity.get_item_count(name)
+    local inventory = self.entity.get_main_inventory()
+    return inventory and inventory.get_item_count{name = name, quality = "normal"} or 0
 end
 
 function Character:find_entities_filtered(param)
@@ -465,7 +530,7 @@ function Character:placement_item(job, alternatives, quality)
     local inventory = self.entity.get_main_inventory()
     if not inventory then return end
     for _, item in pairs(alternatives or {}) do
-        if inventory.get_item_count { name = item.name, quality = quality } >= item.count then
+        if Cargo.can_pay(inventory, job, item, quality) then
             return { name = item.name, quality = quality, count = item.count }
         end
     end
@@ -481,41 +546,10 @@ function Character:placement_item(job, alternatives, quality)
     end
 end
 
-function Character:with_item_payment(item, action)
-    local inventory = self.entity.get_main_inventory()
-    local filter = { name = item.name, quality = item.quality }
-    if not inventory or inventory.get_item_count(filter) < item.count then return end
-
-    -- Reserve real stacks before raising build events. A failed build must
-    -- return their health, tags and equipment as well as the name and quality.
-    local surface, position, force = self.entity.surface, self.entity.position, self.entity.force
-    local payment = game.create_inventory(math.min(item.count, #inventory))
-    local remaining = item.count
-    for i = 1, #payment do
-        local stack = inventory.find_item_stack(filter)
-        if not stack or not payment[i].transfer_stack(stack, math.min(stack.count, remaining)) then break end
-        remaining = remaining - payment[i].count
-        if remaining == 0 then break end
-    end
-    local result
-    if remaining == 0 then result = action() end
-    if not result then
-        for i = 1, #payment do
-            local stack = payment[i]
-            if stack.valid_for_read then
-                if inventory.valid then stack.count = stack.count - inventory.insert(stack) end
-                if stack.valid_for_read and surface.valid then
-                    surface.spill_item_stack { position = position, stack = stack, force = force, allow_belts = false }
-                end
-            end
-        end
-    end
-    payment.destroy()
-    return result
-end
+Character.with_item_payment = Cargo.pay
 
 function Character:can_craft_recipe(recipe)
-    if not recipe.enabled then return end
+    if not recipe or not recipe.enabled then return end
 
     -- Factorio 2.1: recipe category became categories (several per recipe); any of them the character has will do
     local crafting_categories = self.entity.prototype.crafting_categories
@@ -559,19 +593,9 @@ local get_localised_item_name = function(name)
 end
 
 function Character:take_item_stack(stack, count, source)
-    --game.print(stack.name..": "..stack.count.."; wanted: "..count)
-
     local inventory = self.entity.get_main_inventory()
-    local original = stack.count
     local name = stack.name
-    if count > original then count = original end
-    stack.count = count
-    local given = inventory.insert(stack)
-    if given > original then
-        error("WTF" .. serpent.block({ stack = stack.name, wanted_count = count, given = given, stack_count = stack.count, original = original }))
-    end
-    stack.count = original - given
-    --self:say("Took "..given)
+    local given = Cargo.move(stack, inventory, count)
     if given > 0 and source and source.valid and self.entity.player then
         self.entity.player.create_local_flying_text({
             text = { "", "+", given, " ", get_localised_item_name(name), " (", inventory.get_item_count(name), ")" },
@@ -585,10 +609,9 @@ end
 
 function Character:give_item(name, count, target)
     local inventory = self.entity.get_main_inventory()
-    if not inventory or inventory.get_item_count(name) < count then return 0 end
-    local given = target.insert { name = name, count = count }
+    if not target.valid or target.force ~= self.entity.force or target.surface ~= self.entity.surface then return 0 end
+    local given = Cargo.fuel(inventory, target, name, count)
     if given == 0 then return 0 end
-    inventory.remove { name = name, count = given }
 
     rendering.draw_text({
         surface = target.surface,
@@ -646,13 +669,6 @@ function Character:show_speech_bubble(text)
     self.speech_bubble = self.entity.surface.create_entity { name = "compi-speech-bubble", text = text, position = { self.entity.position.x, self.entity.position.y - 1 }, target = self.entity }
 end
 
-function Character:on_script_path_request_finished(event)
-    local state = self.state_stack[1]
-    if state and self.entity.valid and state.on_script_path_request_finished then
-        state:on_script_path_request_finished(event)
-    end
-end
-
 function Character:get_position()
     return self.entity.position
 end
@@ -698,7 +714,8 @@ function Character:look_at(entity_or_position)
 end
 
 function Character:on_destroyed()
-    --??
+    self:clear_state()
+    self:clear_remark()
 end
 
 function Character:load()
@@ -706,19 +723,28 @@ function Character:load()
         local state_type = States[state.type]
         assert(state_type, "Что это за состояние? " .. state.type)
         setmetatable(state, state_type.metatable)
+        if state.path_request_index and not state.ready_path then requests[state.path_request_index] = state end
     end
 end
 
 on_tick = function(event)
-    for k, character in pairs(script_data.characters) do
-        character:update()
+    for _, character in ipairs(active_characters()) do
+        if active[character.index] and script_data.characters[character.index] == character then character:update() end
     end
 end
 
 local on_script_path_request_finished = function(event)
-    if not ticking then return end
-    for k, character in pairs(script_data.characters) do
-        character:on_script_path_request_finished(event)
+    local state = requests[event.id]
+    if not state then return end
+    requests[event.id] = nil
+    if state.path_request_index ~= event.id then return end
+    local character = state.character
+    if not character:owns_body() then character:clear_state(); return end
+    if character.state_stack[1] == state then
+        state:on_script_path_request_finished(event)
+    else
+        -- Do not let a covered movement pop the temporary job above it.
+        state.ready_path = {name = event.name, id = event.id, path = event.path, try_again_later = event.try_again_later}
     end
 end
 
@@ -734,11 +760,10 @@ local function on_player_used_spidertron_remote(event)
     end
     -- The event has no vehicle list of its own. If selection is unavailable,
     -- release our claim rather than risk cancelling someone's native route.
-    for _, character in pairs(script_data.characters) do
-        local state = character.state_stack[1]
-        if state and state.type == "moving_spider" and state.spider and state.spider.valid
-            and (not commanded or commanded[state.spider.unit_number]) then
-            state.native_override = true
+    for _, character in ipairs(active_characters()) do
+        for _, state in ipairs(character.state_stack) do
+            if state.type == "moving_spider" and state.spider and state.spider.valid
+                and (not commanded or commanded[state.spider.unit_number]) then state.native_override = true end
         end
     end
 end
@@ -748,10 +773,10 @@ local on_object_destroyed = function(event)
     local unit_number = event.useful_id
     if not unit_number or unit_number == 0 then return end
     local character = script_data.characters[unit_number]
-    if character then
+    if character and (not character.registration or event.registration_number == character.registration) then
         character:on_destroyed()
         script_data.characters[unit_number] = nil
-        active[unit_number] = nil
+        active[unit_number], ordered = nil, nil
         sync_tick()
     end
 end
@@ -763,11 +788,16 @@ lib.events =
     [defines.events.on_script_path_request_finished] = on_script_path_request_finished,
     [defines.events.on_player_used_spidertron_remote] = on_player_used_spidertron_remote,
     [defines.events.on_object_destroyed] = on_object_destroyed,
+    [defines.events.on_player_main_inventory_changed] = Cargo.retry,
+    [defines.events.on_player_joined_game] = Cargo.retry,
+    [defines.events.on_player_respawned] = Cargo.retry,
+    [defines.events.on_forces_merging] = Cargo.merging,
+    [defines.events.on_forces_merged] = Cargo.merged,
 }
 
 lib.on_load = function()
     script_data = storage.character_interface or script_data
-    active = {}
+    active, ordered, requests = {}, nil, {}
     for k, character in pairs(script_data.characters) do
         setmetatable(character, Character.metatable)
         character:load()
@@ -777,20 +807,8 @@ lib.on_load = function()
 end
 
 lib.on_init = function()
+    -- The scenario owns diplomacy. Routing and combat read the live relations.
     storage.character_interface = storage.character_interface or script_data
-
-    game.forces.player.set_cease_fire("neutral", true)
-    game.forces.player.set_cease_fire("enemy", false)
-    game.forces.player.set_cease_fire("player", true)
-    game.forces.player.set_friend("player", true)
-
-    game.forces.enemy.set_cease_fire("neutral", true)
-    game.forces.enemy.set_cease_fire("player", false)
-    game.forces.enemy.set_cease_fire("enemy", true)
-
-    game.forces.neutral.set_cease_fire("neutral", true)
-    game.forces.neutral.set_cease_fire("player", true)
-    game.forces.neutral.set_cease_fire("enemy", false)
 end
 
 lib.new = function(character_entity)

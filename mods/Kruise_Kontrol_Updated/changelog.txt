@@ -6,10 +6,17 @@ Date: 2026-07-23
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
   Changes:
+    - Removed unregistered input descriptors, a disconnected event wrapper and unused movement helpers. Existing bindings and saved job states are unchanged.
+    - Separate revival overflow from the reserved placement stack. Preserve condition before notifying subscribers, pass the paid instance to fast replacement and skip unsupported instance payments.
+    - Keep pending returns with the original player through force mergers, controller restoration and respawn.
+    - Tie commands to the original character, surface, force and driver's seat. Read rather than change the scenario's diplomacy. Keep native spider routes and other drivers' controls separate.
+    - Restrict automatic collection to own buildings and natural sources. Move real stacks to the fuel inventory and hold any undelivered placement refund for the original player and force.
+    - Recheck upgrade orders, ghost ownership, deconstruction marks and repair cursors. Stop handcrafting an alternative that made no progress.
     - Added the ability to change cancel command keybind.
     - Added a setting to apply a short brake input when canceling autopathing while in a vehicle 
   Optimizations:
-    - Consume long walking and driving paths from the tail instead of repeatedly shifting every remaining waypoint. Existing forward paths, segment and arrow order, and completion timing are preserved.
+    - Route path requests by ID, defer covered results and bound immediate parent resumptions. Visit active characters in their stored order and index recipe outputs on first demand.
+    - Consume long walking and driving paths from the tail and trim obsolete prefixes in a single pass.
     - Suspend character ticks and skip path-event scans while all command stacks are empty. Restore active jobs from saved stacks in the original character order.
     - Skip idle character validity checks on ticks and path events, and release client records when a player is permanently removed.
     - Compact driving waypoints once per multi-node advance and once per collinear merge pass. Keep the saved path dense and preserve the order of segment and arrow updates.

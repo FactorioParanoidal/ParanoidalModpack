@@ -2,13 +2,14 @@ local Batch_job = {}
 
 Batch_job.metatable = {__index = Batch_job}
 
-function Batch_job.new(Character, job_type, entities, force_index)
+function Batch_job.new(Character, job_type, entities, force_index, marked)
   local state =
   {
     type = "batch_job",
     character = Character,
     job_type = job_type,
-    force_index = force_index,
+    force_index = force_index or Character.entity.force.index,
+    marked = marked,
     entities = entities
   }
   return setmetatable(state, Batch_job.metatable)
@@ -21,24 +22,33 @@ end
 
 function Batch_job:get_next_target()
 
-  -- Rebuild a compact list without the finished target and invalid entities.
-  local target = self.target
-  local remaining = {}
-  local count = 0
-  local body = self.character.entity
-  local upgrading = self.job_type == "upgrade"
-  if upgrading then
-    self.force_index = self.force_index or body.force.index
-    if body.force.index ~= self.force_index then return end
-  end
-  for _, entity in pairs (self.entities) do
-    if entity.valid and entity ~= target and (not upgrading or
-        (entity.force.index == self.force_index and entity.surface == body.surface and entity.to_be_upgraded())) then
-      count = count + 1
-      remaining[count] = entity
+  -- A batch is a list of candidates, not a reservation. Recheck ownership,
+  -- surface and the live order when each child hands control back.
+  local target, remaining = self.target, self.entities
+  local count, length = 0, #remaining
+  local body, job = self.character.entity, self.job_type
+  self.force_index = self.force_index or body.force.index
+  if body.force.index ~= self.force_index then return end
+  for i = 1, length do
+    local entity = remaining[i]
+    if entity.valid and entity ~= target and entity.surface == body.surface then
+      local allowed = entity.force == body.force
+      if job == "mine" then
+        allowed = (allowed or entity.force.name == "neutral") and (not self.marked or entity.to_be_deconstructed(body.force))
+      elseif job == "upgrade" then
+        allowed = allowed and entity.to_be_upgraded()
+      elseif job == "fuel" then
+        allowed = allowed and entity.burner ~= nil
+      elseif job == "attack" then
+        allowed = entity.force ~= body.force and not body.force.get_friend(entity.force) and not body.force.get_cease_fire(entity.force)
+      end
+      if allowed then
+        count = count + 1
+        remaining[count] = entity
+      end
     end
   end
-  self.entities = remaining
+  for i = length, count + 1, -1 do remaining[i] = nil end
 
   if count == 0 then
     return

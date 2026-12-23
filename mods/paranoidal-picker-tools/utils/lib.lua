@@ -30,57 +30,11 @@ end
 
 lib.ghosts = {['entity-ghost'] = true, ['tile-ghost'] = true}
 
-function lib.get_placeable_item(entity)
-    local ghost = lib.ghosts[entity.type]
-    local prototype = ghost and entity.ghost_prototype or entity.prototype
-    local label = ghost and entity.ghost_localised_name or entity.localised_name
-    local choices = prototype.items_to_place_this
-    for _, entry in ipairs(choices or {}) do
-        local item = prototypes.item[entry.name]
-        if item then return item.localised_name, prototype, item end
-    end
-    return label, prototype
-end
-
 function lib.stack_is_ghost(stack, ghost)
     if ghost.type == 'entity-ghost' then return stack.prototype.place_result == ghost.ghost_prototype end
     if ghost.type == 'tile-ghost' then
         local tile = stack.prototype.place_as_tile_result
         return tile and tile.result == ghost.ghost_prototype
-    end
-end
-
-function lib.find_resources(entity)
-    if entity.type ~= 'mining-drill' then return 0 end
-    local p, r = entity.position, entity.prototype.mining_drill_radius
-    local target = entity.mining_target
-    return entity.surface.count_entities_filtered {
-        area = {{p.x - r, p.y - r}, {p.x + r, p.y + r}}, type = 'resource', name = target and target.name,
-    }
-end
-
-function lib.create_buffer_corpse(player, inf)
-    return player.surface.create_entity {
-        name = 'picker-buffer-corpse-' .. (inf and 'inf' or 'instant'), position = {0, 0},
-        force = player.force, inventory_size = 1, player_index = player.index,
-    }
-end
-
-function lib.get_item_stack(owner, name, give_free)
-    local inventory = owner.get_main_inventory()
-    local stack = inventory and inventory.find_item_stack(name)
-    if stack then return stack end
-    local vehicle = owner.vehicle
-    if vehicle then
-        local trunk_type = vehicle.type == 'spider-vehicle' and defines.inventory.spider_trunk or defines.inventory.car_trunk
-        local trunk = vehicle.get_inventory(trunk_type)
-        stack = trunk and trunk.find_item_stack(name)
-        if stack then return stack end
-    end
-    if owner.is_player() and (owner.cheat_mode or give_free) then
-        local corpse = lib.create_buffer_corpse(owner)
-        local buffer = corpse and corpse.get_inventory(defines.inventory.character_corpse)
-        if buffer and buffer[1].set_stack(name) then return buffer[1] end
     end
 end
 
@@ -167,43 +121,6 @@ function lib.satisfy_requests(player, target)
     end
     if messages == 0 then return end
     if #pending == 0 and #proxy.removal_plan == 0 then proxy.destroy() else proxy.insert_plan = pending end
-end
-
-function lib.get_planner(player, planner, label)
-    if not (planner and prototypes.item[planner] and player.clear_cursor()) then return end
-    local cursor, inventory = player.cursor_stack, player.get_main_inventory()
-    if not cursor then return end
-    local blank
-    if inventory then
-        for i = 1, #inventory do
-            local slot = inventory[i]
-            if slot.valid_for_read and slot.name == planner then
-                if slot.is_blueprint and not slot.is_blueprint_setup() then
-                    blank = slot
-                elseif not slot.is_blueprint or (label and slot.label and slot.label:find(label)) then
-                    if cursor.transfer_stack(slot) then return cursor end
-                end
-            end
-        end
-    end
-    if blank and cursor.transfer_stack(blank) then return cursor end
-    if not cursor.valid_for_read and cursor.set_stack {name = planner, count = 1} then return cursor end
-end
-
-function lib.find_item_in_inventory(item_name, inventory, quality)
-    if quality then return inventory.find_item_stack {name = item_name, quality = quality} end
-    for i = 1, #inventory do
-        local slot = inventory[i]
-        if slot.valid_for_read and slot.name == item_name then return slot end
-    end
-end
-
-function lib.set_or_swap_item(player, slot, item, set)
-    if not (slot and item) then return false end
-    if set then return slot.set_stack(item) end
-    if not player.clear_cursor() then return false end
-    if type(item) == 'string' then return slot.set_stack(item) end
-    return slot.swap_stack(item)
 end
 
 return lib

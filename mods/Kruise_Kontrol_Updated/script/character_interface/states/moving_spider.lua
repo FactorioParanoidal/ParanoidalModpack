@@ -16,7 +16,9 @@ end
 
 function Moving_spider:can_drive()
     local spider = self.spider
-    return spider and spider.valid and self.character:get_vehicle() == spider
+    if not (spider and spider.valid and self.character:get_vehicle() == spider) then return false end
+    local driver = spider.get_driver()
+    return driver and (driver == self.character.entity or driver == self.character.player)
         and not self.native_override and self.destination.valid ~= false
         and (not self.destination.surface or self.destination.surface == spider.surface)
         and (not self.tick_to_timeout or game.tick <= self.tick_to_timeout)
@@ -37,6 +39,8 @@ function Moving_spider:cleanup()
     -- The engine has no author ID for waypoints. A changed queue or native
     -- remote command relinquishes our claim; only a matching suffix is cleared.
     if self.route and not self.native_override and self.spider.valid then
+        local driver = self.spider.get_driver()
+        if driver and driver ~= self.character.entity and driver ~= self.character.player then return end
         local queue = self.spider.autopilot_destinations
         if #queue > 0 and self:matches_route(queue) then
             self.spider.autopilot_destination = nil
@@ -52,7 +56,7 @@ local spider_mask = {
 local flags = { cache = false, allow_destroy_friendly_entities = false, prefer_straight_paths = true, no_break = true }
 function Moving_spider:request_path()
     local spider = self.spider
-    self.path_request_index = spider.surface.request_path({
+    self.character:request_path(self, spider.surface, {
         bounding_box = spider.prototype.collision_box,
         collision_mask = spider_mask,
         start = spider.position,
@@ -86,7 +90,7 @@ function Moving_spider:update()
         end
     elseif #queue > 0 then
         self:finish(false)
-    elseif not self.path_request_index then
+    elseif not self.path_request_index and (not self.retry_tick or game.tick >= self.retry_tick) then
         self:request_path()
     end
 end
@@ -94,6 +98,7 @@ end
 function Moving_spider:on_script_path_request_finished(event)
     if event.id ~= self.path_request_index then return end
     self.path_request_index = nil
+    if event.try_again_later then self.retry_tick = game.tick + 30; return end
     local path = event.path
     if not self:can_drive() or not path or #self.spider.autopilot_destinations > 0 then
         self:finish(false)

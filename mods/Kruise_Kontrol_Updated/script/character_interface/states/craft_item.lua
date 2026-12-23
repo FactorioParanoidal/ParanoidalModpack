@@ -16,25 +16,22 @@ function Craft_item.new(Character, name, count)
     return setmetatable(state, Craft_item.metatable)
 end
 
-local recipe_products_map = {}
+local recipe_products_map
 
-local get_recipes_for_product = function(name)
-    if recipe_products_map[name] then
-        return recipe_products_map[name]
-    end
-
-    recipe_products_map[name] = {}
-
-    for recipe_name, recipe in pairs(prototypes.recipe) do
-        for k, product in pairs(recipe.products) do
-            if product.name == name then
-                recipe_products_map[name][recipe_name] = true
-                break
+local function get_recipes_for_product(name)
+    if not recipe_products_map then
+        recipe_products_map = {}
+        for recipe_name, recipe in pairs(prototypes.recipe) do
+            for _, product in pairs(recipe.products) do
+                if product.type == "item" and (product.probability or 1) > 0 then
+                    local alternatives = recipe_products_map[product.name] or {}
+                    recipe_products_map[product.name] = alternatives
+                    alternatives[recipe_name] = true
+                end
             end
         end
     end
-
-    return recipe_products_map[name]
+    return recipe_products_map[name] or {}
 end
 
 function Craft_item:finish()
@@ -46,6 +43,7 @@ function Craft_item:get_next_recipe()
     self.character:print("Поиск следующего рецепта для изготовления " .. self.name)
     local recipes = get_recipes_for_product(self.name)
     local force_recipes = self.character.entity.force.recipes
+    if self.recipe and not recipes[self.recipe] then self.recipe = nil end
 
     while true do
         self.recipe = next(recipes, self.recipe)
@@ -59,6 +57,7 @@ function Craft_item:get_next_recipe()
         if self.character:can_craft_recipe(force_recipes[self.recipe]) then
             --It is a good recipe, lets try to use it.
             self.need_new_recipe = false
+            self.attempted_ingredients = {}
             return true
         end
     end
@@ -90,7 +89,9 @@ function Craft_item:get_ingredients()
 
     for k, ingredient in pairs(to_try) do
         self.attempted_ingredients[ingredient.name] = true
-        self.character:find_item(ingredient.name, ingredient.amount * self.count)
+        -- begin_crafting below queues one operation, not one operation per
+        -- requested product. A multi-output recipe may already fill the order.
+        self.character:find_item(ingredient.name, ingredient.amount)
     end
 
     return true
@@ -99,7 +100,7 @@ end
 function Craft_item:update()
     self.character:print("Обновление состояния изготовления предмета " .. self.name)
 
-    if self.character:has_item(self.name, self.count) then
+    if not prototypes.item[self.name] or self.character:has_item(self.name, self.count) then
         --We already have enough of this item anyway.
         self:finish()
         return
@@ -113,6 +114,15 @@ function Craft_item:update()
         return
     end
 
+    if self.recipe and not self.character:can_craft_recipe(self.character.entity.force.recipes[self.recipe]) then
+        self.need_new_recipe = true
+    end
+    if self.queued_with then
+        -- A cancelled or nonproductive operation must not consume the same
+        -- ingredients forever while the parent waits for a product.
+        if self.character:get_item_count(self.name) <= self.queued_with then self.need_new_recipe = true end
+        self.queued_with = nil
+    end
     if self.need_new_recipe and not self:get_next_recipe() then
         self.character:print("Не удалось найти подходящий рецепт для изготовления " .. self.name)
         self:finish()
@@ -131,7 +141,9 @@ function Craft_item:update()
         self.need_new_recipe = true
         return
     end
-    self.character.entity.begin_crafting { recipe = self.recipe, count = 1 }
+    local before = self.character:get_item_count(self.name)
+    local started = self.character.entity.begin_crafting { recipe = self.recipe, count = 1 }
+    if started > 0 then self.queued_with = before else self.need_new_recipe = true end
     self.attempted_ingredients = {}
 end
 

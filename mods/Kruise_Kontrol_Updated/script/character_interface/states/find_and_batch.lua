@@ -8,6 +8,8 @@ function Find_and_batch.new(Character, job_type, param)
         type = "find_and_batch",
         character = Character,
         job_type = job_type,
+        force = Character.entity.force,
+        surface = Character.entity.surface,
         param = param,
         max_radius = param.radius or 64,
         fail_cache = {}
@@ -26,7 +28,7 @@ local entity_key = function(entity)
     local unit_number = entity.unit_number
     if unit_number then return unit_number end
     local position = entity.position
-    return entity.name .. "@" .. position.x .. "," .. position.y
+    return entity.surface_index .. ":" .. entity.force_index .. ":" .. entity.name .. "@" .. position.x .. "," .. position.y
 end
 
 function Find_and_batch:skip_target(entity)
@@ -40,7 +42,8 @@ local job_filters =
         return ratio and ratio < 1
     end,
     fuel = function(entity)
-        return entity.burner ~= nil
+        local fuel = entity.burner and entity.get_fuel_inventory()
+        return fuel and fuel.is_empty()
     end,
     mine = function(entity)
         return entity.type ~= "deconstructible-tile-proxy"
@@ -100,13 +103,18 @@ function Find_and_batch:find()
 end
 
 function Find_and_batch:update()
+    local body = self.character.entity
+    if (self.force and self.force ~= body.force) or (self.surface and self.surface ~= body.surface) then
+        self:finish()
+        return
+    end
     local entities = self:find()
     if not next(entities) then
         self:finish()
         return
     end
 
-    self.character:batch_job(self.job_type, entities, self.job_type == "upgrade" and self.param.force or nil)
+    self.character:batch_job(self.job_type, entities, self.character.entity.force.index, self.param.to_be_deconstructed)
 end
 
 return setmetatable(Find_and_batch, { __call = function(this, ...) return Find_and_batch.new(...) end })

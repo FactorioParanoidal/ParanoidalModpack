@@ -10,6 +10,8 @@ Date: 2026-04-23
     - Remove collision lists keep the train layer; entities that would still block the character through it (gates) are left unchanged
     - All character prototypes get the 1/256 shrink; any BoundingBox notation is accepted
   Bugfixes:
+    - Paranoidal: isolate shared character boxes and corners. Retain the original coordinate notation and orientation, and use building dimensions to handle exact half-tile edges without changing inferred placement parity.
+    - Plan a connected upgrade group before editing. Explicit removals precede ordinary trimming; retain the whole group if proposed boxes or masks would diverge or the train layer still blocks movement. Include the reactor-interface exception in this pass.
     - Fixed crash with character collision boxes of size 0
     - Fixed crash of remove collision lists when next_upgrade points to an entity of another type
     - Fixed upgrade chains getting different collision boxes when only part of the chain is excluded (blacklist, squeak_behaviour, disabled group); such chains are left unchanged

@@ -60,4 +60,20 @@ function util.restore_waypoints(state)
   end
 end
 
+-- Path results arrive in forward order. Skip an obsolete prefix without
+-- removing keys underneath pairs() or shifting the entire suffix per node.
+function util.trim_path(path, position, goal, distance)
+  local current = distance(position, goal)
+  local first, length = 1, #path
+  while first < length do
+    local d = distance(path[first].position, goal)
+    if d <= current or d <= distance(path[first + 1].position, goal) then break end
+    first = first + 1
+  end
+  if first > 1 then
+    for i = first, length do path[i - first + 1] = path[i] end
+    for i = length - first + 2, length do path[i] = nil end
+  end
+end
+
 return util

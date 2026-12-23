@@ -15,8 +15,9 @@ end
 local approach_timeout = 30 * 60
 
 local function matches_tool(cursor, tool)
-    return tool and cursor and cursor.valid_for_read
+    return tool and cursor and cursor.valid and cursor.valid_for_read
         and cursor.name == tool.name and cursor.quality.name == tool.quality
+        and (not tool.number or cursor.item_number == tool.number)
 end
 
 function Repair:cleanup()
@@ -27,7 +28,8 @@ function Repair:cleanup()
         entity.repair_state = { repairing = false, position = entity.position }
     end
     local player = entity.player
-    if player and matches_tool(entity.cursor_stack, self.borrowed_tool) then
+    if player and player == self.character.player and player.controller_type == defines.controllers.character
+        and player.character == entity and matches_tool(entity.cursor_stack, self.borrowed_tool) then
         player.clear_cursor()
     end
 end
@@ -43,7 +45,7 @@ local get_repair_tools = function()
     if repair_tools then return repair_tools end
     repair_tools = {}
     for name, item in pairs(prototypes.item) do
-        if item.speed then
+        if item.type == "repair-tool" and item.speed then
             repair_tools[name] = true
         end
     end
@@ -52,17 +54,22 @@ end
 
 function Repair:prepare_tool()
     local cursor = self.character.entity.cursor_stack
+    if not (cursor and cursor.valid) then return false, true end
     if not matches_tool(cursor, self.borrowed_tool) then
         self.borrowed_tool = nil
     end
-    if cursor.valid_for_read and get_repair_tools()[cursor.name] then
-        return true
+    if cursor.valid_for_read then
+        if get_repair_tools()[cursor.name] then return true end
+        return false, true
     end
+    local player = self.character.entity.player
+    if not player or not player.is_cursor_empty() then return false, true end
     local main_inventory = self.character.entity.get_main_inventory()
+    if not main_inventory then return false, true end
     for name in pairs(get_repair_tools()) do
         local stack = main_inventory.find_item_stack(name)
         if stack and stack.swap_stack(cursor) then
-            self.borrowed_tool = { name = cursor.name, quality = cursor.quality.name }
+            self.borrowed_tool = { name = cursor.name, quality = cursor.quality.name, number = cursor.item_number }
             return true
         end
     end
@@ -70,13 +77,20 @@ function Repair:prepare_tool()
 end
 
 function Repair:update()
-    if not self.target.valid or self.target.get_health_ratio() >= 1 then
+    local body = self.character.entity
+    local health = self.target.valid and self.target.get_health_ratio()
+    if not health or health >= 1 or self.target.surface ~= body.surface or self.target.force ~= body.force
+        or self.target.to_be_deconstructed(body.force) then
         self:finish()
         return
     end
 
-    if not self:prepare_tool() then
-        self.search_tool = next(get_repair_tools(), self.search_tool)
+    local ready, occupied = self:prepare_tool()
+    if occupied then self:finish(); return end
+    if not ready then
+        local tools = get_repair_tools()
+        if self.search_tool and not tools[self.search_tool] then self.search_tool = nil end
+        self.search_tool = next(tools, self.search_tool)
 
         if not self.search_tool then
             self:finish()

@@ -1,24 +1,9 @@
-local input =
-{
-  name = "klient-move-to",
-  type = "custom-input",
-  key_sequence = "mouse-button-2",
-}
-
 local alt_input =
 {
   name = "klient-alt-move-to",
   type = "custom-input",
   consuming = "game-only",
   key_sequence = "CONTROL + ALT + mouse-button-2"
-}
-
-local enqueue_input =
-{
-  name = "klient-enqueue-command",
-  type = "custom-input",
-  consuming = "game-only",
-  key_sequence = "CONTROL + ALT + SHIFT + mouse-button-2"
 }
 
 local cancel_w =
@@ -68,9 +53,7 @@ local cancel_enter =
 
 data:extend
 {
-  --input,
   alt_input,
-  --enqueue_input
   cancel_w,
   cancel_a,
   cancel_s,

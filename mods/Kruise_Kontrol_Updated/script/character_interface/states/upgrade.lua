@@ -12,7 +12,7 @@ function Upgrade:update()
     local body = character.entity
     self.force_index = self.force_index or body.force.index
     if not target.valid or target.surface ~= body.surface or target.force.index ~= self.force_index or
-        body.force.index ~= self.force_index then
+        body.force.index ~= self.force_index or target.to_be_deconstructed(body.force) then
         character:pop_state()
         return
     end
@@ -40,18 +40,33 @@ function Upgrade:update()
     end
 
     character:look_at(target)
-    local created = character:with_item_payment(item, function()
-        return target.surface.create_entity {
+    local created = character:with_item_payment(item, function(paid)
+        if not target.valid or target.surface ~= body.surface or target.force ~= body.force
+            or target.to_be_deconstructed(body.force) then return end
+        local current, current_quality = target.get_upgrade_target()
+        if not current or current.name ~= self.upgrade_name or not current_quality
+            or current_quality.name ~= self.upgrade_quality then return end
+        local condition = paid and paid.health or 1
+        local replacement = target.surface.create_entity {
             name = prototype.name,
             position = target.position,
             force = self.force_index,
             direction = target.direction,
             player = character.entity.player,
             fast_replace = true,
-            raise_built = true,
+            item = paid,
             quality = quality.name,
             type = target.type == "underground-belt" and target.belt_to_ground_type or nil
         }
+        if not replacement then return end
+        if replacement.valid then
+            if condition < 1 and replacement.health and replacement.health > 0 then
+                replacement.health = math.min(replacement.health, math.max(1, condition * replacement.max_health))
+            end
+            script.raise_script_built{entity = replacement}
+        end
+        -- A subscriber may immediately replace or remove the paid entity.
+        return replacement
     end)
     if character.state_stack[1] == self then
         character:pop_state(created ~= nil)

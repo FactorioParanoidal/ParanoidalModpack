@@ -12,14 +12,17 @@ end
 local function target_key(entity)
     if entity.unit_number then return entity.unit_number end
     local p = entity.position
-    return entity.name .. "@" .. p.x .. "," .. p.y
+    return entity.surface_index .. ":" .. entity.force_index .. ":" .. entity.name .. "@" .. p.x .. "," .. p.y
 end
 
 function Find_item:choose_target(params, can_supply)
     self.tried_targets = self.tried_targets or {}
     local candidates = {}
-    for _, entity in ipairs(self.character:find_nearby_entities(self.radius, params)) do
-        if not self.tried_targets[target_key(entity)] and can_supply(entity, self.name) then
+    local force = self.character.entity.force
+    -- Keep the constant filters shared but never cache a player's force or position in them.
+    local filter = {type = params.type, force = params.natural and {force, "neutral"} or force}
+    for _, entity in ipairs(self.character:find_nearby_entities(self.radius, filter)) do
+        if entity.valid and not self.tried_targets[target_key(entity)] and can_supply(entity, self.name) then
             candidates[#candidates + 1] = entity
         end
     end
@@ -32,18 +35,18 @@ end
 local output_params = { type = { "container", "logistic-container", "furnace", "assembling-machine", "mining-drill" } }
 local function has_output(entity, item)
     local inventory = entity.get_output_inventory()
-    return inventory and inventory.get_item_count(item) > (entity.type == "mining-drill" and 5 or 0)
+    return inventory and inventory.get_item_count{name = item, quality = "normal"} > (entity.type == "mining-drill" and 5 or 0)
 end
 
 local belt_params = { type = "transport-belt" }
 local function belt_has_item(entity, item)
     for i = 1, entity.get_max_transport_line_index() do
-        if entity.get_transport_line(i).get_item_count(item) > 0 then return true end
+        if entity.get_transport_line(i).get_item_count{name = item, quality = "normal"} > 0 then return true end
     end
     return false
 end
 
-local mine_params = { type = { "tree", "resource", "simple-entity" } }
+local mine_params = { type = { "tree", "resource", "simple-entity" }, natural = true }
 local product_cache = {}
 local function yields_item(entity, item)
     if not entity.minable then return false end
@@ -64,8 +67,9 @@ end
 function Find_item:update()
     local character = self.character
     local inventory = character.entity.get_main_inventory()
-    local needed = inventory and self.count - inventory.get_item_count(self.name) or 0
-    if needed <= 0 or not inventory.can_insert { name = self.name, count = 1 } then
+    if not prototypes.item[self.name] then character:pop_state(); return end
+    local needed = inventory and self.count - character:get_item_count(self.name) or 0
+    if needed <= 0 or not inventory.can_insert { name = self.name, quality = "normal", count = 1 } then
         character:pop_state()
         return
     end

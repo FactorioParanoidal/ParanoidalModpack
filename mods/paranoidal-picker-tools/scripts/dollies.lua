@@ -52,24 +52,49 @@ local function debug_box(player, box, color)
     }
 end
 
-local function clear_floor(player, entity, area)
+-- Successful pickups remain in the player's inventory. The optional destruction of
+-- uncollected stacks, however, must wait until the move and the wire check commit.
+local function clear_floor(player, entity, area, held)
     if entity.type == 'entity-ghost' then return true end
-    for _, item in pairs(entity.surface.find_entities_filtered {type = 'item-entity', area = area}) do
-        if item.valid and not player.mine_entity(item) and item.valid then
-            if not config.get_item_destroy() or not item.destroy() then return false end
+    local surface, force, start = entity.surface, entity.force, entity.position
+    for _, item in pairs(surface.find_entities_filtered {type = 'item-entity', area = area}) do
+        if item.valid then
+            local mined = player.mine_entity(item)
+            -- Mining can raise other mods' handlers immediately.
+            if not (entity.valid and player.valid and surface.valid and entity.surface == surface and entity.force == force
+                and entity.position.x == start.x and entity.position.y == start.y) then return false end
+            if not mined and item.valid then
+                if not config.get_item_destroy() or item.surface ~= surface or not item.stack.valid_for_read
+                    or player.can_insert(item.stack) then return false end
+                local buffer = game.create_inventory(1)
+                held[#held + 1] = {buffer = buffer, position = item.position}
+                if not buffer[1].transfer_stack(item.stack) then return false end
+                if item.valid and not item.destroy() then return false end
+            end
         end
-        -- Mining can raise other mods' handlers immediately.
-        if not (entity.valid and player.valid) then return false end
     end
     return true
+end
+
+local function settle_floor(held, surface, committed)
+    for _, row in ipairs(held) do
+        local stack = row.buffer[1]
+        if not committed and stack.valid_for_read and surface.valid then
+            surface.spill_item_stack {position = row.position, stack = stack, drop_full_stack = true,
+                allow_belts = false, use_start_position_on_failure = true}
+        end
+        row.buffer.destroy()
+    end
 end
 
 local function move(player, data, tick, direction, distance, entity, rotate)
     local start, facing, unit = entity.position, entity.direction, entity.unit_number
     local surface, old_box = entity.surface, entity.bounding_box
     local name = entity.type == 'entity-ghost' and entity.ghost_localised_name or entity.localised_name
+    local held = {}
     local function reject(key)
-        if rotate and entity.valid then entity.direction = facing end
+        if rotate and entity.valid and entity.direction == rotate then entity.direction = facing end
+        settle_floor(held, surface, false)
         if player.valid then tools.flying_text(player, {key, name}, start) end
     end
 
@@ -81,7 +106,7 @@ local function move(player, data, tick, direction, distance, entity, rotate)
     end
     local ignore = config.get_allow_ignore_collisions() and config.get_ignore_collisions(player)
     if not ignore and tools.has_collision(entity, area) then return reject('picker-dollies.no-room') end
-    if not clear_floor(player, entity, area) then return reject('picker-dollies.no-room') end
+    if not clear_floor(player, entity, area, held) then return reject('picker-dollies.no-room') end
     local proxy = entity.item_request_proxy
     local moved = entity
     local check = ignore and defines.build_check_type.script or defines.build_check_type.ghost_revive
@@ -94,7 +119,10 @@ local function move(player, data, tick, direction, distance, entity, rotate)
         end
         script.raise_script_teleported {entity = entity, old_position = start, old_surface_index = surface.index}
         -- Paired entities may reject the move or replace a shell in that event.
-        if not (player.valid and entity.valid) or entity.surface ~= surface then return end
+        if not (player.valid and entity.valid) or entity.surface ~= surface then
+            settle_floor(held, surface, false)
+            return
+        end
         local actual = entity.position
         if actual.x == start.x and actual.y == start.y and (target.x ~= start.x or target.y ~= start.y) then
             return reject('picker-dollies.no-room')
@@ -108,6 +136,8 @@ local function move(player, data, tick, direction, distance, entity, rotate)
         return reject(const.whitelist_transporter_mode_types[entity.type] and 'picker-dollies.cant-be-teleported' or 'picker-dollies.no-room')
     end
 
+    local actual = moved.position
+    settle_floor(held, surface, actual.x == target.x and actual.y == target.y)
     tools.save_entity(data, moved, tick)
     pcall(function() moved.last_user = player end)
     tools.reconnect(moved, old_box)

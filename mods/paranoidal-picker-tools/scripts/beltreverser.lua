@@ -84,15 +84,15 @@ local function plan(chain, seen, loop)
         local kind = belt.type
         local partner = kind == 'underground-belt' and belt.underground_belt_neighbour
         -- An underground rotation affects both ends. Never touch an unplanned end.
-        if partner and not seen[partner.unit_number] then return end
+        if partner and (not partner.rotatable or not seen[partner.unit_number]) then return end
         if not (partner and belt.belt_to_ground_type == 'output') then
             if not belt.rotatable then return end
             local source = chain[i + 1] or (loop and chain[1]) or belt
             local target = (source.direction + 8) % 16
             local turn = (target - belt.direction) % 16
             if kind == 'transport-belt' and turn ~= 4 and turn ~= 8 and turn ~= 12 then return end
-            steps[#steps + 1] = {belt = belt, direction = belt.direction, partner = partner,
-                reverse = turn == 12, twice = kind == 'transport-belt' and turn == 8}
+            steps[#steps + 1] = {belt = belt, position = belt.position, direction = belt.direction, partner = partner,
+                target = kind == 'transport-belt' and target, reverse = turn == 12, twice = kind == 'transport-belt' and turn == 8}
         end
     end
     return steps
@@ -107,14 +107,29 @@ local function reverse(event)
     local chain, seen, loop = trace(selected, force)
     local steps = plan(chain, seen, loop)
     if not steps or #steps == 0 then return end
-    for _, step in ipairs(steps) do
-        -- rotate raises synchronous events. Another handler may replace a belt or its neighbour.
+    local function owned(step)
         local belt = step.belt
         if not (player.valid and force.valid and player.force == force and belt.valid and belt.force == force
-            and belt.direction == step.direction) then return end
-        if belt.type == 'underground-belt' and belt.underground_belt_neighbour ~= (step.partner or nil) then return end
+            and belt.surface_index == surface_index and belt.position.x == step.position.x and belt.position.y == step.position.y) then return false end
+        if belt.type ~= 'underground-belt' then return true end
+        local partner = step.partner
+        return belt.underground_belt_neighbour == (partner or nil) and (not partner or partner.valid and partner.force == force)
+    end
+    for _, step in ipairs(steps) do
+        -- rotate raises synchronous events. Do not follow a replacement or turn a moved belt twice.
+        local belt = step.belt
+        if not owned(step) or not belt.rotatable or belt.direction ~= step.direction then return end
         if not belt.rotate{by_player = player, reverse = step.reverse} then return end
-        if step.twice and not (player.valid and belt.valid and belt.force == force and belt.rotate{by_player = player}) then return end
+        if step.twice then
+            if not owned(step) or belt.direction ~= (step.direction + 4) % 16 then return end
+            if not belt.rotate{by_player = player} then return end
+        end
+        if not owned(step) or (step.target and belt.direction ~= step.target) then return end
+        step.finished = belt.direction
+    end
+    -- The public event credits the whole segment. A later listener can invalidate an earlier step.
+    for _, step in ipairs(steps) do
+        if not owned(step) or step.belt.direction ~= step.finished then return end
     end
     if player.valid and force.valid and player.force == force then
         script.raise_event(interface.get_belt_reversed_event(), {

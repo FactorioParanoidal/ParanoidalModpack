@@ -8,6 +8,8 @@ function Mining.new(Character, target, amount)
     type = "mining",
     character = Character,
     target = target or error("Нет цели для добычи?"),
+    owner_force = target.force,
+    marked = target.to_be_deconstructed(Character.entity.force),
     amount = amount or 1, --related to mining resources, how many times we want to mine it.
     progress = 0
   }
@@ -16,8 +18,8 @@ end
 
 function Mining:cleanup()
   self.character.entity.mining_state = {mining = false}
-  self.character.entity.clear_selected_entity()
-  self:update_player_entity_setting(true)
+  if self.character.entity.selected == self.target then self.character.entity.clear_selected_entity() end
+  self:release_selection()
 end
 
 function Mining:finish()
@@ -53,13 +55,23 @@ function Mining:get_selection_position()
 
 end
 
+function Mining:release_selection()
+  local player = self.selection_owner or self.character.player
+  if self.entity_selection_setting == false and player and player.valid and not player.game_view_settings.update_entity_selection then
+    player.game_view_settings.update_entity_selection = self.previous_selection ~= false
+  end
+  self.selection_owner, self.previous_selection, self.entity_selection_setting = nil, nil, nil
+end
+
 function Mining:update_player_entity_setting(bool)
-  -- Write the view setting only when it changes, not every tick.
-  if self.entity_selection_setting == bool then return end
-  self.entity_selection_setting = bool
+  if bool then self:release_selection(); return end
+  if self.entity_selection_setting == false then return end
   local player = self.character.entity.player
   if player and player.valid then
-    player.game_view_settings.update_entity_selection = bool
+    self.selection_owner = player
+    self.previous_selection = player.game_view_settings.update_entity_selection
+    self.entity_selection_setting = false
+    player.game_view_settings.update_entity_selection = false
   end
 end
 
@@ -69,8 +81,11 @@ local prototype_minable = function(prototype)
 end
 
 function Mining:update()
-  if not self.target.valid then
-    --I guess we did it!
+  local body = self.character.entity
+  if not self.target.valid or self.target.surface ~= body.surface
+    or (self.owner_force and self.target.force ~= self.owner_force)
+    or (self.target.force ~= body.force and self.target.force.name ~= "neutral")
+    or (self.marked and not self.target.to_be_deconstructed(body.force)) then
     self:finish()
     return
   end

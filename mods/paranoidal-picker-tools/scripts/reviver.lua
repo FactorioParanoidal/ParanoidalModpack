@@ -42,8 +42,8 @@ end)
 
 events.on('picker-select', function(event)
     local player = game.get_player(event.player_index)
-    local entity = player.selected
-    if not entity or player.controller_type == defines.controllers.ghost then return end
+    local entity = player and player.selected
+    if not (entity and entity.valid) or player.controller_type == defines.controllers.ghost then return end
     if entity.type == 'item-entity' then return player.mine_entity(entity) end
     local stack = player.cursor_stack
     if stack and not stack.valid_for_read and entity.item_request_proxy and can_handle(player, entity) then
@@ -58,12 +58,12 @@ local function build_direct(player, ghost)
         end_type = ghost.belt_to_ground_type
         if end_type == 'output' then direction = (direction + 8) % 16 end
     end
-    local surface = ghost.surface
+    local surface, force = ghost.surface, ghost.force
     player.build_from_cursor {position = position, direction = direction}
     -- Do not rotate a pre-existing endpoint after an unsuccessful build.
     if ghost.valid or not surface.valid or (not end_type and kind ~= 'pipe-to-ground') then return end
     local built = surface.find_entity(name, position)
-    if not built then return end
+    if not (built and built.valid and force.valid and built.force == force and player.valid and player.force == force) then return end
     if end_type then
         if built.belt_to_ground_type ~= end_type then built.rotate() end
     elseif built.direction ~= direction then

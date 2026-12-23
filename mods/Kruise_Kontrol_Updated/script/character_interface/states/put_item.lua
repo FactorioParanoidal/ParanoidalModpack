@@ -25,7 +25,9 @@ end
 
 function Put_item:update()
 
-  if not self.target.valid then
+  local body = self.character.entity
+  if not self.target.valid or self.target.force ~= body.force or self.target.surface ~= body.surface
+    or not prototypes.item[self.name] then
     self:fail()
     return
   end
