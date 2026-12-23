@@ -1,8 +1,9 @@
 --- Searches table for given value
 --- Returns index if found, nil otherwise
-local function table_find(list, value)
+local function table_find(list, value, numeric_only)
   for index, current in pairs(list) do
-    if current == value or (type(current) == "table" and type(value) == "table" and table.compare(current, value)) then
+    if (not numeric_only or type(index) == "number") and
+        (current == value or (type(current) == "table" and type(value) == "table" and table.compare(current, value))) then
       return index
     end
   end
@@ -23,7 +24,7 @@ end
 function bobmods.lib.table_merge(target, source)
   for key, value in pairs(source) do
     if type(key) == "number" then
-      if table_find(target, value) == nil then
+      if table_find(target, value, true) == nil then
         target[#target + 1] = type(value) == "table" and table.deepcopy(value) or value
       end
     elseif type(value) == "table" and type(target[key]) == "table" then
@@ -45,7 +46,7 @@ function bobmods.lib.minable_result_check(object)
     -- An ore may be declared before its product; conversion is not validation.
     local found = false
     for _, existing in ipairs(object.results) do
-      if existing.name == row.name and existing.type ~= "fluid" then found = true; break end
+      if (existing.name or existing[1]) == row.name and (existing.type or "item") == "item" then found = true; break end
     end
     if not found then object.results[#object.results + 1] = row end
     object.result, object.count = nil, nil

@@ -46,15 +46,31 @@ function item.ingredient_shape(row)
   return true
 end
 
+-- Accept a positional item while mods are still building their bills. Only
+-- explicit fluid rows are fluids; an item can have exactly the same ID.
+local function named(row)
+  if type(row) ~= "table" or (row.type and row[1] == nil and row[2] == nil) then return row end
+  local copy = table.deepcopy(row)
+  copy.name, copy.amount = row.name or row[1], row.amount or row[2]
+  copy[1], copy[2] = nil, nil
+  copy.type = row.type or "item"
+  return copy
+end
+
 function item.ingredient_simple(row)
+  local original = row
+  row = named(row)
   local valid, message = item.ingredient_shape(row)
   if not valid then
     log(debug.traceback())
     if message then log(message) end
     return nil
   end
-  local copy = table.deepcopy(row)
-  if copy.type == "item" then copy.amount = math.max(1, math.floor(copy.amount)) end
+  local copy = row == original and table.deepcopy(row) or row
+  if copy.type == "item" then
+    copy.amount = math.max(1, math.floor(copy.amount))
+    if copy.amount > 65535 then return nil end
+  elseif copy.amount <= 0 then return nil end
   return copy
 end
 
@@ -67,6 +83,8 @@ function item.ingredient(row)
 end
 
 function item.result_simple(row)
+  -- Keep the established fluid-first lookup for named, untyped Bob results.
+  if type(row) == "table" and row[1] then row = named(row) end
   if type(row) ~= "table" or type(row.name) ~= "string" then
     log(debug.traceback())
     log("Unable to determine a result name")
@@ -108,8 +126,8 @@ function item.result(row)
 end
 
 local function same_product(row, product)
-  return type(row) == "table" and row.name == product.name
-    and (row.type or item.get_basic_type_simple(row.name)) == product.type
+  return type(row) == "table" and (row.name or row[1]) == product.name
+    and (row.type or (row[1] and "item") or item.get_basic_type_simple(row.name)) == product.type
 end
 
 -- A second product can have its own roll or share one with other rows. Summing
@@ -125,6 +143,11 @@ local function combine_fixed(left, right)
   if left.type == "item" and amount > 65535 then return nil end
   local stats, productivity = left.ignored_by_stats, left.ignored_by_productivity
   local other_stats, other_productivity = right.ignored_by_stats, right.ignored_by_productivity
+  if left.type == "item" and (stats or 0) + (other_stats or 0) > 65535 then return nil end
+  -- Each product defaults to its own ignored_by_stats. An exclusion larger
+  -- than that row's yield cannot cancel a different row's productivity.
+  local ignored = math.min(left.amount, productivity or stats or 0)
+    + math.min(right.amount, other_productivity or other_stats or 0)
   -- Compare all non-additive fields, including quality, freshness, temperature
   -- and optional fluidbox indices. Both rows are private normalized copies.
   left.amount, left.ignored_by_stats, left.ignored_by_productivity = nil, nil, nil
@@ -132,8 +155,8 @@ local function combine_fixed(left, right)
   if not table.compare(left, right) then return nil end
   left.amount = amount
   if stats or other_stats then left.ignored_by_stats = (stats or 0) + (other_stats or 0) end
-  if productivity or other_productivity then
-    left.ignored_by_productivity = (productivity or 0) + (other_productivity or 0)
+  if productivity or other_productivity or ignored ~= (left.ignored_by_stats or 0) then
+    left.ignored_by_productivity = ignored
   end
   return left
 end
@@ -170,14 +193,19 @@ function item.add_new(list, input)
   list[#list + 1] = product
 end
 
-function item.remove(list, name)
-  if type(list) ~= "table" or type(name) ~= "string" then
+-- A plain name retains the legacy all-types behaviour. Known fluid or item
+-- callers can opt in to a specific namespace, even for already removed IDs.
+function item.remove(list, name, kind)
+  if type(list) ~= "table" or type(name) ~= "string" or (kind ~= nil and kind ~= "item" and kind ~= "fluid") then
     log(debug.traceback())
     bobmods.lib.error.item(name)
     return
   end
   for i = #list, 1, -1 do
-    if type(list[i]) == "table" and list[i].name == name then table.remove(list, i) end
+    local row = list[i]
+    if type(row) == "table" and (row.name or row[1]) == name and (not kind or (row.type or "item") == kind) then
+      table.remove(list, i)
+    end
   end
 end
 

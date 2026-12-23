@@ -73,6 +73,7 @@ function resource.add_autoplace_peak(inputs)
   peaks[#peaks + 1] = resource.autoplace_peak(inputs)
 end
 
+local private = require("private-list")
 local function mining_results(name)
   local ore = type(name) == "string" and data.raw.resource[name]
   if not ore then
@@ -80,25 +81,66 @@ local function mining_results(name)
   elseif not ore.minable then
     log("Resource " .. name .. " is not minable.")
   else
-    bobmods.lib.minable_result_check(ore.minable)
-    return ore.minable.results
+    -- Some infinite cores borrow their parent's mining table. Own both
+    -- containers before promoting a scalar result or changing the array.
+    local mining = private(ore.minable)
+    mining.results = private(mining.results)
+    bobmods.lib.minable_result_check(mining)
+    return ore, mining
   end
 end
 
-function resource.add_result(name, item_in)
-  local item = bobmods.lib.item.result(item_in)
-  if not item then return end
-  local results = mining_results(name)
-  if results then bobmods.lib.item.add_new(results, item) end
+-- Duplicate IDs belong to the first provider. Do not substitute our chance
+-- for its chance: a valid insertion request need not yield an obtainable item.
+local function productive(row)
+  local amount = row.amount or row[2] or row.amount_max or 0
+  local probability = row.independent_probability or row.probability or 1
+  return (amount > 0 or (row.extra_count_fraction or 0) > 0)
+    and probability > 0 and (row.shared_probability or 1) > 0
 end
 
-function resource.remove_result(name, item)
+-- The first return retains the public success contract. The second reports
+-- whether all requested products have at least one nonzero roll. A zero
+-- chance is a valid user option, not permission to append a second roll.
+function resource.add_results(name, products, retired_item)
+  if type(products) ~= "table" or not products[1] then return false, false end
+  local ore, mining = mining_results(name)
+  if not mining then return false, false end
+  local seen = {item = {}, fluid = {}}
+  for _, row in ipairs(mining.results) do
+    local group, id = seen[row.type or "item"], row.name or row[1]
+    if group and id then group[id] = group[id] or productive(row) end
+  end
+  local available = true
+  for _, input in ipairs(products) do
+    local row = bobmods.lib.item.result(input)
+    if not row or (row.type == "item" and row.name == retired_item) then return false, false end
+    local group = seen[row.type]
+    if group[row.name] == nil then
+      mining.results[#mining.results + 1] = row
+      group[row.name] = productive(row)
+    end
+    if not group[row.name] then available = false end
+  end
+  if retired_item then bobmods.lib.item.remove(mining.results, retired_item, "item") end
+  ore.minable = mining
+  return true, available
+end
+
+function resource.add_result(name, item_in)
+  return resource.add_results(name, {item_in})
+end
+
+function resource.remove_result(name, item, kind)
   if type(item) ~= "string" then
     bobmods.lib.error.item(item)
     return
   end
-  local results = mining_results(name)
-  if results then bobmods.lib.item.remove(results, item) end
+  local ore, mining = mining_results(name)
+  if mining then
+    bobmods.lib.item.remove(mining.results, item, kind)
+    ore.minable = mining
+  end
 end
 
 function resource.stage_counts(stages, mult)
@@ -206,11 +248,11 @@ function resource.create(inputs)
     highlight = inputs.highlight,
     resource_patch_search_radius = inputs.resource_patch_search_radius,
     infinite = inputs.infinite,
-    collision_box = inputs.collision_box or { { -0.1, -0.1 }, { 0.1, 0.1 } },
-    selection_box = inputs.selection_box or { { -0.5, -0.5 }, { 0.5, 0.5 } },
+    collision_box = inputs.collision_box and table.deepcopy(inputs.collision_box) or { { -0.1, -0.1 }, { 0.1, 0.1 } },
+    selection_box = inputs.selection_box and table.deepcopy(inputs.selection_box) or { { -0.5, -0.5 }, { 0.5, 0.5 } },
     stages = stages,
-    stage_counts = inputs.stage_counts or resource.stage_counts(stages.sheet.variation_count, inputs.stage_mult or 100),
-    map_color = inputs.map_color,
+    stage_counts = inputs.stage_counts and private(inputs.stage_counts) or resource.stage_counts(stages.sheet.variation_count, inputs.stage_mult or 100),
+    map_color = inputs.map_color and private(inputs.map_color),
     minable = { mining_particle = inputs.particle, mining_time = inputs.mining_time or 2 },
     factoriopedia_simulation = { init = make_resource(inputs.name) },
     walking_sound = inputs.walking_sound == "oil" and tile_sounds.walking.oil({}) or tile_sounds.walking.ore,
@@ -268,7 +310,7 @@ function resource.generate_data_stage(inputs)
     inputs.particle = inputs.name .. "-particle"
     resource.create_particle({ name = inputs.particle, tint = inputs.tint })
   end
-  local item = inputs.item
+  local item, products = inputs.item, inputs.items
   if item and item.create then
     resource.create_item({
       name = inputs.name,
@@ -285,8 +327,10 @@ function resource.generate_data_stage(inputs)
       inventory_move_sound = inputs.inventory_move_sound or move_sound(),
       pick_sound = inputs.pick_sound or { filename = "__base__/sound/item/resource-inventory-pickup.ogg", volume = 0.6 },
     })
-    inputs.items = inputs.items or {}
-    inputs.items[#inputs.items + 1] = { type = "item", name = inputs.name, amount = 1 }
+    -- The definition can share its optional product list with another ore.
+    -- Keep the implicit primary result local to this resource.
+    products = private(products)
+    products[#products + 1] = { type = "item", name = inputs.name, amount = 1 }
   end
   local placement = inputs.autoplace
   if placement == nil then
@@ -301,8 +345,8 @@ function resource.generate_data_stage(inputs)
     })
   end
   resource.create(inputs)
-  if inputs.items then
-    for _, result in pairs(inputs.items) do resource.add_result(inputs.name, result) end
+  if products then
+    for _, result in pairs(products) do resource.add_result(inputs.name, result) end
   end
 end
 
@@ -327,20 +371,34 @@ function resource.generate_autoplace_control(control)
 end
 
 local function add_to_planet(world, name, control)
-  local planet = data.raw.planet[world]
+  local planet = data.raw.planet and data.raw.planet[world]
   local map = planet and planet.map_gen_settings
   if not map then return end
-  map.autoplace_controls = map.autoplace_controls or {}
-  if not map.autoplace_controls[control] then map.autoplace_controls[control] = {} end
-  -- A planet with no entity filter already allows resources by default.
-  local entity = map.autoplace_settings and map.autoplace_settings.entity
-  if not entity then return end
-  entity.settings = entity.settings or {}
-  if not entity.settings[name] then entity.settings[name] = {} end
+  local controls, filters = map.autoplace_controls, map.autoplace_settings
+  local entity = filters and filters.entity
+  local add_control = not controls or controls[control] == nil
+  local add_entity = entity and (not entity.settings or entity.settings[name] == nil)
+  if not (add_control or add_entity) then return end
+  -- A mod may base a second planet on Nauvis before Bob's data-updates.
+  -- Detach only the paths receiving an entry; do not turn an implicit
+  -- all-entities map into an explicit whitelist.
+  local own = private(map)
+  if add_control then
+    own.autoplace_controls = private(controls)
+    own.autoplace_controls[control] = {}
+  end
+  if add_entity then
+    own.autoplace_settings = private(filters)
+    own.autoplace_settings.entity = private(entity)
+    local entries = private(entity.settings)
+    entries[name] = {}
+    own.autoplace_settings.entity.settings = entries
+  end
+  planet.map_gen_settings = own
 end
 
 local function autoplace_specification(name, control, placement)
-  if placement.probability_expression ~= nil or not placement.peaks then return placement end
+  if placement.probability_expression ~= nil or not placement.peaks then return table.deepcopy(placement) end
   -- The old default generator describes density via richness and coverage.
   -- 2.1 requires a probability expression; let Core register the patch set.
   local starting = false
@@ -358,6 +416,9 @@ end
 function resource.generate_updates_stage(inputs)
   local ore, placement = data.raw.resource[inputs.name], inputs.autoplace
   if not ore or not placement then return end
+  -- A provider may set enabled for a by-product, without registering any
+  -- autoplacement. Do not list that prototype in a planet's entity filter.
+  if placement == "control-only" and not ore.autoplace then return end
   local control = type(placement) == "table" and placement.control or inputs.name
   resource.generate_autoplace_control(control)
   local prototype = data.raw["autoplace-control"][control]

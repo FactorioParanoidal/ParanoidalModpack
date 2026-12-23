@@ -15,6 +15,8 @@ Date: 2025-09-08
     - Pi-C
 
   Bugfixes:
+    - Isolate legacy difficulty writes, distinguish omitted lists from empty ones, and include separate legacy results in read-only summaries. Reject malformed quantities and probability bounds before editing recipes.
+    - Keep item and research-progress selectors distinct and avoid combining invalid or overflowing amounts.
     - Keep each library instance’s imports, assertions and debug state separate when a cached factory is called for more than one mod.
     - Use Lua’s math library for box dimensions, distance and speed limits without relying on globals supplied by another mod.
     - Fixed potential crash function debugging.created_msg (file libs/debugging.lua).I'd copied a function call but didn't change the name of the argument, so an undeclared variable would be used.

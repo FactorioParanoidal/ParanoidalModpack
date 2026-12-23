@@ -25,7 +25,8 @@ end
 
 local additive = {amount = true, catalyst_amount = true, ignored_by_stats = true, ignored_by_productivity = true}
 local function fixed(entry)
-  return entry.amount ~= nil and not entry.amount_min and not entry.amount_max
+  return type(entry.amount) == "number" and entry.amount >= 0 and entry.amount < math.huge
+    and not entry.amount_min and not entry.amount_max
     and (entry.independent_probability or 1) == 1 and not entry.shared_probability
     and (entry.extra_count_fraction or 0) == 0
 end
@@ -42,13 +43,14 @@ local function combine_fixed(left, right)
     if not additive[key] and left[key] == nil then return end
   end
   local total = left.amount + right.amount
-  if left.type == "item" and total > 65535 then return end
+  if total >= math.huge or (left.type == "item" and (total > 65535 or total % 1 ~= 0)) then return end
   local result = table.deepcopy(left)
   result.amount = total
   for key in pairs(additive) do
     if key ~= "amount" and (left[key] ~= nil or right[key] ~= nil) then
       local a, b = left[key] or 0, right[key] or 0
-      if type(a) ~= "number" or type(b) ~= "number" or a > left.amount or b > right.amount then return end
+      if type(a) ~= "number" or type(b) ~= "number" or not (a >= 0 and a <= left.amount)
+          or not (b >= 0 and b <= right.amount) then return end
       result[key] = a + b
     end
   end
@@ -139,6 +141,12 @@ return function(mod_args, common)
   function api.matches(entry, selector)
     local name = name_of(selector)
     if not name or name_of(entry) ~= name then return false end
+    -- Research progress is a product but never an item, even if an item and
+    -- a technology happen to have identical names.
+    if type(entry) == "table" and entry.type == "research-progress" then
+      return type(selector) == "table" and selector.type == "research-progress"
+    end
+    if type(selector) == "table" and selector.type == "research-progress" then return false end
     local kind = kind_of(selector) or api.get_basic_type(name)
     if kind and kind ~= (kind_of(entry) or api.get_basic_type(name) or "item") then return false end
     if type(selector) == "table" then

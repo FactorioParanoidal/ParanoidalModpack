@@ -32,6 +32,10 @@ local function split(recipe)
   local normal, expensive = recipe.normal, recipe.expensive
   if normal == nil then normal = {}; recipe.normal = normal end
   if expensive == nil then expensive = {}; recipe.expensive = expensive end
+  if normal and normal == expensive then
+    expensive = table.deepcopy(normal)
+    recipe.expensive = expensive
+  end
   for _, key in ipairs(split_properties) do
     local source = recipe[key]
     if source == nil and normal then source = normal[key] end
@@ -43,13 +47,29 @@ local function split(recipe)
   end
 end
 
+local function detach_lists(record, first, second)
+  for _, field in ipairs({"ingredients", "results"}) do
+    local list = record[field]
+    if list and ((first and list == first[field]) or (second and list == second[field])) then
+      record[field] = table.deepcopy(list)
+    end
+  end
+end
+
 local function write_one(value, difficulty, action, ...)
   check_difficulty(difficulty)
   local recipe = resolve(value)
   if not recipe then return end
-  if difficulty == "" then return action(recipe, ...) end
-  if recipe[difficulty] == nil then split(recipe) end
-  if recipe[difficulty] then return action(recipe[difficulty], ...) end
+  if difficulty == "" then
+    detach_lists(recipe, recipe.normal, recipe.expensive)
+    return action(recipe, ...)
+  end
+  if recipe[difficulty] == false then return end
+  split(recipe)
+  local variant = recipe[difficulty]
+  local other = difficulty == "normal" and "expensive" or "normal"
+  detach_lists(variant, recipe, recipe[other])
+  return action(variant, ...)
 end
 
 local function write_all(value, action, ...)
@@ -62,12 +82,7 @@ local function write_all(value, action, ...)
     for _, key in ipairs({"normal", "expensive"}) do
       local variant = recipe[key]
       if variant then
-        for _, field in ipairs({"ingredients", "results"}) do
-          if variant[field] and (variant[field] == recipe[field]
-              or (key == "normal" and recipe.expensive and variant[field] == recipe.expensive[field])) then
-            variant[field] = table.deepcopy(variant[field])
-          end
-        end
+        detach_lists(variant, recipe, key == "normal" and recipe.expensive)
         action(variant, ...)
       end
     end
@@ -113,12 +128,32 @@ local function change_kind(row, kind)
   return true
 end
 
+local function probability(n)
+  return type(n) == "number" and n >= 0 and n <= 1
+end
+
+local function valid_rolls(row)
+  local shared = row.shared_probability
+  if shared ~= nil and (type(shared) ~= "table" or not probability(shared.min)
+      or not probability(shared.max) or shared.min > shared.max) then return false end
+  if row.independent_probability ~= nil and not probability(row.independent_probability) then return false end
+  return row.extra_count_fraction == nil or (row.type == "item" and probability(row.extra_count_fraction))
+end
+
 local function valid_quantity(row, product)
   local function valid(n)
     return type(n) == "number" and n >= 0 and n < math.huge
       and (row.type == "fluid" or (n % 1 == 0 and n <= 65535))
   end
-  if row.amount ~= nil then return valid(row.amount) end
+  if product then
+    if not valid_rolls(row) then return false end
+  elseif row.independent_probability ~= nil or row.shared_probability ~= nil or row.extra_count_fraction ~= nil then
+    return false
+  end
+  for _, key in ipairs({"ignored_by_stats", "ignored_by_productivity", "catalyst_amount"}) do
+    if row[key] ~= nil and not valid(row[key]) then return false end
+  end
+  if row.amount ~= nil then return valid(row.amount) and (product or row.amount > 0) end
   return product and valid(row.amount_min) and valid(row.amount_max) and row.amount_min <= row.amount_max
 end
 
@@ -157,6 +192,16 @@ return function(mod_args, common)
     if type(name) ~= "string" or name == "" then return end
     local kind = items.get_basic_type(input)
     if not kind then return end
+    if type(input) == "table" then
+      -- item() also accepts partial ranges for display. Do not silently turn a
+      -- malformed recipe write into a deterministic product or an ingredient.
+      if input.amount_min ~= nil or input.amount_max ~= nil then
+        if not product or input.amount_min == nil or input.amount_max == nil
+          or input.amount ~= nil or input[2] ~= nil then return end
+      end
+      if input.amount ~= nil and type(input.amount) ~= "number" then return end
+      if input[2] ~= nil and type(input[2]) ~= "number" then return end
+    end
     local row = type(input) == "string" and {name = name, amount = 1} or items.item(input)
     row.type = kind
     row.amount_per_sec = nil
@@ -326,8 +371,21 @@ return function(mod_args, common)
     local function rows(record)
       if not record then return end
       local list = record[field]
-      if product and record.result and not (list and next(list)) then list = {legacy_row(record)} end
-      if list and next(list) then return list, record.energy_required or recipe.energy_required or 0.5 end
+      if product and record.result then
+        local legacy = legacy_row(record)
+        local separate = true
+        for _, row in ipairs(list or {}) do
+          if items.matches(row, legacy) then separate = false; break end
+        end
+        if separate then
+          -- Match result_check without appending to the caller's results on a read.
+          local combined = {}
+          for i, row in ipairs(list or {}) do combined[i] = row end
+          combined[#combined + 1] = legacy
+          list = combined
+        end
+      end
+      if list then return list, record.energy_required or recipe.energy_required or 0.5 end
     end
     if difficulty == nil then
       local list, time = rows(recipe.normal)
@@ -336,7 +394,12 @@ return function(mod_args, common)
       if list then return list, time end
     elseif difficulty ~= "" then
       local variant = recipe[difficulty]
-      if variant ~= nil then return rows(variant) end
+      if variant == false then return end
+      if variant then
+        local list, time = rows(variant)
+        if list then return list, time end
+        return rows(recipe), variant.energy_required or recipe.energy_required or 0.5
+      end
     end
     return rows(recipe)
   end
@@ -356,13 +419,15 @@ return function(mod_args, common)
         local row = items.item(source)
         row.type = kind
         local total = by_name[name]
-        if product and time and time > 0 then row.amount_per_sec = expected(row) / time end
+        if product and time and time > 0 then
+          row.amount_per_sec = valid_rolls(row) and expected(row) / time or nil
+        end
         if not total or (kind == "item" and total.type ~= "item") then
           by_name[name] = row
         elseif total.type == kind then
           local lo = (total.amount or total.amount_min) + (row.amount or row.amount_min)
           local hi = (total.amount or total.amount_max) + (row.amount or row.amount_max)
-          local rate = (total.amount_per_sec or 0) + (row.amount_per_sec or 0)
+          local rate = total.amount_per_sec and row.amount_per_sec and total.amount_per_sec + row.amount_per_sec
           for key, value in pairs(total) do
             if key == "catalyst_amount" or key == "ignored_by_productivity" or key == "ignored_by_stats" then
               total[key] = value + (row[key] or 0)

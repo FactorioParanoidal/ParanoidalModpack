@@ -1,5 +1,6 @@
 bobmods.lib.tech = bobmods.lib.tech or {}
 local tech = bobmods.lib.tech
+local private_list = require("private-list")
 
 local function technology(name)
   local prototype = type(name) == "string" and data.raw.technology[name]
@@ -8,9 +9,22 @@ local function technology(name)
   bobmods.lib.error.technology(name)
 end
 
+local function own_unit(prototype)
+  if not (prototype and prototype.unit) then return end
+  prototype.unit = private_list(prototype.unit)
+  return prototype.unit
+end
+
+-- Prepare edits off-prototype. A failed replacement must not take away the
+-- old pack, even if the destination was already near the uint16 limit.
 local function packs(name)
   local prototype = technology(name)
-  return prototype and prototype.unit and prototype.unit.ingredients
+  local unit = prototype and prototype.unit
+  if unit and unit.ingredients then return prototype, private_list(unit.ingredients) end
+end
+
+local function valid_amount(amount)
+  return type(amount) == "number" and amount > 0 and amount <= 65535 and amount % 1 == 0
 end
 
 -- Science packs in 2.1 can belong to any item subtype, regardless of whether
@@ -22,13 +36,18 @@ local function valid_pack(name)
 end
 
 local function put_pack(list, pack, amount, only_new)
-  for _, row in ipairs(list) do
+  if not valid_amount(amount) then return false end
+  for i, row in ipairs(list) do
     if row[1] == pack then
-      if not only_new then row[2] = row[2] + amount end
-      return
+      if only_new then return true end
+      local combined = row[2] + amount
+      if not valid_amount(combined) then return false end
+      list[i] = {pack, combined}
+      return true
     end
   end
-  list[#list + 1] = { pack, amount }
+  list[#list + 1] = {pack, amount}
+  return true
 end
 
 local function take_pack(list, pack)
@@ -43,53 +62,59 @@ local function take_pack(list, pack)
 end
 
 function tech.replace_science_pack(name, old, new)
-  local list = packs(name)
-  if not list or type(old) ~= "string" or old == new or not valid_pack(new) then return end
+  local prototype, list = packs(name)
+  if not list or type(old) ~= "string" or old == new or not valid_pack(new) then return false end
   local amount = take_pack(list, old)
-  if amount > 0 then put_pack(list, new, amount) end
+  if not put_pack(list, new, amount) then return false end
+  own_unit(prototype).ingredients = list
+  return true
 end
 
 local function add_pack(name, pack, amount, only_new)
-  local list = packs(name)
-  if list and type(amount) == "number" and amount > 0 and valid_pack(pack) then
-    put_pack(list, pack, amount, only_new)
-  end
+  local prototype, list = packs(name)
+  if not list or not valid_pack(pack) or not put_pack(list, pack, amount, only_new) then return false end
+  own_unit(prototype).ingredients = list
+  return true
 end
 
-function tech.add_new_science_pack(name, pack, amount) add_pack(name, pack, amount, true) end
-function tech.add_science_pack(name, pack, amount) add_pack(name, pack, amount, false) end
+function tech.add_new_science_pack(name, pack, amount) return add_pack(name, pack, amount, true) end
+function tech.add_science_pack(name, pack, amount) return add_pack(name, pack, amount, false) end
 
-local function add_packs(list, inputs, replace)
+local function add_packs(list, inputs)
+  if type(inputs) ~= "table" or not inputs[1] then return false end
   for _, row in ipairs(inputs) do
-    if type(row) == "table" and type(row[2]) == "number" and row[2] > 0 and valid_pack(row[1]) then
-      put_pack(list, row[1], row[2])
-    elseif replace then
-      return false
-    end
+    if type(row) ~= "table" or not valid_pack(row[1]) or not put_pack(list, row[1], row[2]) then return false end
   end
   return true
 end
 
 function tech.add_science_packs(name, inputs)
-  local list = packs(name)
-  if list and type(inputs) == "table" then add_packs(list, inputs, false) end
+  local prototype, list = packs(name)
+  if not list or not add_packs(list, inputs) then return false end
+  own_unit(prototype).ingredients = list
+  return true
 end
 
 function tech.remove_science_pack(name, pack)
-  local list = packs(name)
-  if list and type(pack) == "string" then take_pack(list, pack) end
+  local prototype, list = packs(name)
+  if not list or type(pack) ~= "string" or take_pack(list, pack) == 0 then return false end
+  own_unit(prototype).ingredients = list
+  return true
 end
 
 function tech.clear_science_packs(name)
   local prototype = technology(name)
-  if prototype and prototype.unit then prototype.unit.ingredients = {} end
+  local unit = own_unit(prototype)
+  if unit then unit.ingredients = {} end
 end
 
 function tech.set_science_packs(name, inputs)
   local prototype = technology(name)
   if not (prototype and prototype.unit and type(inputs) == "table") then return end
   local list = {}
-  if add_packs(list, inputs, true) then prototype.unit.ingredients = list end
+  if not add_packs(list, inputs) then return false end
+  own_unit(prototype).ingredients = list
+  return true
 end
 
 function tech.set_science_pack_count(name, count)
@@ -104,7 +129,7 @@ function tech.set_science_pack_count(name, count)
     log("Invalid science pack count for " .. name .. ": " .. tostring(count))
     return
   end
-  unit.count = count
+  own_unit(prototype).count = count
 end
 
 local function has_unlock(prototype, recipe)
@@ -130,19 +155,90 @@ end
 function tech.add_recipe_unlock(name, recipe)
   local prototype = technology(name)
   if not prototype or not valid_recipe(recipe) or has_unlock(prototype, recipe) then return end
-  local effects = prototype.effects or {}
+  local effects = private_list(prototype.effects)
   effects[#effects + 1] = { type = "unlock-recipe", recipe = recipe }
   prototype.effects = effects
+end
+
+-- A producer can supply a large family at once. Keep the first occurrence,
+-- including its metadata, and append only absent recipes in the caller's order.
+-- In strict mode no member is published if the family is incomplete.
+function tech.add_recipe_unlocks(name, recipes, strict)
+  local target = data.raw.technology[name]
+  if not target or type(recipes) ~= "table" then return false end
+  local known, additions = {}, {}
+  for _, effect in ipairs(target.effects or {}) do
+    if effect.type == "unlock-recipe" and effect.recipe then known[effect.recipe] = true end
+  end
+  for _, recipe in ipairs(recipes) do
+    if type(recipe) ~= "string" or not data.raw.recipe[recipe] then
+      if strict then return false end
+    elseif not known[recipe] then
+      known[recipe] = true
+      additions[#additions + 1] = {type = "unlock-recipe", recipe = recipe}
+    end
+  end
+  if additions[1] then
+    local effects = private_list(target.effects)
+    for _, effect in ipairs(additions) do effects[#effects + 1] = effect end
+    target.effects = effects
+  end
+  return true
 end
 
 function tech.remove_recipe_unlock(name, recipe)
   local prototype = technology(name)
   local effects = prototype and prototype.effects
   if not effects or type(recipe) ~= "string" then return end
-  for i = #effects, 1, -1 do
-    local effect = effects[i]
-    if effect.type == "unlock-recipe" and effect.recipe == recipe then table.remove(effects, i) end
+  local kept
+  for i, effect in ipairs(effects) do
+    if effect.type == "unlock-recipe" and effect.recipe == recipe then
+      if not kept then
+        kept = {}
+        for j = 1, i - 1 do kept[j] = effects[j] end
+      end
+    elseif kept then
+      kept[#kept + 1] = effect
+    end
   end
+  if kept then prototype.effects = kept end
+end
+
+-- Move existing unlocks only, preserving hidden flags, custom descriptions
+-- and requested order. A barrel registry can contain hundreds of pairs.
+function tech.transfer_recipe_unlocks(from, to, names)
+  if from == to or not names[1] then return end
+  local source, target = technology(from), technology(to)
+  if not (source and target and source.effects) then return end
+  local wanted, moves, kept = {}, {}, {}
+  for _, name in ipairs(names) do if data.raw.recipe[name] then wanted[name] = true end end
+  for _, effect in ipairs(source.effects) do
+    local name = effect.type == "unlock-recipe" and effect.recipe
+    if name and wanted[name] then moves[name] = moves[name] or effect
+    else kept[#kept + 1] = effect end
+  end
+  if not next(moves) then return end
+  local effects = private_list(target.effects)
+  for _, effect in ipairs(effects) do
+    if effect.type == "unlock-recipe" and effect.recipe then moves[effect.recipe] = nil end
+  end
+  for _, name in ipairs(names) do
+    if moves[name] then
+      effects[#effects + 1] = table.deepcopy(moves[name])
+      moves[name] = nil
+    end
+  end
+  source.effects, target.effects = kept, effects
+end
+
+-- Unlike transfer_recipe_unlocks, a redirect also creates a missing unlock.
+-- Do not strand an existing recipe when a compatibility provider is disabled.
+function tech.redirect_recipe_unlocks(from, to, recipes)
+  local target = data.raw.technology[to]
+  if not target or target.hidden or target.enabled == false or not recipes[1] then return false end
+  for _, recipe in ipairs(recipes) do if not data.raw.recipe[recipe] then return false end end
+  if data.raw.technology[from] then tech.transfer_recipe_unlocks(from, to, recipes) end
+  return tech.add_recipe_unlocks(to, recipes, true)
 end
 
 local function remove_prerequisite(prototype, required)
@@ -151,8 +247,12 @@ local function remove_prerequisite(prototype, required)
   local removed = false
   for i = #list, 1, -1 do
     if list[i] == required then
+      if not removed then
+        list = private_list(list)
+        prototype.prerequisites = list
+        removed = true
+      end
       table.remove(list, i)
-      removed = true
     end
   end
   return removed
@@ -162,6 +262,7 @@ local function add_prerequisite(prototype, required)
   if prototype.name == required then return end
   local list = prototype.prerequisites or {}
   for _, name in ipairs(list) do if name == required then return end end
+  list = private_list(list)
   list[#list + 1] = required
   prototype.prerequisites = list
 end

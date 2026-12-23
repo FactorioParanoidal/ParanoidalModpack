@@ -1,5 +1,6 @@
 bobmods.lib.machine = bobmods.lib.machine or {}
 local machine = bobmods.lib.machine
+local private_list = require("private-list")
 
 -- The two category families differ only in the prototype group and list field.
 -- Resolve both IDs once for batch operations, not for each machine visited.
@@ -20,7 +21,7 @@ local function categories(field, group, label)
 
   local function append(prototype, name)
     if not prototype or has(prototype, name) then return end
-    local list = prototype[field] or {}
+    local list = private_list(prototype[field])
     list[#list + 1] = name
     prototype[field] = list
   end
@@ -54,10 +55,46 @@ machine.has_category, machine.add_category, machine.if_add_category, machine.typ
 machine.has_resource_category, machine.add_resource_category, machine.if_add_resource_category, machine.type_if_add_resource_category =
   categories("resource_categories", "resource-category", "Resource")
 
-function machine.copy_categories_from(kind, from_name, to_name)
-  local prototypes = data.raw[kind]
-  if not prototypes then return end
-  local from, to = prototypes[from_name], prototypes[to_name]
-  if not from or not from.crafting_categories or not to or from == to then return end
-  for _, name in pairs(from.crafting_categories) do machine.add_category(to, name) end
+-- Bob's crafting machines have explicit effect lists. A donor may share its
+-- list with other tiers. Leave missing defaults and closed machines alone.
+function machine.allow_quality(prototype)
+  local effects = prototype and prototype.allowed_effects
+  if not effects then return end
+  if type(effects) == "string" then effects = {effects} end
+  if not effects[1] then return end
+  for _, effect in ipairs(effects) do if effect == "quality" then return end end
+  local list = private_list(effects)
+  list[#list + 1] = "quality"
+  prototype.allowed_effects = list
+end
+
+-- A whole tier can inherit dozens of categories. Append the missing suffix
+-- to a single private array instead of scanning and recopying it per entry.
+function machine.add_categories(prototype, additions)
+  if not (prototype and additions) then return end
+  local categories, seen, changed = prototype.crafting_categories, {}, nil
+  for _, name in pairs(categories or {}) do seen[name] = true end
+  for _, name in ipairs(additions) do
+    if not seen[name] and data.raw["recipe-category"][name] then
+      changed = changed or private_list(categories)
+      changed[#changed + 1], seen[name] = name, true
+    end
+  end
+  if changed then prototype.crafting_categories = changed end
+end
+
+function machine.copy_categories_from(kind, from_name, to_name, target_kind)
+  local source, target = data.raw[kind], data.raw[target_kind or kind]
+  if not (source and target) then return end
+  local from, to = source[from_name], target[to_name]
+  if from and from ~= to then machine.add_categories(to, from.crafting_categories) end
+end
+
+function machine.set_electric_load(prototype, usage, drain)
+  local source = prototype and prototype.energy_source
+  if not source or source.type ~= "electric" then return false end
+  local own = private_list(source)
+  own.drain = drain
+  prototype.energy_source, prototype.energy_usage = own, usage
+  return true
 end
