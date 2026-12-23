@@ -1,9 +1,20 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.2
-  Changes:
-    - Remove the global missing-ingredient scrubber; leave other mods’ recipes to their owners.
 Date: 2026-09-10
+  Changes:
+    - Removed unused identifiers, energy and tint constants while retaining both fuel integrations.
+    - Preserve replacement ownership separately from the oldest decay record. Use current output for incomplete curves, ignore repeated threshold values and leave sites with outstanding item requests alone.
+    - Remove the global missing-ingredient scrubber; leave other mods’ recipes to their owners.
+    - Paranoidal: define fuel variants once. Initialize interface production from the decay curve at build time instead of using a high-output warm-up period.
+    - Bind automatic replacement to the actual force, surface and ghost. Follow force merges and revisit cancellations raised while publishing a mark or ghost. Apply the decay ceiling on attachment and moves too.
+    - Withdraw the automatic deconstruction order if another script takes over its ghost with new tags or requests. Leave the edited ghost alone.
+    - Keep a pending order or manual hold when only the decay curve needs rebuilding. Leave a matching replacement alone on a zero-distance move. Register filters only for installed variants.
+    - Limit spent-item health changes by the mined generator's quality and expected counts.
+    - Track cancellation of automatic replacements separately from player deconstruction. An explicit cancellation suspends replacement of that unit until the threshold changes. Retain the decay clock while waiting for robots.
+    - Preserve clone age and service moved generators, heat interfaces and lights. Register destruction by unit and limit mining-buffer edits to the correct spent items.
+    - Limit initial recipe activation to the applicable unlock effects. Do not reset unrelated research effects.
   Graphics:
+    - Removed the obsolete low-resolution entity images for the regular, breeder and cyan generators. Kept their HR sheets and icons.
     - Paranoidal: Recompress the glow PNG losslessly.
   Bugfixes:
     - Reviving a generator starts its normal decay service; repeated notifications keep its age, power and existing light.

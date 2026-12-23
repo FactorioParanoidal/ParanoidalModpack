@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.0
 Date: 2026. 10. 15
+  Bugfixes:
+    - Retire all keyed area sources upon destruction even without a player nearby. Stop the damage sequence if a handler changes the player's character.
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Locale:
