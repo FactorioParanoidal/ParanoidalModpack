@@ -3,7 +3,7 @@ local util = require("scripts.util")
 local vehicles = {
   ["car"] = true,
   ["locomotive"] = true,
-  ["spidertron"] = true,
+  ["spider-vehicle"] = true,
 }
 
 --- @class BuiltItemData
@@ -14,8 +14,21 @@ local vehicles = {
 local function on_built_entity(e)
   local built_item = storage.built_item[e.player_index]
   if not built_item then return end
+  if built_item.tick ~= e.tick then
+    storage.built_item[e.player_index] = nil
+    return
+  end
+  if not e.entity.valid or e.entity.type == "entity-ghost" or e.entity.type == "tile-ghost" then return end
+  if built_item.surface and built_item.surface ~= e.entity.surface then return end
+  local item = util.resolve_cursor_item(built_item.item)
+  if not item then return end
+  -- An unrelated build in the same tick must not consume this attempt.
+  -- Free builds can have an empty consumed-items inventory.
+  if e.consumed_items.get_item_count(item) == 0 then
+    local placed = item.name.place_result
+    if not placed or placed.name ~= e.entity.name or item.quality ~= e.entity.quality then return end
+  end
   storage.built_item[e.player_index] = nil
-  if built_item.tick ~= e.tick then return end
 
   local player = game.get_player(e.player_index)
   if not player then
@@ -32,11 +45,8 @@ local function on_built_entity(e)
 
   -- Don't do anything if the cursor stack is not empty
   local cursor_stack = player.cursor_stack
-  if not cursor_stack or cursor_stack.valid_for_read then
-    return
-  end
-
-  util.set_cursor(player, built_item.item)
+  if not cursor_stack or cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost then return end
+  util.set_cursor(player, item)
 end
 
 --- @param e EventData.on_pre_build
@@ -53,12 +63,13 @@ local function on_pre_build(e)
   end
 
   local cursor_stack = player.cursor_stack
-  if not cursor_stack or not cursor_stack.valid_for_read then
-    return
-  end
+  if not cursor_stack or not cursor_stack.valid_for_read or player.cursor_record
+    or cursor_stack.is_blueprint or cursor_stack.is_blueprint_book then return end
 
-  storage.built_item[e.player_index] =
-    { item = { name = cursor_stack.prototype, quality = cursor_stack.quality }, tick = e.tick }
+  storage.built_item[e.player_index] = {
+    item = {name = cursor_stack.name, quality = cursor_stack.quality.name},
+    tick = e.tick, surface = player.surface,
+  }
 end
 
 --- @param e EventData.on_player_main_inventory_changed
@@ -73,9 +84,9 @@ local function on_player_main_inventory_changed(e)
   end
 
   local cursor_ghost = player.cursor_ghost
-  if not cursor_ghost then
-    return
-  end
+  local stack = player.cursor_stack
+  if not cursor_ghost or not stack or stack.valid_for_read or player.cursor_record
+    or player.controller_type == defines.controllers.remote then return end
 
   local main_inventory = player.get_main_inventory()
   if not main_inventory then

@@ -16,16 +16,15 @@ Enhances the cursor with many useful capabilities and features.
 with the ghost cursor. Replace the ghost cursor with a real item when it enters
 your inventory.
 
-*Quick-craft*: Use `control + Q` while selecting an entity or GUI object to
-craft up to five of that object's recipe.
+*Quick-craft*: Use `Control + Q` over an entity, tile or GUI object. The target
+is five items by default, rounded up to whole crafts. The first craftable
+placement item wins. The hand-crafting command selects a recipe, not a quality.
 
 *Recall last item*: Use `shift + Q` to recall the last item that was in your
-cursor.
+cursor. A numbered item, such as a configured blueprint, must still be in the
+main inventory. Library records are not replaced by a blank blueprint.
 
-*Scroll item subgroup*: Use `alt + mousewhell up` and `alt + mousewheel
-down` to switch between different items in the same subgroup.
+*Scroll item subgroup*: Use `Shift + Alt + mousewheel up/down` to switch between
+items in the same subgroup while keeping the selected quality.
 
-*Smarter pipette*: Use the pipette key (default `Q`) on any entity, tile, or
-GUI object to pick the item related to that object. For example, use the
-pipette on a recipe in the crafting menu to pick the item that that recipe
-produces.
+The smart pipette is provided by Factorio itself.

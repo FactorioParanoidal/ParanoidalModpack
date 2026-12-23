@@ -7,7 +7,7 @@ local function get_subgroup(name)
   if group then return group end
   local items, by_name = {}, {}
   for _, item in pairs(prototypes.get_item_filtered({ { filter = "subgroup", subgroup = name } })) do
-    if not item.has_flag("spawnable") and not item.hidden then
+    if not item.has_flag("spawnable") and not item.has_flag("only-in-cursor") and not item.hidden then
       local index = #items + 1
       items[index], by_name[item.name] = item, index
     end
@@ -28,7 +28,7 @@ local function scroll_item(e, delta)
   if not item then
     return
   end
-  local subgroup_name = item.name.subgroup.name
+  local subgroup_name = item.name.subgroup and item.name.subgroup.name
   if not subgroup_name then
     return
   end

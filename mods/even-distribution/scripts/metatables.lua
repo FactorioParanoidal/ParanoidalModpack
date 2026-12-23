@@ -77,7 +77,7 @@ this.entityAsIndex = { -- metatable for using an entity as a table index
 				if value ~= oldvalue then
 					if value == nil then
 						rawset(tbl, "count", count - 1)
-					else
+					elseif oldvalue == nil then
 						rawset(tbl, "count", count + 1)
 					end
 					
@@ -103,11 +103,12 @@ this.entityAsIndex = { -- metatable for using an entity as a table index
 						if value ~= oldvalue then
 							if value == nil then
 								rawset(tbl, "count", count - 1)
-							else
+							elseif oldvalue == nil then
 								rawset(tbl, "count", count + 1)
 							end
-							
 							tblsx[y] = value
+							if not next(tblsx) then tbls[x] = nil end
+							if not next(tbls) then tblPos[surface] = nil end
 						end
 					elseif value ~= nil then
 						tbls[x] = { [y] = value }

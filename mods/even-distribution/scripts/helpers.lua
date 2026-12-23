@@ -2,7 +2,7 @@ local this = {}
 local util = scripts.util
 local metatables = scripts.metatables
 
-local type, rawget, rawset, pairs, ipairs = type, rawget, rawset, pairs, ipairs
+local type, rawget, pairs, ipairs = type, rawget, pairs, ipairs
 
 
 function this.on_scripts_initialized()

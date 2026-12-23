@@ -16,9 +16,17 @@ local instanceTypes = {
 }
 
 -- Do not run count-based automation on items whose instance cannot be reconstructed.
-function this.canRedistribute(item)
-	local prototype = item and prototypes.item[item]
-	return prototype ~= nil and not instanceTypes[prototype.type]
+local eligible = {}
+function this.canRedistribute(item, quality)
+	if not item or (quality and not prototypes.quality[quality]) then return false end
+	local allowed = eligible[item]
+	if allowed == nil then
+		local prototype = prototypes.item[item]
+		-- A name/count insertion would reset the spoil clock.
+		allowed = prototype ~= nil and not instanceTypes[prototype.type] and prototype.get_spoil_ticks() == 0
+		eligible[item] = allowed
+	end
+	return allowed
 end
 
 local function plain(object)
@@ -31,7 +39,7 @@ function this.field(item)
 	local prototype = prototypes.item[item]
 	if not prototype then return nil end
 	if prototype.type == "ammo" then return "ammo" end
-	if prototype.type == "tool" or prototype.type == "repair-tool" then return "durability" end
+	if (prototype.type == "tool" or prototype.type == "repair-tool") and not prototype.infinite then return "durability" end
 	return nil
 end
 
@@ -42,10 +50,6 @@ end
 
 local function matches(stack, item, quality)
 	return stack and stack.valid_for_read and stack.name == item and stack.quality.name == quality
-end
-
-local function stackTotal(stack, field, unit)
-	return (stack.count - 1) * unit + stack[field]
 end
 
 -- Every inventory of a LuaControl (player: its character inventories; entity: all of them), the cursor
@@ -79,24 +83,60 @@ local function collect(controls)
 	return inventories, stacks
 end
 
-local function total(item, quality, field, unit, inventories, stacks)
-	local sum = 0
-	for __, inventory in ipairs(inventories) do
-		if inventory.valid then
-			for slot = 1, #inventory do
-				local stack = inventory[slot]
-				if matches(stack, item, quality) then sum = sum + stackTotal(stack, field, unit) end
+-- Unlike durability or ammo, health cannot be allocated across the newly
+-- created stacks by count. Leave a damaged lot to the native inventory UI.
+function this.canPool(item, quality, controls)
+	if not this.canRedistribute(item, quality) then return false end
+	if not prototypes.item[item].place_result then return true end
+	quality = quality or "normal"
+	local inventories, stacks = collect(controls)
+	for _, stack in ipairs(stacks) do
+		if stack.valid and matches(stack, item, quality) and (stack.health < 1 or stack.item_number or stack.item) then return false end
+	end
+	local id = {name=item, quality=quality}
+	for _, inv in ipairs(inventories) do
+		if inv.valid and inv.get_item_count(id) > 0 then
+			for i = 1, #inv do
+				local stack = inv[i]
+				if matches(stack, item, quality) and (stack.health < 1 or stack.item_number or stack.item) then return false end
 			end
 		end
 	end
-	for __, stack in ipairs(stacks) do
-		if stack.valid and matches(stack, item, quality) then sum = sum + stackTotal(stack, field, unit) end
+	return true
+end
+
+local function total(item, quality, field, unit, inventories, stacks)
+	local sum, lowest = 0, unit
+	local function add(stack)
+		if not matches(stack, item, quality) then return end
+		local head = stack[field]
+		sum = sum + (stack.count - 1) * unit + head
+		if head > 0 and head < lowest then lowest = head end
 	end
-	return sum
+	for __, inventory in ipairs(inventories) do
+		if inventory.valid then
+			for slot = 1, #inventory do add(inventory[slot]) end
+		end
+	end
+	for __, stack in ipairs(stacks) do
+		if stack.valid then add(stack) end
+	end
+	return sum, lowest
 end
 
 -- Takes `amount` of state from one stack, partly used items first. Returns what is left to take.
-local function drainStack(stack, field, unit, amount)
+local function drainStack(stack, field, unit, amount, reserve)
+	if reserve then
+		-- Two one-round magazines can stay two magazines when there are two
+		-- stack heads. Try those heads before consuming a whole item.
+		local current = stack[field]
+		local left = math.max(reserve, current - amount)
+		if left < current then
+			stack[field] = left
+			amount = amount - (current - stack[field])
+		end
+		return amount
+	end
 	while amount > EPSILON and stack.valid_for_read do
 		local current = stack[field]
 		if current - amount > EPSILON then
@@ -114,10 +154,10 @@ local function drainStack(stack, field, unit, amount)
 	return amount
 end
 
-local function drain(item, quality, field, unit, amount, inventories, stacks)
+local function drain(item, quality, field, unit, amount, inventories, stacks, reserve)
 	for __, stack in ipairs(stacks) do
 		if amount <= EPSILON then return 0 end
-		if stack.valid and matches(stack, item, quality) then amount = drainStack(stack, field, unit, amount) end
+		if stack.valid and matches(stack, item, quality) then amount = drainStack(stack, field, unit, amount, reserve) end
 	end
 	for __, inventory in ipairs(inventories) do
 		if amount <= EPSILON then return 0 end
@@ -125,7 +165,7 @@ local function drain(item, quality, field, unit, amount, inventories, stacks)
 			for slot = 1, #inventory do
 				local stack = inventory[slot]
 				if matches(stack, item, quality) then
-					amount = drainStack(stack, field, unit, amount)
+					amount = drainStack(stack, field, unit, amount, reserve)
 					if amount <= EPSILON then return 0 end
 				end
 			end
@@ -143,8 +183,9 @@ function this.begin(item, quality, controls)
 	local unit = unitOf(prototypes.item[item], field, quality)
 	if not unit or unit <= 0 then return nil end
 	local inventories, stacks = collect(controls)
+	local before, lowest = total(item, quality, field, unit, inventories, stacks)
 	return {item = item, quality = quality, field = field, unit = unit, controls = controls,
-		before = total(item, quality, field, unit, inventories, stacks)}
+		before = before, lowest = lowest}
 end
 
 -- Ends a transfer, counting any new ground stacks from the refund. Correct those first
@@ -161,17 +202,23 @@ function this.finish(transfer, drainOrder, spills)
 	local gain = after - transfer.before
 	if transfer.field == "ammo" then gain = math.floor(gain + EPSILON) end
 	if gain <= EPSILON then return end
-	gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, {}, ground)
-	for __, control in ipairs(drainOrder) do
-		if gain <= EPSILON then return end
-		local targetInventories, targetStacks
-		if type(control) == "table" and rawget(control, "inventories") then
-			targetInventories, targetStacks = control.inventories, {}
-		else
-			targetInventories, targetStacks = collect({control})
+	local function reconcile(reserve)
+		gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, {}, ground, reserve)
+		for __, control in ipairs(drainOrder) do
+			if gain <= EPSILON then return end
+			local targetInventories, targetStacks
+			if type(control) == "table" and rawget(control, "inventories") then
+				targetInventories, targetStacks = control.inventories, {}
+			else
+				targetInventories, targetStacks = collect({control})
+			end
+			gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, targetInventories, targetStacks, reserve)
 		end
-		gain = drain(transfer.item, transfer.quality, transfer.field, transfer.unit, gain, targetInventories, targetStacks)
 	end
+	if transfer.lowest < transfer.unit then reconcile(transfer.lowest) end
+	-- Fewer stacks than before may make the original number of partly used
+	-- items unrepresentable. Never turn the remaining wear into free charges.
+	if gain > EPSILON then reconcile(nil) end
 end
 
 return this

@@ -1,7 +1,6 @@
 -- Sets up the global table and parses settings
 
 local setup = {}
-local util = scripts.util
 local metatables = scripts.metatables
 local defaultTrash = require("default-trash")
 local config = require("config")
@@ -71,6 +70,7 @@ end
 local function migrateTrash(player, prefs)
 	local rules = prefs and prefs.customTrash
 	if not rules then return end
+	if not player.force.character_logistic_requests then return end
 	local point = player:requesterPoint()
 	if not (point and point.valid) then return end
 
@@ -84,7 +84,10 @@ local function migrateTrash(player, prefs)
 				if not section then return end
 				slot = 1
 			end
+			if not (section.valid and section.is_manual and section.group == "") then return end
 			section.set_slot(slot, {value = {type = "item", name = item}, min = 0, max = count})
+			-- A successful write can synchronously publish a slot event.
+			if not (point.valid and section.valid and section.is_manual and section.group == "") then return end
 			local stored = section.get_slot(slot)
 			if stored and stored.value and (stored.value.type or "item") == "item" and stored.value.name == item
 				and (stored.min or 0) == 0 and stored.max == count then
@@ -93,7 +96,7 @@ local function migrateTrash(player, prefs)
 			end
 		end
 	end
-	if section and slot == 1 then point.remove_section(section.index) end
+	if section and slot == 1 and section.filters_count == 0 then point.remove_section(section.index) end
 	if next(rules) == nil then prefs.customTrash = nil end
 end
 
@@ -101,6 +104,9 @@ function setup.on_player_joined_game(event)
 	local player = game.get_player(event.player_index)
 	if player then migrateTrash(_(player), storage.settings[event.player_index]) end
 end
+
+setup.on_player_respawned = setup.on_player_joined_game
+setup.on_player_changed_force = setup.on_player_joined_game
 
 function setup.migrateSettings(player)
 	local settings = storage.settings[player.index] or {}
@@ -181,35 +187,34 @@ function setup.migrateSettings(player)
 		dlog("Player ("..player.name..") settings migrated from 1.0.3 to 1.0.8")
 	end
 
-	--if settings.version == "0.3.x" then
-		-- ...
-	-- end
+	for name in pairs(settings.ignoredEntities) do
+		if not prototypes.entity[name] then settings.ignoredEntities[name] = nil end
+	end
 end
 
 function setup.addDefaultLogisticSlots(player)
-	local logisticPoint = _(player:requesterPoint())
-	
-	if logisticPoint:is("valid") then
-		local slotCount = 1
-		local section = logisticPoint.add_section("Even Distribution (default settings)")
-		-- section.active = false
-		logisticPoint.enabled = false
-
-		_(config.defaultLogisticSlots)
-			:wherepair(
-				function(item) -- {1=item,2=count}
-					local prototype = prototypes.item[item[1]]
-					return prototype and storage.defaultTrash[item[1]] ~= item[2] * prototype.stack_size
-				end,
-				function(item,count)
-					section.set_slot(slotCount, {
-						value = item,
-						min = 0,
-						max = count * prototypes.item[item].stack_size,
-					})
-					slotCount = slotCount + 1
-				end)
+	local point = player:requesterPoint()
+	if not (point and point.valid and player.force.character_logistic_requests) then return end
+	-- A named section shares edits across the force. These are personal defaults,
+	-- not a template that should rewrite another player's limits on join.
+	local section, slot = nil, 1
+	for name, stacks in pairs(config.defaultLogisticSlots) do
+		local prototype = prototypes.item[name]
+		if prototype and storage.defaultTrash[name] ~= stacks * prototype.stack_size then
+			section = section or point.add_section()
+			if not (section and section.valid and section.is_manual and section.group == "") then return end
+			local duplicate = section.set_slot(slot, {
+				value = {type="item", name=name}, min = 0, max = stacks * prototype.stack_size,
+			})
+			if not (point.valid and section.valid and section.is_manual and section.group == "") then return end
+			if not duplicate then
+				local stored = section.get_slot(slot)
+				if not (stored and stored.value and stored.value.name == name) then break end
+				slot = slot + 1
+			end
+		end
 	end
+	if section and section.filters_count == 0 then point.remove_section(section.index) end
 end
 
 function setup.on_force_created(event)
@@ -226,33 +231,37 @@ function setup.on_runtime_mod_setting_changed(event)
 			setup.enableLogisticsTab(force) 
 		end
 
-		-- -- add default logistic slots when enabling shift+c (if all slots are empty)
-		-- if settings.global["disable-inventory-cleanup"].value == false then
-			
-		-- 	for __,player in pairs(game.players) do
-		-- 		local player = _(player)
-		-- 		if player:is("valid") and 
-		-- 		   player:setting("enableInventoryCleanupHotkey") and 
-		-- 		   _(player:logisticSlots()):is("empty") then 
-
-		-- 			setup.addDefaultLogisticSlots(player)
-		-- 		end
-		-- 	end
-		-- end
+		if not settings.global["disable-inventory-cleanup"].value then
+			for index, player in pairs(game.players) do
+				migrateTrash(_(player), storage.settings[index])
+			end
+		end
 	end
 end
 
 function setup.on_research_finished(event)
-	setup.enableLogisticsTab(event.research.force)
+	local tech = event.research
+	if tech.name == "enable-logistics-tab" then return end
+	for _, name in ipairs(protocache.logisticRequestTechs()) do
+		if name == tech.name then
+			local force = tech.force
+			setup.enableLogisticsTab(force)
+			for _, player in pairs(force.players) do
+				migrateTrash(_(player), storage.settings[player.index])
+			end
+			return
+		end
+	end
 end
 
 setup.on_research_reversed = setup.on_research_finished
-setup.on_research_started  = setup.on_research_finished
 
 function setup.enableLogisticsTab(force)
 	local tech = force.technologies["enable-logistics-tab"]
-	if tech and not setup.hasLogisticSlots(force) then
-		local enabled = not settings.global["disable-inventory-cleanup"].value
+	if tech then
+		-- Do not remove ED's extra trash slots on ordinary research. Turning
+		-- the feature off, however, must retire its own hidden grant as well.
+		local enabled = not settings.global["disable-inventory-cleanup"].value and (tech.researched or not setup.hasLogisticSlots(force))
 		if tech.researched ~= enabled then tech.researched = enabled end
 	end
 end

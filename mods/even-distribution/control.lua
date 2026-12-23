@@ -17,9 +17,7 @@ require("framework"){
 
 	inputs = {  -- custom inputs
 
-		"inventory-cleanup", -- SHIFT + C
-		"fast-entity-transfer-hook",
-		"fast-entity-split-hook",
+		"inventory-cleanup", -- SHIFT + C; drag split state comes from on_player_fast_transferred
 
 	}
 	

@@ -1,5 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.2
+  Changes:
+    - Удалены пять невостребованных внутренних функций работы со строками, таблицами и периодическими вызовами. Регистрация событий не изменена.
+    - Убраны графика прежнего маркера распределения и неиспользуемые локальные ссылки в обработчике очистки, настройках и вспомогательных скриптах.
+    - Limit overflow returns to actual cursor debits before spilling. Do not start a new drag share after an incomplete reversal or replace a data-bearing fuel or ammunition stack by count.
+    - Keep the drag marker and target after an unsuccessful mining attempt. Remove them on confirmed player, robot or platform mining.
+    - Bind drag batches to the source, item, quality and split mode. Limit rollback to inventory roles that received stock, and balance by remaining capacity.
+    - Use personal logistics defaults, count matching qualities together for requester limits, and check recipe categories by ingredient. Skip perishable stacks in count-based transfers.
+    - Route GUI events per event type, support a zero cleanup radius and localise the advanced controls.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Russian hardcoded player-facing text: 3 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
@@ -16,6 +24,7 @@ Date: 2026-10-21
     - Leave tagged and other instance-bearing items to native inventory transfers.
     - Recheck the drag permission, surface and force before queued transfers; balance only inventory roles that can receive the item.
     - Preserve magazine rounds in refunds that spill to the ground and use the owning vehicle's actual requester and trunk.
+    - Spread restored wear across stack heads before consuming whole magazines or tools. Keep the original total charge when several partial items must share one stack.
     - Keep refused legacy trash rules for retry, discard retired players' preferences and fix the Russian item-count plural.
     - Logistic auto-trash quality ranges follow the engine's quality order, including distinct qualities with equal prototype levels.
     - CTRL+click drag distributes items of any quality (positive and the Paranoidal defect qualities): upstream skipped every item that was not of normal quality, so the whole stack went into the first building. The quality in the cursor is counted, taken, inserted, returned and shown (quality icon on the marker, quality in the flying text); other qualities of the same item are not touched. Fuel and ammo limits count every quality of the item in the slot. Replacing inferior fuel/ammo also replaces inferior items of other qualities and returns them at their quality.

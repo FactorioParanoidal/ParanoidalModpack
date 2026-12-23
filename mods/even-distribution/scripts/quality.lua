@@ -51,6 +51,31 @@ function this.matches(filter, quality)
 	return quality == wanted
 end
 
+-- A wildcard/range request is one target shared by all matching qualities,
+-- not one full target for every quality being cleaned up. Preserve the largest
+-- applicable shortfall rather than summing overlapping filters.
+function this.remaining(filters, inventory, item, quality)
+	if not (inventory and inventory.valid) then return 0 end
+	local remaining, contents, exact = 0
+	for _, filter in pairs(filters or {}) do
+		if filter.name == item and (not filter.type or filter.type == "item") and filter.count > remaining
+			and this.matches(filter, quality) then
+			local supplied = 0
+			if filter.quality and (not filter.comparator or filter.comparator == "=") then
+				exact = exact or inventory.get_item_count{name=item, quality=quality or "normal"}
+				supplied = exact
+			else
+				contents = contents or inventory.get_contents()
+				for _, entry in pairs(contents) do
+					if entry.name == item and this.matches(filter, entry.quality) then supplied = supplied + entry.count end
+				end
+			end
+			remaining = math.max(remaining, filter.count - supplied)
+		end
+	end
+	return remaining
+end
+
 function this.key(name, quality)
 	return name .. "|" .. (quality or "normal")
 end

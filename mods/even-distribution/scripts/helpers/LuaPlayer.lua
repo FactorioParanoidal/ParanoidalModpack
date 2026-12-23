@@ -106,7 +106,9 @@ function player:trashItems()
 	for __,entry in pairs(trash) do list[#list + 1] = entry end
 	table.sort(list, function(a, b)
 		if a.name ~= b.name then return a.name < b.name end
-		return qualities.rank(a.quality) < qualities.rank(b.quality)
+		local ra, rb = qualities.rank(a.quality), qualities.rank(b.quality)
+		if ra ~= rb then return ra < rb end
+		return a.quality < b.quality
 	end)
 	return list
 end
@@ -127,8 +129,6 @@ function player:playeritemcount(item, includeInv, includeCar, quality)
 	local cursor_stack = self.cursor_stack
 	if sameItem(cursor_stack, item, quality) then
 		count = count + cursor_stack.count
-	elseif not includeInv and not includeCar then
-		return storage.cache[self.index].cursorStackCount or 0
 	end
 
 	if includeInv then
@@ -158,7 +158,7 @@ end
 
 function player:removeItems(item, amount, takeFromInv, takeFromCar, takeFromTrash, quality)
 	quality = quality or "normal"
-	local removed = 0
+	local removed, cursorDebit = 0, 0
 	if takeFromTrash then
 		local trash = self:inventory("character_trash")
 		if _(trash):is("valid") then
@@ -177,15 +177,11 @@ function player:removeItems(item, amount, takeFromInv, takeFromCar, takeFromTras
 	
 	local cursor_stack = self.cursor_stack
 	if sameItem(cursor_stack, item, quality) then
-		local result = math.min(cursor_stack.count, amount - removed)
-		removed = removed + result
-		cursor_stack.count = cursor_stack.count - result
-		if amount <= removed then return removed end
-	elseif not takeFromInv and not takeFromCar and not takeFromTrash then
-		local main = self:inventory()
-		if _(main):is("valid") then
-			return removed + main.remove{ name = item, quality = quality, count = amount - removed }
-		end
+		local before = cursor_stack.count
+		cursor_stack.count = before - math.min(before, amount - removed)
+		cursorDebit = before - (cursor_stack.valid_for_read and cursor_stack.count or 0)
+		removed = removed + cursorDebit
+		if amount <= removed then return removed, cursorDebit end
 	end
 	
 	if takeFromCar and self.driving and self:has("valid", "vehicle") then
@@ -193,10 +189,30 @@ function player:removeItems(item, amount, takeFromInv, takeFromCar, takeFromTras
 		if _(vehicleInv):is("valid") then removed = removed + vehicleInv.remove{ name = item, quality = quality, count = amount - removed } end
 	end
 	
-	return removed
+	return removed, cursorDebit
 end
 
-function player:returnItems(item, amount, takenFromCar, takenFromTrash, quality)
+-- A full player inventory need not force a spill of items just taken from
+-- the cursor. Never replace a different selection or reclaim a recipient's
+-- stock as cursor space. The caller still accounts for ammo and durability.
+local function refillCursor(player, item, quality, count)
+	local cursor = player.cursor_stack
+	if not (cursor and cursor.valid) or player.cursor_record or player.cursor_stack_temporary then return 0 end
+	local size = prototypes.item[item].stack_size
+	local before = 0
+	if cursor.valid_for_read then
+		if not sameItem(cursor, item, quality) or cursor.health < 1 or cursor.item_number then return 0 end
+		before = cursor.count
+		if before >= size then return 0 end
+		cursor.count = math.min(size, before + count)
+	elseif player.is_cursor_empty() then
+		local refill = {name=item, quality=quality, count=math.min(size, count)}
+		if not cursor.can_set_stack(refill) or not cursor.set_stack(refill) then return 0 end
+	else return 0 end
+	return cursor.count - before
+end
+
+function player:returnItems(item, amount, takenFromCar, takenFromTrash, quality, cursorDebit)
 	quality = quality or "normal"
 	local remaining = amount - self.insert{ name = item, quality = quality, count = amount }
 	
@@ -210,13 +226,17 @@ function player:returnItems(item, amount, takenFromCar, takenFromTrash, quality)
         if _(trash):is("valid") then remaining = remaining - trash.insert{ name = item, quality = quality, count = remaining } end
 	end
 	
+	if remaining > 0 and cursorDebit and cursorDebit > 0 then
+		remaining = remaining - refillCursor(self, item, quality, math.min(remaining, cursorDebit))
+	end
 	if remaining > 0 then
-		self.print({"cant-clear-cursor", {"item-name."..item}})
+		self.print({"cant-clear-cursor", prototypes.item[item].localised_name})
 		return self.physical_surface.spill_item_stack{
 			position = self.physical_position,
 			stack = { name = item, quality = quality, count = remaining },
 			enable_looted = false,
-			allow_belts = false
+			allow_belts = false,
+			use_start_position_on_failure = true
 		}
 	end
 end

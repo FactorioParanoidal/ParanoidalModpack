@@ -1,7 +1,6 @@
 -- Controller for the Even Distribution settings GUI
 
 local this = {}
-local util = scripts.util
 local gui = scripts["gui-tools"]
 local templates = scripts["settings-gui.gui-templates"].templates
 
@@ -34,9 +33,10 @@ function this.on_runtime_mod_setting_changed(event)
 	if event.setting == "disable-distribute" or
 	   event.setting == "disable-inventory-cleanup" then
 
-		local player = _(game.players[event.player_index])
-		if player:is("valid player") and gui.get(player, templates.settingsWindow) then
-			this.buildGUI(player)
+		-- A map setting has no single owner; a server-side change may have no player index.
+		for _, current in pairs(game.players) do
+			local player = _(current)
+			if current.valid and gui.get(player, templates.settingsWindow) then this.buildGUI(player) end
 		end
 	end
 end
