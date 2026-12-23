@@ -175,6 +175,7 @@ local layout = { rows = {
         {["name"] = "nuclear-reactor", ["order"] = "01"},
         {["name"] = "bob-nuclear-reactor-2", ["order"] = "02"},
         {["name"] = "bob-nuclear-reactor-3", ["order"] = "03"},
+        data.raw.recipe["pnuc-helion"] and {["name"] = "pnuc-helion", ["order"] = "04"},
     }},
     {group = "production", subgroup = "paranoidal-organized-production-angels-reactor", order = "a-30", recipes = {
         {["name"] = "angels-burner-reactor", ["order"] = "01"},

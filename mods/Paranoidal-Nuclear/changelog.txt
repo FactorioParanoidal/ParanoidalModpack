@@ -1,0 +1,80 @@
+---------------------------------------------------------------------------------------------------
+Version: 9.0.0
+  Features:
+    - Fit the three reactor pools with rail-mounted refuelling bridges, powered winches and sliding grippers. Show four distinct, larger rod assemblies in transit. Preserve existing layouts and transfer times. Optimise 27 new PNG layers losslessly.
+    - Build the Helion fusion reactor after fusion research. Its own deuterium burner feeds heat pipes through 16 ports. Enter the torus hall from either end.
+    - Ignite Helion at a gentle initial load, tune 18 controls in one scrolling panel and store three personal settings. Match wave frequency and phase, sustain a hot burn or push the liner into a short power surge.
+    - Connect a red command wire and green telemetry wire to any of the four reactors. Find the signal reference and example circuits in Tips and tricks.
+    - Patrol the ring and repair individual magnets. Local impacts distort the plasma; three adjacent failed sectors on a live torus leave five seconds to evacuate before the vessel explodes.
+    - Expand the luminous shell during resonance. Add ignition, shutdown, trip and evacuation cues. Sample credits: sound/helion/CREDITS.txt.
+    - Track the vessel temperature trend and current cell reserve. The protection panel retains the trip reading, output and elapsed time until reset.
+    - Read protection and plasma gauges across the north side of the hall, with heat output, temperature, fuel use and yield in the south-west bay. Double the travelling coil highlight.
+    - Adjust Helion controls up to 125%. Actuators move to their new settings over five seconds. Manual shutdown remains immediate.
+    - Correct an overload, wall overheat or confinement loss within ten seconds to avert the trip. The five-second evacuation still takes priority.
+    - Read signed frequency and phase errors and wave lock on the south-east instrument bank.
+    - Number sectors clockwise from 01 at the north door. Existing magnet damage stays in place. Circuit readings now follow the new numbers (old 13 is 01).
+  Bugfixes:
+    - Make damaged magnets selectable repair targets for repair packs and constructor nanobots. Apply repairs to the reactor even after shutdown.
+    - Centre both internal gates on the torus, remove water ambience from the vacuum chamber and rework the magnetic spin-up and arc sounds.
+    - Tie each white discharge to real magnet damage, including during bus overload. Recalculate the impact site as the torus moves, illuminate the damaged shoe and extend the pinch along the plasma loop.
+    - Keep the Helion console below the toolbar and confine scrolling to the control list instead of the shared HUD.
+    - Run all four burners continuously at partial loads. Meter heat and fuel from real cell consumption. Surplus heat at the temperature limit is lost, not stored; the burner does not pause.
+    - Centre both blue light layers on each shaft and double their size. Slow the crane to quarter speed with half-second stops for pickup and insertion.
+    - Treat Clear socket as a command, not a physical rack. Ignore missing highlights, stale controls and invalid layout actions. Animate an actual transfer when changing presets.
+    - Invalidate stale undo on shared edits, report interrupted passages, and allow inspected cleanup after an incomplete hall build.
+    - Keep only validated layout fields in blueprints and settle measured fuel bonuses at settings changes. Correct the deuterium trial description.
+  Changes:
+    - Replace the showroom and simulator with direct socket selection, personal neighbour highlights, rod racks, a travelling crane and one-step undo inside the three working reactors.
+    - Choose automatic, economy or manual control. Apply a researched layout or save your own per reactor tier. Monitor status lamps on the shell and load-dependent light at each assembly.
+    - Standard reactor items now place native 5x5, 7x7 and 9x9 vessels with eight corner ports, native fuel, burnt output, circuits and neighbour bonuses.
+    - Park the crane at the north end. Start and stop reactors from the pool panel. Play the original start cue and fade in the blue glow at 4.0–4.5 seconds before enabling the burner.
+    - Tune 7/19/37 sockets, cooling, reflectors and automatic or manual rod banks. Preview layout gains, then choose heat or fuel economy. Copy the configuration with blueprints.
+    - Enter from any reachable side, use the pool controls anywhere inside, and cross to connected galleries. Drones illustrate changes without blocking operation.
+    - Fixed admission of the three working reactors at the hall doors and from their panels. Factorissimo is required for the visit service.
+    - Replaced the original reactor geometry in place, removed duplicate MK blocks, service equipment and old save support. All three trial sites use the same reactors as freeplay.
+    - Repacked 54 PNGs with pingo, preserving sheet dimensions and retaining originals for rejected candidates.
+  Features:
+    - Original exhibition sprites and personal operator-console frontend: 7/19/37 sockets, shift desk, layout bench, hall, fleet and fusion ring.
+    - Working MK I: accounted heat, real fuel and spent cells, electrically powered drive, protection, and a native heat-exchanger/turbine chain.
+    - Added a live duty log, one-batch layout replay and optional MK I proving-ground scenario. The earlier exhibition remains a separate training mode.
+    - Working units open an observation bridge showing their real layout and fuel loading. The visit is optional; mineability, permissions, and evacuation follow the visitor and the outside reactor.
+    - Added working MK II with 19 sockets, independent A/B setpoints and one physical equipment bay for a heat buffer, powered refueller or native reserve pump.
+    - Construction blueprints carry configurations only; new reactors start cold and empty, without generators, visitors or historical state.
+    - MK III adds 37 sockets, independently fuelled sections, rolling maintenance and a dedicated proving ground.
+    - Added live fleet dispatch, scoped base/peak/hold-out roles, shared turbine metering and optional circuit setpoint authority.
+    - Replaced the fusion training loop with a procedural plasma viewport, operator controls, independent fault cues and a latched protection display.
+    - Both gates lead to the same reactor gallery. A private, researchable crew moves cassettes between the magazine and the 7/19/37 shafts; the deck console and read-only monitor follow the real unit. Start cue precedes blue light (4.0 to 4.5 s), then thermal ramp.
+    - Fusion remains a personal trainer: both dome gates now lead to a walkable magnetic chamber with procedural plasma; it has no fission pool or rod magazines.
+    - Reactor galleries and the dry dome now use the public Factorissimo external-room service. Nuclear keeps the real block, instruments, cassette custody, drones and personal fusion model; Factorissimo owns plots, both doors, permissions, return and evacuation.
+  Optimizations:
+    - Skip fuel and output port lookups during inactive reactor samples. Cooling, state, art and sample timing are unchanged.
+    - Check the reactor's sampling phase before touching its entity in the 30-tick sweep; keep the same sample ticks and order.
+    - Skip absent refit and ignition registries; resolve a reactor during per-tick gallery updates only when its room can be drawn. Keep lazy initialization of old bridge records on the first visit.
+  Graphics:
+    - Paranoidal: Recompress 12 further graphics sheets losslessly without changing their layout.
+    - Paranoidal: Recompress the imprint sprite sheet losslessly.
+    - Paranoidal: Share the identical cassette and channel icon image without changing the GUI sprite IDs or the ready signal.
+    - Unified vanilla-family 5/7/9-tile casings and two gate overlays. Fusion uses the RFP dome.
+    - Rebuilt the hall with repeating native floor and basin tiles, a recognizable roboport, two steel chests and a combinator console. Removed room-sized textures and unused concept/pre-rendered graphics.
+    - Separate GUI artwork from world shadow layers; the atlas shows current equipment icons and the standard shaft plan.
+    - MK III trial: native four-direction exchanger with donor body art and a labeled static cooling-tower exhibit.
+  Bugfixes:
+    - Rebase compatible queued section refits and reject stale requests before isolation.
+    - Retire fleet orders and section templates with their owners; keep unsent fleet orders through panel resize.
+    - Accept every quality of correctly placed socket equipment and publish empty-rig and refit readiness codes (16 and 17).
+    - Fix a configuration-change crash when a save still contains the standalone gallery state. Existing Factorissimo rooms and visits are preserved; standalone galleries are not imported.
+    - Gallery cleanup matches the exact room and approved objects. A partial build is not reopened as a finished room. Dome console actions remain tied to the operator's physical visit; the independent personal desk is unchanged.
+    - Cold mechanical refits can run after a manual shutdown without resetting protection. Messages distinguish active heat, a latched fault and section maintenance.
+    - Applying or editing a live layout keeps the panel and its position; added two-shaft swaps, undo and an estimated thermal limit for the draft.
+    - Keep one live window and a fixed scroll viewport across tabs, menus, report views and maintenance actions. Section controls follow the selected section.
+  Locale:
+    - Named the reactor drive in the electric network consumption tooltip in English and Russian.
+    - Added the agreed Russian catalogue name and description.
+  Changes:
+    - Randomize and submit a layout using existing fittings; on a running MK III the request is limited to the selected section and uses the ordinary maintenance queue.
+    - Give production blocks persistent player-facing serial numbers instead of engine entity IDs.
+    - New galleries use separate plots on the room service's shared surface; legacy halls are not imported.
+    - Slow service-drone flights fivefold and interpolate the visible motion every tick; pickup and insertion keep their existing timing.
+    - Updated the procedural plasma with depth shading and per-tick filament motion while retaining the five-tick simulation step. Added trim and extraction controls and two 24-second sustained-power trials.
+    - Reactor controls in galleries recheck the current visit and instrument reach. Delayed room notifications no longer release a newer visit or its mining interlock; asynchronous door refusals update the open panel.
+    - Removed the independent Nuclear room allocator and travel fallback. Without a compatible service the outside reactor, refit, fleet controls and personal trainer remain available, while hall entry reports the unavailable service.

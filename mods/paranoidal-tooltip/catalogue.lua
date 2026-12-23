@@ -2280,9 +2280,6 @@ bob-laser-robot-entity
 ]],
   },
   ["constant-combinator"] = {
-    ["Paranoidal-Nuclear"] = [[
-pnuc-station-terminal
-]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-overlay-controller
 ]],
@@ -2351,10 +2348,6 @@ bob-construction-robot-5
 bi-wooden-chest-giga
 bi-wooden-chest-huge
 bi-wooden-chest-large
-]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-mk1-inlet
-pnuc-mk1-outlet
 ]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-eject-chest-factory-1
@@ -6139,9 +6132,6 @@ display-panel
     ["ElectricResistance2"] = [[
 hidden-electric-resistance
 ]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-mk1-drive
-]],
     ["Paranoidal-Protomolecule-Beast"] = [[
 beast-wire-resistance
 ]],
@@ -9124,19 +9114,11 @@ half-diagonal-rail
 ]],
   },
   ["heat-interface"] = {
-    ["Paranoidal-Nuclear"] = [[
-pnuc-mk1-core
-pnuc-mk2-core
-pnuc-mk3-core
-]],
     ["base"] = [[
 heat-interface
 ]],
   },
   ["heat-pipe"] = {
-    ["Paranoidal-Nuclear"] = [[
-pnuc-mk2-buffer
-]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-heat-dummy-connector
 ]],
@@ -9923,27 +9905,6 @@ electronics-machine-5
 ]],
     ["OreRadar"] = [[
 ore-radar
-]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-buffer
-pnuc-console
-pnuc-fusion
-pnuc-heater
-pnuc-loader
-pnuc-mixer
-pnuc-mk1
-pnuc-mk1-core
-pnuc-mk1-inlet
-pnuc-mk1-outlet
-pnuc-mk2
-pnuc-mk2-backup
-pnuc-mk2-buffer
-pnuc-mk2-core
-pnuc-mk2-loader
-pnuc-mk3
-pnuc-mk3-core
-pnuc-pump
-pnuc-station-terminal
 ]],
     ["Paranoidal-Rampant"] = [[
 crystal-drain-pole-rampant
@@ -13690,9 +13651,6 @@ proxy-container
     ["JunkTrain3"] = [[
 scrap-fluid-pump
 ]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-mk2-backup
-]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-inside-pump-input
 factory-inside-pump-output
@@ -14594,17 +14552,6 @@ electronics-machine-5
 ]],
     ["OreRadar"] = [[
 ore-radar
-]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-mk1-core
-pnuc-mk1-inlet
-pnuc-mk1-outlet
-pnuc-mk2-backup
-pnuc-mk2-buffer
-pnuc-mk2-core
-pnuc-mk2-loader
-pnuc-mk3-core
-pnuc-station-terminal
 ]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-1
@@ -19127,25 +19074,6 @@ ic-refine-item-pipe-straight
 ic-refine-item-pistol
 ic-refine-item-planetary-data
 ic-refine-item-plaswall
-ic-refine-item-pnuc-buffer
-ic-refine-item-pnuc-console
-ic-refine-item-pnuc-fusion
-ic-refine-item-pnuc-heater
-ic-refine-item-pnuc-loader
-ic-refine-item-pnuc-mixer
-ic-refine-item-pnuc-mk1
-ic-refine-item-pnuc-mk1-core
-ic-refine-item-pnuc-mk1-inlet
-ic-refine-item-pnuc-mk1-outlet
-ic-refine-item-pnuc-mk2
-ic-refine-item-pnuc-mk2-backup
-ic-refine-item-pnuc-mk2-buffer
-ic-refine-item-pnuc-mk2-core
-ic-refine-item-pnuc-mk2-loader
-ic-refine-item-pnuc-mk3
-ic-refine-item-pnuc-mk3-core
-ic-refine-item-pnuc-pump
-ic-refine-item-pnuc-station-terminal
 ic-refine-item-poison-capsule
 ic-refine-item-power-switch
 ic-refine-item-ppd-load-bank
@@ -21680,25 +21608,6 @@ pistol-recycling
 planetary-data-recycling
 plastic-bar-recycling
 plaswall-recycling
-pnuc-buffer-recycling
-pnuc-console-recycling
-pnuc-fusion-recycling
-pnuc-heater-recycling
-pnuc-loader-recycling
-pnuc-mixer-recycling
-pnuc-mk1-core-recycling
-pnuc-mk1-inlet-recycling
-pnuc-mk1-outlet-recycling
-pnuc-mk1-recycling
-pnuc-mk2-backup-recycling
-pnuc-mk2-buffer-recycling
-pnuc-mk2-core-recycling
-pnuc-mk2-loader-recycling
-pnuc-mk2-recycling
-pnuc-mk3-core-recycling
-pnuc-mk3-recycling
-pnuc-pump-recycling
-pnuc-station-terminal-recycling
 poison-capsule-recycling
 power-armor-mk2-recycling
 power-armor-recycling
@@ -23081,7 +22990,6 @@ sand-big-rock-tan
 sand-big-rock-white
 ]],
     ["Paranoidal-Nuclear"] = [[
-pnuc-art-hall-cabinet
 pnuc-art-tower
 ]],
     ["angelsrefining"] = [[
@@ -23164,21 +23072,8 @@ simple-entity-with-force
 mirv-target
 ]],
     ["Paranoidal-Nuclear"] = [[
-pnuc-buffer
-pnuc-console
-pnuc-fusion
-pnuc-gallery-console
-pnuc-gallery-dock
-pnuc-gallery-monitor
 pnuc-gallery-rack
-pnuc-heater
-pnuc-loader
-pnuc-mixer
-pnuc-mk1
-pnuc-mk2
-pnuc-mk2-loader
-pnuc-mk3
-pnuc-pump
+pnuc-gallery-shaft
 ]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-specialization-efficiency
@@ -24699,10 +24594,6 @@ beast-tripod-pickup-tower-3
 beast-tripod-pickup-tower-3-walled
 beast-tripod-pickup-tower-4
 beast-tripod-pickup-tower-4-walled
-beast-tripod-pnuc-mk1-inlet
-beast-tripod-pnuc-mk1-inlet-walled
-beast-tripod-pnuc-mk1-outlet
-beast-tripod-pnuc-mk1-outlet-walled
 beast-tripod-repair-turret
 beast-tripod-repair-turret-walled
 beast-tripod-requester-chest
@@ -25513,12 +25404,6 @@ multiple-unit-train-control
 ]],
     ["OreRadar"] = [[
 ore-radar
-]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-gallery-crew-2
-pnuc-gallery-crew-3
-pnuc-mk2
-pnuc-mk3
 ]],
     ["Paranoidal-factorissimo-4"] = [[
 factory-architecture-t1
@@ -31267,15 +31152,6 @@ bm_fake_human_sniper_9-corpse
 bm_fake_human_ultimate_boss_cannon_20-corpse
 character-corpse
 minime_generic_corpse
-]],
-    ["Paranoidal-Nuclear"] = [[
-pnuc-fuel
-pnuc-heat
-pnuc-limit
-pnuc-order
-pnuc-order-valid
-pnuc-ready
-pnuc-trip
 ]],
     ["Paranoidal-Rampant"] = [[
 demolisherAttack-warning-rampant
