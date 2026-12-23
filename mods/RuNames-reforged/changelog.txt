@@ -1,7 +1,12 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-30
+  Bugfixes:
+    - Keep focus with the current window when a rename dialog is superseded. Finish only the dialog that submitted the name, even if a rename listener has opened another one.
+    - Reject foreign targets and stale controls, close invalid dialogs and retain the draft when the object was renamed elsewhere. Cancelling a random preview no longer marks the name as issued.
+    - Respect disabled name sets for hotkeys and show the reason when none are available.
   Optimizations:
+    - Cache eligible lists by entity type until a setting changes. Use original name arrays and build cumulative weights only for weighted lists.
     - Reuse the read-only backer list and skip settings for name sets that cannot supply the entity type. Keep random choices in order.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

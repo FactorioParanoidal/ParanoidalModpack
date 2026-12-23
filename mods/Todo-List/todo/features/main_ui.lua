@@ -36,13 +36,14 @@ function todo.minimize_main_frame(player)
             todo.destroy_clean_confirm_dialog(player)
         end
 
-        -- if other dialog open, set it to opened
+        -- Never replace a different mod's newly opened GUI on a close event.
+        if player.opened then return true end
         local dialog = todo.get_add_dialog(player)
         if (dialog) then
             player.opened = dialog
             return true
         end
-        dialog = todo.get_edit_dialog(player)
+        dialog = todo.get_edit_dialog(player) or todo.get_edit_subtask_dialog(player)
         if (dialog) then
             player.opened = dialog
             return true
@@ -67,7 +68,7 @@ function todo.maximize_main_frame(player)
     player.set_shortcut_toggled("todo-toggle-ui-shortcut", true)
 
     if not todo.get_main_frame(player) then
-        frame = todo.create_maximized_frame(player)
+        local frame = todo.create_maximized_frame(player)
         player.opened = frame
         return true
     end
@@ -75,9 +76,22 @@ function todo.maximize_main_frame(player)
 end
 
 function todo.update_main_task_list_for_everyone()
+    -- Destructive confirmations are for the shared list as last displayed.
+    -- Searching, expanding and other per-player redraws bypass this revision.
+    storage.todo.revision = (storage.todo.revision or 0) + 1
     for _, player in pairs(game.players) do
         todo.refresh_task_table(player)
     end
+end
+
+-- string.lower only covers ASCII in the game. Map the two-byte UTF-8
+-- sequence of each Russian capital explicitly, leaving other scripts intact.
+local russian = {["Ё"] = "ё"}
+for byte = 144, 175 do
+    russian[string.char(208, byte)] = byte < 160 and string.char(208, byte + 32) or string.char(209, byte - 32)
+end
+function todo.fold_search(text)
+    return (string.lower(text):gsub("\208[\129\144-\175]", russian))
 end
 
 local function matching_tasks(tasks, search_term)
@@ -107,7 +121,7 @@ function todo.refresh_task_table(player, search_term)
     end
 
     if search_term ~= "" then
-        search_term = string.lower(search_term)
+        search_term = todo.fold_search(search_term)
     end
 
     todo.update_current_task_label(player)
@@ -118,6 +132,7 @@ function todo.refresh_task_table(player, search_term)
     end
 
     local task_table = todo.get_task_table(player)
+    if not task_table then return end
     local children = task_table.children
     for i = #children, task_table.column_count + 1, -1 do
         children[i].destroy()
@@ -239,8 +254,8 @@ function todo.task_matches_search(task, search_term)
     if not search_term or search_term == "" then
         return true
     end
-    return string.find(string.lower(task.title or ""), search_term, 1, true) ~= nil or
-           string.find(string.lower(task.task or ""), search_term, 1, true) ~= nil or
+    return string.find(todo.fold_search(task.title or ""), search_term, 1, true) ~= nil or
+           string.find(todo.fold_search(task.task or ""), search_term, 1, true) ~= nil or
            (task.subtasks ~= nil and todo.subtasks_match_search(task.subtasks, search_term))
 end
 
@@ -253,7 +268,7 @@ function todo.subtasks_match_search(subtasks, search_term)
     -- Check open subtasks
     if subtasks.open then
         for _, subtask in ipairs(subtasks.open) do
-            if string.find(string.lower(subtask.task or ""), search_term, 1, true) then
+            if string.find(todo.fold_search(subtask.task or ""), search_term, 1, true) then
                 return true
             end
         end
@@ -262,7 +277,7 @@ function todo.subtasks_match_search(subtasks, search_term)
     -- Check completed subtasks
     if subtasks.done then
         for _, subtask in ipairs(subtasks.done) do
-            if string.find(string.lower(subtask.task or ""), search_term, 1, true) then
+            if string.find(todo.fold_search(subtask.task or ""), search_term, 1, true) then
                 return true
             end
         end

@@ -60,7 +60,7 @@ function todo.next_task_id()
     return storage.todo.next_id - 1
 end
 
-function todo.save_task_to_open_list(task, should_add_to_top)
+function todo.save_task_to_open_list(task, should_add_to_top, defer_refresh)
     todo.log(task, "Saving task: ")
 
     local add_index = 1
@@ -70,7 +70,7 @@ function todo.save_task_to_open_list(task, should_add_to_top)
 
     table.insert(storage.todo.open, add_index, task)
 
-    todo.update_export_dialog_button_state()
+    if not defer_refresh then todo.update_export_dialog_button_state() end
 
     return task
 end

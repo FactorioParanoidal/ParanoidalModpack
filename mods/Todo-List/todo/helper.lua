@@ -82,6 +82,7 @@ end
   @return false if subtask is open, true if completed
 ]]--
 function todo.get_subtask_by_id(task, id)
+    if not (task and task.subtasks) then return end
     for _, subtask in pairs(task.subtasks.open) do
         if (subtask.id == id) then
             return subtask, false
@@ -104,7 +105,19 @@ function todo.is_auto_assign(player)
 end
 
 function todo.get_window_height(player)
-    return settings.get_player_settings(player)["todolist-window-height"].value
+    local requested = settings.get_player_settings(player)["todolist-window-height"].value
+    local room = math.floor(player.display_resolution.height / player.display_scale) - 200
+    return math.max(96, math.min(requested, room))
+end
+
+function todo.resize_lists(player)
+    local frame, export = todo.get_main_frame(player), todo.get_export_dialog(player)
+    if not frame and not export then return end
+    local height = todo.get_window_height(player)
+    if frame and frame.todo_scroll_pane then frame.todo_scroll_pane.style.height = height end
+    if export and export.todo_export_dialog_scroll_pane then
+        export.todo_export_dialog_scroll_pane.style.height = math.floor(height / 2)
+    end
 end
 
 function todo.show_completed_tasks(player)

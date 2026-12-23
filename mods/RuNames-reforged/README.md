@@ -7,7 +7,8 @@ Paranoidal mod that replaces Name Lists 2.2.0, Russian Station Names 9.2.0 (Russ
 - Entity types with a backer name in Factorio 2.0: train stops, locomotives, labs, radars, roboports.
 - `on_built_entity`: a ghost with an empty name gets a name (names from blueprints and undo are kept, robots build the entity with the ghost's name); a built entity is renamed only if its name is an engine backer name (`game.backer_names`).
 - `script_raised_built`: the same rule for entities created by other mods' scripts; with the backer set enabled, backer names are kept there.
-- Ctrl+N (`runames-random-name`): new random name for the selected entity. Ctrl+R (`runames-rename`): rename window.
+- Ctrl+N (`runames-random-name`): new random name for the selected entity. Ctrl+R (`runames-rename`): rename window. Both act only on the player's force and viewed surface. Without an enabled matching set, random selection leaves the name alone.
+- Previewing a random name does not reserve it. If someone renames the target while the dialog is open, reset loads the new name and a second save explicitly overwrites it.
 - Every enabled set that has a list for the entity type has an equal chance; a name already given (`storage.used`) is rerolled up to 10 times.
 
 ## Name sets

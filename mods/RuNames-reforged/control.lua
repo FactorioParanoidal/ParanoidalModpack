@@ -1,364 +1,214 @@
--- RuNames-reforged: русские имена для станций, локомотивов, лабораторий, радаров и дронстанций.
--- Объединяет Namelists, RussianStations2 и Renamer: автоимя при постройке, Ctrl+N и окно Ctrl+R.
-
-local sets = require("sets")
-
--- Типы с backer_name в Factorio 2.0 (LuaEntity::backer_name).
-local NAMED_TYPES = {
-  ["train-stop"] = true,
-  ["locomotive"] = true,
-  ["lab"] = true,
-  ["radar"] = true,
-  ["roboport"] = true,
-}
-
--- Сколько раз перевыбирать имя, если оно уже выдавалось.
-local MAX_TRIES = 10
-
--- Списки собираются при загрузке скрипта из файлов наборов; в storage хранится только выданное.
--- Элемент списка: строка или {строка, вес}. В строке "{@пул}" заменяется словом из pools набора,
--- "{@^пул}" — тем же словом с заглавной буквы, "{N-M}" — числом от N до M (с ведущими нулями,
--- если N записано с нулём впереди).
-local compiled = {}
-for _, set in ipairs(sets) do
-  if set.module then
-    local source = require(set.module)
-    local lists = {}
-    for entity_type in pairs(NAMED_TYPES) do
-      local list = source[entity_type]
-      if list and #list > 0 then
-        local items, cumulative, total = {}, {}, 0
-        for index, entry in ipairs(list) do
-          local text, weight = entry, 1
-          if type(entry) == "table" then
-            text, weight = entry[1], entry[2]
-          end
-          total = total + weight
-          items[index] = text
-          cumulative[index] = total
-        end
-        lists[entity_type] = {
-          items = items,
-          cumulative = cumulative,
-          total = total,
-          uniform = (total == #items),
-          pools = source.pools or {},
-        }
-      end
-    end
-    compiled[set.id] = lists
-  end
-end
-
--- Заглавные буквы для первой буквы слова (string.upper не меняет кириллицу).
-local UPPER = {}
-do
-  local lower_chars, upper_chars = {}, {}
-  for char in ("абвгдеёжзийклмнопрстуфхцчшщъыьэюя"):gmatch("[\192-\255][\128-\191]*") do
-    lower_chars[#lower_chars + 1] = char
-  end
-  for char in ("АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"):gmatch("[\192-\255][\128-\191]*") do
-    upper_chars[#upper_chars + 1] = char
-  end
-  for index, char in ipairs(lower_chars) do
-    UPPER[char] = upper_chars[index]
-  end
-end
-
-local function capitalize(word)
-  local first, rest = word:match("^([\192-\255][\128-\191]*)(.*)$")
-  if first and UPPER[first] then
-    return UPPER[first] .. rest
-  end
-  return word:sub(1, 1):upper() .. word:sub(2)
-end
-
-local function expand(text, pools)
-  if not text:find("{", 1, true) then
-    return text
-  end
-  text = text:gsub("{@(%^?)([%w_]+)}", function(caret, pool_name)
-    local pool = pools[pool_name]
-    local word = pool[math.random(#pool)]
-    if caret ~= "" then
-      return capitalize(word)
-    end
-    return word
-  end)
-  text = text:gsub("{(%d+)%-(%d+)}", function(low, high)
-    local value = math.random(tonumber(low), tonumber(high))
-    if #low > 1 and low:sub(1, 1) == "0" then
-      return string.format("%0" .. #low .. "d", value)
-    end
-    return tostring(value)
-  end)
-  return text
-end
-
--- The backer list is read-only. Share its original order with the membership lookup.
-local backers
-local function backer_names()
-  if not backers then backers = game.backer_names end
-  return backers
-end
-
-local function random_backer_name()
-  local names = backer_names()
-  return names[math.random(#names)]
-end
-
-local function roll(set, entity_type)
-  if set.backer then
-    return random_backer_name()
-  end
-  local list = compiled[set.id][entity_type]
-  local index
-  if list.uniform then
-    index = math.random(#list.items)
-  else
-    local target = math.random(list.total)
-    local low, high = 1, #list.cumulative
-    while low < high do
-      local middle = math.floor((low + high) / 2)
-      if list.cumulative[middle] < target then
-        low = middle + 1
-      else
-        high = middle
-      end
-    end
-    index = low
-  end
-  return expand(list.items[index], list.pools)
-end
-
-local function enabled_sets(entity_type)
-  local result = {}
-  for _, set in ipairs(sets) do
-    if (set.backer or compiled[set.id][entity_type]) and settings.global["runames-set-" .. set.id].value then
-      result[#result + 1] = set
-    end
-  end
-  return result
-end
-
--- Каждый включённый набор, где есть список для типа, выбирается с равным шансом.
--- Возвращает nil, если подходящих наборов нет.
-local function pick_name(entity_type)
-  local candidates = enabled_sets(entity_type)
-  if #candidates == 0 then
-    return nil
-  end
-  local used = storage.used
-  local name
-  for _ = 1, MAX_TRIES do
-    name = roll(candidates[math.random(#candidates)], entity_type)
-    if not used[name] then
-      break
-    end
-  end
-  used[name] = true
-  return name
-end
-
+local names = require("generator")
+local events = defines.events
 local function inner_type(entity)
-  if entity.type == "entity-ghost" then
-    return entity.ghost_type
-  end
-  return entity.type
+  return entity.type == "entity-ghost" and entity.ghost_type or entity.type
 end
 
-local backer_lookup = nil
-local function is_backer_name(name)
-  if not backer_lookup then
-    backer_lookup = {}
-    for _, backer in pairs(backer_names()) do
-      backer_lookup[backer] = true
-    end
-  end
-  return backer_lookup[name] == true
-end
-
--- Призрак получает имя, только если оно пустое: имена из чертежей и отмены сохраняются,
--- а робот строит сущность уже с именем призрака. Готовая сущность переименовывается,
--- только если движок выдал ей имя спонсора.
-local function auto_name(entity, from_script)
-  if not (entity and entity.valid) then
-    return
-  end
-  local entity_type = inner_type(entity)
-  if not NAMED_TYPES[entity_type] then
-    return
-  end
-  if entity.type == "entity-ghost" then
-    if entity.backer_name ~= "" then
-      return
-    end
-  elseif not is_backer_name(entity.backer_name) then
-    return
-  elseif from_script and settings.global["runames-set-backer"].value then
-    return
-  end
-  local name = pick_name(entity_type)
+local function assign(entity, name)
   if name then
     entity.backer_name = name
+    storage.used[name] = true
   end
 end
 
-local function init_storage()
-  storage.used = storage.used or {}
-  storage.renamer = storage.renamer or {}
+-- Respect the name supplied by a blueprint, undo or MU replacement. Robots
+-- revive a named ghost without a second roll.
+local function auto_name(entity, scripted)
+  if not (entity and entity.valid) then return end
+  local kind = inner_type(entity)
+  if not names.supported[kind] then return end
+  if entity.type == "entity-ghost" then
+    if entity.backer_name ~= "" then return end
+  elseif scripted and settings.global["runames-set-backer"].value then return
+  elseif not names.is_backer(entity.backer_name) then return end
+  assign(entity, names.pick(kind))
 end
-
-script.on_init(init_storage)
-script.on_configuration_changed(init_storage)
-
-local built_filters = {}
-local script_filters = {}
-for entity_type in pairs(NAMED_TYPES) do
-  built_filters[#built_filters + 1] = {filter = "type", type = entity_type}
-  built_filters[#built_filters + 1] = {filter = "ghost_type", type = entity_type}
-  script_filters[#script_filters + 1] = {filter = "type", type = entity_type}
+local built, scripted = {}, {}
+for _, kind in ipairs(names.types) do
+  built[#built + 1] = {filter = "type", type = kind}
+  built[#built + 1] = {filter = "ghost_type", type = kind}
+  scripted[#scripted + 1] = {filter = "type", type = kind}
 end
-
-script.on_event(defines.events.on_built_entity, function(event)
-  auto_name(event.entity, false)
-end, built_filters)
-
--- Сущности, созданные скриптами других модов: движок выдал им имя спонсора.
-script.on_event(defines.events.script_raised_built, function(event)
+script.on_event(events.on_built_entity, function(event) auto_name(event.entity, false) end, built)
+script.on_event(events.script_raised_built, function(event)
   if event.mod_name == "MultipleUnitTrainControl-reforged" and event.mutc_name_restored == true then return end
   auto_name(event.entity, true)
-end, script_filters)
+end, scripted)
+script.on_event(events.on_runtime_mod_setting_changed, function(event)
+  if event.setting:sub(1, 12) == "runames-set-" then names.reset() end
+end)
 
--- Ctrl+N: новое случайное имя для сущности под курсором.
+-- Remote view is allowed on the viewed surface. The selected object is not
+-- itself proof of ownership and can change force while a dialog is open.
+local function editable(player, entity)
+  if not (player and player.valid and entity and entity.valid and player.force == entity.force
+    and player.surface == entity.surface and player.controller_type ~= defines.controllers.spectator
+    and names.supported[inner_type(entity)] and entity.supports_backer_name()) then return false end
+  local group = player.permission_group
+  if group then
+    local actions = defines.input_action
+    if actions.gui_text_changed and not group.allows_action(actions.gui_text_changed) then return false end
+    if inner_type(entity) == "train-stop" and actions.change_train_stop_station
+      and not group.allows_action(actions.change_train_stop_station) then return false end
+  end
+  return true
+end
+local function random_name(player, entity)
+  local result = names.pick(inner_type(entity))
+  if not result then player.print({"runames-gui.no-sets"}) end
+  return result
+end
 script.on_event("runames-random-name", function(event)
   local player = game.get_player(event.player_index)
   local entity = player and player.selected
-  if entity and entity.valid and entity.supports_backer_name() then
-    entity.backer_name = pick_name(inner_type(entity)) or random_backer_name()
-  end
+  if editable(player, entity) then assign(entity, random_name(player, entity)) end
 end)
 
--- Ctrl+R: окно переименования (бывший мод Renamer).
-local function close_gui(player)
-  local frame = player.gui.screen.runames_frame
-  if frame then
-    frame.destroy()
+local function own_frame(player)
+  local frame = player and player.gui.screen.runames_frame
+  if frame and frame.valid and frame.get_mod() == script.mod_name then return frame end
+end
+local function input(frame)
+  local row = frame and frame.runames_content_flow
+  return row and row.runames_textfield
+end
+local function release(index)
+  local state = storage.dialogs[index]
+  if state then
+    local editors = storage.watchers[state.registration]
+    if editors then
+      editors[index] = nil
+      if not next(editors) then storage.watchers[state.registration] = nil end
+    end
+    storage.dialogs[index] = nil
   end
-  storage.renamer[player.index] = nil
+  storage.renamer[index] = nil
 end
-
-local function target_of(player)
-  local target = storage.renamer[player.index]
-  if target and target.valid then
-    return target
+local function close(index)
+  release(index)
+  local player = game.get_player(index)
+  local frame = own_frame(player)
+  if frame then frame.destroy() end
+end
+local function watch(index, entity)
+  local id = script.register_on_object_destroyed(entity)
+  local editors = storage.watchers[id] or {}
+  editors[index], storage.watchers[id] = true, editors
+  storage.renamer[index] = entity
+  storage.dialogs[index] = {registration = id, original = entity.backer_name}
+end
+local function initialize()
+  names.reset()
+  storage.used = storage.used or {}
+  storage.renamer = storage.renamer or {}
+  storage.dialogs, storage.watchers = {}, {}
+  -- Retain valid saved rename fields, including old dialogs whose opened
+  -- element was the text field. Do not silently commit a stale edit.
+  for index, entity in pairs(storage.renamer) do
+    local player = game.get_player(index)
+    if editable(player, entity) and input(own_frame(player)) then watch(index, entity) else close(index) end
   end
 end
+script.on_init(initialize)
+script.on_configuration_changed(initialize)
+script.on_event(events.on_object_destroyed, function(event)
+  local editors = storage.watchers[event.registration_number]
+  if not editors then return end
+  storage.watchers[event.registration_number] = nil
+  for index in pairs(editors) do close(index) end
+end)
+script.on_event({events.on_player_changed_force, events.on_player_changed_surface, events.on_player_left_game}, function(event)
+  if storage.renamer[event.player_index] then close(event.player_index) end
+end)
+script.on_event(events.on_player_removed, function(event) release(event.player_index) end)
 
-local function textfield_of(player)
-  local frame = player.gui.screen.runames_frame
-  return frame and frame.runames_content_flow.runames_textfield
+local function focus(field, text)
+  if text then field.text = text end
+  field.select_all()
+  field.focus()
 end
-
-local function open_gui(player, entity)
-  close_gui(player)
-  storage.renamer[player.index] = entity
-  local frame = player.gui.screen.add{type = "frame", name = "runames_frame", direction = "vertical"}
+local function open(player, target)
+  local screen = player.gui.screen
+  local previous = own_frame(player)
+  if screen.runames_frame and not previous then return end
+  if player.opened_gui_type == defines.gui_type.custom then
+    local current = player.opened
+    if not previous or (current ~= previous and current ~= input(previous)) then return end
+  end
+  close(player.index)
+  if not editable(player, target) then return end
+  local frame = screen.add{type = "frame", name = "runames_frame", direction = "vertical"}
   frame.style.bottom_padding = 4
   local title = frame.add{type = "flow", name = "runames_titlebar_flow", style = "runames_titlebar_flow"}
   local label = title.add{type = "label", style = "frame_title", caption = {"runames-gui.title"}}
   label.drag_target = frame
   local filler = title.add{type = "empty-widget", style = "draggable_space_header"}
-  filler.style.horizontally_stretchable = true
-  filler.style.natural_height = 24
-  filler.style.right_margin = 7
-  filler.style.left_margin = 7
+  filler.style.horizontally_stretchable, filler.style.natural_height = true, 24
+  filler.style.right_margin, filler.style.left_margin = 7, 7
   filler.drag_target = frame
   title.add{type = "sprite-button", name = "runames_cancel", sprite = "utility/close",
     style = "frame_action_button", tooltip = {"runames-gui.cancel"}}
-  local content = frame.add{type = "flow", name = "runames_content_flow"}
-  content.style.vertical_align = "center"
-  local shuffle = content.add{type = "sprite-button", name = "runames_random", sprite = "utility/shuffle",
-    style = "tool_button", tooltip = {"runames-gui.random"}}
-  shuffle.style.top_margin = 1
-  local reset = content.add{type = "sprite-button", name = "runames_reset", sprite = "utility/refresh",
-    style = "tool_button", tooltip = {"runames-gui.reset"}}
-  reset.style.top_margin = 1
-  local textfield = content.add{type = "textfield", name = "runames_textfield", style = "stretchable_textfield",
-    icon_selector = true, text = entity.backer_name}
-  local commit = content.add{type = "sprite-button", name = "runames_commit", sprite = "utility/enter",
-    style = "item_and_count_select_confirm", tooltip = {"runames-gui.commit"}}
-  commit.style.top_margin = 1
-  textfield.select_all()
-  textfield.focus()
+  local row = frame.add{type = "flow", name = "runames_content_flow"}
+  row.style.vertical_align = "center"
+  local function button(action, sprite, style)
+    local element = row.add{type = "sprite-button", name = "runames_" .. action, sprite = "utility/" .. sprite,
+      style = style or "tool_button", tooltip = {"runames-gui." .. action}}
+    element.style.top_margin = 1
+  end
+  button("random", "shuffle")
+  button("reset", "refresh")
+  local field = row.add{type = "textfield", name = "runames_textfield", style = "stretchable_textfield",
+    icon_selector = true, text = target.backer_name}
+  button("commit", "enter", "item_and_count_select_confirm")
+  watch(player.index, target)
   frame.force_auto_center()
-  player.opened = textfield
+  player.opened = frame
+  -- Opening the frame can synchronously hand focus to another window.
+  if not (player.valid and frame.valid and own_frame(player) == frame) then return end
+  if player.opened ~= frame or not field.valid or not editable(player, target) then close(player.index); return end
+  focus(field)
 end
-
-local function commit_rename(player)
-  local target = target_of(player)
-  local textfield = textfield_of(player)
-  if target and textfield then
-    target.backer_name = textfield.text
-  end
-  close_gui(player)
-end
-
-local function set_text(player, text)
-  local textfield = textfield_of(player)
-  if not textfield then
-    return
-  end
-  if text then
-    textfield.text = text
-  end
-  textfield.select_all()
-  textfield.focus()
-end
-
 script.on_event("runames-rename", function(event)
   local player = game.get_player(event.player_index)
-  if not player then
+  if player then open(player, player.selected) end
+end)
+
+local function handle(event)
+  local element = event.element
+  if not (element and element.valid and element.name:sub(1, 8) == "runames_" and element.get_mod() == script.mod_name) then return end
+  local index, action = event.player_index, element.name
+  local player = game.get_player(index)
+  local frame = own_frame(player)
+  if not frame then return end
+  local field = input(frame)
+  if event.name == events.on_gui_closed then
+    if element == frame or element == field then close(index) end
     return
   end
-  close_gui(player)
-  local entity = player.selected
-  if entity and entity.valid and entity.supports_backer_name() then
-    open_gui(player, entity)
+  if action == "runames_cancel" and element.parent == frame.runames_titlebar_flow then close(index); return end
+  if not field or element.parent ~= field.parent then return end
+  if event.name == events.on_gui_confirmed then
+    if element ~= field then return end
+    action = "runames_commit"
+  elseif action ~= "runames_commit" and action ~= "runames_random" and action ~= "runames_reset" then return end
+  local state, target = storage.dialogs[index], storage.renamer[index]
+  if not state or not editable(player, target) then close(index); return end
+  if action == "runames_reset" then
+    state.original, state.preview = target.backer_name, nil
+    focus(field, state.original)
+  elseif action == "runames_random" then
+    local name = random_name(player, target)
+    if name then state.preview = name; focus(field, name) end
+  elseif target.backer_name ~= state.original and target.backer_name ~= field.text then
+    -- Keep the draft and require an explicit second confirmation, or reset.
+    state.original = target.backer_name
+    player.print({"runames-gui.changed", state.original})
+    field.focus()
+  else
+    local text = field.text
+    if state.preview == text then assign(target, text) else target.backer_name = text end
+    -- on_entity_renamed can close this dialog and open a different one.
+    if storage.dialogs[index] == state then close(index) end
   end
-end)
-
-script.on_event(defines.events.on_gui_confirmed, function(event)
-  if event.element.name == "runames_textfield" then
-    commit_rename(game.get_player(event.player_index))
-  end
-end)
-
-script.on_event(defines.events.on_gui_closed, function(event)
-  if event.element and event.element.valid and event.element.name == "runames_textfield" then
-    close_gui(game.get_player(event.player_index))
-  end
-end)
-
-script.on_event(defines.events.on_gui_click, function(event)
-  local name = event.element.name
-  if name:sub(1, 8) ~= "runames_" then
-    return
-  end
-  local player = game.get_player(event.player_index)
-  if name == "runames_cancel" then
-    close_gui(player)
-  elseif name == "runames_commit" then
-    commit_rename(player)
-  elseif name == "runames_reset" then
-    local target = target_of(player)
-    set_text(player, target and target.backer_name)
-  elseif name == "runames_random" then
-    local target = target_of(player)
-    set_text(player, target and (pick_name(inner_type(target)) or random_backer_name()))
-  end
-end)
-
-script.on_event(defines.events.on_player_removed, function(event)
-  storage.renamer[event.player_index] = nil
-end)
+end
+script.on_event({events.on_gui_confirmed, events.on_gui_closed, events.on_gui_click}, handle)

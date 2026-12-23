@@ -16,6 +16,11 @@ function todo.create_clean_confirm_dialog(player)
 
     local warning_message = ""
     local completed_checkbox, in_progress_checkbox = todo.get_clean_checkboxes(player)
+    if not (completed_checkbox and in_progress_checkbox and (completed_checkbox.state or in_progress_checkbox.state)) then
+        dialog.destroy()
+        return
+    end
+    dialog.tags = {revision = storage.todo.revision or 0, done = completed_checkbox.state, open = in_progress_checkbox.state}
     if completed_checkbox and in_progress_checkbox then
         if completed_checkbox.state and in_progress_checkbox.state then
             warning_message = todo.translate(player, "clean_confirm_message_clean_all")

@@ -1,7 +1,9 @@
 function todo.create_add_task_dialog(player)
     local old_dialog = todo.get_add_dialog(player)
-    if (old_dialog ~= nil) then
-        old_dialog.destroy()
+    if old_dialog then
+        old_dialog.bring_to_front()
+        old_dialog.todo_add_task_table.todo_new_task_title.focus()
+        return old_dialog
     end
 
     local dialog = todo.create_frame(player, "todo_add_dialog", { todo.translate(player, "add_title") })
@@ -103,7 +105,7 @@ end
 
 function todo.get_add_dialog(player)
     local gui = player.gui.screen
-    if gui.todo_add_dialog then
+    if gui.todo_add_dialog and gui.todo_add_dialog.get_mod() == script.mod_name then
         return gui.todo_add_dialog
     else
         return nil

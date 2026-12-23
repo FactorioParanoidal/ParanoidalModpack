@@ -10,6 +10,7 @@ function todo.create_edit_subtask_dialog(player, task_id, subtask)
     end
 
     local dialog = todo.create_frame(player, "todo_edit_subtask_dialog", { todo.translate(player, "edit_subtask") })
+    dialog.tags = {task_id = task_id, subtask_id = subtask.id, text = subtask.task}
 
     dialog.add({
         type = "textfield",
@@ -43,7 +44,7 @@ end
 
 function todo.get_edit_subtask_dialog(player)
     local gui = player.gui.screen
-    if gui.todo_edit_subtask_dialog then
+    if gui.todo_edit_subtask_dialog and gui.todo_edit_subtask_dialog.get_mod() == script.mod_name then
         return gui.todo_edit_subtask_dialog
     else
         return nil

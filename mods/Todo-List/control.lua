@@ -16,15 +16,24 @@ script.on_configuration_changed(function(_)
     todo.mod_init()
 end)
 
+local function owned(element)
+    return element and element.valid and element.name:sub(1, 5) == "todo_" and element.get_mod() == script.mod_name
+end
+
 script.on_event(defines.events.on_gui_click, function(event)
-    todo.on_gui_click(event)
+    if owned(event.element) and event.element.type ~= "checkbox" then todo.on_gui_click(event) end
+end)
+script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+    if owned(event.element) then todo.on_gui_click(event) end
 end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
-    if event.element and event.element.name == "todo_main_frame" then
+    if not owned(event.element) then return end
+    if event.element.name == "todo_main_frame" then
         local player = game.get_player(event.player_index)
         todo.on_add_cancel_click(player)
         todo.on_edit_cancel_click(player)
+        todo.on_edit_subtask_cancel_click(player)
         todo.on_import_cancel_click(player)
         todo.on_export_cancel_click(player)
         todo.destroy_clean_dialog(player)
@@ -33,14 +42,19 @@ script.on_event(defines.events.on_gui_closed, function(event)
     elseif event.element and event.element.name == "todo_add_dialog" then
         local player = game.get_player(event.player_index)
         todo.on_add_cancel_click(player)
-    elseif event.element and event.element.name == "todo_edit_dialog" then
-        local player = game.get_player(event.player_index)
-        todo.on_edit_cancel_click(player)
+    elseif event.element.name == "todo_edit_dialog" then
+        todo.on_edit_cancel_click(game.get_player(event.player_index))
+    elseif event.element.name == "todo_edit_subtask_dialog" then
+        todo.on_edit_subtask_cancel_click(game.get_player(event.player_index))
+    elseif event.element.name == "todo_clean_confirm_dialog" then
+        todo.destroy_clean_confirm_dialog(game.get_player(event.player_index))
+    elseif event.element.name == "todo_clean_dialog" then
+        todo.destroy_clean_dialog(game.get_player(event.player_index))
     end
 end)
 
 script.on_event(defines.events.on_gui_confirmed, function(event)
-    todo.on_gui_confirmed(event)
+    if owned(event.element) then todo.on_gui_confirmed(event) end
 end)
 
 script.on_event(defines.events.on_lua_shortcut, function(event)
@@ -65,11 +79,25 @@ end)
 -- For the search field changes
 script.on_event(defines.events.on_gui_text_changed, function(event)
     local element = event.element
-    if element and element.name == "todo_search_field" then
-        local player = game.players[event.player_index]
-        local search_term = element.text
-        todo.refresh_task_table(player, search_term)
+    if not owned(element) then return end
+    local player = game.players[event.player_index]
+    if element.name == "todo_search_field" then
+        todo.refresh_task_table(player, element.text)
+    else
+        local id = tonumber(element.name:match("^todo_main_subtask_new_text_(%d+)$"))
+        if id then todo.set_subtask_draft(player, id, element.text) end
     end
+end)
+
+script.on_event(defines.events.on_pre_player_removed, function(event)
+    local player = game.get_player(event.player_index)
+    local options = player and storage.todo.settings[player.name]
+    if options then options.subtask_drafts = nil end
+end)
+
+script.on_event({defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed}, function(event)
+    local player = game.get_player(event.player_index)
+    if player then todo.resize_lists(player) end
 end)
 
 -- For Ctrl+F shortcut — only act when todo window is already open

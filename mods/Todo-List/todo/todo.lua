@@ -42,6 +42,14 @@ function todo.mod_init()
     if not storage.todo then
         storage.todo = { ["open"] = {}, ["done"] = {}, ["settings"] = {} }
     else
+        -- Reserve all existing IDs before assigning any missing legacy IDs.
+        local next_id = storage.todo.next_id or 1
+        for _, list in ipairs({storage.todo.open, storage.todo.done}) do
+            for _, task in ipairs(list) do
+                if type(task.id) == "number" and task.id >= next_id then next_id = task.id + 1 end
+            end
+        end
+        storage.todo.next_id = next_id
         for _, task in ipairs(storage.todo.open) do
             todo.init_ensure_task_fields(task)
         end
@@ -69,8 +77,9 @@ function todo.init_ensure_task_fields(task)
         task.id = todo.next_task_id()
     end
 
+    task.task = task.task or ""
     if not task.title then
-        task.title = string.match(task.task, "[^\r\n]+")
+        task.title = string.match(task.task, "[^\r\n]+") or ""
     end
 end
 
@@ -126,18 +135,18 @@ function todo.on_gui_click(event)
         todo.on_toggle_show_completed_click(player)
     elseif (string.find(element.name, "todo_main_task_move_up")) then
         local id = todo.get_task_id_from_element_name(element.name, "todo_main_task_move_up_")
-        todo.on_main_move_up_click(id)
+        todo.move_visible(player, id, -1)
     elseif (string.find(element.name, "todo_main_task_move_down")) then
         local id = todo.get_task_id_from_element_name(element.name, "todo_main_task_move_down_")
-        todo.on_main_move_down_click(id)
+        todo.move_visible(player, id, 1)
     elseif (string.find(element.name, "todo_main_task_move_top")) then
         local id = todo.get_task_id_from_element_name(element.name, "todo_main_task_move_top_")
 
-        todo.on_main_move_top_click(id)
+        todo.move_visible(player, id, -1, true)
     elseif (string.find(element.name, "todo_main_task_move_bottom")) then
         local id = todo.get_task_id_from_element_name(element.name, "todo_main_task_move_bottom_")
 
-        todo.on_main_move_bottom_click(id)
+        todo.move_visible(player, id, 1, true)
     elseif (element.name == "todo_main_open_export_dialog_button") then
         todo.create_export_dialog(player)
     elseif (element.name == "todo_export_generate_export_string_button") then
@@ -175,7 +184,7 @@ function todo.on_gui_click(event)
     elseif (string.find(element.name, "todo_main_subtask_checkbox_")) then
         local task_id, subtask_id = todo.get_task_id_from_element_name(element.name, "todo_main_subtask_checkbox_")
 
-        todo.on_subtask_checkbox_click(task_id, subtask_id)
+        todo.on_subtask_checkbox_click(task_id, subtask_id, element.state)
     elseif (string.find(element.name, "todo_main_subtask_move_up_")) then
         local task_id, subtask_id = todo.get_task_id_from_element_name(element.name, "todo_main_subtask_move_up_")
         todo.on_main_subtask_move_up_click(task_id, subtask_id)
@@ -215,12 +224,12 @@ function todo.on_gui_confirmed(event)
         todo.create_add_task_dialog(player)
     elseif (string.find(element.name, "todo_main_subtask_new_text_")) then
         local id = todo.get_task_id_from_element_name(element.name, "todo_main_subtask_new_text_")
-        todo.on_save_new_subtask_click(player, id)
-        if (player.opened.valid) then
-            if (player.opened.todo_scroll_pane.todo_task_table[name]) then
-                player.opened.todo_scroll_pane.todo_task_table[name].focus()
-            end
-        end
+        if not todo.on_save_new_subtask_click(player, id) then return end
+        local frame = todo.get_main_frame(player)
+        if not frame or player.opened ~= frame then return end
+        local rows = todo.get_task_table(player)
+        local field = rows and rows[name]
+        if field and field.valid then field.focus() end
     end
 end
 
@@ -243,10 +252,22 @@ function todo.on_runtime_mod_setting_changed(player, key)
         todo.log("Changed auto-assign...")
     elseif (key == "todolist-click-edit-task") then
         todo.log("Changed button click to open edit frame...")
+    elseif key == "todolist-window-height" then
+        todo.resize_lists(player)
     elseif (key == "todolist-translation-mode") then
-        -- automatically redraw main frame on mode change
-        todo.toggle_main_frame(player)
-        todo.toggle_main_frame(player)
+        -- Do not open a minimized list or close a different mod's window.
+        local frame = todo.get_main_frame(player)
+        if frame then
+            local search = frame.todo_search_flow and frame.todo_search_flow.todo_search_field
+            local text = search and search.text or ""
+            local active, location = player.opened == frame, frame.location
+            frame.destroy()
+            local replacement = todo.create_maximized_frame(player)
+            replacement.location = location
+            replacement.todo_search_flow.todo_search_field.text = text
+            if active then player.opened = replacement end
+        end
+        todo.refresh_task_table(player)
     end
 end
 
