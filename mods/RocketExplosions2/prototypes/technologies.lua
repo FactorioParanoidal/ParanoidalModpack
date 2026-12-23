@@ -38,10 +38,10 @@ for level, cost in ipairs(levels) do
 	technologies[#technologies + 1] = {
 		type = "technology",
 		name = level == 1 and tech_name or tech_name .. "-" .. level,
-		icons = icons,
+		icons = table.deepcopy(icons),
 		effects = effects(),
 		prerequisites = {level == 1 and "rocket-silo" or (level == 2 and tech_name or tech_name .. "-" .. (level - 1))},
-		unit = {count = cost[1], ingredients = ingredients, time = cost[2]},
+		unit = {count = cost[1], ingredients = table.deepcopy(ingredients), time = cost[2]},
 		upgrade = true,
 		order = "g-3-" .. string.char(string.byte("a") + level - 1),
 	}

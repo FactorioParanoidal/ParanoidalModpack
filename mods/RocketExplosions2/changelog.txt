@@ -1,6 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.1.5
 Date: 2026-10-30
+  Changes:
+    - Follow a force merger even during a failure callback, including other launches due this tick and the module stacks currently being returned.
+    - Bind delayed damage to the launch position, surface and owning force, following force mergers. Keep a legacy release due under a newer damage guard on the original entity only.
+    - Retry a retained module drop at the original silo site with /re2-recover. Do not detach modules from a silo with outstanding requests, upgrades or deconstruction orders.
+    - Hand real module stacks to the surviving silo or spill them for the owning force. Reserve a stage-four replacement with compatible Rocket-Silo-Construction versions before retiring the damaged silo.
+    - Keep the original damage flag available while an explicit site move is being prepared. Retire a failed rocket even if its silo has already disappeared.
+    - Respect a coordinated stage-four refusal. Restore modules to the surviving silo instead of destroying it in a second fallback. Keep undelivered modules in storage.re2_modules and distinguish them from actual ground drops.
+    - Recognize renamed Blueprint Sandboxes labs without a separate force. Refresh open panels and labels after the rename. Keep the owner of retained modules across force merges.
+    - Update labels for script teleports, hide them in sandboxes and discard site history for deleted surfaces. Keep individual technology ingredient and icon arrays independent.
   Optimizations:
     - Skip the pending-job scan before the earliest due tick; keep insertion order and legacy queues.
     - Before the silo protection deadline, stop at the first nearby fire; at the deadline, restore destructibility without checking for fires.

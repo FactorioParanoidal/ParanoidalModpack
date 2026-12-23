@@ -1,10 +1,27 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.7
+Date: 26. 09. 2025
+  Changes:
+    - Removed two unused lookups from the window close handler.
+    - Keep the original unlock if the site kit no longer supplies its first stage. Respect disabled area drills and separate the fixed excavation costs from the quartered donor bill.
+    - Pin the construction site while notifying other mods, including the orbital check immediately before paving. Do not pave or start attacks after a change of position, surface or force. Refuse a failure rollback if modules have returned to the silo.
+    - Limit each /rsc-recover pass to 128 slots, rotate incomplete batches and include the original site in the supply notice. Respect the default permission group for player commands.
+    - Show the surface and work cycles in /rsc-totalcost. Report a disabled site type rather than pricing a different one. List excavation even without inputs.
+    - Reserve the current site during remote route selection. Keep the clone’s own craft counter fixed until handoff and block transfers with pending orders.
+    - Bind each move endpoint to the surface and position reserved for it. Preserve unrelated research effects and wait for pending item requests before retiring a site.
+    - Use /rsc-recover near the original site to retry dropping supplies held after an interrupted return. Recovery follows the owning force, not the player.
+    - Generate kits, machines and fixed recipes from shared variant names. Use independent availability gates for the two Space Exploration buildings.
+    - Use one route for orbital entry, excavation exceptions, configured skips and the material estimate. Point at a site to select its variant for /rsc-totalcost.
+    - Show the estimate in a scrollable window. Retain the console and RCON report, original command names and stage-completion event.
+    - Reserve a replacement before retiring a paid stage. Return surplus item stacks from native mining without refunding the excavation kit. Lay flooring only after a successful stage change.
+    - Track the exact site for craft callbacks, moves and temporary launch protection. Keep scenario upgrades separate from automatic progress checks.
+    - Keep moves separate from pending upgrades and removals. Check construction permissions and outstanding item requests before discarding an unpaid copy.
+    - Show reserved moves separately from unpaid copies. Follow force merges and let the mover explicitly abandon a failed handoff without awarding a second site.
+    - Use fluid contents rather than the number of fluid boxes to select the retirement path. Keep undelivered surplus in the save.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
-Date: 26. 09. 2025
   Graphics:
     - Paranoidal: replaced 10 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
   Features:
