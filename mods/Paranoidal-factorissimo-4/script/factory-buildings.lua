@@ -1941,10 +1941,10 @@ local function clear_redundant_packed_item(factory)
     item.tags = {}
     item.custom_description = item.prototype.localised_description
 
-    -- We should also attempt to swapped the packed factory item with an unpacked.
-    -- If this fails, whatever. It's just to avoid confusion. A packed factory with no tags is equal to an unpacked factory.
-    local item_stack = item.item_stack
-    if not item_stack or not item_stack.valid_for_read then return end
+    -- Only replace the slot that still owns this exact token. A tagless
+    -- packed hull already behaves like a plain hull if its slot is unavailable.
+    local item_stack = item.valid and item.item_stack
+    if not (item_stack and item_stack.valid_for_read and item_stack.item == item) then return end
 
     item_stack.set_stack {
         name = item.name:gsub("%-instantiated$", ""),
@@ -2002,8 +2002,9 @@ local function handle_factory_placed(entity, tags, packed_stack, platform)
                 allow_belts = false, max_radius = 0, use_start_position_on_failure = true,
             }
             if spilled[1] then
-                if saved and current_pack(saved, tags) and (saved.item == old_item or not is_packed_item_of(saved.item, saved)) then
-                    saved.item = spilled[1].stack.item
+                local returned = spilled[1].valid and spilled[1].stack.item
+                if saved and is_packed_item_of(returned, saved) and (saved.item == old_item or not is_packed_item_of(saved.item, saved)) then
+                    saved.item = returned
                 end
                 entity.destroy()
                 return
@@ -2244,7 +2245,8 @@ commands.add_command("give-lost-factory-buildings", {"command-help-message.give-
     local function note(stack)
         local tags = tags_of_stack(stack)
         local factory = tags and storage.saved_factories[tags.id]
-        if factory and current_pack(factory, tags) then held[tags.id] = true end
+        if factory and factory.layout and stack.name == factory.layout.name .. "-instantiated"
+            and current_pack(factory, tags) then held[tags.id] = true end
     end
     for i = 1, #inventory do note(inventory[i]) end
     note(player.cursor_stack)
@@ -2268,7 +2270,7 @@ commands.add_command("give-lost-factory-buildings", {"command-help-message.give-
                 factory.pack_generation = generation
                 for i = 1, #inventory do
                     local tags = tags_of_stack(inventory[i])
-                    if current_pack(factory, tags) then
+                    if current_pack(factory, tags) and inventory[i].name == item_name then
                         factory.item = inventory[i].item
                         break
                     end

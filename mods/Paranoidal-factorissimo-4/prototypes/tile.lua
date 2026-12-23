@@ -95,21 +95,6 @@ local function make_tile(tinfo)
     end
 end
 
-local function wall_mask()
-    return {
-        layers = {
-            ground_tile = true,
-            water_tile = true,
-            resource = true,
-            floor = true,
-            item = true,
-            object = true,
-            player = true,
-            doodad = true,
-        }
-    }
-end
-
 local function edge_mask()
     return {
         layers = {

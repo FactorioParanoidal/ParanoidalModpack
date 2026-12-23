@@ -180,8 +180,6 @@ for _, technology in pairs(data.raw.technology) do
         local new_effects = {}
         for _, effect in pairs(technology.effects) do
             table.insert(new_effects, effect)
-            local planet, factory_floor
-
             if type(effect) ~= "table" then goto continue end
             if effect.type ~= "unlock-space-location" then goto continue end
             if not effect.space_location then goto continue end

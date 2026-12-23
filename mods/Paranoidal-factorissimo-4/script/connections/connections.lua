@@ -535,13 +535,13 @@ local function find_connection_of_indicator(factory, indicator)
     local unit_number = indicator.unit_number
     for cid, ind2 in pairs(factory.connection_indicators) do
         if ind2 and ind2.valid and ind2.unit_number == unit_number then
-            return factory.connections[cid], cid
+            return factory.connections[cid]
         end
     end
 end
 
 local function rotate(factory, indicator)
-    local conn, cid = find_connection_of_indicator(factory, indicator)
+    local conn = find_connection_of_indicator(factory, indicator)
     if not conn then return end
     local text, noop = c_rotate[conn._type](conn, factory == conn._other_factory)
     factorissimo.create_flying_text {position = indicator.position, color = c_color[conn._type], text = text}
@@ -551,7 +551,7 @@ local function rotate(factory, indicator)
 end
 
 local function adjust(factory, indicator, positive)
-    local conn, cid = find_connection_of_indicator(factory, indicator)
+    local conn = find_connection_of_indicator(factory, indicator)
     if not conn then return end
     local text, noop = c_adjust[conn._type](conn, positive)
     factorissimo.create_flying_text {position = indicator.position, color = c_color[conn._type], text = text}

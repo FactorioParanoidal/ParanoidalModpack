@@ -1,13 +1,6 @@
 local F = "__Paranoidal-factorissimo-4__";
 require("circuit-connector-sprites")
 
-local function cwc0()
-    return {shadow = {red = {0, 0}, green = {0, 0}}, wire = {red = {0, 0}, green = {0, 0}}}
-end
-local function cc0()
-    return get_circuit_connector_sprites({0, 0}, nil, 1)
-end
-
 data:extend {
     {
         type = "storage-tank",

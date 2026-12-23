@@ -4,8 +4,6 @@ require "prototypes.factory-pumps"
 require "script.roboport.utility-constants"
 require "compat.pyanodon"
 
-local F = "__Paranoidal-factorissimo-4__"
-
 local function blank()
     return {
         filename = "__core__/graphics/empty.png",

@@ -1,7 +1,16 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.20.0
 Date: 2026-11-16
+  Bugfixes:
+    - Match packed hull type as well as room and generation during recovery and rejected placement. Convert a redundant hull only in the slot that still holds its own item.
+    - Keep held items through both Helion travel hops. Align interior triggers and landings with the torus in existing and new halls. Allow switching to the nano-emitter without enabling gunfire.
+    - Keep the first queued gallery passage on repeated clicks and notify the source if its destination disappears before travel.
+    - Exit between touching reactors without snapping to a tile centre. If the aisle is blocked, walking through aligned doors can lead into the connected hall.
+  Features:
+    - Support the Helion service walkway: use both physical exits, move legacy landings outside the plasma ring and allow repair tools subject to original permissions.
+    - External rooms may opt into panel entry from any reachable side. Joined reactors can transfer a visit between plots without changing its original return point.
   Locale:
+    - Removed Korean and Polish entries for retired factory options and the former preview technology.
     - Named bonus power station output in the electric network production tooltip in English and Russian.
     - Replace five static tips with bilingual simulations of factory sizes, ports, recursion and hull protection.
     - Port feedback explains why a direction or rate command did not take effect instead of showing Beep, Boop or Beeple. The fluid-port research tooltip describes the fixed pumping speed.
@@ -130,6 +139,9 @@ Date: 2026-11-16
     - Find the first free interior slot without sorting occupied slots; update the preview's GUI geometry only when values change.
     - Reuse the specialization hover mask when the floor bounds and machine openings have not changed.
   Changes:
+    - Removed a shadowed flags field from the borehole pump. The direction filter is unchanged.
+    - Removed the unused blue and green dot sheets and red and yellow arrow sheets for port indicators.
+    - Removed unused factory connector and wall mask helpers, unused locals and an unused second result from the indicator lookup.
     - Show chosen display icons before factory buttons, active specialization bonuses with tooltips in the list and details, and the details rename button in the upper-right corner.
     - Open a compact card for the selected factory instead of its native storage-tank window. Reuse the dispatcher name editor and show current estimates separately from full-load consumption. Add sorting by the first displayed icon.
     - Start interior names next to the power monitor and show southern passage destinations under the arrows on each side of the entrance.

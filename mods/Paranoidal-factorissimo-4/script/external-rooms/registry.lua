@@ -189,7 +189,7 @@ local function callback_spec(value)
 end
 
 -- Some stationary script/exhibition entities are not classified as industrial buildings.
-local fixed_types = {container = true, ["heat-interface"] = true, ["simple-entity-with-owner"] = true, ["simple-entity-with-force"] = true}
+local fixed_types = {reactor = true, container = true, ["heat-interface"] = true, ["simple-entity-with-owner"] = true, ["simple-entity-with-force"] = true}
 function Registry.fixed(prototype)
     return prototype and prototype.type ~= "entity-ghost" and (fixed_types[prototype.type] or prototype.is_building)
 end
@@ -233,12 +233,18 @@ local function normalize_kind(spec)
         geometry_rev = spec.geometry_rev,
         host_names = names,
         host_name_set = known,
+        -- Absent on existing kinds: preserve their saved geometry fingerprints.
+        panel_entry = spec.panel_entry == true or nil,
         host_directions = directions(allowed, "host_directions"),
         environment = spec.environment == "observer-v1" and spec.environment or error("unsupported external-room environment"),
         visit_region = visit_region,
         write_bounds = write_bounds,
         doors = doors,
-        policy = {allowed_actions = actions},
+        -- Two physical exits; tool handling is opt-in and still intersected
+        -- with the visitor's original permissions in Visits.restricted_group.
+        policy = {allowed_actions = actions, repair_walkway = policy.repair_walkway == true
+            and doors.north and doors.south and known['pnuc-helion'] and #names == 1
+            and spec.provider == 'Paranoidal-Nuclear' and spec.kind == 'active-4' or nil},
         callbacks = callback_spec(spec.callbacks),
     }
 end
@@ -255,7 +261,34 @@ function Registry.register_kind(spec)
     local s = state()
     local old = s.kinds[key]
     if old then
-        if old.fingerprint ~= normalized.fingerprint then return {ok = false, code = "kind-conflict", state = "registered"} end
+        if old.fingerprint ~= normalized.fingerprint then
+            -- Reconstruct the two pre-centering Helion layouts. No changes to
+            -- exterior indexing, callbacks, plot bounds, directions or base rights.
+            if normalized.policy.repair_walkway and old.doors.north and old.doors.south then
+                local previous = normalize_kind(spec)
+                previous.policy.repair_walkway = old.policy.repair_walkway
+                local centered = true
+                for _, id in ipairs({'north', 'south'}) do
+                    local d = previous.doors[id].inside
+                    local y = id == 'north' and -10.5 or 10.5
+                    if d.trigger[1][1] ~= 2.35-1.65 or d.trigger[2][1] ~= 2.35+1.65 or #d.landings ~= 3 then centered = false end
+                    d.trigger[1][1], d.trigger[2][1] = -1.65, 1.65
+                    for i, x in ipairs({0, -.75, .75}) do
+                        local p = d.landings[i]
+                        if not p or p.x ~= 2.35+x or p.y ~= y then centered = false; break end
+                        p.x = x
+                    end
+                    -- Observer-only plots predate the outer landing strip.
+                    if not old.policy.repair_walkway then d.landings = old.doors[id].inside.landings end
+                end
+                if centered and stable(previous) == old.fingerprint then
+                    s.kinds[key] = normalized
+                    s.revision = s.revision + 1
+                    return {ok = true, code = 'registered', state = 'registered'}
+                end
+            end
+            return {ok = false, code = "kind-conflict", state = "registered"}
+        end
         return {ok = true, code = "already-registered", state = "registered"}
     end
     s.kinds[key] = normalized

@@ -116,8 +116,11 @@ end
 
 local function button(player, show)
     if not valid(player) then return end
+    local visit = show and visit_of(player.index)
+    local kind = visit and kind_of(Registry.binding(visit.binding_id))
+    if kind and kind.policy.repair_walkway then show = false end
     local element = player.gui.top[RETURN_BUTTON]
-    if element and element.get_mod() ~= script.mod_name then return false end
+    if element and element.get_mod() ~= script.mod_name then return not show end
     if show then
         if not element then element = player.gui.top.add {type = "button", name = RETURN_BUTTON, caption = {"factorissimo-external-room.return"}} end
         element.visible, element.enabled = true, true
@@ -155,6 +158,12 @@ local function restricted_group(kind, original, temporary)
     if not allowed then
         allowed = {}
         for _, name in ipairs(kind.policy.allowed_actions) do allowed[name] = true end
+        if kind.policy.repair_walkway then
+            -- Pick up a pack and repair, never place, mine, throw, fire or build.
+            allowed.start_repair, allowed.cursor_transfer = true, true
+            allowed.quick_bar_pick_slot, allowed.gui_inventory_action = true, true
+            allowed.cursor_split, allowed.select_next_valid_gun = true, true
+        end
         allowed_by_kind[kind.fingerprint] = allowed
     end
     editing_permissions = true
@@ -180,10 +189,10 @@ local function restore_group(player, visit)
     else player.print({"factorissimo-external-room.permissions-lost"}) end
 end
 
-local function clear_position(surface, body, candidates, bounds)
+local function clear_position(surface, body, candidates, bounds, exact_axis)
     if not (valid(surface) and valid(body)) then return nil end
     for _, candidate in ipairs(candidates) do
-        local clear = surface.find_non_colliding_position(body.name, candidate, 1.05, 0.25, true)
+        local clear = surface.find_non_colliding_position(body.name, candidate, 1.05, 0.25, not exact_axis)
         if clear and (clear.x-candidate.x)^2+(clear.y-candidate.y)^2<=1.11
             and (not bounds or Registry.contains(bounds, clear)) and surface.get_tile(clear).name ~= "out-of-map" then return clear end
     end
@@ -270,8 +279,8 @@ local function entry_problem(player, binding, kind)
     if player.physical_surface ~= host.surface or player.force.index ~= binding.force_index then return "wrong-force" end
     if not Registry.supported_origin(host.surface) then return "unsupported-origin" end
     local control = player.gui.top[RETURN_BUTTON]
-    if control and control.get_mod() ~= script.mod_name then return "permission-failed" end
-    if player.cursor_stack and player.cursor_stack.valid_for_read then return "cursor-busy" end
+    if not kind.policy.repair_walkway and control and control.get_mod() ~= script.mod_name then return "permission-failed" end
+    if not kind.policy.repair_walkway and player.cursor_stack and player.cursor_stack.valid_for_read then return "cursor-busy" end
     if host.to_be_deconstructed() then return "marked-for-deconstruction" end
     if not player.can_reach_entity(host) then return "out-of-reach" end
 end
@@ -307,6 +316,9 @@ local function enter(player, visit, transport)
     if tied then return abort_entry(player, visit, "ambiguous-door") end
     if not door then return abort_entry(player, visit, door_id and "invalid-door" or "out-of-reach") end
     local function at_door()
+        -- All three admission checks also run entry_problem (body, reach,
+        -- force, permissions, cursor and host). Walk-ins always need a door.
+        if visit.panel_entry and kind.panel_entry then return true end
         local p = player.physical_position
         return Registry.contains(door.outside.trigger, {x = p.x - binding.x, y = p.y - binding.y})
     end
@@ -336,7 +348,7 @@ local function enter(player, visit, transport)
         return abort_entry(player, visit, "permission-failed")
     end
     local ctx = Plots.context(binding, room)
-    local landing = clear_position(room.surface, visit.body, absolute_landings(room.x, room.y, door.inside.landings), ctx.visit_region)
+    local landing = clear_position(room.surface, visit.body, absolute_landings(room.x, room.y, door.inside.landings), ctx.visit_region, kind.policy.repair_walkway)
     if not landing then return abort_entry(player, visit, "landing-blocked") end
     set_group(player, visit.restricted)
     if not valid(player) or player.permission_group ~= visit.restricted then return abort_entry(player, visit, "permission-failed") end
@@ -355,16 +367,49 @@ local function enter(player, visit, transport)
         return abort_entry(player, visit, "teleport-failed")
     end
     visit.state, visit.code = "inside", nil
+    visit.walkway_ready = kind.policy.repair_walkway and 2 or nil
     binding.revision = binding.revision + 1
     if not button(player, true) then visit.retire_pending = true; mark_recovery(visit); return false, "recovery-pending" end
     notify(visit, "entered")
     return true, "entered"
 end
 
-local function outside_landing(player, binding, door)
+-- A north/south pair leaves a walkable strip on a tile boundary. The first
+-- normal landing is already inside the other reactor. Keep the saved door
+-- geometry intact and use the actual shared face, even across different tiers.
+local function reactor_gap(binding, id)
+    local host = binding.host
+    if not (valid(host) and host.type == 'reactor' and kind_of(binding).panel_entry
+        and (id == 'north' or id == 'south')) then return end
+    local north = id == 'north'
+    local box = host.selection_box
+    local y = north and box.left_top.y or box.right_bottom.y
+    local probe = {x = binding.x, y = y + (north and -0.5 or 0.5)}
+    for _, other in pairs(host.surface.find_entities_filtered{type = 'reactor', position = probe}) do
+        local face = other.selection_box
+        if (north and face.right_bottom.y or face.left_top.y) == y then
+            return y, face, other
+        end
+    end
+end
+
+local function outside_landing(player, binding, door, id)
     if not (binding and valid(binding.host)) then return nil end
-    return clear_position(binding.host.surface, current_body(player) or player.character,
-        absolute_landings(binding.x, binding.y, door.outside.landings))
+    local surface, body = binding.host.surface, current_body(player) or player.character
+    local y, face, other = reactor_gap(binding, id)
+    if y and valid(body) then
+        -- Prefer the shoulders of the doorway so holding Walk doesn't push
+        -- the character straight into the opposite trigger after cooldown.
+        for _, dx in ipairs({1.5, -1.5, 0, 0.5, -0.5, 1, -1, 2, -2}) do
+            local x = binding.x + dx
+            if x > face.left_top.x and x < face.right_bottom.x then
+                local p = surface.find_non_colliding_position(body.name, {x=x, y=y}, 0.01, 0.01, false)
+                if p and p.y == y and p.x == x and surface.get_tile(p).name ~= 'out-of-map' then return p end
+            end
+        end
+        return nil, other
+    end
+    return clear_position(surface, body, absolute_landings(binding.x, binding.y, door.outside.landings))
 end
 
 local function fallback_destination(player, visit, banned_surface)
@@ -436,9 +481,10 @@ local function leave(player, visit, door_id, transport, emergency, banned_surfac
         door = kind and kind.doors[door_id]
         if not door then return false, "invalid-door" end
         if not Registry.contains(inside_area(room, door.inside), player.physical_position) then return false, "out-of-reach" end
-        landing = outside_landing(player, binding, door)
+        local neighbour
+        landing, neighbour = outside_landing(player, binding, door, door_id)
         surface = valid(binding.host) and binding.host.surface or nil
-        if not landing then visit.code = "exit-blocked"; return false, visit.code end
+        if not landing then visit.code = "exit-blocked"; return false, visit.code, neighbour end
     else
         surface, landing = fallback_destination(player, visit, banned_surface)
     end
@@ -466,6 +512,63 @@ local function leave(player, visit, door_id, transport, emergency, banned_surfac
     return true, "left"
 end
 
+-- A passage between physically joined reactor galleries stays on the same
+-- managed surface. Keep the original return position, never route via a host
+-- on another force/surface. The old visit owns the body until the move commits.
+local function connected(a,b)
+    if not (a and b and a~=b and a.provider==b.provider and a.force_index==b.force_index
+        and Registry.binding_live(a,kind_of(a)) and Registry.binding_live(b,kind_of(b))
+        and kind_of(a).panel_entry and kind_of(b).panel_entry and a.host.type=='reactor'
+        and b.host.type=='reactor' and a.host.surface==b.host.surface and not b.host.to_be_deconstructed()) then return false end
+    for _,edge in pairs(a.host.neighbour_connectable_connections) do
+        if edge.target==b.host then return true end
+    end
+    return false
+end
+local function passage(player,old,from,dest,door_id)
+    local index=player.index
+    local kind=kind_of(dest)
+    local door=kind and kind.doors[door_id]
+    local function present()
+        return visit_of(index)==old and not old.leave_requested and old.state=='inside'
+            and connected(from,dest) and visit_room_valid(player,old,room_of(from))
+    end
+    if not door or not present() or old.original_lost then
+        -- The destination may vanish between the request and this travel tick.
+        -- No new visit or reservation exists yet. Notify the surviving source.
+        if from and visit_of(index)==old and old.state=='inside' then
+            from.revision=from.revision+1
+            notify(old,'passage-failed')
+        end
+        return
+    end
+    local s=state();s.last_visit_id=s.last_visit_id+1
+    local v={id=s.last_visit_id,player_index=index,binding_id=dest.id,host_unit=dest.host_unit,
+        provider=dest.provider,kind=dest.kind,door_id=door_id,state='entering',body=old.body,
+        body_unit=old.body_unit,original=old.original,origin_force=old.origin_force,
+        origin_position=old.origin_position,origin_surface=old.origin_surface}
+    local function cancel()
+        v.state='aborted';dest.revision=dest.revision+1;notify(v,'aborted')
+    end
+    dest.revision=dest.revision+1
+    if not Plots.callback(kind,'prepare_entry',prepare_context(dest,v)) or not present() then return cancel() end
+    local room=Plots.ensure(dest)
+    if not room or not present() or room.surface~=player.physical_surface then return cancel() end
+    local bounds=Plots.context(dest,room).visit_region
+    local pos=clear_position(room.surface,v.body,absolute_landings(room.x,room.y,door.inside.landings),bounds,kind.policy.repair_walkway)
+    v.restricted=restricted_group(kind,v.original)
+    if not pos or not valid(v.restricted) or not v.restricted.allows_action(defines.input_action.gui_click)
+        or not present() or not player.teleport(pos,room.surface) then return cancel() end
+    Registry.set_visit(index,v)
+    old.state='outside';from.revision=from.revision+1;notify(old,'left')
+    set_group(player,v.restricted)
+    v.state='inside';v.walkway_ready=kind.policy.repair_walkway and 2 or nil;dest.revision=dest.revision+1
+    if not visit_room_valid(player,v,room) then mark_recovery(v);return end
+    storage.last_player_teleport[index]=game.tick
+    button(player,true)
+    notify(v,'entered')
+end
+
 function Visits.request_enter(request)
     if type(request) ~= "table" then return {ok = false, code = "invalid-host", state = "rejected"} end
     local player = type(request.player_index) == "number" and request.player_index >= 1 and request.player_index <= 4294967295
@@ -483,16 +586,25 @@ function Visits.request_enter(request)
     if request.door_id ~= nil and (type(request.door_id) ~= "string" or not kind.doors[request.door_id]) then
         return {ok = false, code = "invalid-door", state = "rejected"}
     end
+    local panel = request.panel_entry == true and kind.panel_entry and request.door_id ~= nil or nil
     local existing = visit_of(player.index)
     if existing then
-        if existing.state == "requested" and existing.binding_id == binding.id and existing.door_id == request.door_id then
+        if panel and existing.state=='inside' and request.from_visit==existing.id and not existing.leave_requested
+            and connected(Registry.binding(existing.binding_id),binding) then
+            if existing.passage then
+                return {ok=false,code='busy',state=existing.state,visit_id=existing.id}
+            end
+            existing.passage={binding=binding.id,door=request.door_id}
+            return {ok=true,code='requested',state='inside',visit_id=existing.id}
+        end
+        if existing.state == "requested" and existing.binding_id == binding.id and existing.door_id == request.door_id and existing.panel_entry == panel then
             return {ok = true, code = "already-requested", state = "requested", visit_id = existing.id}
         end
         return {ok = false, code = "already-visiting", state = existing.state, visit_id = existing.id}
     end
     local s = state()
     s.last_visit_id = s.last_visit_id + 1
-    local visit = {id = s.last_visit_id, player_index = player.index, binding_id = binding.id, door_id = request.door_id,
+    local visit = {id = s.last_visit_id, player_index = player.index, binding_id = binding.id, door_id = request.door_id, panel_entry = panel,
         provider = binding.provider, kind = binding.kind, host_unit = binding.host_unit,
         state = "requested", requested_tick = game.tick, expires_tick = game.tick + 60}
     Registry.set_visit(player.index, visit)
@@ -538,17 +650,39 @@ function Visits.process(player, tick, direction, transport)
         elseif visit.state == "inside" then
             local binding = Registry.binding(visit.binding_id)
             local room = room_of(binding)
+            local kind = kind_of(binding)
             if not visit_room_valid(player, visit, room) then
                 leave(player, visit, nil, transport, true)
+            elseif kind.policy.repair_walkway and visit.walkway_ready ~= 2 then
+                -- Also refresh visitors saved in the original observer-only hall.
+                button(player, false)
+                if not visit.original_lost and (not visit.original or valid(visit.original)) then
+                    local group = restricted_group(kind, visit.original)
+                    if group and group == visit.restricted and group.allows_action(defines.input_action.gui_click) then
+                        visit.walkway_ready = 2
+                    else mark_recovery(visit) end
+                else mark_recovery(visit) end
             elseif visit.leave_requested then
                 local door = visit.leave_door
                 visit.leave_requested, visit.leave_door = nil, nil
                 leave(player, visit, door, transport, false)
+            elseif visit.passage then
+                local move=visit.passage;visit.passage=nil
+                passage(player,visit,binding,Registry.binding(move.binding),move.door)
             elseif direction then
                 local id = inside_door(visit, player, direction)
                 if id ~= nil then storage.last_player_teleport[player.index] = tick end
                 if id == false then player.print({"factorissimo-external-room.ambiguous-door"})
-                elseif id then leave(player, visit, id, transport, false)
+                elseif id then
+                    local _, _, neighbour = leave(player, visit, id, transport, false)
+                    -- Walking only: a blocked seam with aligned doors can use
+                    -- the same validated passage as the panel arrows.
+                    if neighbour and neighbour.position.x == binding.x then
+                        local dest = Registry.binding(state().by_entity[neighbour.unit_number])
+                        if connected(binding, dest) then
+                            passage(player, visit, binding, dest, id == 'north' and 'south' or 'north')
+                        end
+                    end
                 end
             end
         elseif visit.state == "recovery-pending" then
@@ -602,14 +736,16 @@ function Visits.transit_ready(player, metadata, transit, surface, position)
         if not (v.state == "entering" and not v.retire_pending and Registry.binding_live(binding, kind) and room and room.state == "ready"
             and room.surface == surface and Registry.supported_origin(binding.host.surface) and not binding.host.to_be_deconstructed()
             and player.force.index == v.origin_force and binding.force_index == v.origin_force and valid(v.restricted) and player.permission_group == v.restricted
-            and v.restricted.allows_action(defines.input_action.gui_click) and not (player.cursor_stack and player.cursor_stack.valid_for_read)
+            and v.restricted.allows_action(defines.input_action.gui_click)
+            and (kind.policy.repair_walkway or not (player.cursor_stack and player.cursor_stack.valid_for_read))
             and Registry.contains(Plots.context(binding, room).visit_region, position)) then return false end
     elseif metadata.operation ~= "leave" or v.state ~= "leaving" then return false
     elseif metadata.door_id then
         if v.retire_pending or not Registry.binding_live(binding, kind) or surface ~= binding.host.surface or not Registry.supported_origin(surface) then return false end
     elseif surface ~= state().refuge_surface and not Registry.supported_origin(surface) then return false end
     if surface.get_tile(position).name == "out-of-map" then return false end
-    local clear = surface.find_non_colliding_position(v.body.name, position, 0.01, 0.01, true)
+    -- Recheck the exact selected point, not the centre of its tile.
+    local clear = surface.find_non_colliding_position(v.body.name, position, 0.01, 0.01, false)
     return clear and clear.x == position.x and clear.y == position.y
 end
 
@@ -647,7 +783,7 @@ function Visits.recover_travel(player, pending)
         local door = kind.doors[pending.door_id]
         local candidates = door and absolute_landings(room.x, room.y, door.inside.landings) or {}
         table.insert(candidates, 1, pending.position)
-        local landing = clear_position(room.surface, visit.body, candidates, Plots.context(b, room).visit_region)
+        local landing = clear_position(room.surface, visit.body, candidates, Plots.context(b, room).visit_region, kind.policy.repair_walkway)
         if not landing or not in_transit() then return false end
         visit.state = "leaving" -- intermediate surface events must not start a second evacuation
         local moved = player.teleport(landing, room.surface)
