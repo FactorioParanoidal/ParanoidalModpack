@@ -1,7 +1,9 @@
 -- 2.0 port: trimmed to the helpers this mod actually uses
 -- (the 1.1 original bundled a large generic library, most of it unused here
 -- and referencing 1.1-only prototypes like data.raw.player)
-local util = require("util")
+-- Do not register MIRV helpers on the core util table shared with other mods.
+local core = require("util")
+local util = {by_pixel = core.by_pixel, sprite_load = core.sprite_load, copy = core.table.deepcopy}
 
 util.path = function(str)
   return "__MIRV2__/" .. str
@@ -24,8 +26,6 @@ util.ammo_category = function(name)
   end
   return name
 end
-
-util.copy = util.table.deepcopy
 
 -- From the tf_util of MIRV 2.1.0, used by the ballistic missile silo (silo.lua)
 util.scale_vector = function(vector, scale)

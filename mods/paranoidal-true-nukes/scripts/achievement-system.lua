@@ -16,6 +16,7 @@ local function checkAllowAchievements()
       if(player.cheat_mode) then
         storage.allowAchievements = false;
         game.print("Включён режим читов: достижения True Nukes для этого сохранения отключены.")
+        return
       end
     end
   end
@@ -25,7 +26,7 @@ script.on_event(defines.events.on_console_command, checkAllowAchievements)
 
 local function buildingDamaged(e)
   checkAllowAchievements();
-  if(e.force and allowed()) then
+  if(e.force and e.force.valid and allowed()) then
     for _,player in pairs(e.force.players) do
       player.unlock_achievement("shoot-fusion")
     end
@@ -34,24 +35,44 @@ end
 
 script.on_event(defines.events.on_entity_damaged, buildingDamaged, {{filter="name",name="fusion-test-site"}, {filter="damage-type", mode = "and", type = "physical"}})
 
+local function stopped_gigaton(entity)
+  if not (entity.valid and entity.crafting_progress > 0) then return false end
+  local recipe = entity.get_recipe()
+  return recipe and recipe.name == "detonation-atomic-2-stage-1Gt-1"
+end
+
 local function buildingDied(e)
   checkAllowAchievements();
-  if(e.cause and e.cause.type == "character" and e.cause.player and
-    allowed() and e.entity.crafting_progress>0 and e.entity.get_recipe().name == "detonation-atomic-2-stage-1Gt-1") then
+  if e.cause and e.cause.valid and e.cause.type == "character" and e.cause.player and
+    allowed() and stopped_gigaton(e.entity) then
     e.cause.player.unlock_achievement("stop-1Gt")
   end
 end
 
 script.on_event(defines.events.on_entity_died, buildingDied, {{filter="name",name="fusion-test-site"}})
 
-local function buildingMined(e)
-  checkAllowAchievements();
-  if(allowed() and e.entity.crafting_progress>0 and e.entity.get_recipe().name == "detonation-atomic-2-stage-1Gt-1") then
-    game.players[e.player_index].unlock_achievement("stop-1Gt")
-  end
+-- Read the countdown before the engine collects the machine's contents,
+-- but only credit a completed removal. A failed attempt can leave it running.
+local mining_tick, mining = nil, {}
+local function beforeMining(e)
+  checkAllowAchievements()
+  if mining_tick ~= e.tick then mining_tick, mining = e.tick, {} end
+  if not e.entity.valid then return end
+  mining[e.entity.unit_number] = allowed() and stopped_gigaton(e.entity) and e.player_index or nil
 end
 
-script.on_event(defines.events.on_pre_player_mined_item, buildingMined, {{filter="name",name="fusion-test-site"}})
+local function buildingMined(e)
+  if e.tick ~= mining_tick or not e.entity.valid then return end
+  local id = e.entity.unit_number
+  if mining[id] ~= e.player_index then return end
+  mining[id] = nil
+  local player = game.get_player(e.player_index)
+  if player and allowed() then player.unlock_achievement("stop-1Gt") end
+end
+
+local site_filter = {{filter="name",name="fusion-test-site"}}
+script.on_event(defines.events.on_pre_player_mined_item, beforeMining, site_filter)
+script.on_event(defines.events.on_player_mined_entity, buildingMined, site_filter)
 
 local function building_detonated(building, warhead)
   checkAllowAchievements();

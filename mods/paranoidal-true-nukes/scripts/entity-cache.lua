@@ -50,7 +50,8 @@ end
 function M.after_resistance(entity, damage_type, damage)
   local r = M.resistance(entity, damage_type)
   if r then
-    return (damage - r[1]) * (1 - r[2])
+    -- Weak waves must never add health on the direct-write fast path.
+    return math.max(0, (damage - r[1]) * (1 - r[2]))
   end
   return damage
 end
@@ -70,7 +71,13 @@ end
 
 -- LuaEntity.damage in 2.x is damage(amount, force, type, source, cause); True Nukes passed the cause
 -- as the 4th argument (the source), so kills had no cause.
+function M.live_force(force)
+  if type(force) == "string" then return game.forces[force] or "neutral" end
+  return force and force.valid and force or "neutral"
+end
+
 function M.hurt(entity, amount, force, damage_type, cause)
+  force = M.live_force(force)
   if cause and cause.valid then
     return entity.damage(amount, force, damage_type, nil, cause)
   end

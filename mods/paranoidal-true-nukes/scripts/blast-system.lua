@@ -1,7 +1,10 @@
+-- Pressure wave. A sector's rectangle is only a broad phase: the angular and
+-- radial intervals below give every point of the annulus exactly one owner.
 local cache = require("entity-cache")
 local hurt = cache.hurt
+local TAU = 2 * math.pi
+local MAX_VISITS = 4000
 
--- 2.x rail entity types (1.1 had only straight-rail and curved-rail); all take a tenth of the blast
 local reduced_types = {
   ["straight-rail"] = true, ["curved-rail-a"] = true, ["curved-rail-b"] = true, ["half-diagonal-rail"] = true,
   ["legacy-straight-rail"] = true, ["legacy-curved-rail"] = true,
@@ -10,300 +13,196 @@ local reduced_types = {
   ["transport-belt"] = true, ["land-mine"] = true
 }
 
-local function fire_damage_entity(surface, entity, force, cause, killPlanes)
-  if (entity.valid and entity.position and (killPlanes or entity.type ~= "car")) then
-    if cache.has_health(entity) then
-      -- For thermobarics, with the blast wave carrying the fire
-      local type = entity.type
-      if (type == "unit" or type == "car" or type == "spider-vehicle") then
-        surface.create_entity{name="fire-sticker", position=entity.position, target=entity}
-        hurt(entity, 20, force, "fire", cause)
-        if(entity.valid)then
-          hurt(entity, 40, force, "physical", cause)
-        end
-        if(entity.valid and entity.type == "car" and entity.prototype.get_max_health(entity.quality) >= 1000) then
-          hurt(entity, 80, force, "fire", cause)
-        end
-      elseif (type ~= "tree" and type ~= "spider-leg") then
-        hurt(entity, 100, force, "fire", cause)
-      end
+local function flags(radius)
+  local s = settings.global
+  local trees = s["retain-death-statistics-for-trees"].value or (radius < 2000 and s["retain-death-statistics-for-trees-small"].value)
+  local other = s["retain-death-statistics"].value or (radius < 2000 and s["retain-death-statistics-small"].value)
+  return trees, other
+end
+
+local function fire_damage_entity(surface, entity, force, cause)
+  if not (entity.valid and entity.surface == surface and entity.destructible and entity.health) then return end
+  local kind = entity.type
+  if kind == "unit" or kind == "car" or kind == "spider-vehicle" then
+    surface.create_entity{name="fire-sticker", position=entity.position, target=entity}
+    hurt(entity, 20, force, "fire", cause)
+    if entity.valid and entity.surface == surface then hurt(entity, 40, force, "physical", cause) end
+    if entity.valid and entity.surface == surface and kind == "car" and entity.prototype.get_max_health(entity.quality) >= 1000 then
+      hurt(entity, 80, force, "fire", cause)
     end
+  elseif kind ~= "tree" and kind ~= "spider-leg" then
+    hurt(entity, 100, force, "fire", cause)
   end
 end
 
-
-local function damage_entity(surface, distSq, ePos, power, fire, damage_init, blast_min_damage, entity, force, cause, corpseMap,  deathStatsForTrees, deathStatsForOther)
-  -- do blast damage - reduced for rails, belts, land mines and flying vehicles, as this makes some sense, and trees in order to leave some alive
-  local damage = math.min(power/distSq*damage_init+blast_min_damage, cache.max_damage)
-  local t = entity.type
-  if(t=="spider-leg") then
-    return
-  elseif(t=="tree") then
-    if(fire) then
-      surface.create_entity{name="fire-flame-on-tree", target = entity, position=ePos}
-    end
-    damage = math.random(damage/8, damage)/2
-
-    damage = cache.after_resistance(entity, "explosion", damage)
-    -- If a tree is destroyed, don't bother doing particle effects, just destroy it - huge performance savings
-    if (entity.health<damage) then
-      if (deathStatsForTrees) then
-        hurt(entity, damage, force, "explosion", cause)
-      else
-        entity.destroy()
-      end
-      surface.create_entity{name="tree-01-stump",position=ePos}
+local function damage_entity(surface, d2, pos, wave, entity, corpseMap, trees, other)
+  local kind = entity.type
+  if kind == "spider-leg" or not entity.destructible or not entity.health then return end
+  local damage = math.min(wave.pow / d2 * wave.damage_init + wave.blast_min_damage, cache.max_damage)
+  if kind == "tree" then
+    if wave.fire then surface.create_entity{name="fire-flame-on-tree", target=entity, position=pos} end
+    local raw = math.random(math.floor(damage/8), math.floor(damage)) / 2
+    local after = cache.after_resistance(entity, "explosion", raw)
+    if after <= 0 then return end
+    if entity.health <= after then
+      if trees then hurt(entity, raw, wave.force, "explosion", wave.cause) else entity.destroy() end
+      if not entity.valid then surface.create_entity{name="tree-01-stump", position=pos} end
     else
-      entity.health = entity.health-damage
-      if entity.tree_stage_index_max ~= entity.tree_stage_index then
-        local damage_level = (1-entity.health/entity.prototype.get_max_health()) * (entity.tree_stage_index_max - entity.tree_stage_index)
-        entity.tree_stage_index = math.max(math.ceil(damage_level) + entity.tree_stage_index, 1)
+      entity.health = entity.health - after
+      local stage, last = entity.tree_stage_index, entity.tree_stage_index_max
+      if stage < last then
+        local loss = 1 - entity.health / entity.prototype.get_max_health(entity.quality)
+        entity.tree_stage_index = math.min(last, stage + math.ceil(math.max(0, loss) * (last - stage)))
       end
     end
     return
-  else
-    if reduced_types[t] then
-      damage = damage/10
-    elseif(t=="car" or t=="spider-vehicle") then
-      if cache.is_flying(entity) then
-        damage = damage/2
-      end
-    end
-    damage = math.random(damage/2, damage*2)
-    local calcDamage = cache.after_resistance(entity, "explosion", damage)
-    if((not entity.grid) and entity.health>calcDamage) then
-      entity.health = entity.health-calcDamage
-    else
-      if((not entity.grid) and corpseMap[entity.name] and not deathStatsForOther) then
-        local corpseName = corpseMap[entity.name]
-        --local ghost
-        --if(eProto.create_ghost_on_death or eProto.create_ghost_on_death == nil) then
-        --  ghost = {inner_name = entity.name, name = "entity-ghost", direction = entity.direction, expires = true, force = entity.force, position = entity.position}
-        --  if(t == "assembling-machine" and entity.get_recipe()) then
-        --    ghost.recipe = entity.get_recipe().name
-        --  end
-        --end
-        entity.destroy{raise_destroy = true}
-        surface.create_entity{name=corpseName, position=ePos}
-        --if(eProto.create_ghost_on_death or eProto.create_ghost_on_death == nil) then
-        --  surface.create_entity(ghost)
-        --end
-      else
-        hurt(entity, damage, force, "explosion", cause)
-      end
-    end
   end
+  if reduced_types[kind] then damage = damage / 10
+  elseif (kind == "car" or kind == "spider-vehicle") and cache.is_flying(entity) then damage = damage / 2 end
+  local raw = math.random(math.floor(damage / 2), math.floor(damage * 2))
+  local after = cache.after_resistance(entity, "explosion", raw)
+  if not entity.grid and entity.health > after then
+    if after > 0 then entity.health = entity.health - after end
+  elseif not entity.grid and corpseMap[entity.name] and not other then
+    local corpse = corpseMap[entity.name]
+    if entity.destroy{raise_destroy=true} then surface.create_entity{name=corpse, position=pos} end
+  elseif raw > 0 then
+    hurt(entity, raw, wave.force, "explosion", wave.cause)
+  end
+  if wave.fire then fire_damage_entity(surface, entity, wave.force, wave.cause) end
 end
 
+local function sectors(wave)
+  if not wave.doItts or wave.r <= 500 then return 8 end
+  if wave.r <= 1000 then return 24 end
+  if wave.r <= 2000 then return 48 end
+  if wave.r <= 4000 then return 96 end
+  return 192
+end
 
+local function sector(dx, dy, n)
+  local angle = math.atan2(dy, dx)
+  if angle < 0 then angle = angle + TAU end
+  return math.min(n, 1 + math.floor(angle * n / TAU))
+end
 
-
-
-
-local function move_blast(i,blast,pastEHits, corpseMap)
-  local deathStatsForTrees = settings.global["retain-death-statistics-for-trees"].value or (blast.max < 2000 and settings.global["retain-death-statistics-for-trees-small"].value)
-  local deathStatsForOther = settings.global["retain-death-statistics"].value or (blast.max < 2000 and settings.global["retain-death-statistics-small"].value)
-
-  -- Compute the number of regions we move the blast in
-  local regNum = 8
-  if(blast.r<=500 or not blast.doItts) then
-    regNum = 8
-  elseif(blast.r<=1000) then
-    regNum = 24
-  elseif(blast.r<=2000) then
-    regNum = 48
-  elseif(blast.r<=4000) then
-    regNum = 96
-  else
-    regNum = 192
-  end
-  -- Do we need to wait a while (we might need to if the simulated blast is going faster than expected)
-  blast.ittframe = blast.ittframe+1
-  if(blast.itt > regNum and blast.ittframe >=8) then
-    blast.r = blast.r + blast.speed
-    blast.ittframe = 1
-    blast.itt = 1
-  elseif (blast.itt > regNum) then
-    return
-  end
-
-  local surface = game.surfaces[blast["s"]]
-  local center = blast["pos"]
-  local sideOffset = blast.speed*1.5
-  local extraSpace = blast.speed
-
-  local eHits = pastEHits
-
-  local area = {{}, {}}
-
-  -- Some hard-coded regions for small blasts
-  local regions = {
-    {{center.x-blast.r/2-sideOffset, center.y+(blast.r-extraSpace)*0.86603-0.5}, {center.x+blast.r/2+sideOffset, center.y+blast.r+1}},
-    {{center.x-blast.r/2-sideOffset, center.y-blast.r}, {center.x+blast.r/2+sideOffset, center.y-(blast.r-extraSpace)*0.86603+0.5}},
-    {{center.x+(blast.r-extraSpace)*0.86603-0.5, center.y-blast.r/2-sideOffset}, {center.x+blast.r+1, center.y+blast.r/2+sideOffset}},
-    {{center.x-blast.r, center.y-blast.r/2-sideOffset}, {center.x-(blast.r-extraSpace)*0.86603+0.5, center.y+blast.r/2+sideOffset}},
-
-    {{center.x-(blast.r-extraSpace)*0.86603-0.5, center.y+blast.r/2-extraSpace/2-0.5}, {center.x-blast.r/2+extraSpace/2+0.5, center.y+(blast.r-extraSpace)*0.86603+0.5}},
-    {{center.x+blast.r/2-extraSpace/2-0.5, center.y+blast.r/2-extraSpace/2-0.5}, {center.x+(blast.r-extraSpace)*0.86603+0.5, center.y+(blast.r-extraSpace)*0.86603+0.5}},
-    {{center.x-(blast.r-extraSpace)*0.86603-0.5, center.y-(blast.r-extraSpace)*0.86603-0.5}, {center.x-blast.r/2+extraSpace/2+0.5, center.y-blast.r/2+extraSpace/2+0.5}},
-    {{center.x+blast.r/2-extraSpace/2-0.5, center.y-(blast.r-extraSpace)*0.86603-0.5}, {center.x+(blast.r-extraSpace)*0.86603+0.5, center.y-blast.r/2+extraSpace/2+0.5}}
+-- All sector counts are multiples of four, so extrema along either axis
+-- are at sector ends. Pad the query for fixed-point rounding at axes.
+local function bounds(center, inner, outer, i, n)
+  local a, b = TAU * (i - 1) / n, TAU * i / n
+  local ax, ay, bx, by = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
+  return {
+    {center.x + math.min(inner*ax, outer*ax, inner*bx, outer*bx) - 0.5,
+     center.y + math.min(inner*ay, outer*ay, inner*by, outer*by) - 0.5},
+    {center.x + math.max(inner*ax, outer*ax, inner*bx, outer*bx) + 0.5,
+     center.y + math.max(inner*ay, outer*ay, inner*by, outer*by) + 0.5}
   }
+end
 
-  if(blast.r<=500 or not blast.doItts) then
-    area = regions[blast.itt]
+local function ignite_center(surface, center, radius, x, y)
+  for _, tile in pairs(surface.find_tiles_filtered{position=center, radius=radius}) do
+    local p = tile.position
+    if not x or (p.x >= x and p.x < x+32 and p.y >= y and p.y < y+32) then
+      surface.create_entity{name="fire-flame", position=p}
+    end
+  end
+end
+
+local function ignite_tile(surface, p, d2, radius, fire_rad, outer)
+  if math.random() >= 0.25 then return end
+  if radius <= fire_rad then
+    local roll = math.random(0, math.floor(fire_rad))
+    surface.create_entity{name=roll*roll > d2 and "fire-flame" or "thermobaric-wave-fire", position=p}
   else
-    -- otherwise compute the regions for large area blast-waves
-    local reg = blast.itt % (regNum/4)
-    local currentQuadrant = (math.floor(blast.itt/(regNum/4)))%4
-    local angleUnit = 2*3.14159/regNum
-    local angleRelative = math.min(angleUnit*(reg+1), angleUnit*(regNum/4-reg-1))
-    local angleStart = angleUnit*((regNum/4)*currentQuadrant+reg)
-    local overstep = math.sqrt( (blast.r*math.sin(angleRelative))^2+2*blast.r*blast.speed+blast.speed*blast.speed)-blast.r*math.sin(angleRelative)+2;
+    local roll = math.random(math.floor(fire_rad), math.floor(outer))
+    if roll*roll > d2 then surface.create_entity{name="thermobaric-wave-fire", position=p} end
+  end
+end
 
-
-
-    if(currentQuadrant==0) then
-      if(reg<regNum/8) then
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit), center.y + (blast.r)*math.sin(angleStart)},
-          {center.x + (blast.r)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)+overstep}}
-      elseif(reg==regNum/8) then
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit), center.y + (blast.r-blast.speed)*math.sin(angleStart)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)}}
-      else
-        area = {{center.x + (blast.r)*math.cos(angleStart+angleUnit), center.y + (blast.r-blast.speed)*math.sin(angleStart)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart)+overstep, center.y + (blast.r)*math.sin(angleStart+angleUnit)}}
-      end
-    elseif(currentQuadrant==1) then
-      if(reg<regNum/8) then
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit)-overstep, center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)},
-          {center.x + (blast.r)*math.cos(angleStart), center.y + (blast.r)*math.sin(angleStart)}}
-      elseif(reg==regNum/8) then
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit), center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart)}}
-      else
-        area = {{center.x + (blast.r)*math.cos(angleStart+angleUnit), center.y + (blast.r)*math.sin(angleStart+angleUnit)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart)+overstep}}
-      end
-    elseif(currentQuadrant==2) then
-      if(reg<regNum/8) then
-        area = {{center.x + (blast.r)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)-overstep},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit), center.y + (blast.r)*math.sin(angleStart)}}
-      elseif(reg==regNum/8) then
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit), center.y + (blast.r-blast.speed)*math.sin(angleStart)}}
-      else
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart)-overstep, center.y + (blast.r)*math.sin(angleStart+angleUnit)},
-          {center.x + (blast.r)*math.cos(angleStart+angleUnit), center.y + (blast.r-blast.speed)*math.sin(angleStart)}}
-      end
-    else
-      if(reg<regNum/8) then
-        area = {{center.x + (blast.r)*math.cos(angleStart), center.y + (blast.r)*math.sin(angleStart)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit)+overstep, center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)}}
-      elseif(reg==regNum/8) then
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart)},
-          {center.x + (blast.r-blast.speed)*math.cos(angleStart+angleUnit), center.y + (blast.r-blast.speed)*math.sin(angleStart+angleUnit)}}
-      else
-        area = {{center.x + (blast.r-blast.speed)*math.cos(angleStart), center.y + (blast.r-blast.speed)*math.sin(angleStart)-overstep},
-          {center.x + (blast.r)*math.cos(angleStart+angleUnit), center.y + (blast.r)*math.sin(angleStart+angleUnit)}}
-      end
+local function fire_tiles(surface, area, wave, n, lo, hi)
+  local center = wave.pos
+  for _, tile in pairs(surface.find_tiles_filtered{area=area}) do
+    local p = tile.position
+    local dx, dy = p.x - center.x, p.y - center.y
+    local d2 = dx*dx + dy*dy
+    if d2 > lo and d2 <= hi and sector(dx, dy, n) == wave.itt then
+      ignite_tile(surface, p, d2, wave.r, wave.fire_rad, wave.max)
     end
   end
+end
 
-  local entities = cache.find_with_health(surface, area)
-  eHits = eHits + #entities
-  --game.players[1].print(math.floor(blast.itt/6) .. " {" .. area[1][1] .. ", " .. area[1][2] .. "}, {" .. area[2][1] .. ", " .. area[2][2] .. "}")
-  local blastInnerSq = (blast.r - blast.speed)*(blast.r - blast.speed)
-  local blastSq = blast.r*blast.r
-  local cx = center.x
-  local cy = center.y
-  for _,entity in pairs(entities) do
-    if (entity.valid and entity.position) then
-      local ePos = entity.position
-      local xdif = ePos.x-cx
-      local ydif = ePos.y-cy
-      local distSq = xdif*xdif + ydif*ydif
-      if(distSq <= blastSq and distSq>blastInnerSq and entity.valid and cache.has_health(entity)
-        and ePos.x>=area[1][1] and ePos.x<area[2][1] and ePos.y>=area[1][2] and ePos.y<area[2][2]) then
-
-        damage_entity(surface, distSq, ePos, blast.pow, blast.fire, blast.damage_init, blast.blast_min_damage, entity, blast.force, blast.cause, corpseMap, deathStatsForTrees, deathStatsForOther)
-        if blast.fire then
-          fire_damage_entity(surface, entity, blast.force, blast.cause, true)
+local function move_blast(id, wave, visits, corpseMap)
+  local surface = game.surfaces[wave.s]
+  if not surface or wave.r > wave.max then storage.blastWaves[id] = nil; return true end
+  local n = sectors(wave)
+  local inner = wave.inner or math.max(0, wave.r - wave.speed)
+  local lo, hi = inner * inner, wave.r * wave.r
+  local center = wave.pos
+  local trees, other = flags(wave.max)
+  while wave.itt <= n do
+    local area = bounds(center, inner, wave.r, wave.itt, n)
+    local entities = cache.find_with_health(surface, area)
+    visits = visits + #entities
+    for _, entity in pairs(entities) do
+      if entity.valid and entity.surface == surface then
+        local p = entity.position
+        local dx, dy = p.x - center.x, p.y - center.y
+        local d2 = dx*dx + dy*dy
+        if d2 > lo and d2 <= hi and sector(dx, dy, n) == wave.itt and cache.has_health(entity) then
+          damage_entity(surface, d2, p, wave, entity, corpseMap, trees, other)
         end
       end
     end
+    if wave.fire then fire_tiles(surface, area, wave, n, lo, hi) end
+    wave.itt = wave.itt + 1
+    if wave.doItts and visits >= MAX_VISITS and wave.itt <= n then return false end
   end
+  -- Exactly one ring per tick at most. Keep the final partial ring, including
+  -- a fractional outer radius supplied by quality or the range settings.
+  if wave.r >= wave.max then storage.blastWaves[id] = nil; return true end
+  wave.inner, wave.r, wave.itt = wave.r, math.min(wave.r + wave.speed, wave.max), 1
+  return false
+end
 
-  -- For thermobarics, start all the required fires
-  if(blast.fire) then
-    local area = regions[blast.itt]
-    local tiles = surface.find_tiles_filtered{area=area}
-    for _,tile in pairs(tiles) do
-      local xdif = tile.position.x-center.x
-      local ydif = tile.position.y-center.y
-      local distSq = xdif*xdif + ydif*ydif
-      -- 9.0.0: a quarter of the tiles get a fire (True Nukes lit every tile: 31 thousand fires for the large charge)
-      if(distSq > (blast.r - blast.speed)*(blast.r - blast.speed) and distSq <= blast.r*blast.r and math.random() < 0.25) then
-        if (blast.r <= blast.fire_rad) then
-          local chance = math.random(0, blast.fire_rad)
-          if(chance*chance>distSq) then
-            surface.create_entity{name="fire-flame",position=tile.position}
-          else
-            surface.create_entity{name="thermobaric-wave-fire",position=tile.position}
-          end
-        else
-          local chanceWave = math.random(blast.fire_rad, blast.max)
-          if(chanceWave*chanceWave>distSq) then
-            surface.create_entity{name="thermobaric-wave-fire",position=tile.position}
-          end
-        end
+-- A freshly generated chunk catches up only to the already swept part of the
+-- wave. Unvisited sectors belong to move_blast, even across save/load.
+local function chunk_loaded(data, surface_index, center, chunk, x, y, killPlanes, blastSq, force, cause, corpseMap, live)
+  local surface = game.surfaces[surface_index]
+  local entities = cache.find_with_health(surface, chunk.area)
+  local wave = {pow=data.fireball_r^2, damage_init=data.init_blast, blast_min_damage=data.blast_min_damage or 0,
+    force=force, cause=cause, fire=data.thermobaric}
+  local trees, other = flags(data.blast_max_r)
+  local inner = live and (live.inner or math.max(0, live.r - live.speed)) or 0
+  local n = live and sectors(live)
+  -- The first pressure ring starts one step inside the initial radius.
+  -- Thermobaric rounds have no lethal atomic core inside that ring.
+  local lo = wave.fire and math.max(0, data.fireball_r - 1)^2 or 0
+  local function swept(dx, dy, d2)
+    return d2 > lo and d2 <= blastSq and (not live or d2 <= inner*inner or sector(dx, dy, n) < live.itt)
+  end
+  if wave.fire then ignite_center(surface, center, data.fireball_r, x, y) end
+  for _, entity in pairs(entities) do
+    if entity.valid and entity.surface == surface and (killPlanes or entity.type ~= "car") then
+      local p = entity.position
+      local dx, dy = p.x - center.x, p.y - center.y
+      local d2 = dx*dx + dy*dy
+      if p.x >= x and p.x < x+32 and p.y >= y and p.y < y+32 and swept(dx, dy, d2) and cache.has_health(entity) then
+        damage_entity(surface, d2, p, wave, entity, corpseMap, trees, other)
       end
     end
   end
-  local hasEnded = false
-  -- We want to do more regions this frame if the ones we have covered contain very few entities (such as if they are unloaded)
-  if(blast.itt == regNum and blast.ittframe>=8) then
-    blast.r = blast.r + blast.speed
-    blast.itt = 1
-    blast.ittframe = 1
-  elseif blast.itt ~= regNum then
-    blast.itt = blast.itt+1
-    if((not blast.doItts) or eHits<4000) then
-      hasEnded = move_blast(i, blast,eHits, corpseMap)
-    end
-  end
-  if(blast.r>blast.max and not hasEnded) then
-    storage.blastWaves[i] = nil
-    return true
-  end
-  return hasEnded
-end
-
-
-
-local function chunk_loaded(chunkLoaderStruct, surface_index, originPos, chunkPosAndArea, x, y, killPlanes, blastSq, force, cause, corpseMap)
-  local fireballSq = chunkLoaderStruct.fireball_r*chunkLoaderStruct.fireball_r;
-  local cx = originPos.x
-  local cy = originPos.y
-  local init_blast = chunkLoaderStruct.init_blast
-  local blast_min_damage = chunkLoaderStruct.blast_min_damage
-  local count = 0
-  for _,entity in pairs(cache.find_with_health(game.surfaces[surface_index], chunkPosAndArea.area)) do
-    count = count + 1
-    if (entity.valid and entity.position) then
-      local ePos = entity.position
-      local xdif = ePos.x-cx
-      local ydif = ePos.y-cy
-      local distSq = xdif*xdif + ydif*ydif
-      if(distSq <= blastSq and cache.has_health(entity)
-        and ePos.x>=x and ePos.x<x+32 and ePos.y>=y and ePos.y<y+32 and (killPlanes or entity.type ~= "car")) then
-        damage_entity(game.surfaces[surface_index], distSq, ePos, fireballSq, false, init_blast, blast_min_damage, entity, force, cause, corpseMap, false, false)
+  if wave.fire then
+    for _, tile in pairs(surface.find_tiles_filtered{area=chunk.area}) do
+      local p = tile.position
+      local dx, dy = p.x-center.x, p.y-center.y
+      local d2 = dx*dx + dy*dy
+      if swept(dx, dy, d2) then
+        local ring = data.fireball_r + math.max(0, math.ceil(math.sqrt(d2) - data.fireball_r))
+        ignite_tile(surface, p, d2, math.min(ring, data.blast_max_r), data.fire_rad, data.blast_max_r)
       end
     end
   end
-  return count
+  return #entities
 end
 
-return {
-  move_blast = move_blast,
-  chunk_loaded = chunk_loaded
-}
+return {move_blast=move_blast, chunk_loaded=chunk_loaded, ignite_center=ignite_center}

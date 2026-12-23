@@ -18,16 +18,6 @@ if not mods["bobplates"] then
 else
   fuel_type = "bob-enriched-fuel" -- Bob 2.x name
 end
-local function createAppearanceSimple(setup)
-  return {
-    icons = {
-      {
-        icon_size = 64,
-        icon = setup.location .. setup.icon_name .. ".png",
-      }
-    }
-  }
-end
 
 if(settings.startup["enable-small-thermobarics"].value) then
   warheads["TN-thermobaric-1"] = {

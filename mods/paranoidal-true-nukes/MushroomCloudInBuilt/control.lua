@@ -126,8 +126,6 @@ local function everyTick(event)
 						flashBase.intensity = math.max(1 - ftProgress, 0)
 
 						if (maxDur - effects.ttl) < effects.flashTransitionStartFadeOut then
-							local fctProgress = (maxDur - effects.ttl - effects.flashDuration) / (effects.flashTransitionStartFadeOut - effects.flashDuration)
-
 							local currentColor = flash.color
 
 							flash.color = {currentColor.r + effects.flashTransitionColorStep[1], currentColor.g + effects.flashTransitionColorStep[2], currentColor.b + effects.flashTransitionColorStep[3], currentColor.a + effects.flashTransitionColorStep[4]}
@@ -139,7 +137,6 @@ local function everyTick(event)
 					end
 				end
 
-				local p0 = math.min(math.max(0, (effects.ttl - 100)) / 400, 1)
 				local p02 = math.min(math.max(0, (effects.ttl - 200)) / 300, 1)
 				local p03 = math.min(math.max(0, (effects.ttl - 200)) / 300, 1)
 				local p1 = math.min(effects.ttl / 400, 1)

@@ -88,6 +88,42 @@ local function retire_surface(surface_index)
   end
 end
 
+-- Slow entries use native chunks; fast columns and rows use 8-tile cells.
+-- Drop both clocks before a regenerated chunk receives fresh crater work.
+local function retire_chunks(surface_index, positions)
+  local fast = storage.cratersFast and storage.cratersFast[surface_index]
+  local slow = storage.cratersSlow
+  if not fast and not (slow and next(slow)) then return end
+  local deleted = {}
+  for _, p in ipairs(positions) do
+    deleted[p.x] = deleted[p.x] or {}
+    deleted[p.x][p.y] = true
+    if fast then
+      local data = storage.cratersFastData[surface_index]
+      for x = p.x*4, p.x*4+3 do
+        local column = fast[x]
+        if column then
+          for y = p.y*4, p.y*4+3 do column[y] = nil end
+          if not next(column) then
+            fast[x] = nil
+            data.xCount = data.xCount - 1
+            if data.xDone[x] then
+              data.xDone[x] = nil
+              data.xCountSoFar = math.max(0, data.xCountSoFar - 1)
+            end
+          end
+        end
+      end
+    end
+  end
+  for id, c in pairs(slow or {}) do
+    if c.surface == surface_index and deleted[c.x] and deleted[c.x][c.y] then slow[id] = nil end
+  end
+  if fast and not next(fast) then
+    storage.cratersFast[surface_index], storage.cratersFastData[surface_index] = nil, nil
+  end
+end
+
 local function fastFill(event)
   -- fast crater filling
   if(storage.cratersFast==nil) then
@@ -416,5 +452,6 @@ return {
   fastFill = fastFill,
   slowFill = slowFill,
   check_fill = check_fill,
-  retire_surface = retire_surface
+  retire_surface = retire_surface,
+  retire_chunks = retire_chunks
 }

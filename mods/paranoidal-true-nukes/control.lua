@@ -90,8 +90,51 @@ corpseMap["behemoth-worm-turret"] = "behemoth-worm-corpse"
 
 
 local function new_blast_id()
-  storage.blastNextId = (storage.blastNextId or 0) + 1
-  return storage.blastNextId
+  local id = (storage.blastNextId or 0) + 1
+  while storage.blastWaves[id] or storage.chunkJobs[id] do id = id + 1 end
+  storage.blastNextId = id
+  return id
+end
+
+-- A generated rectangle can intersect a circle even when no corner does.
+local function nearest_sq(x, y, p)
+  local dx, dy = math.max(0, x-p.x, p.x-x-32), math.max(0, y-p.y, p.y-y-32)
+  return dx*dx + dy*dy
+end
+
+local function terrain_reach(data)
+  return math.max(data.crater_external_r, data.fireball_r) * 1.1 + 4
+end
+
+-- Records are shared with jobs. Index them locally by surface, not by millions
+-- of potentially ungenerated chunks. A saved game rebuilds this index lazily.
+local by_surface, indexed_list, indexed_count, indexed_tail
+local function lazy_records(index)
+  local list = storage.optimisedNukes
+  if not list then return end
+  if indexed_list ~= list or indexed_count ~= #list or indexed_tail ~= list[#list] then
+    by_surface = {}
+    for _, data in ipairs(list) do
+      local bucket = by_surface[data.surface_index] or {}
+      by_surface[data.surface_index] = bucket
+      bucket[#bucket + 1] = data
+    end
+    indexed_list, indexed_count, indexed_tail = list, #list, list[#list]
+  end
+  return by_surface[index]
+end
+
+local function expire_records(tick)
+  local list = storage.optimisedNukes
+  if not (list and list[1]) then return end
+  local keep = 0
+  for _, data in ipairs(list) do
+    if not data.expires or data.expires >= tick then
+      keep = keep + 1
+      list[keep] = data
+    end
+  end
+  for i = #list, keep + 1, -1 do list[i] = nil end
 end
 
 -- Large detonations: their generated chunks are queued and handled a few per tick (9.0.0; True Nukes
@@ -118,14 +161,21 @@ local function run_chunk_jobs()
     local c = job.chunks[job.i]
     job.i = job.i + 1
     chunks = chunks + 1
-    local f, k, cr = optimisedChunkLoadHandler(c, job.data, true)
-    hit, killed = hit + (f or 0), killed + (k or 0)
-    if cr then craters = craters + 1 end
+    local surface = game.surfaces[job.data.surface_index]
+    local retired = job.retired and job.retired[c.x]
+    if surface and not (retired and retired[c.y]) and surface.is_chunk_generated(c) then
+      local x, y = c.x * 32, c.y * 32
+      c.area = c.area or {left_top={x=x, y=y}, right_bottom={x=x+32, y=y+32}}
+      local f, k, cr = optimisedChunkLoadHandler(c, job.data, true)
+      hit, killed = hit + f, killed + k
+      if cr then craters = craters + 1 end
+    end
+    job.chunks[job.i-1] = false -- keep the saved cursor dense, release the coordinate
   end
   if job.i > #job.chunks then
     storage.chunkJobs[id] = nil
     local force, surface = job.data.force, game.surfaces[job.data.surface_index]
-    if surface and type(force) ~= "string" and force.valid and (job.building_count or 0) >= 1000
+    if surface and force and type(force) ~= "string" and force.valid and (job.building_count or 0) >= 1000
       and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}, limit = 20} < 20 then
       achievement_system.nukedEverything(force)
     end
@@ -133,7 +183,11 @@ local function run_chunk_jobs()
 end
 
 local function tickHandler(event)
-  mushroomFunctions[2](event)
+  if event.tick % 600 == 0 then expire_records(event.tick) end
+  local lights = storage.TN_lightEffects
+  if lights and next(lights) then
+    mushroomFunctions[2](event)
+  end
   if(storage.blastWaves ==nil) then
     storage.blastWaves = {}
   end
@@ -176,15 +230,25 @@ script.on_event(defines.events.on_tick, tickHandler);
 local function find_event_position(event)
   if(event.target_position)then
     return event.target_position;
-  elseif(event.target_entity and event.target_entity.position) then
+  elseif event.target_entity and event.target_entity.valid then
     return event.target_entity.position;
   elseif(event.source_position)then
     return event.source_position;
-  elseif(event.source_entity and event.source_entity.position) then
+  elseif event.source_entity and event.source_entity.valid then
     return event.source_entity.position
   else
     return nil;
   end
+end
+
+-- A newly generated chunk owns its terrain. A deleted chunk also loses all
+-- outstanding fire placements from its old generation, even after regrowth.
+local function retire_chunk(job, p, deleted)
+  local retired = job.retired or {}
+  job.retired = retired
+  local column = retired[p.x] or {}
+  retired[p.x] = column
+  column[p.y] = deleted or column[p.y] or "terrain"
 end
 
 --chunkLoaderStruct: surface_index, blastIndex, blastId, force, source, position, crater_internal_r, crater_external_r, fireball_r, blast_max_r, init_blast, blast_min_damage, thermal_max_r, init_thermal
@@ -196,43 +260,48 @@ optimisedChunkLoadHandler = function(chunkPosAndArea, chunkLoaderStruct, killPla
   local y = chunkPosAndArea.y*32
   local originPos = chunkLoaderStruct.position
   local surface_index = chunkLoaderStruct.surface_index
-  local r1 = math.sqrt((x-originPos.x)*(x-originPos.x) + (y-originPos.y)*(y-originPos.y))
-  local r2 = math.sqrt((x+32-originPos.x)*(x+32-originPos.x) + (y-originPos.y)*(y-originPos.y))
-  local r3 = math.sqrt((x-originPos.x)*(x-originPos.x) + (y+32-originPos.y)*(y+32-originPos.y))
-  local r4 = math.sqrt((x+32-originPos.x)*(x+32-originPos.x) + (y+32-originPos.y)*(y+32-originPos.y))
-  local minR = math.min(r1, r2, r3, r4)
-  local maxR = math.max(r1, r2, r3, r4)
+  local minR = math.sqrt(nearest_sq(x, y, originPos))
+  local terrain = terrain_reach(chunkLoaderStruct)
   local blastIndex = chunkLoaderStruct.blastIndex
   local blastId = chunkLoaderStruct.blastId
-  if  ((minR<chunkLoaderStruct.blast_max_r) or (minR<chunkLoaderStruct.thermal_max_r)) then
-    local cause = chunkLoaderStruct.source;
-    local force = chunkLoaderStruct.force;
-    local blastR = 0
-    if(storage.blastWaves == nil or storage.blastWaves[blastIndex] == nil or storage.blastWaves[blastIndex].blastId ~= blastId) then
-      blastR = -1
-    else
-      blastR = storage.blastWaves[blastIndex].r
-    end
+  if minR <= math.max(terrain, chunkLoaderStruct.blast_max_r, chunkLoaderStruct.thermal_max_r) then
+    local cause, force = chunkLoaderStruct.source, chunkLoaderStruct.force
+    local live = storage.blastWaves and storage.blastWaves[blastIndex]
+    if live and live.blastId ~= blastId then live = nil end
+    local blastR = chunkLoaderStruct.blast_max_r
+    if live then blastR = math.min(blastR, live.r) end
 
-    --fireball
-    if(minR<chunkLoaderStruct.fireball_r) then
+    if chunkLoaderStruct.thermobaric then
+      -- No atomic fireball, heat or crater on this path.
+      if minR <= blastR then
+        found = blast_system.chunk_loaded(chunkLoaderStruct, surface_index, originPos, chunkPosAndArea, x, y,
+          false, blastR*blastR, force, cause, corpseMap, live)
+      end
+      return found, 0, false
+    end
+    local job_id = chunkLoaderStruct.detonation_job
+    local pending = job_id and storage.detonationJobs and storage.detonationJobs[job_id]
+    if pending and minR <= terrain then retire_chunk(pending, chunkPosAndArea, false) end
+
+    -- The range settings may put both waves entirely inside the fireball.
+    if minR <= chunkLoaderStruct.fireball_r then
       killed = fireball_system.partial_fireball(surface_index, chunkLoaderStruct, chunkPosAndArea, originPos, x, y, killPlanes, force, cause, corpseMap) or 0
     end
 
     -- thermal
-    if(minR<chunkLoaderStruct.thermal_max_r) then
+    if minR <= chunkLoaderStruct.thermal_max_r and chunkLoaderStruct.thermal_max_r > chunkLoaderStruct.fireball_r then
       found = found + (thermal_system.chunk_loaded(chunkLoaderStruct, surface_index, originPos, x, y, chunkPosAndArea, killPlanes, force, cause, corpseMap) or 0)
     end
 
-    -- blast
-    if((blastR == -1 and minR<chunkLoaderStruct.blast_max_r) or (minR<blastR)) then
-      local blastSq = blastR*blastR
-      if(blastR == -1) then
-        blastSq = math.max(r1*r1, r2*r2, r3*r3, r4*r4)+1
-      end
-      found = found + (blast_system.chunk_loaded(chunkLoaderStruct, surface_index, originPos, chunkPosAndArea, x, y, killPlanes, blastSq, force, cause, corpseMap) or 0)
+    -- Already generated chunks (killPlanes=true) have a live pressure wave.
+    -- Only newly generated terrain needs the part of it that has already passed.
+    if not killPlanes and minR <= blastR then
+      found = found + blast_system.chunk_loaded(chunkLoaderStruct, surface_index, originPos, chunkPosAndArea, x, y,
+        false, blastR*blastR, force, cause, corpseMap, live)
     end
-
+    if minR > terrain or not settings.global["actually-generate-crater"].value then return found, killed, false end
+    local farX, farY = math.abs(x+16-originPos.x)+16, math.abs(y+16-originPos.y)+16
+    local maxR = math.sqrt(farX*farX + farY*farY)
     local ang1 = math.atan2(y-originPos.y, x-originPos.x)
     local ang2 = math.atan2(y-originPos.y, x+32-originPos.x)
     local ang3 = math.atan2(y+32-originPos.y, x-originPos.x)
@@ -255,7 +324,7 @@ optimisedChunkLoadHandler = function(chunkPosAndArea, chunkLoaderStruct, killPla
     if(settings.global["actually-generate-crater"].value) then
       -- crater
       if((minR<chunkLoaderStruct.fireball_r*1.1+4) and (maxR>chunkLoaderStruct.crater_external_r-4) ) then
-        crater_system_to_use.chunk_loaded_outer(surface_index, chunkPosAndArea, chunkLoaderStruct, originPos, x, y, ang1, ang2, ang3, ang4, minR, maxR)
+        crater = crater_system_to_use.chunk_loaded_outer(surface_index, chunkPosAndArea, chunkLoaderStruct, originPos, x, y, ang1, ang2, ang3, ang4, minR, maxR) or false
       end
 
       if(minR<chunkLoaderStruct.crater_external_r*1.1+4) then
@@ -263,7 +332,7 @@ optimisedChunkLoadHandler = function(chunkPosAndArea, chunkLoaderStruct, killPla
         crater = true
       end
     end
-    water.check_fill(surface_index, chunkPosAndArea, x, y)
+    if crater then water.check_fill(surface_index, chunkPosAndArea, x, y) end
   end
   return found, killed, crater
 end
@@ -341,16 +410,27 @@ local function atomic_weapon_hit_optimised(surface_index, source, position, crat
   local chunkData = {surface_index=surface_index, blastIndex=blastId, blastId=blastId, force=force, source=cause, position=position, crater_internal_r=crater_internal_r,
     crater_external_r=crater_external_r, fireball_r=fireball_r, blast_max_r=blast_max_r, init_blast=damage, blast_min_damage=0, thermal_max_r=thermal_max_r, init_thermal=damage}
   -- generated chunks within reach, nearest first; handled by run_chunk_jobs a budget per tick
-  local reach = math.max(blast_max_r, thermal_max_r) + 46
+  local reach = math.max(thermal_max_r, terrain_reach(chunkData))
   local chunks = {}
-  for chunk in surface.get_chunks() do
-    local dx, dy = chunk.x*32+16-position.x, chunk.y*32+16-position.y
-    local d2 = dx*dx + dy*dy
-    if d2 <= reach*reach and surface.is_chunk_generated(chunk) then
-      table.insert(chunks, {x = chunk.x, y = chunk.y, area = chunk.area, d2 = d2})
+  local function enqueue(cx, cy)
+    local d2 = nearest_sq(cx*32, cy*32, position)
+    if d2 <= reach*reach and surface.is_chunk_generated({cx, cy}) then
+      chunks[#chunks+1] = {x=cx, y=cy, d2=d2}
     end
   end
-  table.sort(chunks, function(a, b) return a.d2 < b.d2 end)
+  if reach <= 768 then
+    for cx = math.floor((position.x-reach)/32), math.floor((position.x+reach)/32) do
+      for cy = math.floor((position.y-reach)/32), math.floor((position.y+reach)/32) do enqueue(cx, cy) end
+    end
+  else
+    -- Never iterate the enormous empty square around a gigaton charge.
+    for chunk in surface.get_chunks() do enqueue(chunk.x, chunk.y) end
+  end
+  table.sort(chunks, function(a, b)
+    if a.d2 ~= b.d2 then return a.d2 < b.d2 end
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
   storage.chunkJobs[blastId] = {data = chunkData, chunks = chunks, i = 1, building_count = buildingCount}
   table.insert(storage.optimisedNukes, chunkData)
 end
@@ -378,20 +458,35 @@ local function atomic_weapon_hit(surface_index, source, position, crater_interna
   end
 
   -- fireball, crater and fires: detonation-jobs.lua (over several ticks for large fireballs)
-  detonation_jobs.create({surface_index = surface_index, position = position, crater_internal_r = crater_internal_r,
+  local detonation_job = detonation_jobs.create({surface_index = surface_index, position = position, crater_internal_r = crater_internal_r,
     crater_external_r = crater_external_r, fireball_r = fireball_r, fire_outer_r = fire_outer_r, small_fire_max_r = small_fire_max_r,
     flame_proportion = flame_proportion, create_small_fires = create_small_fires, force = force, cause = cause,
     building_count = count_factories(surface, force)}, corpseMap)
 
-  thermal_system.atomic_thermal_blast(surface_index, position, force, cause, thermal_max_r, damage, fireball_r, corpseMap)
+  local thermal_id = thermal_system.atomic_thermal_blast(surface_index, position, force, cause, thermal_max_r, damage, fireball_r, corpseMap)
   local blastId = new_blast_id()
   storage.blastWaves[blastId] = {r = fireball_r, pos = position, blastId = blastId, pow = fireball_r*fireball_r, max = blast_max_r, s = surface_index, fire = false, damage_init = damage, speed = 8, fire_rad = 0, blast_min_damage = 0, itt = 1, doItts = true, ittframe = 1, force = force, cause = cause}
   -- chunks inside the heat/blast radius that are generated in the next minutes get the effect then
   table.insert(storage.optimisedNukes, {surface_index=surface_index, blastIndex=blastId, blastId=blastId, force=force, source=cause, position=position, crater_internal_r=crater_internal_r,
     crater_external_r=crater_external_r, fireball_r=fireball_r, blast_max_r=blast_max_r, init_blast=damage, blast_min_damage=0, thermal_max_r=thermal_max_r, init_thermal=damage,
-    expires = game.tick + 36000})
+    thermal_id = thermal_id, detonation_job = detonation_job, expires = game.tick + 36000})
 end
 
+
+-- Ordinary thermobaric rounds reach at most 150 tiles. Avoid retaining ten
+-- minutes of artillery fire over already generated terrain. Large remote
+-- radii use the normal lazy path without an unbounded square scan.
+local function needs_catch_up(surface, position, radius)
+  if radius > 150 then return true end
+  for cx = math.floor((position.x-radius)/32), math.floor((position.x+radius)/32) do
+    for cy = math.floor((position.y-radius)/32), math.floor((position.y+radius)/32) do
+      if nearest_sq(cx*32, cy*32, position) <= radius*radius and not surface.is_chunk_generated({cx, cy}) then
+        return true
+      end
+    end
+  end
+  return false
+end
 
 local function thermobaric_weapon_hit(surface_index, source, position, explosion_r, blast_max_r, fire_r, load_r, visable_r, boost)
   boost = boost or NO_BOOST
@@ -404,11 +499,16 @@ local function thermobaric_weapon_hit(surface_index, source, position, explosion
       f.chart(surface, {{position.x-visable_r,position.y-visable_r},{position.x+visable_r,position.y+visable_r}})
     end
   end
-  for _,v in pairs(surface.find_tiles_filtered{position=position, radius=explosion_r}) do
-    surface.create_entity{name="fire-flame",position=v.position}
-  end
+  blast_system.ignite_center(surface, position, explosion_r)
   local blastId = new_blast_id()
-  storage.blastWaves[blastId] = {r = explosion_r, pos = position, blastId = blastId, pow = explosion_r*explosion_r, max = blast_max_r * boost.radius, s = surface_index, fire = true, damage_init = 600.0 * boost.damage, speed = 1, fire_rad = fire_r, blast_min_damage = 30, itt = 1, doItts = false, ittframe = 1, force = force, cause = cause}
+  local wave = {r = explosion_r, pos = position, blastId = blastId, pow = explosion_r*explosion_r, max = blast_max_r * boost.radius, s = surface_index, fire = true, damage_init = 600.0 * boost.damage, speed = 1, fire_rad = fire_r, blast_min_damage = 30, itt = 1, doItts = false, ittframe = 1, force = force, cause = cause}
+  storage.blastWaves[blastId] = wave
+  if needs_catch_up(surface, position, wave.max) then
+    table.insert(storage.optimisedNukes, {surface_index=surface_index, blastIndex=blastId, blastId=blastId,
+      force=force, source=cause, position=position, thermobaric=true, fireball_r=explosion_r, fire_rad=fire_r,
+      blast_max_r=wave.max, init_blast=wave.damage_init, blast_min_damage=wave.blast_min_damage,
+      crater_external_r=0, thermal_max_r=0, expires=game.tick+36000})
+  end
 end
 
 
@@ -417,9 +517,17 @@ end
 -- polution is capped at 500000
 --local function atomic_weapon_hit(surface_index, source_entity, position, crater_internal_r, crater_external_r, fireball_r, fire_outer_r, blast_max_r, tree_fire_max_r, thermal_max_r, load_r, visable_r, polution, flame_proportion, create_small_fires, check_craters)
 script.on_event(defines.events.on_script_trigger_effect, function(event)
+  local prefix = event.effect_id:sub(1, 18)
+  if event.effect_id == "Mega-nuke built" then
+    building_system.track(event.source_entity)
+    building_system.track(event.target_entity)
+    return
+  end
+  if prefix ~= "Atomic Weapon hit " and prefix ~= "Thermobaric Weapon" then return end
   local mult = 25 / settings.global["general-nuke-range-scaledown"].value
   local thermal_mult = 30 / settings.global["general-nuke-range-scaledown"].value
-  local position = find_event_position(event);
+  local position = find_event_position(event)
+  if not position or not game.surfaces[event.surface_index] then return end
 
   local source = event.source_entity
   local boost = quality_boost(event.quality)
@@ -493,8 +601,6 @@ script.on_event(defines.events.on_script_trigger_effect, function(event)
   elseif(event.effect_id=="Atomic Weapon hit 1Gt") then
     atomic_weapon_hit_optimised(event.surface_index, source, position, 1800, 3600, 16000, 24000, mult*16000/settings.global["really-huge-nuke-range-scaledown"].value, 80000, thermal_mult*16000/settings.global["really-huge-nuke-range-scaledown"].value, 3200, 2000, 500000, 0, false, false, boost);
     createBlastSoundsAndFlash(position, game.surfaces[event.surface_index], 96000, 160000, 960000, 6400000, 80000, 512);
-  elseif(event.effect_id=="Mega-nuke built") then
-    table.insert(storage.nukeBuildings, source)
   end
 
   if string.sub(event.effect_id, 1, 18) == "Atomic Weapon hit " and position then
@@ -506,20 +612,38 @@ end)
 
 script.on_nth_tick(1207, water.slowFill)
 
-script.on_event(defines.events.on_chunk_generated, function(event)
-  if(storage.optimisedNukes == nil) then
-    storage.optimisedNukes = {}
-  end
-  if(#storage.optimisedNukes>0) then
-    local list = storage.optimisedNukes
-    for i = #list, 1, -1 do
-      local chunkData = list[i]
-      if chunkData.expires and chunkData.expires < event.tick then
-        table.remove(list, i) -- lazy record of a normal detonation, older than 10 minutes
-      elseif(chunkData.surface_index == event.surface.index) then
-        optimisedChunkLoadHandler({x=event.position.x, y=event.position.y, area=event.area}, chunkData, false);
-      end
+script.on_event(defines.events.on_entity_cloned, function(event)
+  building_system.track(event.destination)
+end, {{filter="name", name="nuclear-test-site"}, {filter="name", name="fusion-test-site"}})
+
+script.on_event(defines.events.on_chunk_deleted, function(event)
+  -- If the chunk is regenerated before its old queue slot, only the new
+  -- on_chunk_generated callback may apply the historical detonation there.
+  water.retire_chunks(event.surface_index, event.positions)
+  local function retire(job, data, reach)
+    for _, p in ipairs(event.positions) do
+      if nearest_sq(p.x*32, p.y*32, data.position) <= reach*reach then retire_chunk(job, p, true) end
     end
+  end
+  for _, job in pairs(storage.chunkJobs or {}) do
+    if job.data.surface_index == event.surface_index then
+      retire(job, job.data, math.max(job.data.thermal_max_r, terrain_reach(job.data)))
+    end
+  end
+  for _, job in pairs(storage.detonationJobs or {}) do
+    if job.surface_index == event.surface_index then
+      retire(job, job, math.max(terrain_reach(job), job.fire_outer_r, job.create_small_fires and job.small_fire_max_r or 0))
+    end
+  end
+end)
+
+script.on_event(defines.events.on_chunk_generated, function(event)
+  local list = lazy_records(event.surface.index)
+  if not list then return end
+  local chunk = {x=event.position.x, y=event.position.y, area=event.area}
+  for i = #list, 1, -1 do
+    local data = list[i]
+    if not data.expires or data.expires >= event.tick then optimisedChunkLoadHandler(chunk, data, false) end
   end
 end)
 
@@ -529,7 +653,7 @@ local function clearAllCraters(surface)
   for _,t in pairs(surface.find_tiles_filtered({name={"nuclear-deep", "nuclear-deep-shallow-fill", "nuclear-deep-fill"}})) do
     table.insert(l, {position=t.position, name = "deepwater"});
   end
-  for _,t in pairs(surface.find_tiles_filtered({name={"nuclear-crater", "nuclear-crater-fill"}})) do
+  for _,t in pairs(surface.find_tiles_filtered({name={"nuclear-crater", "nuclear-crater-shallow-fill"}})) do
     table.insert(l, {position=t.position, name = "water"});
   end
   for _,t in pairs(surface.find_tiles_filtered({name={"nuclear-shallow"}})) do
@@ -544,6 +668,8 @@ end
 local function setGlobal(newglobal)
   for k in pairs(storage) do storage[k] = nil end
   for k, v in pairs(newglobal) do storage[k] = v end
+  -- A snapshot from before chunk jobs lacks tables read on the next tick.
+  init_storage()
 end
 -- count of a detonation (item name) set off in test sites by a force; used by paranoidal-achievements
 local function getDetonationCount(force_index, detonation_name)

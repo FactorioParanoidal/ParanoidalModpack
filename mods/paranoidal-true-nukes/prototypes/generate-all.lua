@@ -1,4 +1,4 @@
-local util = require("warheads")
+require("warheads")
 
 local warhead_sanitise = require("__paranoidal-true-nukes__.prototypes.warhead-sanitise")
 local weapontype_sanitise = require("__paranoidal-true-nukes__.prototypes.weapontype-sanitise")

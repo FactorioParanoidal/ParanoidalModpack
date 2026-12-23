@@ -180,16 +180,41 @@ local function ground_noise(p)
   return tileTable
 end
 
-local function finalize(position, surface_index, fireball_r)
+local function retired_at(retired, x, y)
+  local column = retired and retired[math.floor(x/32)]
+  return column and column[math.floor(y/32)]
+end
+
+-- A normal job can span a chunk deletion. Filter only those exceptional
+-- jobs and keep the original order, including repeated writes to one tile.
+local function apply_tiles(surface, tiles, retired)
+  if retired then
+    local kept = 0
+    for i, tile in ipairs(tiles) do
+      local p = tile.position
+      if not retired_at(retired, p.x or p[1], p.y or p[2]) then
+        kept = kept + 1
+        if kept ~= i then tiles[kept] = tile end
+      end
+    end
+    for i = #tiles, kept + 1, -1 do tiles[i] = nil end
+  end
+  if tiles[1] then surface.set_tiles(tiles) end
+end
+
+local function finalize(position, surface_index, fireball_r, retired)
   --make the high ground removable
   for _,v in pairs(game.surfaces[surface_index].find_tiles_filtered{position=position, radius=fireball_r+0.5, name="nuclear-high"}) do
-    game.surfaces[surface_index].set_hidden_tile(v.position, "nuclear-ground")
+    if not retired_at(retired, v.position.x, v.position.y) then
+      game.surfaces[surface_index].set_hidden_tile(v.position, "nuclear-ground")
+    end
   end
 
   -- setup craters to fill with water
   for xChunkPos = math.floor((position.x-fireball_r*1.1)/8-1),math.floor((position.x+fireball_r*1.1)/8+1) do
     for yChunkPos = math.floor((position.y-fireball_r*1.1)/8-1),math.floor((position.y+fireball_r*1.1)/8+1) do
-      if (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*8, yChunkPos*8}, {xChunkPos*8+8, yChunkPos*8+8}}, name = water.waterTypes, limit = 1} == 0)) and
+      if not retired_at(retired, xChunkPos*8, yChunkPos*8) and
+        (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*8, yChunkPos*8}, {xChunkPos*8+8, yChunkPos*8+8}}, name = water.waterTypes, limit = 1} == 0)) and
         (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*8, yChunkPos*8}, {xChunkPos*8+8, yChunkPos*8+8}}, name = water.craterTypes0, limit = 1} == 0)) then
         local height = -2;
         if (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*8, yChunkPos*8}, {xChunkPos*8+8, yChunkPos*8+8}}, name = water.waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
@@ -215,7 +240,8 @@ local function finalize(position, surface_index, fireball_r)
   -- slow filling - no checks required, all the chunks get this anyway
   for xChunkPos = math.floor((position.x-fireball_r*1.1)/32-1),math.floor((position.x+fireball_r*1.1)/32+1) do
     for yChunkPos = math.floor((position.y-fireball_r*1.1)/32-1),math.floor((position.y+fireball_r*1.1)/32+1) do
-      if (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*32, yChunkPos*32}, {xChunkPos*32+32, yChunkPos*32+32}}, name = water.craterTypes0, limit = 1} == 0)) then
+      if not retired_at(retired, xChunkPos*32, yChunkPos*32) and
+        (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*32, yChunkPos*32}, {xChunkPos*32+32, yChunkPos*32+32}}, name = water.craterTypes0, limit = 1} == 0)) then
         table.insert(storage.cratersSlow, {t = 0, x = xChunkPos, y = yChunkPos, surface = surface_index});
       end
     end
@@ -223,18 +249,20 @@ local function finalize(position, surface_index, fireball_r)
 end
 
 
-local function nukeTileChangesHeightAwareHuge(position, check_craters, surface_index, crater_internal_r, crater_external_r, fireball_r)
+local function nukeTileChangesHeightAwareHuge(position, check_craters, surface_index, crater_internal_r, crater_external_r, fireball_r, retired)
+  local surface = game.surfaces[surface_index]
   local tileTable = {}
+  local function flush()
+    apply_tiles(surface, tileTable, retired)
+    tileTable = {}
+  end
 
   --fireball boils water...
   for _,v in pairs(game.surfaces[surface_index].find_tiles_filtered{position=position, radius=fireball_r+0.5, name=water.waterTypes}) do
     if(water.waterDepths[v.name]) then
       table.insert(tileTable, {name = water.depthsForCrater[water.waterDepths[v.name]], position = v.position})
     end
-    if(#tileTable >=1000) then
-      game.surfaces[surface_index].set_tiles(tileTable)
-      tileTable = {};
-    end
+    if #tileTable >= 1000 then flush() end
   end
   local groundNoise = {}
   circularNoise(groundNoise, position, fireball_r, 1, 3)
@@ -245,10 +273,7 @@ local function nukeTileChangesHeightAwareHuge(position, check_craters, surface_i
         table.insert(tileTable, {name = water.depthsForCrater[water.waterDepths[tile.name]], position = {x = x, y = y}})
       end
     end
-    if(#tileTable >=1000) then
-      game.surfaces[surface_index].set_tiles(tileTable)
-      tileTable = {};
-    end
+    if #tileTable >= 1000 then flush() end
   end
   -- make the crater
   for x = math.floor(-crater_external_r+0.5), math.floor(crater_external_r+0.5) do
@@ -264,30 +289,18 @@ local function nukeTileChangesHeightAwareHuge(position, check_craters, surface_i
       elseif(distSq<crater_external_r*crater_external_r) then
         table.insert(tileTable, {name = water.depthsForCrater[1], position = tilepos})
       end
-      if(#tileTable >=1000) then
-        game.surfaces[surface_index].set_tiles(tileTable)
-        tileTable = {};
-      end
+      if #tileTable >= 1000 then flush() end
     end
   end
   -- add noise
   tileNoise(game.surfaces[surface_index], tileTable, position, crater_internal_r/3, 1, {default = water.depthsForCrater[-3]}, 3);
-  if(#tileTable >=1000) then
-    game.surfaces[surface_index].set_tiles(tileTable)
-    tileTable = {};
-  end
-  tileNoise(game.surfaces[surface_index], tileTable, position, crater_internal_r*2/3, 1, {default = water.depthsForCrater[-2]}, 3);
-  if(#tileTable >=1000) then
-    game.surfaces[surface_index].set_tiles(tileTable)
-    tileTable = {};
-  end
-  tileNoise(game.surfaces[surface_index], tileTable, position, crater_internal_r, 2, {default = water.depthsForCrater[0]}, 3);
-  if(#tileTable >=1000) then
-    game.surfaces[surface_index].set_tiles(tileTable)
-    tileTable = {};
-  end
-  tileNoise(game.surfaces[surface_index], tileTable, position, crater_internal_r, 1, {default = water.depthsForCrater[-1]}, 3);
-  game.surfaces[surface_index].set_tiles(tileTable)
+  if #tileTable >= 1000 then flush() end
+  tileNoise(surface, tileTable, position, crater_internal_r*2/3, 1, {default = water.depthsForCrater[-2]}, 3);
+  if #tileTable >= 1000 then flush() end
+  tileNoise(surface, tileTable, position, crater_internal_r, 2, {default = water.depthsForCrater[0]}, 3);
+  if #tileTable >= 1000 then flush() end
+  tileNoise(surface, tileTable, position, crater_internal_r, 1, {default = water.depthsForCrater[-1]}, 3);
+  apply_tiles(surface, tileTable, retired)
   -- ensure noise for crater goes on top of lakes
   local tileTable2 = {}
   --noise around the crater
@@ -297,9 +310,9 @@ local function nukeTileChangesHeightAwareHuge(position, check_craters, surface_i
   --high noise around crater
   local externalNoise2 = {default = "nuclear-high"}
   tileNoise(game.surfaces[surface_index], tileTable2, position, crater_external_r-2, 1, externalNoise2, 3);
-  game.surfaces[surface_index].set_tiles(tileTable2)
+  apply_tiles(surface, tileTable2, retired)
 
-  finalize(position, surface_index, fireball_r)
+  finalize(position, surface_index, fireball_r, retired)
 end
 
 
@@ -318,8 +331,9 @@ local function chunk_loaded(surface_index, chunkPosAndArea, chunkLoaderStruct, o
   local crater_internal_r = chunkLoaderStruct.crater_internal_r
   local crater_external_r = chunkLoaderStruct.crater_external_r
   local tileTable = {};
-  for xoffset = 0, 32 do
-    for yoffset = 0, 32 do
+  -- The neighbouring chunk owns the next row/column and may not exist yet.
+  for xoffset = 0, 31 do
+    for yoffset = 0, 31 do
       local tilepos = {x + xoffset, y + yoffset}
       local xdiff = x+xoffset-originPos.x
       local ydiff = y+yoffset-originPos.y
@@ -398,12 +412,16 @@ local function chunk_loaded_outer(surface_index, chunkPosAndArea, chunkLoaderStr
       tileNoiseLimited(game.surfaces[surface_index], tileTable, originPos, chunkLoaderStruct.fireball_r, 1, waterMapping, 3, startAngle, endAngle, minR, maxR, chunkPosAndArea.area);
       game.surfaces[surface_index].set_tiles(tileTable)
     end
+    return true
   end
+  return false
 end
 return {
   plan = plan,
   rows = rows,
   ground_noise = ground_noise,
+  apply_tiles = apply_tiles,
+  retired_at = retired_at,
   finalize = finalize,
   nukeTileChangesHeightAwareHuge = nukeTileChangesHeightAwareHuge,
   chunk_loaded = chunk_loaded,

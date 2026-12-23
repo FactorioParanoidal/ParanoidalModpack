@@ -2,6 +2,7 @@ local cache = require("entity-cache")
 local hurt = cache.hurt
 
 local function damage_entity(surface, distSq, ePos, fireballSq, initialDamage, v, force, cause, corpseMap, deathStatsForTrees, deathStatsForOther)
+  if not (v.destructible and v.health) then return end
   local damage = math.min(fireballSq*initialDamage/distSq, cache.max_damage)
   if(v.type=="spider-leg") then
     return
@@ -10,29 +11,25 @@ local function damage_entity(surface, distSq, ePos, fireballSq, initialDamage, v
     if(math.random(0, 100)<1) then
       surface.create_entity{name="fire-flame-on-tree", target = v, position=ePos}
     end
-    local damage = math.random(damage/8, damage)/2
+    local damage = math.random(math.floor(damage/8), math.floor(damage))/2
     local after = cache.after_resistance(v, "fire", damage)
-    if(v.health<after) then
-      local surface = v.surface
-      local destPos = ePos
-      if (deathStatsForTrees) then
-        v.die();
-      else
-        v.destroy()
-      end
-      surface.create_entity{name="tree-01-stump",position=destPos}
+    if after <= 0 then return end
+    if v.health <= after then
+      if v.destroy() then surface.create_entity{name="tree-01-stump",position=ePos} end
     else
       v.health = v.health-after
     end
   else
-    local damage = math.random(damage/2, damage*2)
+    local damage = math.random(math.floor(damage/2), math.floor(damage*2))
+    if damage == 0 then return end
     if(v.grid) then
       hurt(v, damage, force, "fire", cause)
-      if(v.valid and(v.type == "unit" or v.type == "car" or v.type == "spider-vehicle")) then
-        surface.create_entity{name="fire-sticker", position=ePos, target=v}
+      if v.valid and v.surface == surface and (v.type == "unit" or v.type == "car" or v.type == "spider-vehicle") then
+        surface.create_entity{name="fire-sticker", position=v.position, target=v}
       end
     else
       local after = cache.after_resistance(v, "fire", damage)
+      if after <= 0 then return end
       if(v.health>after) then
         v.health = v.health-after
       else
@@ -45,8 +42,7 @@ local function damage_entity(surface, distSq, ePos, fireballSq, initialDamage, v
           --    ghost.recipe = v.get_recipe().name
           --  end
           --end
-          v.destroy{raise_destroy = true}
-          surface.create_entity{name=corpseName, position=ePos}
+          if v.destroy{raise_destroy = true} then surface.create_entity{name=corpseName, position=ePos} end
           --if(eProto.create_ghost_on_death or eProto.create_ghost_on_death == nil) then
           --  surface.create_entity(ghost)
           --end
@@ -81,7 +77,7 @@ local function heat_area(surface, a, cx, cy, thermSq, fireballSq, initialDamage,
   local count = 0
   for _,v in pairs(cache.find_with_health(surface, a)) do
     count = count + 1
-    if (v.valid) then
+    if v.valid and v.surface == surface then
       local ePos = v.position
       local xdif = ePos.x-cx
       local ydif = ePos.y-cy
@@ -112,7 +108,9 @@ local function thermal_step(therm, corpseMap)
     -- the nearest point of the cell to the centre decides whether the circle reaches it
     local nx = math.max(ax, math.min(position.x, bx)) - position.x
     local ny = math.max(ay, math.min(position.y, by)) - position.y
-    if nx*nx + ny*ny < thermSq then
+    if nx*nx + ny*ny <= thermSq then
+      if therm.ix == n-1 then bx = bx + 1/256 end
+      if therm.iy == n-1 then by = by + 1/256 end
       heat_area(surface, {{ax, ay}, {bx, by}}, position.x, position.y, thermSq, fireballSq, therm.initialDamage, therm.force, therm.cause, corpseMap, deathStatsForTrees, deathStatsForOther)
       done = done + 1
     end
@@ -126,6 +124,7 @@ local function thermal_step(therm, corpseMap)
 end
 
 local function atomic_thermal_blast(surface_index, position, force, cause, thermal_max_r, initialDamage, fireball_r, corpseMap)
+  if thermal_max_r <= fireball_r then return end
   if not storage.thermalBlasts then
     storage.thermalBlasts = {}
   end
@@ -133,7 +132,7 @@ local function atomic_thermal_blast(surface_index, position, force, cause, therm
     -- small waves: one area at once, as before
     local surface = game.surfaces[surface_index]
     local deathStatsForTrees, deathStatsForOther = stats_flags(thermal_max_r)
-    heat_area(surface, {{position.x-thermal_max_r, position.y-thermal_max_r}, {position.x+thermal_max_r, position.y+thermal_max_r}},
+    heat_area(surface, {{position.x-thermal_max_r, position.y-thermal_max_r}, {position.x+thermal_max_r+1/256, position.y+thermal_max_r+1/256}},
       position.x, position.y, thermal_max_r*thermal_max_r, fireball_r*fireball_r, initialDamage, force, cause, corpseMap, deathStatsForTrees, deathStatsForOther)
     return
   end
@@ -141,6 +140,7 @@ local function atomic_thermal_blast(surface_index, position, force, cause, therm
   storage.thermalNextId = (storage.thermalNextId or 0) + 1
   storage.thermalBlasts[storage.thermalNextId] = {surface_index=surface_index, position=position, force=force, cause=cause,
     thermal_max_r=thermal_max_r, initialDamage=initialDamage, fireball_r=fireball_r, ix=0, iy=0}
+  return storage.thermalNextId
 end
 
 local function atomic_thermal_blast_move_along(corpseMap)
@@ -158,17 +158,28 @@ local function chunk_loaded(chunkLoaderStruct, surface_index, originPos, x, y, c
   local fireballSq = chunkLoaderStruct.fireball_r*chunkLoaderStruct.fireball_r;
   local init_thermal = chunkLoaderStruct.init_thermal
   local surface = game.surfaces[surface_index]
+  local radius = chunkLoaderStruct.thermal_max_r
+  local trees, other = stats_flags(radius)
+  local pending = chunkLoaderStruct.thermal_id and storage.thermalBlasts[chunkLoaderStruct.thermal_id]
+  local n = math.ceil(2*radius/CELL)
   local count = 0
   for _,v in pairs(cache.find_with_health(surface, chunkPosAndArea.area)) do
     count = count + 1
-    if (v.valid) then
+    if v.valid and v.surface == surface then
       local ePos = v.position
       local xdif = ePos.x-cx
       local ydif = ePos.y-cy
       local distSq = xdif*xdif + ydif*ydif
       if(distSq <= thermSq and distSq>fireballSq and cache.has_health(v)
         and ePos.x>=x and ePos.x<x+32 and ePos.y>=y and ePos.y<y+32 and (killPlanes or v.type ~= "car")) then
-        damage_entity(surface, distSq, ePos, fireballSq, init_thermal, v, force, cause, corpseMap, false, false)
+        -- The normal heat sweep will still visit all cells at or after its cursor.
+        local swept = not pending
+        if pending then
+          local ix = math.min(n-1, math.floor((xdif + radius)/CELL))
+          local iy = math.min(n-1, math.floor((ydif + radius)/CELL))
+          swept = iy < pending.iy or (iy == pending.iy and ix < pending.ix)
+        end
+        if swept then damage_entity(surface, distSq, ePos, fireballSq, init_thermal, v, force, cause, corpseMap, trees, other) end
       end
     end
   end

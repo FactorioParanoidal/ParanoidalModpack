@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-11-15
   Locale:
+    - Removed obsolete German entries for retired test packs, carriers, equipment, settings and achievements, including the now empty equipment name section.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - The cheat-mode achievement warning is Russian; achievement eligibility is unchanged.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
@@ -16,6 +17,10 @@ Date: 2026-11-15
     - The large thermobaric charge replaces Bob's fire artillery shell: Bob's alien fire in the recipe, unlocked by Bob's fire artillery shells research.
     - Russian translation of every string.
   Optimizations:
+    - Skip the flash updater on ticks with no active lights. When flashes overlap, the remaining lights still update every tick even if earlier entries have expired.
+    - Only the light update is skipped. Blast waves, heat damage, delayed detonations, terrain work and cleanup keep their existing schedules.
+    - Removed an unused icon builder and redundant sprite lookups from the weapon appearance pass.
+    - Removed unused module aliases and two unused flash calculations. Light and colour updates are unchanged.
     - Both post-detonation achievement checks stop counting surviving production buildings at the disqualifying twentieth match.
     - Detonations no longer generate the map synchronously (force_generate_chunk_requests made up to ~4000 chunks, with every mod's chunk handlers, inside one tick). Chunks are requested asynchronously; chunks generated within 10 minutes get the heat and blast when they appear.
     - 100 kt and larger: the generated chunks within reach are handled nearest first, instead of every generated chunk of the surface in the detonation tick. Budget per tick, checked after each chunk: 300 deaths in the fireball (a destroyed tree counts as a tenth), 6 chunks with crater tiles, 1500 entities hit by the heat and blast, 32 chunks. On the test base (6500 buildings) the 100 kt detonation tick took 1.3 s (5500 deaths in 32 chunks), now 0.07 s, the worst tick 0.12 s; 1 Mt on 33 x 33 chunks: worst tick 0.17 s.
@@ -26,6 +31,13 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Credit stopping a running 1 Gt test by mining only when the same player actually mines the site, not on an unsuccessful attempt.
+    - Partition pressure rings into non-overlapping sectors, include the final partial ring and keep chunk catch-up behind the live pressure and heat fronts. Use rectangle distance and the actual radius at edges.
+    - Retire deleted chunks in both detonation queues and water fill. Give newly generated terrain a single crater writer, limit writes to the owning chunk and count boiling water towards the terrain budget. Expire normal records even without new chunk generation and index lazy work by surface.
+    - Catch up late thermobaric chunks on pressure and ignition behind the live front, without atomic heat or crater effects. Stop follow-up hits and stickers on targets moved to another surface.
+    - Expand a 100 kt test site's chunk request when optimisation is switched off mid-craft. Restore missing work tables on remote state import and clear the actual partially filled crater tile.
+    - Do not heal resistant entities with weak hits. Transfer delayed damage attribution on force merge, honour death statistics in deferred paths and handle invalid causes.
+    - Track cloned test sites, request chunks once per warm-up, and consume the detonation token and grant credit only after creating the launch projectile.
     - Skip a missing replacement decorative after removing its source; keep the same random draw in both decorative conversion paths.
     - Retire deferred wave, chunk and crater work when its surface is deleted or cleared (e.g. a blueprint lab reset), without affecting work on other surfaces.
     - Apply the lowest neighbouring water class in slow crater fill and retire completed columns from fast fill accounting.

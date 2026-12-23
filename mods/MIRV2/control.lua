@@ -1,437 +1,330 @@
--- Two ways to fire a M.I.R.V:
--- * ballistic missile silo (ported from MIRV 2.1.0, Klonan; Paranoidal decision 2026-11-05): the silo builds one
---   missile; when it is ready an invisible launcher with one shot stands on the silo. The targeting remote fires it:
---   the missile rises out of the silo and, once off screen, the warheads fall on the target;
--- * the old way (MIRV2 1.0.0): a M.I.R.V sent up in an ordinary rocket leaves a launcher with five shots over the
---   rocket silo, each shot strikes at once. Kept so that missiles already built still work.
-local shared = require("shared")
+-- A ready ballistic silo owns one hidden firing proxy. An ordinary rocket
+-- carrying a legacy M.I.R.V. instead leaves an independent five-shot launcher.
+-- Keep the two paths separate: an orphaned proxy must never become orbital.
+local shared = require('shared')
+local strike = require('strike')
+local events = defines.events
+local READY = defines.rocket_silo_status.rocket_ready
+local LAUNCHER, AMMO = 'mirv-launcher', 'mirv-ammo'
+local VANISH_HEIGHT = 100
+local function valid(object) return object and object.valid end
 
-local custom_alert = {type = "item", name = "mirv-targeting-remote"}
-local alert_message = {"launch-detected"}
-local alert_sound = {path = "entity-build/mirv-target"}
-local mirv_item = "mirv-rocket"
-local mirv_smoke = "mirv-smoke"
-local mirv_smoke_2 = "mirv-smoke-2"
-local mirv_target = "mirv-target"
-local mirv_entity = "mirv-entity"
-local launcher = "mirv-launcher"
-local insert_param = {name = "mirv-ammo", count = 5}
-local mirv_effect_id = "mirv-launch"
-local mirv_projectile = "mirv-projectile"
-local mirv_pollution_trigger = "mirv-pollute"
-local silo_name = shared.silo
-
+-- launch_rocket raises on_rocket_launch_ordered synchronously. A target exists
+-- only for the duration of this call until the actual rocket claims it.
+local firing = {}
 local status = defines.rocket_silo_status
-
--- storage.mirv: silos[silo unit number] = {entity, launcher, loaded, target}, launchers[launcher unit number] =
--- silo unit number, flying[silo unit number] = true while its missile rises
-local script_data =
-{
-  silos = {},
-  launchers = {},
-  flying = {}
+local ascending = {
+    [status.launch_starting] = true, [status.launch_started] = true,
+    [status.engine_starting] = true, [status.arms_retract] = true, [status.rocket_flying] = true,
 }
 
--- Once the missile is this far above its silo it is off screen, and gets swapped for the incoming warheads
-local rocket_vanish_height = 100
-
-local make_mirv_launcher = function(silo)
-  local launcher = silo.surface.create_entity
-  {
-    name = launcher,
-    position = silo.position,
-    force = silo.force
-  }
-  launcher.insert(insert_param)
-  launcher.destructible = false
-
+-- The three original maps remain authoritative for old saves. New maps hold
+-- only the short-lived work to be performed outside the engine's shot/clone.
+local function state()
+    local s = storage.mirv
+    if not s then s = {}; storage.mirv = s end
+    if not s.silos then s.silos = {} end
+    if not s.launchers then s.launchers = {} end
+    if not s.flying then s.flying = {} end
+    return s
 end
 
--- At launch time the payload can be in the attached cargo pod (Factorio 2.1 API).
-local get_mirv_count = function(rocket)
-  local pod = rocket.attached_cargo_pod
-  if pod and pod.valid then
-    return pod.get_item_count(mirv_item)
-  end
-  return rocket.get_item_count(mirv_item)
-end
-
-local strike = function(surface, position, source_position, force)
-
-  surface.request_to_generate_chunks(position, 4)
-
-  local create_entity = surface.create_entity
-
-  local target = create_entity
-  {
-    name = mirv_target,
-    position = position,
-    force = "neutral"
-  }
-
-  local offset = ((position.x - source_position.x) / 2)
-  offset = math.min(offset, 1000)
-  offset = math.max(offset, -1000)
-
-  local projectile = create_entity
-  {
-    name = mirv_projectile,
-    position = {position.x - offset, target.position.y - 1250},
-    force = force,
-    target = target,
-    speed = math.random(500, 650) / 200
-  }
-
-  for k, player in pairs (game.connected_players) do
-    if player.surface == surface then
-      player.add_custom_alert(target, custom_alert, alert_message, true)
+local update, tick
+local polling, flying = false, false
+local function subscriptions()
+    local s = storage.mirv
+    local inspect = s and s.silos and next(s.silos) ~= nil or false
+    local work = s and ((s.flying and next(s.flying)) or (s.post_shot and next(s.post_shot))
+        or (s.copied_proxies and next(s.copied_proxies))) ~= nil or false
+    if polling ~= inspect then
+        polling = inspect
+        script.on_nth_tick(30, inspect and update or nil)
     end
-  end
-
-  surface.play_sound(alert_sound)
-
-  surface.create_trivial_smoke{name = mirv_smoke, position = position}
-  surface.create_trivial_smoke{name = mirv_smoke_2, position = position}
-
-end
-
-local call_nuke = function(surface, position, source)
-  strike(surface, position, source.position, source.force)
-end
-
--- Ballistic missile silo -----------------------------------------------------------------------------------------------
-
-local destroy_launcher = function(silo_data)
-  local launcher_entity = silo_data.launcher
-  silo_data.launcher = nil
-  if not (launcher_entity and launcher_entity.valid) then return end
-  script_data.launchers[launcher_entity.unit_number] = nil
-  launcher_entity.destroy()
-end
-
-local create_launcher = function(silo_data)
-  local silo = silo_data.entity
-  local launcher_entity = silo.surface.create_entity
-  {
-    name = launcher,
-    position = silo.position,
-    force = silo.force
-  }
-  if not launcher_entity then return end
-
-  launcher_entity.insert{name = "mirv-ammo", count = 1}
-  launcher_entity.destructible = false
-  silo_data.launcher = launcher_entity
-  script_data.launchers[launcher_entity.unit_number] = silo.unit_number
-end
-
-local register_silo = function(entity)
-  if not (entity and entity.valid and entity.name == silo_name) then return end
-  if script_data.silos[entity.unit_number] then return end
-  script_data.silos[entity.unit_number] = {entity = entity}
-  script.register_on_object_destroyed(entity)
-end
-
-local update_silo = function(silo_data)
-  if silo_data.loaded then return end
-  if silo_data.entity.rocket_silo_status ~= status.rocket_ready then return end
-  silo_data.loaded = true
-  create_launcher(silo_data)
-end
-
-local update_silos = function()
-  for unit_number, silo_data in pairs (script_data.silos) do
-    if silo_data.entity.valid then
-      update_silo(silo_data)
-    else
-      destroy_launcher(silo_data)
-      script_data.silos[unit_number] = nil
+    if flying ~= work then
+        flying = work
+        script.on_event(events.on_tick, work and tick or nil)
     end
-  end
 end
 
-local sync_flight_handler
-
-local launch_missile = function(silo_data, surface, position)
-  silo_data.target =
-  {
-    surface_index = surface.index,
-    position = {x = position.x, y = position.y}
-  }
-
-  -- LuaEntity::launch_rocket(character?, destination?) is positional and 2.1.24 rejects nil for the character
-  -- ("Expected LuaEntity"), so it is called without arguments; the silo cannot launch to space platforms
-  if not silo_data.entity.launch_rocket() then
-    silo_data.target = nil
-    return false
-  end
-
-  silo_data.loaded = nil
-  script_data.flying[silo_data.entity.unit_number] = true
-  sync_flight_handler()
-  return true
+local function register(entity)
+    if not (valid(entity) and entity.name == shared.silo) then return end
+    local s, unit = state(), entity.unit_number
+    local row = s.silos[unit]
+    if not row then
+        row = {entity = entity}
+        s.silos[unit] = row
+    end
+    if not row.registration then row.registration = script.register_on_object_destroyed(entity) end
+    if valid(row.launcher) then
+        row.launcher_id = row.launcher.unit_number
+        s.launchers[row.launcher_id] = unit
+        if not row.proxy_registration then row.proxy_registration = script.register_on_object_destroyed(row.launcher) end
+    end
+    subscriptions()
+    return row
 end
 
-local missile_arrived = function(silo_data)
-  local target = silo_data.target
-  silo_data.target = nil
-  if not target then return end
-
-  local surface = game.get_surface(target.surface_index)
-  if not surface then return end
-
-  local silo = silo_data.entity
-  local source_position = silo.surface == surface and silo.position or target.position
-  strike(surface, target.position, source_position, silo.force)
+local function detach(s, row)
+    local entity, id = row.launcher, row.launcher_id
+    if valid(entity) then id = entity.unit_number end
+    if id then s.launchers[id] = nil end
+    row.launcher, row.launcher_id, row.proxy_registration, row.loaded = nil, nil, nil, nil
+    if valid(entity) then
+        entity.disabled_by_script = true
+        entity.destroy()
+    end
 end
 
--- The rocket is removed before it reaches orbit: a missile is not an orbital launch, so it does not count for the
--- rocket launch statistics or the victory
-local update_flying = function()
-  for unit_number in pairs (script_data.flying) do
-    local silo_data = script_data.silos[unit_number]
-    local silo = silo_data and silo_data.entity
-    if not (silo and silo.valid) then
-      script_data.flying[unit_number] = nil
-    else
-      local rocket = silo.rocket
-      if not (rocket and rocket.valid) then
-        script_data.flying[unit_number] = nil
-        silo_data.target = nil
-      elseif rocket.position.y < silo.position.y - rocket_vanish_height then
-        script_data.flying[unit_number] = nil
-        local pod = rocket.attached_cargo_pod
-        if pod and pod.valid then
-          pod.destroy()
+local function forget(s, unit, row)
+    detach(s, row)
+    s.silos[unit], s.flying[unit] = nil, nil
+end
+
+local function create_launcher(silo, count)
+    local entity = silo.surface.create_entity{name = LAUNCHER, position = silo.position, force = silo.force}
+    if not valid(entity) then return end
+    entity.destructible = false
+    if entity.insert{name = AMMO, count = count} ~= count then entity.destroy(); return end
+    return entity
+end
+
+local function reconcile(s, unit, row)
+    local silo = row.entity
+    if not valid(silo) then forget(s, unit, row); return end
+    local proxy = row.launcher
+    if s.flying[unit] or silo.rocket_silo_status ~= READY then
+        if proxy or row.loaded then detach(s, row) end
+        return
+    end
+    if valid(proxy) and proxy.surface == silo.surface and proxy.force == silo.force then
+        local a, b = proxy.position, silo.position
+        if a.x == b.x and a.y == b.y and proxy.get_item_count(AMMO) > 0 then
+            if not row.proxy_registration then register(silo) end
+            return
         end
-        rocket.destroy()
-        missile_arrived(silo_data)
-      end
     end
-  end
-  sync_flight_handler()
+    if proxy or row.loaded then detach(s, row) end
+    proxy = create_launcher(silo, 1)
+    if not proxy then return end
+    row.loaded, row.launcher, row.launcher_id = true, proxy, proxy.unit_number
+    row.proxy_registration = script.register_on_object_destroyed(proxy)
+    s.launchers[row.launcher_id] = unit
 end
 
-local polling_flight = false
-sync_flight_handler = function()
-  local flying = script_data.flying
-  local wanted = flying ~= nil and next(flying) ~= nil
-  if wanted == polling_flight then return end
-  polling_flight = wanted
-  script.on_event(defines.events.on_tick, wanted and update_flying or nil)
+update = function()
+    local s = state()
+    for unit, row in pairs(s.silos) do reconcile(s, unit, row) end
+    subscriptions()
 end
 
-local on_rocket_launch_ordered = function(event)
-  local silo = event.rocket_silo
-  if not (silo and silo.valid) then return end
-  local silo_data = script_data.silos[silo.unit_number]
-  if not silo_data then return end
-  if silo_data.target then return end
-
-  -- Launched from the silo window without a target, the missile is wasted
-  destroy_launcher(silo_data)
-  silo_data.loaded = nil
-  script_data.flying[silo.unit_number] = true
-  sync_flight_handler()
+local function arrive(row)
+    local target = row.target
+    row.target, row.flying_rocket, row.launch_y = nil, nil, nil
+    if not target or not valid(row.entity) then return end
+    local surface = game.get_surface(target.surface_index)
+    if not surface then return end
+    local silo = row.entity
+    -- Older targets predate the launch snapshot.
+    local force = target.force or silo.force
+    if not valid(force) then return end
+    local origin = target.origin or (silo.surface == surface and silo.position or target.position)
+    strike.launch(surface, target.position, {position = origin, force = force})
 end
 
-local on_cargo_pod_finished_ascending = function(event)
-  local pod = event.cargo_pod
-  if not (pod and pod.valid) then return end
-  if pod.name ~= shared.cargo_pod then return end
-  pod.destroy()
-end
-
-local on_built = function(event)
-  register_silo(event.entity or event.destination)
-end
-
-local on_object_destroyed = function(event)
-  local id = event.useful_id
-  if event.type ~= defines.target_type.entity or not id or id == 0 then return end
-  local silo_data = script_data.silos[id]
-  if not silo_data then return end
-  destroy_launcher(silo_data)
-  script_data.silos[id] = nil
-  script_data.flying[id] = nil
-  sync_flight_handler()
-end
-
-local register_existing_silos = function()
-  for k, surface in pairs (game.surfaces) do
-    for j, entity in pairs (surface.find_entities_filtered{name = silo_name}) do
-      register_silo(entity)
+local function update_flight(s, unit)
+    local row = s.silos[unit]
+    local silo = row and row.entity
+    if not valid(silo) then s.flying[unit] = nil; return end
+    -- Older records contain the bool only. Do not follow a replacement rocket
+    -- when our exact flight has already disappeared.
+    local rocket = row.flying_rocket
+    if not rocket and ascending[silo.rocket_silo_status] then rocket = silo.rocket end
+    if not valid(rocket) then
+        s.flying[unit], row.target, row.flying_rocket, row.launch_y = nil, nil, nil, nil
+        return
     end
-  end
+    row.flying_rocket = rocket
+    row.launch_y = row.launch_y or silo.position.y
+    if rocket.position.y >= row.launch_y - VANISH_HEIGHT then return end
+    s.flying[unit] = nil
+    local pod = rocket.attached_cargo_pod
+    if valid(pod) then pod.destroy() end
+    if valid(rocket) then rocket.destroy() end
+    arrive(row)
 end
 
--- A technology researched before it got a new unlock does not enable the new recipe in an old save
-local enable_silo_recipe = function()
-  for k, force in pairs (game.forces) do
-    local technology = force.technologies["mirv-technology"]
-    local recipe = force.recipes[silo_name]
-    if technology and recipe and technology.researched then
-      recipe.enabled = true
+tick = function()
+    local s = state()
+    local copies, shots = s.copied_proxies, s.post_shot
+    s.copied_proxies, s.post_shot = nil, nil
+    for _, proxy in pairs(copies or {}) do if valid(proxy) then proxy.destroy() end end
+    -- Check ammo *after* the engine has accounted for the shot. During a
+    -- script effect the last round may or may not still be in the stack.
+    for id, launcher in pairs(shots or {}) do
+        if valid(launcher) and not s.launchers[id] and launcher.get_item_count(AMMO) == 0 then launcher.destroy() end
     end
-  end
+    for unit in pairs(s.flying) do update_flight(s, unit) end
+    subscriptions()
 end
 
--- Both ways -----------------------------------------------------------------------------------------------------------
-
-local on_rocket_launched = function(event)
-  local silo = event.rocket_silo
-  if not (silo and silo.valid) then return end
-
-  -- A ballistic missile is normally removed on the way up; only reached if it was not
-  local silo_data = script_data.silos[silo.unit_number]
-  if silo_data then
-    script_data.flying[silo.unit_number] = nil
-    sync_flight_handler()
-    missile_arrived(silo_data)
-    return
-  end
-
-  local rocket = event.rocket
-  if not (rocket and rocket.valid) then return end
-
-  local item_count = get_mirv_count(rocket)
-  if item_count == 0 then return end
-
-  make_mirv_launcher(silo)
-
-end
-
-local mirv_script_trigger = function(event)
-
-  local source = event.source_entity
-  if not (source and source.valid) then
-    return
-  end
-
-  local position = event.target_position
-  if not position then return end
-
-  local surface = source.surface
-
-  local flares = surface.find_entities_filtered{name = "mirv-flare", position = position}
-  for k, flare in pairs (flares) do
-    flare.destroy()
-  end
-
-  local silo_unit_number = script_data.launchers[source.unit_number]
-  if silo_unit_number then
-    local silo_data = script_data.silos[silo_unit_number]
-    if not (silo_data and silo_data.entity.valid) then
-      script_data.launchers[source.unit_number] = nil
-      source.destroy()
-      return
+local function order(event)
+    local silo = event.rocket_silo
+    if not (valid(silo) and silo.name == shared.silo) then return end
+    local s, unit = state(), silo.unit_number
+    local row = s.silos[unit] or register(silo)
+    if s.flying[unit] and row.flying_rocket == event.rocket then return end
+    local shot = firing[unit]
+    -- A manual order must not inherit the previous flight's target, even if
+    -- that rocket vanished between ticks. Consume a pending shot only once.
+    row.target = nil
+    if shot and shot.silo == silo and (not shot.rocket or shot.rocket == event.rocket) then
+        row.target = shot.target
+        firing[unit] = nil
     end
+    detach(s, row)
+    row.flying_rocket = event.rocket
+    row.launch_y = row.target and row.target.origin.y or silo.position.y
+    s.flying[unit] = true
+    subscriptions()
+end
 
-    destroy_launcher(silo_data)
-
-    if not launch_missile(silo_data, surface, position) then
-      -- Not ready after all (no power, etc.), put the launcher back so it can be fired again
-      create_launcher(silo_data)
+local function launched(event)
+    local silo, rocket = event.rocket_silo, event.rocket
+    if not valid(silo) then return end
+    if silo.name == shared.silo then
+        local s, unit = state(), silo.unit_number
+        local row = s.silos[unit]
+        if row and s.flying[unit] and (not row.flying_rocket or row.flying_rocket == rocket) then
+            s.flying[unit] = nil
+            arrive(row)
+            subscriptions()
+        end
+        return
     end
-    return
-  end
-
-  -- A launcher left by a rocket with a M.I.R.V strikes at once
-  call_nuke(surface, position, source)
-
-  local item_count = source.get_item_count("mirv-ammo")
-  if item_count == 1 then
-
-    source.destructible = false
-    source.destroy()
-
-  end
-
+    if not valid(rocket) or rocket.name == shared.silo_rocket then return end
+    local pod = rocket.attached_cargo_pod
+    local holder = valid(pod) and pod or rocket
+    if holder.get_item_count({name = shared.missile}) > 0 then create_launcher(silo, 5) end
 end
 
-local offsets =
-{
-  {8, 8},
-  {-8, -8},
-  {-8, 8},
-  {8, -8}
-}
-
-local mirv_pollute_trigger = function(event)
-  local position = event.target_position
-  if not position then return end
-  local surface = game.get_surface(event.surface_index)
-  if not surface then return end
-
-  for k, offset in pairs (offsets) do
-    surface.pollute({position.x + offset[1], position.y + offset[2]}, 666/#offsets)
-  end
-  -- 2.0: pollution statistics are per-surface, game.pollution_statistics is gone
-  game.get_pollution_statistics(surface).on_flow(launcher, 666)
+local function trigger(event)
+    if event.effect_id == 'mirv-pollute' then strike.pollute(event); return end
+    if event.effect_id ~= 'mirv-launch' then return end
+    local source, point = event.source_entity, event.target_position
+    if not (valid(source) and source.name == LAUNCHER and point) then return end
+    local s, id, surface = state(), source.unit_number, source.surface
+    if s.copied_proxies and s.copied_proxies[id] then return end
+    local unit = s.launchers[id]
+    local row = unit and s.silos[unit]
+    if unit and not (row and valid(row.entity) and row.launcher == source) then
+        s.launchers[id] = nil
+        source.destroy()
+        return
+    end
+    if row then
+        local silo = row.entity
+        local a, b = source.position, silo.position
+        if s.flying[unit] or firing[unit] or silo.rocket_silo_status ~= READY
+                or source.force ~= silo.force or surface ~= silo.surface or a.x ~= b.x or a.y ~= b.y then
+            detach(s, row)
+            return
+        end
+    end
+    for _, flare in pairs(surface.find_entities_filtered{name = 'mirv-flare', position = point, force = source.force}) do
+        flare.destroy()
+    end
+    if not unit then
+        strike.launch(surface, point, source)
+        s.post_shot = s.post_shot or {}
+        s.post_shot[id] = source
+        subscriptions()
+        return
+    end
+    local silo = row.entity
+    local shot = {silo = silo, rocket = silo.rocket, target = {
+        surface_index = surface.index, position = {x = point.x, y = point.y},
+        force = silo.force, origin = silo.position,
+    }}
+    detach(s, row)
+    firing[unit] = shot
+    local started = silo.launch_rocket()
+    if firing[unit] == shot then firing[unit] = nil end
+    if not started and valid(silo) and s.silos[unit] == row then reconcile(s, unit, row) end
+    subscriptions()
 end
 
-local on_script_trigger_effect = function(event)
-  if event.effect_id == mirv_effect_id then
-    mirv_script_trigger(event)
-    return
-  end
-
-  if event.effect_id == mirv_pollution_trigger then
-    mirv_pollute_trigger(event)
-    return
-  end
-
+local function destroyed(event)
+    if event.type ~= defines.target_type.entity or not event.useful_id or event.useful_id == 0 then return end
+    local s, id = storage.mirv, event.useful_id
+    if not (s and s.silos and s.launchers) then return end
+    local row = s.silos[id]
+    if row and not valid(row.entity) and (not row.registration or row.registration == event.registration_number) then
+        forget(s, id, row)
+        subscriptions()
+        return
+    end
+    local unit = s.launchers[id]
+    if not unit then return end
+    local owner = s.silos[unit]
+    if owner and owner.launcher_id == id then
+        if owner.proxy_registration and owner.proxy_registration ~= event.registration_number then return end
+        owner.launcher, owner.launcher_id, owner.proxy_registration, owner.loaded = nil, nil, nil, nil
+    end
+    s.launchers[id] = nil
 end
 
-remote.add_interface("mirv",
-{
-  call_nuke = call_nuke
-})
-
-local lib = {}
-
-lib.events =
-{
-  [defines.events.on_rocket_launched] = on_rocket_launched,
-  [defines.events.on_rocket_launch_ordered] = on_rocket_launch_ordered,
-  [defines.events.on_cargo_pod_finished_ascending] = on_cargo_pod_finished_ascending,
-  [defines.events.on_script_trigger_effect] = on_script_trigger_effect,
-  [defines.events.on_object_destroyed] = on_object_destroyed,
-  [defines.events.on_built_entity] = on_built,
-  [defines.events.on_robot_built_entity] = on_built,
-  [defines.events.script_raised_built] = on_built,
-  [defines.events.script_raised_revive] = on_built,
-  [defines.events.on_entity_cloned] = on_built,
-}
-
-lib.on_nth_tick =
-{
-  [30] = update_silos
-}
-
-lib.on_init = function()
-  storage.mirv = storage.mirv or script_data
-  script_data = storage.mirv
-  register_existing_silos()
-  sync_flight_handler()
+local function cloned(event)
+    local entity = event.destination
+    if not valid(entity) then return end
+    if entity.name == shared.silo then register(entity); return end
+    if entity.name ~= LAUNCHER then return end
+    -- A cloned hidden turret is not another paid missile. Let clone_area
+    -- finish before removing it. A ready cloned silo gets its own proxy.
+    entity.disabled_by_script = true
+    local s = state()
+    s.copied_proxies = s.copied_proxies or {}
+    s.copied_proxies[entity.unit_number] = entity
+    subscriptions()
 end
 
-lib.on_load = function()
-  script_data = storage.mirv or script_data
-  sync_flight_handler()
+local function setup()
+    local s = state()
+    for _, surface in pairs(game.surfaces) do
+        for _, silo in pairs(surface.find_entities_filtered{name = shared.silo}) do register(silo) end
+    end
+    for id, unit in pairs(s.launchers) do
+        local row = s.silos[unit]
+        if not row or not valid(row.launcher) or row.launcher.unit_number ~= id then s.launchers[id] = nil end
+    end
+    for _, force in pairs(game.forces) do
+        local tech, recipe = force.technologies['mirv-technology'], force.recipes[shared.silo]
+        if tech and tech.researched and recipe then recipe.enabled = true end
+    end
+    subscriptions()
 end
 
-lib.on_configuration_changed = function()
-  storage.mirv = storage.mirv or script_data
-  script_data = storage.mirv
-  script_data.silos = script_data.silos or {}
-  script_data.launchers = script_data.launchers or {}
-  script_data.flying = script_data.flying or {}
-  register_existing_silos()
-  enable_silo_recipe()
-  sync_flight_handler()
-end
-
-local handler = require("event_handler")
-
-handler.add_lib(lib)
+local function built(event) register(event.entity) end
+local filters = {{filter = 'name', name = shared.silo}}
+for _, event in ipairs({events.on_built_entity, events.on_robot_built_entity, events.script_raised_built,
+    events.script_raised_revive, events.on_space_platform_built_entity}) do script.on_event(event, built, filters) end
+script.on_event(events.on_entity_cloned, cloned, {{filter = 'name', name = shared.silo}, {filter = 'name', name = LAUNCHER}})
+script.on_event(events.on_object_destroyed, destroyed)
+script.on_event(events.on_forces_merging, function(event)
+    local s = storage.mirv
+    if not (s and s.silos) then return end
+    for unit in pairs(s.flying or {}) do
+        local row = s.silos[unit]
+        if row and row.target and row.target.force == event.source then row.target.force = event.destination end
+    end
+end)
+script.on_event(events.on_rocket_launch_ordered, order)
+script.on_event(events.on_rocket_launched, launched)
+script.on_event(events.on_cargo_pod_finished_ascending, function(event)
+    local pod = event.cargo_pod
+    if valid(pod) and pod.name == shared.cargo_pod then pod.destroy() end
+end)
+script.on_event(events.on_script_trigger_effect, trigger)
+script.on_init(setup)
+script.on_configuration_changed(setup)
+script.on_load(subscriptions)
+remote.add_interface('mirv', {call_nuke = strike.launch})
