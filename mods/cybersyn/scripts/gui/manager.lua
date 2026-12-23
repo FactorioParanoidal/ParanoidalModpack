@@ -1056,7 +1056,7 @@ function manager.handle.manager_update_item_search(player, player_data, refs, e)
 	local signal = element.elem_value --[[@as SignalID?]]
 	local named = signal and signal.name
 	filters.set(player_data, "item", named and hash_signal(signal) or nil)
-	if named then interface_raise_item_selected(e.player_index, signal.name) end
+	if named then interface_raise_item_selected(e.player_index, signal.name, signal.type or "item") end
 	manager.render(player, player_data)
 end
 

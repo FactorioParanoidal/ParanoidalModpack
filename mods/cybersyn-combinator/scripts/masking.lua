@@ -28,7 +28,7 @@ local PREFIXES = {
   [Mode.OCTAL] = "0o"
 }
 
-local PREFIX_PATTERN = "^[^0-9A-Fa-f]*0[%s%-]*[dDxXbBoO]"
+local PREFIX_PATTERN = "^0[dDxXbBoO]"
 
 --- @type { [string]: Mode }
 local PREFIX_TO_MODE = {
@@ -38,21 +38,9 @@ local PREFIX_TO_MODE = {
   ["0O"] = Mode.OCTAL
 }
 
---- @param input string
---- @return string, boolean
-local function extract_sign(input)
-  local stripped = (gsub(input, "^[^0-9A-Fa-f%-]*", ""))
-  local has_sign = ssub(stripped, 1, 1) == "-"
-  if has_sign then stripped = ssub(stripped, 2) end
-  return stripped, has_sign
-end
-
---- Strips non-numbers and non-hexadecimal letters from the input string.
---- @param input string
---- @return string
-local function strip(input)
-  return (gsub(input, "[^0-9A-Fa-f]", ""))
-end
+-- Spaces between digit groups are display separators. Never turn other invalid characters
+-- into a different, valid mask by silently deleting them.
+local DIGITS = { [2] = "^[01]+$", [8] = "^[0-7]+$", [10] = "^%d+$", [16] = "^%x+$" }
 
 -- We need custom helper functions to handle negative integers
 
@@ -114,23 +102,22 @@ end
 --- @param base uint
 --- @return integer?
 local function parse_base(input, base)
-  local has_sign = false
-  if base == 10 then
-    input, has_sign = extract_sign(input)
-  end
-  local stripped = strip(input)
-  if not stripped or stripped == "" then return nil end
-  if has_sign then stripped = "-" .. stripped end
-  local num = tonumber(stripped, base)
-  if not num then return nil end
-  return uint_to_int(num)
+  local negative = base == 10 and ssub(input, 1, 1) == "-"
+  if negative then input = ssub(input, 2) end
+  if not smatch(input, DIGITS[base]) then return nil end
+  input = gsub(input, "^0+", "")
+  if input == "" then return 0 end
+  if #input > 32 then return nil end
+  local num = tonumber(input, base)
+  if not num or num > (negative and INT32_MSB or INT32_MASK) then return nil end
+  return uint_to_int(negative and -num or num)
 end
 
 local FORMAT_DECIMAL = "%d"
 
 --- @type { [Mode]: fun(mask: integer): string }
 local FORMATTERS = {
-  [Mode.DECIMAL] = function(mask) return sformat(FORMAT_DECIMAL, mask) end,
+  [Mode.DECIMAL] = function(mask) return sformat(FORMAT_DECIMAL, uint_to_int(mask)) end,
   [Mode.HEX] = int32_to_hex,
   [Mode.BINARY] = int32_to_bin,
   [Mode.OCTAL] = int32_to_oct
@@ -230,42 +217,15 @@ end
 --- @return integer
 function masking.parse(input, player)
   if not input then return 0 end
-  local has_sign = false
-  local is_hex_mode = get_is_hex_mode(player)
-  if not is_hex_mode then
-    input, has_sign = extract_sign(input)
+  input = gsub(input, "%s+", "")
+  if get_is_hex_mode(player) then
+    -- 0B and 0D are ordinary hexadecimal digits in prefix-free mode.
+    return PARSERS[Mode.HEX](input) or 0
   end
   local prefix = smatch(input, PREFIX_PATTERN)
-  local rest
-  if prefix then
-    prefix = supper(prefix)
-    rest = ssub(input, 3)
-  else
-    rest = input
-  end
-  if has_sign then rest = "-" .. rest end
-  if is_hex_mode then
-    local hex_input
-    -- Be a little kind and accept hex and octal prefix even in the strict hex input mode
-    -- 'X' and 'O' are not valid hexadecimal digits anyway
-    if prefix == "0X" or prefix == "0O" then
-      hex_input = rest
-    else
-      hex_input = input
-    end
-
-    local parser = PARSERS[Mode.HEX]
-    local parsed = parser(hex_input)
-
-    if not parsed then return 0 end
-
-    return parsed
-  end
-  local mode = PREFIX_TO_MODE[prefix] or Mode.DECIMAL
-  local parser = PARSERS[mode]
-  local parsed = parser(rest)
-  if not parsed then return 0 end
-  return parsed
+  local mode = prefix and PREFIX_TO_MODE[supper(prefix)] or Mode.DECIMAL
+  if prefix then input = ssub(input, 3) end
+  return PARSERS[mode](input) or 0
 end
 
 return masking

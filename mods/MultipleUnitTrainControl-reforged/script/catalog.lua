@@ -60,4 +60,11 @@ function M.quality_matters(std)
   return known
 end
 
+-- A planner bucket and a fuel-sharing witness must agree on quality.
+function M.pair_key(std, locomotive)
+  local prefix = #std .. ":" .. std
+  if M.quality_matters(std) then return prefix .. locomotive.quality.name end
+  return prefix
+end
+
 return M

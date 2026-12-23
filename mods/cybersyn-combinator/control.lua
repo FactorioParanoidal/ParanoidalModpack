@@ -5,233 +5,195 @@ local cc_gui = require "scripts.gui"
 local cc_remote = require "scripts.remote"
 local CybersynCombinator = require "scripts.combinator"
 
-local function init_cs_default(name)
-  if not settings.global[name] then return end
-  local num = tonumber(settings.global[name].value)
-  if not num then return end
-  config.cs_signals[name].default = num
-  log:debug("Параметру ", name, " назначено значение по умолчанию ", num)
+local function read_default(name)
+  local signal = config.cs_signals[name]
+  local setting = signal and settings.global[name]
+  local value = setting and tonumber(setting.value)
+  if value then signal.default = value end
 end
-
-init_cs_default(constants.SETTINGS.CS_REQUEST_THRESHOLD)
-init_cs_default(constants.SETTINGS.CS_FLUID_REQUEST_THRESHOLD)
-init_cs_default(constants.SETTINGS.CS_PRIORITY)
-init_cs_default(constants.SETTINGS.CS_LOCKED_SLOTS)
-init_cs_default(constants.SETTINGS.CS_RESERVED_FLUID_CAPACITY)
-
-local function sort_all_combinators()
-  log:info("Сортировка всех станционных контроллеров диспетчерской сети поездов")
-  ---@type EntitySearchFilters
-  local filter = {
-    name = constants.ENTITY_NAME
-  }
-  for surface_name, surface in pairs(game.surfaces) do
-    log:info("Обработка поверхности ", surface_name)
-    local entities = surface.find_entities_filtered(filter)
-    for _, entity in pairs(entities) do
-      if entity.valid then
-        log:debug("Сортировка контроллера ", entity.unit_number)
-        local combinator = CybersynCombinator:new(entity, false)
-        combinator:sort_signals()
-      end
-    end
-    log:info("Завершена обработка поверхности ", surface_name)
-  end
-  log:info("Сортировка контроллеров завершена")
-end
-
-script.on_configuration_changed(function(data)
-  -- local previous_is_old_map = data.old_version and data.old_version:match("^1%.")
-  -- local current_is_new_map = data.new_version and data.new_version:match("^[^01]%.")
-  local cc_changes = data.mod_changes[constants.MOD_NAME]
-  -- local cc_old_ver_pre2 = cc_changes and cc_changes.old_version and (cc_changes.old_version:match("^[01]%.") or cc_changes.old_version == "2.0.0")
-  -- local cc_new_ver_post2 = cc_changes and cc_changes.new_version and cc_changes.new_version:match("^[^01]%.")
-  -- if (previous_is_old_map and current_is_new_map) or (cc_old_ver_pre2 and cc_new_ver_post2) then
-  --   log:info("Map or mod version upgraded from old v0 or v1 (or v2.0.0), sorting combinators")
-  --   sort_all_combinators()
-  -- end
-  if not cc_changes then return end
-  for player_index, player in pairs(game.players) do
-    if player.gui.screen[cc_gui.WINDOW_ID] then
-      cc_gui:close(player_index, true)
-    end
-  end
-end)
+for name in pairs(config.cs_signals) do read_default(name) end
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-  local name = event.setting
-  local tbl = config.cs_signals[name]
-  if not tbl then return end
-  local num = tonumber(settings.global[name].value)
-  if not num then return end
-  tbl.default = num
-  log:debug("значение по умолчанию для ", name, " изменено на ", num)
+  read_default(event.setting)
+end)
+
+script.on_configuration_changed(function(data)
+  local roles = storage.combinator_sections
+  if roles then
+    for unit, sections in pairs(roles) do
+      local cs, net = sections[CybersynCombinator.CYBERSYN_SECTION_ID], sections[CybersynCombinator.NETWORK_SECTION_ID]
+      local section = (cs and cs.valid and cs) or (net and net.valid and net)
+      local owner = section and section.owner
+      if owner and owner.valid and owner.unit_number == unit then
+        CybersynCombinator.watch(owner)
+      else
+        roles[unit] = nil
+      end
+    end
+  end
+  if not data.mod_changes[constants.MOD_NAME] then return end
+  for index, player in pairs(game.players) do
+    if player.gui.screen[cc_gui.WINDOW_ID] then cc_gui:close(index, true) end
+  end
 end)
 
 local entity_event_filters = {
-  { filter = "type", type = "constant-combinator" },
-  { filter = "name", name = constants.ENTITY_NAME, mode = "and" },
-  { filter = "ghost_type", type = "constant-combinator", mode = "or" },
-  { filter = "ghost_name", name = constants.ENTITY_NAME, mode = "and" }
+  { filter = "name", name = constants.ENTITY_NAME },
+  { filter = "ghost_name", name = constants.ENTITY_NAME }
 }
 
-local function retire_combinator(event)
-  local entity = event.entity
-  if not entity or not entity.valid then return end
-  local unit_number = entity.unit_number
-  if not unit_number then return end
-  if storage.combinator_sections then storage.combinator_sections[unit_number] = nil end
-  cc_gui:on_entity_destroyed(unit_number)
+local function is_combinator(entity)
+  return entity and entity.valid and (entity.name == constants.ENTITY_NAME or
+    (entity.name == "entity-ghost" and entity.ghost_name == constants.ENTITY_NAME))
 end
 
-script.on_event(defines.events.on_player_mined_entity, retire_combinator, entity_event_filters)
-script.on_event(defines.events.on_robot_mined_entity, retire_combinator, entity_event_filters)
-script.on_event(defines.events.script_raised_destroy, retire_combinator, entity_event_filters)
-script.on_event(defines.events.on_entity_died, retire_combinator, entity_event_filters)
+local function retire(unit)
+  if not unit then return end
+  if storage.combinator_sections then storage.combinator_sections[unit] = nil end
+  if storage.combinator_watches then storage.combinator_watches[unit] = nil end
+  cc_gui:on_entity_destroyed(unit)
+end
 
-script.on_event(defines.events.on_built_entity, function(event)
-  local player = game.get_player(event.player_index)
-  local entity = event.entity
-  cc_gui:on_entity_built(entity)
-  if not player or not entity then return end
-  local pname = player.name
-  log:debug(entity.name, "[", entity.unit_number, "] построен игроком ", pname)
-  local disable = settings.get_player_settings(player)[constants.SETTINGS.DISABLE_BUILT].value
-  local combinator = CybersynCombinator:new(entity, true)
-  if combinator:get_item_section_count() == 0 then
-    combinator:add_item_section()
-  end
-  if not disable then return end
-  combinator:disable()
-  log:debug(entity.name, "[", entity.unit_number, "] отключён индивидуальной настройкой игрока")
-end, entity_event_filters)
+local function removed(event)
+  if is_combinator(event.entity) then retire(event.entity.unit_number) end
+end
 
---- @param event EventData.script_raised_built|EventData.script_raised_revive
-local function on_script_raised_built_or_revive(event)
+for _, event in ipairs({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity,
+  defines.events.script_raised_destroy, defines.events.on_entity_died}) do
+  script.on_event(event, removed, entity_event_filters)
+end
+script.on_event(defines.events.on_space_platform_mined_entity, removed, {{filter = "name", name = constants.ENTITY_NAME}})
+script.on_event(defines.events.on_object_destroyed, function(event)
+  if event.type ~= defines.target_type.entity then return end
+  local watches = storage.combinator_watches
+  if watches and watches[event.useful_id] == event.registration_number then retire(event.useful_id) end
+end)
+
+-- All builders share discovery, role assignment and the empty item section. A clone is a copy
+-- of an existing configuration, not a fresh placement subject to the builder's disable preference.
+local function built(event)
   local entity = event.entity
-  if not entity then return end
+  if not is_combinator(entity) then return end
   cc_gui:on_entity_built(entity)
-  local player = entity.last_user
-  local disable = false
-  if player then
-    log:debug("Найден соответствующий игрок в событии script_raised_built_or_revive")
-    disable = settings.get_player_settings(player)[constants.SETTINGS.DISABLE_BUILT].value == true
+  local player = event.player_index and game.get_player(event.player_index) or entity.last_user
+  if not player and event.robot and event.robot.valid then player = event.robot.last_user end
+  local disable
+  if player and player.valid then
+    disable = settings.get_player_settings(player)[constants.SETTINGS.DISABLE_BUILT].value
   else
-    disable = settings.global[constants.SETTINGS.DISABLE_NONPLAYER_BUILT].value == true
+    disable = settings.global[constants.SETTINGS.DISABLE_NONPLAYER_BUILT].value
   end
   local combinator = CybersynCombinator:new(entity, true)
-  if combinator:get_item_section_count() == 0 then
-    combinator:add_item_section()
-  end
-  if not disable then return end
-  combinator:disable()
-  log:debug(entity.name, "[", entity.unit_number, "] отключён индивидуальной или глобальной настройкой")
+  if combinator:get_item_section_count() == 0 then combinator:add_item_section() end
+  if disable then combinator:disable() end
 end
 
-script.on_event(defines.events.script_raised_built, on_script_raised_built_or_revive, entity_event_filters)
-script.on_event(defines.events.script_raised_revive, on_script_raised_built_or_revive, entity_event_filters)
-
-script.on_event(defines.events.on_robot_built_entity, function(event)
-  local entity = event.entity
-  if not entity then return end
-  cc_gui:on_entity_built(entity)
-  local robot = event.robot
-  local player = entity.last_user or robot.last_user
-  local disable = false
-  if player then
-    log:debug("Найден соответствующий игрок в событии robot_built_entity")
-    disable = settings.get_player_settings(player)[constants.SETTINGS.DISABLE_BUILT].value == true
-  else
-    disable = settings.global[constants.SETTINGS.DISABLE_NONPLAYER_BUILT].value == true
-  end
-  local combinator = CybersynCombinator:new(entity, true)
-  if combinator:get_item_section_count() == 0 then
-    combinator:add_item_section()
-  end
-  if not disable then return end
-  combinator:disable()
-  log:debug(entity.name, "[", entity.unit_number, "] отключён индивидуальной или глобальной настройкой")
-end, entity_event_filters)
-
----@param source LuaEntity
----@param dest LuaEntity
-local function on_cc_pasted(source, dest)
-  local source_name = source.name == "entity-ghost" and source.ghost_name or source.name
-  local dest_name = dest.name == "entity-ghost" and dest.ghost_name or dest.name
-  local needs_sort = source_name ~= dest_name
-  -- A paste can change the section's content without retiring its Lua handle.
-  -- Drop the old destination roles before opening/using the pasted settings.
-  CybersynCombinator:new(dest, needs_sort, source_name == dest_name and source or nil)
+for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
+  defines.events.script_raised_built, defines.events.script_raised_revive}) do
+  script.on_event(event, built, entity_event_filters)
 end
+script.on_event(defines.events.on_space_platform_built_entity, built, {{filter = "name", name = constants.ENTITY_NAME}})
+script.on_event(defines.events.on_entity_cloned, function(event)
+  local dest, source = event.destination, event.source
+  if not (is_combinator(dest) and is_combinator(source)) then return end
+  cc_gui:on_entity_built(dest)
+  CybersynCombinator:new(dest, false, source)
+end, {{filter = "name", name = constants.ENTITY_NAME}})
 
----@param player_index integer
----@param source LuaEntity
----@param dest LuaEntity
-local function on_am_pasted(player_index, source, dest)
-  local speed = source.crafting_speed
+-- Thirty seconds of input at the machine's current crafting speed. Sum repeated ingredients
+-- before rounding. A missing recipe or a ghost with no live crafting speed is not an erase command.
+local function recipe_signals(player, source)
+  if source.type ~= "assembling-machine" then return end
   local recipe, quality = source.get_recipe()
-  local combinator = CybersynCombinator:new(dest, false)
-  combinator:remove_item_sections()
-  if not recipe then return end
-  local negative = settings.get_player_settings(player_index)[constants.SETTINGS.NEGATIVE_SIGNALS].value == true
-  local quality_name = quality and quality.name or "normal"
-  local crafting_time = recipe.energy
-  local craft_count = 30 / (crafting_time / speed)
-  local section = combinator:add_item_section()
-  if not section then return end
-  for i, ingredient in pairs(recipe.ingredients) do
-    local count = math.ceil(ingredient.amount * craft_count)
-    local ingredient_quality = ingredient.type == "fluid" and "normal" or quality_name
-    if negative then count = count * -1 end
-    ---@type Signal
-    local signal = { count = count, signal = { type = ingredient.type, name = ingredient.name, quality = ingredient_quality } }
-    combinator:set_item_slot(section.index, i, signal)
+  if not recipe or recipe.energy <= 0 then return end
+  local speed = source.crafting_speed
+  if not speed or speed <= 0 then return end
+  local negative = settings.get_player_settings(player)[constants.SETTINGS.NEGATIVE_SIGNALS].value
+  local items, by_type = {}, {item = {}, fluid = {}}
+  for _, ingredient in ipairs(recipe.ingredients) do
+    local kind = ingredient.type or "item"
+    local index = by_type[kind]
+    if not index or not ingredient.name or not ingredient.amount then return end
+    local request = index[ingredient.name]
+    if not request then
+      request = {signal = {type = kind, name = ingredient.name,
+        quality = kind == "fluid" and "normal" or (quality and quality.name or "normal")}, count = 0}
+      index[ingredient.name], items[#items + 1] = request, request
+    end
+    request.count = request.count + ingredient.amount
   end
+  for _, request in ipairs(items) do
+    local count = math.ceil(request.count * 30 * speed / recipe.energy)
+    if not (count > 0 and count <= constants.INT32_MAX) then return end
+    request.count = negative and -count or count
+  end
+  if items[1] then return items end
 end
 
 script.on_event(defines.events.on_entity_settings_pasted, function(event)
-  local src = event.source
-  if not src or not src.valid then return end
-  local dest = event.destination
-  if not dest or not dest.valid then return end
-  if src.unit_number == dest.unit_number then return end
-  local dest_type = dest.name == "entity-ghost" and dest.ghost_type or dest.type
-  if dest_type ~= "constant-combinator" then return end
-  local dest_name = dest.name == "entity-ghost" and dest.ghost_name or dest.name
-  if dest_name ~= constants.ENTITY_NAME then return end
-  if not src or not src.valid then return end
-  local src_type = src.name == "entity-ghost" and src.ghost_type or src.type
-  local src_name = src.name == "entity-ghost" and src.ghost_name or src.name
-  log:debug("Копирование из ", src_name, " (", src_type, ") [", src.unit_number, "] to ", dest.unit_number)
-  if src_type == "constant-combinator" then
-    local unit = dest.unit_number
-    if unit and storage.combinator_sections then storage.combinator_sections[unit] = nil end
-    on_cc_pasted(src, dest)
-  elseif src_type == "assembling-machine" then
-    on_am_pasted(event.player_index, src, dest)
+  local src, dest = event.source, event.destination
+  if not (src and src.valid and is_combinator(dest)) or src == dest then return end
+  local kind = src.name == "entity-ghost" and src.ghost_type or src.type
+  if kind == "constant-combinator" then
+    local same = is_combinator(src)
+    -- Paste may retain the destination handles while replacing their entire contents.
+    if storage.combinator_sections then storage.combinator_sections[dest.unit_number] = nil end
+    CybersynCombinator:new(dest, not same, same and src or nil)
+  elseif kind == "assembling-machine" then
+    local player = game.get_player(event.player_index)
+    if not player or player.force ~= dest.force then return end
+    local signals = recipe_signals(player, src)
+    if not signals then player.print({"cybersyn-combinator-window.recipe-unavailable"}); return end
+    local ok = CybersynCombinator:new(dest, false):replace_item_signals(signals)
+    if not ok then player.print({"cybersyn-combinator-window.paste-failed"}) end
   else
     return
   end
-  cc_gui:on_entity_destroyed(dest.unit_number) -- Discard drafts made against the pre-paste layout.
+  cc_gui:on_entity_destroyed(dest.unit_number)
 end)
 
 script.on_event(defines.events.on_player_removed, function(event)
   if storage.player_data then storage.player_data[event.player_index] = nil end
 end)
+script.on_event({defines.events.on_player_changed_force, defines.events.on_player_left_game}, function(event)
+  if storage.player_data and storage.player_data[event.player_index] then cc_gui:close(event.player_index, true) end
+end)
 
-local function sort_combinator(command)
-  if not cc_remote.command_has_player(command) then return end
-  local player = game.get_player(command.player_index)
-  if not player then return end
-  local entity = player.selected
-  if not entity or not entity.valid then return end
-  if entity.name ~= constants.ENTITY_NAME then return end
+local function sort_one(entity)
+  cc_gui:on_entity_destroyed(entity.unit_number)
   local combinator = CybersynCombinator:new(entity, false)
   combinator:sort_signals()
+  if combinator:get_item_section_count() == 0 then combinator:add_item_section() end
 end
 
-commands.add_command("cc_sort", { "cybersyn-combinator-commands.sort" }, sort_combinator)
-commands.add_command("cc_sort_all", { "cybersyn-combinator-commands.sort-all" }, sort_all_combinators)
+commands.add_command("cc_sort", {"cybersyn-combinator-commands.sort"}, function(command)
+  if not cc_remote.command_has_player(command) then return end
+  local player = game.get_player(command.player_index)
+  local entity = player and player.selected
+  if entity and entity.valid and entity.name == constants.ENTITY_NAME and entity.force == player.force then sort_one(entity) end
+end)
+
+commands.add_command("cc_sort_all", {"cybersyn-combinator-commands.sort-all"}, function(command)
+  local actor = command.player_index and game.get_player(command.player_index)
+  if command.player_index and not actor then return end
+  if actor and game.is_multiplayer() and not actor.admin then
+    actor.print({"cybersyn-combinator-commands.admin-only"})
+    return
+  end
+  -- Close open editors once, not once per entity on every surface.
+  for index, data in pairs(storage.player_data or {}) do
+    if data.state then cc_gui:close(index, true) end
+  end
+  for _, surface in pairs(game.surfaces) do
+    for _, entity in pairs(surface.find_entities_filtered({name = constants.ENTITY_NAME})) do
+      if entity.valid then
+        local combinator = CybersynCombinator:new(entity, true)
+        if combinator:get_item_section_count() == 0 then combinator:add_item_section() end
+      end
+    end
+  end
+  log:info("Сортировка комбинаторов заявок: ", actor and actor.name or "server")
+end)
 
 cc_gui:register()
 cc_remote:register()

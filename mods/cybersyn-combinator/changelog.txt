@@ -1,7 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.8.3
 Date: 2026-06-28
+  Changes:
+    - Isolate machine paste lists, donor artwork and research unlocks. Inherit the active fast replacement group and use typed Nullius ingredients and categories.
+    - Paranoidal: selecting a new output opens a local draft; only confirmation writes its value. Use the last edited field, distinguish an incomplete expression from zero and keep refused edits open. Reject stale section, count, mask and description edits.
+    - Stage recipe requests before removing the old item sections. An empty machine or a ghost without a live crafting speed is not an instruction to erase requests.
+    - Resolve copied section roles on clones and retire cached roles after silent destruction. Limit remote editing to the player's force and global sorting to administrators in multiplayer.
+    - Treat mask input as a 32-bit value. Ignore grouping spaces, not arbitrary characters; show the high bit as a signed decimal count in the encoder.
   Optimizations:
+    - Removed nine unused internal slot, section and sorting helpers. The registered combinator metatable, editor actions and remote interface are unchanged.
+    - Removed two unused GUI property reads from logistic group captions and confirmation.
     - Reuse the GUI tags for each slot click, group edit and window ownership check.
   Bugfixes:
     - Read ghost captions from the same native field as the editor. Retire only the legacy description tag, keeping unrelated tags and existing nonempty native text.

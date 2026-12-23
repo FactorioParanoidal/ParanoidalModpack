@@ -44,6 +44,16 @@ local function should_emit_default(name)
       or (is_f and e_f == true)
 end
 
+-- Event coverage alone misses silent script destruction and discarded ghosts. The global
+-- registration is shared by mods; only the number returned for this entity belongs to this cache.
+function CC.watch(entity)
+  local unit = entity.unit_number
+  if not unit then return end
+  local watches = storage.combinator_watches or {}
+  storage.combinator_watches = watches
+  if not watches[unit] then watches[unit] = script.register_on_object_destroyed(entity) end
+end
+
 --- @param entity LuaEntity
 --- @param sort_all boolean? `true` if all signals should be sorted, otherwise `false` or `nil`.
 --- @param paste_source LuaEntity? Same-prototype source of a completed settings paste.
@@ -59,6 +69,7 @@ function CC:new(entity, sort_all, paste_source)
     error("CybersynCombinator:new: сущность должна быть экземпляром " .. constants.ENTITY_NAME)
   end
 
+  CC.watch(entity)
   local instance = setmetatable({ entity = entity }, CC_meta)
   if paste_source then instance:bind_pasted_sections(paste_source) end
   instance:validate(sort_all)
@@ -166,6 +177,7 @@ function CC:owns_section(section)
 end
 
 local function same_filter(a, b)
+  if not a or not b then return a == b end
   return same_signal(a.value, b.value) and (a.min or 0) == (b.min or 0) and a.max == b.max and
     a.minimum_delivery_count == b.minimum_delivery_count and a.import_from == b.import_from and
     (a.request_from or "planet") == (b.request_from or "planet")
@@ -209,6 +221,14 @@ function CC:bind_pasted_sections(source)
   end
   -- A candidate that does not match the pasted configuration is not the old role.
   storage.combinator_sections[self.entity.unit_number] = roles
+end
+
+-- Read-only identity check for callbacks from a window that may already be obsolete.
+function CC:bound_section(id)
+  if not self:is_valid_entity() then return end
+  local roles = storage.combinator_sections and storage.combinator_sections[self.entity.unit_number]
+  local section = roles and roles[id]
+  if self:owns_section(section) and section.is_manual then return section end
 end
 
 --- @param id integer
@@ -331,26 +351,23 @@ function CC:reset_cs_value(name)
   return self:set_cs_value(name, config.cs_signals[name].default)
 end
 
---- @param name string
-function CC:remove_cs_value(name)
-  self:set_cs_value(name, nil)
-end
-
 function CC:get_item_section(index)
   if not self:is_valid_entity() then return nil end
   local control = self:get_control_behavior()
   if not control then return nil end
-  return control.get_section(index)
+  local section = control.get_section(index)
+  local roles = storage.combinator_sections and storage.combinator_sections[self.entity.unit_number]
+  if not section or (roles and (section == roles[CYBERSYN_SECTION_ID] or section == roles[NETWORK_SECTION_ID])) then return end
+  return section
 end
 
 function CC:get_item_section_count()
   if not self:is_valid_entity() then return 0 end
   local control = self:get_control_behavior()
   if not control then return 0 end
-  self:get_or_create_section(CYBERSYN_SECTION_ID)
-  self:get_or_create_section(NETWORK_SECTION_ID)
-  if control.sections_count < 2 then return 0 end
-  return control.sections_count - 2
+  local cs = self:get_or_create_section(CYBERSYN_SECTION_ID)
+  local net = self:get_or_create_section(NETWORK_SECTION_ID)
+  return control.sections_count - (cs and 1 or 0) - (net and net ~= cs and 1 or 0)
 end
 
 ---@param group string?
@@ -367,24 +384,44 @@ function CC:remove_item_section(index)
   if not self:is_valid_entity() then return end
   local control = self:get_control_behavior()
   if not control or not control.valid then return end
-  control.remove_section(index)
+  local section = self:get_item_section(index)
+  if not (section and section.valid and section.is_manual) then return false end
+  return control.remove_section(index)
 end
 
-function CC:remove_item_sections()
-  if not self:is_valid_entity() then return end
+function CC:remove_item_sections(keep)
   local control = self:get_control_behavior()
-  if not control or not control.valid then return end
-  local cs_sec = self:get_or_create_section(CYBERSYN_SECTION_ID)
-  local net_sec = self:get_or_create_section(NETWORK_SECTION_ID)
-  local index = 1
-  for _ = 1, control.sections_count do
-    local section = control.get_section(index)
-    if section == cs_sec or section == net_sec then
-      index = index + 1
-    else
-      control.remove_section(index)
+  local cs = self:bound_section(CYBERSYN_SECTION_ID)
+  local net = self:bound_section(NETWORK_SECTION_ID)
+  if not (control and cs and net) then return false end
+  local removed = true
+  for i = control.sections_count, 1, -1 do
+    local section = control.get_section(i)
+    if section and section.is_manual and section ~= cs and section ~= net and section ~= keep then
+      if not control.remove_section(i) then removed = false end
     end
   end
+  return removed
+end
+
+-- Stage a complete ungrouped request while the old filters are still present. A conflict,
+-- unavailable section or silent native refusal must not clear a working request first.
+function CC:replace_item_signals(signals)
+  if not (signals and signals[1] and self:bound_section(CYBERSYN_SECTION_ID) and self:bound_section(NETWORK_SECTION_ID)) then
+    return false
+  end
+  local staged = self:add_item_section()
+  if not (staged and staged.is_manual) then return false end
+  staged.active = false
+  for slot, signal in ipairs(signals) do
+    if not self:set_item_slot(staged.index, slot, signal) then
+      if self:owns_section(staged) then self:remove_item_section(staged.index) end
+      return false
+    end
+  end
+  if not self:remove_item_sections(staged) or not self:owns_section(staged) then return false end
+  staged.active = true
+  return true
 end
 
 ---@return fun(sections: LuaLogisticSection[], index: integer): integer?, LuaLogisticSection?
@@ -466,20 +503,9 @@ function CC:remove_item_slot(section_index, slot)
   if not slot then return end
   if not self:is_valid_entity() then return end
   local section = self:get_item_section(section_index)
-  if not section then return end
+  if not (section and section.is_manual) then return false end
   section.clear_slot(slot)
-end
-
----@param section_index integer
-function CC:clear_item_slots(section_index)
-  if not self:is_valid_entity() then return end
-  local control = self:get_control_behavior()
-  if not control or not control.valid then return end
-  local section = control.get_section(section_index)
-  if not section or not section.valid then return end
-  for i = section.filters_count, 1, -1 do
-    section.clear_slot(i)
-  end
+  return section.valid and not section.get_slot(slot).value
 end
 
 ---@param signal SignalID|table|string
@@ -492,17 +518,9 @@ function CC:has_item_signal(signal, section_index, exclude_slot)
   if not signal or not signal.name then return false end
   local section = self:get_item_section(section_index)
   if not section then return false end
-  local signal_quality = signal.quality or "normal"
-  local signal_type = signal.type or "item"
-  for filter_index, filter in pairs(section.filters) do
-    if not filter or not filter.value or filter_index == exclude_slot then goto continue end
-    if filter.value.name ~= signal.name then goto continue end
-    local filter_quality = filter.value.quality or "normal"
-    local filter_type = filter.value.type or "item"
-    if filter_quality == signal_quality and filter_type == signal_type then
-      return true, filter_index
-    end
-    ::continue::
+  local value = {name = signal.name, type = signal.type or "item", quality = signal.quality or "normal", comparator = signal.comparator}
+  for i, filter in pairs(section.filters) do
+    if i ~= exclude_slot and same_signal(filter.value, value) then return true, i end
   end
   return false
 end
@@ -511,20 +529,6 @@ end
 --- @return Signal
 function CC:get_network_slot(slot)
   return self:get_slot(slot, NETWORK_SECTION_ID)
-end
-
---- @param slot uint?
---- @param signal Signal
-function CC:set_network_slot(slot, signal)
-  return self:set_slot(slot, signal, NETWORK_SECTION_ID)
-end
-
---- @param slot uint?
---- @param value integer
---- @return boolean success
---- @return string? error_msg
-function CC:set_network_slot_value(slot, value)
-  return self:set_slot_value(slot, value, NETWORK_SECTION_ID)
 end
 
 --- @param slot uint?
@@ -570,53 +574,6 @@ function CC:get_slot(slot, section_id)
 end
 
 --- @param slot uint?
---- @param signal Signal
---- @param section_id integer
-function CC:set_slot(slot, signal, section_id)
-  if not self:is_valid_entity() then return end
-  if not slot then return end
-  local section = self:get_or_create_section(section_id)
-  if not section then return end
-  local filter = {
-    value = {
-      type = signal.signal.type,
-      name = signal.signal.name,
-      ---@diagnostic disable-next-line: undefined-field
-      quality = signal.signal.quality or "normal"
-    },
-    min = signal.count
-  }
-  return set_slot_checked(section, slot, filter)
-end
-
---- @param slot uint?
---- @param value integer
---- @param section_id integer
---- @return boolean success
---- @return string? error_msg
-function CC:set_slot_value(slot, value, section_id)
-  if not self:is_valid_entity() then return false end
-  if not slot then return false end
-  local section = self:get_or_create_section(section_id)
-  if not section then return false end
-  local filter = section.get_slot(slot)
-  if not filter or not filter.value then return false end
-  filter.min = value
-  if filter.max and filter.min > filter.max then
-    filter.max = filter.min
-  end
-  if filter.value.comparator ~= "=" and filter.min ~= 0 then
-    filter.value.comparator = "="
-  end
-
-  local success, error = pcall(section.set_slot, slot, filter)
-
-  if success then return true end
-
-  return false, type(error) == "string" and error or serpent.line(error)
-end
-
---- @param slot uint?
 --- @param section_id integer
 function CC:remove_slot(slot, section_id)
   if not self:is_valid_entity() then return end
@@ -624,37 +581,6 @@ function CC:remove_slot(slot, section_id)
   local section = self:get_or_create_section(section_id)
   if not section then return end
   section.clear_slot(slot)
-end
-
---- @param section_id integer
-function CC:clear_section(section_id)
-  if not self:is_valid_entity() then return end
-  local section = self:get_or_create_section(section_id)
-  if not section then return end
-  for i = section.filters_count, 1, -1 do
-    section.clear_slot(i)
-  end
-end
-
---- @param signal SignalID|table|string
---- @param section_id integer
---- @param exclude_slot uint?
---- @return boolean, integer?
-function CC:has_signal(signal, section_id, exclude_slot)
-  if not self:is_valid_entity() then return false end
-  if type(signal) == "string" then signal = { name = signal } end
-  if not signal or not signal.name then return false end
-  local section = self:get_or_create_section(section_id)
-  if not section then return false end
-  local signal_quality = signal.quality or "normal"
-  for filter_index, filter in pairs(section.filters) do
-    if not filter or not filter.value or filter_index == exclude_slot then goto continue end
-    if filter.value.name ~= signal.name then goto continue end
-    local filter_quality = filter.value.quality or "normal"
-    if filter_quality == signal_quality then return true, filter_index end
-    ::continue::
-  end
-  return false
 end
 
 --- @private
@@ -740,18 +666,6 @@ function CC:sort_signals()
       control.remove_section(index)
     end
   end
-end
-
---- @private
---- @return boolean
-function CC:needs_sorting()
-  if not self:is_valid_entity() then return false end
-  local control = self:get_control_behavior()
-  if not control then return false end
-  self:get_or_create_section(CYBERSYN_SECTION_ID)
-  self:get_or_create_section(NETWORK_SECTION_ID)
-
-  return control.sections_count > 2
 end
 
 return CC

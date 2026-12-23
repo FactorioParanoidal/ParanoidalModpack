@@ -61,34 +61,35 @@ function is_layout_accepted(layout_pattern, layout)
 	return true
 end
 
+local function release_layout(map_data, layout_id)
+	if not layout_id then return end
+	local count = map_data.layout_train_count[layout_id] or 0
+	if count > 1 then
+		map_data.layout_train_count[layout_id] = count - 1
+		return
+	end
+	map_data.layout_train_count[layout_id], map_data.layouts[layout_id] = nil, nil
+	for _, stop in pairs(map_data.stations) do stop.accepted_layouts[layout_id] = nil end
+	for _, stop in pairs(map_data.refuelers) do stop.accepted_layouts[layout_id] = nil end
+end
+
 ---@param map_data MapData
 ---@param train_id uint
 ---@param train Train
 function remove_train(map_data, train_id, train)
-	if train.manifest then
-		on_failed_delivery(map_data, train_id, train, DIAG_FAIL_TRAIN_REMOVED)
-	end
+	-- The failure event is synchronous and may itself be followed by rolling-stock removal.
+	if not train or train.removing or map_data.trains[train_id] ~= train then return end
+	train.removing = true
 	remove_available_train(map_data, train_id, train)
-
+	if train.manifest then on_failed_delivery(map_data, train_id, train, DIAG_FAIL_TRAIN_REMOVED) end
 	cleanup.release_refueler(map_data, train)
-
-	local layout_id = train.layout_id
-	local count = storage.layout_train_count[layout_id]
-	if layout_id and (not count or count <= 1) then
-		storage.layout_train_count[layout_id] = nil
-		storage.layouts[layout_id] = nil
-		for _, stop in pairs(storage.stations) do
-			stop.accepted_layouts[layout_id] = nil
-		end
-		for _, stop in pairs(storage.refuelers) do
-			stop.accepted_layouts[layout_id] = nil
-		end
-	elseif count then
-		storage.layout_train_count[layout_id] = count - 1
-	end
-
+	cleanup.restore_wagons(train)
+	local phases = map_data.analytics and map_data.analytics.delivery_phases
+	if phases then phases[train_id] = nil end
+	release_layout(map_data, train.layout_id)
 	stats.train_networks_changed(train, -1)
-	map_data.trains[train_id] = nil
+	if map_data.trains[train_id] == train then map_data.trains[train_id] = nil end
+	train.removing = nil
 	interface_raise_train_removed(train_id, train)
 end
 
@@ -204,20 +205,8 @@ end
 ---@param map_data MapData
 ---@param train Train
 function update_train_layout(map_data, train)
-	local old_layout_id = train.layout_id
-	local count = map_data.layout_train_count[old_layout_id]
-	if count <= 1 then
-		map_data.layout_train_count[old_layout_id] = nil
-		map_data.layouts[old_layout_id] = nil
-		for _, stop in pairs(map_data.stations) do
-			stop.accepted_layouts[old_layout_id] = nil
-		end
-		for _, stop in pairs(map_data.refuelers) do
-			stop.accepted_layouts[old_layout_id] = nil
-		end
-	else
-		map_data.layout_train_count[old_layout_id] = count - 1
-	end
+	if train.removing or train.se_is_being_teleported or not (train.entity and train.entity.valid) then return end
+	release_layout(map_data, train.layout_id)
 	set_train_layout(map_data, train)
 end
 
@@ -291,6 +280,7 @@ function set_p_wagon_combs(map_data, station, train)
 				local signals = {}
 
 				local original
+				local can_filter = comb and inv.supports_filters()
 				local inv_filter_i = 1
 				local item_slots_capacity = ceil(max(#inv - locked_slots, 0) * percent_slots_to_use_per_wagon)
 				while item_slots_capacity > 0 and item_i <= #manifest do
@@ -307,7 +297,7 @@ function set_p_wagon_combs(map_data, station, train)
 						}
 						item_count = item_count - count_to_fill
 						item_slots_capacity = item_slots_capacity - slots_to_fill
-						if comb then
+						if can_filter then
 							original = original or cleanup.track_wagon(train, carriage)
 							local filter = { name = item.name, quality = item_qual, comparator = "=" }
 							for j = 1, slots_to_fill do
@@ -318,6 +308,8 @@ function set_p_wagon_combs(map_data, station, train)
 								inv_filter_i = inv_filter_i + 1
 							end
 							original.n = inv_filter_i - 1
+						else
+							inv_filter_i = inv_filter_i + slots_to_fill
 						end
 						do_inc = item_count == 0
 					else
@@ -336,11 +328,11 @@ function set_p_wagon_combs(map_data, station, train)
 				end
 
 				if comb then
-					if bit_extract(get_comb_params(comb).second_constant, SETTING_ENABLE_SLOT_BARRING) > 0 then
+					if inv.supports_bar() and bit_extract(get_comb_params(comb).second_constant or 0, SETTING_ENABLE_SLOT_BARRING) > 0 then
 						original = original or cleanup.track_wagon(train, carriage)
 						original.bar = inv.get_bar()
 						inv.set_bar(inv_filter_i --[[@as uint]])
-							original.applied_bar = inv.get_bar()
+						original.applied_bar = inv.get_bar()
 					end
 					set_combinator_output(map_data, comb, signals)
 				end
@@ -437,71 +429,40 @@ end
 ---@param refueler Refueler
 ---@param train Train
 function set_refueler_combs(map_data, refueler, train)
-	if not refueler.wagon_combs then return end
 	local carriages = train.entity.carriages
-
-	local signals = {}
-
-	local is_reversed = get_train_direction(refueler.entity_stop, train.entity)
-	local ivpairs = is_reversed and irpairs or ipairs
+	local signals, totals = {}, {}
+	local combs = refueler.wagon_combs
+	local ivpairs = combs and get_train_direction(refueler.entity_stop, train.entity) and irpairs or ipairs
 	for carriage_i, carriage in ivpairs(carriages) do
-		---@type LuaEntity?
-		local comb = refueler.wagon_combs[carriage_i]
-		if comb and not comb.valid then
-			comb = nil
-			refueler.wagon_combs[carriage_i] = nil
-			if next(refueler.wagon_combs) == nil then
-				refueler.wagon_combs = nil
-				break
-			end
-		end
+		local comb = combs and combs[carriage_i]
+		if comb and not comb.valid then combs[carriage_i], comb = nil, nil end
 		local inv = carriage.get_fuel_inventory()
 		if inv then
-			local wagon_signals
+			local wagon_signals = comb and {} or nil
 			if comb then
-				wagon_signals = {}
 				local array = carriage.prototype.items_to_place_this
-				if array then
-					local a = array[1]
-					local name
-					if type(a) == "string" then
-						name = a
-					else
-						name = a.name
-					end
-					if prototypes.item[name] then
-						wagon_signals[1] = { value = { type = "item", name = a.name, quality = "normal", comparator = "=" }, min = 1 }
-					end
+				local placed = array and array[1]
+				if placed and prototypes.item[placed.name] then
+					wagon_signals[1] = { value = { type = "item", name = placed.name,
+						quality = carriage.quality.name, comparator = "=" }, min = 1 }
 				end
 			end
-			for stack_i = 1, #inv do
-				local stack = inv[stack_i]
-				if stack.valid_for_read then
-					if comb then
-						local i = #wagon_signals + 1
-						wagon_signals[i] = {
-							value = {
-								type = "item",
-								name = stack.name,
-								quality = stack.quality or "normal",
-								comparator = "=",
-							},
-							min = stack.count,
-						}
-					end
-					local j = #signals + 1
-					signals[j] = {
-						value = { type = "item", name = stack.name, quality = stack.quality or "normal", comparator = "=" },
-						min = stack.count,
-					}
+			for _, item in ipairs(inv.get_contents()) do
+				local hash = hash_item(item.name, item.quality)
+				local total = totals[hash]
+				if not total then
+					total = { value = { type = "item", name = item.name, quality = item.quality, comparator = "=" }, min = 0 }
+					totals[hash], signals[#signals + 1] = total, total
 				end
+				total.min = total.min + item.count
+				if comb then wagon_signals[#wagon_signals + 1] = { value = total.value, min = item.count } end
 			end
-			if comb then
-				set_combinator_output(map_data, comb, wagon_signals)
-			end
+			if comb then set_combinator_output(map_data, comb, wagon_signals) end
+		elseif comb then
+			set_combinator_output(map_data, comb, nil)
 		end
 	end
-
+	if combs and not next(combs) then refueler.wagon_combs = nil end
 	set_combinator_output(map_data, refueler.entity_comb, signals)
 end
 
@@ -841,7 +802,6 @@ end
 function update_stop_from_loader(map_data, loader, forbidden_entity)
 	local surface = loader.surface
 	local direction = loader.direction
-	local loader_type = loader.loader_type
 	local position = loader.position
 
 	-- loader mods can often change the input/output of a loader after it's built

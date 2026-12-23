@@ -1,10 +1,10 @@
 --By Mami
 local min = math.min
-local INF = math.huge
-local band = bit32.band
+local schedule_refuel = require("scripts.refuel-route")
 local analytics = require("scripts.analytics")
 local stats = require("scripts.stats")
 local cleanup = require("scripts.train-cleanup")
+local orders = require("scripts.delivery-orders")
 local diag = require("scripts.diag")
 
 local NO_FLUIDS = {}
@@ -101,7 +101,9 @@ end
 ---@param train Train
 ---@param cause DiagFail? DIAG_FAIL_* for the diagnostics log
 function on_failed_delivery(map_data, train_id, train, cause)
-	--NOTE: must either change this train's status or remove it after this call
+	-- Synchronous failure listeners can ask to remove the same train again.
+	if not train.manifest or map_data.trains[train_id] ~= train then return end
+	-- The owner must either change this train's status or remove it after this call.
 	local p_station_id = train.p_station_id --[[@as uint]]
 	local r_station_id = train.r_station_id --[[@as uint]]
 	local manifest = train.manifest --[[@as Manifest]]
@@ -145,6 +147,8 @@ end
 ---@param train_id uint
 ---@param train Train
 function add_available_train(map_data, train_id, train)
+	if train.removing or train.dispatching or train.manifest or train.refueler_id or train.is_available
+		or map_data.trains[train_id] ~= train then return end
 	if train.network_name then
 		local f, a
 		if train.network_name == NETWORK_EACH then
@@ -167,6 +171,21 @@ function add_available_train(map_data, train_id, train)
 		interface_raise_train_available(train_id)
 	end
 end
+-- train_removed and train_available listeners run synchronously. An old
+-- depot pointer must not authorize schedule writes after a new dispatch.
+local function can_park(map_data, train_id, train, depot_id, depot)
+	local entity = train.entity
+	return map_data.trains[train_id] == train and map_data.depots[depot_id] == depot and not depot.removing
+		and entity and entity.valid and entity.id == train_id and depot.entity_stop.valid and depot.entity_comb.valid
+		and entity.station == depot.entity_stop and not train.removing and not train.dispatching
+		and not train.manifest and not train.refueler_id and not train.se_is_being_teleported
+end
+
+local function parked(map_data, train_id, train, depot_id, depot)
+	return train.status == STATUS_D and train.depot_id == depot_id and depot.available_train_id == train_id
+		and not train.in_interrupt and can_park(map_data, train_id, train, depot_id, depot)
+end
+
 ---@param map_data MapData
 ---@param mod_settings CybersynModSettings
 ---@param depot_id uint
@@ -174,6 +193,19 @@ end
 ---@param train_id uint
 ---@param train Train
 function add_available_train_to_depot(map_data, mod_settings, train_id, train, depot_id, depot)
+	if not can_park(map_data, train_id, train, depot_id, depot) then return end
+	local previous_id = depot.available_train_id
+	if previous_id and previous_id ~= train_id then
+		local previous = map_data.trains[previous_id]
+		if previous and previous.status == STATUS_D and previous.depot_id == depot_id then
+			remove_train(map_data, previous_id, previous)
+		end
+		if not can_park(map_data, train_id, train, depot_id, depot) then return end
+		local replacement = depot.available_train_id
+		if replacement and replacement ~= previous_id and replacement ~= train_id then return end
+	end
+	if train.is_available or train.depot_id then remove_available_train(map_data, train_id, train) end
+	train.skip_path_checks_until, train.stuck_departure = nil, nil
 	local comb = depot.entity_comb
 	if comb.valid then
 		stats.train_networks_changed(train, -1)
@@ -186,7 +218,9 @@ function add_available_train_to_depot(map_data, mod_settings, train_id, train, d
 	train.status = STATUS_D
 
 	add_available_train(map_data, train_id, train)
+	if not parked(map_data, train_id, train, depot_id, depot) then return end
 	if map_data.diag and map_data.diag.full then diag.train_event(DIAG_KIND_RETURNED, train_id, train, depot_id) end
+	return true
 end
 ---@param map_data MapData
 ---@param train_id uint
@@ -227,17 +261,48 @@ end
 ---@param depot Depot
 ---@param train_entity LuaTrain
 local function on_train_arrives_depot(map_data, depot_id, depot, train_entity)
+	if depot.removing then return end
 	local is_train_empty = train_entity.get_item_count() == 0 and train_entity.get_fluid_count() == 0
 	local train_id = train_entity.id
 	local train = map_data.trains[train_id]
+	local arrival
+	if not train then
+		arrival = orders.depot_route(train_entity, depot.entity_stop)
+		if not arrival then return end
+	end
+	local function still_here()
+		return train_entity.valid and map_data.trains[train_id] == train and map_data.depots[depot_id] == depot
+			and not depot.removing and depot.entity_stop.valid and depot.entity_comb.valid
+			and train_entity.station == depot.entity_stop and (not train or (train.entity == train_entity
+				and not train.removing and not train.dispatching and not train.se_is_being_teleported and not train.manifest))
+	end
+	local function still_parked() return parked(map_data, train_id, train, depot_id, depot) end
+	local function install_base()
+		-- A train_available listener can install another route at the same
+		-- stop without moving the rolling stock or changing the parked id.
+		if orders.unchanged(train_entity, arrival) and still_parked()
+			and set_depot_schedule(train_entity, depot.entity_stop.backer_name, still_parked) then return true end
+		-- A rejected base must not leave the provisional row advertised for dispatch.
+		if still_parked() then remove_train(map_data, train_id, train) end
+	end
 	if train then
+		if train.removing or train.dispatching or train.se_is_being_teleported then return end
+		if train.status == STATUS_D and depot.available_train_id == train_id and train.depot_id == depot_id then return end
+		arrival = orders.capture_route(train_entity)
 		if train.status == STATUS_TO_D then
 			--shouldn't be possible to get train.status == STATUS_D
 		elseif train.status == STATUS_TO_D_BYPASS or train.status == STATUS_D then
 			remove_available_train(map_data, train_id, train)
 		elseif mod_settings.react_to_train_early_to_depot then
 			if train.manifest then
+				local status = train.status
 				on_failed_delivery(map_data, train_id, train, DIAG_FAIL_EARLY_TO_DEPOT)
+				if not still_here() or train.status ~= status or train.refueler_id or train.is_available then return end
+				if not orders.unchanged(train_entity, arrival) then
+					remove_train(map_data, train_id, train)
+					return
+				end
+				is_train_empty = train_entity.get_item_count() == 0 and train_entity.get_fluid_count() == 0
 			end
 			cleanup.release_refueler(map_data, train)
 			send_alert_unexpected_train(train.entity)
@@ -246,13 +311,16 @@ local function on_train_arrives_depot(map_data, depot_id, depot, train_entity)
 		end
 		if is_train_empty or mod_settings.allow_cargo_in_depot then
 			local old_status = train.status
-			add_available_train_to_depot(map_data, mod_settings, train_id, train, depot_id, depot)
-			set_depot_schedule(train_entity, depot.entity_stop.backer_name)
-			interface_raise_train_status_changed(train_id, old_status, STATUS_D)
+			if not add_available_train_to_depot(map_data, mod_settings, train_id, train, depot_id, depot) then return end
+			if not install_base() then return end
+			if still_parked() then interface_raise_train_status_changed(train_id, old_status, STATUS_D) end
 		else
 			--train still has cargo
-			lock_train_to_depot(train_entity, depot.entity_stop.backer_name)
+			local status = train.status
+			lock_train_to_depot(train_entity, depot.entity_stop.backer_name, still_here)
+			if not train_entity.valid or map_data.trains[train_id] ~= train or train.status ~= status or train.manifest then return end
 			remove_train(map_data, train_id, train)
+			if not train_entity.valid or map_data.trains[train_id] then return end
 			send_alert_nonempty_train_in_depot(map_data, train_entity)
 		end
 	elseif is_train_empty or mod_settings.allow_cargo_in_depot then
@@ -278,20 +346,27 @@ local function on_train_arrives_depot(map_data, depot_id, depot, train_entity)
 			last_state = train_entity.state,
 			state_tick = game.tick,
 			seen_tick = game.tick,
-			in_interrupt = train_in_interrupt(train_entity),
+			in_interrupt = false, -- depot_route rejected every interrupt before registration
 		} --[[@as Train]]
 		set_train_layout(map_data, train)
 		map_data.trains[train_id] = train
-		add_available_train_to_depot(map_data, mod_settings, train_id, train, depot_id, depot)
-
-		set_depot_schedule(train_entity, depot.entity_stop.backer_name)
-		interface_raise_train_created(train_id, depot_id)
+		if not add_available_train_to_depot(map_data, mod_settings, train_id, train, depot_id, depot) then
+			-- A provisional row owns a layout even if the previous train's
+			-- removal listener took the depot before we could park this one.
+			if map_data.trains[train_id] == train and train.status == nil and not train.dispatching then
+				remove_train(map_data, train_id, train)
+			end
+			return
+		end
+		if not install_base() then return end
+		if still_parked() then interface_raise_train_created(train_id, depot_id) end
 	else
-		lock_train_to_depot(train_entity, depot.entity_stop.backer_name)
+		lock_train_to_depot(train_entity, depot.entity_stop.backer_name, still_here)
+		if not train_entity.valid or map_data.trains[train_id] then return end
 		send_alert_nonempty_train_in_depot(map_data, train_entity)
 	end
-	if not is_train_empty then
-		interface_raise_train_nonempty_in_depot(depot_id, train_entity)
+	if not is_train_empty and train_entity.valid then
+		interface_raise_train_nonempty_in_depot(depot_id, train_entity, train_id)
 	end
 end
 ---@param map_data MapData
@@ -339,11 +414,43 @@ end
 ---@param status uint? STATUS_TO_D (the default) or STATUS_TO_D_BYPASS
 function send_train_to_depot(map_data, train_id, train, old_status, status)
 	train.status = status or STATUS_TO_D
-	if not train.use_any_depot then
-		-- train using same depot, coord. station was inserted -> we need to color
-		color_train_by_stop(train.entity, map_data.depots[train.depot_id].entity_stop)
+	local depot = map_data.depots[train.depot_id]
+	if not train.use_any_depot and depot and depot.entity_stop.valid and train.entity.valid then
+		color_train_by_stop(train.entity, depot.entity_stop)
 	end
 	interface_raise_train_status_changed(train_id, old_status, train.status)
+end
+
+-- Shared by explicit manager and remote cancellations. Never turn a failed
+-- return into a reported departure, or overwrite a failure listener's route.
+function fail_delivery_and_return(map_data, train_id, train, cause)
+	local entity, old, id = train.entity, train.status, train.depot_id
+	local depot = map_data.depots[id]
+	local route = not train.se_is_being_teleported and orders.capture_route(entity)
+	on_failed_delivery(map_data, train_id, train, cause)
+	local function unassigned()
+		return map_data.trains[train_id] == train and train.status == old and not train.manifest
+			and not train.is_available and not train.refueler_id and not train.removing and not train.dispatching
+	end
+	if not STATUS_ON_DELIVERY[old] or not unassigned() then return end
+	if train.se_is_being_teleported then train.se_awaiting_removal = true; return end
+	if train.entity ~= entity then return end
+	local function owns()
+		return unassigned() and not train.se_is_being_teleported and train.entity == entity and entity and entity.valid
+			and entity.id == train_id and train.depot_id == id and depot and not depot.removing
+			and map_data.depots[id] == depot and depot.entity_stop.valid and depot.entity_comb.valid
+	end
+	if not owns() then
+		if entity and entity.valid and orders.unchanged(entity, route) then lock_train(entity) end
+	elseif orders.unchanged(entity, route) and set_depot_schedule(entity, depot.entity_stop.backer_name, owns) and owns() then
+		send_train_to_depot(map_data, train_id, train, old)
+		return
+	end
+	-- The manifest is gone. Retire only our own stranded delivery row, not
+	-- any follow-up dispatch or a train in an elevator handoff.
+	if unassigned() and train.entity == entity and not train.se_is_being_teleported then
+		remove_train(map_data, train_id, train)
+	end
 end
 
 ---@param map_data MapData
@@ -367,8 +474,9 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 		if not r_station then
 			-- Requester station removed, delivery cannot continue
 			remove_train(map_data, train_id, train)
+			if map_data.trains[train_id] or not train.entity.valid then return end
 			lock_train(train.entity)
-			send_alert_station_of_train_broken(map_data, train.entity)
+			if train.entity.valid then send_alert_station_of_train_broken(map_data, train.entity) end
 			return
 		end
 		color_train_by_stop(train.entity, r_station.entity_stop)
@@ -425,106 +533,16 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 			if not train.disable_bypass then
 				train.status = STATUS_TO_D_BYPASS
 				add_available_train(map_data, train_id, train)
-				if not train.use_any_depot then
-					-- train using same depot, coord. station was inserted -> we need to color
-					color_train_by_stop(train.entity, map_data.depots[train.depot_id].entity_stop)
-				end
-				interface_raise_train_status_changed(train_id, STATUS_R, STATUS_TO_D_BYPASS)
+				-- The availability event may immediately dispatch or retire the train.
+				if map_data.trains[train_id] ~= train or train.status ~= STATUS_TO_D_BYPASS or not train.entity.valid then return end
+				send_train_to_depot(map_data, train_id, train, STATUS_R, STATUS_TO_D_BYPASS)
 				return
 			end
-		else
-			-- Train needs refueled. Locate matching refueler.
-			local t_stock = assert(train.entity.front_stock, "событие поезда получило поезд без головного подвижного состава")
-			local t_surface = t_stock.surface_index
-			local d_surface = train.depot_surface_id
-
-			local f, a
-			if train.network_name == NETWORK_EACH then
-				f, a = next, train.network_mask
-			else
-				f, a = once, train.network_name
-			end
-			for network_name in f, a do
-				local refuelers = map_data.to_refuelers[network_name]
-				if refuelers then
-					local best_refueler_id = nil
-					local best_dist = INF
-					local best_prior = -INF
-					local best_f_surface
-					local best_surface_connections, best_elevators, best_ready
-
-					for id, _ in pairs(refuelers) do
-						local refueler = map_data.refuelers[id]
-						if not refueler.entity_stop.valid or not refueler.entity_comb.valid then
-							on_refueler_broken(map_data, id, refueler)
-						else
-							set_refueler_from_comb(map_data, mod_settings, id, refueler)
-
-							local refueler_network_mask = get_network_mask(refueler, network_name)
-							local train_network_mask = get_network_mask(train, network_name)
-							local netand = band(train_network_mask, refueler_network_mask)
-							-- Verify refueler compatibility with train.
-							if
-								netand ~= 0 and refueler.entity_stop.force == t_stock.force and
-								(refueler.allows_all_trains or refueler.accepted_layouts[train.layout_id]) and
-								refueler.trains_total < refueler.entity_stop.trains_limit
-							then
-								local f_surface = refueler.entity_stop.surface_index
-								if is_train_allowed_to_travel(t_surface, f_surface, d_surface) then
-									-- Surface connections are first obtained without a netmask because if there is a refueler the train needs to go there.
-									-- If travel is not possible, the train must stop and not head back to the depot where it probably won't be refueled.
-									local surface_connections = t_surface == f_surface
-										and Surfaces.find_surface_connections(t_surface, d_surface) -- will return {} if all on same surface
-										or Surfaces.find_surface_connections(t_surface, f_surface)
-
-									if surface_connections then
-										local filtered = Surfaces.filter_by_network(surface_connections, network_name, netand)
-										local same = t_surface == f_surface and t_surface == d_surface
-										local elevators = not same and IS_SE_PRESENT and ElevatorTravel.refuel_elevators(filtered,
-											t_surface, t_surface == f_surface and d_surface or f_surface)
-										local ready = refueler.entity_stop.connected_rail ~= nil and (same or not not elevators)
-										local t = get_any_train_entity(train.entity)
-										local dist = t and get_dist(t, refueler.entity_stop) or INF
-										if not best_refueler_id or (ready and not best_ready) or (ready == best_ready and
-											(refueler.priority > best_prior or (refueler.priority == best_prior and dist < best_dist))) then
-											best_refueler_id, best_ready = id, ready
-											best_dist, best_prior, best_f_surface = dist, refueler.priority, f_surface
-											best_surface_connections, best_elevators = filtered, elevators
-										end
-									end
-								end
-							end
-						end
-					end
-					if best_refueler_id then
-						local refueler = map_data.refuelers[best_refueler_id]
-
-						---@type RefuelSchedulingData
-						local data = { -- don't make API calls for information we already have
-							train = train, t_id = train_id, t_surface = t_surface,
-							t_entity = train.entity,
-							t_stock = t_stock,
-							t_schedule = train.entity.get_schedule(),
-
-							refueler = refueler, f_id = best_refueler_id, f_surface = best_f_surface,
-							f_stop = refueler.entity_stop,
-
-							all_same_surface = t_surface == best_f_surface and t_surface == d_surface,
-							surface_connections = best_surface_connections, refuel_elevators = best_elevators,
-						}
-
-						if add_refueler_schedule(map_data, data) then
-							train.status = STATUS_TO_F
-							train.refueler_id = best_refueler_id
-							refueler.trains_total = refueler.trains_total + 1
-							color_train_by_stop(train.entity, map_data.refuelers[train.refueler_id].entity_stop)
-							interface_raise_train_status_changed(train_id, STATUS_R, STATUS_TO_F)
-							return
-						end
-					end
-				end
-			end
+		elseif schedule_refuel(map_data, mod_settings, train_id, train) then
+			return
 		end
+		if map_data.trains[train_id] ~= train or not train.entity.valid or train.status ~= STATUS_R
+			or train.removing or train.dispatching or train.manifest or train.refueler_id then return end
 		--the train has not qualified for depot bypass nor refueling
 		send_train_to_depot(map_data, train_id, train, STATUS_R)
 	elseif train.status == STATUS_F then
@@ -532,6 +550,7 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 		if not train.disable_bypass then
 			train.status = STATUS_TO_D_BYPASS
 			add_available_train(map_data, train_id, train)
+			if map_data.trains[train_id] ~= train or train.status ~= STATUS_TO_D_BYPASS or not train.entity.valid then return end
 		else
 			train.status = STATUS_TO_D
 		end
@@ -609,17 +628,50 @@ end
 
 function on_train_built(event)
 	local train_e = event.train
-	if event.old_train_id_1 then
-		on_train_modified(storage, event.old_train_id_1)
+	-- The same consist can be rebuilt several times before the deferred pass.
+	-- Discard already superseded candidates, not an id queued by a later listener.
+	local function retire(id)
+		if not id then return end
+		local pending = storage.pending_depot_arrivals
+		if pending and pending[id] and not pending[id].entity.valid then pending[id] = nil end
+		on_train_modified(storage, id)
 	end
-	if event.old_train_id_2 then
-		on_train_modified(storage, event.old_train_id_2)
-	end
+	retire(event.old_train_id_1)
+	if event.old_train_id_2 ~= event.old_train_id_1 then retire(event.old_train_id_2) end
 	local train = train_e and train_e.valid and storage.trains[train_e.id]
 	if train then
 		train.in_interrupt = train_in_interrupt(train_e)
+	elseif train_e and train_e.valid and (event.old_train_id_1 or event.old_train_id_2) then
+		-- A sequence of rolling-stock replacements can produce several short-lived ids before the
+		-- final train gets its schedule and automatic mode back. Don't guess which half owns a trip.
+		local pending = storage.pending_depot_arrivals or {}
+		storage.pending_depot_arrivals = pending
+		pending[train_e.id] = { entity = train_e, tick = game.tick }
 	end
 end
+
+function flush_pending_depot_arrivals()
+	local pending = storage.pending_depot_arrivals
+	if not pending then return end
+	storage.pending_depot_arrivals = nil
+	for id, entry in pairs(pending) do
+		local entity = entry.entity
+		if not storage.trains[id] and entity.valid and entity.id == id then
+			if entry.tick >= game.tick then
+				storage.pending_depot_arrivals = storage.pending_depot_arrivals or {}
+				storage.pending_depot_arrivals[id] = entry
+			elseif not entity.manual_mode and entity.state == defines.train_state.wait_station then
+				local stop, stock = entity.station, get_any_train_entity(entity)
+				local depot = stop and stop.valid and storage.depots[stop.unit_number]
+				if depot and depot.entity_stop == stop and depot.entity_comb.valid and stock and stock.force == stop.force
+					and entity.speed == 0 and stop.get_stopped_train() == entity then
+					on_train_arrives_depot(storage, stop.unit_number, depot, entity)
+				end
+			end
+		end
+	end
+end
+
 function on_train_changed(event)
 	---@type MapData
 	local map_data = storage
@@ -629,6 +681,10 @@ function on_train_changed(event)
 
 	local cybersyn_train = map_data.trains[train_id]
 	if cybersyn_train then
+		if cybersyn_train.removing or cybersyn_train.dispatching or cybersyn_train.se_is_being_teleported then return end
+		-- During a synchronous failure/return the old status still names a
+		-- station whose booking was already released.
+		if STATUS_ON_DELIVERY[cybersyn_train.status] and not cybersyn_train.manifest then return end
 		local state = train_e.state
 		local old_state = cybersyn_train.last_state
 		-- process_active_alerts calls this with a made-up event, so only a real change moves the timestamp.
@@ -642,16 +698,25 @@ function on_train_changed(event)
 	end
 
 	process_active_alerts(map_data, train_id)
+	if not train_e.valid then return end
 
 	if train_e.state == defines.train_state.wait_station then
 		local stop = train_e.station
-		if stop and stop.valid and stop.name == "train-stop" then
-			-- Arrived at explicitly named stop
+		if stop and stop.valid and stop.type == "train-stop" then
+			-- Any named stop may divert a train by priority. Only a registered
+			-- depot below can take ownership of the arriving train.
 			local id = stop.unit_number --[[@as uint]]
 			local depot = map_data.depots[id]
 			if depot then
 				if depot.entity_comb.valid and depot.entity_stop.valid then
+					local stock = get_any_train_entity(train_e)
+					local schedule = train_e.get_schedule()
+					local record = schedule.get_record_count() > 0 and schedule.get_record({ schedule_index = schedule.current })
+					if not stock or stock.force ~= stop.force or not record or record.created_by_interrupt then return end
+					-- Full admission for a fresh id is shared with the deferred rebuild path.
+					if not map_data.trains[train_id] and (record.temporary or record.station ~= stop.backer_name) then return end
 					on_train_arrives_depot(map_data, id, depot, train_e)
+					if not train_e.valid or not stop.valid then return end
 				else
 					on_depot_broken(map_data, id, depot)
 				end
@@ -674,8 +739,9 @@ function on_train_changed(event)
 			if train then
 				local schedule = train_e.get_schedule()
 				if schedule then
-					local rail = schedule.get_record({schedule_index = schedule.current}).rail
-					if rail then
+					local record = schedule.get_record_count() > 0 and schedule.get_record({ schedule_index = schedule.current })
+					local rail = record and not record.created_by_interrupt and record.rail
+					if rail and rail.valid then
 						local id, station, is_station
 						if train.status == STATUS_TO_P then
 							id = train.p_station_id
@@ -690,17 +756,19 @@ function on_train_changed(event)
 							station = map_data.refuelers[id]
 							is_station = false
 						end
-						if id and station and station.entity_stop.valid and station.entity_stop.connected_rail == rail then
+						local stock = get_any_train_entity(train_e)
+						if id and station and station.entity_stop.valid and station.entity_stop.connected_rail == rail
+							and stock and station.entity_stop.force == stock.force
+							and station.entity_stop.connected_rail_direction == record.rail_direction then
 							if is_station then
-								if station.entity_comb1 and (not station.entity_comb2 or station.entity_comb2.valid) then
+								if station.entity_comb1.valid and (not station.entity_comb2 or station.entity_comb2.valid) then
 									on_train_arrives_station(map_data, station, train_id, train)
 								end
 							elseif station.entity_comb.valid then
 								on_train_arrives_refueler(map_data, station, train_id, train)
 							end
 						elseif is_station ~= nil then -- STATUS_TO_(P|R|F) but station is gone
-							local record = schedule.get_record({schedule_index = schedule.current})
-							if record and record.temporary and not record.station then
+							if record.temporary and not record.station then
 								-- Allow temporary stops without removing the train from the network.
 								-- This is required for mods like Space Exploration, which insert temporary
 								-- waypoints when elevator exits are blocked.
@@ -708,7 +776,9 @@ function on_train_changed(event)
 								return
 							end
 							remove_train(map_data, train_id, train)
+							if not train_e.valid or map_data.trains[train_id] then return end
 							lock_train(train_e)
+							if not train_e.valid then return end
 							if is_station then
 								send_alert_station_of_train_broken(map_data, train_e)
 							else

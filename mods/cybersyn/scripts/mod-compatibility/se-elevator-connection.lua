@@ -78,10 +78,12 @@ function Elevators.on_object_destroyed(e)
 
 	local data = storage.se_elevators[e.useful_id] -- useful_id for entities is the unit_number
 	if data then
-		storage.se_elevators[data.ground.elevator_id] = nil
-		storage.se_elevators[data.orbit.elevator_id] = nil
-		storage.se_elevators[data.ground.stop_id] = nil
-		storage.se_elevators[data.orbit.stop_id] = nil
+		-- The elevator entity may disappear before its stops. Retire this exact pair, not a
+		-- replacement registered at the same coordinates by another callback.
+		Surfaces.disconnect_pair(data.ground.surface_id, data.orbit.surface_id, data.ground.stop_id, data.orbit.stop_id)
+		for _, id in ipairs({ data.ground.elevator_id, data.orbit.elevator_id, data.ground.stop_id, data.orbit.stop_id }) do
+			if storage.se_elevators[id] == data then storage.se_elevators[id] = nil end
+		end
 	end
 end
 
@@ -157,6 +159,8 @@ function Elevators.from_entity(entity)
 	-- no need to track by registration number, both entities are valid and must have a unit_number
 	script.register_on_object_destroyed(data.ground.elevator)
 	script.register_on_object_destroyed(data.orbit.elevator)
+	script.register_on_object_destroyed(data.ground.stop)
+	script.register_on_object_destroyed(data.orbit.stop)
 
 	return data
 end

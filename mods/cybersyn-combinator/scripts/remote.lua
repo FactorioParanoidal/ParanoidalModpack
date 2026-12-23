@@ -20,9 +20,10 @@ local function find_combinator(entity, max_iterations)
       local color = connector.wire_type
       if remaining[color] and remaining[color] > 0 then
         for _, connection in ipairs(connector.real_connections) do
-          local child = connection.target.owner
-          local id = child.unit_number
-          if id and not visited[id] then
+          local target = connection.target
+          local child = target and target.valid and target.owner
+          local id = child and child.valid and child.unit_number
+          if id and child.force == entity.force and not visited[id] then
             if child.name == constants.ENTITY_NAME then return child end
             visited[id] = true
             queue[#queue + 1] = child
@@ -45,8 +46,9 @@ end
 function cc_remote.open(player_index, entity)
   log:debug("Вызов удалённого открытия с индексом игрока ", player_index)
 
-  if not entity or not entity.valid then return false end
-  if entity.type == "entity-ghost" then return false end
+  if not entity or not entity.valid or not player_index then return false end
+  local player = game.get_player(player_index)
+  if not player or not player.valid or player.force ~= entity.force or entity.type == "entity-ghost" then return false end
 
   local combinator = find_combinator(entity, 20)
 

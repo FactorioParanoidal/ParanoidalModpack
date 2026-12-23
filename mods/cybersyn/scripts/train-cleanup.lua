@@ -26,7 +26,8 @@ function cleanup.restore_wagons(train)
 			local inv = wagon.valid and wagon.get_inventory(defines.inventory.cargo_wagon)
 			if inv then
 				local size = #inv
-				for i, overlay in pairs(saved.applied or {}) do
+				local overlays = inv.supports_filters() and saved.applied
+				for i, overlay in pairs(overlays or {}) do
 					if i <= size and same_filter(inv.get_filter(i), overlay) then
 						local f = saved.filters[i]
 						-- A removed prototype or quality cannot be restored after a configuration change.
@@ -38,7 +39,7 @@ function cleanup.restore_wagons(train)
 						inv.set_filter(i, f)
 					end
 				end
-				if saved.bar and saved.applied_bar and inv.get_bar() == saved.applied_bar then
+				if saved.bar and saved.applied_bar and inv.supports_bar() and inv.get_bar() == saved.applied_bar then
 					inv.set_bar(math.min(saved.bar, size + 1))
 				end
 			end
@@ -76,7 +77,7 @@ function cleanup.release_refueler(map_data, train)
 	train.refueler_id = nil
 	local refueler = map_data.refuelers[id]
 	if not refueler then return end
-	refueler.trains_total = refueler.trains_total - 1
+	refueler.trains_total = math.max(0, refueler.trains_total - 1)
 	-- A train merely en route must not clear the outputs of a different train already parked there.
 	if train.status == STATUS_F then
 		unset_wagon_combs(map_data, refueler)

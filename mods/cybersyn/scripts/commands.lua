@@ -51,16 +51,16 @@ local NAMED_MODES = {
 
 --- The names of every train stop that a station, depot or refueler combinator serves, found from the entities
 --- alone so a repair command does not depend on storage.
---- @return {[string]: true}
+--- @return {[uint]: {[string]: true}} force index -> served names
 local function collect_cybersyn_stop_names()
 	local names = {}
 	for _, s in pairs(game.surfaces) do
 		for _, ts in pairs(s.find_entities_filtered { name = "train-stop" }) do
-			for _, c in pairs(s.find_entities_filtered { name = "cybersyn-combinator", area = station_search_area(ts) }) do
+			for _, c in pairs(s.find_entities_filtered { name = "cybersyn-combinator", force = ts.force, area = station_search_area(ts) }) do
 				local op = c.get_control_behavior()
 				op = op and op.parameters.operation
 				if NAMED_MODES[op] then
-					names[ts.backer_name] = true
+					get_or_create(names, ts.force.index)[ts.backer_name] = true
 					break
 				end
 			end
@@ -73,8 +73,10 @@ local function fix_priorities_command()
 	local names = collect_cybersyn_stop_names()
 
 	for _, s in pairs(game.surfaces) do
-		for _, ts in pairs(s.find_entities_filtered { name = "train-stop" }) do
-			if ts.train_stop_priority ~= 50 and names[ts.backer_name] then
+		-- Any stop of the same force and name can divert a train, even an unmanaged one.
+		for _, ts in pairs(s.find_entities_filtered { type = "train-stop" }) do
+			local served = names[ts.force.index]
+			if ts.train_stop_priority ~= 50 and served and served[ts.backer_name] then
 				ts.train_stop_priority = 50
 				report_print(ts, { "cybersyn-problems.priority-was-reset" })
 			end

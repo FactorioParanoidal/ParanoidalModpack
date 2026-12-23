@@ -4,16 +4,24 @@ local icons = {
 	{ icon = "__base__/graphics/icons/locomotive.png", icon_size = 64, scale = 0.25, shift = { 8, 8 } },
 }
 
-local entity = flib.copy_prototype(data.raw["constant-combinator"]["constant-combinator"], name)
-entity.icon, entity.icons = nil, icons
+local entity = flib.copy_prototype(data.raw["constant-combinator"]["constant-combinator"], name, true, "item")
+entity.icons = icons
 entity.fast_replaceable_group = nil
 entity.next_upgrade = nil
-for _, sprite in pairs(entity.sprites) do
-	sprite.layers[1].tint = { 0.65, 0.9, 1 }
+local function tint_body(sprite)
+	if not sprite then return end
+	local body = sprite.layers and sprite.layers[1] or sprite
+	if body.filename and not body.draw_as_shadow then body.tint = { 0.65, 0.9, 1 } end
+end
+local sprites = entity.sprites
+if sprites and sprites.north then
+	for _, direction in ipairs({"north", "east", "south", "west"}) do tint_body(sprites[direction]) end
+else
+	tint_body(sprites)
 end
 
-local item = flib.copy_prototype(data.raw.item["constant-combinator"], name)
-item.icon, item.icons = nil, icons
+local item = flib.copy_prototype(data.raw.item["constant-combinator"], name, true)
+item.icons, item.pictures = table.deepcopy(icons), nil
 item.order = "c[combinators]-d[constant-combinator]-c[cybersyn-network-status]"
 
 local recipe = {

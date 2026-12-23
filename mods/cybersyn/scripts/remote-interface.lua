@@ -1,5 +1,6 @@
 --By Mami
 local manager_gui = require("gui.main")
+local orders = require("scripts.delivery-orders")
 local raise_event = script.raise_event
 local script_generate_event_name = script.generate_event_name
 
@@ -168,6 +169,26 @@ end
 function interface.get_train(id)
 	return storage.trains[id]
 end
+
+-- A status alone cannot distinguish the depot from the interval between
+-- reservation and departure. Keep this query read-only and return no map data.
+---@param entity LuaTrain
+---@return boolean
+function interface.can_swap_locomotives(entity)
+	if not (entity and entity.valid and storage.trains) then return false end
+	local id = entity.id
+	local train = storage.trains[id]
+	if not train then return true end
+	if train.entity ~= entity or train.status ~= STATUS_D or train.removing or train.dispatching
+		or train.manifest or train.refueler_id or train.in_interrupt or train.se_is_being_teleported then return false end
+	local depot = train.depot_id and storage.depots[train.depot_id]
+	if not (depot and not depot.removing and depot.available_train_id == id and depot.entity_stop.valid and depot.entity_comb.valid
+		and entity.station == depot.entity_stop and depot.entity_stop.get_stopped_train() == entity
+		and entity.state == defines.train_state.wait_station and not entity.manual_mode and entity.speed == 0) then return false end
+	-- A player can replace the depot order in place without moving the train.
+	-- The rebuild must be eligible for the same depot admission as a fresh id.
+	return orders.depot_route(entity, depot.entity_stop) ~= nil
+end
 ---@param train_entity LuaTrain
 function interface.get_train_id_from_luatrain(train_entity)
 	return train_entity.id
@@ -178,8 +199,9 @@ function interface.get_id_from_stop(stop)
 end
 ---@param comb LuaEntity
 function interface.get_id_from_comb(comb)
+	if not (comb and comb.valid) then return end
 	local stop = storage.to_stop[comb.unit_number]
-	if stop then
+	if stop and stop.valid then
 		return stop.unit_number
 	end
 end
@@ -280,24 +302,50 @@ function interface.create_manifest(r_station_id, p_station_id, train_id)
 	local train = storage.trains[train_id]
 	local r_station = storage.stations[r_station_id]
 	local p_station = storage.stations[p_station_id]
-	assert(r_station and p_station and train and train.is_available)
-	-- Nil before the station's first poll, or while its combinator reads no signals.
+	if not (r_station and p_station and train and train.is_available) or r_station == p_station
+		or train.removing or train.dispatching or train.se_is_being_teleported then return {} end
+	-- A preview between polls, or while signals are absent, has no schedulable contents.
 	local r_stop, p_stop = r_station.primary_stop, p_station.primary_stop
-	assert(r_stop and p_stop, "station not polled yet")
+	if not (r_stop and p_stop and r_station.entity_stop.valid and p_station.entity_stop.valid) then return {} end
+	local stock = get_any_train_entity(train.entity)
+	if not stock or stock.force ~= r_station.entity_stop.force or stock.force ~= p_station.entity_stop.force then return {} end
 	return create_manifest(storage, r_stop, p_stop, train_id)
 end
+-- A remote preview can outlive a prototype or be assembled by a caller. Reject a bad entry
+-- before the schedule, counters and train availability start changing, not halfway through.
+local function valid_manifest(manifest)
+	if type(manifest) ~= "table" or not manifest[1] then return false end
+	local seen, n = {}, 0
+	for index, item in pairs(manifest) do
+		if type(index) ~= "number" or index < 1 or index % 1 ~= 0 or index > #manifest or type(item) ~= "table"
+			or type(item.name) ~= "string" or type(item.count) ~= "number" or item.count <= 0
+			or item.count > 2147483647 or item.count % 1 ~= 0 then return false end
+		if item.type == "fluid" then
+			if not prototypes.fluid[item.name] or (item.quality and item.quality ~= "normal") then return false end
+		elseif (item.type and item.type ~= "item") or not prototypes.item[item.name]
+			or (item.quality and (type(item.quality) ~= "string" or not prototypes.quality[item.quality])) then return false end
+		local key = hash_item(item.name, item.quality)
+		if seen[key] then return false end
+		seen[key], n = true, n + 1
+	end
+	return n == #manifest
+end
+
 ---@param r_station_id uint
 ---@param p_station_id uint
 ---@param train_id uint
 ---@param manifest Manifest
 function interface.create_delivery(r_station_id, p_station_id, train_id, manifest)
 	local train = storage.trains[train_id]
-	local p_station = storage.stations[r_station_id]
-	local r_station = storage.stations[p_station_id]
-	assert(p_station and r_station and train and train.is_available and manifest)
-
+	local p_station = storage.stations[p_station_id]
+	local r_station = storage.stations[r_station_id]
+	if not (p_station and r_station and train and train.is_available and valid_manifest(manifest))
+		or not p_station.entity_stop.valid or not r_station.entity_stop.valid then return end
+	local stock = get_any_train_entity(train.entity)
+	if not stock then return end
 	local p_surface = p_station.entity_stop.surface_index
 	local r_surface = r_station.entity_stop.surface_index
+	if not is_delivery_allowed_for_train(stock.surface_index, p_surface, r_surface, train.depot_surface_id) then return end
 	local surface_connections = Surfaces.find_surface_connections(p_surface, r_surface)
 	if surface_connections then
 		return create_delivery(storage, r_station_id, p_station_id, train_id, manifest, surface_connections)
@@ -307,14 +355,13 @@ end
 ---@param train_id uint
 function interface.fail_delivery(train_id)
 	local train = storage.trains[train_id]
-	assert(train)
-	return on_failed_delivery(storage, train_id, train, DIAG_FAIL_REMOTE)
+	if not train or not train.manifest or train.removing or train.dispatching then return end
+	fail_delivery_and_return(storage, train_id, train, DIAG_FAIL_REMOTE)
 end
 ---@param train_id uint
 function interface.remove_train(train_id)
 	local train = storage.trains[train_id]
-	assert(train)
-	return remove_train(storage, train_id, train)
+	if train then return remove_train(storage, train_id, train) end
 end
 
 ---@param train_id uint
@@ -333,7 +380,8 @@ function interface.add_available_train_to_depot(train_id, depot_id)
 	--available trains can be chosen by the dispatcher to be rescheduled and dispatched for a new delivery
 	local train = storage.trains[train_id]
 	local depot = storage.depots[depot_id]
-	assert(train and depot)
+	if not (train and depot and depot.entity_stop.valid and depot.entity_comb.valid and train.entity and train.entity.valid
+		and train.entity.station == depot.entity_stop) then return end
 	return add_available_train_to_depot(storage, mod_settings, train_id, train, depot_id, depot)
 end
 ---@param train_id uint
@@ -680,7 +728,7 @@ end
 
 ---@param train_id uint
 function interface_raise_train_dispatch_failed(train_id)
-	--this event is rare, it can only occur when a train is bypassing the depot and can't find a path to the provide station, that train is marked as unavailable but not dispatched
+	-- A rejected schedule did not book a manifest. A train still parked can retain its depot slot.
 	if on_train_dispatch_failed then
 		raise_event(on_train_dispatch_failed, {
 			train_id = train_id,
@@ -768,11 +816,13 @@ end
 
 ---@param player_index uint
 ---@param item_name string
-function interface_raise_item_selected(player_index, item_name)
+---@param item_type string? Optional interop v1 discriminator; older receivers only read item_name.
+function interface_raise_item_selected(player_index, item_name, item_type)
 	if on_item_selected then
 		raise_event(on_item_selected, {
 			player_index = player_index,
 			item_name = item_name,
+			item_type = item_type,
 		})
 	end
 end

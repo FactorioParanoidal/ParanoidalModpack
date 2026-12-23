@@ -759,7 +759,6 @@ end
 --- @return boolean ascending
 function stations_tab.query(player_data)
 	local snapshot = collector.get()
-	local stations = snapshot.stations
 	local f = filters.get(player_data, TAB)
 	local wanted = active_chip(player_data)
 	local problems = wanted == "problems"

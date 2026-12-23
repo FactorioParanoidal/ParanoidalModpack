@@ -1,6 +1,29 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.2
 Date: 2026-10-29
+  Changes:
+    - Removed an unused station scan helper, unused local bindings in the planner, layout, manager and GUI styles, and the superseded LTN Manager shortcut assets and helper.
+    - Removed unused network, item-order and array helpers and unused signal and rejection constants. Kept the custom train status range, diagnostic codes and remote APIs.
+    - Decline depot adoption and managed locomotive swaps with outstanding temporary visits. Keep schedule changes made by depot listeners, and guard replacement orders during station renames and elevator handoffs.
+    - Share cancellation and depot return between manager and remote actions. Stop schedule edits on ownership or route changes, including in-place wait changes and interrupted diagnostic orders.
+    - Exclude retiring depots, stations and fuel stops from new bookings during synchronous removal events. Discard a failed provisional depot admission instead of advertising the train.
+    - Reject cross-surface dispatch without a usable travel route instead of reserving cargo and locking a train on two local orders. Require connected elevator stops on the actual surface pair. Keep local broken-rail diagnostics.
+    - Retire stations, trains and combinator outputs on confirmed mining rather than a failed attempt. Handle ghost deconstruction, retain other mods' ghost tags and ignore stale tags pointing to live combinators.
+    - Scope schedule names, priority conflicts, same-name depot bypass checks and nearby combinator diagnostics to the owning force. Reuse the priority pass instead of seeding station names twice.
+    - Include unmanaged stops such as primitive train stops in depot-name conflicts and arrival priority warnings without adopting them as Cybersyn stations.
+    - Make /cybersyn-fix-priorities match stops by force and name. Include primitive stops that can divert trains, and ignore combinators and names belonging to another force.
+    - Isolate combinator and train status art from donor variants. Keep the network's numerical cost independent of railway triggers and preserve existing Nullius broadcasting prerequisites.
+    - Paranoidal: stage a delivery ahead of the return leg and withdraw rejected orders. Distinguish a permanent named destination from temporary stops. Match renamed delivery and refuel stops by rail or embedded ID, excluding interrupt orders.
+    - Keep the existing return leg while inserting refuelling orders, preserve interrupt records and refuse to discard unrelated temporary stops for a lift route. Do not announce a depot bypass after another listener has dispatched the train.
+    - Rank trains by priority, capacity, return to their home surface and proximity. Compare refuelers across the train's networks before reserving one; report fuel by quality even without wagon combinators.
+    - Refuse to adopt an untracked train at a temporary depot visit. Stop editing its route and announcing availability after another listener has taken it out of the depot.
+    - Keep a private schedule snapshot during dispatch and refuelling. Compare accepted waits, routes and groups before withdrawing orders. Preserve the active depot stop even if it is not last.
+    - Reserve refuelling only while the same train is returning and the selected pump stop is still available. Require a live named depot visit for a managed locomotive swap.
+    - Expose a read-only locomotive replacement query. An untracked train or an idle train at its assigned depot can be distinguished from a reservation, refuelling, interruption or teleport in progress.
+    - Retire old train records once and consider a rebuilt consist at a depot on the next tick, without transferring the old delivery. Carry phase timing and depot references across Space Exploration's explicit train teleport event.
+    - Include the manager signal type in interop selections for Factory Search, retaining the original name field for older consumers.
+    - The manager counts active requests separately from inactive signals at the same stop. Discard a partially refilled view on last close, clear stale confirmations and use manager permissions for the global window rebuild command.
+    - Validate remotely supplied delivery lines before booking. A cancelled active delivery returns to the depot unless a listener has taken it over. Remote previews without a poll return an empty list.
   Features:
     - Paranoidal: mirror newly sent train and station warnings into fully isolated Blueprint Sandboxes without replaying marker refreshes.
     - Paranoidal: added a network status combinator. It outputs the manager's supply, request or in-transit totals as circuit signals, optionally filtered by network signal and ID.
@@ -35,6 +58,7 @@ Date: 2026-10-29
     - Russian hardcoded player-facing text: the 13 UI, chat and error-message literals of the 2.0.53 fork; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name in the mod list is "Project Cybersyn (Диспетчерская сеть поездов)", the same as in ParanoidalLocale (upstream 2.2.2 has no ru mod name).
   Graphics:
+    - Removed two obsolete shortcut icons and an unused combinator remnants sheet.
     - Paranoidal: Use the Core empty image for the hidden output combinator sprites.
     - Paranoidal: thumbnail.png is the build's recompressed file; the upstream 2.2.2 thumbnail has the same pixels as 2.0.53.
 ---------------------------------------------------------------------------------------------------

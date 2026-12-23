@@ -10,6 +10,7 @@ local table_remove = table.remove
 local random = math.random
 
 local capacity = require("scripts.layout")
+local orders = require("scripts.delivery-orders")
 local analytics = require("scripts.analytics")
 local stats = require("scripts.stats")
 local diag = require("scripts.diag")
@@ -157,23 +158,6 @@ local function get_network_name_from_item_network_name(item_network_name)
 	return network_name
 end
 
----@param item_network_name Cybersyn.Economy.ItemNetworkName
----@return string network_name
----@return string item_name
----@return string? item_quality
-function parse_item_network_name(item_network_name)
-	local s, e = string.find(item_network_name, ":", 1, true)
-	if not (s and e) then
-		error(item_network_name.." не является ItemNetworkName")
-	end
-
-	local network_name = string.sub(item_network_name, 1, s - 1)
-	local item_hash = string.sub(item_network_name, e + 1)
-	local item_name, item_quality = unhash_signal(item_hash)
-
-	return network_name, item_name, item_quality
-end
-
 ---Trains are not allowed to move further than one surface away from their home surface.
 ---This only checks if the train would be allowed to travel, not if travel is actually possible.
 ---@param train_surface uint surface index of the train
@@ -202,6 +186,9 @@ function is_delivery_allowed_for_train(train_surface, provider_surface, requeste
 		return train_surface == requester_surface and home_surface == requester_surface
 	end
 
+	-- A saved surface connection cannot build an itinerary on its own.
+	-- Do not prefer an unsupported connection over another local provider.
+	if not IS_SE_PRESENT then return false end
 	if provider_surface == home_surface then -- from the home surface
 		return train_surface == home_surface
 	end
@@ -217,11 +204,13 @@ end
 ---@return boolean base_schedule_valid
 function validate_train_base_schedule(map_data, train_id, train)
 	local schedule = train.entity.get_schedule()
-	if schedule.get_record_count() > 0 then return true end
+	if orders.has_base(schedule) then return true end
 
+	local group = schedule.group
 	remove_train(map_data, train_id, train)
-	if schedule.group and schedule.group ~= "" then
-		send_alert_train_group_base_schedule_broken(map_data, train.entity, schedule.group)
+	if not train.entity.valid then return false end
+	if group and group ~= "" then
+		send_alert_train_group_base_schedule_broken(map_data, train.entity, group)
 	else
 		send_alert_train_base_schedule_broken(map_data, train.entity)
 	end
@@ -317,21 +306,25 @@ end
 ---@param p_stop StopInfo? the matched provider stop
 function create_delivery(map_data, r_station_id, p_station_id, train_id, manifest, surface_connections, r_stop, p_stop)
 	-- The explicit remote API can pass its own create_manifest result straight back, including an empty preview.
-	if not manifest[1] then return end
+	if not (manifest and manifest[1]) or r_station_id == p_station_id then return end
 	local economy = map_data.economy
 	local r_station = map_data.stations[r_station_id]
 	local p_station = map_data.stations[p_station_id]
 	local train = map_data.trains[train_id]
+	if not (r_station and p_station and train and train.is_available) or train.manifest or train.refueler_id
+		or r_station.removing or p_station.removing or train.removing or train.dispatching
+		or train.se_is_being_teleported or train.in_interrupt then return end
 	local depot = map_data.depots[train.depot_id]
+	if depot and depot.removing then return end
 
-	if not train.entity.valid then
+	if not (train.entity and train.entity.valid) then
 		on_train_broken(map_data, train_id, train)
 		interface_raise_train_dispatch_failed(train_id)
 		diag.dispatch_failed(DIAG_DISPATCH_TRAIN_INVALID, train_id, r_station_id, p_station_id, manifest)
 		return
 	end
-	if not depot.entity_stop.valid then
-		on_depot_broken(map_data, train.depot_id, depot)
+	if not depot or not depot.entity_stop.valid or not depot.entity_comb.valid then
+		if depot then on_depot_broken(map_data, train.depot_id, depot) else remove_train(map_data, train_id, train) end
 		interface_raise_train_dispatch_failed(train_id)
 		diag.dispatch_failed(DIAG_DISPATCH_DEPOT_INVALID, train_id, r_station_id, p_station_id, manifest)
 		return
@@ -349,11 +342,35 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 		return
 	end
 
+	local stock = get_any_train_entity(train.entity)
+	if not stock or train.entity.manual_mode or stock.force ~= depot.entity_stop.force
+		or stock.force ~= r_station.entity_stop.force or stock.force ~= p_station.entity_stop.force then return end
+	if train.status == STATUS_D and (depot.available_train_id ~= train_id or train.entity.station ~= depot.entity_stop) then return end
+	if not r_stop and not validate_train_base_schedule(map_data, train_id, train) then return end
+
 	local is_at_depot = remove_available_train(map_data, train_id, train)
-	--NOTE: we assume that the train is not being teleported at this time
-	--NOTE: set_manifest_schedule is allowed to cancel the delivery at the last second if applying the schedule to the train makes it lost and is_at_depot == false
+	train.dispatching = true
 	local dispatched, why = set_manifest_schedule(map_data, train, depot.entity_stop, not train.use_any_depot, p_station.entity_stop, p_station, r_station.entity_stop, r_station, manifest, surface_connections, is_at_depot)
+	train.dispatching = nil
+	-- Schedule events are synchronous. Nothing may be booked against a retired train or a replacement station.
+	if map_data.trains[train_id] ~= train then return end
+	if not train.entity.valid then
+		on_train_broken(map_data, train_id, train)
+		return
+	end
+	if map_data.stations[p_station_id] ~= p_station or map_data.stations[r_station_id] ~= r_station
+		or p_station.removing or r_station.removing or depot.removing
+		or map_data.depots[train.depot_id] ~= depot or not depot.entity_stop.valid or not depot.entity_comb.valid
+		or not p_station.entity_stop.valid or not r_station.entity_stop.valid or not stock.valid
+		or stock.force ~= depot.entity_stop.force or stock.force ~= p_station.entity_stop.force or stock.force ~= r_station.entity_stop.force then
+		lock_train(train.entity)
+		remove_train(map_data, train_id, train)
+		if train.entity.valid then send_alert_station_of_train_broken(map_data, train.entity) end
+		return
+	end
 	if dispatched then
+		train.skip_path_checks_until = nil
+		if r_stop then defer_poll_move(map_data, p_station_id, r_station_id) end
 		local old_status = train.status
 		train.status = STATUS_TO_P
 		train.p_station_id = p_station_id
@@ -445,9 +462,20 @@ function create_delivery(map_data, r_station_id, p_station_id, train_id, manifes
 		color_train_by_stop(train.entity, p_station.entity_stop)
 		interface_raise_train_status_changed(train_id, old_status, STATUS_TO_P)
 	else
+		local state = train.entity.state
+		train.skip_path_checks_until = game.tick + NO_PATH_SKIP_TIME
+		-- A bypass is returned by tick_poll_entities. A parked train has no corresponding poll path.
+		if is_at_depot and train.status == STATUS_D then
+			if not train.entity.manual_mode and not train.in_interrupt and train.entity.station == depot.entity_stop
+				and not depot.available_train_id and depot.entity_stop.get_stopped_train() == train.entity then
+				depot.available_train_id = train_id
+				add_available_train(map_data, train_id, train)
+			else
+				remove_train(map_data, train_id, train)
+			end
+		end
+		diag.dispatch_failed(why or DIAG_DISPATCH_SCHEDULE_REJECTED, train_id, r_station_id, p_station_id, manifest, state)
 		interface_raise_train_dispatch_failed(train_id)
-		diag.dispatch_failed(why or DIAG_DISPATCH_SCHEDULE_REJECTED, train_id, r_station_id, p_station_id, manifest,
-			train.entity.state)
 	end
 end
 ---@param map_data MapData
@@ -620,14 +648,15 @@ local function flush_no_train_alerts(map_data, d)
 	for key, e in pairs(ad.keys) do
 		local shown = e.shown and stations[e.shown]
 		local shown_stop = shown and shown.entity_stop
-		if shown_stop and shown_stop.valid then remove_alert_about_missing_train(shown_stop, e.shown_text) end
-		e.shown, e.shown_text = nil, nil
+		if shown_stop and shown_stop.valid then remove_alert_about_missing_train(shown_stop, e.shown_text, e.shown_force) end
+		e.shown, e.shown_text, e.shown_force = nil, nil, nil
 		if e.cycle ~= cycle then ad.keys[key] = nil end
 	end
 	for _, e in pairs(ad.keys) do
 		local r, p = stations[e.r_id], stations[e.p_id]
 		local r_stop, p_stop = r and r.entity_stop, p and p.entity_stop
-		if r_stop and p_stop and r_stop.valid and p_stop.valid then
+		if r_stop and p_stop and r_stop.valid and p_stop.valid and r_stop.force == p_stop.force then
+			e.shown_force = r_stop.force
 			e.shown_text = send_alert_about_missing_train(r_stop, p_stop, REQUESTER_ALERT_MESSAGE[e.code])
 			e.shown = e.r_id
 			e.sent = (e.sent or 0) + 1
@@ -923,6 +952,8 @@ local function tick_dispatch(map_data, mod_settings)
 						goto train_continue
 					end
 
+					if not train.is_available or train.manifest or train.refueler_id or train.removing or train.dispatching
+						or (train.skip_path_checks_until and game.tick < train.skip_path_checks_until) then goto train_continue end
 					-- Check if train is on same Cybersyn network.
 					local train_flag = get_network_mask(train, network_name)
 					if not btest(netand, train_flag) or train.se_is_being_teleported then
@@ -938,7 +969,10 @@ local function tick_dispatch(map_data, mod_settings)
 
 					-- Obtain a reference to the rolling stock of the train.
 					local train_stock = get_any_train_entity(train.entity)
-					if not train_stock or train_stock.force ~= force or train.entity.manual_mode then
+					local home = map_data.depots[train.depot_id]
+					if not train_stock or train_stock.force ~= force or train.entity.manual_mode or not home
+						or not home.entity_stop.valid or home.entity_stop.force ~= force
+						or (train.status == STATUS_D and (home.available_train_id ~= train_id or train.entity.station ~= home.entity_stop)) then
 						if d then diag_rej[REJ_T_MANUAL] = diag_rej[REJ_T_MANUAL] + 1 end
 						goto train_continue
 					end
@@ -1023,16 +1057,16 @@ local function tick_dispatch(map_data, mod_settings)
 					local t_to_r_is_return_home_surface =
 							r_surface_id ~= t_surface_id and
 							r_surface_id == train.depot_surface_id
-					if best_t_to_r_is_return_home_surface and not t_to_r_is_return_home_surface then
-						goto train_continue
-					end
-
-					--check if path is shortest so we prioritize locality
-					local t_to_p_dist =
-							train_stock and p_station.entity_stop.valid and
-							((get_dist(train_stock, p_station.entity_stop) - DEPOT_PRIORITY_MULT * train.priority) or INF)
-					if raw_capacity == best_capacity and t_to_p_dist > best_t_to_p_dist then
-						goto train_continue
+					-- Distance and returning home break ties; they must not veto an otherwise higher
+					-- priority or capacity depending on which id happened to be visited first.
+					if not p_station.entity_stop.valid then goto train_continue end
+					local t_to_p_dist = get_dist(train_stock, p_station.entity_stop)
+					if train.priority == best_t_prior and raw_capacity == best_capacity then
+						if best_t_to_r_is_return_home_surface and not t_to_r_is_return_home_surface then goto train_continue end
+						if best_t_to_r_is_return_home_surface == t_to_r_is_return_home_surface and
+							(t_to_p_dist > best_t_to_p_dist or (t_to_p_dist == best_t_to_p_dist and best_p_train_id and train_id > best_p_train_id)) then
+							goto train_continue
+						end
 					end
 
 					-- don't interrupt interrupts; the flag is kept by on_train_schedule_changed
@@ -1068,7 +1102,6 @@ local function tick_dispatch(map_data, mod_settings)
 			local manifest = create_manifest(map_data, r_stop, p_stop, best_train_id, item_hash)
 			-- A reservation may have filled the selected request since the poll. Never send an empty or unrelated train.
 			if manifest[1] and hash_item(manifest[1].name, manifest[1].quality) == item_hash then
-				defer_poll_move(map_data, p_station_id, r_station_id)
 				create_delivery(map_data, r_station_id, p_station_id, best_train_id, manifest, best_surface_connections,
 					r_stop, p_stop)
 			end
@@ -1276,7 +1309,6 @@ end
 local function tick_poll_station(map_data, mod_settings)
 	local tick_data = map_data.tick_data
 	local d = map_data.diag
-	local all_r_stops = map_data.economy.all_r_stops
 	local all_p_stops = map_data.economy.all_p_stops
 	local all_names = map_data.economy.all_names
 
@@ -1329,6 +1361,7 @@ local function tick_poll_station(map_data, mod_settings)
 	station.item_priority = nil
 	station.locked_slots = mod_settings.locked_slots
 	station.reserved_fluid_capacity = mod_settings.reserved_fluid_capacity
+	station.item_thresholds = nil
 	local is_each = station.network_name == NETWORK_EACH
 	if is_each then
 		station.network_mask = {}
@@ -1477,7 +1510,8 @@ function tick_poll_entities(map_data, mod_settings)
 						send_alert_stuck_train(map_data, train.entity)
 					end
 					interface_raise_train_stuck(train_id)
-				elseif train.status == STATUS_TO_D_BYPASS and not train.is_available and tick >= (train.skip_path_checks_until or 0) then
+				elseif train.status == STATUS_TO_D_BYPASS and not train.is_available and not train.dispatching
+					and not train.manifest and tick >= (train.skip_path_checks_until or 0) then
 					add_available_train(map_data, train_id, train)
 				end
 			end
@@ -1507,7 +1541,8 @@ function tick_poll_entities(map_data, mod_settings)
 				if comb.valid then
 					combinator_update(map_data, comb, true)
 				else
-					map_data.to_comb[comb_id] = nil
+					map_data.to_comb[comb_id], map_data.to_comb_params[comb_id] = nil, nil
+					gui_entity_destroyed(comb_id, true)
 				end
 			end
 		else

@@ -37,6 +37,8 @@ end
 ---@param depot_id uint
 ---@param depot Depot
 function on_depot_broken(map_data, depot_id, depot)
+	if depot.removing or map_data.depots[depot_id] ~= depot then return end
+	depot.removing = true
 	for train_id, train in pairs(map_data.trains) do
 		if train.depot_id == depot_id then
 			if train.use_any_depot and depot.entity_stop.valid and train.entity and train.entity.valid then
@@ -48,7 +50,9 @@ function on_depot_broken(map_data, depot_id, depot)
 					})
 					for stop in rnext_consume, stops do
 						local new_depot_id = stop.unit_number
-						if new_depot_id ~= depot_id and map_data.depots[new_depot_id] and stop.connected_rail then
+						local destination = map_data.depots[new_depot_id]
+						if new_depot_id ~= depot_id and destination and not destination.removing
+							and destination.entity_stop == stop and destination.entity_comb.valid and stop.connected_rail then
 							local parked = train.status == STATUS_D
 							if parked then remove_available_train(map_data, train_id, train) end
 							train.depot_id = new_depot_id --[[@as uint]]
@@ -57,10 +61,27 @@ function on_depot_broken(map_data, depot_id, depot)
 								-- Removing only the depot combinator leaves an ordinary stop with the SAME name under
 								-- the train. Keep the permanent/group order, but first point at the replacement rail.
 								train.status = STATUS_TO_D
-								local schedule = train.entity.get_schedule()
-								local index = add_records_after_interrupt(schedule, { create_direct_to_station_order(stop) })
+								local entity = train.entity
+								local schedule = entity.get_schedule()
+								local function returning()
+									return map_data.trains[train_id] == train and train.entity == entity and entity.valid
+										and train.status == STATUS_TO_D and train.depot_id == new_depot_id and not train.manifest
+										and not train.removing and not train.dispatching and not train.se_is_being_teleported
+								end
+								local index, count = add_records_after_interrupt(schedule, { create_direct_to_station_order(stop) }, entity, returning)
+								if not returning() then goto continue end
+								if count ~= 1 or not stop.valid or map_data.depots[new_depot_id] ~= destination
+									or destination.removing or not destination.entity_comb.valid then
+									remove_train(map_data, train_id, train)
+									if not entity.valid or map_data.trains[train_id] then goto continue end
+									lock_train(entity)
+									if entity.valid then send_alert_depot_of_train_broken(map_data, entity) end
+									goto continue
+								end
 								if not train.in_interrupt then schedule.go_to_station(index) end
-								interface_raise_train_status_changed(train_id, STATUS_D, STATUS_TO_D)
+								if returning() then
+									interface_raise_train_status_changed(train_id, STATUS_D, STATUS_TO_D)
+								end
 							end
 							goto continue
 						end
@@ -71,14 +92,16 @@ function on_depot_broken(map_data, depot_id, depot)
 				train.se_awaiting_removal = true
 			else
 				remove_train(map_data, train_id, train)
-				if train.entity and train.entity.valid then
+				if not map_data.trains[train_id] and train.entity and train.entity.valid then
 					lock_train(train.entity)
-					send_alert_depot_of_train_broken(map_data, train.entity)
+					if train.entity.valid then send_alert_depot_of_train_broken(map_data, train.entity) end
 				end
 			end
 		end
 		::continue::
 	end
+	depot.removing = nil
+	if map_data.depots[depot_id] ~= depot then return end
 	map_data.depots[depot_id] = nil
 	interface_raise_depot_removed(depot_id, depot)
 	lint.on_depot_changed(depot.entity_stop)
@@ -110,6 +133,8 @@ end
 ---@param refueler_id uint
 ---@param refueler Refueler
 function on_refueler_broken(map_data, refueler_id, refueler)
+	if refueler.removing or map_data.refuelers[refueler_id] ~= refueler then return end
+	refueler.removing = true
 	if refueler.trains_total > 0 then
 		--search for trains coming to the destroyed refueler
 		for train_id, train in pairs(map_data.trains) do
@@ -117,14 +142,18 @@ function on_refueler_broken(map_data, refueler_id, refueler)
 			if is_f then
 				if not train.se_is_being_teleported then
 					remove_train(map_data, train_id, train)
-					lock_train(train.entity)
-					send_alert_refueler_of_train_broken(map_data, train.entity)
+					if not map_data.trains[train_id] and train.entity and train.entity.valid then
+						lock_train(train.entity)
+						if train.entity.valid then send_alert_refueler_of_train_broken(map_data, train.entity) end
+					end
 				else
 					train.se_awaiting_removal = true
 				end
 			end
 		end
 	end
+	refueler.removing = nil
+	if map_data.refuelers[refueler_id] ~= refueler then return end
 	local f, a
 	if refueler.network_name == NETWORK_EACH then
 		f, a = pairs(refueler.network_mask --[[@as {[string]: int}]])
@@ -198,6 +227,8 @@ end
 ---@param station_id uint
 ---@param station Station
 function on_station_broken(map_data, station_id, station)
+	if station.removing or map_data.stations[station_id] ~= station then return end
+	station.removing = true
 	if station.deliveries_total > 0 then
 		--search for trains coming to the destroyed station
 		for train_id, train in pairs(map_data.trains) do
@@ -210,8 +241,10 @@ function on_station_broken(map_data, station_id, station)
 					--train is attempting delivery to a stop that was destroyed, stop it
 					if not train.se_is_being_teleported then
 						remove_train(map_data, train_id, train)
-						lock_train(train.entity)
-						send_alert_station_of_train_broken(map_data, train.entity)
+						if not map_data.trains[train_id] and train.entity and train.entity.valid then
+							lock_train(train.entity)
+							if train.entity.valid then send_alert_station_of_train_broken(map_data, train.entity) end
+						end
 					else
 						train.se_awaiting_removal = true
 					end
@@ -219,6 +252,8 @@ function on_station_broken(map_data, station_id, station)
 			end
 		end
 	end
+	station.removing = nil
+	if map_data.stations[station_id] ~= station then return end
 	station.request_start_ticks = nil
 	analytics.station_removed(map_data, station_id)
 	-- The inventory combinators outlive the record: put out their red I, since no poll will reach them again.
@@ -297,10 +332,13 @@ function combinator_build_init(map_data, comb, tags)
 
 	local unit_number = comb.unit_number --[[@as uint]]
 
-	if tags and tags.ghost_unit_number then
-		local old_unit_number = tags.ghost_unit_number
-		map_data.to_comb[old_unit_number] = nil
-		map_data.to_comb_params[old_unit_number] = nil
+	-- A tag may come from a copied blueprint or a script. It cannot revoke
+	-- a live combinator (or a live ghost) which happens to have this number.
+	local old_id = tags and tags.ghost_unit_number
+	local old = type(old_id) == "number" and map_data.to_comb[old_id]
+	if old and not old.valid and not map_data.to_output[old_id] then
+		map_data.to_comb[old_id], map_data.to_comb_params[old_id] = nil, nil
+		gui_entity_destroyed(old_id, true)
 	end
 
 	map_data.to_comb[unit_number] = comb
@@ -347,10 +385,6 @@ end
 ---@param comb LuaEntity
 ---@param tags Tags?
 local function on_combinator_built(map_data, comb, tags)
-	if tags and tags.ghost_unit_number then
-		gui_entity_destroyed(tags.ghost_unit_number --[[@as integer]], true)
-	end
-
 	local stop, rail = combinator_reach(comb)
 
 	local out = comb.surface.create_entity({
@@ -430,7 +464,9 @@ end
 ---@param comb LuaEntity
 local function on_combinator_ghost_built(map_data, comb)
 	combinator_build_init(map_data, comb)
-	comb.tags = { ghost_unit_number = comb.unit_number }
+	local tags = comb.tags or {}
+	tags.ghost_unit_number = comb.unit_number
+	comb.tags = tags
 	lint.on_ghost_changed(comb)
 end
 
@@ -643,10 +679,11 @@ function combinator_update(map_data, comb, reset_display)
 			local train_id = depot.available_train_id
 			if train_id then
 				local train = map_data.trains[train_id]
-				if train then
-					remove_available_train(map_data, train_id, train)
-					add_available_train_to_depot(map_data, mod_settings, train_id, train, id, depot)
-					interface_raise_train_status_changed(train_id, STATUS_D, STATUS_D)
+				if train and train.status == STATUS_D and train.depot_id == id and not train.se_is_being_teleported
+					and train.entity.valid and train.entity.station == depot.entity_stop then
+					if add_available_train_to_depot(map_data, mod_settings, train_id, train, id, depot) then
+						interface_raise_train_status_changed(train_id, STATUS_D, STATUS_D)
+					end
 				else
 					depot.available_train_id = nil
 				end
@@ -688,7 +725,10 @@ end
 ---@param stop LuaEntity
 ---@param comb_forbidden LuaEntity?
 function on_stop_built_or_updated(map_data, stop, comb_forbidden)
-	--NOTE: this stop must not be a part of any station before entering this function
+	-- A removal listener may already have retired the stop or assigned a new owner.
+	if not (stop and stop.valid) then return end
+	local id = stop.unit_number
+	if map_data.stations[id] or map_data.depots[id] or map_data.refuelers[id] then return end
 	local pos_x = stop.position.x
 	local pos_y = stop.position.y
 
@@ -766,51 +806,28 @@ local function on_stop_broken(map_data, stop)
 			end
 		end
 	end
-	lint.on_stop_removed(stop, orphans)
+	if stop.valid then lint.on_stop_removed(stop, orphans) end
 end
 ---@param map_data MapData
 ---@param stop LuaEntity
 ---@param old_name string
 local function on_stop_rename(map_data, stop, old_name)
-	--search for trains coming to the renamed station
 	local station_id = stop.unit_number --[[@as uint]]
-	local station = map_data.stations[station_id]
-	if station and station.deliveries_total > 0 then
-		for train_id, train in pairs(map_data.trains) do
-			local is_p = train.p_station_id == station_id
-			local is_r = train.r_station_id == station_id
-			if is_p or is_r then
-				local is_p_in_progress = train.status == STATUS_TO_P or train.status == STATUS_P
-				local is_r_in_progress = is_p_in_progress or train.status == STATUS_TO_R or train.status == STATUS_R
-				if is_r and is_r_in_progress then
-					local r_station = map_data.stations[train.r_station_id]
-					if not train.se_is_being_teleported then
-						rename_manifest_schedule(train.entity, r_station.entity_stop, old_name)
-					else
-						train.se_awaiting_rename = { r_station.entity_stop, old_name }
-					end
-				elseif is_p and is_p_in_progress then
-					--train is attempting delivery to a stop that was renamed
-					local p_station = map_data.stations[train.p_station_id]
-					if not train.se_is_being_teleported then
-						rename_manifest_schedule(train.entity, p_station.entity_stop, old_name)
-					else
-						train.se_awaiting_rename = { p_station.entity_stop, old_name }
-					end
-				end
-			end
-		end
-	end
-end
-
-
----@param map_data MapData
-local function find_and_add_all_stations_from_nothing(map_data)
-	for _, surface in pairs(game.surfaces) do
-		local entities = surface.find_entities_filtered({ name = COMBINATOR_NAME })
-		for k, comb in pairs(entities) do
-			if comb.valid then
-				on_combinator_built(map_data, comb)
+	local station, refueler = map_data.stations[station_id], map_data.refuelers[station_id]
+	if not ((station and station.deliveries_total > 0) or (refueler and refueler.trains_total > 0)) then return end
+	for _, train in pairs(map_data.trains) do
+		local before_pickup = train.status == STATUS_TO_P or train.status == STATUS_P
+		local before_drop = before_pickup or train.status == STATUS_TO_R or train.status == STATUS_R
+		if (before_pickup and train.p_station_id == station_id) or (before_drop and train.r_station_id == station_id)
+			or train.refueler_id == station_id then
+			if train.se_is_being_teleported then
+				-- Each stop can change names several times on one ride. Keep the first name and read
+				-- the final one from the stop after teleport, independently for provider and requester.
+				local pending = train.se_awaiting_renames or {}
+				pending[station_id] = pending[station_id] or { stop, old_name }
+				train.se_awaiting_renames = pending
+			else
+				rename_manifest_schedule(train.entity, stop, old_name)
 			end
 		end
 	end
@@ -825,6 +842,9 @@ local function on_built(event)
 		network_status.on_built(entity, event.tags, event.source)
 	elseif rail_layout.is_rail(entity) then
 		rail_layout.built(storage, entity, event.tick)
+	elseif entity.type == "train-stop" and (entity.name ~= "train-stop" or event.name == defines.events.on_entity_cloned) then
+		-- An unmanaged stop (e.g. train-stop-scrap) can still share a depot name.
+		lint.on_stop_renamed(entity, nil)
 	elseif event.name == defines.events.on_entity_cloned then
 		return -- The other build handlers take entity, not destination.
 	elseif entity.name == "train-stop" then
@@ -852,7 +872,7 @@ local function on_broken(event)
 	elseif entity.name == COMBINATOR_NAME then
 		on_combinator_broken(storage, entity)
 	elseif entity.name == "entity-ghost" and entity.ghost_name == COMBINATOR_NAME then
-		on_combinator_ghost_broken(storage, entity)
+		if storage.to_comb[entity.unit_number] == entity then on_combinator_ghost_broken(storage, entity) end
 	elseif entity.type == "inserter" then
 		update_stop_from_inserter(storage, entity, entity)
 	elseif entity.type == "loader-1x1" then
@@ -918,10 +938,10 @@ local function on_paste(event)
 end
 
 local function on_rename(event)
-	if event.entity.name == "train-stop" then
-		on_stop_rename(storage, event.entity, event.old_name)
-		lint.on_stop_renamed(event.entity, event.old_name)
-	end
+	local stop = event.entity
+	if not (stop and stop.valid and stop.type == "train-stop") then return end
+	if stop.name == "train-stop" then on_stop_rename(storage, stop, event.old_name) end
+	if stop.valid then lint.on_stop_renamed(stop, event.old_name) end
 end
 
 local function grab_all_settings()
@@ -973,6 +993,7 @@ local function register_tick()
 			rail_layout.flush(storage, game.tick, refresh_rail_stop)
 		end
 	end
+	add(1, flush_pending_depot_arrivals)
 	if mod_settings.tps > DELTA then
 		add(ceil(60 / mod_settings.tps) --[[@as uint]], function()
 			-- A different nth handler can run later on this tick; use the current layout for dispatch.
@@ -1025,7 +1046,7 @@ end
 
 ---@type LuaPlayerBuiltEntityEventFilter[]
 local filter_built = {
-	{ filter = "name", name = "train-stop" },
+	{ filter = "type", type = "train-stop" },
 	{ filter = "name", name = network_status.name },
 	{ filter = "name", name = COMBINATOR_NAME },
 	{ filter = "ghost_name", name = COMBINATOR_NAME },
@@ -1066,9 +1087,14 @@ local function main()
 
 	script.on_event(defines.events.on_player_rotated_entity, on_rotate)
 
-	script.on_event(defines.events.on_pre_player_mined_item, on_broken, filter_broken)
-	script.on_event(defines.events.on_robot_pre_mined, on_broken, filter_broken)
-	script.on_event(defines.events.on_space_platform_pre_mined, on_broken, filter_broken)
+	-- Pre-mining can leave the entity intact. Retire bookings and hidden
+	-- outputs only when the mine has succeeded, while the entity is readable.
+	script.on_event(defines.events.on_player_mined_entity, on_broken, filter_broken)
+	script.on_event(defines.events.on_robot_mined_entity, on_broken, filter_broken)
+	script.on_event(defines.events.on_space_platform_mined_entity, on_broken, filter_broken)
+	script.on_event(defines.events.on_pre_ghost_deconstructed, function(event)
+		on_broken({ entity = event.ghost, tick = event.tick })
+	end, {{ filter = "ghost_name", name = COMBINATOR_NAME }})
 	script.on_event(defines.events.on_entity_died, on_broken, filter_broken)
 	script.on_event(defines.events.script_raised_destroy, on_broken)
 

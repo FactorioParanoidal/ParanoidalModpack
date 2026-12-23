@@ -5,8 +5,8 @@
 --   the setup job runs only while a manager window is open (collector.tick calls lint.step), 50 station, depot and
 --   refueler records plus 12 trains per update, from the manager snapshot, the fleet facts the collector builds once
 --   per pass, and a few reads of each record's stop; it rebuilds the findings array every pass and writes one `lint`
---   log event per finding that appears or clears. Schedule records are checked against the stop names the snapshot
---   already holds; only a name outside them costs a lookup (a full get_train_stops{} list took 0.85 ms on a
+--   log event per finding that appears or clears. Schedule records use the names already gathered by force for
+--   the priority check; only a name outside them costs a lookup (a full get_train_stops{} list took 0.85 ms on a
 --   2,578-stop base, more than a whole update may).
 --   the setup registry (storage.lint_registry) holds what the build, rotate, rename and removal handlers in
 --   scripts/main.lua decide about combinators and stops and Cybersyn itself drops: combinators no stop adopted,
@@ -31,9 +31,6 @@ local TRAINS_PER_UPDATE = 12
 -- A stop name outside the seeded set costs a get_train_stops lookup of tens of µs; the train loop stops for this
 -- update once this many were made and resumes at the same train.
 local LOOKUPS_PER_UPDATE = 2
--- Station names for the schedule check, read from the snapshot before the train checks start: looking a name up
--- (get_train_stops by name) costs tens of µs on a big base, reading it from a record a fraction of one.
-local SEED_PER_UPDATE = 300
 local UNLIMITED = TRAIN_LIMIT_UNLIMITED
 -- Vanilla's own; any other value misroutes trains Cybersyn sends to stops of the same name.
 local DEFAULT_PRIORITY = 50
@@ -71,8 +68,9 @@ lint.REFUEL_GRACE = REFUEL_GRACE_TICKS
 --- @field i int
 --- @field tids uint[] train ids of this pass
 --- @field ti int
---- @field names {[string]: boolean}? stop name -> exists (the snapshot's names, plus lookups made this pass)
---- @field groups {[string]: int}? vanilla train group -> depot names among its Cybersyn trains
+--- @field names {[uint]: {[string]: boolean}}? force -> stop name -> exists, including lookups made this pass
+--- @field off_priority {[uint]: {[string]: LuaEntity}}? force -> name -> non-default priority stop
+--- @field depot_groups {[uint]: {ids: uint[], same_depot_bypass: int}} depot id -> same-name depots of its force
 --- @field dest {[uint]: int} stop id -> Cybersyn trains heading to or standing at it
 --- @field bound {[uint]: int} station id -> trains its deliveries_total should count
 --- @field delivered {[uint]: int} station id -> its deliveries_total, read with `bound` (the stations with a sighted gap)
@@ -81,7 +79,6 @@ lint.REFUEL_GRACE = REFUEL_GRACE_TICKS
 --- @field bits {[uint]: int} this pass's masks, committed with the findings when the pass completes
 --- @field train_bits {[uint]: int}
 --- @field lookups int stop-name lookups made in the current update
---- @field seeded int? station names already added to `names`, from the front of sids (set up by setup_job)
 --- @field updates int updates this pass has taken so far
 
 --- @class LintState
@@ -372,7 +369,7 @@ function lint.check_station(out, id, st, station, fleet, keys, live)
 end
 
 --- @param out LintFinding[]
---- @param group SnapshotDepotGroup?
+--- @param group {ids: uint[], same_depot_bypass: int}?
 --- @param priority int? the stop's train_stop_priority
 --- @return int mask
 function lint.check_depot(out, id, limit, group, priority)
@@ -450,6 +447,10 @@ local function occupancy_index(job, s)
 	local dest, bound, named = {}, {}, {}
 	local TO_P, AT_P, TO_R, AT_R, TO_F, AT_F = STATUS_TO_P, STATUS_P, STATUS_TO_R, STATUS_R, STATUS_TO_F, STATUS_F
 	for train_id, train in pairs(storage.trains) do
+		local home = job.depot_groups[train.depot_id]
+		if home and not train.use_any_depot and not train.disable_bypass and train.entity and train.entity.valid then
+			home.same_depot_bypass = home.same_depot_bypass + 1
+		end
 		local status = train.status
 		local p, r = train.p_station_id, train.r_station_id
 		if status == TO_P or status == AT_P then
@@ -492,6 +493,7 @@ local function start_job(s, snap)
 	local job = {
 		started_tick = game.tick,
 		setup = 1,
+		depot_groups = {},
 		sids = snap.station_ids or keys_into(storage.stations, {}),
 		i = 0,
 		ti = 0,
@@ -507,23 +509,38 @@ end
 --- Every stop at a non-default priority that shares a name with a Cybersyn station, depot or refueler, its own
 --- included: a vanilla stop of that name pulls in Cybersyn's trains too.
 --- @param force LuaForce?
+--- @param job LintJob? reuse this pass for schedule and depot checks
 --- @return LuaEntity[]
-local function off_priority_stops(force)
-	local seen, names = {}, {}
+local function off_priority_stops(force, job)
+	local seen, names, owners, depots = {}, {}, {}, {}
 	for _, records in ipairs({ storage.stations, storage.depots, storage.refuelers }) do
-		for _, rec in pairs(records) do
+		for id, rec in pairs(records) do
 			local stop = rec.entity_stop
-			local name = stop and stop.valid and stop.backer_name
-			if name and not seen[name] then
-				seen[name] = true
-				names[#names + 1] = name
+			local owner = stop and stop.valid and stop.force
+			if owner and (not force or owner == force) then
+				local name, index = stop.backer_name, owner.index
+				get_or_create(owners, index)[name] = true
+				if not seen[name] then
+					seen[name] = true
+					names[#names + 1] = name
+				end
+				if job and records == storage.depots then
+					local groups = get_or_create(depots, index)
+					local group = groups[name] or { ids = {}, same_depot_bypass = 0 }
+					groups[name], job.depot_groups[id] = group, group
+					group.ids[#group.ids + 1] = id
+				end
 			end
 		end
 	end
+	if job then job.names = owners end
 	local out = {}
 	if not names[1] then return out end
 	for _, stop in pairs(game.train_manager.get_train_stops({ station_name = names, force = force })) do
-		if stop.train_stop_priority ~= DEFAULT_PRIORITY then out[#out + 1] = stop end
+		if stop.train_stop_priority ~= DEFAULT_PRIORITY then
+			local own = owners[stop.force.index]
+			if own and own[stop.backer_name] then out[#out + 1] = stop end
+		end
 	end
 	return out
 end
@@ -534,8 +551,11 @@ end
 --- @param stop LuaEntity
 --- @return int
 local function stop_priority(job, stop)
-	local other = job.off_priority[stop.backer_name]
-	if other and other.valid and other.force == stop.force then return other.train_stop_priority end
+	local force, name = stop.force, stop.backer_name
+	local of_force = job.off_priority[force.index]
+	local other = of_force and of_force[name]
+	if other and other.valid and other.force == force and other.backer_name == name
+		and other.train_stop_priority ~= DEFAULT_PRIORITY then return other.train_stop_priority end
 	return stop.train_stop_priority
 end
 
@@ -544,21 +564,13 @@ end
 local function setup_job(job, snap)
 	if job.setup == 1 then
 		local off = {}
-		for _, stop in ipairs(off_priority_stops()) do off[stop.backer_name] = stop end
+		for _, stop in ipairs(off_priority_stops(nil, job)) do
+			get_or_create(off, stop.force.index)[stop.backer_name] = stop
+		end
 		job.off_priority = off
 		job.dids = snap.depot_ids or keys_into(storage.depots, {})
 		job.fids = keys_into(storage.refuelers, {})
 		job.tids = keys_into(storage.trains, {})
-		-- The names schedules use are the depots', the refuelers' and the stations' (seeded from the station list in
-		-- later updates, before the train checks start); any other name is looked up once per pass (stop_exists).
-		local names = {}
-		for name in pairs(snap.depots_by_name or NO_LAYOUTS) do names[name] = true end
-		for _, refueler in pairs(storage.refuelers) do
-			local stop = refueler.entity_stop
-			if stop and stop.valid then names[stop.backer_name] = true end
-		end
-		job.names = names
-		job.seeded = 0
 		job.setup = 2
 	else
 		occupancy_index(job, lint.state())
@@ -738,8 +750,7 @@ local function check_record(s, job, snap, k, cycle_ticks)
 		local depot = storage.depots[id]
 		local stop = depot and depot.entity_stop
 		if not (stop and stop.valid) then return end
-		mask = lint.check_depot(out, id, stop.trains_limit, (snap.depots_by_name or NO_LAYOUTS)[stop.backer_name],
-			stop_priority(job, stop))
+		mask = lint.check_depot(out, id, stop.trains_limit, job.depot_groups[id], stop_priority(job, stop))
 	else
 		local refueler = storage.refuelers[id]
 		local stop = refueler and refueler.entity_stop
@@ -760,21 +771,15 @@ local train_live = {}
 
 --- @param job LintJob
 --- @param name string
---- @param force LuaForce? the train's: a stop of another force with that name does not count
+--- @param force LuaForce the train's: a stop of another force with that name does not count
 --- @return boolean
 local function stop_exists(job, name, force)
-	local names = job.names
-	-- Seeded with the names of the snapshot's stops, depots and refuelers, which only a schedule of their own force
-	-- can reach in practice; any other name is looked up for the train's force and cached per force.
+	local names = get_or_create(job.names, force.index)
 	local known = names[name]
 	if known == nil then
-		local key = force and (force.index .. "\1" .. name) or name
-		known = names[key]
-		if known == nil then
-			known = #game.train_manager.get_train_stops({ station_name = name, force = force }) > 0
-			names[key] = known
-			job.lookups = job.lookups + 1
-		end
+		known = #game.train_manager.get_train_stops({ station_name = name, force = force }) > 0
+		names[name] = known
+		job.lookups = job.lookups + 1
 	end
 	return known
 end
@@ -800,10 +805,10 @@ local function check_train(s, job, snap, id)
 		for k, record in ipairs(records or NO_LAYOUTS) do
 			local name = record.station
 			if name and not force then
-				local front = entity.front_stock
-				force = front and front.force or nil
+				local stock = get_any_train_entity(entity)
+				force = stock and stock.force or nil
 			end
-			if name and not stop_exists(job, name, force) then
+			if name and force and not stop_exists(job, name, force) then
 				missing = k
 				break
 			end
@@ -934,7 +939,8 @@ function lint.step(records, trains)
 	if not (snap and snap.tick) then return false end
 	local s = lint.state()
 	local job = s.job
-	if not job then
+	-- Restart only an unfinished pass saved with the old, unscoped name cache.
+	if not job or not job.depot_groups then
 		job = start_job(s, snap)
 		job.updates = 1
 		if not records then return false end
@@ -957,24 +963,13 @@ function lint.step(records, trains)
 		check_record(s, job, snap, job.i, cycle_ticks)
 	end
 	local nt = #job.tids
-	local sids = job.sids
-	if job.seeded < #sids then
-		local names, stations = job.names, snap.stations
-		local last = math.min(#sids, job.seeded + (records and records * 10 or SEED_PER_UPDATE))
-		for k = job.seeded + 1, last do
-			local st = stations[sids[k]]
-			if st then names[st.name] = true end
-		end
-		job.seeded = last
-	else
-		local last = math.min(nt, job.ti + (trains or TRAINS_PER_UPDATE))
-		local lookups = trains and math.huge or LOOKUPS_PER_UPDATE
-		while job.ti < last and job.lookups < lookups do
-			job.ti = job.ti + 1
-			check_train(s, job, snap, job.tids[job.ti])
-		end
+	local last = math.min(nt, job.ti + (trains or TRAINS_PER_UPDATE))
+	local lookups = trains and math.huge or LOOKUPS_PER_UPDATE
+	while job.ti < last and job.lookups < lookups do
+		job.ti = job.ti + 1
+		check_train(s, job, snap, job.tids[job.ti])
 	end
-	if job.i >= n and job.ti >= nt and job.seeded >= #sids then
+	if job.i >= n and job.ti >= nt then
 		commit(s, job)
 		s.findings = job.findings
 		s.pass = s.pass + 1
@@ -1220,7 +1215,7 @@ local function eval_comb(comb, except)
 		return
 	end
 	local near
-	for _, e in pairs(comb.surface.find_entities_filtered({ area = reach_box(comb.position), name = "train-stop" })) do
+	for _, e in pairs(comb.surface.find_entities_filtered({ area = reach_box(comb.position), name = "train-stop", force = comb.force })) do
 		if e.valid and e ~= except then
 			near = e
 			break
@@ -1240,7 +1235,7 @@ local function eval_stop(stop, except)
 	local c = new_counts()
 	local ghost = false
 	local recheck
-	local found = stop.surface.find_entities_filtered({ area = reach_box(stop.position),
+	local found = stop.surface.find_entities_filtered({ area = reach_box(stop.position), force = stop.force,
 		name = { COMBINATOR_NAME, "entity-ghost" } })
 	for _, e in pairs(found) do
 		if e.valid and e ~= except then
@@ -1263,12 +1258,13 @@ local function eval_stop(stop, except)
 	end
 end
 
---- Every stop within reach of `pos`.
---- @param surface LuaSurface
---- @param pos MapPosition
+--- Every eligible stop within reach of the combinator or ghost.
+--- @param entity LuaEntity
 --- @param except LuaEntity?
-local function eval_around(surface, pos, except)
-	for _, stop in pairs(surface.find_entities_filtered({ area = reach_box(pos), name = "train-stop" })) do
+local function eval_around(entity, except)
+	if not entity.valid then return end
+	for _, stop in pairs(entity.surface.find_entities_filtered({ area = reach_box(entity.position),
+		name = "train-stop", force = entity.force })) do
 		if stop ~= except then eval_stop(stop, except) end
 	end
 end
@@ -1300,25 +1296,26 @@ end
 --- @param comb LuaEntity
 function lint.on_combinator_built(comb)
 	eval_comb(comb)
-	eval_around(comb.surface, comb.position)
+	eval_around(comb)
 end
 
 --- A combinator is being removed (it is still in the world).
 --- @param comb LuaEntity
 function lint.on_combinator_removed(comb)
 	drop(comb.unit_number --[[@as uint]])
-	eval_around(comb.surface, comb.position, comb)
+	eval_around(comb, comb)
 end
 
 --- A combinator ghost was placed, or is being removed (`removed`; it is still in the world).
 --- @param ghost LuaEntity
 --- @param removed boolean?
 function lint.on_ghost_changed(ghost, removed)
-	eval_around(ghost.surface, ghost.position, removed and ghost or nil)
+	eval_around(ghost, removed and ghost or nil)
 end
 
 --- @param stop LuaEntity
 function lint.on_stop_built(stop)
+	if not stop.valid then return end
 	eval_stop(stop)
 	eval_name(stop.backer_name, stop.force)
 end
@@ -1335,7 +1332,7 @@ function lint.on_stop_removed(stop, orphans)
 		eval_comb(comb, stop)
 	end
 	local to_stop, entries = storage.to_stop, registry().entries
-	for _, e in pairs(stop.surface.find_entities_filtered({ area = reach_box(stop.position), name = COMBINATOR_NAME })) do
+	for _, e in pairs(stop.surface.find_entities_filtered({ area = reach_box(stop.position), name = COMBINATOR_NAME, force = stop.force })) do
 		if e.valid and not seen[e] then
 			local unit = e.unit_number --[[@as uint]]
 			local owner = to_stop[unit]
@@ -1346,7 +1343,7 @@ function lint.on_stop_removed(stop, orphans)
 end
 
 --- @param stop LuaEntity
---- @param old_name string
+--- @param old_name string? nil on placement of an unmanaged stop
 function lint.on_stop_renamed(stop, old_name)
 	eval_name(old_name, stop.force)
 	eval_name(stop.backer_name, stop.force)
@@ -1419,7 +1416,7 @@ function lint.registry_seed()
 			if comb.name == "entity-ghost" then
 				ghosts = ghosts + 1
 				for _, near in pairs(comb.surface.find_entities_filtered({ area = reach_box(comb.position),
-					name = "train-stop" })) do
+					name = "train-stop", force = comb.force })) do
 					group(near).ghost = true
 				end
 			else

@@ -45,7 +45,8 @@ collector.STATUSES = { "no_power", "disabled", "warming_up", "starved", "saturat
 collector.UNLIMITED = UNLIMITED
 
 --- @class SnapshotRequest
---- @field count int negative signal sum
+--- @field count int negative signal sum, including sources below their own threshold
+--- @field active_count int? only the signals registered by the planner; absent in an older snapshot
 --- @field threshold int effective request threshold in items/fluid units
 --- @field active boolean |count| >= threshold
 
@@ -55,7 +56,7 @@ collector.UNLIMITED = UNLIMITED
 --- @field unit uint the combinator's unit number
 --- @field ok boolean combinator working or low power
 --- @field priority int effective priority the planner uses for this source
---- @field read boolean? false for an inventory the planner skips this pass (the station combinator has no input)
+--- @field read boolean? whether this source has its own record in the planner's last poll
 --- @field network_mask int|{[string]: int}? the mask (a table of networks on a NETWORK_EACH station) the planner
 ---   registers this source under; nil for a secondary it does not read (it or the station combinator is off)
 --- @field network_name string? the station's network (NETWORK_EACH on such a station, with `networks`)
@@ -366,7 +367,10 @@ function collector.on_last_close()
 	local manager = storage.manager
 	if not manager or any_open(manager) then return end
 	local snapshot = manager.snapshot
-	if not (snapshot and snapshot.tick) then
+	local build = manager.snapshot_build
+	-- Once station rows have been refilled in place, abandoning their aggregate would keep rows
+	-- from two passes under the last completed tick. Release that buffer rather than advertise it on reopen.
+	if not (snapshot and snapshot.tick) or (build and (build.i or 0) > 0) then
 		collector.release_if_unused()
 		return
 	end
@@ -978,14 +982,16 @@ end
 local function add_request(requested, hash, count, threshold, active, mask)
 	local req = requested[hash]
 	if req and req.count ~= 0 then
+		req.active_count = (req.active_count or (req.active and req.count or 0)) + (active and count or 0)
 		req.count = req.count + count
 		if threshold < req.threshold then req.threshold = threshold end
 		req.active = req.active or active
 		if mask then req.mask = bor(req.mask or 0, mask) end
 	elseif req then
 		req.count, req.threshold, req.active, req.mask = count, threshold, active, mask
+		req.active_count = active and count or 0
 	else
-		requested[hash] = { count = count, threshold = threshold, active = active, mask = mask }
+		requested[hash] = { count = count, active_count = active and count or 0, threshold = threshold, active = active, mask = mask }
 	end
 end
 
@@ -1096,9 +1102,10 @@ end
 --- @param sources SnapshotSource[]
 --- @param i int
 --- @return SnapshotSource
-local function source_at(sources, i)
+local function source_at(sources, i, unit)
 	local src = sources[i]
-	if not src then
+	-- A removed secondary shifts its successors. A cached row must not acquire another unit's identity.
+	if not src or src.unit ~= unit then
 		src = { kind = i == 1 and "station" or "inventory", provided = {}, requested = {}, ignored = {} }
 		sources[i] = src
 	end
@@ -1140,7 +1147,7 @@ local function fill_rows(st, sources)
 	for i = 1, #sources do
 		local src = sources[i]
 		local row = rows[i]
-		if not row then
+		if not row or row.unit ~= src.unit then
 			row = { st = st }
 			rows[i] = row
 		end
@@ -1296,25 +1303,25 @@ local function fill_station(st, id, station, stop, comb1, b, parse)
 
 	local station_priority = station.priority or mod_settings.priority or 0
 	local sources = st.sources
-	local src0 = source_at(sources, 1)
+	local src0 = source_at(sources, 1, comb1.unit_number)
 	src0.index, src0.unit, src0.ok, src0.priority = 0, comb1.unit_number, st.comb_ok, station_priority
-	src0.failed = nil
+	src0.read, src0.failed = p_stop ~= nil, nil
 	local inv_failed = station.inv_failed
 	if src0.network_mask ~= st.network_mask then src0.network_mask = st.network_mask end
 	set_source_network(src0, st.network_name, st.network_mask)
 
-	-- The planner reads secondaries only while the station combinator has input signals (a working combinator with
-	-- an empty input reads as nil too): the rest stay in st.sources with empty lists.
+	-- A wired secondary can be the only source of signals. The primary row alone does not
+	-- tell us whether this particular inventory was read.
 	local inv_stops = p_stop and station.inv_stops
 	local n_read = 0
 	for i = 1, n_sec do
 		local sec = sec_list[i]
-		local src = source_at(sources, i + 1)
+		local src = source_at(sources, i + 1, sec.unit_number)
 		local inv = inv_stops and inv_stops[sec.unit_number]
 		src.index, src.unit, src.priority = i, sec.unit_number, inv and inv.priority or station_priority
 		src.failed = inv_failed ~= nil and inv_failed[sec.unit_number] == true or nil
 		src.ok = working(sec) == true
-		src.read = p_stop ~= nil
+		src.read = inv ~= nil
 		if inv then
 			n_read = n_read + 1
 			sec_stops[i] = inv
@@ -1433,15 +1440,16 @@ local function collect_station(b, id, station)
 			if start and (not st.longest_wait_start or start < st.longest_wait_start) then
 				st.longest_wait_start = start
 			end
+			local count = req.active_count or req.count
 			local agg = inv.requested[hash]
 			if agg then
-				agg.count = agg.count + req.count
+				agg.count = agg.count + count
 				agg.stations = agg.stations + 1
 				if start and (not agg.earliest_wait_start or start < agg.earliest_wait_start) then
 					agg.earliest_wait_start = start
 				end
 			else
-				inv.requested[hash] = { count = req.count, stations = 1, earliest_wait_start = start }
+				inv.requested[hash] = { count = count, stations = 1, earliest_wait_start = start }
 			end
 		end
 	end
@@ -1820,15 +1828,16 @@ function collector.aggregate(snapshot, pred)
 			for hash, req in pairs(st.requested) do
 				if req.active then
 					local start = st.wait[hash]
+					local count = req.active_count or req.count
 					local agg = inv.requested[hash]
 					if agg then
-						agg.count = agg.count + req.count
+						agg.count = agg.count + count
 						agg.stations = agg.stations + 1
 						if start and (not agg.earliest_wait_start or start < agg.earliest_wait_start) then
 							agg.earliest_wait_start = start
 						end
 					else
-						inv.requested[hash] = { count = req.count, stations = 1, earliest_wait_start = start }
+						inv.requested[hash] = { count = count, stations = 1, earliest_wait_start = start }
 					end
 				end
 			end

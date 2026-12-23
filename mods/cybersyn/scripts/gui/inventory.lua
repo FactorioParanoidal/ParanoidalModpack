@@ -13,7 +13,7 @@ local links = require("scripts.gui.utils.links")
 local nav = require("scripts.gui.utils.nav")
 local format = require("__flib__.format")
 local collector = require("scripts.gui.collector")
-local stats = require("scripts.stats")
+require("scripts.stats")
 local logic = require("scripts.gui.tab-logic")
 
 local inventory_tab = {}

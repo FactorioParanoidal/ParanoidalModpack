@@ -1,4 +1,5 @@
 -- Code related to Space Exploration compatibility.
+local orders = require("scripts.delivery-orders")
 
 local SE_ELEVATOR_ORBIT_SUFFIX = " ↓"
 local SE_ELEVATOR_PLANET_SUFFIX = " ↑"
@@ -27,15 +28,16 @@ local function se_is_elevator_schedule_record(record)
 	end
 end
 
-ElevatorTravel = {}
+ElevatorTravel = { is_elevator_order = se_is_elevator_schedule_record }
 
 ---@param map_data MapData
 ---@param train Train
 ---@param schedule LuaSchedule
 ---@param found_cybersyn_stop ScheduleSearchResult
 ---@param schedule_offset integer keeps track of modifications to the actual schedule since found_cybersyn_stop was determined
----@return integer updated_schedule_offset
-local function se_add_direct_to_station_order(map_data, train, schedule, found_cybersyn_stop, schedule_offset)
+---@param owns fun():boolean
+---@return integer? updated_schedule_offset nil if the route changed during insertion
+local function se_add_direct_to_station_order(map_data, train, schedule, found_cybersyn_stop, schedule_offset, owns)
 	if found_cybersyn_stop.rail_stop then
 		return schedule_offset -- already has a rail stop
 	end
@@ -50,8 +52,9 @@ local function se_add_direct_to_station_order(map_data, train, schedule, found_c
 		end
 
 		-- This will clog the elevator exit which is better than to misdirect trains.
-		lock_train(train.entity)
-		send_alert(map_data, train.entity)
+		local entity = train.entity
+		lock_train(entity)
+		if owns() then send_alert(map_data, entity) end
 	end
 
 	local station = nil
@@ -63,11 +66,15 @@ local function se_add_direct_to_station_order(map_data, train, schedule, found_c
 		station = validate(map_data.refuelers[train.refueler_id], send_alert_refueler_of_train_broken)
 	-- Depot records are permanent records at the end of the schedule and are possibly shared by a train group.
 	-- As a consequence they cannot have any identifying information on them.
-	-- We have to blindly assume that whatever is in the schedule matches with train.depot_id
 	elseif found_cybersyn_stop.stop_type == STATUS_D and not train.use_any_depot then
-		station = validate(map_data.depots[train.depot_id], send_alert_depot_of_train_broken)
+		local depot = map_data.depots[train.depot_id]
+		if depot and depot.entity_stop.valid and depot.entity_stop.backer_name ~= found_cybersyn_stop.schedule_record.station then
+			return schedule_offset
+		end
+		station = validate(depot, send_alert_depot_of_train_broken)
 	end
 
+	if not owns() or not schedule.valid or train.entity.manual_mode then return end
 	if not station then
 		return schedule_offset -- no change to schedule
 	end
@@ -80,10 +87,16 @@ local function se_add_direct_to_station_order(map_data, train, schedule, found_c
 
 	local real_index = found_cybersyn_stop.schedule_index + schedule_offset
 	local is_current_destination = schedule.current == real_index
-	local direct_to_station = create_direct_to_station_order(station.entity_stop)
-	direct_to_station.index = { schedule_index = real_index }
-	schedule.add_record(direct_to_station)
+	local stop = station.entity_stop
+	local direct_to_station = create_direct_to_station_order(stop)
+	local function attached()
+		return owns() and stop.valid and not station.removing and stop.connected_rail == direct_to_station.rail
+			and stop.connected_rail_direction == direct_to_station.rail_direction
+	end
+	if not orders.same_record(schedule.get_record({schedule_index = real_index}), found_cybersyn_stop.schedule_record)
+		or not orders.insert_temporary(train.entity, schedule, real_index, {direct_to_station}, attached) then return end
 	if is_current_destination then
+		if schedule.current ~= real_index and schedule.current ~= real_index + 1 then return end
 		schedule.go_to_station(real_index)
 	end
 	return schedule_offset + 1
@@ -91,11 +104,12 @@ end
 
 ---@param map_data MapData
 ---@param train Train
-local function se_add_direct_to_station_orders(map_data, train)
+local function se_add_direct_to_station_orders(map_data, train, owns)
 	-- schedule records can only contain references to rail entities on the same surface as the train
 	-- this is why after every surface teleport we need to add the ones that could not be added earlier
 	local schedule = train.entity.get_schedule()
-	local records = assert(schedule.get_records())
+	local records = schedule.get_records()
+	if not records then return end
 	---@type ScheduleSearchOptions
 	local options = {
 		search_index = schedule.current,
@@ -106,8 +120,9 @@ local function se_add_direct_to_station_orders(map_data, train)
 	local found_cybersyn_stop = find_next_cybersyn_stop(records, options)
 	local schedule_offset = 0 -- we search through the initial snapshot of the schedule so we need to keep track of additions to it
 
-	while found_cybersyn_stop do
-		schedule_offset = se_add_direct_to_station_order(map_data, train, schedule, found_cybersyn_stop, schedule_offset)
+	while found_cybersyn_stop and owns() and schedule.valid and not train.entity.manual_mode do
+		schedule_offset = se_add_direct_to_station_order(map_data, train, schedule, found_cybersyn_stop, schedule_offset, owns)
+		if not schedule_offset then return end
 		options.search_index = found_cybersyn_stop.schedule_index + 1
 		found_cybersyn_stop = find_next_cybersyn_stop(records, options)
 	end
@@ -139,7 +154,7 @@ local function se_on_train_teleport_finished(event)
 	-- If the train entity is nil (e.g. a modded carriage prototype was removed
 	-- between save and reload, splitting/destroying the train mid-teleport),
 	-- treat it as a total loss: abort any active delivery and clean up.
-	if not train_entity then
+	if not (train_entity and train_entity.valid) then
 		train.se_is_being_teleported = nil
 		game.print({"cybersyn-messages.train-lost-in-teleport"})
 		remove_train(map_data, old_id, train)
@@ -149,45 +164,64 @@ local function se_on_train_teleport_finished(event)
 	---@type uint
 	local new_id = train_entity.id
 
-	if train.is_available then
-		local f, a
-		if train.network_name == NETWORK_EACH then
-			f, a = next, train.network_mask
-		else
-			f, a = once, train.network_name
+	if new_id ~= old_id then
+		local collision = map_data.trains[new_id]
+		if collision and collision ~= train then
+			-- A separately managed consist already owns the destination. Do not steal its booking.
+			train.se_is_being_teleported = nil
+			remove_train(map_data, old_id, train)
+			return
 		end
-		for network_name in f, a do
-			local network = map_data.available_trains[network_name]
-			if network then
-				network[new_id] = true
-				network[old_id] = nil
-				if next(network) == nil then
-					map_data.available_trains[network_name] = nil
-				end
-			end
+		if train.is_available then
+			each_network(train.network_name, train.network_mask, function(name)
+				local network = map_data.available_trains[name]
+				if network and network[old_id] then network[new_id], network[old_id] = true, nil end
+			end)
 		end
+		local depot = map_data.depots[train.depot_id]
+		if depot and depot.available_train_id == old_id then depot.available_train_id = new_id end
+		local phases = map_data.analytics and map_data.analytics.delivery_phases
+		if phases and phases[old_id] then phases[new_id], phases[old_id] = phases[old_id], nil end
+		local alerts = map_data.active_alerts
+		if alerts and alerts[old_id] and not alerts[new_id] then
+			alerts[new_id], alerts[old_id] = alerts[old_id], nil
+			alerts[new_id][1] = train_entity
+		end
+		map_data.trains[new_id], map_data.trains[old_id] = train, nil
 	end
-
-	map_data.trains[new_id] = train
-	map_data.trains[old_id] = nil
 	train.se_is_being_teleported = nil
 	train.entity = train_entity
+	train.in_interrupt = train_in_interrupt(train_entity)
+	if train.last_state ~= train_entity.state then train.last_state, train.state_tick = train_entity.state, game.tick end
 
 	if train.se_awaiting_removal then
 		train.se_awaiting_removal = nil
-		if map_data.trains[new_id] == train then
-			remove_train(map_data, new_id, train)
+		local route = orders.capture_route(train_entity)
+		remove_train(map_data, new_id, train)
+		if not map_data.trains[new_id] and orders.unchanged(train_entity, route) then
+			lock_train(train_entity)
+			if train_entity.valid and not map_data.trains[new_id] then send_alert_station_of_train_broken(map_data, train_entity) end
 		end
-		lock_train(train.entity)
-		send_alert_station_of_train_broken(map_data, train.entity)
 		return
-	elseif train.se_awaiting_rename then
-		rename_manifest_schedule(train.entity, train.se_awaiting_rename[1], train.se_awaiting_rename[2])
-		train.se_awaiting_rename = nil
 	end
-
-	se_add_direct_to_station_orders(map_data, train)
-	interface_raise_train_teleported(new_id, old_id)
+	local function arrived()
+		return train_entity.valid and train_entity.id == new_id and train.entity == train_entity
+			and map_data.trains[new_id] == train and not train.removing and not train.se_is_being_teleported
+	end
+	local manifest, fuel, depot, group = train.manifest, train.refueler_id, train.depot_id, train_entity.group
+	local function owns()
+		return arrived() and train.manifest == manifest and train.refueler_id == fuel
+			and train.depot_id == depot and train_entity.group == group
+	end
+	local legacy, pending = train.se_awaiting_rename, train.se_awaiting_renames
+	train.se_awaiting_rename, train.se_awaiting_renames = nil, nil
+	if legacy then rename_manifest_schedule(train.entity, legacy[1], legacy[2]) end
+	for _, entry in pairs(pending or {}) do
+		if not owns() then break end
+		rename_manifest_schedule(train_entity, entry[1], entry[2])
+	end
+	if owns() then se_add_direct_to_station_orders(map_data, train, owns) end
+	if arrived() then interface_raise_train_teleported(new_id, old_id) end
 end
 
 function ElevatorTravel.setup_se_compat()
@@ -202,11 +236,10 @@ end
 ---@param network_masks { [string] : integer }? the network masks to check against
 ---@return boolean networks_match
 function has_network_match(target, network_masks)
-	local target_masks = target and target.network_masks
-	if not (target_masks and network_masks) then return true end
+	if not (target and network_masks) then return true end
 
 	for network, mask in pairs(network_masks) do
-		if bit32.btest(target_masks[network] or 0, mask) then return true end
+		if bit32.btest(target[network] or 0, mask) then return true end
 	end
 	return false
 end
@@ -217,9 +250,11 @@ end
 local function se_get_elevators(surface_connections, network_masks)
 	local elevators, i = {}, 0
 	for _, connection in pairs(surface_connections) do
-		if connection.entity1.name == Elevators.name_stop then
+		if connection.entity1.valid and connection.entity2.valid and connection.entity1.name == Elevators.name_stop then
 			local elevator = Elevators.from_unit_number(connection.entity1.unit_number)
-			if elevator and has_network_match(elevator.network_masks, network_masks) then
+			if elevator and elevator.cs_enabled and elevator.ground.stop.valid and elevator.orbit.stop.valid
+				and Elevators.from_unit_number(connection.entity2.unit_number) == elevator
+				and has_network_match(elevator.network_masks, network_masks) then
 				i = i + 1
 				elevators[i] = elevator
 			end
@@ -312,13 +347,16 @@ function ElevatorTravel.se_set_manifest_schedule(
 	local t_stock = train.front_stock
 	if not t_stock then return end
 
-	local elevators = se_get_elevators(surface_connections)
-	if not elevators then return end -- surface_connections contained no elevators
-
 	local d_surface = depot_stop.surface_index
 	local t_surface = t_stock.surface_index
 	local p_surface = p_stop.surface_index
 	local r_surface = r_stop.surface_index
+	-- The public schedule helper can also receive stale or unrelated links.
+	local other = p_surface ~= d_surface and p_surface or r_surface ~= d_surface and r_surface or t_surface
+	if other == d_surface or (t_surface ~= d_surface and t_surface ~= other)
+		or (r_surface ~= d_surface and r_surface ~= other) then return end
+	local elevators = ElevatorTravel.refuel_elevators(surface_connections, d_surface, other)
+	if not elevators then return end
 
 	local builder = SeScheduleBuilder:new(elevators)
 	builder:use_ids()
@@ -335,7 +373,7 @@ function ElevatorTravel.se_set_manifest_schedule(
 	return builder
 end
 
--- Refuel routes cover at most two surfaces, including the return to the depot.
+-- Both kinds of route need rail-connected stops on the selected pair of surfaces.
 function ElevatorTravel.refuel_elevators(connections, a, b)
 	local result = {}
 	for _, lift in ipairs(se_get_elevators(connections) or {}) do

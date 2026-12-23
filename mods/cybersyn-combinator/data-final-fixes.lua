@@ -1,22 +1,30 @@
 local constants = require "scripts.constants"
-local recipe = data.raw.recipe[constants.ENTITY_NAME]
-local item = data.raw.item[constants.ENTITY_NAME]
+local name = constants.ENTITY_NAME
+local recipe, item = data.raw.recipe[name], data.raw.item[name]
+local owner = data.raw.technology["cybersyn-train-network"] or data.raw.technology["circuit-network"]
 
-if mods["cybersyn"] and data.raw.technology["cybersyn-train-network"] then
-  table.insert(
-    data.raw.technology["cybersyn-train-network"].effects,
-    { type = "unlock-recipe", recipe = constants.ENTITY_NAME })
-else
-  table.insert(data.raw.technology["circuit-network"].effects, { type = "unlock-recipe", recipe = constants.ENTITY_NAME })
+local function unlock(technology)
+  local effects = technology.effects or {}
+  for _, effect in ipairs(effects) do
+    if effect.type == "unlock-recipe" and effect.recipe == name then return end
+  end
+  local copy = {}
+  for i, effect in ipairs(effects) do copy[i] = effect end
+  copy[#copy + 1] = {type = "unlock-recipe", recipe = name}
+  technology.effects = copy
+end
+if recipe and owner then unlock(owner) end
+
+local combinators = data.raw["constant-combinator"]
+local donor, target = combinators["constant-combinator"], combinators[name]
+if donor and target then
+  -- Keep manual fast replacement independent of the upgrade planner switch.
+  donor.fast_replaceable_group = donor.fast_replaceable_group or "constant-combinator"
+  target.fast_replaceable_group = donor.fast_replaceable_group
+  if settings.startup[constants.SETTINGS.UPGRADEABLE].value then donor.next_upgrade = name end
 end
 
-if settings.startup[constants.SETTINGS.UPGRADEABLE].value == true then
-  data.raw["constant-combinator"]["constant-combinator"].next_upgrade = constants.ENTITY_NAME
-end
-
-data.raw["constant-combinator"]["constant-combinator"].fast_replaceable_group = "constant-combinator"
-
-if mods["nullius"] then
-  recipe.subgroup = data.raw["train-stop"]["train-stop"].subgroup
+if mods["nullius"] and item and recipe then
   item.subgroup = data.raw.item["train-stop"].subgroup
+  recipe.subgroup = data.raw.recipe["train-stop"].subgroup or item.subgroup
 end

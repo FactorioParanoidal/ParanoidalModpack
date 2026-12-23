@@ -14,6 +14,7 @@
 ---@field public depots {[uint]: Depot}
 ---@field public refuelers {[uint]: Refueler}
 ---@field public trains {[uint]: Train}
+---@field public pending_depot_arrivals {[uint]: {entity: LuaTrain, tick: uint}}? topology changes awaiting a settled train
 ---@field public available_trains {[string]: {[uint]: true?}} --{[network_name]: {[train_id]: true}}
 ---@field public to_refuelers {[string]: {[uint]: true?}} --{[network_name]: {[refeuler_id]: true}}
 ---@field public layouts {[uint]: TrainWagonKind[]}
@@ -43,6 +44,7 @@
 ---@field public wait number seconds the requester had waited
 ---@field public shown uint? station id the alert currently on screen is attached to
 ---@field public shown_text LocalisedString? that alert's message, needed to remove it
+---@field public shown_force LuaForce? owner when the marker was created
 ---@field public sent int? alerts sent for this key
 
 ---@class PerfCache
@@ -155,7 +157,10 @@
 ---@field public refueler_id uint?
 ---@field public se_is_being_teleported true? --se only
 ---@field public se_awaiting_removal boolean? --se only
----@field public se_awaiting_rename any? --se only
+---@field public se_awaiting_rename any? -- legacy single pending rename
+---@field public se_awaiting_renames {[uint]: {[1]: LuaEntity, [2]: string}}? -- SE, oldest name per stop
+---@field public removing true? a removal callback is running
+---@field public dispatching true? scheduling is in progress, not yet booked
 ---@field public skip_path_checks_until int?
 ---@field public stuck_departure true?
 ---@field public in_interrupt boolean? a schedule record was inserted by an interrupt; kept by on_train_schedule_changed, read by tick_dispatch

@@ -1,6 +1,21 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-29
+  Changes:
+    - Restore the locomotive name after handing over equipment, fuel and requests. Stop before reseating the driver if a rename listener removes or reassigns the locomotive.
+    - Keep unconfirmed native fuel and burnt-result stack remainders in storage.mutc_undelivered on an interrupted replacement instead of deleting the stash. Do not retry ambiguous spills.
+    - Compare fuel category names consistently when pairing fuel inventories and swapping engines. Restore only stashed slots if destruction is refused; leave an existing burn alone and do not reopen windows for reassigned viewers.
+    - Follow the next fuel pool and waiting train when the cursor train disappears. Requeue a force on a research effect reset in research mode.
+    - Limit label setting writes to the affected force. Respect read-only blueprint records and resolve active books for cursor-based edits.
+    - Defer a swap before touching an unusable rail destination or an incompatible health limit. Wake stationary trains when a blocked schedule changes. Include off-center item requests and report an unconfirmed handoff.
+    - Compare retained waits, unloading permissions and interrupt targets before rejoining a group or swapping another locomotive. Leave the driver in a vehicle entered during the swap.
+    - Defer swaps during an active interrupt or a Cybersyn reservation. Restore only missing temporary stops for grouped trains and stop writing if schedule callbacks change custody.
+    - Keep the condition of a recovered engine and report an interrupted handoff separately. Send unconfirmed drop notices only to the original force.
+    - Recheck the consist, operating mode and Cybersyn status between replacements. Do not replace a newly assigned group route or send stale rail references to a schedule.
+    - Move stashed fuel between actual slots before restoring the inventory bar. Separate fuel and quality keys even if a prototype name contains a delimiter.
+    - Recheck waiting, stationary trains in bounded batches. Do not retry failed swaps every tick. Refresh the actual pair links, force visibility and research mode on lifecycle changes.
+    - Track the two neighbours and consist membership during a swap, retain burner filters and grid state, and avoid replaying the schedule onto an unrelated train. Warn if the consist changes.
+    - Require an installed opposite-facing pair for the fuel pool. Try other donors after incompatible stacks, and keep entity positions when normalizing blueprint names.
   Optimizations:
     - Read the carriage list once per planning or fuel pass and refresh it after replacement. Skip sorting and transfer planning for already balanced fuel and burnt results.
     - Skip ranking locomotives for evenly divisible fuel and spent fuel totals. Reuse the burnt-result inventory within a pass.

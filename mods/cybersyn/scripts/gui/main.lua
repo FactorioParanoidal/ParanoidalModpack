@@ -1,5 +1,6 @@
 
 local manager = require("scripts.gui.manager")
+local actions = require("scripts.actions")
 local collector = require("scripts.gui.collector")
 local relative = require("scripts.gui.relative")
 local trains_tab = require("scripts.gui.trains")
@@ -235,8 +236,11 @@ function manager_gui.on_player_left_game(e)
 	if player and player_data and player_data.is_manager_open then
 		manager.wrapper(e, manager.handle.manager_close)
 	end
-	if player_data and player_data.relative_open then relative.close(player, player_data) end
-	if player_data then explain.close(player, player_data) end
+	if player and player_data then
+		if player_data.relative_open then relative.close(player, player_data) end
+		explain.close(player, player_data)
+		player_data.confirm = nil
+	end
 end
 
 function manager_gui.on_player_removed(e)
@@ -285,7 +289,7 @@ function manager_gui.on_runtime_mod_setting_changed(e)
 			for i, v in pairs(manager_data.players) do
 				local player = game.get_player(i)
 				if player ~= nil then
-					manager_gui.reset_player(i, v)
+					manager_gui.reset_player(i, v, true)
 				end
 			end
 		end
@@ -314,17 +318,14 @@ commands.add_command("cybersyn-reset-gui", { "cybersyn-messages.reset-gui-comman
 	if player then manager_gui.reset_gui(player) end
 end)
 
-commands.add_command("cybersyn_rebuild_manager_windows", nil, function(command)
+commands.add_command("cybersyn_rebuild_manager_windows", { "cybersyn-messages.rebuild-manager-command-help" }, function(command)
+	local actor = command.player_index and game.get_player(command.player_index)
+	if command.player_index and not actor then return end
+	if not actions.check(actor, "/cybersyn_rebuild_manager_windows") then return end
 	local manager_data = storage.manager
-	if manager_data then
-		---@param v PlayerData
-		for i, v in pairs(manager_data.players) do
-			local player = game.get_player(i)
-			if player ~= nil then
-				manager_gui.reset_player(i, v)
-			end
-		end
-	end
+	if not manager_data then return end
+	for i, v in pairs(manager_data.players) do manager_gui.reset_player(i, v, true) end
+	log({ "", "Cybersyn: /cybersyn_rebuild_manager_windows: ", actions.actor_name(actor) })
 end)
 
 --- @param manager Manager
@@ -512,11 +513,11 @@ function manager_gui.on_surfaces_changed()
 	local manager_data = storage.manager
 	if not manager_data then return end
 	for i, v in pairs(manager_data.players) do
+		v.cache.filter_widgets_sig = nil
+		v.surface_dropdown_ids = nil
+		if v.filters.surface and not game.surfaces[v.filters.surface] then v.filters.surface = nil end
 		local player = v.is_manager_open and game.get_player(i)
-		if player then
-			v.cache.filter_widgets_sig = nil
-			manager.render(player, v)
-		end
+		if player and v.refs and v.refs.manager_window and v.refs.manager_window.valid then manager.render(player, v) end
 	end
 end
 
@@ -534,22 +535,31 @@ end
 manager_gui.on_search_input = manager.on_search_input
 
 ---@param i string|uint
----@param v LuaPlayer
-function manager_gui.reset_player(i, v)
+---@param v PlayerData
+---@param keep_open boolean? only for an in-session rebuild, never on a migration
+function manager_gui.reset_player(i, v, keep_open)
 	local player = game.get_player(i)
 	if player ~= nil then
-		if v.refs and v.refs.manager_window and v.refs.manager_window.valid then
-			v.refs.manager_window.destroy()
-		end
+		local window = v.refs and v.refs.manager_window
+		local reopen = keep_open and v.is_manager_open and window and window.valid
+		if reopen then manager.handle.manager_close(player, v, v.refs) end
+		if window and window.valid then window.destroy() end
 		v.refs = manager.create(player)
 		relative.reset(player, v)
 		extras.reset(player, v)
 		explain.close(player, v)
 		-- The kept snapshot's Stations rows do not reference the destroyed elements.
-		v.cache = { stations = v.cache.stations }
+		v.cache = { stations = v.cache and v.cache.stations }
 		v.is_manager_open = false
 		v.gui_state = {}
+		v.confirm, v.hover, v.rendered_snapshot_tick = nil, nil, nil
+		v.previous_tab, v.search_open, v.surface_dropdown_ids = nil, nil, nil
+		v.return_to, v.map_from, v.focus_open = nil, nil, nil
 		player.set_shortcut_toggled("cybersyn-toggle-gui", false)
+		if reopen and player.connected and (v.pinning or not player.opened) then
+			v.focus_open = true
+			manager.handle.manager_open(player, v, v.refs)
+		end
 	end
 end
 

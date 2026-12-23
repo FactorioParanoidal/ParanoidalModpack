@@ -46,17 +46,23 @@ end
 -- Sets the labels of all locomotives of a train; wanted: unit_number -> label (see planner.plan).
 function M.apply(train, wanted, carriages)
   local cache = {}
+  local texts = {}
   for _, carriage in ipairs(carriages or train.carriages) do
-    if carriage.type == "locomotive" then
+    if carriage.valid and carriage.type == "locomotive" and carriage.train == train then
       local unit = carriage.unit_number
       local label, current = wanted[unit], object(unit)
       if label then
-        local text, color = look(label)
+        local style = texts[label]
+        if not style then style = {look(label)}; texts[label] = style end
+        local text, color = style[1], style[2]
+        local players, visible = audience(carriage.force, cache)
         if current then
           current.text = text
           current.color = color
+          current.forces = {carriage.force}
+          current.players = players or {}
+          current.visible = visible
         else
-          local players, visible = audience(carriage.force, cache)
           storage.labels[unit] = rendering.draw_text({
             text = text, color = color, surface = carriage.surface,
             target = {entity = carriage, offset = OFFSET},
@@ -75,16 +81,21 @@ function M.apply(train, wanted, carriages)
 end
 
 -- Re-applies the per-player label setting after it, a player or a force changed.
-function M.refresh_audience()
+function M.refresh_audience(event)
   local cache = {}
+  local player = event and event.setting == shared.setting_labels and event.player_index and game.get_player(event.player_index)
+  local affected = player and player.force
   for unit in pairs(storage.labels) do
     local label = object(unit)
     local entity = label and label.target and label.target.entity
     if entity and entity.valid then
-      local players, visible = audience(entity.force, cache)
-      -- 2.1.24 rejects nil here ("table expected, got nil"): an empty list means every player of the force
-      label.players = players or {}
-      label.visible = visible
+      if not affected or entity.force == affected then
+        local players, visible = audience(entity.force, cache)
+        -- 2.1.24 rejects nil here. An empty list means every player of the force.
+        label.forces = {entity.force}
+        label.players = players or {}
+        label.visible = visible
+      end
     elseif label then
       label.destroy()
       storage.labels[unit] = nil

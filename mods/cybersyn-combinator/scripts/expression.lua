@@ -16,11 +16,9 @@ local expr_vars = {
 
 --- @param input string?
 --- @param fallback number?
---- @return number
+--- @return number? nil while the expression is unfinished, unless the caller supplied a fallback
 function expr.parse(input, fallback)
-  fallback = fallback or 0
-  log:debug("Разбор выражения: ", input)
-  if not input then return fallback end
+  if not input or not input:find("%S") then return fallback end
 
   if ssub(input, 1, 1) == "-" then
     input = "0" .. input
@@ -28,8 +26,8 @@ function expr.parse(input, fallback)
 
   local success, result = pcall(helpers.evaluate_expression, input, expr_vars)
 
-  if not success then
-    log:warn("Введённое значение '", input, "' не удалось вычислить как математическое выражение: ", result)
+  if not success or type(result) ~= "number" or result ~= result or math.abs(result) == math.huge then
+    log:debug("Незавершённое выражение: ", input)
     return fallback
   end
 

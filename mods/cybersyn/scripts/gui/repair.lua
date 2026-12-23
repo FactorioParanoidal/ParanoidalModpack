@@ -26,7 +26,8 @@ repair.handle = {}
 --- @return Train?
 local function train_record(id)
 	local train = storage.trains[id]
-	if train and train.entity and train.entity.valid then return train end
+	if train and not train.removing and not train.dispatching and not train.se_is_being_teleported
+		and train.entity and train.entity.valid then return train end
 	return nil
 end
 
@@ -73,10 +74,7 @@ function repair.fail_delivery(train_id)
 	local depot = train.depot_id and storage.depots[train.depot_id]
 	local depot_stop = depot and depot.entity_stop
 	if not (depot_stop and depot_stop.valid) then return false, { "cybersyn-gui.action-no-depot" } end
-	local old_status = train.status
-	on_failed_delivery(storage, train_id, train, DIAG_FAIL_MANUAL)
-	set_depot_schedule(train.entity, depot_stop.backer_name)
-	send_train_to_depot(storage, train_id, train, old_status)
+	fail_delivery_and_return(storage, train_id, train, DIAG_FAIL_MANUAL)
 	return true
 end
 
