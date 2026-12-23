@@ -2,6 +2,7 @@
 -- bulk standard materials and give quality goods. The treasury holds the relic: pay the tribute in
 -- full - or break the lock and face the bazaar's guardian. After a robbery the merchant leaves.
 local C = require("legendary.config")
+local loot = require("legendary.loot")
 
 local KIND = { name = "bazaar", tier = "trial", size = 64, weight = 1, relic = "pd-relic-themis-scales" }
 
@@ -28,12 +29,11 @@ local function price_text(list)
   return table.concat(parts)
 end
 
-local function goods_text(list)
-  local parts = { "" }
-  for _, g in ipairs(list) do
-    parts[#parts + 1] = string.format("[item=%s]×%d ", g[1], g[2])
+local function available(offer)
+  for _, g in ipairs(offer.goods) do
+    if not prototypes.item[g[1]] then return false end
   end
-  return table.concat(parts)
+  return true
 end
 
 function KIND.layout(plan, site)
@@ -64,7 +64,7 @@ function KIND.built(site, K)
   local d = site.data
   for i, s in ipairs(STALLS) do
     local offer = OFFERS[d.stalls[i].offer]
-    K.text(site, K.abs(site, s[1] + 0.5, s[2] - 3), { "pd-legendary-bazaar.offer", price_text(offer.price), goods_text(offer.goods) },
+    K.text(site, K.abs(site, s[1] + 0.5, s[2] - 3), { "pd-legendary-bazaar.offer", price_text(offer.price), price_text(offer.goods) },
       { 1, 0.9, 0.6 }, 1, nil, true)
   end
   K.text(site, K.abs(site, -3.5, -15.5), { "pd-legendary-bazaar.tribute", price_text(TRIBUTE) }, { 1, 0.8, 0.3 }, 1, nil, true)
@@ -73,7 +73,7 @@ end
 
 local function has_all(inv, list)
   for _, p in ipairs(list) do
-    if inv.get_item_count({ name = p[1], quality = "normal" }) < p[2] then return false end
+    if not prototypes.item[p[1]] or inv.get_item_count({ name = p[1], quality = "normal" }) < p[2] then return false end
   end
   return true
 end
@@ -91,10 +91,10 @@ function KIND.tick(site, ctx, K)
       local offer = OFFERS[stall.offer]
       if chest and stall.uses > 0 then
         local inv = chest.get_inventory(defines.inventory.chest)
-        if has_all(inv, offer.price) then
+        if has_all(inv, offer.price) and available(offer) then
           take(inv, offer.price)
           for _, g in ipairs(offer.goods) do
-            if prototypes.item[g[1]] then inv.insert({ name = g[1], count = g[2], quality = C.tier(g[3]) }) end
+            loot.deliver(chest, g[1], g[2], C.tier(g[3]))
           end
           stall.uses = stall.uses - 1
           K.float(site, chest.position, { "pd-legendary-bazaar.deal", stall.uses }, { 1, 0.9, 0.4 })
@@ -117,23 +117,26 @@ function KIND.tick(site, ctx, K)
 end
 
 function KIND.lever(site, key, player, entity, K)
-  if key ~= "lock" then return end
+  if key ~= "lock" or site.data.robbed then return end
   local d = site.data
+  local guardian = K.spawn(site, "bm_fake_human_melee_5", K.abs(site, 0, -24), C.boss_tier(8))
+    or K.spawn(site, "big-biter", K.abs(site, 0, -24), C.boss_tier(10))
+  if not guardian then
+    -- Without a guardian there is no death event to release the treasury.
+    K.relever(site, key, 3.5, -16.5)
+    return
+  end
   d.robbed = true
   K.destroy_list(site, "door")
   K.say(site, { "pd-legendary-bazaar.robbery" })
   K.feat(site, "bazaar-robbery", player)
-  local guardian = K.spawn(site, "bm_fake_human_melee_5", K.abs(site, 0, -24), C.boss_tier(8))
-    or K.spawn(site, "big-biter", K.abs(site, 0, -24), C.boss_tier(10))
-  if guardian then
-    site.lists = site.lists or {}
-    site.lists.guardian = site.lists.guardian or {}
-    table.insert(site.lists.guardian, guardian)
-    K.watch(site, guardian, "guardian")
-    rendering.draw_text({ text = { "pd-legendary-bazaar.guardian" }, surface = site.surface,
-      target = { entity = guardian, offset = { 0, -2.4 } }, color = { 1, 0.4, 0.2 }, scale = 1.3, alignment = "center" })
-    if player and player.character then K.attack(guardian, player.character) end
-  end
+  site.lists = site.lists or {}
+  site.lists.guardian = site.lists.guardian or {}
+  table.insert(site.lists.guardian, guardian)
+  K.watch(site, guardian, "guardian")
+  rendering.draw_text({ text = { "pd-legendary-bazaar.guardian" }, surface = site.surface,
+    target = { entity = guardian, offset = { 0, -2.4 } }, color = { 1, 0.4, 0.2 }, scale = 1.3, alignment = "center" })
+  if player and player.character then K.attack(guardian, player.character) end
   for _ = 1, 3 do
     local guard = K.spawn(site, "bm_fake_human_pistol_gunner_2", K.abs(site, math.random(-6, 6), -23), C.boss_tier(2))
     if guard then

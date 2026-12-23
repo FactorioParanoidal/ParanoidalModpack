@@ -15,21 +15,20 @@ local COLORS = {
 
 local function idx(i, j) return j * N + i end
 
-local function around(i, j)
+-- Grid topology is common to all fields. Preserve the old di/dj order and
+-- use the same zero-based keys as the saved mine and reveal maps.
+local neighbors = {}
+local function around(k)
+  if neighbors[k] then return neighbors[k] end
+  local i, j = k % N, math.floor(k / N)
   local out = {}
-  for di = -1, 1 do
-    for dj = -1, 1 do
-      local a, b = i + di, j + dj
-      if (di ~= 0 or dj ~= 0) and a >= 0 and b >= 0 and a < N and b < N then out[#out + 1] = { a, b } end
+  for a = math.max(0, i - 1), math.min(N - 1, i + 1) do
+    for b = math.max(0, j - 1), math.min(N - 1, j + 1) do
+      if a ~= i or b ~= j then out[#out + 1] = idx(a, b) end
     end
   end
+  neighbors[k] = out
   return out
-end
-
-local function count_mines(d, i, j)
-  local n = 0
-  for _, c in ipairs(around(i, j)) do if d.mines[idx(c[1], c[2])] then n = n + 1 end end
-  return n
 end
 
 function KIND.layout(plan, site)
@@ -73,26 +72,32 @@ local function cell_center(site, i, j)
   return { x = site.x + F0 + CELL * i + 2, y = site.y + F0 + CELL * j + 2 }
 end
 
-local function reveal(site, K, i, j, tiles, out)
+local function reveal(site, start, tiles, out)
   local d = site.data
-  local queue = { { i, j } }
-  local head = 1
+  if d.revealed[start] or d.mines[start] then return end
+  local queue, head = { start }, 1
+  d.revealed[start] = true
   while head <= #queue do
-    local c = queue[head]
+    local k = queue[head]
     head = head + 1
-    local k = idx(c[1], c[2])
-    if not d.revealed[k] and not d.mines[k] then
-      d.revealed[k] = true
-      local n = count_mines(d, c[1], c[2])
-      out[#out + 1] = { c[1], c[2], n }
-      for x = 0, CELL - 1 do
-        for y = 0, CELL - 1 do
-          tiles[#tiles + 1] = { name = "refined-concrete", position = {
-            site.x + F0 + CELL * c[1] + x, site.y + F0 + CELL * c[2] + y } }
+    local i, j = k % N, math.floor(k / N)
+    local adjacent, n = around(k), 0
+    for _, nb in ipairs(adjacent) do if d.mines[nb] then n = n + 1 end end
+    if n > 0 then
+      out[#out + 1] = { i, j, n }
+    else
+      -- No neighboring mines: mark on enqueue so each cell enters once.
+      for _, nb in ipairs(adjacent) do
+        if not d.revealed[nb] then
+          d.revealed[nb] = true
+          queue[#queue + 1] = nb
         end
       end
-      if n == 0 then
-        for _, nb in ipairs(around(c[1], c[2])) do queue[#queue + 1] = nb end
+    end
+    local x0, y0 = site.x + F0 + CELL * i, site.y + F0 + CELL * j
+    for x = 0, CELL - 1 do
+      for y = 0, CELL - 1 do
+        tiles[#tiles + 1] = { name = "refined-concrete", position = { x0 + x, y0 + y } }
       end
     end
   end
@@ -100,18 +105,16 @@ end
 
 local function open(site, K, list)
   local tiles, out = {}, {}
-  for _, c in ipairs(list) do reveal(site, K, c[1], c[2], tiles, out) end
+  for _, k in ipairs(list) do reveal(site, k, tiles, out) end
   if #tiles > 0 then K.surface(site).set_tiles(tiles, true, false, true, false) end
   for _, c in ipairs(out) do
-    if c[3] > 0 then
-      K.ground_text(site, cell_center(site, c[1], c[2]), tostring(c[3]), COLORS[c[3]], 3, true)
-    end
+    K.ground_text(site, cell_center(site, c[1], c[2]), tostring(c[3]), COLORS[c[3]], 3, true)
   end
 end
 
 function KIND.built(site, K)
   local row = {}
-  for i = 0, N - 1 do row[#row + 1] = { i, N - 1 } end
+  for i = 0, N - 1 do row[#row + 1] = idx(i, N - 1) end
   open(site, K, row)
   K.text(site, K.abs(site, 0, 44), { "pd-legendary-minesweeper.sign" }, { 1, 0.9, 0.4 }, 1.4, nil, true)
 end
@@ -143,7 +146,7 @@ function KIND.step(site, p, K)
     K.ground_text(site, pos, "X", { 1, 0.1, 0.1 }, 3, true)
     p.player.print({ "pd-legendary-minesweeper.boom" }, { color = { 1, 0.3, 0.2 } })
   elseif not d.revealed[k] then
-    open(site, K, { { i, j } })
+    open(site, K, { k })
   end
   if j == 0 and not d.gate_open then
     d.gate_open = true
@@ -162,8 +165,8 @@ function KIND.lever(site, key, player, entity, K)
     for j = 0, N - 1 do
       local k = idx(i, j)
       if not d.revealed[k] and not d.mines[k] then
-        for _, nb in ipairs(around(i, j)) do
-          if d.revealed[idx(nb[1], nb[2])] then frontier[#frontier + 1] = { i, j } break end
+        for _, nb in ipairs(around(k)) do
+          if d.revealed[nb] then frontier[#frontier + 1] = k break end
         end
       end
     end
@@ -171,7 +174,7 @@ function KIND.lever(site, key, player, entity, K)
   local shown = 0
   while shown < 3 and #frontier > 0 do
     local pick = table.remove(frontier, math.random(#frontier))
-    K.circle(site, cell_center(site, pick[1], pick[2]), 1.6, { 0.2, 1, 0.3, 0.45 }, 60 * 40, true)
+    K.circle(site, cell_center(site, pick % N, math.floor(pick / N)), 1.6, { 0.2, 1, 0.3, 0.45 }, 60 * 40, true)
     shown = shown + 1
   end
   K.say(site, { "pd-legendary-minesweeper.magnet", shown })

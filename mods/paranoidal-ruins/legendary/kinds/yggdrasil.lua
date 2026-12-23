@@ -10,6 +10,8 @@ local KIND = { name = "yggdrasil", tier = "citadel", size = 128, weight = 1, rel
 local N, CELL, X0 = 12, 9, -54
 local TREES = { "tree-01", "tree-02", "tree-03", "tree-04", "tree-05", "tree-06" }
 local HEART = { 5, 6 }
+local GRASS = { "grass-1", "grass-2", "grass-1", "grass-3" }
+local OFFSETS = { { 0.25, 0.25 }, { 0.75, 0.25 }, { 0.25, 0.75 }, { 0.75, 0.75 } }
 -- real flames only: the acid of the spitters is a "fire" entity too
 local FLAMES = { "fire-flame", "fire-flame-on-tree", "Schall-napalm-fire-flame", "flo-long-fire", "flo-tank-fire" }
 
@@ -17,7 +19,7 @@ local function heart(i, j) return i >= HEART[1] and i <= HEART[2] and j >= HEART
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "grass-1", "grass-2", "grass-1", "grass-3" }) end, -64, -64, 63, 63)
+  plan:fill(function() return rng.pick(GRASS) end, -64, -64, 63, 63)
   local entry = { 5, N - 1 }
   local open = MZ.generate(N, rng, entry, heart)
   MZ.loops(N, open, rng, 0.05, heart)
@@ -61,7 +63,7 @@ function KIND.layout(plan, site)
   table.sort(keys)
   for _, k in ipairs(keys) do
     local t = hedge[k]
-    for _, o in ipairs({ { 0.25, 0.25 }, { 0.75, 0.25 }, { 0.25, 0.75 }, { 0.75, 0.75 } }) do
+    for _, o in ipairs(OFFSETS) do
       local name = rng.pick(TREES)
       plan:at(name, t[1] + o[1], t[2] + o[2], { force = "neutral" })
       d.hedge[#d.hedge + 1] = { name, t[1] + o[1], t[2] + o[2] }
@@ -106,7 +108,8 @@ function KIND.tick(site, ctx, K)
   local surface = ctx.surface
   -- hedges grow back
   local n = #d.hedge
-  for _ = 1, 40 do
+  local regrow = K.ticks(30)
+  for _ = 1, math.min(40, n) do
     local i = d.scan
     d.scan = d.scan % n + 1
     local h = d.hedge[i]
@@ -115,10 +118,9 @@ function KIND.tick(site, ctx, K)
       d.missing[i] = nil
     elseif not d.missing[i] then
       d.missing[i] = ctx.tick
-    elseif ctx.tick - d.missing[i] >= K.ticks(30)
+    elseif ctx.tick - d.missing[i] >= regrow and prototypes.entity[h[1]]
       and surface.count_entities_filtered({ position = pos, radius = 0.7, type = { "character", "car", "unit" }, limit = 1 }) == 0 then
-      surface.create_entity({ name = h[1], position = pos })
-      d.missing[i] = nil
+      if surface.create_entity({ name = h[1], position = pos }) then d.missing[i] = nil end
     end
   end
   -- roots and spores

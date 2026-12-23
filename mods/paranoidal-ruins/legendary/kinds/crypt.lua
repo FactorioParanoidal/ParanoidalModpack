@@ -35,12 +35,13 @@ function KIND.layout(plan, site)
     plan:wall_ring(x1, y1, x1 + 11, y1 + 11, { { door_x, y1 + 5 }, { door_x, y1 + 6 } })
     local count = rng.next(1, 9)
     local obj = OBJECTS[types[h]]
-    local placed = plan:scatter(obj, count, { force = "neutral", invincible = true, locked = true }, { x1 + 2, y1 + 2, x1 + 9, y1 + 9 })
+    local placed = plan:scatter(obj, count, { force = "neutral", invincible = true, locked = true, list = "clue-" .. h },
+      { x1 + 2, y1 + 2, x1 + 9, y1 + 9 })
     -- a decoy of another kind in the same hall
     local decoy = OBJECTS[types[h % 4 + 1]]
     plan:scatter(decoy, rng.next(1, 6), { force = "neutral", invincible = true, locked = true }, { x1 + 2, y1 + 2, x1 + 9, y1 + 9 })
     d.secret[h] = placed
-    d.clues[h] = { obj = obj, hall = name }
+    d.clues[h] = { obj = obj, hall = name, tracked = true }
   end
   -- the rune order differs from the hall order
   d.order = rng.shuffle({ 1, 2, 3, 4 })
@@ -60,8 +61,9 @@ local function dial_label(site, K, i)
   local d = site.data
   d.labels = d.labels or {}
   local obj = d.labels[i]
-  if obj and obj.valid then obj.destroy() end
-  d.labels[i] = K.text(site, K.abs(site, DIALS[i] + 0.5, 8.4), ROMAN[i] .. ": " .. d.code[i], { 1, 0.85, 0.3 }, 1.6, nil, true)
+  local text = ROMAN[i] .. ": " .. d.code[i]
+  if obj and obj.valid then obj.text = text; return end
+  d.labels[i] = K.text(site, K.abs(site, DIALS[i] + 0.5, 8.4), text, { 1, 0.85, 0.3 }, 1.6, nil, true)
 end
 
 function KIND.built(site, K)
@@ -69,6 +71,13 @@ function KIND.built(site, K)
   for rune = 1, 4 do
     local hall = d.order[rune]
     local clue = d.clues[hall]
+    -- Use the objects actually created, not attempted placements. Plans
+    -- saved before tracking was introduced retain their original code.
+    if clue.tracked then
+      local key = "clue-" .. hall
+      d.secret[hall] = #K.list(site, key)
+      if site.lists then site.lists[key] = nil end
+    end
     local tablet = K.get(site, "tablet-" .. rune)
     if tablet then
       K.text(site, { x = tablet.position.x, y = tablet.position.y - 2 },
@@ -113,10 +122,11 @@ function KIND.lever(site, key, player, entity, K)
         table.insert(site.lists.guardian, keeper)
       end
     end
-    d.reseal = game.tick + K.ticks(10)
+    K.relever(site, "seal", -0.5, 13.5, K.ticks(10))
   end
 end
 
+-- A seal already cooling down in an old save is not in the respawn queue.
 function KIND.tick(site, ctx, K)
   local d = site.data
   if d.reseal and ctx.tick >= d.reseal then

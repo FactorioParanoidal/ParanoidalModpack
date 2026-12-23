@@ -73,7 +73,7 @@ function KIND.tick(site, ctx, K)
       K.damage(p.char, 1.5, "poison")
       K.stick(site, p.char, "slowdown-sticker")
     end
-    if p.inside then
+    if p.inside and p.char.valid then
       local n = math.floor(m / 10 + 0.5)
       rendering.draw_text({ text = { "pd-legendary-quarantine.meter", string.rep("|", n) .. string.rep(".", 10 - n) },
         surface = site.surface, target = { entity = p.char, offset = { 0, -2.6 } }, players = { p.player },

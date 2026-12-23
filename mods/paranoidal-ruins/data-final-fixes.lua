@@ -2,7 +2,9 @@
 -- after the other mods have extended those buildings.
 local function union(...)
   local seen, out = {}, {}
-  for _, list in ipairs({ ... }) do
+  -- A missing optional donor must not hide the relic's own categories.
+  for i = 1, select("#", ...) do
+    local list = select(i, ...)
     for _, v in ipairs(list or {}) do
       if not seen[v] then
         seen[v] = true
@@ -20,15 +22,20 @@ local nest = get("unit-spawner", "pd-infected-ship-nest")
 nest.result_units = {}
 for _, name in ipairs({"biter-spawner", "spitter-spawner"}) do
   for _, entry in ipairs(get("unit-spawner", name).result_units) do
+    -- UnitSpawnDefinition and each individual SpawnPoint independently
+    -- support either positional or named fields in 2.1.
     local copy = table.deepcopy(entry)
-    for _, point in ipairs(copy[2]) do point[2] = point[2] * 0.5 end
+    for _, point in ipairs(copy.spawn_points or copy[2]) do
+      local key = point.spawn_weight ~= nil and "spawn_weight" or 2
+      point[key] = point[key] * 0.5
+    end
     nest.result_units[#nest.result_units + 1] = copy
   end
 end
 
 local daedalus = get("assembling-machine", "pd-relic-daedalus-workshop")
 local am2 = get("assembling-machine", "assembling-machine-2")
-if daedalus and am2 then daedalus.crafting_categories = union(am2.crafting_categories) end
+if daedalus and am2 then daedalus.crafting_categories = union(am2.crafting_categories or daedalus.crafting_categories) end
 
 local forge = get("furnace", "pd-relic-hephaestus-forge")
 if forge then
@@ -37,7 +44,7 @@ if forge then
 end
 
 local archive, lab = get("lab", "pd-relic-archive"), get("lab", "lab")
-if archive and lab then archive.inputs = union(lab.inputs) end
+if archive and lab then archive.inputs = union(lab.inputs or archive.inputs) end
 
 local drill = get("mining-drill", "pd-relic-deep-drill")
 if drill then
@@ -49,6 +56,7 @@ end
 
 -- Relics are found only in legendary ruins: report a recipe that makes one (another mod).
 for name, recipe in pairs(data.raw.recipe) do
+  if name:sub(1, 9) == "pd-relic-" then recipe.hidden_in_factoriopedia = true end
   for _, result in pairs(recipe.results or {}) do
     if type(result) == "table" and type(result.name) == "string" and result.name:find("^pd%-relic%-") then
       log("[legendary] warning: recipe " .. name .. " produces relic " .. result.name)
@@ -56,10 +64,10 @@ for name, recipe in pairs(data.raw.recipe) do
   end
 end
 
--- No spoilers before contact: the relics (items, buildings, their recipes and categories) are hidden
--- in the Factoriopedia, which shows them from the start of the game.
-for _, protos in pairs(data.raw) do
-  for name, proto in pairs(protos) do
-    if type(name) == "string" and name:find("^pd%-relic%-") then proto.hidden_in_factoriopedia = true end
-  end
+-- Hide the relics and their fixed production chains, not unrelated prototypes
+-- of other mods. The subgroup also owns every placeable relic item.
+local subgroup = data.raw["item-subgroup"]["pd-legendary-relics"]
+subgroup.hidden_in_factoriopedia = true
+for name, prototype in pairs(data.raw["recipe-category"]) do
+  if name:sub(1, 9) == "pd-relic-" then prototype.hidden_in_factoriopedia = true end
 end

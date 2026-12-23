@@ -83,7 +83,7 @@ local function build_set()
     local restricted = 0
     for _, ruin in pairs(ruins) do
       local key = size .. "/" .. (ruin.name or "?")
-      in_set[key] = true
+      in_set[key] = size
       tags[key] = ruin.pd_tag or (has_hostile(ruin) and "danger" or nil)
       if ruin.requires_enemy_bases then
         enemy_only[key] = true
@@ -132,18 +132,24 @@ local function collection()
   return totals_without_enemy_bases, true
 end
 
-local function count_found(found_force, size, without_enemy_bases)
+local function count_found(found_force, without_enemy_bases, sizes)
   local n = 0
   for key in pairs(found_force) do
-    if in_set[key] and not (without_enemy_bases and enemy_only[key]) then
-      if size == nil then
-        if key:sub(1, 10) ~= "legendary/" then n = n + 1 end
-      elseif key:sub(1, #size + 1) == size .. "/" then
-        n = n + 1
-      end
+    local size = in_set[key]
+    if size and not (without_enemy_bases and enemy_only[key]) then
+      n = n + 1
+      if sizes then sizes[size].found = sizes[size].found + 1 end
     end
   end
   return n
+end
+
+local function breakdown(mine, types, without_enemy_bases)
+  local sizes = {}
+  for _, size in ipairs(spawner.SIZES) do
+    sizes[size] = { found = 0, total = types[size] or 0 }
+  end
+  return count_found(mine, without_enemy_bases, sizes), sizes
 end
 
 local function total_types(types)
@@ -157,12 +163,27 @@ local SIGNAL_ICON = { type = "virtual", name = "signal-question-mark" }
 
 -- Radar signals: ruin.signals[force index] is true while the force waits for the chunk to be
 -- charted, then the "?" chart tag. storage.signal_wait[force index][chunk key] marks waiting chunks.
-local function clear_signals(ruin)
-  for _, tag in pairs(ruin.signals or {}) do
+-- Remove the ruin from its bucket first. The same force can still be waiting
+-- for another ruin in this chunk (e.g. a mine placed by RSO).
+local function clear_signals(ruin, key, bucket)
+  if not ruin.signals then return end
+  for index, tag in pairs(ruin.signals) do
     if tag ~= true and tag.valid then tag.destroy() end
+    local list = storage.signal_wait and storage.signal_wait[index]
+    if list and list[key] then
+      list[key] = nil
+      for _, other in ipairs(bucket) do
+        if other.signals and other.signals[index] == true then
+          list[key] = true
+          break
+        end
+      end
+      if not next(list) then storage.signal_wait[index] = nil end
+    end
   end
   ruin.signals = nil
 end
+legendary.site.clear_signals = clear_signals
 
 local function place_signal(force, ruin)
   local surface = game.get_surface(ruin.surface)
@@ -202,7 +223,6 @@ end
 local function retire_chunk_ruins(event)
   local pending = storage.pending
   if not pending or not next(pending) then return end
-  local touched = {}
   local surface = event.surface_index
   for _, pos in ipairs(event.positions) do
     local x0, y0 = pos.x * 32, pos.y * 32
@@ -217,29 +237,14 @@ local function retire_chunk_ruins(event)
             local half = ruin.half
             if ruin.x + half >= x0 and ruin.x - half < x0 + 32
               and ruin.y + half >= y0 and ruin.y - half < y0 + 32 then
-              clear_signals(ruin)
               table.remove(bucket, i)
-              touched[key] = true
+              clear_signals(ruin, key, bucket)
             end
           end
           if #bucket == 0 then pending[key] = nil end
         end
       end
     end
-  end
-  for force_index, list in pairs(storage.signal_wait or {}) do
-    for key in pairs(touched) do
-      if list[key] then
-        list[key] = nil
-        for _, ruin in ipairs(pending[key] or {}) do
-          if ruin.signals and ruin.signals[force_index] == true then
-            list[key] = true
-            break
-          end
-        end
-      end
-    end
-    if next(list) == nil then storage.signal_wait[force_index] = nil end
   end
 end
 
@@ -257,7 +262,6 @@ local function on_chunk_charted(event)
 end
 
 local function discover(player, ruin)
-  clear_signals(ruin)
   local _, found = journal()
   local force = player.force
   found[force.index] = found[force.index] or {}
@@ -272,7 +276,7 @@ local function discover(player, ruin)
     local caption = ruin_caption(ruin.size, ruin.name)
     if first then
       local types, without_enemy_bases = collection()
-      local count, total = count_found(found[force.index], nil, without_enemy_bases), total_types(types)
+      local count, total = count_found(found[force.index], without_enemy_bases), total_types(types)
       local name = player.name
       force.print(name ~= "" and { "pd-ruins.discovered-new", name, caption, count, total }
         or { "pd-ruins.discovered-new-anonymous", caption, count, total })
@@ -292,17 +296,20 @@ local function discover(player, ruin)
   end
 end
 
+local MAX_REACH = spawner.HALF.large + DISCOVERY_MARGIN
 local function check_players()
   infected_ship.sync_evolution()
   local pending = storage.pending
   if not pending or next(pending) == nil then return end
   for _, player in pairs(game.connected_players) do
     if player.valid and player.character and player.character.valid then
-      local pos, surface = player.position, player.surface_index
-      local cx, cy = math.floor(pos.x / 32), math.floor(pos.y / 32)
-      for dx = -1, 1 do
-        for dy = -1, 1 do
-          local key = surface .. ":" .. (cx + dx) .. ":" .. (cy + dy)
+      local pos, surface = player.physical_position, player.physical_surface_index
+      -- Off-grid mines may be within 36 tiles even two chunks away.
+      local ymin, ymax = math.floor((pos.y - MAX_REACH) / 32), math.floor((pos.y + MAX_REACH) / 32)
+      for x = math.floor((pos.x - MAX_REACH) / 32), math.floor((pos.x + MAX_REACH) / 32) do
+        local prefix = surface .. ":" .. x .. ":"
+        for y = ymin, ymax do
+          local key = prefix .. y
           local bucket = pending[key]
           if bucket then
             for i = #bucket, 1, -1 do
@@ -310,6 +317,7 @@ local function check_players()
               local reach = ruin.half + DISCOVERY_MARGIN
               if math.abs(ruin.x - pos.x) <= reach and math.abs(ruin.y - pos.y) <= reach then
                 table.remove(bucket, i)
+                clear_signals(ruin, key, bucket)
                 discover(player, ruin)
               end
             end
@@ -327,10 +335,10 @@ local function show_progress(command)
   local _, found = journal()
   local mine = found[player.force.index] or {}
   local types, without_enemy_bases = collection()
-  player.print({ "pd-ruins.progress", count_found(mine, nil, without_enemy_bases), total_types(types),
-    count_found(mine, "small", without_enemy_bases), types.small or 0,
-    count_found(mine, "medium", without_enemy_bases), types.medium or 0,
-    count_found(mine, "large", without_enemy_bases), types.large or 0 })
+  local count, sizes = breakdown(mine, types, without_enemy_bases)
+  player.print({ "pd-ruins.progress", count, total_types(types),
+    sizes.small.found, sizes.small.total, sizes.medium.found, sizes.medium.total,
+    sizes.large.found, sizes.large.total })
   -- no spoilers: the legendary ruins are counted only after the first one is found
   local eligible = legendary.collection()
   local legendary_found = legendary.found(mine, eligible)
@@ -431,6 +439,7 @@ script.on_event({ defines.events.on_player_selected_area, defines.events.on_play
 
 -- A deleted surface leaves the exclusion list (it may come back as a normal one).
 script.on_event(defines.events.on_pre_surface_deleted, function(event)
+  spawner.discard_queued(event.surface_index)
   local surface = game.get_surface(event.surface_index)
   if surface and storage.excluded then storage.excluded[surface.name] = nil end
 end)
@@ -442,6 +451,7 @@ end)
 -- Clearing removes the ruins too, so their journal entries and signals go with them.
 script.on_event({ defines.events.on_surface_deleted, defines.events.on_surface_cleared }, function(event)
   legendary.on_surface_removed(event.surface_index)
+  infected_ship.discard(event.surface_index)
   local pending = storage.pending
   if not pending then return end
   local prefix = event.surface_index .. ":"
@@ -469,10 +479,10 @@ script.on_event(defines.events.on_player_built_tile, legendary.on_built_tile)
 script.on_event(defines.events.on_robot_built_tile, legendary.on_built_tile)
 script.on_event(defines.events.on_player_mined_tile, legendary.on_mined_tile)
 script.on_event(defines.events.on_robot_mined_tile, legendary.on_mined_tile)
-script.on_event(defines.events.on_player_mined_entity, legendary.on_mined)
-script.on_event(defines.events.on_robot_mined_entity, legendary.on_mined)
-script.on_event(defines.events.on_marked_for_deconstruction, legendary.on_marked_for_deconstruction,
-  { { filter = "name", name = "pd-legend-lever" } })
+local lever_filter = { { filter = "name", name = "pd-legend-lever" } }
+script.on_event(defines.events.on_player_mined_entity, legendary.on_mined, lever_filter)
+script.on_event(defines.events.on_robot_mined_entity, legendary.on_mined, lever_filter)
+script.on_event(defines.events.on_marked_for_deconstruction, legendary.on_marked_for_deconstruction, lever_filter)
 script.on_event(defines.events.on_object_destroyed, function(event)
   infected_ship.on_object_destroyed(event)
   legendary.on_object_destroyed(event)
@@ -482,6 +492,7 @@ script.on_event(defines.events.on_pre_player_died, legendary.on_pre_player_died)
 script.on_event(defines.events.on_player_respawned, legendary.on_player_respawned)
 script.on_event(defines.events.on_chunk_deleted, function(event)
   spawner.discard_queued(event.surface_index, event.positions)
+  infected_ship.discard(event.surface_index, event.positions)
   retire_chunk_ruins(event)
   legendary.on_chunk_deleted(event)
 end)
@@ -525,7 +536,10 @@ do
   local filters = {}
   for _, name in ipairs(legendary.relic_prototypes()) do filters[#filters + 1] = { filter = "name", name = name } end
   -- A revived relic follows its normal admission path; unrelated scripted revivals are unchanged.
-  if #filters > 0 then script.on_event(defines.events.script_raised_revive, legendary.on_built, filters) end
+  if #filters > 0 then
+    script.on_event(defines.events.script_raised_revive, legendary.on_built, filters)
+    script.on_event(defines.events.on_entity_cloned, legendary.on_cloned, filters)
+  end
   filters[#filters + 1] = { filter = "name", name = infected_ship.NAME }
   script.on_event(defines.events.on_entity_died, function(event)
     infected_ship.on_entity_died(event)
@@ -540,16 +554,23 @@ local MINES = {
   large = { "pd-mining-camp" },
 }
 
+local mine_templates = {}
+for size, names in pairs(MINES) do
+  local templates = {}
+  for _, ruin in ipairs(own[size]) do
+    for i, name in ipairs(names) do if ruin.name == name then templates[i] = ruin end end
+  end
+  mine_templates[size] = templates
+end
+
 local function spawn_mine(surface_index, center, size)
   local names = MINES[size]
   local surface = game.get_surface(surface_index)
   if not (names and surface and type(center) == "table") then return false end
-  if legendary.reserved(surface_index, center, 40) then return false end
-  local pick = names[math.random(#names)]
-  for _, ruin in ipairs(own[size]) do
-    if ruin.name == pick then return spawner.spawn_now(ruin, size, { x = center.x, y = center.y }, surface) end
-  end
-  return false
+  local pos = { x = center.x or center[1], y = center.y or center[2] }
+  if type(pos.x) ~= "number" or type(pos.y) ~= "number" or legendary.reserved(surface.index, pos, 40) then return false end
+  local ruin = mine_templates[size][math.random(#names)]
+  return ruin and spawner.spawn_now(ruin, size, pos, surface) or false
 end
 
 -- Interface of the former core "Abandoned Ruins" that other mods call: surfaces without ruins
@@ -575,7 +596,7 @@ remote.add_interface("AbandonedRuins-paranoidal", {
     local found = {}
     local types, without_enemy_bases = collection()
     for force_index, list in pairs(storage.found or {}) do
-      found[force_index] = count_found(list, nil, without_enemy_bases)
+      found[force_index] = count_found(list, without_enemy_bases)
     end
     return { pending = pending, types = types, found = found }
   end,
@@ -587,11 +608,8 @@ remote.add_interface("AbandonedRuins-paranoidal", {
     for key, n in pairs(mine) do
       if key:sub(1, 10) ~= "legendary/" then visits = visits + n end
     end
-    local sizes = {}
     local types, without_enemy_bases = collection()
-    for _, size in ipairs({ "small", "medium", "large" }) do
-      sizes[size] = { found = count_found(mine, size, without_enemy_bases), total = types[size] or 0 }
-    end
+    local count, sizes = breakdown(mine, types, without_enemy_bases)
     local eligible = legendary.collection()
     local legendary_found = legendary.found(mine, eligible)
     local solved, first_legend, first_won = 0, nil, nil
@@ -606,7 +624,7 @@ remote.add_interface("AbandonedRuins-paranoidal", {
       end
     end
     return {
-      found_types = count_found(mine, nil, without_enemy_bases), total_types = total_types(types), found_total = visits, sizes = sizes,
+      found_types = count, total_types = total_types(types), found_total = visits, sizes = sizes,
       legendary_found = legendary_found, legendary_solved = solved,
       legendary_total = legendary_found > 0 and table_size(eligible) or nil,
       -- ticks; nil when unknown

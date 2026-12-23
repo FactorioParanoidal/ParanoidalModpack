@@ -3,7 +3,7 @@
 local ruins = {}
 
 -- Insert all ruins
-for _, name in pairs({
+for _, name in ipairs({
 	"destroyedEnemyFort",
 	"destroyedFort",
 	"earlyGame",
@@ -25,7 +25,7 @@ for _, name in pairs({
 }) do
 
 	---@type Ruin Individual ruin, file' name becomes ruin's name
-	local ruin = require(name)
+	local ruin = require("ruins.base.large." .. name)
 
 	-- Register ruin name so later debug logs show which one has caused the crash
 	ruin.name = name

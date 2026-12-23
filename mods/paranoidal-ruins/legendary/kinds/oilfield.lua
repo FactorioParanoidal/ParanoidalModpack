@@ -2,12 +2,13 @@
 -- arrives, a wellhead in the far corner bursts into flames, and the fire runs along the pipes from
 -- junction to junction; gas lines pass it on at once. Close valves to cut the fire off from the
 -- depot before it ignites. Once the depot is burning, the valves cannot stop the four tank explosions.
-local C = require("legendary.config")
+require("legendary.config")
 
 local KIND = { name = "oilfield", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-eternal-spring" }
 
 local NN, SPACE, O = 6, 20, -50
 local DEPOT = { 5, 5 }
+local STEPS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
 
 local function node_pos(a, b) return O + SPACE * a, O + SPACE * b end
 local function ekey(a1, b1, a2, b2)
@@ -16,14 +17,15 @@ local function ekey(a1, b1, a2, b2)
 end
 
 local function connected(edges)
-  local seen, queue, head, count = { ["0:0"] = true }, { { 0, 0 } }, 1, 1
+  local seen, queue, head, count = { [0] = true }, { { 0, 0 } }, 1, 1
   while head <= #queue do
     local n = queue[head]
     head = head + 1
-    for _, dlt in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+    for _, dlt in ipairs(STEPS) do
       local a, b = n[1] + dlt[1], n[2] + dlt[2]
-      if a >= 0 and b >= 0 and a < NN and b < NN and edges[ekey(n[1], n[2], a, b)] and not seen[a .. ":" .. b] then
-        seen[a .. ":" .. b] = true
+      local id = a * NN + b
+      if a >= 0 and b >= 0 and a < NN and b < NN and not seen[id] and edges[ekey(n[1], n[2], a, b)] then
+        seen[id] = true
         count = count + 1
         queue[#queue + 1] = { a, b }
       end
@@ -34,7 +36,8 @@ end
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "dirt-6", "dirt-5", "dirt-7", "dry-dirt" }) end, -64, -64, 63, 63)
+  local soil = { "dirt-6", "dirt-5", "dirt-7", "dry-dirt" }
+  plan:fill(function() return rng.pick(soil) end, -64, -64, 63, 63)
   plan:wall_ring(-62, -62, 61, 61, { { -1, -62 }, { 0, -62 }, { 1, -62 } })
   -- edges
   d.edges = {}
@@ -136,7 +139,7 @@ local function spread(site, K)
   while head <= #front do
     local n = front[head]
     head = head + 1
-    for _, dlt in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+    for _, dlt in ipairs(STEPS) do
       local a, b = n[1] + dlt[1], n[2] + dlt[2]
       local k = ekey(n[1], n[2], a, b)
       local e = d.edges[k]
@@ -171,9 +174,10 @@ function KIND.tick(site, ctx, K)
     if ctx.tick >= d.depot_fire + K.ticks(6) * (5 - d.tanks) and d.tanks > 0 then
       local tank = K.get(site, "tank-" .. d.tanks)
       if tank then
-        K.explode(site, tank.position, 9, 260, "massive-explosion")
-        for _ = 1, 8 do K.flame(site, { x = tank.position.x + math.random(-5, 5), y = tank.position.y + math.random(-5, 5) }) end
-        tank.destroy()
+        local pos = tank.position
+        K.explode(site, pos, 9, 260, "massive-explosion")
+        for _ = 1, 8 do K.flame(site, { x = pos.x + math.random(-5, 5), y = pos.y + math.random(-5, 5) }) end
+        if tank.valid then tank.destroy() end
       end
       d.tanks = d.tanks - 1
       d.extra_stacks = (d.extra_stacks or 0) - 2

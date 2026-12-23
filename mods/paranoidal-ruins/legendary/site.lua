@@ -43,6 +43,7 @@ local function index_site(L, site, add)
       if add then per[k] = site.id elseif per[k] == site.id then per[k] = nil end
     end
   end
+  if not add and not next(per) then L.index[site.surface] = nil end
 end
 
 ---Site whose area (plus margin) contains the position, or nil.
@@ -190,12 +191,23 @@ end
 local function drop_journal(site)
   local pending = storage.pending
   if not pending then return end
-  for k, bucket in pairs(pending) do
-    for i = #bucket, 1, -1 do
-      local ruin = bucket[i]
-      if ruin.surface == site.surface and K.inside(site, ruin, 0) then table.remove(bucket, i) end
+  -- Journal keys use the center chunk. K.inside includes the far boundary.
+  for x = site.chunks[1], site.chunks[3] + 1 do
+    local prefix = site.surface .. ":" .. x .. ":"
+    for y = site.chunks[2], site.chunks[4] + 1 do
+      local key = prefix .. y
+      local bucket = pending[key]
+      if bucket then
+        for i = #bucket, 1, -1 do
+          local ruin = bucket[i]
+          if K.inside(site, ruin, 0) then
+            table.remove(bucket, i)
+            S.clear_signals(ruin, key, bucket)
+          end
+        end
+        if #bucket == 0 then pending[key] = nil end
+      end
     end
-    if #bucket == 0 then pending[k] = nil end
   end
 end
 
@@ -341,6 +353,7 @@ local function tag_for(site, force, icon)
   else
     force.chart(surface, K.area(site, 32))
     site.tag_wait[force.index] = icon
+    storage.legend.tags_pending = true
   end
 end
 
@@ -373,6 +386,8 @@ local function clear_tags(site)
 end
 
 local function retry_tags(L)
+  if L.tags_pending == false then return end -- nil: scan once on older maps
+  L.tags_pending = false
   for _, site in pairs(L.sites) do
     if site.state == "lost" then
       -- Old saves can contain a tag recreated by this retry after the site was lost.
@@ -380,7 +395,7 @@ local function retry_tags(L)
     elseif site.tag_wait and next(site.tag_wait) then
       for force_index, icon in pairs(site.tag_wait) do
         local force = game.forces[force_index]
-        if force then tag_for(site, force, icon) else site.tag_wait[force_index] = nil end
+        if force and force.valid then tag_for(site, force, icon) else site.tag_wait[force_index] = nil end
       end
     end
   end
@@ -460,16 +475,27 @@ local function push_out(site, p)
   else
     target = { x = vehicle.position.x, y = site.y + (ry >= 0 and margin or -margin) }
   end
-  vehicle.teleport(target)
+  if not vehicle.teleport(target) then return end
   p.player.print({ "pd-legendary.updraft" }, { color = { 1, 0.5, 0.3 } })
   F.player(p.player, "updraft")
+  return true
 end
 
 local function tick_site(L, site)
   local kind = kinds.by_name[site.kind]
   local ctx = { tick = game.tick, players = K.players(site), surface = K.surface(site) }
   if not ctx.surface then return end
-  for _, p in ipairs(ctx.players) do push_out(site, p) end
+  local moved
+  for _, p in ipairs(ctx.players) do
+    local id = p.vehicle and p.vehicle.valid and p.vehicle.unit_number
+    if not (id and moved and moved[id]) and push_out(site, p) then
+      moved = moved or {}
+      if id then moved[id] = true end
+    end
+  end
+  -- A pilot and passengers leave together. Do not solve a step or take damage
+  -- at the old coordinates after the updraft has already moved them.
+  if moved then ctx.players = K.players(site) end
   if kind.tick then kind.tick(site, ctx, K) end
 end
 
@@ -488,7 +514,7 @@ function S.solve(site, player)
   end
   K.clear_renders(site)
   if kind.solved then kind.solved(site, K) end
-  for _, unit in ipairs(K.list(site, "guardian")) do unit.die() end
+  for _, unit in ipairs(K.list(site, "guardian")) do if unit.valid then unit.die() end end
   local who = player and player.valid and player.name
   local caption = S.caption(site)
   local message = who and who ~= "" and { "pd-legendary.solved", who, caption }
@@ -527,10 +553,19 @@ function S.lose(site)
   end
   site.state = "lost"
   site.build = nil
+  -- Watched entities may outlive their site when only one chunk goes away.
+  for reg, watch in pairs(L.watch) do
+    if watch.site == site.id then L.watch[reg] = nil end
+  end
   L.awake[site.id] = nil
   K.clear_renders(site)
   clear_tags(site)
+  local kind = kinds.by_name[site.kind]
+  if kind and kind.lost and site.data then kind.lost(site, K) end
   index_site(L, site, false)
+  -- Discovery times and identity remain available to the journal. Nothing
+  -- ticks a lost encounter again, so release its layout and entity references.
+  site.ents, site.lists, site.player_tiles, site.lever_pos, site.data = nil, nil, nil, nil, nil
 end
 
 -- Event handlers -------------------------------------------------------------------------
@@ -753,10 +788,10 @@ function S.on_object_destroyed(event)
   if kind.destroyed then kind.destroyed(site, w.tag, event.useful_id, K) end
 end
 
-function S.on_player_changed_position(event)
+function S.on_player_changed_position(event, player)
   local L = storage.legend
   if not L then return end
-  local player = game.get_player(event.player_index)
+  player = player or game.get_player(event.player_index)
   local char = player and player.character
   if not (char and char.valid and L.index[char.surface_index]) then return end
   local pos = char.position
@@ -766,7 +801,7 @@ function S.on_player_changed_position(event)
   if kind.step then
     kind.step(site, {
       player = player, char = char, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
-      inside = K.inside(site, pos, 0), vehicle = player.vehicle,
+      inside = K.inside(site, pos, 0), vehicle = player.physical_vehicle,
     }, K)
   end
 end

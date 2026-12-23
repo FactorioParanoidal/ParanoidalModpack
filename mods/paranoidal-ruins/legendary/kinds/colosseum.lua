@@ -116,7 +116,7 @@ local function reset(site, K, reason)
   site.lists.wave = nil
   local lever = K.get(site, "cashout")
   if lever then lever.destroy() end
-  d.wave, d.fight, d.pause_until, d.next_wave = 0, false, nil, nil
+  d.wave, d.fight, d.pause_until, d.next_wave, d.empty = 0, false, nil, nil, 0
   set_gate(site, K, false)
   K.say(site, reason)
 end
@@ -128,7 +128,7 @@ function KIND.tick(site, ctx, K)
   if not d.fight then
     if #inside > 0 then
       d.fight = true
-      d.wave = 0
+      d.wave, d.empty = 0, 0
       d.next_wave = ctx.tick + K.ticks(15)
       set_gate(site, K, true)
       K.say(site, { "pd-legendary-colosseum.start", math.floor(K.ticks(15) / 60) })
@@ -149,7 +149,8 @@ function KIND.tick(site, ctx, K)
     spawn_wave(site, ctx, K)
     return
   end
-  if not d.next_wave and #K.list(site, "wave") == 0 and d.wave > 0 then
+  local wave = not d.next_wave and K.list(site, "wave")
+  if wave and #wave == 0 and d.wave > 0 then
     if d.wave >= #WAVES then
       d.bonus, d.extra_stacks = 3, 6
       K.say(site, { "pd-legendary-colosseum.victory" })
@@ -164,7 +165,7 @@ function KIND.tick(site, ctx, K)
   end
   -- gladiators keep hunting
   if ctx.tick % 120 < 6 then
-    for _, u in ipairs(K.list(site, "wave")) do
+    for _, u in ipairs(wave or K.list(site, "wave")) do
       if u.commandable and not u.commandable.has_command then
         K.attack(u, inside[math.random(#inside)].char)
       end

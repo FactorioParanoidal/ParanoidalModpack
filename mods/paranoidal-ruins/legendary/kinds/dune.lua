@@ -13,7 +13,8 @@ local VEIN = { "infinite-angels-ore1", "infinite-angels-ore3", "infinite-angels-
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
-  plan:fill(function() return rng.pick({ "sand-1", "sand-2", "sand-3", "sand-2" }) end, -80, -80, 79, 79)
+  local sand = { "sand-1", "sand-2", "sand-3", "sand-2" }
+  plan:fill(function() return rng.pick(sand) end, -80, -80, 79, 79)
   for _ = 1, 26 do plan:disc("red-desert-1", rng.next(-70, 70), rng.next(-70, 70), rng.next(3, 9), 0.7) end
   plan:scatter({ "big-sand-rock", "big-sand-rock", "huge-rock" }, 70, { force = "neutral" }, { -78, -78, 77, 77 })
   -- the sietch: a ring of huge rocks with one gap, a stone floor and the reward
@@ -83,15 +84,20 @@ function KIND.tick(site, ctx, K)
   for _, p in ipairs(ctx.players) do
     local id = p.player.index
     local last = d.last[id]
-    local moved = last and math.sqrt((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2) or 0
-    d.last[id] = { x = p.pos.x, y = p.pos.y }
+    local moved = last and last.tick == ctx.tick - C.TICK_INTERVAL
+      and math.sqrt((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2) or 0
+    last = last or {}
+    last.x, last.y, last.tick = p.pos.x, p.pos.y, ctx.tick
+    d.last[id] = last
     local in_sand = p.inside and (p.rx * p.rx + p.ry * p.ry) > (SIETCH + 1) ^ 2
     local m = d.meter[id] or 0
-    if in_sand and not lure then
-      local gain = moved * 1.5
-      if p.vehicle then gain = gain * 3 end
-      if p.player.shooting_state and p.player.shooting_state.state ~= defines.shooting.not_shooting then gain = gain + 2 end
-      if moved < 0.05 then gain = -4 end
+    if in_sand and not lure and p.char.valid then
+      local gain = -4
+      if moved >= 0.05 then
+        gain = moved * (p.vehicle and 4.5 or 1.5)
+        local shooting = p.char.shooting_state
+        if shooting and shooting.state ~= defines.shooting.not_shooting then gain = gain + 2 end
+      end
       m = math.max(0, math.min(100, m + gain))
     else
       m = math.max(0, m - 6)
@@ -105,7 +111,7 @@ function KIND.tick(site, ctx, K)
       table.insert(d.strikes, { at = ctx.tick + 75, pos = { x = p.pos.x, y = p.pos.y } })
     end
     d.meter[id] = m
-    if in_sand then
+    if in_sand and p.char.valid then
       local color = m > 75 and { 1, 0.3, 0.2 } or (m > 45 and { 1, 0.8, 0.3 } or { 0.8, 0.9, 1 })
       rendering.draw_text({ text = { "pd-legendary-dune.meter", bar(m) }, surface = site.surface,
         target = { entity = p.char, offset = { 0, -2.6 } }, color = color, scale = 1.1, alignment = "center",

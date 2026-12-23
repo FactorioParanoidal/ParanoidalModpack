@@ -1,6 +1,6 @@
 -- The Hall of Mirrors: an ancient emitter burns a beam across a hall of mirrors. Mine a mirror to
 -- turn it; guide the beam into the crystal receiver. The beam burns anyone who crosses it.
-local C = require("legendary.config")
+require("legendary.config")
 
 local KIND = { name = "mirrors", tier = "trial", size = 64, weight = 1, relic = "pd-relic-prism-turret" }
 
@@ -99,10 +99,12 @@ function KIND.layout(plan, site)
     d.mirrors[k] = { kind = flip and (m.kind == "/" and "\\" or "/") or m.kind, i = m.i, j = m.j }
   end
   if wrong < 2 then
-    for _, m in pairs(d.mirrors) do
-      m.kind = m.kind == "/" and "\\" or "/"
-      wrong = wrong + 1
-      if wrong >= 2 then break end
+    for k, m in pairs(d.mirrors) do
+      if m.kind == d.solution[k] then
+        m.kind = m.kind == "/" and "\\" or "/"
+        wrong = wrong + 1
+        if wrong >= 2 then break end
+      end
     end
   end
   local decoys = 0
@@ -193,13 +195,13 @@ function KIND.lever(site, key, player, entity, K)
   end
 end
 
-local function seg_dist(px, py, s)
+local function seg_distance_squared(px, py, s)
   local ax, ay, bx, by = s[1], s[2], s[3], s[4]
   local vx, vy = bx - ax, by - ay
   local len2 = vx * vx + vy * vy
   local t = len2 > 0 and math.max(0, math.min(1, ((px - ax) * vx + (py - ay) * vy) / len2)) or 0
   local qx, qy = ax + vx * t, ay + vy * t
-  return math.sqrt((px - qx) ^ 2 + (py - qy) ^ 2)
+  return (px - qx) ^ 2 + (py - qy) ^ 2
 end
 
 function KIND.tick(site, ctx, K)
@@ -207,7 +209,7 @@ function KIND.tick(site, ctx, K)
   for _, p in ipairs(ctx.players) do
     if p.inside then
       for _, s in ipairs(d.segments or {}) do
-        if seg_dist(p.rx, p.ry, s) < 0.7 then
+        if seg_distance_squared(p.rx, p.ry, s) < 0.7 ^ 2 then
           K.damage(p.char, 18, "laser")
           K.stick(site, p.char, "fire-sticker")
           break
@@ -219,6 +221,14 @@ end
 
 function KIND.solved(site, K)
   for _, r in pairs(site.data.beam or {}) do if r.valid then r.destroy() end end
+  site.data.beam, site.data.segments = nil, nil
+end
+
+function KIND.lost(site)
+  KIND.solved(site)
+  for _, mirror in pairs(site.data.mirrors or {}) do
+    if mirror.render and mirror.render.valid then mirror.render.destroy() end
+  end
 end
 
 return KIND

@@ -9,11 +9,12 @@ local KIND = { name = "director", tier = "citadel", size = 128, weight = 1, reli
 local SECTORS = { { -40, -40 }, { 40, -40 }, { -40, 40 }, { 40, 40 } }
 
 function KIND.layout(plan, site)
-  local rng, d = plan.rng, site.data
+  local d = site.data
   plan:fill(function(x, y) return ((x + y) % 9 == 0) and "hazard-concrete-left" or "concrete" end, -64, -64, 63, 63)
   plan:fill("refined-concrete", -10, -10, 9, 9)
   plan:wall_ring(-62, -62, 61, 61, { { -1, 61 }, { 0, 61 }, { 1, 61 } })
-  plan:put("radar", -2, -2, { force = "legend", key = "core", quality = C.boss_tier(14), invincible = true })
+  local core = plan:put("radar", -2, -2, { force = "legend", key = "core", quality = C.boss_tier(14), invincible = true })
+  if core then d.core_pos = { core.x, core.y } end
   d.sectors = {}
   for k, s in ipairs(SECTORS) do
     local sx, sy = s[1], s[2]
@@ -40,6 +41,7 @@ function KIND.layout(plan, site)
     for yy = y, y2, vstep do
       plan:put("transport-belt", sx, yy, { force = "legend", dir = vdir, list = "belt-" .. k, quality = C.boss_tier(3) })
     end
+    sector.length = math.abs(sx - x1) + math.abs(y2 - y) + 1
     d.sectors[k] = sector
   end
   -- coal depots: two on the axes
@@ -53,38 +55,60 @@ function KIND.layout(plan, site)
 end
 
 function KIND.built(site, K)
+  local d = site.data
   local core = K.get(site, "core")
-  if core then
-    K.watch(site, core, "core")
-    site.data.shield = rendering.draw_circle({ surface = site.surface, target = core, radius = 4, color = { 1, 0.1, 0.1, 0.25 }, filled = true })
-    rendering.draw_text({ text = { "pd-legendary-director.core" }, surface = site.surface, target = { entity = core, offset = { 0, -3 } },
-      color = { 1, 0.3, 0.2 }, scale = 1.5, alignment = "center" })
+  if not core then
+    local pos = d.core_pos or { -0.5, -0.5 }
+    core = K.place(site, "radar", pos[1], pos[2], { force = "legend", key = "core", quality = C.boss_tier(14), invincible = true })
+    if not core then d.retry_core = true; return end
   end
+  d.core_pos, d.retry_core = nil, nil
+  K.watch(site, core, "core")
+  d.shield = rendering.draw_circle({ surface = site.surface, target = core, radius = 4, color = { 1, 0.1, 0.1, 0.25 }, filled = true })
+  rendering.draw_text({ text = { "pd-legendary-director.core" }, surface = site.surface, target = { entity = core, offset = { 0, -3 } },
+    color = { 1, 0.3, 0.2 }, scale = 1.5, alignment = "center" })
 end
 
-local function chain_alive(site, K, k)
+local function workshop(site, K, k, sector)
+  if sector.cut then return end
   local fab = K.get(site, "fab-" .. k)
-  if not fab then return false end
-  local belts = site.lists and site.lists["belt-" .. k] or {}
-  for _, b in ipairs(belts) do if not b.valid then return false end end
-  return #K.list(site, "depot") > 0
+  local belts = site.lists and site.lists["belt-" .. k]
+  -- K.list compacts invalid links: inspect the original chain instead.
+  -- Broken lines cannot be rebuilt in the sanctuary.
+  if fab and belts and #belts > 0 and (not sector.length or #belts == sector.length) then
+    for _, b in ipairs(belts) do
+      if not b.valid then sector.cut = true; return end
+    end
+    return fab
+  end
+  sector.cut = true
+end
+
+local function refuel(fab, depots)
+  if fab.get_item_count("coal") >= 2 then return end
+  local fuel = { name = "coal", count = 1, quality = "normal" }
+  for _, depot in ipairs(depots) do
+    if depot.remove_item(fuel) == 1 then
+      if fab.insert(fuel) == 0 then depot.insert(fuel) end
+      return
+    end
+  end
 end
 
 function KIND.tick(site, ctx, K)
   local d = site.data
-  if ctx.tick % 360 >= 6 then return end
+  if d.shield_down or ctx.tick % 360 >= C.TICK_INTERVAL then return end
+  if d.retry_core then KIND.built(site, K) end
+  local core = K.get(site, "core")
+  if not core then return end
   local surface = ctx.surface
   local alive = 0
   local depots = K.list(site, "depot")
   for k, s in ipairs(d.sectors) do
-    if chain_alive(site, K, k) then
+    local fab = #depots > 0 and workshop(site, K, k, s)
+    if fab then
       alive = alive + 1
-      local fab = K.get(site, "fab-" .. k)
-      -- the workshop keeps working
-      if fab.get_item_count("coal") < 2 and depots[1] and depots[1].get_item_count("coal") > 0 then
-        depots[1].remove_item({ name = "coal", count = 1 })
-        fab.insert({ name = "coal", count = 1 })
-      end
+      refuel(fab, depots)
       if fab.get_item_count("iron-plate") < 20 then fab.insert({ name = "iron-plate", count = 20 }) end
       local area = { { site.x + s.x - 10, site.y + s.y - 10 }, { site.x + s.x + 10, site.y + s.y + 10 } }
       for _, t in pairs(surface.find_entities_filtered({ area = area, type = "ammo-turret", force = C.FORCE })) do
@@ -92,24 +116,22 @@ function KIND.tick(site, ctx, K)
       end
     end
   end
-  local core = K.get(site, "core")
-  if not core then return end
-  if alive == 0 and not d.shield_down then
+  if alive == 0 then
     d.shield_down = true
     core.destructible = true
     if d.shield and d.shield.valid then d.shield.destroy() end
     K.say(site, { "pd-legendary-director.shield" })
-  elseif alive > 0 then
+  elseif #ctx.players > 0 then
     -- gun drones
     local drones = K.list(site, "drone")
-    if #drones < 6 and #ctx.players > 0 then
+    if #drones < 6 then
       local drone = K.spawn(site, "bob-robot-gun-drone", core.position, C.boss_tier(3))
         or K.spawn(site, "medium-biter", core.position, C.boss_tier(3))
       if drone then
         site.lists = site.lists or {}
         site.lists.drone = site.lists.drone or {}
         table.insert(site.lists.drone, drone)
-        site.lists.guardian = site.lists.guardian or {}
+        site.lists.guardian = K.list(site, "guardian")
         table.insert(site.lists.guardian, drone)
         K.attack(drone, ctx.players[math.random(#ctx.players)].char)
       end

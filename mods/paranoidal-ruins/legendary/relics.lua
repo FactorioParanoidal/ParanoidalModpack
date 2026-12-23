@@ -3,6 +3,10 @@
 local F = require("legendary.feats")
 
 local R = {}
+local GATE = "pd-relic-forerunner-gate"
+-- Membership only: current force, position and surface are read at traversal.
+-- Rebuilt lazily on load; never persist an extra index of LuaObjects.
+local gate_ring
 
 R.PREFIX = "pd-relic-"
 local RESCUE_EVERY = 60 * 60 * 30 -- rescue beacon: one supply pod per 30 minutes
@@ -43,19 +47,27 @@ function R.claim_build(entity)
   local L = state()
   local reg = script.register_on_object_destroyed(entity)
   if L.relic_reg[reg] ~= nil then return end
+  -- A repeated notification can also repair the reverse link of a live
+  -- record. Never restart its timer or report the same construction again.
+  local id = entity.unit_number
+  if id and L.relics[id] and L.relics[id].entity == entity then
+    L.relic_reg[reg] = id
+    return
+  end
   L.relic_reg[reg] = false
   return reg
 end
 
-function R.on_built(entity, reg)
+function R.on_built(entity, reg, cloned)
   if not R.SCRIPTED[entity.name] then return end
   local L = storage.legend
   local id = entity.unit_number
   L.relics[id] = { entity = entity, name = entity.name, born = game.tick }
+  if entity.name == GATE then gate_ring = nil end
   -- the first supply pod 30 minutes after placing too: rebuilding the beacon gives no early pod
   if entity.name == "pd-relic-rescue-beacon" then L.relics[id].next_drop = game.tick + RESCUE_EVERY end
   L.relic_reg[reg] = id
-  if entity.name == "pd-relic-star-telescope" then R.telescope(entity, true) end
+  if not cloned and entity.name == "pd-relic-star-telescope" then R.telescope(entity, true) end
 end
 
 -- Any relic built (scripted or not) is reported to other mods.
@@ -74,10 +86,15 @@ function R.on_object_destroyed(event)
   local id = L and L.relic_reg and L.relic_reg[event.registration_number]
   if id == nil then return end
   L.relic_reg[event.registration_number] = nil
-  if id then L.relics[id] = nil end
+  if id then
+    if L.relics[id] and L.relics[id].name == GATE then gate_ring = nil end
+    L.relics[id] = nil
+  end
 end
 
-local function of_force(name, force_index, surface_index, unsorted)
+local function by_number(a, b) return a.unit_number < b.unit_number end
+
+local function of_force(name, force_index, surface_index)
   local out = {}
   local L = storage.legend
   for _, r in pairs(L and L.relics or {}) do
@@ -86,7 +103,7 @@ local function of_force(name, force_index, surface_index, unsorted)
       out[#out + 1] = r.entity
     end
   end
-  if not unsorted then table.sort(out, function(a, b) return a.unit_number < b.unit_number end) end
+  table.sort(out, by_number)
   return out
 end
 
@@ -267,7 +284,7 @@ end
 
 local function hammer(r)
   local e = r.entity
-  if e.get_item_count("artillery-shell") < 5 and prototypes.item["artillery-shell"] then
+  if prototypes.item["artillery-shell"] and e.get_item_count("artillery-shell") < 5 then
     e.insert({ name = "artillery-shell", count = 1 })
   end
 end
@@ -306,22 +323,25 @@ end
 function R.telescope(entity, announce)
   local L = storage.legend
   local count, new = 0, 0
+  local force, surface = entity.force, entity.surface
+  local index = surface.index
   for _, site in pairs(L.sites) do
-    if site.surface == entity.surface_index and site.state ~= "waiting" and site.state ~= "lost" then
+    if site.surface == index and site.state ~= "waiting" and site.state ~= "lost" then
       count = count + 1
-      local force = entity.force
       local tag = site.tags[force.index]
       local known = (tag and tag.valid) or (site.tag_wait and site.tag_wait[force.index])
       if not site.found[force.index] and not known then
         new = new + 1
         site.tag_wait = site.tag_wait or {}
-        site.tag_wait[force.index] = site.state == "dormant" and "signal-lock" or "signal-unlock"
-        force.chart(entity.surface, {
+        site.tag_wait[force.index] = site.state == "ruined" and "signal-skull"
+          or site.state == "solved" and "signal-unlock" or "signal-lock"
+        L.tags_pending = true
+        force.chart(surface, {
           { site.x - site.half - 32, site.y - site.half - 32 }, { site.x + site.half + 32, site.y + site.half + 32 } })
       end
     end
   end
-  if announce or new > 0 then entity.force.print({ "pd-legendary-relic.telescope", count }) end
+  if announce or new > 0 then force.print({ "pd-legendary-relic.telescope", count }) end
 end
 
 local HANDLERS = {
@@ -340,6 +360,7 @@ function R.on_tick(tick)
   if not (L and L.relics) or tick % 60 ~= 0 then return end
   for id, r in pairs(L.relics) do
     if not r.entity.valid then
+      if r.name == GATE then gate_ring = nil end
       L.relics[id] = nil
     else
       local interval = R.SCRIPTED[r.name]
@@ -350,41 +371,71 @@ function R.on_tick(tick)
 end
 
 -- Forerunner gates: stepping on one sends the player to the next gate of the force (ring order).
-local gate_moving = {}
+local gate_moving, moving_vehicles = {}, {}
+
+local function other_rider(vehicle, player, char)
+  if vehicle.type ~= "car" and vehicle.type ~= "spider-vehicle" then return end
+  local rider = vehicle.get_driver()
+  if rider == player or rider == char then rider = vehicle.get_passenger() end
+  if not (rider and rider.valid) then return end
+  if rider.object_name == "LuaEntity" then
+    if rider.type ~= "character" then return end
+    rider = rider.player
+  end
+  if rider and rider.valid and rider ~= player and rider.physical_vehicle == vehicle then return rider end
+end
+
 function R.on_player_changed_position(player)
   local L = storage.legend
   if not (L and L.relics) or not next(L.relics) or gate_moving[player.index] then return end
   local char = player.character
   if not (char and char.valid) then return end
-  local gates = of_force("pd-relic-forerunner-gate", player.force.index, player.surface_index, true)
-  if #gates < 2 then return end
-  L.gate_cooldown = L.gate_cooldown or {}
-  local pos = char.position
-  local last = L.gate_cooldown[player.index]
+  local last = L.gate_cooldown and L.gate_cooldown[player.index]
   if last and game.tick - last < 120 then return end
-  local source
-  for _, gate in ipairs(gates) do
-    local gp = gate.position
-    if math.abs(gp.x - pos.x) < 0.9 and math.abs(gp.y - pos.y) < 0.9
-        and (not source or gate.unit_number < source) then source = gate.unit_number end
+  if not gate_ring then
+    gate_ring = {}
+    for _, r in pairs(L.relics) do
+      if r.name == GATE and r.entity.valid then gate_ring[#gate_ring + 1] = r.entity end
+    end
+    table.sort(gate_ring, by_number)
+  end
+  if #gate_ring < 2 then return end
+  local pos, surface, force = char.position, char.surface_index, player.force
+  local source, first, target
+  for _, gate in ipairs(gate_ring) do
+    if gate.valid and gate.surface_index == surface and gate.force == force then
+      if source then target = gate; break end
+      first = first or gate
+      local gp = gate.position
+      if math.abs(gp.x - pos.x) < 0.9 and math.abs(gp.y - pos.y) < 0.9 then source = gate end
+    end
   end
   if not source then return end
-  local first, following
-  for _, gate in ipairs(gates) do
-    local id = gate.unit_number
-    if not first or id < first.unit_number then first = gate end
-    if id > source and (not following or id < following.unit_number) then following = gate end
-  end
-  local target = following or first
-  local dest = { x = target.position.x, y = target.position.y + 1.6 }
-  local mover = player.vehicle or char
-  dest = target.surface.find_non_colliding_position(mover.name, dest, 4, 0.5) or dest
-  gate_moving[player.index] = true
+  target = target or first
+  if source == target then return end
+  local at = target.position
+  local mover = player.physical_vehicle or char
+  local dest = target.surface.find_non_colliding_position(mover.name, { x = at.x, y = at.y + 1.6 }, 4, 0.5)
+  if not dest then return end
+  -- A vehicle move may report a second passenger before the pilot returns.
+  local body = mover ~= char and mover.unit_number
+  if body and moving_vehicles[body] then return end
+  local companion = body and other_rider(mover, player, char)
+  local id = player.index
+  gate_moving[id] = true
+  if body then moving_vehicles[body] = true end
   local moved = mover.teleport(dest)
-  gate_moving[player.index] = nil
+  if body then moving_vehicles[body] = nil end
+  gate_moving[id] = nil
   if not moved then return end
-  L.gate_cooldown[player.index] = game.tick
-  target.surface.create_entity({ name = "spark-explosion", position = dest })
+  L.gate_cooldown = L.gate_cooldown or {}
+  L.gate_cooldown[id] = game.tick
+  -- The vehicle guard ends with teleport(). A subsequent position event
+  -- from the other seat must not send both riders through the next gate.
+  if companion and companion.valid and mover.valid and companion.physical_vehicle == mover then
+    L.gate_cooldown[companion.index] = game.tick
+  end
+  if target.valid then target.surface.create_entity({ name = "spark-explosion", position = dest }) end
   F.player(player, "gate", { member = "pd-relic-forerunner-gate" })
 end
 
@@ -415,9 +466,9 @@ function R.on_pre_player_died(player)
       for i = 1, #inv do
         local stack = inv[i]
         if stack.valid_for_read then
-          local slot = store.find_empty_stack()
-          if not slot then break end
-          if slot.transfer_stack(stack) then moved = moved + 1 end
+          -- Existing stacks and compatible filtered slots can accept items even
+          -- when no unfiltered empty slot remains. Charge for actual transfers.
+          moved = moved + store.transfer_from_stack(stack)
         end
       end
     end
@@ -434,13 +485,12 @@ end
 
 -- Funeral bell: a respawned player appears next to the force's bell on the same surface.
 function R.on_player_respawned(player)
-  local bells = of_force("pd-relic-funeral-bell", player.force.index, player.surface_index)
-  local bell = bells[1]
   local char = player.character
-  if not (bell and char and char.valid) then return end
+  if not (char and char.valid) then return end
+  local bell = of_force("pd-relic-funeral-bell", player.force.index, char.surface_index)[1]
+  if not bell then return end
   local dest = bell.surface.find_non_colliding_position(char.name, { x = bell.position.x, y = bell.position.y + 2 }, 8, 0.5)
-  if dest then
-    player.teleport(dest, bell.surface)
+  if dest and char.teleport(dest, bell.surface) then
     player.print({ "pd-legendary-relic.bell" })
     F.player(player, "bell", { member = "pd-relic-funeral-bell" })
   end

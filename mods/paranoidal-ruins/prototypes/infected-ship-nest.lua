@@ -4,8 +4,11 @@ local nest = table.deepcopy(data.raw["unit-spawner"]["biter-spawner"])
 nest.name = "pd-infected-ship-nest"
 nest.localised_name = {"entity-name.pd-infected-ship-nest"}
 nest.localised_description = {"entity-description.pd-infected-ship-nest"}
+-- Copy the whole icon descriptor: the inherited biter-spawner size is
+-- unrelated to the hull, which may itself use layered icons.
 nest.icon = hull.icon
-nest.icons = nil
+nest.icon_size = hull.icon_size
+nest.icons = hull.icons and table.deepcopy(hull.icons) or nil
 nest.flags = {"placeable-enemy", "placeable-off-grid", "not-repairable", "not-rotatable", "not-blueprintable"}
 nest.hidden = false
 nest.max_health = 1500

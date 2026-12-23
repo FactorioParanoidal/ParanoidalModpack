@@ -48,6 +48,15 @@ function M.on_built(event)
   R.count_built(entity)
 end
 
+-- A script clone is a new body, not another player construction. Register
+-- its effects without counting a second build or announcing a telescope.
+function M.on_cloned(event)
+  local entity = event.destination
+  if not (entity and entity.valid and R.SCRIPTED[entity.name]) then return end
+  local reg = R.claim_build(entity)
+  if reg and S.on_built({ entity = entity }) then R.on_built(entity, reg, true) end
+end
+
 function M.on_built_tile(event) S.on_built_tile(event) end
 
 function M.on_mined_tile(event) S.on_mined_tile(event) end
@@ -62,9 +71,12 @@ function M.on_object_destroyed(event)
 end
 
 function M.on_player_changed_position(event)
-  S.on_player_changed_position(event)
+  local L = storage.legend
+  if not L or not (next(L.index) or (L.relics and next(L.relics))) then return end
   local player = game.get_player(event.player_index)
-  if player then R.on_player_changed_position(player) end
+  if not player then return end
+  S.on_player_changed_position(event, player)
+  if player.valid then R.on_player_changed_position(player) end
 end
 
 function M.on_pre_player_died(event)

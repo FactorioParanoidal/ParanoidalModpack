@@ -82,9 +82,12 @@ end
 local relics, items = {}, {}
 
 local function add(entity, order)
+  -- Hide both sides of the placement pair at creation, including the two
+  -- simple entities that do not pass through finish().
+  entity.hidden_in_factoriopedia = true
   relics[#relics + 1] = entity
   items[#items + 1] = {
-    type = "item",
+    type = "item", hidden_in_factoriopedia = true,
     name = entity.name,
     icons = table.deepcopy(entity.icons),
     subgroup = "pd-legendary-relics",
@@ -242,10 +245,13 @@ local function lamp_relic(name, base, color, tint, order)
   finish(e, name, tint, item_of(base) or item_of("small-lamp"))
   e.energy_source = table.deepcopy(VOID)
   e.always_on = true
-  if type(e.light) == "table" then
-    e.light.color = color
-    e.light.size = 30
-    e.light.intensity = 0.9
+  local function set_light(light)
+    light.color, light.size, light.intensity = color, 30, 0.9
+  end
+  if e.light and e.light[1] then
+    for _, light in ipairs(e.light) do set_light(light) end
+  elseif e.light then
+    set_light(e.light)
   end
   e.light_when_colored = nil
   add(e, order)
@@ -388,6 +394,9 @@ local function bolt(name, physical, explosion)
   p.name = name
   p.collision_box = { { -0.1, -0.25 }, { 0.1, 0.25 } }
   p.piercing_damage = 1
+  -- The donor may be restricted to hostile targets by Tank Platoon. The
+  -- ballista must collide with its own force's maze walls as well.
+  p.force_condition = "all"
   p.action = {
     type = "direct",
     action_delivery = {
@@ -399,7 +408,7 @@ local function bolt(name, physical, explosion)
       },
     },
   }
-  if type(p.animation) == "table" then p.animation.tint = { 1, 0.35, 0.25 } end
+  tint_node(p.animation, { 1, 0.35, 0.25 }, 0)
   data:extend({ p })
 end
 bolt("pd-legend-bolt", 45, 20)
