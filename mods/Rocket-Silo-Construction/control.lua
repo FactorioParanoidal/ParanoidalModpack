@@ -243,7 +243,7 @@ local function setup()
             if tech and tech.researched then
                 local kit, original = force.recipes[variant.recipe], force.recipes[variant.final]
                 local redirected = false
-                for _, effect in pairs(tech.effects or {}) do
+                for _, effect in ipairs(tech.prototype.effects) do
                     if effect.type == 'unlock-recipe' and effect.recipe == variant.recipe then redirected = true; break end
                 end
                 if kit and redirected then
