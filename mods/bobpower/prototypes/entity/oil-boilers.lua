@@ -1,101 +1,28 @@
--- Factorio 2.1: base assembler pipe pictures are tables in assembler-pictures.lua (assemblerpipes.lua was removed).
-local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
-local function assembler2pipepictures() return table.deepcopy(base_assembler_pictures.assembler2pipepictures) end
-if settings.startup["bobmods-power-steam"].value == true then
-  data:extend({
-    util.merge({
-      data.raw.boiler.boiler,
-      {
-        name = "bob-oil-boiler",
-        icon = "__bobpower__/graphics/icons/oil-boiler.png",
-        minable = { mining_time = 0.5, result = "bob-oil-boiler" },
-        max_health = 300,
-        target_temperature = 315,
-        energy_consumption = "5.4MW",
-        next_upgrade = "bob-oil-boiler-2",
-      },
-    }),
-  })
-
-  data.raw.boiler["bob-oil-boiler"].energy_source = {
-    type = "fluid",
-    emissions_per_minute = { pollution = 22.5 },
+if not settings.startup["bobmods-power-steam"].value then return end
+local steam = require("prototypes.steam-series")
+local pipes = require("__base__.prototypes.entity.assembler-pictures").assembler2pipepictures
+local specs = {
+  {300, "5.4MW", 22.5}, {375, "8.1MW", 16.875}, {450, "10.8MW", 11.25}, {525, "13.5MW", 7.03125},
+}
+-- Bob's independent four-tier chain. It is not the five KS boilers the pack
+-- installs later. Build each fuel port from scratch, separate from the water.
+steam.machines(data.raw.boiler.boiler, steam.oil, 1, function(entity, tier)
+  local spec = specs[tier]
+  entity.icon = "__bobpower__/graphics/icons/oil-boiler.png"
+  if tier > 1 then entity.localised_description = {"entity-description.bob-oil-boiler"} end
+  entity.max_health, entity.energy_consumption = spec[1], spec[2]
+  entity.energy_source = {
+    type = "fluid", emissions_per_minute = {pollution = spec[3]},
     fluid_box = {
       volume = 200,
-      pipe_connections = {
-        { flow_direction = "input", position = { 0, 0.5 }, direction = defines.direction.south },
-      },
-      pipe_covers = pipecoverspictures(),
-      pipe_picture = assembler2pipepictures(),
-      production_type = "input",
+      pipe_connections = {{flow_direction = "input", position = {0, 0.5}, direction = defines.direction.south}},
+      pipe_covers = pipecoverspictures(), pipe_picture = table.deepcopy(pipes), production_type = "input",
     },
-    burns_fluid = true,
-    scale_fluid_usage = true,
-    smoke = {
-      {
-        name = "smoke",
-        north_position = util.by_pixel(-38, -47.5),
-        south_position = util.by_pixel(38.5, -32),
-        east_position = util.by_pixel(20, -70),
-        west_position = util.by_pixel(-19, -8.5),
-        frequency = 15,
-        starting_vertical_speed = 0.0,
-        starting_frame_deviation = 60,
-      },
-    },
+    burns_fluid = true, scale_fluid_usage = true,
+    smoke = {{
+      name = "smoke", north_position = util.by_pixel(-38, -47.5), south_position = util.by_pixel(38.5, -32),
+      east_position = util.by_pixel(20, -70), west_position = util.by_pixel(-19, -8.5),
+      frequency = 15, starting_vertical_speed = 0.0, starting_frame_deviation = 60,
+    }},
   }
-
-  data:extend({
-    util.merge({
-      data.raw.boiler["bob-oil-boiler"],
-      {
-        name = "bob-oil-boiler-2",
-        icon = "__bobpower__/graphics/icons/oil-boiler.png",
-        localised_description = { "entity-description.bob-oil-boiler" },
-        minable = { mining_time = 0.5, result = "bob-oil-boiler-2" },
-        max_health = 375,
-        target_temperature = 465,
-        energy_consumption = "8.1MW",
-        next_upgrade = "bob-oil-boiler-3",
-        energy_source = {
-          emissions_per_minute = { pollution = 16.875 },
-        },
-      },
-    }),
-
-    util.merge({
-      data.raw.boiler["bob-oil-boiler"],
-      {
-        name = "bob-oil-boiler-3",
-        icon = "__bobpower__/graphics/icons/oil-boiler.png",
-        localised_description = { "entity-description.bob-oil-boiler" },
-        minable = { mining_time = 0.5, result = "bob-oil-boiler-3" },
-        max_health = 450,
-        target_temperature = 615,
-        energy_consumption = "10.8MW",
-        next_upgrade = "bob-oil-boiler-4",
-        energy_source = {
-          emissions_per_minute = { pollution = 11.25 },
-        },
-      },
-    }),
-
-    util.merge({
-      data.raw.boiler["bob-oil-boiler"],
-      {
-        name = "bob-oil-boiler-4",
-        icon = "__bobpower__/graphics/icons/oil-boiler.png",
-        localised_description = { "entity-description.bob-oil-boiler" },
-        minable = { mining_time = 0.5, result = "bob-oil-boiler-4" },
-        max_health = 525,
-        target_temperature = 765,
-        energy_consumption = "13.5MW",
-        energy_source = {
-          emissions_per_minute = { pollution = 7.03125 },
-        },
-      },
-    }),
-  })
-
-  data.raw.boiler["bob-oil-boiler-4"].next_upgrade = nil -- a copy of oil boiler, which has upgrade set to 2 already. (would still need to be cleared even without this because oil boiler is a copy of boiler, which upgrades to boiler 2)
-end
+end)

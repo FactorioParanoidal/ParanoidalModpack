@@ -20,7 +20,9 @@ for name, recipe in pairs(data.raw.recipe) do
     if not recipes[name] then
         for _, list in ipairs({recipe.ingredients or {}, recipe.results or {}}) do
             for _, ingredient in pairs(list) do
-                assert(not items[ingredient.name or ingredient[1]], "Удалённый жидкостный котёл всё ещё используется в рецепте: " .. name)
+                if (ingredient.type or "item") == "item" then
+                    assert(not items[ingredient.name or ingredient[1]], "Удалённый жидкостный котёл всё ещё используется в рецепте: " .. name)
+                end
             end
         end
     end
@@ -30,14 +32,11 @@ for name, technology in pairs(data.raw.technology) do
         for _, prerequisite in pairs(technology.prerequisites or {}) do
             assert(not technologies[prerequisite], "Технология удалённого жидкостного котла всё ещё требуется для: " .. name)
         end
-        for index = #(technology.effects or {}), 1, -1 do
-            local effect = technology.effects[index]
-            if effect.type == "unlock-recipe" and recipes[effect.recipe] then
-                table.remove(technology.effects, index)
-            end
-        end
     end
 end
+-- All consumers were considered before changing any effect list. An inherited
+-- list must not be changed through the technology that happens to be first.
+require("tweaks.technology.unlock-batch").remove_where(function(name) return recipes[name] end)
 for name in pairs(recipes) do data.raw.recipe[name] = nil end
 for name in pairs(technologies) do data.raw.technology[name] = nil end
 local retired = require("removals.retired-skins")

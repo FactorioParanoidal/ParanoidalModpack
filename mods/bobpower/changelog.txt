@@ -1,9 +1,19 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Bugfixes:
+    - Paranoidal: use the steam grade for both exchanger temperatures and research packs. Retain the source effect when moving nuclear unlocks and match fuel pipes in both directions of boiler conversions.
+    - Build each 3x3 heat source with its own heat, bonus and fuel ports. Keep the two fuel families separate on upgrade and select the hydrazine recycling icon by recipe ID.
+    - Paranoidal: derive the power network, panel, accumulator and reactor families from shared tier data. Keep advanced material quantities separate from native bills and isolate connector, mask and energy tables.
+    - Attach heat-pipe research to the reactor ingredient independently of steam tiers. Resolve the optional oil furnace route after all items have been registered.
+    - Paranoidal: refresh only existing Recycler pairs for optional power tiers, independently of the first recipe of each family.
+    - Define the three multi-fuel generators and the optional filtered Revamp variant together. Keep the two separate upgrade paths, bearing substitution quantities and individual smoke rates. Order items by tier.
+    - End the heat pipe upgrade chain at tier 4 instead of inheriting the base pipe's upgrade. Keep energy sources and exchanger pipe layers separate by tier.
+    - Share the steam temperature ladder, chassis names, bills, optional conversion pairs and component upgrades. Keep bearing fallback quantities and return the original number of pipes in conversions.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Graphics:
+    - Removed four disused burner heat source pipe and patch sheets, an obsolete fluid generator light image and two unused single horizontal heat pipe sheets. Active graphics are unchanged.
     - Удалены две прежние копии теней солнечных панелей и два старых листа огня котла: действующие определения уже используют штатные ресурсы.
     - Paranoidal: Recompress five PNGs losslessly, including reactor pipe and light sheets.
     - Paranoidal: Reuse the identical burner-reactor fire sheet for the burner generator; keep the twelve frames and their placement.

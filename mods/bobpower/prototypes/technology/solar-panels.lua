@@ -1,80 +1,16 @@
-if settings.startup["bobmods-power-solar"].value == true then
-  data:extend({
-    {
-      type = "technology",
-      name = "bob-solar-energy-2",
-      localised_name = { "", { "technology-name.solar-energy" }, " 2" },
-      localised_description = { "technology-description.solar-energy" },
-      icon = "__base__/graphics/technology/solar-energy.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-solar-panel-small-2",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-solar-panel-2",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-solar-panel-large-2",
-        },
-      },
-      prerequisites = {
-        "solar-energy",
-        "advanced-circuit",
-        "chemical-science-pack",
-      },
-      unit = {
-        count = 250,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "a-h-c-b",
-    },
-
-    {
-      type = "technology",
-      name = "bob-solar-energy-3",
-      localised_name = { "", { "technology-name.solar-energy" }, " 3" },
-      localised_description = { "technology-description.solar-energy" },
-      icon = "__base__/graphics/technology/solar-energy.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-solar-panel-small-3",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-solar-panel-3",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-solar-panel-large-3",
-        },
-      },
-      prerequisites = {
-        "bob-solar-energy-2",
-        "processing-unit",
-        "production-science-pack",
-      },
-      unit = {
-        count = 250,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "a-h-c-c",
-    },
-  })
+if not settings.startup['bobmods-power-solar'].value then return end
+local electric = require('prototypes.technology.electric')
+local panels = require('prototypes.solar-series')
+local additions = {}
+for tier = 2, 3 do
+  local recipes = {}
+  for size = 1, #panels.areas do recipes[size] = panels.name(tier, size) end
+  additions[#additions + 1] = electric{
+    name = panels.owner(tier), icon = 'solar-energy',
+    title = {'', {'technology-name.solar-energy'}, ' ' .. tier}, description = {'technology-description.solar-energy'},
+    recipes = recipes, parents = {panels.owner(tier - 1), panels.circuits[tier],
+      tier == 2 and 'chemical-science-pack' or 'production-science-pack'},
+    count = 250, packs = tier + 1, order = tier == 2 and 'a-h-c-b' or 'a-h-c-c',
+  }
 end
+data:extend(additions)

@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Changes:
+    - Removed the unused energy parser and empty lookup table from the fluid update pass.
+    - Removed 24 obsolete low-resolution boiler and generator images. All directional HR sheets and shadows remain.
+    - Define the diesel generator's four directional pictures directly. Apply fuel defaults only to the five named fluids without overriding existing values.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Paranoidal: remove the obsolete wind-turbine-2 item, recipe, entity and their dedicated graphics. The boilers and other generators remain.
   Locale:

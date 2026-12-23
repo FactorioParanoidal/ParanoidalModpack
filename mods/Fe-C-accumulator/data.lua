@@ -13,7 +13,7 @@ data:extend({
 				recipe = "fe-c-accumulator",
 			},
 		},
-		-- prerequisites will be added in data-updates if bob-electricity exists
+		-- Optional Bob gate in data-updates; the pack adds its own electricity gate.
 		unit = {
 			count = 10,
 			ingredients = {
@@ -32,12 +32,11 @@ data:extend({
 		icon = "__Fe-C-accumulator__/graphics/accumulator.png",
 		icon_size = 128,
 		flags = { "placeable-neutral", "player-creation" },
-		minable = { hardness = 0.2, mining_time = 0.5, result = "fe-c-accumulator" },
+		minable = { mining_time = 0.5, result = "fe-c-accumulator" },
 		max_health = 100,
 		corpse = "accumulator-remnants",
 		collision_box = { { -0.9, -0.9 }, { 0.9, 0.9 } },
 		selection_box = { { -1, -1 }, { 1, 1 } },
-		--damaged_trigger_effect = hit_effects.rock(),
 		drawing_box = { { -1, -1.5 }, { 1, 1 } },
 		energy_source = {
 			type = "electric",
@@ -71,7 +70,7 @@ data:extend({
 			max_sounds_per_type = 5,
 		},
 
-		circuit_connector = circuit_connector_definitions["accumulator"],
+		circuit_connector = table.deepcopy(circuit_connector_definitions["accumulator"]),
 		circuit_wire_max_distance = default_circuit_wire_max_distance,
 
 		default_output_signal = { type = "virtual", name = "signal-A" },
@@ -84,7 +83,6 @@ data:extend({
 		name = "fe-c-accumulator",
 		icon = "__Fe-C-accumulator__/graphics/accumulator_icon.png",
 		icon_size = 128,
-		-- flags = {"goes-to-quickbar"},
 		subgroup = "energy",
 		order = "e[accumulator]-a[bccumulator]",
 		place_result = "fe-c-accumulator",

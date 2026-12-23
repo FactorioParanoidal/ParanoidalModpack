@@ -1,80 +1,20 @@
-if settings.startup["bobmods-power-accumulators"].value == true then
-  data:extend({
-    {
-      type = "technology",
-      name = "bob-electric-energy-accumulators-2",
-      localised_name = { "", { "technology-name.electric-energy-accumulators-1" }, " 2" },
-      localised_description = { "technology-description.electric-energy-accumulators" },
-      icon = "__base__/graphics/technology/electric-energy-acumulators.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-large-accumulator-2",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-fast-accumulator-2",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-slow-accumulator-2",
-        },
-      },
-      prerequisites = {
-        "electric-energy-accumulators",
-        "advanced-circuit",
-        "chemical-science-pack",
-      },
-      unit = {
-        count = 200,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "c-e-a-2",
-    },
-
-    {
-      type = "technology",
-      name = "bob-electric-energy-accumulators-3",
-      localised_name = { "", { "technology-name.electric-energy-accumulators-1" }, " 3" },
-      localised_description = { "technology-description.electric-energy-accumulators" },
-      icon = "__base__/graphics/technology/electric-energy-acumulators.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-large-accumulator-3",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-fast-accumulator-3",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-slow-accumulator-3",
-        },
-      },
-      prerequisites = {
-        "bob-electric-energy-accumulators-2",
-        "processing-unit",
-        "production-science-pack",
-      },
-      unit = {
-        count = 250,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "c-e-a-3",
-    },
-  })
+if not settings.startup['bobmods-power-accumulators'].value then return end
+local electric = require('prototypes.technology.electric')
+local series = require('prototypes.accumulator-series')
+local parent, additions = 'electric-energy-accumulators', {}
+for tier = 2, 3 do
+  local name = 'bob-electric-energy-accumulators-' .. tier
+  local recipes = {}
+  for i, row in ipairs(series) do recipes[i] = series.name(row, tier) end
+  additions[#additions + 1] = electric{
+    name = name, icon = 'electric-energy-acumulators',
+    title = {'', {'?', {'technology-name.electric-energy-accumulators-1'},
+      {'technology-name.electric-energy-accumulators'}, {'entity-name.accumulator'}}, ' ' .. tier},
+    description = {'technology-description.electric-energy-accumulators'}, recipes = recipes,
+    parents = {parent, tier == 2 and 'advanced-circuit' or 'processing-unit',
+      tier == 2 and 'chemical-science-pack' or 'production-science-pack'},
+    count = tier == 2 and 200 or 250, packs = tier + 1, order = 'c-e-a-' .. tier,
+  }
+  parent = name
 end
+data:extend(additions)

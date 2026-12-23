@@ -1,44 +1,12 @@
-if settings.startup["bobmods-power-steam"].value == true then
-  data:extend({
-    {
-      type = "recipe",
-      name = "steam-turbine",
-      enabled = false,
-      energy_required = 3,
-      ingredients = {
-        { type = "item", name = "bob-steam-engine-3", amount = 1 },
-        { type = "item", name = "electronic-circuit", amount = 5 },
-        { type = "item", name = "copper-plate", amount = 25 },
-        { type = "item", name = "iron-gear-wheel", amount = 20 },
-      },
-      results = { { type = "item", name = "steam-turbine", amount = 1 } },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-steam-turbine-2",
-      enabled = false,
-      energy_required = 3,
-      ingredients = {
-        { type = "item", name = "steam-turbine", amount = 1 },
-        { type = "item", name = "advanced-circuit", amount = 5 },
-        { type = "item", name = "steel-plate", amount = 25 },
-        { type = "item", name = "iron-gear-wheel", amount = 25 },
-      },
-      results = { { type = "item", name = "bob-steam-turbine-2", amount = 1 } },
-    },
-    {
-      type = "recipe",
-      name = "bob-steam-turbine-3",
-      enabled = false,
-      energy_required = 3,
-      ingredients = {
-        { type = "item", name = "bob-steam-turbine-2", amount = 1 },
-        { type = "item", name = "processing-unit", amount = 5 },
-        { type = "item", name = "steel-plate", amount = 25 },
-        { type = "item", name = "iron-gear-wheel", amount = 25 },
-      },
-      results = { { type = "item", name = "bob-steam-turbine-3", amount = 1 } },
-    },
-  })
+if not settings.startup["bobmods-power-steam"].value then return end
+local steam = require("prototypes.steam-series")
+local bills = require("prototypes.recipe.steam-bills")
+local electronics = {"electronic-circuit", "advanced-circuit", "processing-unit"}
+local item, recipes = bills.item, {}
+for tier, name in ipairs(steam.turbines) do
+  recipes[tier] = bills.recipe(name, {
+    item(tier == 1 and steam.engines[3] or steam.turbines[tier - 1]), item(electronics[tier], 5),
+    item(tier == 1 and "copper-plate" or "steel-plate", 25), item("iron-gear-wheel", tier == 1 and 20 or 25),
+  }, 3)
 end
+data:extend(recipes)

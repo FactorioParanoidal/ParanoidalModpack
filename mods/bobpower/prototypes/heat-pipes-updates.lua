@@ -1,53 +1,18 @@
---[[
-Heat Pipe 1
-Structure: Steel
-Conductor: Copper
+local series = require("prototypes.heat-series")
+local startup = settings.startup
+if not (startup["bobmods-power-steam"].value or startup["bobmods-power-nuclear"].value
+    or startup["bobmods-power-heatsources"].value) then return end
 
-Heat Pipe 2
-Structure: Nickel
-Conductor: Aluminium
-
-Heat Pipe 3
-Structure: Invar
-Conductor: Silver
-
-Heat Pipe 4
-Structure: Tungsten
-Conductor: Gold
---]]
-
-if
-  settings.startup["bobmods-power-steam"].value == true
-  or settings.startup["bobmods-power-nuclear"].value == true
-  or settings.startup["bobmods-power-heatsources"].value == true
-then
-  if data.raw.item["bob-nickel-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-pipe-2", "steel-plate", "bob-nickel-plate")
-    bobmods.lib.tech.add_prerequisite("bob-heat-pipe-2", "bob-nickel-processing")
+local function substitute(name, original, material)
+  local item, technology = material[1], material[2]
+  if data.raw.item[item] and data.raw.recipe[name] and bobmods.lib.recipe.replace_ingredient(name, original, item, "item") then
+    if data.raw.technology[name] and data.raw.technology[technology] then
+      bobmods.lib.tech.add_prerequisite(name, technology)
+    end
   end
-
-  if data.raw.item["bob-aluminium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-pipe-2", "copper-plate", "bob-aluminium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-heat-pipe-2", "bob-aluminium-processing")
-  end
-
-  if data.raw.item["bob-invar-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-pipe-3", "steel-plate", "bob-invar-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-heat-pipe-3", "bob-invar-processing")
-  end
-
-  if data.raw.item["bob-silver-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-pipe-3", "copper-plate", "bob-silver-plate")
-    bobmods.lib.tech.add_prerequisite("bob-heat-pipe-3", "bob-lead-processing")
-  end
-
-  if data.raw.item["tungsten-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-pipe-4", "steel-plate", "tungsten-plate")
-    bobmods.lib.tech.add_prerequisite("bob-heat-pipe-4", "bob-tungsten-processing")
-  end
-
-  if data.raw.item["bob-gold-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-heat-pipe-4", "copper-plate", "bob-gold-plate")
-    bobmods.lib.tech.add_prerequisite("bob-heat-pipe-4", "bob-gold-processing")
-  end
+end
+for tier = 2, #series do
+  local spec = series[tier]
+  substitute(spec.name, "steel-plate", spec.structure)
+  substitute(spec.name, "copper-plate", spec.conductor)
 end

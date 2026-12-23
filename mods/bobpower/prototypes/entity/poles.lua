@@ -1,110 +1,20 @@
-if settings.startup["bobmods-power-poles"].value == true then
-  data:extend({
-    util.merge({
-      data.raw["electric-pole"]["medium-electric-pole"],
-      {
-        name = "bob-medium-electric-pole-2",
-        minable = { result = "bob-medium-electric-pole-2" },
-        max_health = 150,
-        maximum_wire_distance = 11,
-        supply_area_distance = 4.5,
-      },
-    }),
-
-    util.merge({
-      data.raw["electric-pole"]["medium-electric-pole"],
-      {
-        name = "bob-medium-electric-pole-3",
-        minable = { result = "bob-medium-electric-pole-3" },
-        max_health = 200,
-        maximum_wire_distance = 13,
-        supply_area_distance = 5.5,
-      },
-    }),
-
-    util.merge({
-      data.raw["electric-pole"]["medium-electric-pole"],
-      {
-        name = "bob-medium-electric-pole-4",
-        minable = { result = "bob-medium-electric-pole-4" },
-        max_health = 250,
-        maximum_wire_distance = 15,
-        supply_area_distance = 6.5,
-      },
-    }),
-  })
-
-  data.raw["electric-pole"]["big-electric-pole"].fast_replaceable_group = "electric-pole"
-
-  data:extend({
-    util.merge({
-      data.raw["electric-pole"]["big-electric-pole"],
-      {
-        name = "bob-big-electric-pole-2",
-        minable = { result = "bob-big-electric-pole-2" },
-        max_health = 225,
-        maximum_wire_distance = 40,
-        supply_area_distance = 2,
-      },
-    }),
-
-    util.merge({
-      data.raw["electric-pole"]["big-electric-pole"],
-      {
-        name = "bob-big-electric-pole-3",
-        minable = { result = "bob-big-electric-pole-3" },
-        max_health = 300,
-        maximum_wire_distance = 50,
-        supply_area_distance = 2,
-      },
-    }),
-
-    util.merge({
-      data.raw["electric-pole"]["big-electric-pole"],
-      {
-        name = "bob-big-electric-pole-4",
-        minable = { result = "bob-big-electric-pole-4" },
-        max_health = 375,
-        maximum_wire_distance = 64,
-        supply_area_distance = 2,
-      },
-    }),
-  })
-
-  data.raw["electric-pole"]["substation"].fast_replaceable_group = "electric-pole"
-
-  data:extend({
-    util.merge({
-      data.raw["electric-pole"]["substation"],
-      {
-        name = "bob-substation-2",
-        minable = { result = "bob-substation-2" },
-        max_health = 300,
-        maximum_wire_distance = 24,
-        supply_area_distance = 12,
-      },
-    }),
-
-    util.merge({
-      data.raw["electric-pole"]["substation"],
-      {
-        name = "bob-substation-3",
-        minable = { result = "bob-substation-3" },
-        max_health = 400,
-        maximum_wire_distance = 30,
-        supply_area_distance = 15,
-      },
-    }),
-
-    util.merge({
-      data.raw["electric-pole"]["substation"],
-      {
-        name = "bob-substation-4",
-        minable = { result = "bob-substation-4" },
-        max_health = 500,
-        maximum_wire_distance = 36,
-        supply_area_distance = 18,
-      },
-    }),
-  })
+if not settings.startup['bobmods-power-poles'].value then return end
+local poles = require('prototypes.pole-series')
+local result = {}
+for _, row in ipairs(poles) do
+  local base = data.raw['electric-pole'][row.base]
+  if row.base ~= 'medium-electric-pole' then base.fast_replaceable_group = 'electric-pole' end
+  for i, rating in ipairs(row.levels) do
+    local entity = table.deepcopy(base)
+    entity.name = poles.name(row, i + 1)
+    entity.max_health, entity.maximum_wire_distance, entity.supply_area_distance = rating[1], rating[2], rating[3]
+    -- Keep the donor's mining time, effects and sound, but not another
+    -- owner's results, explicit placement item or link back to a lower tier.
+    entity.minable = entity.minable or {mining_time = 0.5}
+    entity.minable.results, entity.minable.result, entity.minable.count = nil, entity.name, nil
+    if entity.placeable_by then entity.placeable_by = {item = entity.name, count = 1} end
+    entity.next_upgrade = nil
+    result[#result + 1] = entity
+  end
 end
+data:extend(result)

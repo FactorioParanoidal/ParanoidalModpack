@@ -1,177 +1,28 @@
-if settings.startup["bobmods-power-poles"].value == true then
-  data:extend({
-    {
-      type = "technology",
-      name = "bob-electric-pole-2",
-      icon = "__base__/graphics/technology/electric-energy-distribution-1.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-medium-electric-pole-2",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-big-electric-pole-2",
-        },
-      },
-      prerequisites = {
-        "electric-energy-distribution-1",
-      },
-      unit = {
-        count = 150,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "c-e-b-2",
-    },
-
-    {
-      type = "technology",
-      name = "bob-electric-pole-3",
-      icon = "__base__/graphics/technology/electric-energy-distribution-1.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-medium-electric-pole-3",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-big-electric-pole-3",
-        },
-      },
-      prerequisites = {
-        "bob-electric-pole-2",
-        "chemical-science-pack",
-      },
-      unit = {
-        count = 200,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "c-e-b-3",
-    },
-
-    {
-      type = "technology",
-      name = "bob-electric-pole-4",
-      icon = "__base__/graphics/technology/electric-energy-distribution-1.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-medium-electric-pole-4",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-big-electric-pole-4",
-        },
-      },
-      prerequisites = {
-        "bob-electric-pole-3",
-        "production-science-pack",
-      },
-      unit = {
-        count = 250,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "c-e-b-4",
-    },
-
-    {
-      type = "technology",
-      name = "bob-electric-substation-2",
-      icon = "__base__/graphics/technology/electric-energy-distribution-2.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-substation-2",
-        },
-      },
-      prerequisites = {
-        "electric-energy-distribution-2",
-        "advanced-circuit",
-      },
-      unit = {
-        count = 300,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-        },
-        time = 45,
-      },
-      order = "c-e-c-2",
-    },
-
-    {
-      type = "technology",
-      name = "bob-electric-substation-3",
-      icon = "__base__/graphics/technology/electric-energy-distribution-2.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-substation-3",
-        },
-      },
-      prerequisites = {
-        "bob-electric-substation-2",
-        "processing-unit",
-      },
-      unit = {
-        count = 350,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-        },
-        time = 45,
-      },
-      order = "c-e-c-3",
-    },
-
-    {
-      type = "technology",
-      name = "bob-electric-substation-4",
-      icon = "__base__/graphics/technology/electric-energy-distribution-2.png",
-      icon_size = 256,
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-substation-4",
-        },
-      },
-      prerequisites = {
-        "bob-electric-substation-3",
-        "production-science-pack",
-      },
-      unit = {
-        count = 400,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-        },
-        time = 45,
-      },
-      order = "c-e-c-4",
-    },
-  })
+if not settings.startup['bobmods-power-poles'].value then return end
+local poles = require('prototypes.pole-series')
+local electric = require('prototypes.technology.electric')
+local additions = {}
+for distribution = 1, 2 do
+  local station = distribution == 2
+  local base = 'electric-energy-distribution-' .. distribution
+  local stem = station and 'bob-electric-substation-' or 'bob-electric-pole-'
+  local parent = base
+  for tier = 2, 4 do
+    local recipes = {}
+    for _, row in ipairs(poles) do
+      if (row.base == 'substation') == station then recipes[#recipes + 1] = poles.name(row, tier) end
+    end
+    local parents = {parent}
+    if tier == 4 then parents[2] = 'production-science-pack'
+    elseif tier == 3 then parents[2] = station and 'processing-unit' or 'chemical-science-pack'
+    elseif station then parents[2] = 'advanced-circuit' end
+    local name = stem .. tier
+    additions[#additions + 1] = electric{
+      name = name, icon = base, parents = parents, recipes = recipes,
+      count = (station and 200 or 50) + tier * 50, seconds = station and 45 or 30,
+      packs = station and math.max(3, tier) or tier, order = (station and 'c-e-c-' or 'c-e-b-') .. tier,
+    }
+    parent = name
+  end
 end
+data:extend(additions)
