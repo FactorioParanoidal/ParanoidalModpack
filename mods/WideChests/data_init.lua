@@ -248,9 +248,8 @@ local setting_value_to_enabled_flags = {
 --- @param segments_data segments_data
 function MergingChests.create_mergeable_chest(entity_data, segments_data)
     local setting = settings.startup[MergingChests.chest_specific_setting_name(MergingChests.setting_names.mergeable_chest, entity_data.chest_name)]
-    local enable_chest, enable_warehouse, enable_trashdump = table.unpack(
-        setting_value_to_enabled_flags[setting and setting.value or 'none']
-    )
+    local modes = setting and setting_value_to_enabled_flags[setting.value]
+    local enable_chest, enable_warehouse, enable_trashdump = table.unpack(modes or setting_value_to_enabled_flags.none)
 
 	if setting and MergingChests.is_mod_active(MergingChests.all_types_mod_name) then
 		enable_chest = true
@@ -270,7 +269,11 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 		end
 	end
 
-	for width = 2, math.min(mod_settings.max_width, mod_settings.max_area) do
+	local make_rectangles = (enable_warehouse and segments_data.warehouse_segments)
+		or (enable_trashdump and segments_data.trashdump_segments)
+	local max_width = (make_rectangles or (enable_chest and segments_data.wide_segments))
+		and math.min(mod_settings.max_width, mod_settings.max_area) or 1
+	for width = 2, max_width do
 		if enable_chest and segments_data.wide_segments then
 			if MergingChests.is_size_allowed(width, 1, entity_data.chest_name) then
 				data:extend({ create_wide_chest_entity(entity_data, segments_data.wide_segments, width) })
@@ -279,7 +282,7 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 		end
 
 		-- Larger heights at this width cannot pass the area check, even with a wildcard whitelist.
-		local max_height = math.min(mod_settings.max_height, math.floor(mod_settings.max_area / width))
+		local max_height = make_rectangles and math.min(mod_settings.max_height, math.floor(mod_settings.max_area / width)) or 1
 		for height = 2, max_height do
 			if MergingChests.is_size_allowed(width, height, entity_data.chest_name) then
 				if enable_trashdump and width > mod_settings.warehouse_threshold and height > mod_settings.warehouse_threshold and segments_data.trashdump_segments then
@@ -293,11 +296,11 @@ function MergingChests.create_mergeable_chest(entity_data, segments_data)
 		end
 	end
 
-	if enable_chest or enable_warehouse or enable_trashdump then
+	if max_area > 0 then
 		table.insert(data.raw['selection-tool'][MergingChests.merge_selection_tool_name].select.entity_filters, entity_data.chest_name)
 		-- Standalone chests use their own inventory settings and leave item stack sizes alone.
 		-- The pack provider consumes this area constraint in its later stack-size pass.
-		if max_area > 0 and mods["paranoidal-stack-sizes"] then
+		if mods["paranoidal-stack-sizes"] then
 			require("__paranoidal-stack-sizes__/requests").minimum("item", entity_data.chest_name, max_area, "wide-chests-area")
 		end
 	end
@@ -313,6 +316,10 @@ function MergingChests.set_next_upgrade_of(type, chest_name, next_upgrade)
 			local name, width, height = MergingChests.get_merged_chest_info(prototype.name)
 			if name == chest_name and width and height then
 				local merged_upgrade_name = MergingChests.get_merged_chest_name(next_upgrade, width, height)
+				-- A warehouse-only material can still generate large rectangles above the dump threshold.
+				if width > 1 and height > 1 and not data.raw[type][merged_upgrade_name] then
+					merged_upgrade_name = MergingChests.get_warehouse_name(next_upgrade, width, height)
+				end
 				if data.raw[type][merged_upgrade_name] then
 					prototype.next_upgrade = merged_upgrade_name
 				end

@@ -34,6 +34,13 @@ Date: 2026-11-01
     - Reuse atlas filenames and sheet offsets at startup without changing sprite IDs, raw dimensions or colours.
     - Bound sprite-name caches per open view and index single cells by their widget. Release Mosaic tiers with the view, compute seed addresses directly, and cache power levels only at the current demand.
   Bugfixes:
+    - Carry rounding remainders through fluid transfers, mining, packing and cloning so a small transfer is not lost against a large stored volume. Keep the existing dust threshold and lower-temperature rule.
+    - Do not overwrite a different damaged shell in the mining buffer just because it is the last one of the same name and quality. Keep ambiguous payloads for manual recovery.
+    - Stop opening an item or fluid panel when an open event has already replaced it. Keep the new target's pending registration.
+    - Retain malformed packed balances without a material or a readable amount for manual recovery. Keep old empty locks and fractional fluid amounts.
+    - Limit numeric deposits before moving stacks, reserve the specific mined shell during packing, and retain conflicting payloads for manual recovery.
+    - Keep the original deep balance when a native tank refuses its filter. Pause exchange, retry the resolved fluid name and show the blockage in the window.
+    - Report missing explicit quality tiers and retire unclaimed cloned helpers after the clone batch.
     - Track item and quality rename epochs on packed units as well as fluid renames. Reapply the locked storage filter independently of power.
     - Drop obsolete windows on force changes and respect the tank's native filter decision when assigning a new fluid.
     - Keep worn or instance-bearing items out of numeric storage and archive transfers; leave physical stacks intact for recovery.

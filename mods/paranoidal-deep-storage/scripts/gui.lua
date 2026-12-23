@@ -184,6 +184,8 @@ local function update_power_and_status(content_flow, view, unit, s)
 	local key, icon, detail
 	if unit.archive_job then key, icon = "pds-archive-working", YELLOW
 	elseif marked then key, icon = "marked-for-deconstruction", NOT_WORKING
+	elseif unit.filter_blocked then key, icon = "pds-filter-blocked", NOT_WORKING
+	elseif not s.is_fluid and s.proto and shared.item_room(unit) <= s.physical then key, icon = "pds-count-limit", YELLOW
 	elseif energy == 0 then key, icon = "no-power", NOT_WORKING
 	elseif not s.proto then
 		key, icon = s.is_fluid and "no-input-fluid" or "no-input-item", NOT_WORKING
@@ -369,7 +371,7 @@ local function update_item_gui(player, gui, force, pass)
 
 		local io_flow = content_flow.io_flow
 		local free = not unit_data.archive_job
-		present(view, "insert", io_flow, "mu_bulk_insert", "enabled", access and free and not unit_data.output_only)
+		present(view, "insert", io_flow, "mu_bulk_insert", "enabled", access and free and not unit_data.output_only and shared.item_room(unit_data) > s.physical)
 		present(view, "extract", io_flow, "mu_bulk_extract", "enabled", access and free)
 		local reset = total == 0 and not unit_data.archive_guard and item_empty(unit_data, s)
 		if view.reset ~= reset then
@@ -407,6 +409,16 @@ populate_item_gui = function(root, entity, player)
 	finish_layout(body,false)
 end
 
+-- Assigning opened can synchronously hand focus to a different target or
+-- retire this very frame. Only the surviving owner may update the view.
+local function focus_screen(player, root, views)
+	player.opened = root
+	if not root.valid then return end
+	if player.opened ~= root then destroy_view(views, player, root); return end
+	root.force_auto_center()
+	return root
+end
+
 local function build_item_gui(player, entity)
 	item_views[player.index] = nil
 	local logistic = is_logistic(entity.name)
@@ -415,7 +427,7 @@ local function build_item_gui(player, entity)
 		anchor=logistic and {gui=defines.relative_gui_type.container_gui, position=defines.relative_gui_position.right} or nil,
 		tags={unit_number=entity.unit_number, logistic=logistic, screen=not logistic}}
 	populate_item_gui(root,entity,player)
-	if not logistic then player.opened=root; root.force_auto_center() end
+	if not logistic then return focus_screen(player, root, item_views) end
 	return root
 end
 
@@ -442,7 +454,9 @@ local function bulk_io(player, element, event)
 
 	if element.name == "mu_bulk_insert" then
 		if unit_data.output_only then return end
-		unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, count)
+		local room = shared.item_room(unit_data) - item_unit.inventory_count(unit_data)
+		if room <= 0 then return end
+		unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, math.min(count, room))
 	elseif not unit_data.output_only then
 		-- Numeric stock first. Wear in the physical buffer is kept for native recovery.
 		local bank = math.min(count, unit_data.count)
@@ -499,8 +513,9 @@ local function prime_unit(player, element)
 	end
 
 	local name, quality, count = stack.name, stack.quality.name, stack.count
-	stack.clear()
+	if count > shared.item_room(unit_data) then return end
 	item_unit.lock(unit_data, name, quality)
+	stack.clear()
 	unit_data.count = unit_data.count + count
 	item_unit.update(unit_data, unit_number, true)
 end
@@ -518,6 +533,7 @@ local function open_item_gui(player, entity)
 	local old = item_root(player)
 	if old then destroy_view(item_views, player, old) end
 	local root = build_item_gui(player, entity)
+	if not root then return end
 	update_item_gui(player, root)
 	if root.valid then mark_open(player) end
 end
@@ -611,9 +627,7 @@ local function build_fluid_gui(player, entity)
 	fluid_views[player.index] = nil
 	local root = player.gui.screen.add {type = "frame", name = FLUID_GUI, direction = "vertical"}
 	populate_fluid_gui(root, entity, player)
-	player.opened = root
-	root.force_auto_center()
-	return root
+	return focus_screen(player, root, fluid_views)
 end
 
 local function get_fluid_unit(player, element)
@@ -640,6 +654,7 @@ local function open_fluid_gui(player, entity)
 	local old = player.gui.screen[FLUID_GUI]
 	if old then destroy_view(fluid_views, player, old) end
 	local root = build_fluid_gui(player, entity)
+	if not root then return end
 	update_fluid_gui(player, root)
 	if root.valid then mark_open(player) end
 end
@@ -679,7 +694,9 @@ local function refresh_player(player, pass)
 	local item_open, fluid_open = item_gui ~= nil and item_gui.valid, fluid_gui ~= nil and fluid_gui.valid
 	if not item_open then item_views[player.index] = nil end
 	if not fluid_open then fluid_views[player.index] = nil end
-	return item_open or fluid_open
+	-- A nested open can defer adoption of a second, not yet registered body.
+	local next_target = storage.open_guis[player.index]
+	return item_open or fluid_open or (next_target and next_target ~= true and next_target.valid and player.opened == next_target)
 end
 
 local function active_gui(player)

@@ -13,6 +13,24 @@ M.update_slots = 4
 M.buffer_slots = 300
 -- Stacks kept in the chest of the plain unit for inserters; the rest lives in the counter.
 M.comfortable_slots = 150
+-- The active and cold counters share a single exact integer range: mining joins them in one tag.
+M.max_item_count = 2^53 - 1
+function M.item_room(unit)
+	return math.max(0, M.max_item_count - (unit.archive and unit.archive.count or 0) - unit.count)
+end
+
+-- Keep an unrepresentable imported party separate rather than rounding it or issuing a partial copy.
+function M.retain_stock(entity, payload, reason)
+	local conflicts = storage.pds_stock_conflicts or {}
+	storage.pds_stock_conflicts = conflicts
+	local id = entity.unit_number
+	local list = conflicts[id] or {}
+	conflicts[id] = list
+	list[#list+1] = {surface=entity.surface.name, position=entity.position, payload=payload, reason=reason}
+	log("Memory unit "..id..": "..reason.."; retained in storage.pds_stock_conflicts")
+	game.print{"mod-gui.memory-stock-conflict", id}
+end
+
 -- Fluid amounts below this are treated as empty (float dust of remove/insert).
 M.epsilon = 0.001
 
@@ -240,6 +258,27 @@ function M.attach_combinator(unit_data, name, position)
 	unit_data.previous_total = nil
 end
 
+-- A helper may arrive before its body. Let all same-tick clone handlers attach their parts first.
+local function defer_part(part)
+	local pending = storage.pds_pending_parts or {}
+	storage.pds_pending_parts = pending
+	pending[part.unit_number] = {entity=part, tick=game.tick}
+end
+
+function M.retire_unclaimed_parts(tick)
+	local pending = storage.pds_pending_parts
+	if not pending then return end
+	index_parts()
+	for number, entry in pairs(pending) do
+		if entry.tick < tick then
+			local part = entry.entity
+			if part.valid and not claims[number] then part.destroy() end
+			pending[number] = nil
+		end
+	end
+	if not next(pending) then storage.pds_pending_parts = nil end
+end
+
 function M.adopt_cloned_part(kind, units, source, destination, position)
 	index_parts()
 	if claims[destination.unit_number] then return end
@@ -251,22 +290,22 @@ function M.adopt_cloned_part(kind, units, source, destination, position)
 		if centered(body, x, y) then
 			local id = body.unit_number
 			receiver = units[id]
-			if not receiver then return end -- body not registered yet: leave clone for first attachment
+			if not receiver then return defer_part(destination) end -- body not registered yet
 			count = count + 1
 			local donor = donors and units[donors[id]]
 			if donor and donor[field] == source then
-				if matched then return end -- two cloned bodies do not establish a unique owner
+				if matched then return defer_part(destination) end -- ambiguous ownership
 				matched = receiver
 			end
 			if not (receiver[field] and receiver[field].valid) then missing, needs_part = missing + 1, receiver end
 		end
 	end
-	if count == 0 then return end -- helper cloned first
+	if count == 0 then return defer_part(destination) end -- helper cloned first
 	if matched then
 		receiver = matched
 		donors[receiver.entity.unit_number] = nil
 	elseif missing == 1 then receiver = needs_part
-	elseif missing > 1 then return -- normal repair can adopt an unclaimed part
+	elseif missing > 1 then return defer_part(destination)
 	else destination.destroy(); return end -- a helper alone may never replace a healthy owner's wires
 	destination.destructible = false
 	replace_part(receiver, field, destination)
@@ -580,23 +619,39 @@ local function preserve_conflict(entity, packed, reason)
 	game.print({"mod-gui.memory-packing-conflict", entity.unit_number})
 end
 
+local function mined_shell(entity, buffer, packed)
+	-- A single remaining namesake can be cargo if another handler already
+	-- took the mined shell. Do not overwrite an item of different health.
+	for i = 1, #buffer do
+		local stack = buffer[i]
+		if stack.valid_for_read and stack.name == entity.name and stack.quality.name == packed.quality
+			and math.abs(stack.health - packed.health) < 1e-6 then return stack end
+	end
+end
+
 function M.pack_mined(entity, buffer, packed)
-	local ordinary = {name = entity.name, quality = packed.quality}
-	local shell = buffer.find_item_stack(ordinary)
-	if not shell then return preserve_conflict(entity, packed, "missing mined shell") end
+	local shell = mined_shell(entity, buffer, packed)
+	if not shell then return preserve_conflict(entity, packed, "missing or ambiguous mined shell") end
 	-- Replacing a singleton needs no spare slot and leaves unrelated mining products alone.
 	if shell.count == 1 and shell.can_set_stack(packed) and shell.set_stack(packed) then return end
-	-- A stack of ordinary units must lose exactly one, and only AFTER delivery.
-	if buffer.insert(packed) ~= 1 then
-		if entity.surface.platform or #entity.surface.spill_item_stack{
+	-- Reserve exactly one shell before delivery. A name-only remove could pick a different stack or fail
+	-- after the packed item was already issued. A refused delivery returns the original native instance.
+	local reserved = game.create_inventory(1)
+	if not reserved[1].transfer_stack(shell, 1) then
+		M.preserve_overflow(entity, reserved)
+		return preserve_conflict(entity, packed, "cannot reserve mined shell")
+	end
+	local delivered = buffer.insert(packed) == 1
+	if not delivered and not entity.surface.platform then
+		delivered = #entity.surface.spill_item_stack{
 			position = entity.position, stack = packed, enable_looted = true,
 			allow_belts = false, use_start_position_on_failure = true,
-		} == 0 then return preserve_conflict(entity, packed, "delivery refused") end
+		} > 0
 	end
-	if buffer.remove{name = ordinary.name, quality = ordinary.quality, count = 1} ~= 1 then
-		-- The payload is already delivered. Never spill or issue it a second time.
-		log("Memory storage " .. entity.unit_number .. ": packed item delivered; mined shell no longer in buffer")
-	end
+	if delivered then reserved.destroy(); return end
+	buffer.transfer_from_stack(reserved[1])
+	M.preserve_overflow(entity, reserved)
+	return preserve_conflict(entity, packed, "delivery refused")
 end
 
 -- ConfigurationChangedData already maps each old name to its final name in
@@ -607,10 +662,22 @@ function M.revision(kind)
 	return history and #history or 0
 end
 
+-- A legacy lock without a count is empty. A supplied but unreadable
+-- balance must stay distinguishable from an empty lock for both kinds.
 function M.packed_amount(value)
+	if value == nil then return 0 end
 	local count = tonumber(value)
-	if not count or count ~= count or count < 0 or count == math.huge then return 0 end
+	if not count or count ~= count or count < 0 or count == math.huge then return nil end
 	return count
+end
+
+function M.restore_packed(kind, unit, tags)
+	if not tags then return end
+	if type(tags.name) ~= "string" or tags.name == "" then
+		if tags.count ~= nil then M.retain_stock(unit.entity, tags, "packed balance without a material") end
+		return
+	end
+	kind.restore_from_tags(unit, tags)
 end
 
 -- Rename tables collected from configuration changes: old name -> new name, false if removed.

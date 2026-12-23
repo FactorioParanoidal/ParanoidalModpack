@@ -121,7 +121,7 @@ function M.set_filter(unit_data, matches)
 			local stack = inventory[i]
 			if stack.valid_for_read and (stack.name ~= item or stack.quality.name ~= quality) and not shared.spill_stack(entity, stack) then
 				overflow = overflow or game.create_inventory(#inventory)
-				if overflow[i].set_stack(stack) then stack.clear() end
+				overflow[i].transfer_stack(stack)
 			end
 		end
 		inventory.set_filter(i, filter)
@@ -294,6 +294,15 @@ local function publish(unit_data, total, force)
 	if force or total ~= unit_data.previous_total then M.update_exterior(unit_data, total, force) end
 end
 
+-- Never debit a native slot for an amount the active and cold counters cannot represent together.
+local function bank(unit, inventory, requested)
+	local limit = math.min(requested, shared.item_room(unit))
+	if limit <= 0 then return 0 end
+	local moved = shared.move_storable(inventory, unit.item, unit.quality, limit)
+	unit.count = unit.count + moved
+	return moved
+end
+
 function M.update(unit_data, unit_number, force)
 	if not M.ensure_valid(unit_data, unit_number) then return end
 	-- The native storage filter is independent of power and archive exchange.
@@ -331,8 +340,7 @@ function M.update(unit_data, unit_number, force)
 
 	if inventory_count > comfortable then
 		if not unit_data.output_only then
-			local removed = shared.move_storable(inventory, item, quality, inventory_count - comfortable)
-			unit_data.count = unit_data.count + removed
+			local removed = bank(unit_data, inventory, inventory_count - comfortable)
 			inventory_count = inventory_count - removed
 			moved = removed > 0
 		end
@@ -379,12 +387,11 @@ function M.fix_buffer_size(unit_data)
 		return
 	end
 
-	local item, quality = unit_data.item, unit_data.quality
-	local to_counter = item and not unit_data.output_only
+	local to_counter = unit_data.item and not unit_data.output_only
 	if to_counter then
 		local excess = M.inventory_count(unit_data) - unit_data.comfortable
 		if excess > 0 then
-			unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, excess)
+			bank(unit_data, inventory, excess)
 		end
 	end
 	inventory.sort_and_merge()
@@ -392,16 +399,10 @@ function M.fix_buffer_size(unit_data)
 	local overflow = game.create_inventory(size)
 	resize_chest(unit_data, overflow)
 
+	if to_counter then bank(unit_data, overflow, shared.item_room(unit_data)) end
 	for i = 1, #overflow do
 		local stack = overflow[i]
-		if stack.valid_for_read then
-			if to_counter and stack.name == item and stack.quality.name == quality and shared.storable_stack(stack) then
-				unit_data.count = unit_data.count + stack.count
-				stack.clear()
-			else
-				shared.spill_stack(entity, stack)
-			end
-		end
+		if stack.valid_for_read then shared.spill_stack(entity, stack) end
 	end
 	shared.preserve_overflow(entity, overflow)
 end
@@ -409,15 +410,21 @@ end
 -- Contents of a packed unit (or of a unit taken over from deep-storage-unit). Renamed items follow
 -- recorded migrations.
 function M.restore_from_tags(unit_data, tags)
-	local count = math.floor(shared.packed_amount(tags.count))
+	local count = shared.packed_amount(tags.count)
+	if not count or count > shared.item_room(unit_data) or count % 1 ~= 0 then
+		return shared.retain_stock(unit_data.entity, tags, "invalid or inexact packed count")
+	end
 	local item = shared.resolve("item", tags.name, item_exists, tags.pds_item_revision)
 	if not item then
 		game.print {"mod-gui.migrated-item", shared.compactify(count), tags.name}
 		return
 	end
-	local quality = shared.resolve("quality", tags.quality or "normal", quality_exists, tags.pds_quality_revision) or "normal"
-	M.lock(unit_data, item, quality)
-	unit_data.count = count
+	local quality = tags.quality and shared.resolve("quality", tags.quality, quality_exists, tags.pds_quality_revision)
+	if tags.quality and not quality then
+		game.print{"mod-gui.memory-removed-quality", unit_data.entity.unit_number, tostring(tags.quality)}
+	end
+	M.lock(unit_data, item, quality or "normal")
+	unit_data.count = unit_data.count + count
 end
 
 -- Brings the unit up to date: power, exterior, item detection.
@@ -449,7 +456,7 @@ end
 function M.register(entity, tags)
 	local unit_data = new_record(entity)
 	M.fix_buffer_size(unit_data)
-	if tags and tags.name then M.restore_from_tags(unit_data, tags) end
+	shared.restore_packed(M, unit_data, tags)
 	M.refresh(unit_data, entity.unit_number)
 	return unit_data
 end
@@ -474,9 +481,9 @@ function M.migrate(unit_number, unit_data, item_revision, quality_revision)
 	if unit_data.item then
 		local item = shared.resolve("item", unit_data.item, item_exists, item_revision)
 		if item then
-			local quality = shared.resolve("quality", unit_data.quality or "normal", quality_exists, quality_revision)
+			local quality = unit_data.quality and shared.resolve("quality", unit_data.quality, quality_exists, quality_revision)
 			if not quality then
-				log("memory unit " .. unit_number .. ": quality " .. tostring(unit_data.quality) .. " removed, contents kept as normal")
+				if unit_data.quality then game.print{"mod-gui.memory-removed-quality", unit_number, tostring(unit_data.quality)} end
 				quality = "normal"
 			end
 			local old_item, old_quality = unit_data.item, unit_data.quality
@@ -505,11 +512,17 @@ function M.on_cloned(source, destination)
 			-- No archived or frozen party follows a clone. Ordinary active
 			-- stock keeps its pre-archive clone behaviour.
 			archive.clone_buffer(source_data, unit_data)
-			if not source_data.archive_job then
-				-- Early observation may already have moved physical surplus here.
-				unit_data.count = unit_data.count + source_data.count
+			local same = unit_data.count == 0 or (source_data.item == unit_data.item and source_data.quality == unit_data.quality)
+			if not source_data.archive_job and source_data.count > 0 then
+				-- Early observation may already have moved physical surplus here. Don't relabel it.
+				if same and source_data.count <= shared.item_room(unit_data) then
+					unit_data.count = unit_data.count + source_data.count
+				else
+					shared.retain_stock(destination, {name=source_data.item, quality=source_data.quality, count=source_data.count},
+						"cloned stock conflicts with the destination balance")
+				end
 			end
-			if source_data.item then M.lock(unit_data, source_data.item, source_data.quality) end
+			if same and source_data.item then M.lock(unit_data, source_data.item, source_data.quality) end
 		end
 		M.fix_buffer_size(unit_data)
 		M.refresh(unit_data, destination.unit_number)
@@ -529,7 +542,12 @@ function M.pack(unit_data, entity, buffer)
 	local item = unit_data.item
 	-- If an event supplies a mining buffer, use the ordinary packed item
 	-- for both parties. Script-raised destruction has no mining buffer.
-	local count = (unit_data.count or 0) + (unit_data.archive and unit_data.archive.count or 0)
+	local cold = unit_data.archive and unit_data.archive.count or 0
+	if unit_data.count > shared.max_item_count - cold then
+		return shared.retain_stock(entity, {name=item, quality=unit_data.quality, active=unit_data.count, cold=cold},
+			"combined mined count is outside the exact range")
+	end
+	local count = unit_data.count + cold
 	if not (buffer and item and count > 0) then return end
 
 	shared.pack_mined(entity, buffer, {
@@ -554,12 +572,8 @@ function M.pre_mined(unit_data)
 	local item = unit_data.item
 	if not item or unit_data.output_only then return end
 
-	local inventory = unit_data.inventory
-	local quality = unit_data.quality
 	local in_inventory = M.inventory_count(unit_data)
-	if in_inventory > 0 then
-		unit_data.count = unit_data.count + shared.move_storable(inventory, item, quality, in_inventory)
-	end
+	if in_inventory > 0 then bank(unit_data, unit_data.inventory, in_inventory) end
 end
 
 archive.refresh = function(unit) M.refresh(unit, unit.entity.unit_number) end

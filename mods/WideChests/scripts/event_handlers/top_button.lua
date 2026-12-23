@@ -5,7 +5,8 @@
 --- @param event EventData.on_gui_click
 local function on_gui_click(event)
 	local element = event.element
-	if not (element and element.valid and element.name == MergingChests.top_button_name) then
+	if not (element and element.valid and element.name == MergingChests.top_button_name
+		and element.get_mod() == 'GUI_Unifyer') then
 		return
 	end
 
@@ -20,13 +21,12 @@ local function on_gui_click(event)
 		return
 	end
 
-	if not player.clear_cursor() then
-		return
-	end
-
+	if not MergingChests.can_use_tool(player) or not player.clear_cursor() or not player.valid then return end
+	-- Clearing can change the controller or let another mod supply a different cursor.
 	cursor = player.cursor_stack
-	if cursor then
-		cursor.set_stack({ name = MergingChests.merge_selection_tool_name })
+	if not cursor or cursor.valid_for_read or player.cursor_record or player.cursor_ghost then return end
+	if not cursor.set_stack({ name = MergingChests.merge_selection_tool_name, count = 1 }) then
+		MergingChests.notify(player, 'cursor-unavailable')
 	end
 end
 

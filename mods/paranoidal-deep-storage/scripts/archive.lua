@@ -5,7 +5,6 @@ local telemetry = require "scripts.telemetry"
 local M = {technology="pds-memory-archive", speed="pds-memory-archive-speed-1", auto="pds-memory-archive-auto",
 	power_name="pds-archive-workpower", busy_signal="pds-archive-busy"}
 local chest = defines.inventory.chest
-local max_count = 2^53 - 1
 local retry_delay = 300 -- game ticks, checked on the normal unit visit
 local floor, min, max = math.floor, math.min, math.max
 local handler
@@ -110,9 +109,11 @@ function M.available(unit, operation, sample)
 	-- An old cold party can become output-only after a prototype change.
 	-- Do not close a native stack carrying data into a numeric counter.
 	if unit.output_only and physical > 0 then return nil, "withdraw-native" end
+	if unit.count > shared.max_item_count - (a and a.count or 0) or physical > shared.item_room(unit) then
+		return nil, "limit"
+	end
 	local amount = unit.count + physical
 	if operation == "pack" and not (amount > 0) then return nil, "empty" end
-	if amount > max_count - (a and a.count or 0) then return nil, "limit" end
 	return true, nil, amount, physical
 end
 

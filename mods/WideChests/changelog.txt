@@ -2,9 +2,16 @@
 Version: 6.2.4
 Date: 31.5.2025
   Optimizations:
+    - Removed an unused local loop counter from initialization.
     - Keep freshly generated picture layers instead of deep-copying them again when merging plain chests without shared values or overrides.
     - Skip over-area sizes, redundant protection and damage effect copies, and single-frame animation arithmetic when generating merged chests.
     - Reuse filter checks, inventory sizes and slot readability within each filtered merge or split plan.
+  Bugfixes:
+    - Restore inventory bars after moving existing stacks. Stop replacement when the viewer leaves the selected surface, and keep recovery notices with the original force. Rotate blocked recovery pages.
+    - Refuse to join independent live networks of the same colour, deduplicate identical external endpoints by origin and separate public event arrays from the retirement order.
+    - Hold opted-in excess stacks until the sources have retired. On interruption, try the old slot, then a free unfiltered slot in the same source, then the original ground. Retain an undelivered remainder for manual recovery.
+    - Added /wide-chests-recover to retry a held overflow page on the ground at the original site. Requires the owning force and local access with the merge tool permissions.
+    - Stop interrupted selections on ownership or permission changes. Keep ordinary refusals local to a single rectangle and report recovery locations.
   Graphics:
     - Paranoidal: Recompress two PNGs losslessly.
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
@@ -21,6 +28,10 @@ Date: 31.5.2025
     - Paranoidal: chest generation registers its derived stack minimum with paranoidal-stack-sizes instead of changing the item immediately; mergeable areas and chest slot counts are unchanged.
     - Paranoidal: after 16 tiles each additional tile adds 5/12 of the usual capacity, so large merged chests differ in size instead of hitting the shared limit.
   Bugfixes:
+    - Paranoidal: use actual selector shapes for merging, splitting and blueprint rotation, including large warehouse-only rectangles. Skip empty rows as well as columns.
+    - Prepare replacements, limits, slot filters and circuit links before moving physical stacks. Notify build subscribers only after staging the complete group; keep the two remote event names and payloads.
+    - Respect force, construction permissions, pending orders and protected settings. Read ghost filters and bars from one temporary blueprint per group. Warn on aborted transfers and interrupted callbacks.
+    - Rotate entity and tile positions about the same origin. Report read-only records and missing shapes without changing the shortcut IDs.
     - Fit allowed rectangles inside larger selections and preserve physical slot filters, including empty slots, when splitting or merging real chests.
     - The old merge-room migration leaves the surface intact: its name alone does not identify who created it.
     - Mergeable chests also generate without the optional pack stack policy; when present it still receives the area minima.

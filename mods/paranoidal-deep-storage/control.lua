@@ -40,8 +40,13 @@ local function update_list(list, units, kind)
 	end
 end
 
+local sync_scheduler
 local function update_units(event)
 	shared.expire_clone_proofs(event.tick)
+	if storage.pds_pending_parts then
+		shared.retire_unclaimed_parts(event.tick)
+		if not storage.pds_pending_parts then sync_scheduler() end
+	end
 	shared.hide_due_warnings(event.tick)
 	local slot = event.tick % update_slots
 	local units, fluids = storage.units, storage.fluid_units
@@ -51,9 +56,9 @@ local function update_units(event)
 end
 
 local scheduled = false
-local function sync_scheduler()
+sync_scheduler = function()
 	local wanted = (storage.units and next(storage.units) ~= nil) or
-		(storage.fluid_units and next(storage.fluid_units) ~= nil) or false
+		(storage.fluid_units and next(storage.fluid_units) ~= nil) or storage.pds_pending_parts ~= nil
 	if wanted ~= scheduled then
 		script.on_nth_tick(shared.update_rate, wanted and update_units or nil)
 		scheduled = wanted
@@ -122,7 +127,7 @@ local function clear_ghost_tags(ghost)
 	if not (tags and (tags.name ~= nil or tags.count ~= nil)) then return end
 	tags.name, tags.count = nil, nil
 	if ghost.ghost_name == fluid_unit.name then
-		tags.temperature, tags.pds_fluid_revision = nil, nil
+		tags.temperature, tags.pds_fluid_revision, tags.pds_fluid_residual = nil, nil, nil
 	else
 		tags.quality, tags.pds_item_revision, tags.pds_quality_revision = nil, nil, nil
 	end
@@ -176,6 +181,7 @@ script.on_event(defines.events.on_entity_cloned, function(event)
 	else
 		item_unit.on_cloned(source, destination)
 	end
+	if storage.pds_pending_parts and not scheduled then sync_scheduler() end
 end, clone_filter)
 
 -- The record of a unit entity and its kind; nil if it is not ours.

@@ -209,23 +209,24 @@ end
 --- @return integer | nil width Chest width
 --- @return integer | nil height Chest height
 function MergingChests.get_merged_chest_info(merged_chest_name)
-	local chest_name, width, height
-	_, _, chest_name, width = string.find(merged_chest_name, '^'..MergingChests.mod_name..'_wide[-](.*)[-]([1-9][0-9]*)$')
+	local prefix = '^'..MergingChests.mod_name..'_'
+	local chest_name, width = merged_chest_name:match(prefix..'wide%-(.+)%-([1-9]%d*)$')
+	local height
 	if chest_name and width then
 		return chest_name, tonumber(width), 1
 	end
 
-	_, _, chest_name, height = string.find(merged_chest_name, '^'..MergingChests.mod_name..'_high[-](.*)[-]([1-9][0-9]*)$')
+	chest_name, height = merged_chest_name:match(prefix..'high%-(.+)%-([1-9]%d*)$')
 	if chest_name and height then
 		return chest_name, 1, tonumber(height)
 	end
 
-	_, _, chest_name, width, height = string.find(merged_chest_name, '^'..MergingChests.mod_name..'_(.*)[-]warehouse[-]([1-9][0-9]*)x([1-9][0-9]*)$')
+	chest_name, width, height = merged_chest_name:match(prefix..'(.+)%-warehouse%-([1-9]%d*)x([1-9]%d*)$')
 	if chest_name and width and height then
 		return chest_name, tonumber(width), tonumber(height)
 	end
 
-	_, _, chest_name, width, height = string.find(merged_chest_name, '^'..MergingChests.mod_name..'_(.*)[-]trashdump[-]([1-9][0-9]*)x([1-9][0-9]*)$')
+	chest_name, width, height = merged_chest_name:match(prefix..'(.+)%-trashdump%-([1-9]%d*)x([1-9]%d*)$')
 	if chest_name and width and height then
 		return chest_name, tonumber(width), tonumber(height)
 	end
@@ -309,7 +310,7 @@ end
 --- | LuaEntity[][]
 --- | { min_x: integer, min_y: integer, max_x: integer, max_y: integer }
 
---- @param entities LuaEntity
+--- @param entities LuaEntity[]
 --- @return Grid
 function MergingChests.entities_to_grid(entities)
 	--- @type Grid
