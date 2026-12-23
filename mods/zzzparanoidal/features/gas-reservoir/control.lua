@@ -15,7 +15,7 @@ end
 
 local function tank(entity)
 	-- player.opened can also be a GUI enum instead of a Lua object.
-	if not entity or type(entity) == "number" or entity.object_name ~= "LuaEntity" or not entity.valid then
+	if not entity or type(entity) == "number" or not entity.valid or entity.object_name ~= "LuaEntity" then
 		return false
 	end
 	local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
@@ -43,7 +43,12 @@ local function configured_gas(entity)
 end
 
 local function contents(entity)
-	return entity.get_fluid_segment_fluid(1) or entity.get_fluid(1)
+	if entity.has_fluid_segment(1) then
+		local fluid = entity.get_fluid_segment_fluid(1)
+		if fluid and fluid.amount > 0 then return fluid end
+	end
+	local local_fluid = entity.get_fluid(1)
+	if local_fluid and local_fluid.amount > 0 then return local_fluid end
 end
 
 -- Changing a tank's filter can discard incompatible contents. Check the whole
@@ -64,7 +69,14 @@ local function frame(player)
 	return player.gui.relative[frame_name]
 end
 
+local function can_choose(player, entity)
+	if not entity.operable or player.force ~= entity.force or player.controller_type == defines.controllers.spectator then return false end
+	local group = player.permission_group or game.permissions.get_group(0)
+	return group and group.allows_action(defines.input_action.set_filter)
+end
+
 local function refresh(panel, entity)
+	if not (panel.valid and entity.valid) or panel.tags.unit ~= entity.unit_number then return end
 	local filter = filter_of(entity)
 	local gas = allowed(filter) and filter or nil
 	panel[picker_name].elem_value = gas
@@ -87,7 +99,7 @@ end
 
 local function on_flushed(event)
 	local source = event.entity
-	if not source.valid then return end
+	if not (source and source.valid) then return end
 	if event.only_this_entity then
 		if tank(source) then refresh_viewers(source) end
 		return
@@ -110,7 +122,7 @@ end
 local function open_panel(player, entity)
 	local panel = frame(player)
 	if panel then panel.destroy() end
-	if not tank(entity) or entity.type == "entity-ghost" then return end
+	if not tank(entity) or entity.type == "entity-ghost" or player.opened ~= entity then return end
 	if not picker_filters then
 		local names = {}
 		local visible = prototypes.get_fluid_filtered({{filter = "hidden", invert = true}})
@@ -120,12 +132,18 @@ local function open_panel(player, entity)
 		picker_filters = {{filter = "name", name = names}}
 	end
 	panel = player.gui.relative.add({type = "frame", name = frame_name, direction = "vertical",
-		caption = {locale .. "title"}, anchor = {gui = defines.relative_gui_type.pipe_gui,
+		tags = {unit = entity.unit_number}, caption = {locale .. "title"}, anchor = {gui = defines.relative_gui_type.pipe_gui,
 		position = defines.relative_gui_position.right, names = tank_names}})
-	panel.add({type = "label", name = "status"})
+	local status = panel.add({type = "label", name = "status"})
+	status.style.single_line = false
+	status.style.maximal_width = 264
 	local picker = panel.add({type = "choose-elem-button", name = picker_name, elem_type = "fluid", style = "big_slot_button",
 		elem_filters = picker_filters, tooltip = {locale .. "picker-tooltip"}})
 	picker.style.size = 80 -- twice the native 40 px slot, in both dimensions
+	if not can_choose(player, entity) then
+		picker.enabled = false
+		picker.tooltip = {locale .. "no-access"}
+	end
 	refresh(panel, entity)
 end
 
@@ -155,13 +173,18 @@ end
 
 function M.on_pick(event)
 	local element = event.element
-	if not (element.valid and element.name == picker_name) then return end
+	if not (element and element.valid and element.name == picker_name) then return end
 	local player = game.get_player(event.player_index)
-	local panel = frame(player)
-	local entity = player.opened
+	if not player then return end
+	local panel, entity = frame(player), player.opened
 	if not (panel and panel[picker_name] == element and tank(entity) and entity.type ~= "entity-ghost") then return end
-	configure_from_event(entity, element.elem_value or false, player.index)
-	refresh(panel, entity) -- restore the current icon if the change was refused
+	if panel.tags.unit ~= entity.unit_number then open_panel(player, entity); return end
+	if not can_choose(player, entity) then
+		tell(player, "no-access")
+		open_panel(player, entity)
+	elseif not configure_from_event(entity, element.elem_value or false, player.index) then
+		refresh(panel, entity) -- success already refreshed every viewer
+	end
 end
 
 function M.on_built(event)
@@ -172,7 +195,7 @@ function M.on_built(event)
 	local gas = tag_gas(tags)
 	-- Untagged old tanks and blueprints keep the unfiltered prototype's behaviour.
 	-- New tanks already start sealed at the prototype level.
-	if gas ~= nil then configure_from_event(entity, gas) end
+	if gas ~= nil then configure_from_event(entity, gas, event.player_index) end
 end
 
 function M.on_blueprint(event)
@@ -216,12 +239,23 @@ function M.install()
 		events.script_raised_built, events.script_raised_revive}) do
 		on(event, M.on_built, filters)
 	end
-	on(events.on_entity_cloned, function(e) M.on_built({entity = e.destination}) end, filters)
+	on(events.on_entity_cloned, function(e)
+		if not tank(e.destination) then return end
+		if tank(e.source) then
+			local gas = configured_gas(e.source)
+			if gas ~= nil then configure_from_event(e.destination, gas); return end
+		end
+		M.on_built({entity = e.destination})
+	end, filters)
 	on(events.on_gui_opened, M.on_opened)
 	on(events.on_gui_closed, function(e)
-		if not tank(e.entity) then return end
-		local panel = frame(game.get_player(e.player_index))
-		if panel then panel.destroy() end
+		if e.gui_type ~= defines.gui_type.entity then return end
+		local player = game.get_player(e.player_index)
+		local panel = player and frame(player)
+		if not panel then return end
+		local current = player.opened
+		if tank(current) and current ~= e.entity and panel.tags.unit == current.unit_number then return end
+		panel.destroy()
 	end)
 	on(events.on_gui_elem_changed, M.on_pick)
 	on(events.on_player_flushed_fluid, on_flushed)
@@ -229,9 +263,8 @@ function M.install()
 	on(events.on_blueprint_settings_pasted, function(e)
 		local entity = e.entity
 		if not tank(entity) then return end
-		local tags = e.tags
-		if entity.type == "entity-ghost" then tags = entity.tags end
-		local gas = tag_gas(tags)
+		local gas = tag_gas(e.tags)
+		if gas == nil and entity.type == "entity-ghost" then gas = tag_gas(entity.tags) end
 		if gas ~= nil then configure_from_event(entity, gas, e.player_index) end
 	end)
 	on(events.on_entity_settings_pasted, function(e)

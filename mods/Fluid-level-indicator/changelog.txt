@@ -4,6 +4,10 @@ Date: 09 May 2025
   Graphics:
     - Paranoidal: Recompress 13 PNGs losslessly, including the shared display sprite sheet.
   Changes:
+    - Removed eight old MK2–MK5 icons and four superseded pipe display sprites.
+    - Removed unused pipe and player lookups and two unused references to newly created picker controls.
+    - Paranoidal: carry the target level through clones, settings paste and blueprint tags. Refresh open pickers on the same indicator and ignore stale controls.
+    - Keep a circular update queue and retire destroyed indicators by unit number. Use the tank's live capacity, colour the rounded number and rebuild a damaged display as a unit.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Remove the six unused Bob compatibility files; the active indicator and Krastorio compatibility stay unchanged.
     - Paranoidal packaging: moved the release shell script out of the distributed mod into the local development workspace.

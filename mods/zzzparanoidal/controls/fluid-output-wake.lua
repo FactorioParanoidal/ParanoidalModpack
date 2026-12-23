@@ -84,11 +84,13 @@ local function add(entity)
 	local s = state()
 	local id = entity.unit_number
 	if not id or s.set[id] then return end
-	s.set[id] = true
-	s.list[#s.list + 1] = { e = entity, u = id, s = entity.surface.index, p = entity.position }
+	local rec = {e = entity, u = id, s = entity.surface.index, p = entity.position}
+	s.set[id] = rec
+	s.list[#s.list + 1] = rec
 end
 
 function M.sync()
+	recipe_specs = {}
 	local s = { list = {}, set = {}, pos = 1, woken = 0 }
 	storage.paranoidal_fluid_output_wake = s
 	if not eligible_names[1] then return end
@@ -169,10 +171,12 @@ local function check(s, rec)
 	if not input then return end
 	local q = quality and quality.name or "normal"
 	local need
+	local filter = {quality = q}
 	for _, item in ipairs(spec) do
-		if input.get_item_count({ name = item[1], quality = q }) < item[2] then
+		filter.name = item[1]
+		if input.get_item_count(filter) < item[2] then
 			need = need or {}
-			need[#need + 1] = item[1]
+			need[#need + 1] = filter.name
 		end
 	end
 	if not need then return end
@@ -181,10 +185,11 @@ local function check(s, rec)
 	for _, inserter in pairs(machine.surface.find_entities_filtered({ area = area, type = "inserter" })) do
 		if inserter.status == WAITING and inserter.drop_target == machine and not inserter.held_stack.valid_for_read then
 			local source = inserter.pickup_target
-			local output = source and source.get_output_inventory()
+			local output = source and source.valid and source.get_output_inventory()
 			if output then
 				for _, name in ipairs(need) do
-					if allows(inserter, name, q) and output.get_item_count({ name = name, quality = q }) > 0 then
+					filter.name = name
+					if allows(inserter, name, q) and output.get_item_count(filter) > 0 then
 						if pcall(wake, inserter, machine) then s.woken = s.woken + 1 end
 						break
 					end
@@ -246,17 +251,19 @@ end
 -- Dolly can move a tracked machine and IC can replace it before the next check.
 -- Keep the replacement locator current without polling positions on the hot path.
 local function moved(event)
-    local e = event.moved_entity
+    local e = event.moved_entity or event.entity
     if not (e and e.valid and eligible[e.name]) then return end
-    local s = storage.paranoidal_fluid_output_wake
-    local id = e.unit_number
-    if not (s and id and s.set[id]) then return end
-    for _, rec in ipairs(s.list) do
-        if rec.u == id and rec.e == e then
-            rec.s, rec.p = e.surface.index, e.position
-            return
-        end
+    local s, id = state(), e.unit_number
+    if not id then return end
+    local rec = s.set[id]
+    if not rec then add(e); return end
+    if rec == true then
+        -- Old saves used a membership flag. Promote all old entries on the
+        -- first movement, never inside on_load or on each Dolly operation.
+        for _, row in ipairs(s.list) do s.set[row.u] = row end
+        rec = s.set[id]
     end
+    if type(rec) == "table" and rec.e == e then rec.s, rec.p = e.surface.index, e.position end
 end
 
 local dolly_event
@@ -272,9 +279,11 @@ end
 
 function M.install()
 	for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_entity_cloned }) do
+		defines.events.on_space_platform_built_entity, defines.events.script_raised_built,
+		defines.events.script_raised_revive, defines.events.on_entity_cloned }) do
 		on(event, function(e) add(e.destination or e.entity) end)
 	end
+	on(defines.events.script_raised_teleported, moved)
 	script.on_nth_tick(STEP, step)
 	-- Read-only numbers for tests and diagnostics.
 	remote.add_interface("paranoidal_fluid_output_wake", {

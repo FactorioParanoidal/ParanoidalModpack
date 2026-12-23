@@ -2,6 +2,21 @@ local protos = require("__PipeVisualizer-Updated-reforged__.scripts.protos")
 local core = require("__PipeVisualizer-Updated-reforged__.scripts.core")
 
 local events = defines.events
+local update_subscriptions, rebuild_views
+
+-- Remote calls can arrive before our init, or in a burst while a viewer is
+-- drawing. Invalidate the lookup immediately, but coalesce redraws for one tick.
+local function lists_changed()
+  protos.invalidate()
+  if not storage.viewers or storage.reclassify then return end
+  for _, V in pairs(storage.viewers) do
+    if V.mode then
+      storage.reclassify = true
+      update_subscriptions()
+      break
+    end
+  end
+end
 
 -- Remote interface (registered in the main chunk, so other mods can call it from their on_init).
 -- The lists are kept in storage across configuration changes.
@@ -12,12 +27,14 @@ remote.add_interface("PipeVisualizer", {
       return
     end
     storage.blacklist = storage.blacklist or {}
+    local changed = false
     for _, name in pairs(entity_names) do
-      if type(name) == "string" then
+      if type(name) == "string" and not storage.blacklist[name] then
         storage.blacklist[name] = true
+        changed = true
       end
     end
-    protos.invalidate()
+    if changed then lists_changed() end
   end,
   --- @param entity_type string
   --- @param entity_name string
@@ -27,8 +44,9 @@ remote.add_interface("PipeVisualizer", {
     end
     storage.pipelist = storage.pipelist or {}
     storage.pipelist[entity_type] = storage.pipelist[entity_type] or {}
+    if storage.pipelist[entity_type][entity_name] then return end
     storage.pipelist[entity_type][entity_name] = true
-    protos.invalidate()
+    lists_changed()
   end,
   --- @param entity_type string
   --- @param entity_name string
@@ -38,8 +56,9 @@ remote.add_interface("PipeVisualizer", {
     end
     storage.complexlist = storage.complexlist or {}
     storage.complexlist[entity_type] = storage.complexlist[entity_type] or {}
+    if storage.complexlist[entity_type][entity_name] then return end
     storage.complexlist[entity_type][entity_name] = true
-    protos.invalidate()
+    lists_changed()
   end,
 })
 
@@ -71,7 +90,7 @@ end
 -- Handlers are registered only while needed; the decision depends on storage alone, so on_load
 -- restores exactly the same set.
 
-local on_tick, on_selected, on_position, on_built, on_destroyed, on_rotated
+local on_tick, on_selected, on_position, on_built, on_destroyed, on_rotated, on_teleported, on_chunks_deleted
 
 local watch_type_filters = {}
 for _, t in pairs(protos.fluid_type_list) do
@@ -97,11 +116,11 @@ local rotated_events = { events.on_player_rotated_entity, events.on_player_flipp
 
 local registered = { tick = false, selected = false, position = false, watch = false }
 
-local function update_subscriptions()
-  local tick = not storage.paired_lines or storage.pending ~= nil or next(storage.active or {}) ~= nil
+update_subscriptions = function()
+  local tick = not storage.paired_lines or storage.reclassify == true or storage.pending ~= nil or next(storage.active or {}) ~= nil
   local selected, position, watch = false, false, false
   for _, V in pairs(storage.viewers or {}) do
-    if V.mouseover then
+    if V.mouseover and not V.offline then
       selected = true
     end
     if V.overlay then
@@ -143,6 +162,13 @@ local function update_subscriptions()
     for _, ev in pairs(rotated_events) do
       script.on_event(ev, watch and on_rotated or nil)
     end
+    script.on_event(events.on_blueprint_settings_pasted, watch and on_rotated or nil)
+    script.on_event(events.on_pre_chunk_deleted, watch and on_chunks_deleted or nil)
+    if watch then
+      script.on_event(events.script_raised_teleported, on_teleported, watch_type_filters)
+    else
+      script.on_event(events.script_raised_teleported, nil)
+    end
   end
 end
 
@@ -154,6 +180,7 @@ core.set_notify(update_subscriptions)
 --- @param entity LuaEntity
 --- @param expand boolean Also refresh its connected neighbours.
 local function queue_refresh(entity, expand)
+  if not (entity and entity.valid) then return end
   local unit = entity.unit_number
   if not unit then
     return
@@ -166,7 +193,8 @@ local function queue_refresh(entity, expand)
   end
   if not pending.units[unit] then
     pending.units[unit] = true
-    pending.list[#pending.list + 1] = entity
+    pending.last = (pending.last or #pending.list) + 1
+    pending.list[pending.last] = entity
   end
   if expand then
     pending.expand[unit] = true
@@ -182,7 +210,7 @@ local function connected_neighbours(entity, out)
     local conns = entity.get_fluid_box_pipe_connections(i) or {}
     for c = 1, #conns do
       local target = conns[c].target
-      if target then
+      if target and target.valid then
         out[#out + 1] = target
       end
     end
@@ -311,6 +339,7 @@ on_destroyed = function(e)
   end
   for _, V in pairs(storage.viewers) do
     if V.mode then
+      core.previous_pipe_neighbours(V, unit, queue_refresh)
       core.forget(V, unit)
     end
   end
@@ -345,32 +374,123 @@ on_rotated = function(e)
   end
 end
 
--- Tick ---------------------------------------------------------------------------------------------
+on_teleported = function(e)
+  local entity = e.entity
+  if not (entity and entity.valid and protos.fluid_names[entity.name]) then return end
+  local unit = entity.unit_number
+  if not unit then return end
+  local old_surface = game.get_surface(e.old_surface_index)
+  local old = e.old_position
+  if old_surface and old then
+    local box, pos = entity.selection_box, entity.position
+    local dx, dy = old.x - pos.x, old.y - pos.y
+    local neighbours = old_surface.find_entities_filtered{
+      area = {{box.left_top.x + dx - 1, box.left_top.y + dy - 1},
+              {box.right_bottom.x + dx + 1, box.right_bottom.y + dy + 1}}, name = protos.fluid_name_list,
+    }
+    for _, neighbour in ipairs(neighbours) do queue_refresh(neighbour, false) end
+  end
+  for _, V in pairs(storage.viewers) do
+    if V.overlay then
+      core.previous_pipe_neighbours(V, unit, queue_refresh)
+      core.forget(V, unit)
+    end
+  end
+  on_rotated(e)
+end
+
+on_chunks_deleted = function(e)
+  local removed = {}
+  for _, pos in pairs(e.positions) do
+    removed[core.chunk_at{x = pos.x * 32, y = pos.y * 32}] = true
+  end
+  for _, V in pairs(storage.viewers) do
+    if V.mode then
+      local lost = {}
+      for unit, rec in pairs(V.entities) do
+        if rec.surface == e.surface_index and (not rec.entity.valid or removed[core.chunk_at(rec.entity.position)]) then
+          lost[#lost + 1] = unit
+        end
+      end
+      for _, unit in ipairs(lost) do
+        core.previous_pipe_neighbours(V, unit, queue_refresh)
+        local rec = V.entities[unit]
+        if rec and rec.entity.valid then
+          local neighbours = {}
+          connected_neighbours(rec.entity, neighbours)
+          for _, other in ipairs(neighbours) do
+            if other.surface_index ~= e.surface_index or not removed[core.chunk_at(other.position)] then queue_refresh(other, false) end
+          end
+        end
+        core.forget(V, unit)
+      end
+    end
+  end
+end
+
+-- Refresh seeds have a separate allowance; a large blueprint must not turn a
+-- single next-tick refresh into a pass over every changed pipe for every viewer.
+local function take_refresh(pending, limit, tick)
+  local first = pending.first or 1
+  local last = pending.last or #pending.list
+  if first == 1 and last <= limit then storage.pending = nil; return pending end
+  local batch = {list = {}, units = {}, expand = {}}
+  local through = math.min(last, first + limit - 1)
+  for i = first, through do
+    local entity = pending.list[i]
+    pending.list[i] = nil
+    if entity and entity.valid then
+      local unit = entity.unit_number
+      batch.list[#batch.list + 1] = entity
+      batch.units[unit], batch.expand[unit] = true, pending.expand[unit]
+      pending.units[unit], pending.expand[unit] = nil, nil
+    end
+  end
+  if through >= last then storage.pending = nil
+  else pending.first, pending.last, pending.due = through + 1, last, tick + 1 end
+  return batch
+end
+
+local function share_work(active, count, limit)
+  local order = {}
+  for index in pairs(active) do order[#order + 1] = index end
+  table.sort(order)
+  local first, previous = 1, storage.pv_last_viewer or 0
+  for i, index in ipairs(order) do if index > previous then first = i; break end end
+  local whole, extra = math.floor(limit / count), limit % count
+  for offset = 0, count - 1 do
+    local allowance = whole + (offset < extra and 1 or 0)
+    if allowance == 0 then break end
+    local index = order[(first + offset - 1) % count + 1]
+    if offset < extra or extra == 0 then storage.pv_last_viewer = index end
+    local V = storage.viewers[index]
+    if not V or not core.work(V, allowance) then active[index] = nil end
+  end
+end
 
 on_tick = function(e)
   if not storage.paired_lines then
     storage.paired_lines = true
     for _, V in pairs(storage.viewers) do core.upgrade_line_owners(V) end
   end
+  if storage.reclassify then
+    storage.reclassify = nil
+    rebuild_views()
+  end
+  entities_per_tick = entities_per_tick or settings.global["pv-entities-per-tick"].value
   local pending = storage.pending
   if pending and e.tick >= pending.due then
-    storage.pending = nil
-    run_refresh(pending)
+    run_refresh(take_refresh(pending, entities_per_tick * 8, e.tick))
   end
   local active = storage.active
   local count = table_size(active)
-  if count > 0 then
-    if not entities_per_tick then
-      entities_per_tick = settings.global["pv-entities-per-tick"].value --[[@as integer]]
-    end
-    local budget = math.ceil(entities_per_tick / count)
-    local viewers = storage.viewers
-    for index in pairs(active) do
-      local V = viewers[index]
-      if not V or not core.work(V, budget) then
-        active[index] = nil
-      end
-    end
+  if count == 1 then
+    local index = next(active)
+    local V = storage.viewers[index]
+    storage.pv_last_viewer = index
+    if not V or not core.work(V, entities_per_tick) then active[index] = nil end
+  elseif count > 1 then
+    share_work(active, count, entities_per_tick)
   end
   if not storage.pending and not next(active) then
     update_subscriptions()
@@ -391,7 +511,7 @@ local function open_overlay(V, player)
   end
   local size = BASE_OVERLAY_SIZE * scale
   local resolution = player.display_resolution
-  local divisor = math.max(resolution.width, resolution.height) / size
+  local divisor = math.max(1, resolution.width, resolution.height) / size
   local w = math.ceil(resolution.width / divisor / 64) * 64 + 32
   local h = math.ceil(resolution.height / divisor / 64) * 64 + 32
   core.overlay_open(
@@ -419,20 +539,17 @@ local function on_toggle_overlay(e)
   if not player then
     return
   end
+  local V = storage.viewers[player.index]
+  -- Cursor arbitration is an opening guard. Neither a belt nor a blueprint
+  -- should trap an existing overlay, including a record from the library.
+  if V and V.overlay then close_overlay(V, player); return end
+  if e.in_gui then return end
   local entity = player.selected
-  if entity and entity.prototype.belt_speed and script.active_mods["belt-visualizer"] then
-    return
-  end
-  local cursor = player.cursor_stack
-  if cursor and cursor.valid_for_read and (cursor.is_blueprint_book or cursor.is_blueprint) then
-    return
-  end
-  local V = viewer_of(player)
-  if V.overlay then
-    close_overlay(V, player)
-  else
-    open_overlay(V, player)
-  end
+  if entity and entity.valid and entity.prototype.belt_speed and script.active_mods["belt-visualizer"] then return end
+  local cursor, record = player.cursor_stack, player.cursor_record
+  if player.is_cursor_blueprint() or (cursor and cursor.valid_for_read and cursor.is_blueprint_book)
+      or (record and record.valid and record.type == "blueprint-book") then return end
+  open_overlay(viewer_of(player), player)
 end
 
 on_position = function(e)
@@ -444,7 +561,8 @@ on_position = function(e)
   if not player then
     return
   end
-  if player.surface_index ~= V.overlay.surface or player.force_index ~= V.overlay.force then
+  if player.surface_index ~= V.overlay.surface or player.force_index ~= V.overlay.force
+      or not V.overlay.background.valid or (V.overlay.map_background and not V.overlay.map_background.valid) then
     open_overlay(V, player)
   else
     core.overlay_move(V, player.position)
@@ -462,10 +580,18 @@ local function reopen_overlay(player_index)
   end
 end
 
+rebuild_views = function()
+  for index, V in pairs(storage.viewers) do
+    if V.overlay then reopen_overlay(index)
+    elseif V.mode == "systems" then core.rebuild_systems(V) end
+  end
+end
+
 -- Systems and mouse-over -------------------------------------------------------------------------
 
 --- @param e EventData.CustomInputEvent
 local function on_visualize_selected(e)
+  if e.in_gui then return end
   local player = game.get_player(e.player_index)
   if not player then
     return
@@ -499,9 +625,8 @@ local function on_toggle_mouseover(e)
       create_at_cursor = true,
     })
   end
-  if V.mode == "systems" then
-    core.clear_hovered(V)
-  end
+  if V.mode == "systems" then core.clear_hovered(V) end
+  if V.mouseover and not V.overlay then core.hover(V, player.selected) end
   update_subscriptions()
 end
 
@@ -567,7 +692,40 @@ end
 
 --- @param e EventData.on_player_display_resolution_changed|EventData.on_player_changed_surface
 local function on_player_view_changed(e)
-  reopen_overlay(e.player_index)
+  local V = storage.viewers[e.player_index]
+  if not V then return end
+  if V.overlay then reopen_overlay(e.player_index)
+  elseif e.name == events.on_player_changed_force then
+    core.clear_all(V)
+    V.resume_pins = nil
+  elseif e.name == events.on_player_changed_surface and V.mode == "systems" then
+    core.clear_hovered(V)
+  end
+end
+
+local function suspend_view(e)
+  local V = storage.viewers[e.player_index]
+  if not V then return end
+  V.offline = true
+  V.resume_overlay = V.overlay ~= nil
+  V.resume_pins = core.capture_pins(V, false)
+  core.clear_all(V)
+end
+
+local function resume_view(e)
+  local V = storage.viewers[e.player_index]
+  local player = V and game.get_player(e.player_index)
+  if not (player and V.offline) then return end
+  V.offline = nil
+  read_player_settings(V, player)
+  if V.resume_overlay then
+    open_overlay(V, player)
+  else
+    core.restore_pins(V, V.resume_pins or {})
+    if V.mouseover then core.hover(V, player.selected) end
+  end
+  V.resume_overlay, V.resume_pins = nil, nil
+  update_subscriptions()
 end
 
 --- @param e EventData.on_player_removed
@@ -633,7 +791,7 @@ script.on_configuration_changed(function()
     end
   end
   storage.active = {}
-  storage.pending = nil
+  storage.pending, storage.reclassify, storage.pv_last_viewer = nil, nil, nil
   entities_per_tick = nil
   reset_shortcuts()
   update_subscriptions()
@@ -656,5 +814,7 @@ script.on_event(events.on_forces_merged, function()
     end
   end
 end)
+script.on_event(events.on_player_left_game, suspend_view)
+script.on_event(events.on_player_joined_game, resume_view)
 script.on_event(events.on_player_removed, on_player_removed)
-script.on_event(events.on_surface_deleted, on_surface_deleted)
+script.on_event({events.on_surface_deleted, events.on_surface_cleared}, on_surface_deleted)

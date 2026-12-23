@@ -73,6 +73,8 @@ end
 --- @field order integer Lower wins when an entity belongs to several systems.
 --- @field hover boolean Shown by mouse-over (removed when the cursor leaves) rather than pinned.
 --- @field members table<uint, true>? Units drawn for this system (systems mode only).
+--- @field seed LuaEntity? An actual segment owner, also before the first draw.
+--- @field seed_index uint? Its fluid storage, not the position of a pump in a selection.
 
 --- @class PvRecord
 --- @field entity LuaEntity
@@ -80,7 +82,7 @@ end
 --- @field shape LuaRenderObject
 --- @field map LuaRenderObject?
 --- @field mask integer? Pipe connection mask.
---- @field segs table<uint, true>? Systems drawn on this entity (systems mode only).
+--- @field segs table<uint, true|integer>? Segment -> local storage index, or true for indirect and legacy membership.
 --- @field objs table? Arrows (legacy records may also contain dashes): per system lists in systems mode, one flat list in the overlay.
 --- @field lines table? Underground connections by local fluidbox/port, indexed at both ends.
 --- @field chunk integer? Overlay chunk key.
@@ -198,7 +200,10 @@ end
 --- @param tag true|integer
 local function push_redraw(V, entity, unit, tag)
   V.redraw[unit] = true
-  if not V.queued[unit] then
+  if V.queued[unit] then
+    -- Keep the queue position but transfer ownership when the unit moved.
+    V.queued[unit] = tag
+  else
     push(V, entity, unit, tag)
   end
 end
@@ -310,7 +315,7 @@ end
 --- @param index uint
 --- @return uint?
 local function segment_id(entity, index)
-  if entity.has_fluid_segment(index) then
+  if index and index > 0 and entity.valid and index <= entity.fluids_count and entity.has_fluid_segment(index) then
     return entity.get_fluid_segment_id(index)
   end
   return nil
@@ -359,6 +364,7 @@ local function new_system(V, seg, fb, index, hover)
     samples[order] = sys
   elseif V.mode ~= "overlay" then
     sys.members = {}
+    sys.seed, sys.seed_index = fb, index
   end
   V.systems[seg] = sys
   return sys
@@ -385,7 +391,7 @@ local function collect_segments(entity, fbs, idxs)
       for c = 1, #conns do
         local conn = conns[c]
         local target = conn.target
-        if target then
+        if target and target.valid then
           local ti = conn.target_fluidbox_index
           local tseg = segment_id(target, ti)
           if tseg and not fbs[tseg] then
@@ -435,7 +441,7 @@ local function process(V, entity, unit, force, chunk)
   local overlay = V.mode == "overlay"
   local rec = entities[unit]
   if rec then
-    if force then
+    if force or not rec.shape.valid or (rec.map and not rec.map.valid) or rec.surface ~= entity.surface_index then
       remove_record(V, unit, rec)
       rec = nil
     elseif overlay then
@@ -463,6 +469,7 @@ local function process(V, entity, unit, force, chunk)
   local mask = rec and rec.mask or 0
   local surface = overlay and V.overlay.surface or entity.surface_index
   local added = nil
+  local ports = not overlay and (old or {}) or nil
   local own_segment = false
 
   for i = 1, n do
@@ -478,6 +485,7 @@ local function process(V, entity, unit, force, chunk)
         if sys then
           added = added or {}
           added[seg] = sys
+          if ports and not ports[seg] then ports[seg] = i end
           conns = fb.get_fluid_box_pipe_connections(i)
         end
       end
@@ -489,7 +497,7 @@ local function process(V, entity, unit, force, chunk)
       for c = 1, #conns do
         local conn = conns[c]
         local target = conn.target
-        if target then
+        if target and target.valid then
           local s, sys = seg, nil
           if s then
             sys = added[s]
@@ -552,7 +560,8 @@ local function process(V, entity, unit, force, chunk)
                 end
               end
 
-              if kind == "underground" then
+              if kind == "underground" and conn.target_fluidbox_index and conn.target_pipe_connection_index
+                  and target.surface_index == surface then
                 -- Drawn once per pair, by the end that is drawn second.
                 owner = owner or target
                 local ounit = owner.unit_number
@@ -676,7 +685,7 @@ local function process(V, entity, unit, force, chunk)
     else
       local box = entity.selection_box
       local lt, rb = box.left_top, box.right_bottom
-      local w, h = rb.x - lt.x - 0.2, rb.y - lt.y - 0.2
+      local w, h = math.max(0.01, rb.x - lt.x - 0.2), math.max(0.01, rb.y - lt.y - 0.2)
       box_target.x, box_target.y = (lt.x + rb.x) * 0.5, (lt.y + rb.y) * 0.5
       box_args.tint, box_args.x_scale, box_args.y_scale = color, w, h
       box_args.surface, box_args.players = surface, players
@@ -695,10 +704,9 @@ local function process(V, entity, unit, force, chunk)
   rec.lines = lines
 
   if not overlay and added then
-    local segs = old or {}
-    rec.segs = segs
+    rec.segs = ports
     for seg, sys in pairs(added) do
-      segs[seg] = true
+      ports[seg] = ports[seg] or true
       sys.members[unit] = true
     end
   end
@@ -715,7 +723,7 @@ end
 --- @param only uint? Show only this segment.
 --- @return boolean added
 local function request(V, entity, hover, fbs, idxs, only)
-  if V.mode == "overlay" then
+  if V.mode == "overlay" or not (entity and entity.valid) then
     return false
   end
   local unit = entity.unit_number
@@ -803,7 +811,7 @@ end
 --- @param V PvViewer
 --- @param entity LuaEntity?
 function core.toggle_selected(V, entity)
-  if V.mode == "overlay" then
+  if V.mode == "overlay" or (entity and not entity.valid) then
     return
   end
   if not entity then
@@ -843,7 +851,7 @@ end
 --- @param V PvViewer
 --- @param entity LuaEntity?
 function core.hover(V, entity)
-  if V.mode == "overlay" then
+  if V.mode == "overlay" or (entity and not entity.valid) then
     return
   end
   if not entity then
@@ -873,27 +881,94 @@ function core.hover(V, entity)
   request(V, entity, true, fbs, idxs)
 end
 
---- Draws the shown systems again (new colours or settings).
---- @param V PvViewer
-function core.rebuild_systems(V)
-  if V.mode ~= "systems" then
-    return
+-- A pin is a selection of fluid storages, not of every port on the machine.
+-- Remember an actual segment owner while the queue is still empty of members.
+local function save_seed(seeds, entity, index, hover)
+  if not (entity and entity.valid and entity.unit_number and index) then return false end
+  local info = info_of(entity.name)
+  if not info or info.black then return false end
+  local current = segment_id(entity, index)
+  if not current then return false end
+  local earlier = seeds[current]
+  if not earlier or (earlier.hover and not hover) then
+    seeds[current] = {entity = entity, index = index, hover = hover}
   end
+  return true
+end
+
+local function save_system(V, seg, sys, seeds, split)
+  local found = save_seed(seeds, sys.seed, sys.seed_index, sys.hover)
+  if found and not split then return end
+  for unit in pairs(sys.members) do
+    local rec = V.entities[unit]
+    local entity = rec and rec.entity
+    if entity and entity.valid then
+      local index = rec.segs and rec.segs[seg]
+      if type(index) == "number" then
+        found = save_seed(seeds, entity, index, sys.hover) or found
+      elseif entity.fluids_count == 1 and entity.has_fluid_segment(1) then
+        found = save_seed(seeds, entity, 1, sys.hover) or found
+      else
+        -- Legacy records and indirect pump ports can only be identified by
+        -- their original segment. Do not select unrelated fluids as a fallback.
+        local fbs, indices = {}, {}
+        collect_segments(entity, fbs, indices)
+        found = save_seed(seeds, fbs[seg], indices[seg], sys.hover) or found
+      end
+      if found and not split then return end
+    end
+  end
+  if found then return end
+  -- A pre-upgrade save may have a pending pin without any saved seed yet.
+  for i = V.qfirst, V.qlast do
+    local entity = V.qe[i]
+    if entity and entity.valid then
+      local fbs, indices = {}, {}
+      collect_segments(entity, fbs, indices)
+      if save_seed(seeds, fbs[seg], indices[seg], sys.hover) then return end
+    end
+  end
+end
+
+function core.capture_pins(V, include_hover)
   local seeds = {}
-  for seg, sys in pairs(V.systems) do
-    for unit in pairs(sys.members) do
-      local rec = V.entities[unit]
-      if rec and rec.entity.valid then
-        seeds[#seeds + 1] = { entity = rec.entity, seg = seg, hover = sys.hover }
-        break
+  if V.mode == "systems" then
+    for seg, sys in pairs(V.systems) do
+      if include_hover or not sys.hover then save_system(V, seg, sys, seeds, false) end
+    end
+  end
+  return seeds
+end
+
+function core.restore_pins(V, seeds)
+  for _, seed in pairs(seeds) do
+    local entity, index = seed.entity, seed.index
+    local seg = entity.valid and segment_id(entity, index)
+    if seg then
+      local sys = V.systems[seg]
+      if sys then
+        if not seed.hover then sys.hover = false end
+        push_redraw(V, entity, entity.unit_number, true)
+      else
+        request(V, entity, seed.hover, {[seg] = entity}, {[seg] = index}, seg)
       end
     end
   end
+end
+
+function core.rebuild_systems(V)
+  if V.mode ~= "systems" then return end
+  local seeds = core.capture_pins(V, true)
   core.clear_all(V)
-  for i = 1, #seeds do
-    local seed = seeds[i]
-    request(V, seed.entity, seed.hover, nil, nil, seed.seg)
+  core.restore_pins(V, seeds)
+end
+
+local function prune_empty(V)
+  if V.mode ~= "systems" or V.qfirst <= V.qlast then return end
+  for seg, sys in pairs(V.systems) do
+    if not next(sys.members) then V.systems[seg] = nil end
   end
+  if not next(V.systems) then core.clear_all(V) end
 end
 
 -- Overlay ----------------------------------------------------------------------------------------
@@ -937,27 +1012,37 @@ local function scan_chunk(V, O, key)
     local pos = entity.position
     if floor(pos.x / 32) == cx and floor(pos.y / 32) == cy then
       local unit = entity.unit_number
-      if unit and not entities[unit] and not queued[unit] then
+      if unit then
         list[#list + 1] = unit
-        push(V, entity, unit, key)
+        local rec = entities[unit]
+        if queued[unit] or rec then
+          if (rec and rec.chunk ~= key) or (queued[unit] and queued[unit] ~= key) then
+            push_redraw(V, entity, unit, key)
+          end
+        else
+          push(V, entity, unit, key)
+        end
       end
     end
   end
 end
 
-local function append_edge_span(O, lo, hi, a, b, vertical)
-  local sq, last = O.sq, O.slast
-  for i = lo, hi do
-    if a then
-      last = last + 1
-      sq[last] = vertical and chunk_key(a, i) or chunk_key(i, a)
-    end
-    if b then
-      last = last + 1
-      sq[last] = vertical and chunk_key(b, i) or chunk_key(i, b)
-    end
+local function schedule_chunk(O, key)
+  if not O.smark then
+    O.smark = {}
+    for i = O.sfirst, O.slast do O.smark[O.sq[i]] = true end
   end
-  O.slast = last
+  if O.smark[key] or O.chunks[key] then return end
+  O.smark[key] = true
+  O.slast = O.slast + 1
+  O.sq[O.slast] = key
+end
+
+local function append_edge_span(O, lo, hi, a, b, vertical)
+  for i = lo, hi do
+    if a then schedule_chunk(O, vertical and chunk_key(a, i) or chunk_key(i, a)) end
+    if b then schedule_chunk(O, vertical and chunk_key(b, i) or chunk_key(i, b)) end
+  end
 end
 
 -- Clip the paired edges against the old view without changing their interleaved order.
@@ -982,8 +1067,7 @@ end
 local function queue_new_chunks(O, ox1, ox2, oy1, oy2)
   local cx, cy, kx, ky = O.cx, O.cy, O.kx, O.ky
   if not ox1 or cx < ox1 or cx > ox2 or cy < oy1 or cy > oy2 then
-    O.slast = O.slast + 1
-    O.sq[O.slast] = chunk_key(cx, cy)
+    schedule_chunk(O, chunk_key(cx, cy))
   end
   for d = 1, math.max(kx, ky) do
     if d <= ky then
@@ -1018,6 +1102,13 @@ function core.overlay_move(V, position)
     ox1, ox2, oy1, oy2 = O.cx - O.kx, O.cx + O.kx, O.cy - O.ky, O.cy + O.ky
   end
   O.cx, O.cy = cx, cy
+  -- A distant jump has no overlap with the old window. Discard its unscanned
+  -- backlog; for long continuous pans rebase only once it exceeds two views.
+  if ox1 and (cx + O.kx < ox1 or cx - O.kx > ox2 or cy + O.ky < oy1 or cy - O.ky > oy2
+      or O.slast - O.sfirst + 1 > 2 * (2 * O.kx + 1) * (2 * O.ky + 1)) then
+    O.sq, O.smark, O.sfirst, O.slast = {}, {}, 1, 0
+    ox1, ox2, oy1, oy2 = nil, nil, nil, nil
+  end
   local rq, rmark = O.rq, O.rmark
   for key in pairs(O.chunks) do
     if not rmark[key] and not chunk_visible(O, key) then
@@ -1076,7 +1167,7 @@ function core.overlay_open(V, surface, position, w, h, force, opacity)
     background = background,
     map_background = map_background,
     chunks = {},
-    sq = {},
+    sq = {}, smark = {},
     sfirst = 1,
     slast = 0,
     rq = {},
@@ -1117,8 +1208,7 @@ local function remove_chunks(V, O, budget)
       O.chunks[key] = nil
       if visible then
         -- We came back mid-removal: rebuild the whole chunk, including the removed prefix.
-        O.slast = O.slast + 1
-        O.sq[O.slast] = key
+        schedule_chunk(O, key)
       end
     end
     O.rindex, O.rmark[key], rq[first] = nil, nil, nil
@@ -1148,25 +1238,40 @@ function core.work(V, budget)
       queued[unit] = nil
       local force = redraw[unit]
       redraw[unit] = nil
-      if entity.valid then
-        if O then
-          if O.chunks[tag] and not (O.rindex and O.rq[O.rfirst] == tag) then
-            process(V, entity, unit, force, tag)
+      if O then
+        local key = entity.valid and entity.surface_index == O.surface and entity.force_index == O.force
+          and core.chunk_at(entity.position)
+        local rec = V.entities[unit]
+        if rec and rec.chunk ~= key then remove_record(V, unit, rec); rec = nil end
+        if key and O.chunks[key] and chunk_visible(O, key) and not (O.rindex and O.rq[O.rfirst] == key) then
+          if tag ~= key and not rec then
+            local list = O.chunks[key]
+            list[#list + 1] = unit
           end
-        else
-          process(V, entity, unit, force)
+          process(V, entity, unit, force or tag ~= key, key)
         end
+      elseif entity.valid then
+        process(V, entity, unit, force)
       end
       budget = budget - 1
     elseif O and O.sfirst <= O.slast then
       local key = O.sq[O.sfirst]
       O.sq[O.sfirst] = nil
+      if O.smark then O.smark[key] = nil end
       O.sfirst = O.sfirst + 1
       scan_chunk(V, O, key)
       budget = budget - 1
     else
       break
     end
+  end
+  if V.qfirst > V.qlast then
+    V.qfirst, V.qlast = 1, 0
+    if not O then prune_empty(V) end
+  end
+  if O then
+    if O.sfirst > O.slast then O.sfirst, O.slast = 1, 0 end
+    if O.rfirst > O.rlast then O.rfirst, O.rlast = 1, 0 end
   end
   return V.qfirst <= V.qlast or (O ~= nil and (O.sfirst <= O.slast or O.rfirst <= O.rlast))
 end
@@ -1180,6 +1285,13 @@ function core.forget(V, unit)
   local rec = V.entities[unit]
   if rec then
     remove_record(V, unit, rec)
+    if rec.segs and V.qfirst > V.qlast then
+      for seg in pairs(rec.segs) do
+        local sys = V.systems[seg]
+        if sys and not next(sys.members) then V.systems[seg] = nil end
+      end
+      if not next(V.systems) then core.clear_all(V) end
+    end
   end
 end
 
@@ -1216,8 +1328,11 @@ function core.refresh_overlay(V, entity, key)
   local O = V.overlay
   local list = O.chunks[key]
   -- Do not redraw behind the removal cursor. A returning visible chunk gets a fresh scan.
-  if not unit or not list or (O.rindex and O.rq[O.rfirst] == key) then return end
-  if not V.entities[unit] and not V.queued[unit] then list[#list + 1] = unit end
+  if not unit then return end
+  local rec = V.entities[unit]
+  if rec and rec.chunk ~= key then remove_record(V, unit, rec); rec = nil end
+  if not list or not chunk_visible(O, key) or (O.rindex and O.rq[O.rfirst] == key) then return end
+  if not rec and V.queued[unit] ~= key then list[#list + 1] = unit end
   push_redraw(V, entity, unit, key)
 end
 
@@ -1245,15 +1360,16 @@ function core.refresh_systems(V, entity, get_segments)
       end
     end
     if changed then
-      -- The engine gave the network a new segment id (merge or split): draw it again from here.
+      -- Collect every surviving branch before clear_system removes shared
+      -- machine records. A pinned branch wins over a hovered one on merge.
+      local seeds = {}
       for i = 1, #changed do
-        local sys = V.systems[changed[i]]
-        if sys then
-          local hover = sys.hover
-          core.clear_system(V, changed[i])
-          request(V, entity, hover, fbs, idxs)
-        end
+        local seg = changed[i]
+        local sys = V.systems[seg]
+        if sys then save_system(V, seg, sys, seeds, true) end
       end
+      for i = 1, #changed do core.clear_system(V, changed[i]) end
+      core.restore_pins(V, seeds)
     else
       push_redraw(V, entity, unit, true)
     end
@@ -1280,6 +1396,7 @@ function core.drop_surface(V, surface_index)
       remove_record(V, unit, rec)
     end
   end
+  prune_empty(V)
 end
 
 return core

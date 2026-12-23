@@ -32,6 +32,7 @@ end
 for _, event in ipairs({
 	defines.events.on_built_entity,
 	defines.events.on_robot_built_entity,
+	defines.events.on_space_platform_built_entity,
 	defines.events.script_raised_built,
 	defines.events.script_raised_revive,
 	defines.events.on_entity_cloned,
@@ -48,7 +49,7 @@ script.on_nth_tick(60, function()
 			local energy = entity.energy
 			if energy > 0 and energy < EPSILON then
 				local burner = entity.burner
-				if burner and burner.remaining_burning_fuel == 0 and burner.inventory.is_empty() then
+				if burner and burner.remaining_burning_fuel == 0 and burner.inventory and burner.inventory.is_empty() then
 					entity.energy = 0
 				end
 			end

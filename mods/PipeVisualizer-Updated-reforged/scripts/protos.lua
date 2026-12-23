@@ -42,6 +42,21 @@ protos.fluid_type_list = fluid_type_list
 
 -- Built-in compatibility: Fluid Must Flow ducts are drawn like pipes.
 local builtin_pipes = {}
+-- These one-tile fittings are implemented as storage tanks but connect like
+-- pipes. The registry also covers non-iron cursor families without guessing
+-- their generated names. Explicit complex-list overrides still take priority.
+if script.active_mods["Flow Control"] then
+  for _, name in ipairs{"pipe-elbow", "pipe-junction", "pipe-straight"} do builtin_pipes[name] = true end
+  local definition = prototypes.mod_data["flow-control-cursor"]
+  local data = definition and definition.data
+  for name, info in pairs(data and data.items or {}) do
+    if info.shape ~= 0 then builtin_pipes[name] = true end
+  end
+end
+if script.active_mods["Fluid-level-indicator"] then
+  for _, name in ipairs{"fluid-level-indicator", "fluid-level-indicator-straight",
+      "fluid-level-indicator-k2", "fluid-level-indicator-straight-k2"} do builtin_pipes[name] = true end
+end
 if script.active_mods["FluidMustFlow"] then
   for _, name in pairs({ "duct", "duct-cross", "duct-curve", "duct-long", "duct-small", "duct-t-junction" }) do
     builtin_pipes[name] = true
