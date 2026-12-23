@@ -21,6 +21,8 @@ You can also attach red and green wires to the warehouses, and they'll attach to
 ![Warehouses in a Factorio map][hero-image]
 
 ---
+Base slots before quality and pack overrides, with the legacy mode **off**. With the mode on, use 800/150 slots for ordinary warehouse/storehouse variants and 2000/300 for the two logistic storage variants. The Paranoidal startup preset can enable the legacy mode; a player's saved setting takes precedence.
+
 No.|Warehouse|Storehouse
 -|-|-
 1.|Basic warehouse: 1800 slots|Storehouse: 450 slots
@@ -38,106 +40,18 @@ No.|Warehouse|Storehouse
 
 ### Recipes
 
-#### Basic warehouse / storehouse
+`prototypes/catalogue.lua` describes the standalone recipe inputs and capacities. Each logistic upgrade consumes one basic building of the same size and one full-size logistic chest of the corresponding mode, plus the materials below. Basic buildings take 30 seconds; upgrades take 5 seconds at crafting speed 1. Linked buildings are editor-only and have no recipe.
 
-Item|Qty
----|---:
-Steel plate | 200
-Iron stick | 85
-Stone brick | 40
-![Basic Warehouse][warehouse-basic]
+| Variant | Standalone ingredients | Paranoidal recipe overrides in this source tree |
+|---|---|---|
+| Basic warehouse | 150 steel plates, 40 stone bricks, 40 iron chests | 2 basic storehouses, 200 steel plates, 40 stone bricks, 85 iron sticks |
+| Basic storehouse | 40 steel plates, 10 stone bricks, 10 iron chests | 10 steel chests, 50 steel plates, 10 stone bricks, 16 iron sticks |
+| Warehouse upgrade, extra materials | 25 advanced circuits, 40 concrete | 10 steel plates, 15 iron sticks |
+| Storehouse upgrade, extra materials | 10 advanced circuits, 15 concrete | 16 iron sticks |
 
-Item|Qty
----|---:
-Steel plate | 50
-Iron stick | 16
-Stone brick | 10
-![Basic Storehouse][storehouse-basic]
+The pack applies these changes in stages. The early storehouse definitions omit retired Angels ingredients. The regular logistic chest is added in the late blue-science batches, before the recycling recipes are rebuilt. These are source definitions, not a dump of a running installation.
 
-#### Storage warehouse / storehouse
-
-Item|Qty
----|---:
-Basic warehouse|1
-Storage logistic chest|1
-Steel plate|10
-Iron stick|15
-![Storage Warehouse][warehouse-storage]
-
-Item|Qty
----|---:
-Basic storehouse|1
-Storage logistic chest|1
-Iron stick|4
-![Storage Storehouse][storehouse-storage]
-
-#### Passive provider warehouse / storehouse
-
-Item|Qty
----|---:
-Basic warehouse|1
-Passive provider logistic chest|1
-Steel plate|10
-Iron stick|15
-![Passive provider warehouse][warehouse-passive-provider]
-
-Item|Qty
----|---:
-Basic storehouse|1
-Passive provider logistic chest|1
-Iron stick|4
-![Passive provider storehouse][storehouse-passive-provider]
-
-#### Active provider warehouse / storehouse
-
-Item|Qty
----|---:
-Basic warehouse|1
-Active provider logistic chest|1
-Steel plate|10
-Iron stick|15
-![Active provider warehouse][warehouse-active-provider]
-
-Item|Qty
----|---:
-Basic storehouse|1
-Active provider logistic chest|1
-Iron stick|4
-![Active provider storehouse][storehouse-active-provider]
-
-#### Requester warehouse / storehouse
-
-Item|Qty
----|---:
-Basic warehouse|1
-Requester logistic chest|1
-Steel plate|10
-Iron stick|15
-![Requester warehouse][warehouse-requester]
-
-Item|Qty
----|---:
-Basic storehouse|1
-Requester logistic chest|1
-Iron stick|4
-![Requester storehouse][storehouse-requester]
-
-#### Buffer warehouse / storehouse
-
-Item|Qty
----|---:
-Basic warehouse|1
-Buffer logistic chest|1
-Steel plate|10
-Iron stick|15
-![Buffer warehouse][warehouse-buffer]
-
-Item|Qty
----|---:
-Basic storehouse|1
-Buffer logistic chest|1
-Iron stick|4
-![Buffer storehouse][storehouse-buffer]
+The optional research-cost copy takes the Logistic System unit and doubles its count. A level-dependent expression uses the source technology's initial level, not the `-2` in the destination name. Trigger research is not converted. Paranoidal can replace the final science pack list independently.
 
 
 ## Contributors

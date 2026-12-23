@@ -15,7 +15,14 @@ conversions = {}
 
 -- A result is a product specification, never the placing item itself.
 -- Use the ordinary item fast path, then only the other item subtypes.
-local function places(name, entity)
+local function places(name, entity, alternatives)
+  -- Scripted variants can be built from their common base item.
+  if alternatives then
+    if alternatives.item == name then return true end
+    for _, choice in ipairs(alternatives) do
+      if choice.item == name then return true end
+    end
+  end
   local item = raw.item[name]
   if item then return item.place_result == entity end
   for kind in pairs(defines.prototypes.item) do
@@ -26,10 +33,10 @@ local function places(name, entity)
 end
 
 -- lib (Optera), адаптировано под 2.0: recipe.normal/expensive убраны.
-local function add_from_item_array(items, stack_size, category, placed_entity)
+local function add_from_item_array(items, stack_size, category, placed_entity, alternatives)
   for _, item in pairs(items) do
     local name = item.name or item[1]
-    if name and (not item.type or item.type == "item") and (not placed_entity or places(name, placed_entity)) then
+    if name and (not item.type or item.type == "item") and (not placed_entity or places(name, placed_entity, alternatives)) then
       ReStack_Items[name] = { stack_size = stack_size, type = category, reverse = placed_entity ~= nil }
     end
   end
@@ -41,9 +48,14 @@ local function SelectItemByEntity(ent_type, stack_size, category, reverse_check)
   for name, entity in pairs(data.raw[ent_type] or {}) do
     if entity.minable then
       if entity.minable.result then
-        ReStack_Items[entity.minable.result] = { stack_size = stack_size, type = category }
+        local result = entity.minable.result
+        -- Salvage is not a building. Historical scalar matches keep their old
+        -- precedence; only newly discovered plural matches use the no-shrink rule.
+        if not reverse_check or places(result, name, entity.placeable_by) then
+          ReStack_Items[result] = { stack_size = stack_size, type = category }
+        end
       elseif entity.minable.results then
-        add_from_item_array(entity.minable.results, stack_size, category, reverse_check and name or nil)
+        add_from_item_array(entity.minable.results, stack_size, category, reverse_check and name or nil, entity.placeable_by)
       end
     end
   end

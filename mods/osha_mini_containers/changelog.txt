@@ -2,6 +2,10 @@
 Version: 2.0.0
 Date: 2024.11.20
   Changes:
+    - Removed the empty, unreferenced item fixes file. Chest icon updates remain in data-final-fixes.
+    - Paranoidal: define all six mini variants once. Keep mining, placement and recipe products tied to the mini item, not the donor chest or a donor layer stack.
+    - Keep one base slot without overriding quality scaling or logistic trash inventories. Use explicit unlocks, with the donor recipe's unlocks as a fallback if the normal technologies were removed.
+    - Add local Russian names and clarify which inventory has one base slot.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Updated for 2.0
   Compatibility:

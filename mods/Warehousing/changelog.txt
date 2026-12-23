@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.0.3
 Date: 2024-12-10
+  Changes:
+    - Paranoidal: share family sizes, logistic modes, request limits, trash slots and research tiers across item, recipe, entity and unlock generation. Keep the two linked buildings editor-only.
+    - Leave the destination cost alone if either research uses a trigger or the Logistic System unit is incomplete, including an empty pack list.
+    - Give the existing circuit sockets on the two scenario-only linked buildings the same wire reach as the regular buildings.
+    - Generate robot-door layers without an additional basic building picture. Keep the small and large circuit connector geometries separate.
+    - Combine compatible surface bounds rather than replacing them with gravity alone. Copy numeric and formula-based Logistic System unit costs without converting research triggers.
+    - Separate standalone recipe inputs from staged Paranoidal overrides in the readme.
   Features:
     - Paranoidal: restored native circuit connections on the 3×3 storehouse and all five logistic variants at their original socket position. The 6×6 warehouses are unchanged.
   Locale:

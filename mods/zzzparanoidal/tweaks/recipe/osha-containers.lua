@@ -1,8 +1,7 @@
--- osha_mini_containers хардкодит vanilla-рецепты: mini passive-provider/storage крафтятся
--- с advanced-circuit, которого у больших passive-provider-chest/storage-chest нет
--- (большие = steel-chest + electronic-circuit×3). Синхронизируем мини с большими аналогами.
--- active/buffer/requester совпадают с большими, steel-chest оставлен как есть.
--- Плюс: порядок мини в меню синхронизируется с большими (osha перепутал passive/active).
+-- У мини-поставщика и мини-хранилища своя цена: стальной мини-сундук и три схемы.
+-- Не выводить её из позднего рецепта большого сундука: batch01-blue-beta8 возвращает
+-- advanced-circuit только полноразмерным аналогам. Порядок предметов и рецептов
+-- тоже задаётся раздельно: поздний logistics-menu-beta8 отвечает за рецепты.
 if mods["osha_mini_containers"] then
 	for _, name in ipairs({
 		"mini-logistic-chest-passive-provider",
@@ -17,8 +16,7 @@ if mods["osha_mini_containers"] then
 		end
 	end
 
-	-- Порядок в меню: osha перепутал passive/active относительно больших сундуков.
-	-- Наследуем order от больших аналогов, чтобы мини шли тем же рядом.
+	-- Упорядочиваем предметы внутри их собственной подгруппы по большим аналогам.
 	local order_sync = {
 		["mini-steel-chest"] = "steel-chest",
 		["mini-logistic-chest-passive-provider"] = "passive-provider-chest",
