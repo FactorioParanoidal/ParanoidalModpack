@@ -7,7 +7,9 @@ Date: 01. 06. 2026
     - Use a compact motion region for the optional water miner horsehead.
     - Use the newly built drill base directly for the dry graphics set, copying only for the wet set.
   Bugfixes:
+    - Paranoidal: update registered well tiers only, pair material substitutions with their research and keep oil resource categories private. Isolate axe triggers and change steam drill speed on animation layers only.
     - Resolve water well item names from the prefixed entities and clarify steam power in the Russian tooltip.
+    - Refresh drill and pump recycling recipes with Recycler, independently of Quality.
     - The mirrored steam mining drill animation now plays at the same speed as the normal one.
     - Paranoidal: standalone water miners use the shipped split horsehead sheets, and each tier has its own graphics set and a single base visualisation.
   Changes:
@@ -21,6 +23,8 @@ Date: 01. 06. 2026
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: assembler pipe pictures are taken from __base__/prototypes/entity/assembler-pictures.lua (2.1 removed the global assembler2pipepictures/assembler3pipepictures and assemblerpipes.lua).
     - Factorio 2.1: the Bob pumpjacks take the graphics, output positions per direction, flipping and the 2.0 save migration (migrate_horizontal_mirroring) of the redrawn 2.1 vanilla pumpjack (the 2.0 frames do not fit the new files; base_picture was moved to graphics_set.working_visualisations); water miners move base_picture into an always drawn working visualisation (prototypes/base-picture-21.lua).
+  Graphics:
+    - Removed five obsolete pickaxe icons and the old grayscale water pump animation. Kept the split horsehead, reference frame and shadow.
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
 Date: 15. 01. 2026

@@ -42,6 +42,13 @@ function series.ingredient(name, amount)
   return { type = "item", name = name, amount = amount }
 end
 
+-- A category appearing after data.lua does not create the corresponding
+-- machines. Ask for the complete tier before editing its bill or unlocks.
+function series.installed(name, owner)
+  local raw = data.raw
+  return raw["mining-drill"][name] and raw.item[name] and raw.recipe[name] and raw.technology[owner]
+end
+
 function series.extend(items, recipes, entities, technologies)
   data:extend(items)
   data:extend(recipes)

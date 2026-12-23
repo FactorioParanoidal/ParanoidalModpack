@@ -6,8 +6,9 @@ local name = "bob-steam-mining-drill"
 local item = series.item(name, "__base__/graphics/icons/burner-mining-drill.png", 64, "a[items]-a[steam-mining-drill]")
 item.weight = 10000
 local recipe = series.recipe(name, 1, { series.ingredient("burner-mining-drill", 1), series.ingredient("pipe", 2) })
-local drill = util.copy(data.raw["mining-drill"]["burner-mining-drill"])
+local drill = table.deepcopy(data.raw["mining-drill"]["burner-mining-drill"])
 drill.name, drill.icon, drill.icons, drill.icon_size = name, item.icon, nil, item.icon_size
+drill.placeable_by, drill.next_upgrade = nil, nil
 drill.minable = { mining_time = 0.3, result = name }
 drill.max_health, drill.energy_usage, drill.mining_speed = 200, "600kW", 2
 drill.resource_searching_radius = 1.99
@@ -27,10 +28,20 @@ drill.energy_source = {
   burns_fluid = false, scale_fluid_usage = false, fluid_usage_per_tick = 4 / 60, maximum_temperature = 765,
   smoke = { { name = "light-smoke", frequency = 10 / 32, starting_vertical_speed = 0.08, starting_frame_deviation = 60 } },
 }
-for _, set in pairs({ drill.graphics_set, drill.graphics_set_flipped }) do
-  for _, direction in pairs(set.animation) do
-    for _, layer in ipairs(direction.layers) do layer.animation_speed = 4 end
+local function animate(view)
+  if not view then return end
+  if view.layers then
+    for _, layer in ipairs(view.layers) do animate(layer) end
+  elseif view.filename or view.filenames or view.stripes then
+    view.animation_speed = 4
   end
+end
+for _, field in ipairs({"graphics_set", "graphics_set_flipped"}) do
+  local set = drill[field]
+  local animation = set and set.animation
+  if animation and animation.north then
+    for _, facing in ipairs({"north", "east", "south", "west"}) do animate(animation[facing]) end
+  else animate(animation) end
 end
 if feature_flags["space_travel"] then drill.surface_conditions = {} end
 data:extend({ item, recipe, drill })

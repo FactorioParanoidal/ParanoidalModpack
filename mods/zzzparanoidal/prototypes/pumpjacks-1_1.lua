@@ -1,15 +1,30 @@
 -- Bob Mining 1.1: restore the missing fourth pumpjack.
 -- Keep Bob's existing top-tier ID so placed entities, items and blueprints survive.
 local drills = data.raw["mining-drill"]
-local source = drills["bob-pumpjack-3"]
-if not (source and data.raw.item["bob-pumpjack-3"] and data.raw.recipe["bob-pumpjack-3"]
-    and data.raw.technology["bob-pumpjacks-4"]) then return end
+local option = settings.startup["bobmods-mining-pumpjacks"]
+if option and not option.value then return end
+local source, previous = drills["bob-pumpjack-3"], drills["bob-pumpjack-2"]
+if not (source and previous and previous.fast_replaceable_group == source.fast_replaceable_group
+    and data.raw.item[previous.name] and data.raw.item[source.name] and data.raw.recipe[source.name]
+    and data.raw.technology["bob-pumpjacks-3"] and data.raw.technology["bob-pumpjacks-4"]) then return end
 
 local name = "paranoidal-pumpjack-4"
 local entity = table.deepcopy(source)
 entity.name = name
 entity.localised_name = {"entity-name." .. name}
-entity.minable.result = name
+local mining = entity.minable
+if not mining then return end
+if mining.results then
+    local found = false
+    for _, row in ipairs(mining.results) do
+        if (row.type or "item") == "item" and (row.name or row[1]) == source.name then
+            if row.name then row.name = name else row[1] = name end
+            found = true
+        end
+    end
+    if not found then return end
+elseif mining.result == source.name then mining.result = name
+else return end
 entity.placeable_by = nil
 entity.next_upgrade = "bob-pumpjack-3"
 entity.mining_speed = 4
@@ -27,6 +42,7 @@ local recipe = table.deepcopy(data.raw.recipe["bob-pumpjack-3"])
 recipe.name = name
 recipe.localised_name = {"entity-name." .. name}
 recipe.results = {{type = "item", name = name, amount = 1}}
+recipe.main_product = name
 recipe.enabled = false
 
 local technology = table.deepcopy(data.raw.technology["bob-pumpjacks-4"])
@@ -34,6 +50,7 @@ technology.name = "paranoidal-pumpjacks-4"
 technology.localised_name = {"technology-name.paranoidal-pumpjacks-4"}
 technology.prerequisites = {"bob-pumpjacks-3"}
 technology.effects = {{type = "unlock-recipe", recipe = name}}
+technology.research_trigger = nil
 technology.unit = {
     count = 100, time = 30,
     ingredients = {{"automation-science-pack", 1}, {"logistic-science-pack", 1}, {"chemical-science-pack", 1}, {"production-science-pack", 1}},
@@ -48,7 +65,7 @@ if corpse then
 end
 data:extend(prototypes)
 
-drills["bob-pumpjack-2"].next_upgrade = name
+previous.next_upgrade = name
 source.next_upgrade = nil
 source.module_slots = 6
 source.max_health = 400

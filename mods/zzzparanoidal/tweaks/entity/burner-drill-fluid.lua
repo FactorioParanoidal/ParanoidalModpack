@@ -26,4 +26,10 @@ tech.research_trigger = {
 	type = "mine-entity",
 	entities = { "coal" },
 }
-table.insert(tech.effects, { type = "mining-with-fluid", modifier = true })
+local effects = {}
+for i, effect in ipairs(tech.effects or {}) do
+	if effect.type == "mining-with-fluid" and effect.modifier then return end
+	effects[i] = effect
+end
+effects[#effects + 1] = { type = "mining-with-fluid", modifier = true }
+tech.effects = effects

@@ -1,11 +1,22 @@
 -- Oberhaul 1.1: area drills emitted 10 pollution/min and the player mined at speed 1.
 -- Final 1.1 coal prototype: minable.mining_time = 1; override AAI's 0.9.
-data.raw.resource.coal.minable.mining_time = 1
+local coal = data.raw.resource.coal
+if coal and coal.minable then
+    local mining = {}
+    for key, value in pairs(coal.minable) do mining[key] = value end
+    mining.mining_time = 1
+    coal.minable = mining
+end
 
 for name, entity in pairs(data.raw["mining-drill"] or {}) do
     local base = name:match("^(.-)___") or name
     if base:match("^bob%-area%-mining%-drill%-%d+$") and entity.energy_source then
-        entity.energy_source.emissions_per_minute = {pollution = 10}
+        local energy = {}
+        for k, v in pairs(entity.energy_source) do energy[k] = v end
+        local emissions = table.deepcopy(energy.emissions_per_minute or {})
+        emissions.pollution = 10
+        energy.emissions_per_minute = emissions
+        entity.energy_source = energy
     end
 end
 
