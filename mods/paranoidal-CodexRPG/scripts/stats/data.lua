@@ -5,13 +5,16 @@
 --    milestone entity types (filtered events) and player movement (the engine raises it only when a
 --    player steps onto another tile).
 -- 2. A snapshot of the whole base, built only when a player opens a statistics page and the last
---    snapshot is older than a minute. The snapshot job spends a fixed number of engine calls per tick
---    (BUDGET), usually finishes within a second and then unregisters on_tick.
+--    snapshot is older than a minute. Large loops yield using a work budget; one engine dictionary,
+--    one network sample and the final reduction are not frame-time guarantees. Idle: no on_tick.
 -- 3. Once per save, when this version is installed: milestones reached earlier are found in the
 --    engine statistics and their time is estimated from the statistics history.
 --
 -- Everything the window shows lives in storage, so multiplayer clients stay in sync.
 local fmt = require("scripts.stats.fmt")
+local sweep = require("scripts.stats.sweep")
+local counts = require("scripts.stats.counts")
+local JOB_FORMAT = 2
 
 local M = {}
 
@@ -244,11 +247,14 @@ local function first_seen(probes, category, from_tick)
 	if #probes == 0 then return nil end
 	local now = game.tick
 	local prec, w = precision_for(now - (from_tick or 0))
-	for i = math.min(300, math.ceil(now / w)), 1, -1 do
+	local lower = from_tick or 0
+	local query = {category = category, precision_index = prec, count = true}
+	for i = math.min(300, math.ceil((now - lower) / w)), 1, -1 do
+		query.sample_index = i
 		for _, pr in ipairs(probes) do
-			if pr[1].get_flow_count({name = pr[2], category = category, precision_index = prec,
-				sample_index = i, count = true}) > 0 then
-				return math.max(0, math.floor(now - (i - 0.5) * w)), w
+			query.name = pr[2]
+			if pr[1].get_flow_count(query) > 0 then
+				return math.max(lower, math.floor(now - (i - 0.5) * w)), w
 			end
 		end
 	end
@@ -349,7 +355,9 @@ local function produce_defs()
 		end
 		if #names > 0 then
 			list[#list + 1] = {id = def.id, names = names, fluid = fluid}
-			icons[def.id] = def.icon or ((fluid and "[fluid=" or "[item=") .. names[1] .. "]")
+			local preferred = def.icon and def.icon:match("^%[[^=]+=(.+)%]$")
+			icons[def.id] = preferred and protos[preferred] and def.icon
+				or ((fluid and "[fluid=" or "[item=") .. names[1] .. "]")
 		end
 	end
 	P.produce, P.produce_icons = list, icons
@@ -572,24 +580,6 @@ local function backfill_estimates(s, force)
 	for _, id in ipairs(ids) do estimate(s, force, id, f.milestones[id]) end
 end
 
--- Conservative bounding box of generated chunks on the planet, seeded for old saves.
-local function backfill_world(s)
-	local surface = planet()
-	s.world = {}
-	if not surface then return end
-	local w = s.world
-	for chunk in surface.get_chunks() do
-		if surface.is_chunk_generated(chunk) then
-			local x, y = chunk.x, chunk.y
-			if not w.x1 then w.x1, w.x2, w.y1, w.y2 = x, x, y, y
-			else
-				if x < w.x1 then w.x1 = x elseif x > w.x2 then w.x2 = x end
-				if y < w.y1 then w.y1 = y elseif y > w.y2 then w.y2 = y end
-			end
-		end
-	end
-end
-
 local function planet_index()
 	local surface = planet()
 	return surface and surface.index or 0
@@ -626,8 +616,7 @@ local function migrate(s)
 end
 
 -- Storage root. Created lazily from events (never from on_load).
--- new_game: chunks that already exist at on_init still raise on_chunk_generated afterwards (seen in
--- the engine), so only old saves need to seed the bounding box here.
+-- Chunk coverage is measured lazily from the surface, even on an existing save.
 function M.root(new_game)
 	local s = storage.rpg_stats
 	if s then
@@ -635,9 +624,8 @@ function M.root(new_game)
 		return s
 	end
 	s = {version = VERSION, since = game.tick, since_move = game.tick, since3 = game.tick, forces = {},
-		players = {}, world = {}, depleted = 0, planet = planet_index()}
+		players = {}, depleted = 0, planet = planet_index()}
 	storage.rpg_stats = s
-	if not new_game then backfill_world(s) end
 	for _, force in pairs(game.forces) do
 		if M.player_force(force) then
 			backfill_force(s, force)
@@ -654,7 +642,11 @@ function M.on_init()
 end
 
 function M.on_configuration_changed()
-	M.root()
+	local s = M.root()
+	s.planet, s.world = planet_index(), nil
+	-- No queued quality, prototype or network reference crosses a mod change.
+	if s.job then s.job.reset = true end
+	for _, record in pairs(s.forces) do record.snapshot = nil end
 end
 
 function M.force(force_index)
@@ -701,7 +693,7 @@ function M.on_built(event)
 	local force = entity.force
 	local f = storage.rpg_stats and storage.rpg_stats.forces[force.index]
 	if f and (not f.owner or f.owner == force) and f.milestones[id] then return end
-	if not M.player_force(force) then return end
+	if not M.player_force(force) or entity.surface.name:sub(1, 9) == "bpsb-lab-" then return end
 	if id == "reactor" and not nuclear(entity.prototype) then return end
 	local player = event.player_index and game.get_player(event.player_index)
 	reach(force, id, player, entity.name)
@@ -731,7 +723,7 @@ local ENEMY_TYPES = {["unit"] = true, ["unit-spawner"] = true, ["turret"] = true
 function M.on_enemy_died(event)
 	local entity, force = event.entity, event.force
 	if not (force and entity and entity.valid and ENEMY_TYPES[entity.type]) then return end
-	if not storage.rpg_stats or not M.player_force(force) then return end
+	if not storage.rpg_stats or not M.player_force(force) or entity.surface.name:sub(1, 9) == "bpsb-lab-" then return end
 	local victim = entity.force
 	if victim == force or force.get_friend(victim) then return end
 	local f = force_record(storage.rpg_stats, force.index)
@@ -777,6 +769,10 @@ function M.on_moved(event)
 	if not (p and p.walk) then p = M.player(player.index) end
 	local pos, si = player.physical_position, player.physical_surface_index
 	local x, y = pos.x, pos.y
+	if si ~= s.planet and player.physical_surface.name:sub(1, 9) == "bpsb-lab-" then
+		p.ls = nil
+		return
+	end
 	if p.lx and p.ls == si then
 		local dx, dy = x - p.lx, y - p.ly
 		local d2 = dx * dx + dy * dy
@@ -816,6 +812,8 @@ end
 function M.on_crafted(event)
 	local stack = event.item_stack
 	if not (stack and stack.valid_for_read) then return end
+	local player = game.get_player(event.player_index)
+	if not player or is_sandbox(player.force.name) or player.physical_surface.name:sub(1, 9) == "bpsb-lab-" then return end
 	local p = M.player(event.player_index)
 	local n = stack.count
 	p.crafted = p.crafted + n
@@ -827,31 +825,24 @@ function M.on_nature_mined(player, entity_type)
 	if entity_type == "tree" then p.trees = p.trees + 1 else p.rocks = p.rocks + 1 end
 end
 
-function M.on_resource_depleted()
-	local s = storage.rpg_stats
-	if s then s.depleted = s.depleted + 1 end
-end
-
-function M.on_chunk_generated(event)
-	local s = storage.rpg_stats
-	if not s or event.surface.name ~= PLANET then return end
-	local w = s.world
-	local x, y = event.position.x, event.position.y
-	if not w.x1 then w.x1, w.x2, w.y1, w.y2 = x, x, y, y
-	else
-		if x < w.x1 then w.x1 = x elseif x > w.x2 then w.x2 = x end
-		if y < w.y1 then w.y1 = y elseif y > w.y2 then w.y2 = y end
+function M.on_resource_depleted(event)
+	local s, entity = storage.rpg_stats, event.entity
+	if s and entity and entity.valid and entity.surface.name:sub(1, 9) ~= "bpsb-lab-" then
+		s.depleted = s.depleted + 1
 	end
 end
 
 function M.on_surface_cleared(surface_index)
 	local s = storage.rpg_stats
+	if not s then return end
 	local surface = game.surfaces[surface_index]
-	if s and surface and surface.name == PLANET then
-		s.world = {}
-		if s.job then s.job.reset = true end
-		for _, record in pairs(s.forces) do record.snapshot = nil end
-	end
+	if surface and surface.name:sub(1, 9) == "bpsb-lab-" then return end
+	s.planet = planet_index()
+	-- Production and census include other surfaces as well. A deleted surface
+	-- is already absent from game.surfaces; discard its in-flight probes too.
+	if s.job then s.job.reset = true end
+	for _, record in pairs(s.forces) do record.snapshot = nil end
+	for _, p in pairs(s.players) do if p.ls == surface_index then p.ls = nil end end
 end
 
 ---------------------------------------------------------------------------------------------
@@ -867,53 +858,36 @@ local function add(t, k, v) t[k] = (t[k] or 0) + v end
 local function top(map, n, keep)
 	local list = {}
 	for name, count in pairs(map) do
-		if count > 0 and (not keep or keep(name)) then list[#list + 1] = {name, count} end
+		-- The journal displays at most six entries. Do not allocate and sort
+		-- an entry for every prototype in the save just to discard the tail.
+		if count > 0 and (not list[n] or count >= list[n][2]) and (not keep or keep(name)) then
+			local i = #list + 1
+			while i > 1 do
+				local prev = list[i-1]
+				if prev[2] > count or (prev[2] == count and prev[1] < name) then break end
+				if i <= n then list[i] = prev end
+				i = i - 1
+			end
+			if i <= n then list[i] = {name, count} end
+		end
 	end
-	table.sort(list, function(a, b)
-		if a[2] ~= b[2] then return a[2] > b[2] end
-		return a[1] < b[1]
-	end)
-	for i = #list, n + 1, -1 do list[i] = nil end
 	return list
 end
 
-local PHASES = {"flows", "census", "tech", "recipes", "sweep", "rates", "peak", "finish"}
+local PHASES = {"flows", "census", "tech", "recipes", "sweep", "consumption", "rates", "peak", "logistics", "finish"}
 
 local STEP = {}
 
--- One surface per tick: item, fluid, build and kill statistics.
 function STEP.flows(job, force)
-	local si = job.surfaces[job.i]
-	if not si then return true end
-	local a = job.acc
-	if game.surfaces[si] then
-		local ammo = ammo_items()
-		local st = force.get_item_production_statistics(si)
-		for name, c in pairs(st.input_counts) do
-			if c > 0 then
-				add(a.items_in, name, c)
-				local n = #a.cq_n + 1
-				a.cq_s[n], a.cq_n[n], a.cq_c[n] = si, name, c
-			end
-		end
-		local packs = packset()
-		for name, c in pairs(st.output_counts) do
-			a.items_out = a.items_out + c
-			if ammo[name] then a.ammo_used = a.ammo_used + c end
-			if packs[name] and c > 0 then a.pack_out[#a.pack_out + 1] = {si, name} end
-		end
-		st = force.get_fluid_production_statistics(si)
-		for name, c in pairs(st.input_counts) do a.fluids_made = a.fluids_made + c add(a.fluids_in, name, c) end
-		for _, c in pairs(st.output_counts) do a.fluids_used = a.fluids_used + c end
-		st = force.get_entity_build_count_statistics(si)
-		for name, c in pairs(st.input_counts) do add(a.built, name, c) end
-		for name, c in pairs(st.output_counts) do add(a.mined, name, c) end
-		st = force.get_kill_count_statistics(si)
-		for name, c in pairs(st.input_counts) do add(a.killed, name, c) end
-		for name, c in pairs(st.output_counts) do add(a.lost, name, c) end
-	end
-	job.i = job.i + 1
-	return job.i > #job.surfaces
+	return counts.flows(job, force, BUDGET, ammo_items(), packset())
+end
+
+function STEP.consumption(job, force)
+	return counts.consumption(job, force, BUDGET, qualities())
+end
+
+function STEP.logistics(job, force)
+	return counts.logistics(job, force, BUDGET)
 end
 
 -- Quality split of production. The total of an item is known; quality counts are read from the
@@ -923,7 +897,6 @@ function STEP.census(job, force)
 	local a = job.acc
 	local order, _, qdefect = qualities()
 	local can_defect = defectable()
-	local packs = packset()
 	local reached = M.force(force.index).milestones
 	local ops, si_cached, st = 0, nil, nil
 	while ops < BUDGET do
@@ -935,23 +908,24 @@ function STEP.census(job, force)
 			return true
 		end
 		local si, total = a.cq_s[i], a.cq_c[i]
-		if si ~= si_cached then st = force.get_item_production_statistics(si) si_cached = si ops = ops + 1 end
-		local pq = packs[name] and (a.pack_q[name] or {}) or nil
-		if pq then a.pack_q[name] = pq end
-		local normal = st.get_input_count(name)
+		if si ~= si_cached then
+			if not game.surfaces[si] then job.reset = true; return false end
+			st, si_cached, ops = force.get_item_production_statistics(si), si, ops + 1
+		end
+		-- A later tick can already include new production. Never count more
+		-- than the amount observed in the surface total used by this report.
+		local normal = math.min(total, st.get_input_count(name))
 		ops = ops + 1
 		add(a.q, "normal", normal)
-		if pq and normal > 0 then pq.normal = true end
 		local rest = total - normal
 		local defects = 0
 		if rest > 0 then
 			for _, q in ipairs(order) do
-				local c = st.get_input_count({name = name, quality = q})
+				local c = math.min(rest, st.get_input_count({name = name, quality = q}))
 				ops = ops + 1
 				if c > 0 then
 					add(a.q, q, c)
 					if qdefect[q] then defects = defects + c end
-					if pq then pq[q] = true end
 					local qid = QUALITY_ID[q]
 					if qid and not reached[qid] then
 						local list = a.qms[q] or {}
@@ -1079,83 +1053,8 @@ local function sample_network(a, pending, remaining)
 	return ops, true
 end
 
--- Planet chunks row by row: charted chunks, the farthest one, chunks with our poles, and electric
--- networks found through the poles of the same row.
 function STEP.sweep(job, force)
-	local surface = planet()
-	local w = storage.rpg_stats.world
-	if not (surface and w.x1) then return true end
-	local a = job.acc
-	if not job.y then
-		job.y = w.y1
-		local spawn = force.get_spawn_position(surface)
-		job.sx, job.sy = math.floor(spawn.x / 32), math.floor(spawn.y / 32)
-		job.seen = {}
-	end
-	local ops = 0
-	while ops < BUDGET do
-		local y = job.y
-		if job.sweep_network then
-			if BUDGET - ops < 4 then break end
-			local cost, sampled = sample_network(a, job.sweep_network, BUDGET - ops)
-			ops = ops + cost
-			if sampled == nil then break end
-			if sampled then job.seen[job.sweep_network.id] = true end
-			job.sweep_network = nil
-		elseif not job.sweep_poles then
-			local x = job.sweep_x or w.x1
-			if y > w.y2 then return true end
-			if x > w.x2 then
-				job.y, job.sweep_x, job.sweep_row = y + 1, nil, nil
-			else
-				-- Reserve room for generation/chart reads and the following pole query.
-				local count = math.min(16, w.x2 - x + 1, math.floor((BUDGET - ops - 1) / 3))
-				if count < 1 then break end
-				local last = x + count - 1
-				local dy2 = (y - job.sy) ^ 2
-				local pos = {0, y}
-				for cx = x, last do
-					pos[1] = cx
-					-- Count distinct generated cells and this force's chart in the same sweep.
-					if surface.is_chunk_generated(pos) then
-						a.generated = a.generated + 1
-						if force.is_chunk_charted(surface, pos) then
-							a.charted = a.charted + 1
-							local d2 = (cx - job.sx) ^ 2 + dy2
-							if d2 > a.far2 then a.far2 = d2 end
-						end
-					end
-				end
-				job.sweep_x, job.sweep_i = last + 1, 1
-				job.sweep_row = job.sweep_row or {}
-				job.sweep_poles = surface.find_entities_filtered({
-					area = {{x * 32, y * 32}, {(last + 1) * 32, (y + 1) * 32}},
-					type = "electric-pole", force = force})
-				ops = ops + 3 * count + 1
-			end
-		else
-			if BUDGET - ops < 4 then break end
-			local pole = job.sweep_poles[job.sweep_i]
-			if not pole then
-				job.sweep_poles = nil
-			else
-				job.sweep_i = job.sweep_i + 1
-				ops = ops + 1
-				if pole.valid then
-					local pp = pole.position
-					local cx = math.floor(pp.x / 32)
-					local row = job.sweep_row
-					if math.floor(pp.y / 32) == y and not row[cx] then row[cx] = true a.footprint = a.footprint + 1 end
-					local id = pole.electric_network_id
-					if id and not job.seen[id] then
-						job.sweep_network = begin_network(pole, id)
-						ops = ops + 3
-					end
-				end
-			end
-		end
-	end
-	return false
+	return sweep.step(job, force, planet(), BUDGET, begin_network, sample_network)
 end
 
 -- Per-minute rates: science packs consumed over the last hour, pollution now.
@@ -1163,10 +1062,6 @@ function STEP.rates(job, force)
 	local a = job.acc
 	if not job.rates_ready then
 		job.rates_ready = true
-		for _, entry in ipairs(a.pack_out) do
-			for q in pairs(a.pack_q[entry[2]] or {normal = true}) do a.rq[#a.rq + 1] = {entry[1], entry[2], q} end
-		end
-		a.pack_out, a.pack_q = nil, nil
 		local surface = planet()
 		if surface then
 			for name in pairs(game.get_pollution_statistics(surface).input_counts) do
@@ -1184,10 +1079,17 @@ function STEP.rates(job, force)
 		end
 		local si = q[1]
 		if si == 0 then
-			if si_cached ~= 0 then st = game.get_pollution_statistics(planet()) si_cached = 0 end
+			if si_cached ~= 0 then
+				local surface = planet()
+				if not surface then a.rq = nil; return true end
+				st, si_cached = game.get_pollution_statistics(surface), 0
+			end
 			a.pollution_now = a.pollution_now + st.get_flow_count({name = q[2], category = "input", precision_index = M1})
 		else
-			if si ~= si_cached then st = force.get_item_production_statistics(si) si_cached = si end
+			if si ~= si_cached then
+				if not game.surfaces[si] then job.reset = true; return false end
+				st, si_cached = force.get_item_production_statistics(si), si
+			end
 			add(a.spm, q[2], st.get_flow_count({name = {name = q[2], quality = q[3]}, category = "output", precision_index = H1}))
 		end
 		ops = ops + 2
@@ -1200,7 +1102,10 @@ end
 function STEP.peak(job, force)
 	local a = job.acc
 	if not job.pk then
-		table.sort(a.nets, function(x, y) return x.now > y.now end)
+		table.sort(a.nets, function(x, y)
+			if x.now ~= y.now then return x.now > y.now end
+			return x.id < y.id
+		end)
 		job.pk = {}
 		for i = 1, math.min(8, #a.nets) do job.pk[i] = a.nets[i] end
 		a.nets = nil -- only the selected networks are needed for the remaining samples
@@ -1396,10 +1301,13 @@ function STEP.finish(job, force)
 	-- science
 	local science, total_science = {}, 0
 	for _, name in ipairs(lab_inputs()) do
-		local c = a.items_in[name]
-		if c and c > 0 then science[#science + 1] = {name, c, a.spm[name] or 0} total_science = total_science + c end
+		local c, rate = a.items_in[name] or 0, a.spm[name] or 0
+		if c > 0 or rate > 0 then science[#science + 1] = {name, c, rate}; total_science = total_science + c end
 	end
-	table.sort(science, function(x, y) return x[2] > y[2] end)
+	table.sort(science, function(x, y)
+		if x[2] ~= y[2] then return x[2] > y[2] end
+		return x[1] < y[1]
+	end)
 	local spm = 0
 	for _, v in pairs(a.spm) do spm = spm + v end
 	sn.science, sn.science_total, sn.spm = science, total_science, spm
@@ -1425,26 +1333,8 @@ function STEP.finish(job, force)
 	sn.top_buildings = top(by_name, 5, visible_entity)
 
 	-- logistics
-	local lr, lf, cr, cf, nets = 0, 0, 0, 0, 0
-	for _, list in pairs(force.logistic_networks or {}) do
-		for _, net in pairs(list) do
-			nets = nets + 1
-			lr, lf = lr + net.all_logistic_robots, lf + net.available_logistic_robots
-			cr, cf = cr + net.all_construction_robots, cf + net.available_construction_robots
-		end
-	end
-	sn.robots = {logistic = lr, logistic_free = lf, construction = cr, construction_free = cf, networks = nets,
-		crashes = robot_crashes(force)}
-	local trains = game.train_manager.get_trains({force = force})
-	local locos, wagons = 0, 0
-	for _, train in pairs(trains) do
-		local l = train.locomotives
-		local nl = #l.front_movers + #l.back_movers
-		locos = locos + nl
-		wagons = wagons + #train.carriages - nl
-	end
-	sn.trains = {trains = #trains, locomotives = locos, wagons = wagons,
-		stops = #game.train_manager.get_train_stops({force = force})}
+	sn.robots, sn.trains = a.robots, a.trains
+	sn.robots.crashes = robot_crashes(force)
 
 	-- power (electric flow counts are energy per tick; x60 gives watts)
 	local now, hour, peak = 0, 0, 0
@@ -1521,9 +1411,10 @@ function STEP.finish(job, force)
 		}
 		local ps = game.get_pollution_statistics(surface)
 		local emitted, absorbed = 0, 0
-		for _, c in pairs(ps.input_counts) do emitted = emitted + c end
+		local emissions = ps.input_counts
+		for _, c in pairs(emissions) do emitted = emitted + c end
 		for _, c in pairs(ps.output_counts) do absorbed = absorbed + c end
-		sn.pollution = {emitted = emitted, absorbed = absorbed, now = a.pollution_now, top = top(ps.input_counts, 3)}
+		sn.pollution = {emitted = emitted, absorbed = absorbed, now = a.pollution_now, top = top(emissions, 3)}
 	end
 
 	-- quality
@@ -1581,12 +1472,12 @@ local function new_job(force)
 		if pack then packs[pack] = true end
 	end
 	return {
-		force = force.index, owner = force, phase = 1, i = 1, surfaces = base_surfaces(), packs = packs,
+		format = JOB_FORMAT, force = force.index, owner = force, phase = 1, i = 1, surfaces = base_surfaces(), packs = packs,
 		acc = {
 			items_in = {}, items_out = 0, ammo_used = 0, fluids_made = 0, fluids_used = 0, fluids_in = {},
 			built = {}, mined = {}, killed = {}, lost = {},
 			cq_s = {}, cq_n = {}, cq_c = {},
-			q = {}, defects = 0, defectable = 0, rq = {}, spm = {}, pollution_now = 0, pack_out = {}, pack_q = {}, qms = {},
+			q = {}, defects = 0, defectable = 0, rq = {}, spm = {}, pollution_now = 0, pack_out = {}, qms = {},
 			tech_total = 0, tech_done = 0, tech_top_cost = 0, tier_total = 0, tier_done = 0,
 			recipes = 0,
 			generated = 0, charted = 0, far2 = 0, footprint = 0,
@@ -1612,15 +1503,14 @@ tick_handler = function()
 		local force = game.forces[job.force]
 		if not M.player_force(force) or job.owner and job.owner ~= force then
 			s.job = nil
-		elseif job.reset or not job.owner or job.acc.generated == nil then
-			-- An in-flight old sweep cannot be resumed with only half its denominator.
+		elseif job.reset or job.format ~= JOB_FORMAT or not job.owner then
+			-- Only restart an obsolete in-flight computation; keep counters and milestones.
 			s.job = new_job(force)
 		else
 			local name = PHASES[job.phase]
 			if STEP[name](job, force) then
 				if name == "flows" then job.surfaces = nil
-				elseif name == "tech" then job.packs = nil
-				elseif name == "sweep" then job.seen = nil end
+				elseif name == "tech" then job.packs = nil end
 				job.phase = job.phase + 1
 				job.i = 1
 				if job.phase > #PHASES then
@@ -1657,7 +1547,7 @@ function M.request(force, forced)
 	local s = M.root()
 	if M.busy(force.index) then return true end
 	local f = force_record(s, force.index)
-	if not forced and f.snapshot and game.tick - f.snapshot.tick < M.FRESH then return false end
+	if not forced and f.snapshot and f.snapshot.chunk_count_live and game.tick - f.snapshot.tick < M.FRESH then return false end
 	if s.job then
 		s.queue = s.queue or {}
 		s.queue[#s.queue + 1] = force.index

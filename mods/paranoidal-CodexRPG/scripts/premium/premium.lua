@@ -172,6 +172,10 @@ local function day_of_tick(t)
 		local mid = math.floor((lo + hi + 1) / 2)
 		if days[mid].t <= t then lo = mid else hi = mid - 1 end
 	end
+	-- The first observation of a new day can lag midnight by a poll.
+	local following = days[lo + 1]
+	if following and following.t - t < 600 then return days[lo].d, true end
+	if not following and t > days[lo].t and today() ~= days[lo].d then return days[lo].d, true end
 	return days[lo].d, false
 end
 
@@ -343,8 +347,22 @@ local function next_alarm(p)
 	end
 end
 
+-- A session reminder is not a user-created alarm. It can coexist with
+-- ten alarms, but must never count against their slots or outlive a session.
+local function manual_count(p)
+	local n = 0
+	for _, alarm in ipairs(p.alarms) do if alarm.kind ~= 'rest' then n = n + 1 end end
+	return n
+end
+
+local function clear_rest(p)
+	for i = #p.alarms, 1, -1 do
+		if p.alarms[i].kind == 'rest' then table.remove(p.alarms, i) end
+	end
+end
+
 local function rest_schedule(p)
-	if not p.rest then p.rest_next = nil return end
+	if not p.rest then p.rest_next = nil; clear_rest(p); return end
 	local every = p.rest_every * MINUTE
 	local k = math.floor(math.max(0, game.tick - p.session) / every) + 1
 	p.rest_next = p.session + k * every
@@ -428,7 +446,7 @@ local function pin_signature(p)
 			ids[#ids + 1] = tostring(a.id)
 		end
 	end
-	return (p.pin_full and "full:" or "mini:") .. table.concat(ids, ",")
+	return p.pin_full and ("rows:" .. #p.alarms .. ":" .. table.concat(ids, ",")) or "mini:"
 end
 
 local function build_pin(player, p)
@@ -463,7 +481,7 @@ local function build_pin(player, p)
 		add_label(body, "", {name = "session", color = MUTED})
 		for i, a in ipairs(p.alarms) do
 			if i > 3 then break end
-			local row = body.add{type = "flow", direction = "horizontal"}
+			local row = body.add{type = "flow", name = "alarm_" .. a.id, direction = "horizontal"}
 			row.style.vertical_align = "center"
 			add_label(row, alarm_note(a), {width = 200})
 			add_label(row, "", {name = "left_" .. a.id, font = "default-bold"})
@@ -491,8 +509,10 @@ local function update_pin(player, p)
 		local body = frame.body
 		body.now.caption = {"", L("wd-" .. calendar.weekday(n)), " · ", n == 0 and L("landing-day") or L("since-landing", n + 1)}
 		body.session.caption = L("session", hours_minutes(game.tick - p.session))
-		for _, al in ipairs(p.alarms) do
-			local left = body["left_" .. al.id]
+		for i, al in ipairs(p.alarms) do
+			if i > 3 then break end
+			local row = body["alarm_" .. al.id]
+			local left = row and row["left_" .. al.id]
 			if left then left.caption = al.ringing and L("ringing") or countdown(al.at - game.tick) end
 			local pb = body["bar_" .. al.id]
 			if pb then
@@ -504,7 +524,7 @@ local function update_pin(player, p)
 		head.mini.caption = {"", "[img=utility/clock] ", countdown(a.at - game.tick)}
 		head.mini.tooltip = alarm_note(a)
 	else
-		head.mini.caption = ""
+		head.mini.caption, head.mini.tooltip = "", nil
 	end
 end
 
@@ -540,8 +560,9 @@ local function build_ring(player, p, list)
 	drag.style.horizontally_stretchable = true
 	drag.style.minimal_width = 24
 	drag.drag_target = frame
-	local body = frame.add{type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical"}
+	local body = frame.add{type = "scroll-pane", horizontal_scroll_policy = "never", vertical_scroll_policy = "auto"}
 	body.style.horizontally_stretchable = true
+	body.style.maximal_height = math.max(140, math.floor(player.display_resolution.height / player.display_scale) - 170)
 	for i, a in ipairs(list) do
 		if i > 1 then body.add{type = "line"}.style.margin = {4, 0} end
 		if a.kind == "rest" then
@@ -627,9 +648,10 @@ local function refresh_journal(player, p)
 		e = find(alarms, "rpgpm_preview")
 		if e then e.caption = preview(p) end
 		for _, a in ipairs(p.alarms) do
-			local left = find(alarms, "rpgpm_left_" .. a.id)
+			local row = alarms["rpgpm_entry_" .. a.id]
+			local left = row and row["rpgpm_left_" .. a.id] or find(alarms, "rpgpm_left_" .. a.id)
 			if left then left.caption = a.ringing and L("ringing") or L("left", countdown(a.at - game.tick)) end
-			local pb = find(alarms, "rpgpm_bar_" .. a.id)
+			local pb = alarms["rpgpm_bar_" .. a.id]
 			if pb then
 				pb.value = alarm_progress(a)
 				pb.style.color = a.ringing and RED or bar_color(a.at - game.tick)
@@ -759,14 +781,13 @@ local function month_grid(player, p, c, ui, LY, vy, vm, today_n)
 end
 
 local function year_grid(player, c, ui, LY, vy, today_n)
-	local cols = LY.inner_w >= 640 and 4 or 3
+	local cols = LY.inner_w >= 640 and 4 or (LY.inner_w >= 480 and 3 or 2)
 	local gap = 10
 	local mw = math.floor((LY.inner_w - (cols - 1) * gap) / cols)
 	local cw = math.floor(mw / 7)
 	local first = calendar.index(vy, 1, 1)
 	local ms = milestones_by_day(player, first, first + calendar.year_days(vy) - 1)
-	local _, tm = calendar.date(today_n)
-	local ty = calendar.date(today_n)
+	local ty, tm = calendar.date(today_n)
 	local grid = c.add{type = "table", column_count = cols}
 	grid.style.horizontal_spacing = gap
 	grid.style.vertical_spacing = 10
@@ -868,9 +889,12 @@ local function render_calendar_card(player, p, page, ui, LY)
 	tl.style.minimal_width = 150
 	tl.style.horizontal_align = "center"
 	nav.add{type = "button", name = "rpgpm_next", style = "tool_button", caption = ">", tooltip = L(p.view == "year" and "next-year" or "next-month")}
-	filler(nav)
+	if LY.inner_w < 580 then
+		nav = c.add{type = "flow", direction = "horizontal"}
+		nav.style.horizontal_spacing = 6
+	else filler(nav) end
 	local tb = nav.add{type = "button", name = "rpgpm_today", caption = L("today"), tooltip = L("today-tooltip")}
-	tb.enabled = not (vy == ty and (p.view == "year" or vm == tm))
+	tb.enabled = p.vy ~= nil or p.vm ~= nil or p.sel ~= nil
 	local bm = nav.add{type = "button", name = "rpgpm_view_month", tags = {view = "month"}, caption = L("view-month")}
 	bm.toggled = p.view ~= "year"
 	local by = nav.add{type = "button", name = "rpgpm_view_year", tags = {view = "year"}, caption = L("view-year")}
@@ -922,7 +946,7 @@ local function render_alarm_card(player, p, page, ui, LY)
 
 	row = form_row(t)
 	row.style.horizontal_spacing = 4
-	local preset_w = math.max(56, math.min(80, math.floor((field_w - 4 * #PRESETS) / (#PRESETS + 1))))
+	local preset_w = math.max(44, math.min(80, math.floor((field_w - 4 * #PRESETS) / (#PRESETS + 1))))
 	for _, minutes in ipairs(PRESETS) do
 		local caption = minutes < 60 and L("m", minutes) or L("h-only", minutes / 60)
 		row.add{type = "button", name = "rpgpm_preset_" .. minutes, tags = {m = minutes}, caption = caption}.style.width = preset_w
@@ -960,7 +984,7 @@ local function render_alarm_card(player, p, page, ui, LY)
 	slider.style.width = math.max(120, math.min(240, field_w - 60))
 	ui.label(row, L("volume", p.volume), {name = "rpgpm_volume_text", font = "default-bold"})
 
-	local act = c.add{type = "flow", direction = "horizontal"}
+	local act = c.add{type = "flow", direction = field_w < 330 and "vertical" or "horizontal"}
 	act.style.vertical_align = "center"
 	act.style.horizontal_spacing = 10
 	act.style.top_margin = 10
@@ -968,16 +992,17 @@ local function render_alarm_card(player, p, page, ui, LY)
 	local set = act.add{type = "button", name = "rpgpm_set", style = "green_button", caption = L("set"),
 		tooltip = L("set-tooltip")}
 	set.style.minimal_width = 160
-	set.enabled = #p.alarms < MAX_ALARMS
-	local pv = ui.label(act, preview(p), {name = "rpgpm_preview", color = MUTED, wrap = math.max(120, field_w - 180)})
+	local manual = manual_count(p)
+	set.enabled = manual < MAX_ALARMS
+	local pv = ui.label(act, preview(p), {name = "rpgpm_preview", color = MUTED, wrap = field_w < 330 and field_w or field_w - 180})
 	pv.style.horizontally_squashable = true
-	if #p.alarms >= MAX_ALARMS then ui.muted(c, L("limit", MAX_ALARMS)).style.top_margin = 4 end
+	if manual >= MAX_ALARMS then ui.muted(c, L("limit", MAX_ALARMS)).style.top_margin = 4 end
 
 	local head = ui.label(c, L("active", #p.alarms), {font = "default-bold", color = ORANGE})
 	head.style.top_margin = 12
 	if #p.alarms == 0 then ui.muted(c, L("none")) end
 	for _, a in ipairs(p.alarms) do
-		local r = c.add{type = "flow", direction = "horizontal"}
+		local r = c.add{type = "flow", name = "rpgpm_entry_" .. a.id, direction = "horizontal"}
 		r.style.vertical_align = "center"
 		r.style.horizontal_spacing = 6
 		r.style.top_margin = 4
@@ -1003,6 +1028,7 @@ local function render_session_card(player, p, page, ui, LY)
 	row.style.horizontal_spacing = 12
 	ui.label(row, L("session", hours_minutes(game.tick - p.session)), {name = "rpgpm_session_time",
 		font = "default-bold", tooltip = L("card-session-tooltip")})
+	if LY.inner_w < 560 then row = c.add{type = "flow", direction = "horizontal"}; row.style.vertical_align = "center" end
 	row.add{type = "checkbox", name = "rpgpm_rest", state = p.rest, caption = L("rest"), tooltip = L("rest-tooltip")}
 	local items, sel = {}, 1
 	for i, minutes in ipairs(REST_EVERY) do
@@ -1169,8 +1195,12 @@ end
 local function start_session(player)
 	local p = pstate(player.index)
 	p.session = game.tick
+	clear_rest(p)
 	rest_schedule(p)
+	update_ring(player, p, game.tick)
+	update_pin(player, p)
 	update_watch(player, p)
+	rerender(player)
 end
 
 function P.on_player_joined(player)
@@ -1231,6 +1261,9 @@ function P.on_nth_tick(event)
 			s.watch[index] = nil
 		elseif player.connected then
 			second(player, p, event.tick)
+		else
+			-- Joining calls start_session, which restores the watch if needed.
+			s.watch[index] = nil
 		end
 	end
 end
@@ -1247,7 +1280,7 @@ local function set_alarm(player, p)
 		player.print(L("zero"))
 		return
 	end
-	if #p.alarms >= MAX_ALARMS then return end
+	if manual_count(p) >= MAX_ALARMS then player.print(L("limit", MAX_ALARMS)); return end
 	local a = new_alarm(p, minutes)
 	remember_note(p, a.note)
 	p.note = ""
@@ -1324,7 +1357,7 @@ function P.on_click(event, player)
 		else
 			vy, vm = calendar.shift_month(vy, vm, delta)
 		end
-		p.vy, p.vm = vy, vm
+		p.vy, p.vm, p.sel = vy, vm, nil
 		rerender(player)
 	elseif name == "rpgpm_today" then
 		p.vy, p.vm, p.sel = nil, nil, nil
@@ -1333,7 +1366,7 @@ function P.on_click(event, player)
 		p.view = tags.view
 		rerender(player)
 	elseif name:sub(1, 12) == "rpgpm_month_" then
-		p.view, p.vy, p.vm = "month", tags.y, tags.m
+		p.view, p.vy, p.vm, p.sel = "month", tags.y, tags.m, nil
 		rerender(player)
 	elseif name:sub(1, 10) == "rpgpm_day_" then
 		p.sel = (p.sel ~= tags.n) and tags.n or nil
@@ -1383,8 +1416,14 @@ function P.on_click(event, player)
 	return true
 end
 
-function P.on_text_changed(event)
+local function own_element(event)
 	local element = event.element
+	if element and element.valid and element.name:sub(1, 6) == "rpgpm_" and element.get_mod() == script.mod_name then return element end
+end
+
+function P.on_text_changed(event)
+	local element = own_element(event)
+	if not element then return end
 	local name = element.name
 	if name ~= "rpgpm_hours" and name ~= "rpgpm_minutes" and name ~= "rpgpm_note" then return end
 	local p = pstate(event.player_index)
@@ -1400,7 +1439,8 @@ function P.on_text_changed(event)
 end
 
 function P.on_confirmed(event)
-	local element = event.element
+	local element = own_element(event)
+	if not element then return end
 	local name = element.name
 	if name ~= "rpgpm_hours" and name ~= "rpgpm_minutes" and name ~= "rpgpm_note" then return end
 	local player = game.get_player(event.player_index)
@@ -1408,7 +1448,8 @@ function P.on_confirmed(event)
 end
 
 function P.on_selection_changed(event)
-	local element = event.element
+	local element = own_element(event)
+	if not element then return end
 	local p
 	if element.name == "rpgpm_sound" then
 		p = pstate(event.player_index)
@@ -1425,8 +1466,8 @@ function P.on_selection_changed(event)
 end
 
 function P.on_value_changed(event)
-	local element = event.element
-	if element.name ~= "rpgpm_volume" then return end
+	local element = own_element(event)
+	if not element or element.name ~= "rpgpm_volume" then return end
 	local p = pstate(event.player_index)
 	p.volume = math.max(10, math.min(100, math.floor(element.slider_value + 0.5)))
 	local label = element.parent.rpgpm_volume_text
@@ -1434,20 +1475,22 @@ function P.on_value_changed(event)
 end
 
 function P.on_checked_changed(event)
-	local element = event.element
-	if element.name ~= "rpgpm_rest" then return end
+	local element = own_element(event)
+	if not element or element.name ~= "rpgpm_rest" then return end
 	local player = game.get_player(event.player_index)
 	if not player then return end
 	local p = pstate(player.index)
 	p.rest = element.state
 	rest_schedule(p)
+	update_ring(player, p, game.tick)
+	update_pin(player, p)
 	update_watch(player, p)
 	rerender(player)
 end
 
 function P.on_location_changed(event)
-	local element = event.element
-	if element.name ~= PIN then return end
+	local element = own_element(event)
+	if not element or element.name ~= PIN then return end
 	local p = pstate(event.player_index)
 	p.pin_loc = element.location
 end

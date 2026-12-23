@@ -240,7 +240,7 @@ local function milestone_text(id, rec)
 	local pack = id:match("^pack:(.+)$")
 	if pack then
 		local p = prototypes.item[pack]
-		return L("ms-pack", "[item=" .. pack .. "]", p and p.localised_name or pack)
+		return L("ms-pack", p and ("[item=" .. pack .. "]") or "", p and p.localised_name or pack)
 	end
 	local q = id:match("^q:(.+)$")
 	if q then return L("ms-quality", quality_name(q)) end
@@ -429,7 +429,7 @@ local function xp_state(player)
 	local level = px.Level[name] or 1
 	local xp = px.XP[name] or 0
 	local nxt = storage.xp_table[level]
-	local maxed = (not nxt) or xp >= storage.max_xp
+	local maxed = (not nxt) or level >= storage.setting_max_player_level or xp >= storage.max_xp
 	return level, xp, nxt, maxed
 end
 
@@ -477,7 +477,7 @@ local function skills(player, parent, points)
 end
 
 function R.char(player, lc, rc)
-	XP_Time_upd() -- average play time of the force, used by the experience multiplier
+	XP_Time_upd(player.force) -- other teams' multipliers are unrelated to this page
 	local name = player.name
 	local px = storage.personalxp
 	local level = xp_state(player)
@@ -503,19 +503,21 @@ function R.char(player, lc, rc)
 	end
 	local info = top.add{type = "flow", direction = "vertical"}
 	info.style.vertical_spacing = 2
+	local ui = {level = level, body = character}
+	p.char_ui = ui
 	label(info, L("level", level), {font = "charxpmod_font_30", name = "rpgst_level", tags = {level = level}})
-	label(info, L("played", fmt.time(player.online_time)), {color = MUTED, name = "rpgst_time"})
+	ui.time = label(info, L("played", fmt.time(player.online_time)), {color = MUTED, name = "rpgst_time"})
 	label(info, L("points-free", points), {font = "default-bold", color = points > 0 and ORANGE or TEXT})
 	local xp_text, xp_left, xp_bar = xp_texts(player)
-	label(c, xp_text, {name = "rpgst_xp_text", wrap = LY.inner_w})
-	bar(c, xp_bar, GREEN, "rpgst_xp_bar")
-	muted(c, xp_left, LY.inner_w, "rpgst_xp_left")
+	ui.text = label(c, xp_text, {name = "rpgst_xp_text", wrap = LY.inner_w})
+	ui.bar = bar(c, xp_bar, GREEN, "rpgst_xp_bar")
+	ui.left = muted(c, xp_left, LY.inner_w, "rpgst_xp_left")
 	local t = rows(c)
 	t.style.top_margin = 6
-	row(t, L("xp-ratio"), {"rpg-stats.percent", math.floor(RatioXP(player) * 100)}, L("xp-ratio-tooltip"))
-	row(t, L("deaths"), fmt.int(px.Death[name] or 0))
+	ui.ratio = row(t, L("xp-ratio"), {"rpg-stats.percent", math.floor(RatioXP(player) * 100)}, L("xp-ratio-tooltip"))
+	ui.deaths = row(t, L("deaths"), fmt.int(px.Death[name] or 0))
 	if character and character.valid then
-		row(t, L("health"), {"", fmt.int(math.ceil(character.health)), " / ", fmt.int(character.max_health)})
+		ui.health = row(t, L("health"), {"", fmt.int(math.ceil(character.health)), " / ", fmt.int(character.max_health)})
 	end
 
 	c = card(lc, "[entity=small-biter]", L("card-own-kills"), L("card-own-kills-tooltip"))
@@ -523,10 +525,10 @@ function R.char(player, lc, rc)
 	local units = storage.personal_kill_units[name] or 0
 	local spawners = storage.personal_kill_spawner[name] or 0
 	local worms = storage.personal_kill_turrets[name] or 0
-	row(t, L("kills-units"), fmt.int(units))
-	row(t, L("kills-spawners"), fmt.int(spawners))
-	row(t, L("kills-worms"), fmt.int(worms))
-	row(t, L("kills-total"), fmt.int(units + spawners + worms))
+	ui.units = row(t, L("kills-units"), fmt.int(units))
+	ui.spawners = row(t, L("kills-spawners"), fmt.int(spawners))
+	ui.worms = row(t, L("kills-worms"), fmt.int(worms))
+	ui.total = row(t, L("kills-total"), fmt.int(units + spawners + worms))
 
 	c = card(lc, "[virtual-signal=signal-info]", L("card-commands"))
 	label(c, L("commands"), {wrap = LY.inner_w})
@@ -924,6 +926,27 @@ local function share_card(page, counts, keys, prefix)
 		function(e) return {"", fmt.int(e.n), "  (", fmt.pct(e.n, total), ")"} end)
 end
 
+-- Per-player pages. Never truncate a team or a long list of modded science milestones.
+local function page_range(player, parent, key, size, count)
+	local st = data.player(player.index)
+	local pages = math.max(1, math.ceil(count / size))
+	local page = math.max(1, math.min(pages, st[key] or 1))
+	st[key] = page
+	if pages > 1 then
+		local nav = parent.add{type = "flow", direction = "horizontal"}
+		nav.style.vertical_align = "center"
+		local function button(id, caption, target)
+			local b = nav.add{type = "button", style = "tool_button", name = "rpgst_page_" .. id,
+				caption = caption, tooltip = L(id .. "-page"), tags = {key = key, page = target}}
+			b.enabled = target >= 1 and target <= pages
+		end
+		button("previous", "<", page - 1)
+		label(nav, L("page-count", page, pages), {font = "default-bold"})
+		button("next", ">", page + 1)
+	end
+	return (page - 1) * size + 1, math.min(count, page * size)
+end
+
 local function leaderboard(player, page)
 	local c = card(page, "[virtual-signal=signal-star]", L("card-board"), L("card-board-tooltip"))
 	local players = {}
@@ -932,8 +955,12 @@ local function leaderboard(player, page)
 	local function lvl(p) return px.Level[p.name] or 1 end
 	table.sort(players, function(a, b)
 		if lvl(a) ~= lvl(b) then return lvl(a) > lvl(b) end
-		return (px.XP[a.name] or 0) > (px.XP[b.name] or 0)
+		local ax, bx = px.XP[a.name] or 0, px.XP[b.name] or 0
+		if ax ~= bx then return ax > bx end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.index < b.index
 	end)
+	local first, last = page_range(player, c, "board_page", 32, #players)
 	local cols = {"board-player", "board-level", "board-time", "board-deaths", "board-kills", "board-walked"}
 	local tb = c.add{type = "table", column_count = #cols, draw_horizontal_line_after_headers = true}
 	tb.style.horizontal_spacing = 8
@@ -944,7 +971,8 @@ local function leaderboard(player, page)
 		label(tb, L(h), {font = "default-small-bold", color = ORANGE, width = w, wrap = w, align = i == 1 and "left" or "right"})
 	end
 	local s = storage.rpg_stats
-	for i, p in ipairs(players) do
+	for i = first, last do
+		local p = players[i]
 		local name = p.name
 		local kills = (storage.personal_kill_units[name] or 0) + (storage.personal_kill_spawner[name] or 0)
 			+ (storage.personal_kill_turrets[name] or 0)
@@ -1072,11 +1100,13 @@ function R.milestones(player, lc, rc)
 	local list = reached_list(f)
 	local c = card(lc, "[virtual-signal=signal-check]", L("card-milestones", #list), L("card-milestones-tooltip"))
 	if #list == 0 then muted(c, L("nothing-yet")) end
+	local first, until_row = page_range(player, c, "milestone_page", 64, #list)
 	local t = c.add{type = "table", column_count = 2}
 	t.style.horizontal_spacing = 10
 	t.style.vertical_spacing = 4
 	local time_w = 90
-	for _, e in ipairs(list) do
+	for i = first, until_row do
+		local e = list[i]
 		local time, tip = ms_time(e.rec)
 		label(t, time, {font = "default-bold", color = ORANGE, width = time_w, tooltip = tip})
 		local text = milestone_text(e.id, e.rec)
@@ -1098,14 +1128,14 @@ function R.milestones(player, lc, rc)
 	c = card(rc, "[item=lab]", L("card-pace"))
 	t = rows(c)
 	row(t, L("map-time"), fmt.hm(game.tick))
-	local exact = {}
-	for _, e in ipairs(list) do if e.rec.tick then exact[#exact + 1] = e end end
+	local exact = 0
+	for _, e in ipairs(list) do if e.rec.tick then exact = exact + 1 end end
 	local last = list[#list]
 	if last then
 		local time = ms_time(last.rec)
 		row(t, L("last-milestone"), {"", milestone_text(last.id, last.rec), ", ", time})
 	end
-	row(t, L("milestones-exact"), fmt.int(#exact), L("milestones-exact-tooltip"))
+	row(t, L("milestones-exact"), fmt.int(exact), L("milestones-exact-tooltip"))
 	if #list >= 2 then
 		local span = data.record_tick(list[#list].rec) - data.record_tick(list[1].rec)
 		row(t, L("milestones-gap"), fmt.hm(span / (#list - 1)), L("milestones-gap-tooltip"))
@@ -1156,6 +1186,8 @@ function G.render(player)
 	if not (frame and frame.rpgst_body) then return end
 	LY = measure(player)
 	local st = data.player(player.index)
+	st.char_ui, st.translation = nil, nil
+	if not R[st.tab] then st.tab = "char" end
 	local body = frame.rpgst_body
 	for _, b in pairs(body.nav.buttons.children) do
 		b.toggled = (b.tags.tab == st.tab)
@@ -1209,34 +1241,46 @@ end
 
 -- Experience changed: on the character pages update the numbers in place (the scroll position
 -- stays); a new level changes points and buttons, so then the pages are redrawn.
-function G.refresh_char(player)
+function G.refresh_char(player, skills_changed)
 	local frame = window(player)
 	if not (frame and frame.rpgst_body) then return end
-	if data.player(player.index).tab ~= "char" then return end
-	local page = frame.rpgst_body.book.pages.left
-	local level_label = find(page, "rpgst_level")
-	local level = xp_state(player)
-	if not level_label or (level_label.tags or {}).level ~= level then
+	local st = data.player(player.index)
+	if st.tab ~= "char" then return end
+	local ui, body, name = st.char_ui, player.character, player.name
+	if skills_changed or not ui or ui.level ~= xp_state(player) or ui.body ~= body
+		or not (ui.text.valid and ui.left.valid and ui.bar.valid and ui.time.valid and ui.ratio.valid
+		and ui.deaths.valid and ui.units.valid and ui.spawners.valid and ui.worms.valid and ui.total.valid)
+		or (ui.health and not ui.health.valid) then
 		G.render(player)
 		return
 	end
-	LY = measure(player)
-	local xp_text, xp_left, xp_bar = xp_texts(player)
-	local e = find(page, "rpgst_xp_text")
-	if e then e.caption = xp_text end
-	e = find(page, "rpgst_xp_left")
-	if e then e.caption = xp_left end
-	e = find(page, "rpgst_xp_bar")
-	if e then e.value = math.max(0, math.min(1, xp_bar)) end
-	e = find(page, "rpgst_time")
-	if e then e.caption = L("played", fmt.time(player.online_time)) end
+	ui.text.caption, ui.left.caption, ui.bar.value = xp_texts(player)
+	ui.time.caption = L("played", fmt.time(player.online_time))
+	ui.ratio.caption = L("percent", math.floor(RatioXP(player) * 100))
+	ui.deaths.caption = fmt.int(storage.personalxp.Death[name])
+	if body and ui.health then ui.health.caption = {"", fmt.int(math.ceil(body.health)), " / ", fmt.int(body.max_health)} end
+	local units, spawners, worms = storage.personal_kill_units[name] or 0, storage.personal_kill_spawner[name] or 0, storage.personal_kill_turrets[name] or 0
+	ui.units.caption, ui.spawners.caption, ui.worms.caption = fmt.int(units), fmt.int(spawners), fmt.int(worms)
+	ui.total.caption = fmt.int(units + spawners + worms)
+end
+
+function G.on_force_changed(player)
+	if not storage.rpg_stats then return end
+	local st = data.player(player.index)
+	st.translation, st.board_page, st.milestone_page = nil, nil, nil
+	st.ls = nil
+	if script.active_mods["GUI_Unifyer"] then
+		local button = mod_gui.get_button_flow(player).btcharxp
+		if button then button.tooltip = G.panel_title(player) end
+	end
+	if window(player) then G.render(player) end
 end
 
 local function show_text(player)
 	local frame = window(player)
 	local box = frame and find(frame, "rpgst_pass_box")
 	if not box then return end
-	if box.visible then box.visible = false return end
+	if box.visible then box.visible = false; data.player(player.index).translation = nil; return end
 	local sn = snapshot(player)
 	if not sn then return end
 	box.visible = true
@@ -1252,7 +1296,7 @@ function G.on_translated(event)
 	local player = game.get_player(event.player_index)
 	local frame = player and window(player)
 	local box = frame and find(frame, "rpgst_pass_box")
-	if box and event.translated then
+	if box and box.visible and event.translated then
 		box.text = event.result
 		box.focus()
 		box.select_all()
@@ -1330,6 +1374,12 @@ function G.on_click(event, player)
 	if name:sub(1, 6) ~= "rpgst_" then return false end
 	if name:sub(1, 10) == "rpgst_tab_" then
 		G.open(player, element.tags.tab)
+	elseif name == "rpgst_page_previous" or name == "rpgst_page_next" then
+		local tags = element.tags
+		if tags.key == "board_page" or tags.key == "milestone_page" then
+			data.player(player.index)[tags.key] = tags.page
+			G.render(player)
+		end
 	elseif name == "rpgst_refresh" then
 		data.request(player.force, true)
 		G.render(player)
@@ -1352,7 +1402,9 @@ end
 
 function G.on_closed(event, player)
 	local element = event.element
-	if element and element.valid and element.name == FRAME then
+	if element and element.valid and element == window(player) then
+		local st = data.player(player.index)
+		st.char_ui, st.translation = nil, nil
 		element.destroy()
 	end
 end

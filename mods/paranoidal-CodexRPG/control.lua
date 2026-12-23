@@ -3,6 +3,7 @@ local mod_gui = require("mod-gui")
 require "util"
 
 -- Base statistics in the RPG window (side menu, snapshot job, milestones).
+local attributes = require("scripts.attributes")
 local stats = require("scripts.stats.data")
 local stats_gui = require("scripts.stats.gui")
 local premium = require("scripts.premium.premium")
@@ -93,17 +94,17 @@ local on_player_level_up = script.generate_event_name() --uint
 -- Flying-text entities were removed in 2.0; keep the text visible to all viewers.
 local function flying_text(surface, position, text, color)
 	for _, viewer in pairs(game.connected_players) do
-		viewer.create_local_flying_text{surface=surface, position=position, text=text, color=color}
+		if viewer.surface_index == surface.index then
+			viewer.create_local_flying_text{surface=surface, position=position, text=text, color=color}
+		end
 	end
 end
 
 function printXP(player,XP)
 if player and player.valid then
 if settings.get_player_settings(player)["charxpmod_print_xp_user"].value then
-	local body = player.character
-	local surface = body and body.surface or player.surface
-	local position = body and body.position or player.position
-	flying_text(surface, position, "+" .. RPG_format_number(XP) ..' XP', colors.yellow)
+	local sign = XP < 0 and "-" or "+"
+	flying_text(player.physical_surface, player.physical_position, sign .. RPG_format_number(math.abs(XP)) .. ' XP', colors.yellow)
 	end
 end
 end
@@ -132,28 +133,27 @@ storage.max_xp = xp
 end
 
 
-function SetForceValues(name)
-	storage.kills_spawner[name] = 0
-	storage.kills_units[name] = 0
-	storage.kills_worms[name] = 0
-	storage.XP[name] = 0
-	storage.XP_GANHO[name] = 0
-	storage.XP_TECH[name] = 0
-	storage.XP_LEVEL[name] = 1
-	storage.XP_LEVEL_MIN[name] = 0
-	storage.XP_KILL_HP[name] = 0
-	storage.XP_MAX_PLAYTIME[name] = 0
-	storage.XP_AVG_PLAYTIME[name] = 0
+local force_defaults = {
+	kills_spawner = 0, kills_units = 0, kills_worms = 0, XP = 0, XP_GANHO = 0, XP_TECH = 0,
+	XP_LEVEL = 1, XP_LEVEL_MIN = 0, XP_KILL_HP = 0, XP_MAX_PLAYTIME = 0, XP_AVG_PLAYTIME = 0,
+}
+
+function SetForceValues(name, fill_missing)
+	for key, value in pairs(force_defaults) do
+		local values = storage[key]
+		if not fill_missing or values[name] == nil then values[name] = value end
+	end
 end
 
 
 
-function CheckAddPlayerStatus(name)
-storage.personalxp[name] = storage.personalxp[name] or {}
-	for _, player in pairs(game.players) do
-		storage.personalxp[name][player.name] = storage.personalxp[name][player.name] or 0
-		--game.print(name .. player.name .. global.personalxp[name][player.name])
+local function ensure_player_columns(player)
+	local px, name = storage.personalxp, player.name
+	for _, skill in ipairs(storage.Player_Attributes) do
+		px[skill][name] = px[skill][name] or Gifted(skill, name)
 	end
+	px.rocketsXP_count[name] = px.rocketsXP_count[name] or 0
+	px.opt_Pick_Extender[name] = px.opt_Pick_Extender[name] or false
 end
 
 
@@ -184,13 +184,14 @@ if storage.XP_AVG_PLAYTIME == nil then
 		end
 	end	
 
-CheckAddPlayerStatus('rocketsXP_count')
+storage.personalxp.rocketsXP_count = storage.personalxp.rocketsXP_count or {}
 
 end
 
 
 function SetupPlayer(player,ResetXP)
 local name= player.name
+	local fresh = storage.personalxp.Level[name] == nil
 	
 	if ResetXP then
 		storage.personalxp.XP[name] = 0
@@ -200,21 +201,16 @@ local name= player.name
 		storage.personal_kill_turrets[name] = 0
 		end
 
-	storage.personalxp.Level[name] = 1
-	Reset_Character_Bonuses(player.character)
-
-	for k=1,#storage.Player_Attributes do
-		local attrib = storage.Player_Attributes[k]
-		storage.personalxp[attrib][name]= Gifted(attrib, name) -- gifted levels survive point resets
-		end
-
-	storage.personalxp.opt_Pick_Extender[name] = false
-	
-UpdatePlayerLvStats(player)	
+	if ResetXP or fresh then
+		storage.personalxp.Level[name] = 1
+		storage.personalxp.rocketsXP_count[name] = 0
+	end
+	attributes.reset(player, ResetXP, fresh, Gifted)
 end
 
 function CheckPlayers()
 	for _, player in pairs(game.players) do
+		ensure_player_columns(player)
 		if not (storage.personalxp.Level[player.name]) then
 			SetupPlayer(player,true)
 			end 
@@ -245,8 +241,17 @@ storage.setting_time_ratio_xp    =  true
 storage.setting_death_penal      =  30
 
 if event and event.setting_type=='runtime-per-user' and event.setting=='charxpmod_hide_xp_panel' then
-	local player = game.players[event.player_index]
-	player.gui.top.chartopframe.visible = not settings.get_player_settings(player)["charxpmod_hide_xp_panel"].value
+	local player = event.player_index and game.get_player(event.player_index)
+	if not player then return end
+	local top = player.gui.top.chartopframe
+	if top and top.tabtopframexp then
+		top.visible = not player.mod_settings["charxpmod_hide_xp_panel"].value
+		top.btcharxp.visible = not script.active_mods["GUI_Unifyer"]
+		top.tabtopframexp.visible = true
+		top.tabtopframexp.chartoplvtxt.visible = true
+		top.tabtopframexp.TopXPbar.visible = true
+		UpdatePanel(player)
+	else InitPlayerGui(player) end
 	end
 end
 
@@ -364,7 +369,7 @@ storage.RPG_Bonus = {}
 	for k=1,#storage.Player_Attributes do
 		local attrib = storage.Player_Attributes[k]
 		storage.RPG_Bonus[attrib]= mySettingsrpg ["charxpmod_"..attrib].value
-		CheckAddPlayerStatus(attrib)
+		storage.personalxp[attrib] = storage.personalxp[attrib] or {}
 		end
 	
 storage.personal_kill_units = storage.personal_kill_units or {}
@@ -392,7 +397,7 @@ ResetXPTables()
 		end
 	for _, player in pairs(game.players) do
 		SetupPlayer(player,true)
-		UpdatePanel(player)
+		UpdatePanel(player, true)
 		end
 end
 
@@ -402,6 +407,7 @@ ResetXPTables()
 
 	for _, player in pairs(game.players) do
 		SetupPlayer(player,false)
+		UpdatePanel(player, true)
 		end
 end
 
@@ -428,7 +434,8 @@ if script.active_mods["GUI_Unifyer"] then
 end
 
 -- create new ones	
-local Topframe = player.gui.top.add{name="chartopframe", direction = "horizontal", type="frame", style=mod_gui.frame_style, visible = false}
+local Topframe = player.gui.top.add{name="chartopframe", direction = "horizontal", type="frame", style=mod_gui.frame_style,
+	visible = not player.mod_settings["charxpmod_hide_xp_panel"].value}
  	Topframe.style.minimal_height = 30
 -- 	Topframe.style.maximal_height = 37
 	Topframe.style.minimal_width = 150
@@ -437,13 +444,14 @@ local Topframe = player.gui.top.add{name="chartopframe", direction = "horizontal
 	Topframe.style.margin = {0,10,5,10}
 	Topframe.style.padding = {0,9,0,0}
 
-Topframe.add{name="btcharxp", type="sprite-button", sprite = "entity/character", tooltip = stats_gui.panel_title(player), style = mod_gui.top_button_style, visible = false} -- "mod_gui_button"}
+Topframe.add{name="btcharxp", type="sprite-button", sprite = "entity/character", tooltip = stats_gui.panel_title(player),
+	style = mod_gui.button_style, visible = not script.active_mods["GUI_Unifyer"]}
 
-local tabFrame = Topframe.add{type = "table", name = "tabtopframexp", column_count = 1, visible = false}
-Level = storage.personalxp.Level[name]
-local pnivel = tabFrame.add{type="label", name='chartoplvtxt', caption={'actual_lv',Level}, visible = false}
+local tabFrame = Topframe.add{type = "table", name = "tabtopframexp", column_count = 1}
+local Level = storage.personalxp.Level[name]
+local pnivel = tabFrame.add{type="label", name='chartoplvtxt', caption={'actual_lv',Level}}
     pnivel.style.font="charxpmod_font_17b"
-local TopXPbar = tabFrame.add{type = "progressbar", name = "TopXPbar", visible = false}
+local TopXPbar = tabFrame.add{type = "progressbar", name = "TopXPbar"}
 TopXPbar.style.width=110
 UpdatePanel(player)
 end
@@ -456,8 +464,9 @@ end
 
 function RatioXP(player)
 local ratioXP = 1
-	if storage.setting_time_ratio_xp and storage.XP_AVG_PLAYTIME[player.force.name]>0 then
-		ratioXP = player.online_time/storage.XP_AVG_PLAYTIME[player.force.name]
+	local average = storage.XP_AVG_PLAYTIME[player.force.name] or 0
+	if storage.setting_time_ratio_xp and average > 0 then
+		ratioXP = player.online_time/average
 		if ratioXP >= 1.10 then ratioXP = 1.10
 			elseif ratioXP < 0.05 then ratioXP = 0.05 end
 		end	
@@ -472,23 +481,22 @@ function XP_Player_upd()
 		storage.XP[name] = 0
 	elseif name~='neutral' and name~='enemy' then
 
-		local connected = force.connected_players
-		local afk = storage.setting_afk_time
-		if #connected > 0 then
-			local XP = storage.XP[name]   --math.ceil(global.XP[name] / cp)
-			
-			if XP>0 then
-			for p, PL in pairs(connected) do
-				if afk==0 or PL.afk_time<afk*3600 then
-				local ratioXP = RatioXP(PL)
-				XP = math.ceil(XP*ratioXP)	
-				storage.personalxp.XP[PL.name] = storage.personalxp.XP[PL.name] + XP
-				printXP(PL,XP)
-				UpdatePanel(PL)
+		local pending = storage.XP[name] or 0
+		if pending ~= 0 then
+			local connected = force.connected_players
+			local afk = storage.setting_afk_time * 3600
+			if #connected > 0 then
+				storage.XP[name] = 0
+				for _, player in ipairs(connected) do
+					if afk == 0 or player.afk_time < afk then
+						-- The time multiplier belongs to this recipient, not to the pool.
+						local award = math.ceil(pending * RatioXP(player))
+						local xp = storage.personalxp.XP
+						xp[player.name] = (xp[player.name] or 0) + award
+						printXP(player, award)
+					end
 				end
-				end
-			end	
-		storage.XP[name]=0	
+			end
 		end
 	end
 	end
@@ -497,11 +505,12 @@ end
 
 function XP_PlayerLv_upd()
 
-	for _, player in pairs(game.players) do
-		if player.connected then
+	for _, player in pairs(game.connected_players) do
+		if player.valid then
 			local name = player.name
+			if not storage.personalxp.Level[name] then CheckPlayer(player) end
 			local Lv = storage.personalxp.Level[name]
-			if storage.personalxp.XP[name]>storage.max_xp then 
+			if storage.personalxp.XP[name]>=storage.max_xp then 
 			   storage.personalxp.Level[name]=storage.setting_max_player_level
 			   else
 			
@@ -519,15 +528,20 @@ function XP_PlayerLv_upd()
 				player.play_sound{path = 'player_level_up',volume_modifier=0.85}
 				script.raise_event(on_player_level_up, {player_index = player.index, player_level = storage.personalxp.Level[name]})
 				end
-			UpdatePanel(player)
+			if player.valid then UpdatePanel(player) end
 		end
 	end
 end
 
 
-function XP_Time_upd()
+function XP_Time_upd(only_force)
  	for name, force in pairs (game.forces) do
-	if name~='neutral' and name~='enemy' then
+	if (not only_force or only_force == force) and name~='neutral' and name~='enemy' then
+	-- The character page also reaches this path. Repair a partial force
+	-- without turning an average calculation into a team progress reset.
+	if storage.XP_AVG_PLAYTIME[name] == nil or storage.XP_MAX_PLAYTIME[name] == nil then
+		SetForceValues(name, true)
+	end
 	local PT
 	local TT=0
 	local QP=0
@@ -586,7 +600,7 @@ local frame = player.gui.left["rpg-list"]
 if frame then frame.destroy() end
 frame = player.gui.left.add{type="frame", name="rpg-list", direction = "vertical", style=mod_gui.frame_style, caption=caption} 
 local scroll = frame.add{type = "scroll-pane", name= "list-scroll", vertical_scroll_policy="auto", horizontal_scroll_policy="auto"}
-local bt_destroy_my_parent = frame.add{type = "button", caption ={'close'}, name = "bt_destroy_my_parent", style = "back_button"}
+frame.add{type = "button", caption ={'close'}, name = "bt_destroy_my_parent", style = "back_button"}
 return scroll
 end
 
@@ -604,9 +618,9 @@ end
   
 
 function ListXPTable(player)
-local scroll = create_gui_box(player, 'XP Level Table:')
+local scroll = create_gui_box(player, {'rpg-xp-table'})
 for k=1,#storage.xp_table do
-	local txt = 'Уровень '.. k .. ' - ' .. storage.xp_table[k]
+	local txt = {'rpg-xp-boundary', k, RPG_format_number(storage.xp_table[k])}
 	scroll.add{type="label", caption=txt}
 	end
 end
@@ -615,14 +629,12 @@ end
 function CalculateXP_PB(plname)
 local Level = storage.personalxp.Level[plname] 
 local XP = storage.personalxp.XP[plname] 
-if XP > storage.max_xp then XP = storage.max_xp end
+if not (Level and XP) then return 0 end
+if XP >= storage.max_xp then return 1 end
 local NextLevel = storage.xp_table[Level]
-if not NextLevel then return end
-local XP_ant
-if Level==1 then XP_ant = 0 else XP_ant = storage.xp_table[Level-1] end
-local Interval_XP = NextLevel - XP_ant
-local pbvalue = (XP-XP_ant)/Interval_XP
-return pbvalue
+local XP_ant = Level == 1 and 0 or storage.xp_table[Level-1]
+if not NextLevel or not XP_ant or NextLevel <= XP_ant then return 0 end
+return math.max(0, math.min(1, (XP-XP_ant)/(NextLevel-XP_ant)))
 end
 
 
@@ -631,8 +643,9 @@ function CalculateXP_GAIN_LV(playername)
 local pbvalue = CalculateXP_PB(playername)
 local Level = storage.personalxp.Level[playername] 
 local NextLevel = storage.xp_table[Level]
-if not NextLevel then return end
+if not NextLevel or Level >= storage.setting_max_player_level then return 0 end
 local XP = storage.personalxp.XP[playername] 
+if XP >= NextLevel then return 0 end
 
 local xp_to_next_level = NextLevel - XP
 local next_partial = 0
@@ -662,20 +675,14 @@ end
 
 
   
-function UpdatePanel(player, focus)
--- BARRA DE XP  tabtopframexp
-local TopXPbar = player.gui.top.chartopframe.tabtopframexp.TopXPbar
-local txtlv    = player.gui.top.chartopframe.tabtopframexp.chartoplvtxt
-
-local Level = storage.personalxp.Level[player.name] 
-local pbvalue = CalculateXP_PB(player.name)
-
-txtlv.caption={'actual_lv',Level}
-TopXPbar.value=pbvalue
-
-local frame = player.gui.center["char-panel"] or player.gui.screen["char-panel"] 
--- Only the character pages show XP; they update in place, statistics pages are left alone.
-if frame then stats_gui.refresh_char(player) end
+function UpdatePanel(player, skills_changed)
+local top = player.gui.top.chartopframe
+local tab = top and top.visible and top.tabtopframexp
+if tab then
+	tab.chartoplvtxt.caption = {'actual_lv',storage.personalxp.Level[player.name]}
+	tab.TopXPbar.value = CalculateXP_PB(player.name)
+end
+if player.gui.screen["char-panel"] then stats_gui.refresh_char(player, skills_changed) end
 
 end
 
@@ -683,11 +690,6 @@ end
 function close_char_panel(player)
 local frame = player.gui.center["char-panel"] or player.gui.screen["char-panel"]
 if frame then frame.destroy() end
-end
-
-function reopen_char_panel(player)
-close_char_panel(player)
-expand_char_gui(player)
 end
 
 -- I and the RPG button: open the journal on the character pages, or close it.
@@ -708,65 +710,13 @@ end
 
 
 
-function UpdatePlayerLvStats(player, skip_inv)
-local name=player.name
-
-if player.character then
-
-		player.character.character_crafting_speed_modifier = player.character.character_crafting_speed_modifier +  storage.personalxp.LV_Craft_Speed[name] * storage.RPG_Bonus['LV_Craft_Speed']/100 
-		player.character.character_mining_speed_modifier   = player.character.character_mining_speed_modifier + storage.personalxp.LV_Mining_Speed[name] * storage.RPG_Bonus['LV_Mining_Speed']/100 
-		player.character.character_running_speed_modifier  = player.character.character_running_speed_modifier + storage.personalxp.LV_Run_Speed[name] * storage.RPG_Bonus['LV_Run_Speed']/100 
-
-		player.character.character_build_distance_bonus = player.character.character_build_distance_bonus + storage.personalxp.LV_Reach_Dist[name] * storage.RPG_Bonus['LV_Reach_Dist']
-		player.character.character_reach_distance_bonus = player.character.character_reach_distance_bonus + storage.personalxp.LV_Reach_Dist[name] * storage.RPG_Bonus['LV_Reach_Dist'] 
-		player.character.character_item_drop_distance_bonus = player.character.character_item_drop_distance_bonus + storage.personalxp.LV_Reach_Dist[name] * storage.RPG_Bonus['LV_Reach_Dist'] 
-		player.character.character_resource_reach_distance_bonus = player.character.character_resource_reach_distance_bonus + storage.personalxp.LV_Reach_Dist[name] * storage.RPG_Bonus['LV_Reach_Dist']
-
-	if not skip_inv then
-		player.character.character_inventory_slots_bonus = player.character.character_inventory_slots_bonus + storage.personalxp.LV_Inv_Bonus[name] * storage.RPG_Bonus['LV_Inv_Bonus'] 
-		end
-		player.character.character_trash_slot_count_bonus = player.character.character_trash_slot_count_bonus + storage.personalxp.LV_InvTrash_Bonus[name] * storage.RPG_Bonus['LV_InvTrash_Bonus']
-		player.character.character_maximum_following_robot_count_bonus = player.character.character_maximum_following_robot_count_bonus + storage.personalxp.LV_Robot_Bonus[name] * storage.RPG_Bonus['LV_Robot_Bonus']
-		player.character.character_health_bonus = player.character.character_health_bonus+ storage.personalxp.LV_Health_Bonus[name] * storage.RPG_Bonus['LV_Health_Bonus']
-
-	if storage.personalxp.opt_Pick_Extender[name] then 
-		player.character.character_item_pickup_distance_bonus = 20
-		player.character.character_loot_pickup_distance_bonus = 20
-		end
-		
-end
-end
-
-
-local p_attribs = { 'character_crafting_speed_modifier',
-					'character_mining_speed_modifier',
-					'character_running_speed_modifier',
-					'character_build_distance_bonus',
-					'character_reach_distance_bonus',
-					'character_item_drop_distance_bonus',
-					'character_resource_reach_distance_bonus',
-					'character_inventory_slots_bonus',
-					'character_trash_slot_count_bonus',
-					'character_maximum_following_robot_count_bonus',
-					'character_health_bonus',
-					'character_item_pickup_distance_bonus'}
-
-function Reset_Character_Bonuses(character)
-if character and character.valid then
-	for a=1,#p_attribs do character[p_attribs[a]]=0 end
-	end
-end
+local UpdatePlayerLvStats = attributes.restore
 
 
 function CopyPlayerStats(name)
 local player = game.players[name]
 if player and player.valid then
-	local character_attribs = {}
-	
-	if player.character and player.character.valid then
-		for a=1,#p_attribs do 
-		table.insert(character_attribs,player.character[p_attribs[a]]) end
-	end
+	local character_attribs = attributes.copy(player.character or player.cutscene_character)
 	
 	local rpg_stats = {storage.personalxp.Level[name],
 					   storage.personalxp.XP[name],
@@ -788,13 +738,13 @@ end
 function PastePlayerStats(name,status)
 local player = game.players[name]
 if player and player.valid and status then
-	local character_attribs = status.character_attribs
-	
-	if player.character and player.character.valid then
-		for a=1,#p_attribs do  player.character[p_attribs[a]]=character_attribs[a] end
-	end
-	
 	local rpg_stats = status.rpg_stats
+	if type(rpg_stats) ~= "table" or type(rpg_stats[4]) ~= "boolean" then return end
+	for i = 1, #storage.Player_Attributes + 7 do
+		if i ~= 4 and type(rpg_stats[i]) ~= "number" then return end
+	end
+	if not storage.xp_table[rpg_stats[1]] then return end
+	attributes.paste(player, status.character_attribs)
 	storage.personalxp.Level[name] = rpg_stats[1]
     storage.personalxp.XP[name]    = rpg_stats[2]
     storage.personalxp.Death[name] = rpg_stats[3]
@@ -807,105 +757,16 @@ if player and player.valid and status then
 		local attrib = storage.Player_Attributes[k]
 		storage.personalxp[attrib][name] = rpg_stats[k+7]
 		end
-	UpdatePanel(player)
+	UpdatePanel(player, true)
 	end
 end
 
-
--- this will calculate the stat using sum, instead of replacing the value
--- used for compatibility with other mods
-function AdjustPlayerStat(player,stat)
-local name=player.name
-
-if player.character ~= nil then
-if     stat=='character_crafting_speed_modifier' then 
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Craft_Speed[name] * storage.RPG_Bonus['LV_Craft_Speed']/100 
-elseif stat=='character_mining_speed_modifier' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Mining_Speed[name] * storage.RPG_Bonus['LV_Mining_Speed']/100 
-elseif stat=='character_running_speed_modifier' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Run_Speed[name] * storage.RPG_Bonus['LV_Run_Speed']/100 
-elseif stat=='character_build_distance_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Reach_Dist[name]* storage.RPG_Bonus['LV_Reach_Dist']
-elseif stat=='character_reach_distance_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Reach_Dist[name]* storage.RPG_Bonus['LV_Reach_Dist']
-elseif stat=='character_item_drop_distance_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Reach_Dist[name]* storage.RPG_Bonus['LV_Reach_Dist']
-elseif stat=='character_resource_reach_distance_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Reach_Dist[name]* storage.RPG_Bonus['LV_Reach_Dist']
-elseif stat=='character_inventory_slots_bonus' then
-   player.character[stat] = player.character[stat] +  storage.personalxp.LV_Inv_Bonus[name] * storage.RPG_Bonus['LV_Inv_Bonus'] 
-elseif stat=='character_trash_slot_count_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_InvTrash_Bonus[name]* storage.RPG_Bonus['LV_InvTrash_Bonus'] 
-elseif stat=='character_maximum_following_robot_count_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Robot_Bonus[name]* storage.RPG_Bonus['LV_Robot_Bonus'] 
-elseif stat=='character_health_bonus' then
-   player.character[stat] = player.character[stat] + storage.personalxp.LV_Health_Bonus[name]* storage.RPG_Bonus['LV_Health_Bonus'] 
-elseif stat=='character_item_pickup_distance_bonus' then
-	 if storage.personalxp.opt_Pick_Extender[name] then 
-        player.character[stat] = player.character[stat] + storage.personalxp.LV_Reach_Dist[name]* storage.RPG_Bonus['LV_Reach_Dist'] end
-elseif stat=='character_loot_pickup_distance_bonus' then
-	 if storage.personalxp.opt_Pick_Extender[name] then 
-        player.character[stat] = player.character[stat] + storage.personalxp.LV_Reach_Dist[name]* storage.RPG_Bonus['LV_Reach_Dist'] end
+local function LevelUPPlayer(player, button)
+	local skill = attributes.spend(player, button, SumPointSpent)
+	if skill then
+		script.raise_event(on_player_updated_status, {player_index = player.index,
+			player_level = storage.personalxp.Level[player.name], attribute = skill})
 	end
-   
-end
- 	
-end
-
-
-
-function LevelUPPlayer(player,btname)
-
-local name=player.name
-
-for A=1,#storage.Player_Attributes do
-	local attrib = storage.Player_Attributes[A]
-	
-	if btname=='btLVU_global.personalxp.'.. attrib then 
-		storage.personalxp[attrib][name] = storage.personalxp[attrib][name] + 1
-		
-		if btname=='btLVU_global.personalxp.LV_Craft_Speed' then
-			player.character.character_crafting_speed_modifier = player.character.character_crafting_speed_modifier + storage.RPG_Bonus[attrib]/100 end 
-		if btname=='btLVU_global.personalxp.LV_Mining_Speed' then
-			player.character.character_mining_speed_modifier = player.character.character_mining_speed_modifier + storage.RPG_Bonus[attrib]/100 end 
-		if btname=='btLVU_global.personalxp.LV_Run_Speed' then
-			player.character.character_running_speed_modifier = player.character.character_running_speed_modifier + storage.RPG_Bonus[attrib]/100 end 
-
-		if btname=='btLVU_global.personalxp.LV_Reach_Dist' then
-			player.character.character_build_distance_bonus = player.character.character_build_distance_bonus + storage.RPG_Bonus[attrib]
-			player.character.character_reach_distance_bonus = player.character.character_reach_distance_bonus + storage.RPG_Bonus[attrib]
-			player.character.character_item_drop_distance_bonus = player.character.character_item_drop_distance_bonus + storage.RPG_Bonus[attrib]
-			player.character.character_resource_reach_distance_bonus = player.character.character_resource_reach_distance_bonus + storage.RPG_Bonus[attrib] end
-			
-		if btname=='btLVU_global.personalxp.LV_Inv_Bonus' then
-			player.character.character_inventory_slots_bonus = player.character.character_inventory_slots_bonus + storage.RPG_Bonus[attrib] end 
-
-		if btname=='btLVU_global.personalxp.LV_InvTrash_Bonus' then
-			player.character.character_trash_slot_count_bonus = player.character.character_trash_slot_count_bonus + storage.RPG_Bonus[attrib] end 
-
-		if btname=='btLVU_global.personalxp.LV_Robot_Bonus' then
-			player.character.character_maximum_following_robot_count_bonus = player.character.character_maximum_following_robot_count_bonus + storage.RPG_Bonus[attrib] end 
-
-		if btname=='btLVU_global.personalxp.LV_Health_Bonus' then
-			player.character.character_health_bonus = player.character.character_health_bonus + storage.RPG_Bonus[attrib] end 
-
-		script.raise_event(on_player_updated_status, {player_index = player.index, player_level = storage.personalxp.Level[name], attribute=attrib})
-		
-		break
-		end
-	end
-	
-
-
-if storage.personalxp.opt_Pick_Extender[name] then 
-	player.character.character_item_pickup_distance_bonus = 20
-	player.character.character_loot_pickup_distance_bonus = 20
-	else 
-	player.character.character_item_pickup_distance_bonus = 0
-	player.character.character_loot_pickup_distance_bonus = 0
-	end
-	
-	
 end
 
 
@@ -925,7 +786,8 @@ function check_respawned_players()
 		if died then
 			local player = game.players[name]
 			local body = player and player.valid and player.character
-			if body and body.valid then
+			if not player then pending[name] = nil
+			elseif body and body.valid then
 				pending[name] = nil
 				UpdatePlayerLvStats(player)
 			end
@@ -975,7 +837,17 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, ReadRunTimeSettin
 
 --script.on_event(defines.events.on_tick, on_tick )
 script.on_event(defines.events.on_force_created,on_force_created)
-script.on_event(defines.events.on_forces_merging, stats.on_forces_merging)
+script.on_event(defines.events.on_forces_merging, function(event)
+	stats.on_forces_merging(event)
+	local from, to = event.source.name, event.destination.name
+	local transfer = storage.XP[to] ~= nil and not is_sandbox_force(from) and not is_sandbox_force(to)
+	for _, key in ipairs({'kills_spawner','kills_units','kills_worms','XP','XP_GANHO','XP_TECH','XP_KILL_HP'}) do
+		local values = storage[key]
+		if transfer then values[to] = (values[to] or 0) + (values[from] or 0) end
+		values[from] = nil
+	end
+	for _, key in ipairs({'XP_LEVEL','XP_LEVEL_MIN','XP_MAX_PLAYTIME','XP_AVG_PLAYTIME'}) do storage[key][from] = nil end
+end)
 script.on_configuration_changed(on_configuration_changed)
 script.on_init(On_Init)
 script.on_event("key-I", function(event) open_close_char_gui(game.players[event.player_index]) end)
@@ -1012,13 +884,18 @@ script.on_event(defines.events.on_robot_built_entity, stats.on_built, milestone_
 script.on_event(defines.events.script_raised_built, stats.on_built, milestone_filters)
 script.on_event(defines.events.script_raised_revive, stats.on_built, milestone_filters)
 script.on_event(defines.events.on_player_crafted_item, stats.on_crafted)
-script.on_event(defines.events.on_chunk_generated, stats.on_chunk_generated)
 script.on_event(defines.events.on_resource_depleted, stats.on_resource_depleted)
 -- First products and ruins must also be detected when nobody opens the journal.
 script.on_nth_tick(60 * 60 * 10, function(event)
 	if event.tick > 0 then stats.on_poll() end
 end)
-script.on_event(defines.events.on_surface_cleared, function(event) stats.on_surface_cleared(event.surface_index) end)
+script.on_event({defines.events.on_surface_cleared, defines.events.on_surface_deleted}, function(event)
+	stats.on_surface_cleared(event.surface_index)
+end)
+script.on_event(defines.events.on_player_changed_force, function(event)
+	local player = game.get_player(event.player_index)
+	if player then stats_gui.on_force_changed(player) end
+end)
 -- Only deletion ends this character's pending work. A disconnected player can still respawn.
 script.on_event(defines.events.on_pre_player_removed, function(event)
 	local player = game.get_player(event.player_index)
@@ -1028,6 +905,7 @@ script.on_event(defines.events.on_pre_player_removed, function(event)
 	if storage.last_critical_effect_from then storage.last_critical_effect_from[name] = nil end
 end)
 script.on_event(defines.events.on_player_removed, function(event)
+	if storage.rpg_restored then storage.rpg_restored[event.player_index] = nil end
 	stats.on_player_removed(event.player_index)
 	premium.on_player_removed(event.player_index)
 end)
@@ -1040,7 +918,21 @@ script.on_event(defines.events.on_gui_text_changed, premium.on_text_changed)
 script.on_event(defines.events.on_gui_confirmed, premium.on_confirmed)
 script.on_event(defines.events.on_gui_selection_state_changed, premium.on_selection_changed)
 script.on_event(defines.events.on_gui_value_changed, premium.on_value_changed)
-script.on_event(defines.events.on_gui_checked_state_changed, premium.on_checked_changed)
+script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+	local el = event.element
+	if not (el and el.valid) then return end
+	if el.name ~= 'cb_pick_extender' then return premium.on_checked_changed(event) end
+	if el.get_mod() ~= script.mod_name then return end
+	local player = game.get_player(event.player_index)
+	if not player then return end
+	local options = storage.personalxp.opt_Pick_Extender
+	local old = options[player.name] or false
+	if not player.character then el.state = old; return end
+	if old ~= el.state then
+		attributes.pickup(player.character, el.state)
+		options[player.name] = el.state
+	end
+end)
 script.on_event(defines.events.on_gui_location_changed, premium.on_location_changed)
 
 
@@ -1057,9 +949,10 @@ end)
 
 
 local function on_gui_click(event)
-local player = game.players[event.element.player_index]
 local element = event.element
-if element and element.valid then 
+if element and element.valid and element.get_mod() == script.mod_name then
+local player = game.get_player(event.player_index)
+if not player then return end
 local name = element.name
 if premium.on_click(event, player) then return end
 if stats_gui.on_click(event, player) then return end
@@ -1085,23 +978,7 @@ if stats_gui.on_click(event, player) then return end
 	elseif string.sub(name,1,6)=='btLVU_' then
 		if player.character and player.character.valid then
 		LevelUPPlayer(player,name)
-		expand_char_gui(player)
-		end
-
-	elseif name == "cb_pick_extender" then
-		if player.character == nil then
-			element.state = storage.personalxp.opt_Pick_Extender[player.name]
-			return
-			end
-		local cb_pick_extender = element.state
-		storage.personalxp.opt_Pick_Extender[player.name] = cb_pick_extender
-		
-		if cb_pick_extender then
-			player.character.character_item_pickup_distance_bonus = 20
-			player.character.character_loot_pickup_distance_bonus = 20
-		else 
-			player.character.character_item_pickup_distance_bonus = 0
-			player.character.character_loot_pickup_distance_bonus = 0
+		if player.valid then stats_gui.refresh_char(player, true) end
 		end
 	
 	elseif name == "bt_destroy_my_parent" then if element and element.parent then element.parent.destroy() end
@@ -1116,8 +993,11 @@ script.on_event(defines.events.on_gui_click, on_gui_click)
 
 script.on_event(defines.events.on_player_respawned, function(event)
 local player = game.players[event.player_index]
-storage.handle_respawn[player.name] = nil
-UpdatePlayerLvStats(player)
+if player.character then
+	storage.handle_respawn[player.name] = nil
+	UpdatePlayerLvStats(player)
+	UpdatePanel(player, true)
+end
 end)
 
 
@@ -1220,25 +1100,23 @@ end
 
 --- XP FOR KILL
 script.on_event(defines.events.on_entity_died, function(event)
-if not event.force then return end
+if not (event.force and event.force.valid and event.entity and event.entity.valid) then return end
 stats.on_enemy_died(event)
-
+if not event.entity.valid then return end
 
 local force=event.force  -- force that kill
-local killer=event.cause
+-- A vanished cause is no longer a personal recipient, just like a missing cause.
+local killer = event.cause and event.cause.valid and event.cause or nil
 
 
 --if event.entity.force.name == 'enemy' and force~='neutral' and force~='enemy' then --aliens
-if killer and killer.valid and storage.kills_units[force.name] and event.entity.force~=game.forces.neutral then
+if killer and storage.kills_units[force.name] and event.entity.force~=game.forces.neutral then
 	if event.entity.prototype and event.entity.prototype.get_max_health() > 0 and (not force.get_friend(event.entity.force)) then
 
-		if killer.type=='car' then 
-			if killer.get_driver() and killer.get_driver().valid then 
-				killer = killer.get_driver() 
-				elseif killer.get_passenger() and killer.get_passenger().valid then 
-				killer = killer.get_passenger() 
-				end
-			end
+		if killer.type=='car' then
+			local occupant = killer.get_driver() or killer.get_passenger()
+			if occupant and occupant.valid then killer = occupant end
+		end
 		GetXPByKill(event.entity,killer,force)
 		end
 	end
@@ -1354,7 +1232,7 @@ end
 -- XP by research
 script.on_event(defines.events.on_research_finished, function(event)
 stats.on_research_finished(event)
-if storage.setting_allow_xp_by_tech and game.tick > 3600 * 2 then
+if not event.by_script and storage.setting_allow_xp_by_tech and game.tick > 3600 * 2 then
 
 if event.research.force then
 	local force = event.research.force.name
@@ -1376,10 +1254,12 @@ end)
 script.on_event(defines.events.on_rocket_launched, function(event)
 if storage.setting_allow_xp_by_rocket then
 local rocket = event.rocket
-local force = rocket.force
-local XP
 local silo = event.rocket_silo
-if is_sandbox_force(force) or is_sandbox_surface(rocket.surface) or (silo and is_sandbox_surface(silo.surface)) then return end
+local source = rocket and rocket.valid and rocket or silo
+if not (source and source.valid) then return end
+local force = source.force
+local XP
+if is_sandbox_force(force) or is_sandbox_surface(source.surface) or (silo and silo.valid and is_sandbox_surface(silo.surface)) then return end
 stats.on_rocket_launched(force)
 
 	for p, PL in pairs (force.connected_players) do 
@@ -1396,13 +1276,9 @@ end)
 
 --- XP FOR Mining rocks, trees
 function XPByMiningRT(player,ent)
-local XP = 0
-
-	
-if ent.prototype.get_max_health() > 0 then
-	XP=ent.prototype.get_max_health()
-	if ent.type=='tree' then XP=XP/100 else XP=XP/400 end
-	end
+if not (player and player.valid and ent and ent.valid and storage.personalxp.Level[player.name]) then return end
+if is_sandbox_force(player.force) or is_sandbox_surface(ent.surface) then return end
+local XP = ent.prototype.get_max_health() / (ent.type == 'tree' and 100 or 400)
 
 
 if XP>0 then
@@ -1418,9 +1294,8 @@ end
 script.on_event(defines.events.on_player_mined_entity, function(event)
 if storage.setting_allow_xp_by_mining then
 local player = game.players[event.player_index]	
-if not player.valid then return end
-
 local ent = event.entity
+if not (player and player.valid and ent and ent.valid) then return end
 if is_sandbox_force(player.force) or is_sandbox_surface(ent.surface) then return end
 local name= ent.name
 
@@ -1449,15 +1324,21 @@ end,
 --------------------------------------------------------------------------------------
 -- /c remote.call("RPG","TeamXP","player",1150)
 local interface = {}
+local function finite(n) return type(n) == 'number' and n > -math.huge and n < math.huge end
+local function known_player(name)
+	return type(name) == 'string' and storage.personalxp.XP[name] ~= nil and storage.personalxp.Level[name] ~= nil
+end
 
 -- Give XP to Team (may be negative)
 function interface.TeamXP(forcename,XP)
+if not (finite(XP) and storage.XP[forcename] and game.forces[forcename]) then return end
 storage.XP[forcename] = storage.XP[forcename] + XP
 XP_UPDATE_tick()
 end
 
 -- Give XP to a player (may be negative)
 function interface.PlayerXP(playername,XP)
+if not (known_player(playername) and finite(XP)) then return end
 storage.personalxp.XP[playername] = storage.personalxp.XP[playername] + XP
 printXP(game.players[playername],XP)
 XP_UPDATE_tick()
@@ -1465,13 +1346,14 @@ end
 
 -- Give a fixed XP multiplyed by player level (may be negative)
 function interface.PlayerXPPerLevel(playername,XP)
+if not (known_player(playername) and finite(XP)) then return end
 storage.personalxp.XP[playername] = storage.personalxp.XP[playername] + (XP * storage.personalxp.Level[playername])
 XP_UPDATE_tick()
 end
 
 -- Player gain one level
 function interface.PlayerGainLevel(playername)
-if storage.personalxp.XP[playername] then
+if known_player(playername) then
 	local XP = CalculateXP_GAIN_LV(playername)
 	storage.personalxp.XP[playername] = storage.personalxp.XP[playername] + XP
 	XP_UPDATE_tick()
@@ -1481,7 +1363,7 @@ end
 
 -- Give player XP % of his current XP level bar   - perc=0 to 1, eg 0.25
 function interface.PlayerXPPercCurrentBar(playername,Perc)
-if storage.personalxp.XP[playername] then
+if known_player(playername) and finite(Perc) then
 	local XP = CalculateXP_PERCENT_CURRENT_LV(playername,Perc)
 	storage.personalxp.XP[playername] = storage.personalxp.XP[playername] + XP
 	printXP(game.players[playername],XP)
@@ -1493,6 +1375,7 @@ end
 
 -- Give player XP % of his own XP
 function interface.PlayerXPPerc(playername,Perc)
+if not (known_player(playername) and finite(Perc)) then return end
 local XP = math.ceil(storage.personalxp.XP[playername]*Perc/100) 
 storage.personalxp.XP[playername] = storage.personalxp.XP[playername] + XP
 printXP(game.players[playername],XP)
@@ -1501,6 +1384,7 @@ end
 
 -- Penalty XP for a % of his own XP
 function interface.PlayerXPPenalPerc(playername,Perc)
+if not (known_player(playername) and finite(Perc)) then return end
 storage.personalxp.XP[playername] = storage.personalxp.XP[playername] - math.ceil(storage.personalxp.XP[playername]*Perc/100) 
 XP_UPDATE_tick()
 end
@@ -1508,6 +1392,7 @@ end
 
 -- Give all force players a XP% of his own XP
 function interface.TeamXPPerc(forcename,Perc)
+if not (finite(Perc) and storage.XP[forcename] and game.forces[forcename]) or is_sandbox_force(forcename) then return end
 local XP
 	for p, PL in pairs (game.forces[forcename].connected_players) do 
 		XP = math.ceil(storage.personalxp.XP[PL.name]*Perc/100) 
@@ -1519,11 +1404,12 @@ end
 
 -- Used only for compatibility with other mods
 function interface.OtherEventsByPlayer(player,event_name,parameter)
-if event_name=='mine_rock' then 
-   XPByMiningRT(player.name,parameter) 
+if not (player and player.valid) then return end
+if event_name=='mine_rock' then
+   XPByMiningRT(player,parameter)
    end
-if event_name=='adjust_player_stats' then 
-   AdjustPlayerStat(player,parameter) 
+if event_name=='adjust_player_stats' then
+   attributes.adjust(player,parameter)
    end
 end
 
@@ -1575,25 +1461,25 @@ local function command_player(event)
 	rcon.print(message)
 end
 
-commands.add_command('rpg-reset-points', 'Пересоздать таблицу опыта и сбросить все умения до нуля. Игроки смогут снова потратить все очки.', function(event)
+commands.add_command('rpg-reset-points', {'rpg-command-refund'}, function(event)
 local player = command_player(event)
 if player and player.admin then
 	ResetPointSpent()
-	game.print({'xp_reset_altert'})
+	game.print({'rpg-points-refunded'})
 	end
 end)
-commands.add_command('rpg-reset-all', 'Пересоздать таблицу опыта и сбросить всё до нуля, как в новой игре', function(event)
+commands.add_command('rpg-reset-all', {'rpg-command-reset'}, function(event)
 local player = command_player(event)
 if player and player.admin then
 	ResetAll()
 	game.print({'xp_reset_altert'})
 	end
 end)
-commands.add_command('rpg-players-list', 'Список всех игроков', function(event)
+commands.add_command('rpg-players-list', {'players-list'}, function(event)
 local player = command_player(event)
 if player then ListAll(player) end
 end)
-commands.add_command('rpg-listXPTable', 'Список таблицы опыта', function(event)
+commands.add_command('rpg-listXPTable', {'rpg-xp-table'}, function(event)
 local player = command_player(event)
 if player then ListXPTable(player) end
 end)
@@ -1624,7 +1510,7 @@ return on_player_updated_status
 end
 		-- Returns :
 		-- event.player_index = Index of the player that upgraded an attribute
-		-- event.level        = Player current XP Level 
+		-- event.player_level = Player current XP Level
 		-- event.attribute    = The attribute that was upgraded
 
 function interface.get_on_player_level_up()
@@ -1632,21 +1518,18 @@ return on_player_level_up
 end
 		-- Returns :
 		-- event.player_index = Index of the player that has just leveled up
-		-- event.level        = Player current XP Level 
+		-- event.player_level = Player current XP Level
 
 
 --other mods
 --jetpack
 function interface.on_character_swapped(event)
---local new_unit_number = event.new_unit_number
---local old_unit_number = event.old_unit_number
 local new_character = event.new_character
 local old_character = event.old_character
 if new_character and new_character.valid then 
 	local player = new_character.player
-	if player and player.valid then 
-		
-		UpdatePlayerLvStats(player, true) 
+	if player and player.valid and player.character == new_character and new_character ~= old_character then
+		UpdatePlayerLvStats(player, true)
 		
 		
 		end
@@ -1676,33 +1559,8 @@ function interface.gift_levels(player_index, attrib, levels)
 	storage.rpg_gifted[attrib][name] = Gifted(attrib, name) + levels
 	storage.personalxp[attrib][name] = (storage.personalxp[attrib][name] or 0) + levels
 	local character = player.character or player.cutscene_character
-	if character and character.valid then
-		local bonus = storage.RPG_Bonus[attrib] * levels
-		if attrib == 'LV_Health_Bonus' then
-			character.character_health_bonus = character.character_health_bonus + bonus
-		elseif attrib == 'LV_Inv_Bonus' then
-			character.character_inventory_slots_bonus = character.character_inventory_slots_bonus + bonus
-		elseif attrib == 'LV_InvTrash_Bonus' then
-			character.character_trash_slot_count_bonus = character.character_trash_slot_count_bonus + bonus
-		elseif attrib == 'LV_Robot_Bonus' then
-			character.character_maximum_following_robot_count_bonus = character.character_maximum_following_robot_count_bonus + bonus
-		elseif attrib == 'LV_Reach_Dist' then
-			character.character_build_distance_bonus = character.character_build_distance_bonus + bonus
-			character.character_reach_distance_bonus = character.character_reach_distance_bonus + bonus
-			character.character_item_drop_distance_bonus = character.character_item_drop_distance_bonus + bonus
-			character.character_resource_reach_distance_bonus = character.character_resource_reach_distance_bonus + bonus
-		elseif attrib == 'LV_Craft_Speed' then
-			character.character_crafting_speed_modifier = character.character_crafting_speed_modifier + bonus / 100
-		elseif attrib == 'LV_Mining_Speed' then
-			character.character_mining_speed_modifier = character.character_mining_speed_modifier + bonus / 100
-		elseif attrib == 'LV_Run_Speed' then
-			character.character_running_speed_modifier = character.character_running_speed_modifier + bonus / 100
-		end
-	end
-	local top = player.gui.top.chartopframe
-	if top and top.tabtopframexp then UpdatePanel(player) end
-	local frame = player.gui.center["char-panel"] or player.gui.screen["char-panel"]
-	if frame and not top then expand_char_gui(player) end
+	attributes.change(character, attrib, levels)
+	UpdatePanel(player, true)
 	return true
 end
 

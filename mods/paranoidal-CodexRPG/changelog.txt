@@ -1,8 +1,16 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.3.0
   Bugfixes:
+    - Fill missing team play-time values without resetting pending XP or counters. Use the existing team fallback when a kill cause has already vanished. Document player_level on both RPG events.
+    - Calculate each player's share from the original team award. Preserve levels on refunds, guard spending and character restores, and handle missing recipients and force merges.
+    - Refresh the XP panel, character stats, alarm countdowns and force-specific journal data. Keep session reminders separate from the manual alarm limit.
+    - Count consumed science packs by quality even when imported. Discard stale calculations on surface and mod changes.
+  Optimizations:
+    - Iterate generated map strips instead of the bounding rectangle, spread census and logistics work across ticks, and page large lists.
+  Bugfixes:
     - Correct compact number formatting at unit boundaries and for negative values. Use the current water particle for splashes.
   Changes:
+    - Removed the unused player list button binding, character swap comments and character panel reopen wrapper. Character changes still compare both bodies.
     - The migration bridges PMRPGsystem 9.0.5 and RPGsystem 2.0.9 are no longer shipped and are no longer dependencies; the one-time takeover of their progress is removed. Old 2.0 saves are no longer supported: progress saved by PMRPGsystem or RPGsystem 2.0.8 is not carried over.
   Locale:
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
