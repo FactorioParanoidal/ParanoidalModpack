@@ -3,13 +3,9 @@ assert(data.raw and data.raw.technology, "Ожидалось наличие data
 data.raw.technology["sand-processing"] = nil
 data.raw.technology["glass-processing"] = nil
 
-for _, tech in pairs(data.raw.technology) do
+for name, tech in pairs(data.raw.technology) do
 	if tech.prerequisites then
-		for i = #tech.prerequisites, 1, -1 do
-			local prerequisite = tech.prerequisites[i]
-			if prerequisite == "glass-processing" or prerequisite == "sand-processing" then
-				table.remove(tech.prerequisites, i)
-			end
-		end
+		bobmods.lib.tech.remove_prerequisite(name, "glass-processing")
+		bobmods.lib.tech.remove_prerequisite(name, "sand-processing")
 	end
 end

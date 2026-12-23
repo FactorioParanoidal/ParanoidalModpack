@@ -422,7 +422,7 @@ require("tweaks.custom.anti-exploit")
 require("removals.nuclear-duplicates")
 require("tweaks.technology.true-nukes")
 require("tweaks.item.true-nukes-carriers") -- Носители мода: ускорение ракет, артснаряды и мины как у исходных после Beta 8.
--- После всех правок рецептов: удалить закрытые ветки и пересобрать переработку Quality.
+-- После всех правок рецептов: удалить закрытые ветки, объединить песок AAI/Angels и пересобрать переработку Quality.
 require("tweaks.custom.quality-recycling-refresh")
 -- Генерация рыбы: только Луч Санты, в 5 раз реже.
 require("tweaks.custom.fish-santa-only")
@@ -431,8 +431,6 @@ require("tweaks.custom.fuel-emissions-beta8")
 -- Compatibility fixes kept outside the original Bob/utility mod packages.
 require("tweaks.custom.upstream-prototype-fixes")
 require("tweaks.custom.hero-shortcut")
--- Единый песок: aai sand → angels-solid-sand (до очистки Факториопедии).
-require("tweaks.recipe.sand-merge")
 -- Очистка Факториопедии: после всех правок, создающих и копирующих прототипы.
 require("removals.factoriopedia-cleanup")
 -- Все видимые получаемые жидкости — тематическими рядами во вкладку «Жидкости»; после скрытий очистки.

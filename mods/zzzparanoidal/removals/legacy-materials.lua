@@ -156,8 +156,14 @@ require("removals.legacy-fluid-branches")(branch)
 require("removals.legacy-closed-recipes")(branch)
 require("removals.legacy-inactive-registries")(branch)
 
+-- Direct references seed a queue. Following each live branch once also
+-- handles cycles: a closed ring stays retired until an outside use arrives.
+local live = {}
 local function protect(owner, consumer)
-    if owner and not owner.keep then owner.keep = consumer end
+    if owner and not owner.keep then
+        owner.keep = consumer
+        live[#live + 1] = owner
+    end
 end
 local function check(owners, name, group, consumer)
     local owner = owners[name]
@@ -166,8 +172,8 @@ local function check(owners, name, group, consumer)
         protect(owner, consumer)
     else
         -- A link from another retired branch matters only if that branch survives.
-        owner.requires = owner.requires or {}
-        owner.requires[group] = consumer
+        group.requires = group.requires or {}
+        group.requires[owner] = consumer
     end
 end
 local function check_item(name, group, consumer)
@@ -175,7 +181,7 @@ local function check_item(name, group, consumer)
 end
 local function check_entries(entries, group, consumer)
     for _, entry in ipairs(entries or {}) do
-        local name = entry.name or entry[1]
+        local name = entry.name or entry[1] or entry.item
         if entry.type == "fluid" then check(fluid_owner, name, group, consumer)
         elseif not entry.type or entry.type == "item" then check_item(name, group, consumer) end
     end
@@ -194,16 +200,18 @@ local function check_trigger(trigger, group, consumer)
     for _, child in ipairs(trigger) do check_trigger(child, group, consumer) end
 end
 
+local pure_recycling = require("tweaks.recipe.recycling-categories").pure
 for name, recipe in pairs(recipes) do
     local group = recipe_owner[name]
-    -- The pass below drops pure recycling recipes, not shared crafting/recycling recipes.
+    -- Use the same ownership boundary as the final reverse-recipe rebuild.
     local categories = recipe.categories
-    if not (mods.recycler and categories and #categories == 1 and categories[1] == "recycling") then
+    if not (mods.recycler and pure_recycling(recipe)) then
         local will_replace_tablet = name == "electronic-circuit" and tablet_branch
         -- The closed circuit recipe reads its old inputs only if the tablet branch stays.
         check_entries(recipe.ingredients, will_replace_tablet or group, name)
         if will_replace_tablet then check_entries(circuit_wood.ingredients, group, name) end
         check_entries(recipe.results, group, name)
+        check_item(recipe.result, group, name)
         check_item(recipe.main_product, group, name)
         check(recipe_owner, recipe.recycle_to_ingredients_of, group, name)
         for _, category in ipairs(categories or {}) do check(category_owner, category, group, name) end
@@ -212,12 +220,15 @@ end
 for name, technology in pairs(raw.technology) do
     local group = technology_owner[name]
     local trigger = technology.research_trigger
-    if trigger and trigger.type == "craft-item" then
-        check_item(type(trigger.item) == "table" and trigger.item.name or trigger.item, group, name)
-    elseif trigger and trigger.type == "craft-fluid" then
-        check(fluid_owner, trigger.fluid, group, name)
-    elseif trigger and (trigger.type == "mine-entity" or trigger.type == "build-entity") then
-        for _, entity in ipairs(trigger.entities or {}) do check(entity_owner, entity, group, name) end
+    if trigger then
+        if trigger.type == "craft-item" or trigger.type == "send-item-to-orbit" then
+            check_item(type(trigger.item) == "table" and trigger.item.name or trigger.item, group, name)
+        elseif trigger.type == "craft-fluid" then
+            check(fluid_owner, trigger.fluid, group, name)
+        elseif trigger.type == "mine-entity" or trigger.type == "build-entity" or trigger.type == "capture-spawner" then
+            check(entity_owner, trigger.entity, group, name)
+            for _, entity in ipairs(trigger.entities or {}) do check(entity_owner, entity, group, name) end
+        end
     end
     check_entries(technology.unit and technology.unit.ingredients, group, name)
     for _, prerequisite in ipairs(technology.prerequisites or {}) do check(technology_owner, prerequisite, group, name) end
@@ -253,6 +264,8 @@ for kind, prototypes in pairs(raw) do
         check(entity_owner, prototype.deconstruction_alternative, group, name)
         check(entity_owner, prototype.damage_dealer, group, name)
         check_item(prototype.burnt_result, group, name)
+        check_item(prototype.spoil_result, group, name)
+        if prototype.rocket_launch_products then check_entries(prototype.rocket_launch_products, group, name) end
         for _, category in ipairs(prototype.crafting_categories or {}) do check(category_owner, category, group, name) end
         if kind == "utility-constants" then
             for _, category in ipairs(prototype.factoriopedia_recycling_recipe_categories or {}) do
@@ -278,21 +291,14 @@ for kind, prototypes in pairs(raw) do
     end
 end
 
-local changed
-repeat
-    changed = false
-    for _, group in ipairs(groups) do
-        if not group.keep then
-            for dependency, consumer in pairs(group.requires or {}) do
-                if dependency.keep then
-                    protect(group, consumer)
-                    changed = true
-                    break
-                end
-            end
-        end
+local head = 1
+while head <= #live do
+    local required = live[head].requires
+    if required then
+        for dependency, consumer in pairs(required) do protect(dependency, consumer) end
     end
-until not changed
+    head = head + 1
+end
 
 local scenario_circuit = tablet_branch and not tablet_branch.keep
 if scenario_circuit then
@@ -338,14 +344,12 @@ for _, group in ipairs(groups) do
         for _, name in ipairs(group.extra.technologies or {}) do raw.technology[name] = nil end
     end
 end
-for name, technology in pairs(raw.technology) do
-    local effects = technology.effects or {}
-    for i = #effects, 1, -1 do
-        local effect = effects[i]
-        local stale_circuit = scenario_circuit and name == "bob-electronics" and technology.enabled == false
-            and effect.recipe == "electronic-circuit"
-        if effect.type == "unlock-recipe" and (deleted_recipes[effect.recipe] or stale_circuit) then table.remove(effects, i) end
-    end
+if next(deleted_recipes) then
+    require("tweaks.technology.unlock-batch").remove_where(function(name) return deleted_recipes[name] end)
+end
+local electronics = raw.technology["bob-electronics"]
+if scenario_circuit and electronics and electronics.enabled == false then
+    bobmods.lib.tech.remove_recipe_unlock(electronics.name, "electronic-circuit")
 end
 local empty_categories = {
     ["angels-sintering-2"] = true, ["angels-sintering-3"] = true, ["angels-sintering-5"] = true,
@@ -357,11 +361,16 @@ end
 for _, kind in ipairs({"assembling-machine", "furnace", "rocket-silo"}) do
     for _, machine in pairs(raw[kind] or {}) do
         local categories = machine.crafting_categories
-        local kept = {}
-        for _, name in ipairs(categories or {}) do
-            if not empty_categories[name] then kept[#kept + 1] = name end
+        local kept
+        for i, name in ipairs(categories or {}) do
+            if empty_categories[name] then
+                if not kept then
+                    kept = {}
+                    for j = 1, i - 1 do kept[j] = categories[j] end
+                end
+            elseif kept then kept[#kept + 1] = name end
         end
-        if #kept > 0 and #kept < #categories then machine.crafting_categories = kept end
+        if kept and #kept > 0 then machine.crafting_categories = kept end
     end
 end
 
