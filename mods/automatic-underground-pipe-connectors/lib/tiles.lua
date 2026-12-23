@@ -94,7 +94,7 @@ local function tile_can_cover(cover_tile_prototype, target_tile_prototype)
     local cover_item_name = tile_item_name(cover_tile_prototype.name)
     if not cover_item_name then return false end
     local place_as_tile_result = prototypes.item[cover_item_name].place_as_tile_result
-    if not place_as_tile_result then return false end
+    if not place_as_tile_result or place_as_tile_result.result.name ~= cover_tile_prototype.name then return false end
     local blocked = false
     local target_layers
     for layer in pairs(place_as_tile_result.condition.layers) do
@@ -129,13 +129,14 @@ end
 ---@param force LuaForce
 ---@param tile_prototype LuaTilePrototype
 ---@return LuaTilePrototype?
-local function cover_tile_for(surface, force, tile_prototype)
+local function cover_tile_for(surface, force, tile_prototype, pipe_name)
     ---@param candidate LuaTilePrototype?
     ---@return boolean
     local function usable(candidate)
         return candidate ~= nil
             and tile_can_be_ghosted(candidate)
             and tile_can_cover(candidate, tile_prototype)
+            and (not pipe_name or tile_is_meltable(candidate.name) or not tile_name_blocks_entity(candidate.name, pipe_name))
     end
     local override = surface.get_default_cover_tile(force, tile_prototype)
     if usable(override) then return override end
@@ -150,20 +151,22 @@ end
 ---@param force LuaForce
 ---@param target_tile_prototype LuaTilePrototype The meltable tile in the way
 ---@param underground_tile LuaTile The ground the underground pipe that triggered us is standing on
----@param stock_quality (fun(item_name: string): string?)?
+---@param stock_quality (fun(item_name: string, candidate: LuaTilePrototype): string?)?
+---@param pipe_name string?
 ---@return LuaTilePrototype?, string? quality
-local function find_melt_cover_tile(surface, force, target_tile_prototype, underground_tile, stock_quality)
+local function find_melt_cover_tile(surface, force, target_tile_prototype, underground_tile, stock_quality, pipe_name)
     ---@param candidate LuaTilePrototype?
     ---@return boolean
     local function usable(candidate)
         return candidate ~= nil
             and not tile_is_meltable(candidate.name)
+            and (not pipe_name or not tile_name_blocks_entity(candidate.name, pipe_name))
             and tile_can_be_ghosted(candidate)
             and tile_can_cover(candidate, target_tile_prototype)
     end
 
     local function grade(candidate)
-        return stock_quality and stock_quality(tile_item_name(candidate.name)) or nil
+        return stock_quality and stock_quality(tile_item_name(candidate.name), candidate) or nil
     end
 
     -- Keep the stronger choices ahead of availability: explicit force override,
@@ -215,6 +218,28 @@ local function restore_tile_state(surface, tile_state, correct_tiles)
         correct_tiles, false, false, false )
     surface.set_hidden_tile( tile_state.position, tile_state.hidden_tile )
     surface.set_double_hidden_tile( tile_state.position, tile_state.double_hidden_tile )
+end
+
+-- A planned platform and a planned pavement may occupy the same cell. The
+-- order returned by an area query is not the order of the layers. Only accept
+-- an unambiguous stack that belongs to the triggering force.
+function tiles.planned_surface(surface, position, force, base)
+    local lower, upper
+    for _, ghost in pairs(surface.find_entities_filtered{name = "tile-ghost", position = position}) do
+        if ghost.force ~= force then return nil, false end
+        local tile = ghost.ghost_prototype
+        if not tile_can_be_ghosted(tile) then return nil, false end
+        if tile_is_meltable(tile.name) then
+            if lower and lower.name ~= tile.name then return nil, false end
+            lower = tile
+        else
+            if upper and upper.name ~= tile.name then return nil, false end
+            upper = tile
+        end
+    end
+    if lower and not tile_can_cover(lower, base) then return nil, false end
+    if upper and not tile_can_cover(upper, lower or base) then return nil, false end
+    return upper or lower, true
 end
 
 tiles.tile_item_name = tile_item_name

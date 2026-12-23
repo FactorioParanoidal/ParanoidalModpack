@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 3.2.3
 Date: 08. 02. 2025
+  Changes:
+    - Paranoidal: isolate public fitting prototypes from shared pipe data and avoid duplicate unlocks. Keep equivalent single-result mining definitions and guard against name collisions when generating private shapes.
+    - Check writable slots before switching shapes. A deferred refill is tied to the current item, quality and build tick. Close and transfer events handle refused slots without restoring an old count.
+    - Restore the Russian fitting names and setting descriptions in the Russian locale.
   Optimizations:
     - Reuse field and direction lists when generating cursor fittings and deep-copy only table-valued inherited fields.
     - Skip cursor quality and state work when no fitting rotation is pending. Still restore pipes transferred into open inventories.

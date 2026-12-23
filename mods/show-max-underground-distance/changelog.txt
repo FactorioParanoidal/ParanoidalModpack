@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 2024.10.11
+  Bugfixes:
+    - Follow the underground connection's location and direction regardless of port order. Avoid guessing a single range for branched pipes.
   Optimizations:
     - Build independent range markers directly instead of recursively copying a template for each belt and pipe.
   Locale:

@@ -57,10 +57,24 @@ local function same_position(a, b)
   return ax ~= nil and ay ~= nil and ax == bx and ay == by
 end
 
+-- A sparse array would make ipairs stop before a later (possibly special)
+-- socket. Do not rewrite only the prefix of a modded machine's layout.
+local function dense_entries(list)
+  if type(list) ~= 'table' then return false end
+  local count, last = 0, 0
+  for k in pairs(list) do
+    if type(k) == 'number' then
+      if k < 1 or k % 1 ~= 0 then return false end
+      count, last = count + 1, math.max(k, last)
+    end
+  end
+  return count == last
+end
+
 -- A fuel port keeps its own socket. Compare tiles and facing, not the fractional icon nudge.
 local function fuel_ports_clear(fuel_box, half, xs, ys)
   local ports = fuel_box and fuel_box.pipe_connections
-  if not ports then return false end
+  if not dense_entries(ports) then return false end
   local function occupied(position, direction, pose)
     local x, y = coordinates(position)
     if type(x) ~= 'number' or type(y) ~= 'number' then return true end
@@ -107,6 +121,10 @@ end
 local function passthrough_fluid_boxes(machine)
   local fluid_boxes = machine.fluid_boxes
   if not fluid_boxes then return nil end
+  if not dense_entries(fluid_boxes) then return nil, 'has a sparse fluid box list' end
+  for _, flag in pairs(machine.flags or {}) do
+    if flag == 'placeable-off-grid' then return nil, 'is not aligned to the tile grid' end
+  end
 
   local inputs, outputs = 0, 0
   for _, box in ipairs(fluid_boxes) do
@@ -118,15 +136,21 @@ local function passthrough_fluid_boxes(machine)
     else
       return nil, 'has a fluid box of production type "' .. production_type .. '"'
     end
-    local has_port = false
-    for _, pipe in ipairs(box.pipe_connections or {}) do
-      has_port = true
+    local ports = box.pipe_connections
+    if not dense_entries(ports) or not ports[1] then return nil, 'has missing or sparse pipe connections' end
+    for _, pipe in ipairs(ports) do
       local connection_type = pipe.connection_type or 'normal'
       if connection_type ~= 'normal' then
         return nil, 'has a pipe connection of type "' .. connection_type .. '"'
       end
       if (pipe.flow_direction or 'input-output') == 'input-output' then
         return nil, 'already has input-output connections'
+      end
+      if pipe.flow_direction ~= production_type then
+        return nil, 'has a port whose flow direction differs from its fluid box'
+      end
+      if pipe.direction ~= NORTH and pipe.direction ~= EAST and pipe.direction ~= SOUTH and pipe.direction ~= WEST then
+        return nil, 'has a non-cardinal pipe connection'
       end
       -- There is no unambiguous mapping from special source ports to the generated pair.
       local category = pipe.connection_category
@@ -142,7 +166,6 @@ local function passthrough_fluid_boxes(machine)
         return nil, 'has pipe connection-specific visuals'
       end
     end
-    if not has_port then return nil, 'has a fluid box without pipe connections' end
   end
   if inputs == 0 and outputs == 0 then return nil end
 
@@ -159,7 +182,7 @@ local function passthrough_fluid_boxes(machine)
   if (machine.tile_width or size) ~= size or (machine.tile_height or height) ~= height then
     return nil, 'has tile dimensions that do not match its collision box'
   end
-  if size ~= height then return nil, 'is not square' end
+  if size < 1 or size ~= height then return nil, 'does not occupy a square of whole tiles' end
   local per_face = size - math.ceil((size - 1) / 2)
   if inputs > per_face or outputs > per_face then
     return nil, 'has more fluid boxes than fit on one face'
@@ -173,7 +196,13 @@ local function passthrough_fluid_boxes(machine)
     return nil, 'cannot keep the generated layout clear of the fuel ports'
   end
 
-  local boxes = table.deepcopy(fluid_boxes)
+  -- table.deepcopy of the entire array preserves aliasing. If a generator
+  -- repeats one box table, the second port assignment would move the first as
+  -- well. Copy each entry independently, retaining non-array metadata.
+  local boxes = {}
+  for key, value in pairs(fluid_boxes) do
+    boxes[key] = type(value) == 'table' and table.deepcopy(value) or value
+  end
   local i, o = 0, 0
   for _, box in ipairs(boxes) do
     if box.production_type == 'input' then

@@ -1,10 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.15
+Date: 2026-09-08
   Locale:
     - An unexpected missing inventory during paid pipe placement shows a short Russian stock-check warning, not a request to upload a save or contact the author. The internal condition is logged; placement and rollback are unchanged.
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
-Date: 2026-09-08
   Bugfixes:
+    - Paranoidal: keep ghost provenance for machine ports, limit placement to the player's force and ignore unsupported endpoint directions. Check planned tile ownership and cover compatibility.
+    - Select the prototype's placement count at one quality. Stage layers and connector before consuming stock or notifying build handlers; keep compatibility with old pending refunds.
+    - Infer mappings for all qualifying underground products and prefer visible matching recipes. Validate remote updates as a batch.
     - A paid connector uses the actual pipe item's health before notifying build listeners. A refused creation leaves that item in its slot.
     - Refresh known recipe-derived pipe mappings on configuration changes while keeping valid remote overrides and legacy mappings with unknown origin.
     - Refund only paid pipe and cover items at their original quality. If the inventory refuses the refund, drop it by the underground; retry an undelivered refund on return to the game or on another connector build.

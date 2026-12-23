@@ -5,6 +5,7 @@ Date: 2025-09-15
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Corrected the documented machine types and the scope of the startup switches, including the German, French, Polish and Paranoidal Russian text.
   Compatibility:
+    - Paranoidal: isolate repeated fluid box templates before assigning ports. Leave sparse layouts, off-grid machines and ports with conflicting or non-cardinal directions unchanged.
     - Paranoidal: the Factorissimo check follows the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
     - Exclude assembling-machine-1 by its prototype name when vanilla assembling machines are disabled.

@@ -21,10 +21,12 @@ end
 ---@param undo_state UndoState
 local function restore_undo_state(player, undo_state)
     local undo_stack = player.undo_redo_stack
-    while undo_stack.get_undo_item_count() > undo_state.item_count do
-        undo_stack.remove_undo_item( 1 )
-    end
-    if undo_state.item_count == 0 then return end
+    local count = undo_stack.get_undo_item_count()
+    -- Only trim additions from this synchronous operation. If earlier history
+    -- disappeared, indices no longer establish ownership of an older action.
+    if count < undo_state.item_count then return end
+    for _ = 1, count - undo_state.item_count do undo_stack.remove_undo_item(1) end
+    if undo_state.item_count == 0 or undo_stack.get_undo_item_count() ~= undo_state.item_count then return end
     -- removing the last action of an item removes the item too, which would take an older one with it
     local action_index = #undo_stack.get_undo_item( 1 )
     while action_index > undo_state.action_count and action_index > 1 do
