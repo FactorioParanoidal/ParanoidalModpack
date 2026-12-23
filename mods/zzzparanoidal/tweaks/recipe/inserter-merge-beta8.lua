@@ -37,12 +37,8 @@ local ingredients = {
 		{ type = "item", name = "bob-cobalt-steel-gear-wheel", amount = 6 },
 	},
 }
-for name, list in pairs(ingredients) do
-	local recipe = data.raw.recipe[name]
-	local available = recipe ~= nil
-	for _, ingredient in ipairs(list) do available = available and data.raw.item[ingredient.name] ~= nil end
-	if available then recipe.ingredients = list end
-end
+local bill = require("tweaks.recipe.fixed-bill")
+bill.inputs(ingredients)
 
 -- Только ингредиент-манипулятор доказанных потребителей, не остальные цены/механики.
 local consumers = {
@@ -52,16 +48,5 @@ local consumers = {
 	["orbital-fabricator-component"] = { "bob-express-bulk-inserter", 500 },
 }
 for name, replacement in pairs(consumers) do
-	local recipe = data.raw.recipe[name]
-	if recipe and data.raw.item[replacement[1]] then
-		for _, ingredient in ipairs(recipe.ingredients or {}) do
-			if (ingredient.type or "item") == "item" and (ingredient.name or ingredient[1]) == "bulk-inserter" then
-				if ingredient.name then
-					ingredient.name, ingredient.amount = replacement[1], replacement[2]
-				else
-					ingredient[1], ingredient[2] = replacement[1], replacement[2]
-				end
-			end
-		end
-	end
+	bill.replace_items(name, { ["bulk-inserter"] = replacement[1] }, { ["bulk-inserter"] = replacement[2] })
 end

@@ -1,49 +1,19 @@
-local reload_tech_unlock = require("script.reload-tech-unlock")
--------------------------------------------------------------------------------
--- Cranes use the Bob's position grid (size-aware mapping in bobinserters);
--- remove them from the blacklist left by older versions of this mod.
-local function unblacklist_inserters()
-	remote.call(
-		"bobinserters",
-		"unblacklist_inserters",
-		{
-			"nco-wide-crane",
-			"nco-crane"
-		}
-	)
-	if script.active_mods["boblogistics"] then
-		remote.call(
-			"bobinserters",
-			"unblacklist_inserters",
-			{
-				"nco-red-wide-crane",
-				"nco-red-crane",
-				"nco-wide-turbo-crane",
-				"nco-turbo-crane",
-				"nco-wide-express-crane",
-				"nco-express-crane"
-			}
-		)
-	end
-	if script.active_mods["Krastorio2"] then
-		remote.call(
-			"bobinserters",
-			"unblacklist_inserters",
-			{
-				"nco-superior-wide-crane",
-				"nco-superior-crane"
-			}
-		)
-	end
-end
--------------------------------------------------------------------------------
-script.on_configuration_changed(
-	function()
-		reload_tech_unlock.reload_tech_unlock()
-		if script.active_mods["bobinserters"] then
-			if remote.interfaces["bobinserters"] and remote.interfaces["bobinserters"]["unblacklist_inserters"] then
-				unblacklist_inserters()
-			end
-		end
-	end
-)
+local unlocks = require("script.reload-tech-unlock")
+local cranes = require("cranes")
+
+-- The current Bob grid knows the crane footprint. Only entries in old saves
+-- can still need removal; a fresh force does not need a research reset.
+script.on_configuration_changed(function()
+  local names = {}
+  for _, pair in ipairs(cranes) do
+    for i = 2, 3 do
+      local name = pair[i]
+      if prototypes.entity[name] then names[#names + 1] = name end
+    end
+  end
+  unlocks.reload_tech_unlock(names)
+  local api = remote.interfaces.bobinserters
+  if api and api.unblacklist_inserters and names[1] then
+    remote.call("bobinserters", "unblacklist_inserters", names)
+  end
+end)

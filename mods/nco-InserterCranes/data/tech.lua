@@ -1,29 +1,26 @@
 local util = require("util")
 
-local make_layered_icon = require("icon")
+local make_layered_icon = require("data.icon")
 
--- Wide and regular cranes are registered consecutively. Only crane unlocks
--- are added between them, never a new unlock of the source inserter.
-local last_source, last_parent
-local function get_parent_technology(recipe_name)
-	if recipe_name == last_source then return last_parent end
-	last_source, last_parent = recipe_name, nil
-	for _, technology in pairs(data.raw.technology) do
-		if (technology.enabled or technology.enabled == nil) and technology.effects then
-			for _, effect in pairs(technology.effects) do
-				if effect.type == "unlock-recipe" and effect.recipe == recipe_name then
-					last_parent = technology.name
-					return last_parent
-				end
+-- Index only the current sources, once, before the first crane unlock is added.
+-- Preserve the first enabled provider in the original technology order.
+local wanted, parents = {}, {}
+for _, pair in ipairs(require("cranes")) do
+	if not pair[4] or mods[pair[4]] then wanted[pair[1]] = true end
+end
+for name, tech in pairs(data.raw.technology) do
+	if tech.enabled ~= false and tech.effects then
+		for _, effect in ipairs(tech.effects) do
+			if effect.type == "unlock-recipe" and wanted[effect.recipe] then
+				parents[effect.recipe], wanted[effect.recipe] = name, nil
 			end
 		end
+		if not next(wanted) then break end
 	end
-	return nil
 end
 
 local function setup_crane_tech(itemName, newName)
-	local parent_tech_name = get_parent_technology(itemName)
-	--log(itemName.. " is unlocked by " .. parent_tech_name)
+	local parent_tech_name = parents[itemName]
 	if parent_tech_name then
 		local tech_name = "technology-" .. parent_tech_name .. "-crane"
 		local technology = data.raw["technology"][tech_name]
@@ -38,10 +35,8 @@ local function setup_crane_tech(itemName, newName)
 			if technology.unit and technology.unit.count then
 				technology.unit.count = technology.unit.count * 2
 			end
-			technology.prerequisites = {
-				"railway",
-				parent_tech_name
-			}
+			technology.prerequisites = {"railway"}
+			if parent_tech_name ~= "railway" then technology.prerequisites[2] = parent_tech_name end
 			data:extend({technology})
 		end
 		table.insert(

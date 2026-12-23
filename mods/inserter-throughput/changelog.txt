@@ -1,5 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.6
+  Changes:
+    - Removed a redundant GUI style lookup in the data stage.
+    - Use live pickup limits on real inserters, respect prototype opt-outs and model grouped belt drops. Resolve target belts without selecting overlapping helpers.
+    - Follow changes of settings, targets, rotation and flip. Only active overlays sample circuit or target changes once a second. Restore overlays and buttons after joining and configuration changes.
+    - Use the 2.1 text target offset and respect external toolbar styling. Preserve zero precision as unrounded output.
+    - Consolidate stopwatch state transitions and item sampling, time six cycles between seven pickups and restart duplicate watches instead of enqueuing them.
   Locale:
     - Russian hardcoded player-facing text: 1 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 21. 10. 2024

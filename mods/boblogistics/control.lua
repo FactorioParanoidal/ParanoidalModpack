@@ -1,511 +1,201 @@
 local mod_gui = require("mod-gui")
+local events = defines.events
+local overhaul = settings.startup["bobmods-logistics-inserteroverhaul"].value
+local adjustable = script.active_mods.bobinserters ~= nil
+local standalone = overhaul and not adjustable
+local long_technology = "bob-long-inserters-1"
+local changed_position_event = script.generate_event_name()
+local button, panel = "bob_logistics_inserter_button", "bob_logistics_inserter_gui"
 
-if not bobmods then
-  bobmods = {}
+local function root()
+  storage.bobmods = storage.bobmods or {}
+  local state = storage.bobmods.logistics or {}
+  storage.bobmods.logistics = state
+  state.blacklist = state.blacklist or {}
+  return state
 end
-if not bobmods.logistics then
-  bobmods.logistics = {}
+local function preferences(index)
+  local state = root()
+  local preset = state[index]
+  if not preset then preset = {}; state[index] = preset end
+  preset.enabled, preset.long_in, preset.show = preset.enabled or false, preset.long_in or false, preset.show or false
+  return preset
 end
-if not bobmods.logistics.inserters then
-  bobmods.logistics.inserters = {}
+local function unlocked(player)
+  if not standalone then return false end
+  local tech = player.force.technologies[long_technology]
+  return tech and tech.researched
 end
-if not bobmods.math then
-  bobmods.math = {}
+local function ours(element)
+  return element and element.valid and element.get_mod() == script.mod_name
 end
-
-function bobmods.math.mod(number, div)
-  if number < 0 then
-    local newnumber = 0 - number
-    local mod = newnumber % div
-    return 0 - mod
-  else
-    return number % div
-  end
+local function remove(element)
+  if ours(element) then element.destroy() end
 end
-
-function bobmods.math.floor(number)
-  local num
-  if number < 0 then
-    num = number - 0.1
-  else
-    num = number + 0.1
+local function show_options(player, preset)
+  local left = player.gui.left
+  if left[panel] and not ours(left[panel]) then return end
+  if not (preset.show and unlocked(player)) then remove(left[panel]); return end
+  local frame = left[panel]
+  if not frame then
+    frame = left.add{type = "frame", name = panel, direction = "vertical"}
+    frame.style.bottom_padding = 8
+    frame.style.vertically_stretchable, frame.style.horizontally_stretchable = false, false
+    frame.add{type = "table", name = "table", column_count = 1}
   end
-  return math.floor(num - bobmods.math.mod(num, 1))
+  local grid = frame.table
+  local function check(key, caption, value)
+    local field = grid[key]
+    if not field then field = grid.add{type = "checkbox", name = key, state = value, caption = {caption}} end
+    field.state = value
+    return field
+  end
+  check("bob_logistics_inserter_enabled", "gui.bob-logistics-enabled", preset.enabled)
+  check("bob_logistics_inserter_long_in", "gui.bob-logistics-long", preset.long_in).visible = preset.enabled
 end
-
-function bobmods.math.round(number)
-  local num
-  if number < 0 then
-    num = number - 0.5
-  else
-    num = number + 0.5
+local function setup(player)
+  local preset = preferences(player.index)
+  local top = player.gui.top
+  remove(top[panel])
+  remove(top[button])
+  local flow = top.mod_gui_button_flow or (top.mod_gui_top_frame and top.mod_gui_top_frame.mod_gui_inner_frame)
+  if not unlocked(player) then
+    if flow then remove(flow[button]) end
+    remove(player.gui.left[panel])
+    return
   end
-  return math.floor(num - bobmods.math.mod(num, 1))
+  flow = mod_gui.get_button_flow(player)
+  if not flow[button] then
+    flow.add{type = "sprite-button", name = button, tooltip = {"gui.bob-inserter-open-gui"},
+      sprite = "item/fast-inserter", style = "mod_gui_button"}
+  end
+  show_options(player, preset)
 end
-
-function bobmods.math.offset(number)
-  local num = bobmods.math.mod(number, 1)
-  if num < 0 then
-    if num > -0.5 then
-      return num
-    else
-      return num + 1
-    end
-  else
-    if num < 0.5 then
-      return num
-    else
-      return num - 1
-    end
-  end
+local function initialize()
+  root() -- also needed on an empty multiplayer map, before the first player joins
+  for _, player in pairs(game.players) do setup(player) end
 end
-
-bobmods.logistics.long_technology = "bob-long-inserters-1"
-changed_position_event = script.generate_event_name()
-
-bobmods.logistics.offset = 0.2
-
-bobmods.logistics.inserters.range1 = {
-  pickup = {
-    { x = 0, y = -1 },
-    { x = 1, y = 0 },
-    { x = 0, y = 1 },
-    { x = -1, y = 0 },
-  },
-  drop = {
-    { x = 0, y = 1 },
-    { x = -1, y = 0 },
-    { x = 0, y = -1 },
-    { x = 1, y = 0 },
-  },
-}
-
-bobmods.logistics.inserters.range2 = {
-  pickup = {
-    { x = 0, y = -2 },
-    { x = 2, y = 0 },
-    { x = 0, y = 2 },
-    { x = -2, y = 0 },
-  },
-  drop = {
-    { x = 0, y = 2 },
-    { x = -2, y = 0 },
-    { x = 0, y = -2 },
-    { x = 2, y = 0 },
-  },
-}
-
-bobmods.logistics.inserters.offset_positions = {
-  near = {
-    { x = 0, y = -bobmods.logistics.offset },
-    { x = bobmods.logistics.offset, y = 0 },
-    { x = 0, y = bobmods.logistics.offset },
-    { x = -bobmods.logistics.offset, y = 0 },
-  },
-  far = {
-    { x = 0, y = bobmods.logistics.offset },
-    { x = -bobmods.logistics.offset, y = 0 },
-    { x = 0, y = -bobmods.logistics.offset },
-    { x = bobmods.logistics.offset, y = 0 },
-  },
-}
-
-function bobmods.logistics.normalise_tile_offset(tile_offset)
-  local new_offset = { x = 0, y = 0 }
-  if tile_offset.x > 0 then
-    new_offset.x = bobmods.logistics.offset
+script.on_init(initialize)
+script.on_configuration_changed(function()
+  -- Plates runs the same global reset in its own, earlier configuration pass.
+  if not script.active_mods.bobplates then
+    for _, force in pairs(game.forces) do force.reset_technology_effects() end
   end
-  if tile_offset.x < 0 then
-    new_offset.x = -bobmods.logistics.offset
-  end
-  if tile_offset.y > 0 then
-    new_offset.y = bobmods.logistics.offset
-  end
-  if tile_offset.y < 0 then
-    new_offset.y = -bobmods.logistics.offset
-  end
-  return new_offset
-end
-
-function bobmods.logistics.set_range(position_in, range)
-  local position = { x = 0, y = 0 }
-  if position_in.x > 0.1 then
-    position.x = range
-  elseif position_in.x < -0.1 then
-    position.x = -range
-  else
-    position.x = 0
-  end
-  if position_in.y > 0.1 then
-    position.y = range
-  elseif position_in.y < -0.1 then
-    position.y = -range
-  else
-    position.y = 0
-  end
-  return position
-end
-
-function bobmods.logistics.create_global_table_basic()
-  if not storage.bobmods then
-    storage.bobmods = {}
-  end
-  if not storage.bobmods.logistics then
-    storage.bobmods.logistics = {}
-  end
-  if not storage.bobmods.logistics.blacklist then
-    storage.bobmods.logistics.blacklist = {}
-  end
-end
-
-function bobmods.logistics.create_global_table(player_index)
-  bobmods.logistics.create_global_table_basic()
-
-  if not storage.bobmods.logistics[player_index] then
-    storage.bobmods.logistics[player_index] = {}
-  end
-  if not storage.bobmods.logistics[player_index].enabled then
-    storage.bobmods.logistics[player_index].enabled = false
-  end
-  if not storage.bobmods.logistics[player_index].long_in then
-    storage.bobmods.logistics[player_index].long_in = false
-  end
-  if not storage.bobmods.logistics[player_index].show then
-    storage.bobmods.logistics[player_index].show = false
-  end
-end
-
-function bobmods.logistics.player_setup(player_index)
-  bobmods.logistics.create_global_table(player_index)
-  bobmods.logistics.create_gui_button(player_index)
-end
-
-function tech_unlocked(force, tech)
-  if force.technologies[tech] then
-    return force.technologies[tech].researched
-  end
-end
-
-function bobmods.logistics.create_gui_button(player_index)
-  if not script.active_mods["bobinserters"] then
-    local player = game.players[player_index]
-
-    -- remove legacy GUI
-    if player.gui.top.bob_logistics_inserter_gui then
-      player.gui.top.bob_logistics_inserter_gui.destroy()
-    end
-
-    -- remove legacy button
-    if player.gui.top.bob_logistics_inserter_button then
-      player.gui.top.bob_logistics_inserter_button.destroy()
-    end
-
-    if mod_gui.get_button_flow(player).bob_logistics_inserter_button then
-      mod_gui.get_button_flow(player).bob_logistics_inserter_button.destroy()
-    end
-
-    local long_unlocked = tech_unlocked(player.force, bobmods.logistics.long_technology)
-    if settings.startup["bobmods-logistics-inserteroverhaul"].value == true and long_unlocked then
-      mod_gui.get_button_flow(player).add({
-        type = "sprite-button",
-        name = "bob_logistics_inserter_button",
-        tooltip = { "gui.bob-inserter-open-gui" },
-        sprite = "item/fast-inserter",
-        style = "mod_gui_button",
-      })
-    end
-  end
-end
-
-function bobmods.logistics.create_gui(player_index)
-  local player = game.players[player_index]
-  local long_unlocked = tech_unlocked(game.players[player_index].force, bobmods.logistics.long_technology)
-
-  if player.gui.left.bob_logistics_inserter_gui then
-    player.gui.left.bob_logistics_inserter_gui.destroy()
-  end
-
-  local gui = player.gui.left.add({ type = "frame", name = "bob_logistics_inserter_gui", direction = "vertical" })
-  gui.style.bottom_padding = 8
-  gui.style.vertically_stretchable = false
-  gui.style.horizontally_stretchable = false
-
-  gui.add({ type = "table", name = "table", column_count = 1 })
-
-  if long_unlocked then
-    gui.table.add({
-      type = "checkbox",
-      name = "bob_logistics_inserter_enabled",
-      state = storage.bobmods.logistics[player_index].enabled,
-      caption = { "gui.bob-logistics-enabled" },
-    })
-  end
-  if storage.bobmods.logistics[player_index].enabled then
-    if long_unlocked then
-      gui.table.add({
-        type = "checkbox",
-        name = "bob_logistics_inserter_long_in",
-        state = storage.bobmods.logistics[player_index].long_in,
-        caption = { "gui.bob-logistics-long" },
-      })
-    end
-  end
-end
-
-function bobmods.logistics.show_gui_options(player_index)
-  local player = game.players[player_index]
-
-  if not storage.bobmods then
-    bobmods.logistics.player_setup(player_index)
-  end
-
-  if player.gui.left.bob_logistics_inserter_gui then
-    player.gui.left.bob_logistics_inserter_gui.destroy()
-  end
-
-  if storage.bobmods.logistics[player_index].show then
-    bobmods.logistics.create_gui(player_index)
-  end
-end
-
-function bobmods.logistics.set_positions(entity, player_index)
-  local enabled = storage.bobmods.logistics[player_index].enabled
-  if enabled then
-    local force = game.players[player_index].force
-
-    local long_unlocked = tech_unlocked(force, bobmods.logistics.long_technology)
-
-    local long_in = storage.bobmods.logistics[player_index].long_in
-
-    local pickup_position =
-      { x = entity.pickup_position.x - entity.position.x, y = entity.pickup_position.y - entity.position.y }
-    local drop_full_position =
-      { x = entity.drop_position.x - entity.position.x, y = entity.drop_position.y - entity.position.y }
-    local drop_position = { x = bobmods.math.round(drop_full_position.x), y = bobmods.math.round(drop_full_position.y) }
-    local drop_offset = bobmods.logistics.normalise_tile_offset({
-      x = bobmods.math.offset(drop_full_position.x),
-      y = bobmods.math.offset(drop_full_position.y),
-    })
-
-    if long_unlocked then
-      if long_in then
-        pickup_position = bobmods.logistics.set_range(pickup_position, 2)
-        drop_position = bobmods.logistics.set_range(drop_position, 2)
-      else
-        pickup_position = bobmods.logistics.set_range(pickup_position, 1)
-        drop_position = bobmods.logistics.set_range(drop_position, 1)
-      end
-    end
-
-    local original_positions = { drop_position = entity.drop_position, pickup_position = entity.pickup_position }
-    local new_positions = {
-      drop_position = {
-        x = entity.position.x + drop_position.x + drop_offset.x,
-        y = entity.position.y + drop_position.y + drop_offset.y,
-      },
-      pickup_position = { x = entity.position.x + pickup_position.x, y = entity.position.y + pickup_position.y },
-    }
-    entity.drop_position = new_positions.drop_position
-    entity.pickup_position = new_positions.pickup_position
-    script.raise_event(
-      changed_position_event,
-      { entity = entity, new_positions = new_positions, original_positions = original_positions }
-    ) -- Raise positions changed event.
-  end
-end
-
-function bobmods.logistics.long_range(entity, player)
-  local long_unlocked = tech_unlocked(player.force, bobmods.logistics.long_technology)
-  if settings.startup["bobmods-logistics-inserteroverhaul"].value == true and long_unlocked then
-    local pickup_position =
-      { x = entity.pickup_position.x - entity.position.x, y = entity.pickup_position.y - entity.position.y }
-    local drop_full_position =
-      { x = entity.drop_position.x - entity.position.x, y = entity.drop_position.y - entity.position.y }
-    local drop_position = { x = bobmods.math.round(drop_full_position.x), y = bobmods.math.round(drop_full_position.y) }
-    local drop_offset = bobmods.logistics.normalise_tile_offset({
-      x = bobmods.math.offset(drop_full_position.x),
-      y = bobmods.math.offset(drop_full_position.y),
-    })
-
-    if pickup_position.x > 1.1 or pickup_position.x < -1.1 or pickup_position.y > 1.1 or pickup_position.y < -1.1 then
-      pickup_position = bobmods.logistics.set_range(pickup_position, 1)
-      drop_position = bobmods.logistics.set_range(drop_position, 1)
-    else
-      pickup_position = bobmods.logistics.set_range(pickup_position, 2)
-      drop_position = bobmods.logistics.set_range(drop_position, 2)
-    end
-
-    local original_positions = { drop_position = entity.drop_position, pickup_position = entity.pickup_position }
-    local new_positions = {
-      drop_position = {
-        x = entity.position.x + drop_position.x + drop_offset.x,
-        y = entity.position.y + drop_position.y + drop_offset.y,
-      },
-      pickup_position = { x = entity.position.x + pickup_position.x, y = entity.position.y + pickup_position.y },
-    }
-    entity.drop_position = new_positions.drop_position
-    entity.pickup_position = new_positions.pickup_position
-    entity.direction = entity.direction -- set direction to force update
-    script.raise_event(
-      changed_position_event,
-      { entity = entity, new_positions = new_positions, original_positions = original_positions }
-    ) -- Raise positions changed event.
-  end
-end
-
-function bobmods.logistics.check_range(event)
-  local player = game.players[event.player_index]
-  local entity = player.selected
-  if
-    entity
-    and entity.type == "inserter"
-    and player.can_reach_entity(entity)
-    and not storage.bobmods.logistics.blacklist[entity.name]
-  then
-    bobmods.logistics.long_range(entity, player)
-  end
-end
-
-script.on_load(function()
-  if
-    settings.startup["bobmods-logistics-inserteroverhaul"].value == true and not script.active_mods["bobinserters"]
-  then
-    script.on_event("bob-inserter-long", bobmods.logistics.check_range)
-  end
+  initialize()
 end)
+script.on_event(events.on_player_removed, function(event) root()[event.player_index] = nil end)
 
-script.on_configuration_changed(function(event)
-  for i, player in pairs(game.players) do
-    bobmods.logistics.player_setup(player.index)
-  end
-  for index, force in pairs(game.forces) do
-    force.reset_technology_effects()
-  end
-end)
-
-script.on_init(function(event)
-  for i, player in pairs(game.players) do
-    bobmods.logistics.player_setup(player.index)
-  end
-
-  if
-    settings.startup["bobmods-logistics-inserteroverhaul"].value == true and not script.active_mods["bobinserters"]
-  then
-    script.on_event("bob-inserter-long", bobmods.logistics.check_range)
-  end
-end)
-
-script.on_event(defines.events.on_player_created, function(event)
-  bobmods.logistics.player_setup(event.player_index)
-end)
-
-script.on_event(defines.events.on_player_joined_game, function(event)
-  bobmods.logistics.player_setup(event.player_index)
-end)
-
-script.on_event(defines.events.on_player_removed, function(event)
-  local logistics = storage.bobmods and storage.bobmods.logistics
-  if logistics then logistics[event.player_index] = nil end
-end)
-
-script.on_event(defines.events.on_gui_checked_state_changed, function(event)
-  if not script.active_mods["bobinserters"] then
-    if event.element.name == "bob_logistics_inserter_enabled" then
-      storage.bobmods.logistics[event.player_index].enabled = event.element.state
-      bobmods.logistics.create_gui(event.player_index)
-    elseif event.element.name == "bob_logistics_inserter_long_in" then
-      storage.bobmods.logistics[event.player_index].long_in = event.element.state
-    end
-  end
-end)
-
-script.on_event(defines.events.on_gui_click, function(event)
-  if not script.active_mods["bobinserters"] then
-    if event.element.valid and event.element.name == "bob_logistics_inserter_button" then
-      if storage.bobmods.logistics[event.player_index].show then
-        storage.bobmods.logistics[event.player_index].show = false
-      else
-        storage.bobmods.logistics[event.player_index].show = true
-      end
-      bobmods.logistics.show_gui_options(event.player_index)
-    end
-  end
-end)
-
-script.on_event(defines.events.on_research_finished, function(event)
-  if event.research.name == bobmods.logistics.long_technology then
-    for i, player in pairs(event.research.force.players) do
-      bobmods.logistics.create_gui_button(player.index)
-      bobmods.logistics.show_gui_options(player.index)
-    end
-  end
-end)
-
-local overhaul = settings.startup["bobmods-logistics-inserteroverhaul"].value == true
-local function replace_long_inserter(event)
-  local entity = event.entity
-  if entity.valid and entity.type == "inserter" and entity.name == "long-handed-inserter" then
-    entity.surface.create_entity({
-      name = "bob-red-inserter",
-      position = entity.position,
-      force = entity.force,
-      direction = entity.direction,
-      fast_replace = true,
-      spill = false,
-    })
-  end
+local function axis(value, reach)
+  return value > 0.1 and reach or value < -0.1 and -reach or 0
+end
+local function drop_axis(value, reach)
+  local tile = value < 0 and math.ceil(value - 0.5) or math.floor(value + 0.5)
+  local fraction = value - tile
+  return axis(tile, reach) + (fraction > 0 and 0.2 or fraction < 0 and -0.2 or 0)
+end
+-- The small built-in editor is inactive when Adjustable Inserters is present.
+-- Both hotkeys and presets must pass the same ownership and technology gate.
+local function adjust(player, entity, toggle)
+  if not (player and entity and entity.valid and player.force == entity.force) then return end
+  local name = entity.type == "inserter" and entity.name or entity.type == "entity-ghost"
+    and entity.ghost_type == "inserter" and entity.ghost_name
+  if not name or root().blacklist[name] or not prototypes.entity[name].allow_custom_vectors then return end
+  if toggle and (entity.type ~= "inserter" or not player.can_reach_entity(entity)) then return end
+  local preset = preferences(player.index)
+  if not (toggle or preset.enabled) or not unlocked(player) then return end
+  local origin, pickup, drop = entity.position, entity.pickup_position, entity.drop_position
+  local px, py = pickup.x - origin.x, pickup.y - origin.y
+  local reach = preset.long_in and 2 or 1
+  if toggle then reach = math.max(math.abs(px), math.abs(py)) > 1.1 and 1 or 2 end
+  local before = {pickup_position = pickup, drop_position = drop}
+  entity.drop_position = {x = origin.x + drop_axis(drop.x - origin.x, reach), y = origin.y + drop_axis(drop.y - origin.y, reach)}
+  entity.pickup_position = {x = origin.x + axis(px, reach), y = origin.y + axis(py, reach)}
+  if toggle then entity.direction = entity.direction end
+  local after = {pickup_position = entity.pickup_position, drop_position = entity.drop_position}
+  script.raise_event(changed_position_event, {entity = entity, original_positions = before, new_positions = after})
 end
 
-local long_filter = {{ filter = "name", name = "long-handed-inserter" }}
-if overhaul then
-  script.on_event(defines.events.on_robot_built_entity, replace_long_inserter, long_filter)
-end
-if script.active_mods["bobinserters"] then
-  -- Bob's Adjustable Inserters owns positioning, including ghosts.
-  if overhaul then script.on_event(defines.events.on_built_entity, replace_long_inserter, long_filter) end
-else
-  script.on_event(defines.events.on_built_entity, function(event)
-    local entity = event.entity
-    if not entity.valid then return end
-    local kind = entity.type
-    if kind == "inserter" or (kind == "entity-ghost" and entity.ghost_type == "inserter") then
-      local name = kind == "inserter" and entity.name or entity.ghost_name
-      if not storage.bobmods.logistics.blacklist[name] then
-        bobmods.logistics.set_positions(entity, event.player_index)
-      end
-      -- set_positions can raise a synchronous event that invalidates the entity.
-      if overhaul and kind == "inserter" then replace_long_inserter(event) end
+if standalone then
+  script.on_event({events.on_player_created, events.on_player_joined_game, events.on_player_changed_force}, function(event)
+    local player = game.get_player(event.player_index)
+    if player then setup(player) end
+  end)
+  script.on_event({events.on_research_finished, events.on_research_reversed}, function(event)
+    if event.research.name == long_technology then
+      -- Joining already reconciles the saved panel with the force's current research.
+      for _, player in pairs(event.research.force.connected_players) do setup(player) end
     end
+  end)
+  script.on_event("bob-inserter-long", function(event)
+    local player = game.get_player(event.player_index)
+    if player then adjust(player, player.selected, true) end
+  end)
+  script.on_event(events.on_gui_checked_state_changed, function(event)
+    local element = event.element
+    if not (element and element.valid) then return end
+    local name = element.name
+    if name ~= "bob_logistics_inserter_enabled" and name ~= "bob_logistics_inserter_long_in" then return end
+    local player = game.get_player(event.player_index)
+    local frame = player and player.gui.left[panel]
+    if not (ours(frame) and ours(element) and element.parent == frame.table and unlocked(player)) then return end
+    local preset = preferences(player.index)
+    if name == "bob_logistics_inserter_enabled" then
+      preset.enabled = element.state
+      show_options(player, preset)
+    elseif preset.enabled then preset.long_in = element.state end
+  end)
+  script.on_event(events.on_gui_click, function(event)
+    local element = event.element
+    if not (element and element.valid and element.name == button and ours(element)) then return end
+    local player = game.get_player(event.player_index)
+    if not (player and unlocked(player) and mod_gui.get_button_flow(player)[button] == element) then return end
+    local preset = preferences(player.index)
+    preset.show = not preset.show
+    show_options(player, preset)
   end)
 end
 
+-- Only old blueprints still place the vanilla long-handed entity. Let the
+-- engine fast-replace it (including wires), never mine or destroy it first.
+local function replace_long(event)
+  local old = event.entity
+  if not (old and old.valid and old.type == "inserter" and old.name == "long-handed-inserter") then return end
+  local target = prototypes.entity["bob-red-inserter"]
+  if not target or target.type ~= "inserter" or old.held_stack.valid_for_read then return end
+  local surface = old.surface
+  local request = {name = target.name, position = old.position, force = old.force, direction = old.direction, quality = old.quality}
+  if not surface.can_fast_replace(request) then return end
+  local pickup, drop = old.pickup_position, old.drop_position
+  local override, ratio = old.inserter_stack_size_override, old.get_health_ratio()
+  request.fast_replace, request.spill = true, false
+  local new = surface.create_entity(request)
+  if not (new and new.valid) then return end
+  if ratio and ratio > 0 and ratio < 1 and new.max_health then new.health = ratio * new.max_health end
+  if override and override ~= new.inserter_stack_size_override then new.inserter_stack_size_override = override end
+  if target.allow_custom_vectors and not root().blacklist[new.name] then
+    new.drop_position, new.pickup_position = drop, pickup
+    new.direction = new.direction
+  end
+  -- A previous Bob placement callback saw the old unit number. Notify the
+  -- replacement after restoring vectors so its research guard sees the result.
+  script.raise_script_built{entity = new}
+end
+if overhaul then
+  local long_filter = {{filter = "name", name = "long-handed-inserter"}}
+  script.on_event(events.on_robot_built_entity, replace_long, long_filter)
+  if adjustable then script.on_event(events.on_built_entity, replace_long, long_filter)
+  else
+    script.on_event(events.on_built_entity, function(event)
+      adjust(game.get_player(event.player_index), event.entity, false)
+      replace_long(event) -- the synchronous position callback may invalidate it
+    end, {{filter = "type", type = "inserter"}, {filter = "ghost_type", type = "inserter"}})
+  end
+end
 remote.add_interface("boblogistics", {
-  --[[
-Pass this function the name of an inserter, and it will be ignored.
-EG: remote.call("boblogistics", "blacklist_inserter", "burner-inserter") will blacklist the burner inserter.
-]]
-  --
-  blacklist_inserter = function(data)
-    bobmods.logistics.create_global_table_basic()
-    storage.bobmods.logistics.blacklist[data] = true
+  blacklist_inserter = function(name) root().blacklist[name] = true end,
+  blacklist_inserters = function(names)
+    local blacklist = root().blacklist
+    for _, name in pairs(names) do blacklist[name] = true end
   end,
-  --[[
-Pass this function a table of names of inserters, and they will be ignored.
-EG: remote.call("boblogistics", "blacklist_inserters", {"burner-inserter"}) will blacklist the burner inserter.
-]]
-  --
-  blacklist_inserters = function(data)
-    bobmods.logistics.create_global_table_basic()
-    for i, inserter in pairs(data) do
-      storage.bobmods.logistics.blacklist[inserter] = true
-    end
-  end,
-  --[[
-Returns the ID number of the custom event
-Triggered event returns the following table: {entity = entity, new_positions = {drop_position = {x,y}, pickup_position = {x,y}}, original_positions = {drop_position = {x,y}, pickup_position = {x,y}}}
-]]
-  --
-  get_changed_position_event_id = function()
-    return changed_position_event
-  end,
+  get_changed_position_event_id = function() return changed_position_event end,
 })

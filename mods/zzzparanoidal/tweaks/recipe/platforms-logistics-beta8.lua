@@ -90,12 +90,8 @@ local ingredients = {
 	},
 }
 
-for name, list in pairs(ingredients) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		recipe.ingredients = list
-	end
-end
+local bill = require("tweaks.recipe.fixed-bill")
+bill.inputs(ingredients)
 
 -- Здесь цены Bob остаются в силе, кроме количества турелей предыдущего тира.
 local turret_predecessors = {
@@ -106,15 +102,7 @@ local turret_predecessors = {
 	["bob-artillery-turret-3"] = "bob-artillery-turret-2",
 }
 for name, predecessor in pairs(turret_predecessors) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		for _, ingredient in ipairs(recipe.ingredients) do
-			if ingredient.type == "item" and ingredient.name == predecessor then
-				ingredient.amount = 2
-				break
-			end
-		end
-	end
+	bill.replace_items(name, { [predecessor] = predecessor }, { [predecessor] = 2 })
 end
 
 for _, name in ipairs({ "bob-basic-loader", "loader", "fast-loader", "express-loader", "bob-turbo-loader", "bob-ultimate-loader" }) do

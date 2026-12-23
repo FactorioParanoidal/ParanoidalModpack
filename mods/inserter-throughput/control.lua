@@ -5,7 +5,7 @@ local mod_button_style = mod_gui.button_style
 
 local calc = require('calc')
 local lib = require('lib')
-local get_stack_size = lib.get_stack_size
+local estimated_hand = lib.estimated_hand
 local format = string.format
 
 local draw_text = rendering.draw_text
@@ -44,44 +44,16 @@ local function number_to_string_with_precision(number, precision)
     return result
 end
 
-local function get_inserter_prototype(inserter)
-    return inserter.type == 'entity-ghost' and inserter.ghost_prototype or inserter.prototype
-end
-
-local function get_throughput(inserter, prototype, hand_size)
+local function get_throughput(inserter, prototype)
     local inserter_position = inserter.position
-    hand_size = hand_size or get_stack_size(inserter, prototype)
-    
-    local pickup_position = inserter.pickup_position
-    local pickup_target = inserter.pickup_target
-    if not pickup_target then
-        pickup_target = inserter.surface.find_entities_filtered{
-            position = pickup_position, limit = 1}[1]
+    local hand_size = estimated_hand(inserter, prototype)
+    local pickup_position, drop_position = inserter.pickup_position, inserter.drop_position
+    local pickup_belt_speed = lib.belt_speed(inserter, inserter.pickup_target, pickup_position)
+    local drop_belt_speed = lib.belt_speed(inserter, inserter.drop_target, drop_position)
+    local drop_stack = 1
+    if drop_belt_speed and (prototype.inserter_max_belt_stack_size or 1) > 1 then
+        drop_stack = math.min(prototype.inserter_max_belt_stack_size, 1 + inserter.force.belt_stack_size_bonus)
     end
-    local pickup_belt_speed
-    if pickup_target then
-        if pickup_target.type == 'entity-ghost' then
-            pickup_belt_speed = pickup_target.ghost_prototype.belt_speed
-        else
-            pickup_belt_speed = pickup_target.prototype.belt_speed
-        end
-    end
-    
-    local drop_position = inserter.drop_position
-    local drop_target = inserter.drop_target
-    if not drop_target then
-        drop_target = inserter.surface.find_entities_filtered{
-            position = drop_position, limit = 1}[1]
-    end
-    local drop_belt_speed
-    if drop_target then
-        if drop_target.type == 'entity-ghost' then
-            drop_belt_speed = drop_target.ghost_prototype.belt_speed
-        else
-            drop_belt_speed = drop_target.prototype.belt_speed
-        end
-    end
-    
     local quality = inserter.quality
     local value = calc(
         prototype.get_inserter_rotation_speed(quality),
@@ -92,7 +64,8 @@ local function get_throughput(inserter, prototype, hand_size)
         drop_position.y - inserter_position.y,
         hand_size,
         pickup_belt_speed,
-        drop_belt_speed
+        drop_belt_speed,
+        drop_stack
     )
     return value, hand_size
 end
@@ -114,12 +87,26 @@ local function init_toggle_button(player)
     end
     local player_settings = player.mod_settings
     toggle_element.visible = player_settings['inserter-throughput-show-toggle'].value
-    toggle_element.toggled = player_settings['inserter-throughput-enabled'].value
+    if toggle_element.auto_toggle then
+        toggle_element.toggled = player_settings['inserter-throughput-enabled'].value
+    end
 end
 
-local function clear_overlay(data)
+-- A circuit limit or the belt under the arm can change without an inserter
+-- event. Sample only live overlays, never the map or all built/removed belts.
+local viewers, refresh_visible = {}, nil
+local function watch(index, value)
+    if viewers[index] == value then return end
+    local was_empty = next(viewers) == nil
+    viewers[index] = value
+    local empty = next(viewers) == nil
+    if empty ~= was_empty then script.on_nth_tick(60, not empty and refresh_visible or nil) end
+end
+
+local function clear_overlay(data, index)
+    watch(index, nil)
     if data and data.text_object then data.text_object.destroy() end
-    if data then data.text_object, data.entity, data.value, data.label = nil, nil, nil, nil end
+    if data then data.text_object, data.entity, data.value, data.label, data.hand_size = nil, nil, nil, nil, nil end
 end
 
 local function overlay_text(label)
@@ -135,21 +122,21 @@ local function update_label(data, precision)
 end
 
 local function refresh_selection(player_index, player)
-    local player_settings = player and player.mod_settings or settings.get_player_settings(player_index)
-    if not player_settings['inserter-throughput-enabled'].value then
-        return
-    end
-    player = player or game.get_player(player_index)
-    if not (player and player.valid) then return end
-    local current_entity = player.selected
     local global_player_data = storage.player_data
+    if not global_player_data then return end
     local data = global_player_data[player_index]
+    player = player or game.get_player(player_index)
+    if not (player and player.valid and player.connected) then return clear_overlay(data, player_index) end
+    local player_settings = player.mod_settings
+    if not player_settings['inserter-throughput-enabled'].value then return clear_overlay(data, player_index) end
+    local current_entity = player.selected
     local text_object = data and data.text_object
-    if not (current_entity and current_entity.valid) then return clear_overlay(data) end
+    if not (current_entity and current_entity.valid) then return clear_overlay(data, player_index) end
     local kind = current_entity.type
     local ghost = kind == 'entity-ghost'
-    if (ghost and current_entity.ghost_type or kind) ~= 'inserter' then return clear_overlay(data) end
-    if name_blacklist[ghost and current_entity.ghost_name or current_entity.name] then return clear_overlay(data) end
+    if (ghost and current_entity.ghost_type or kind) ~= 'inserter' then return clear_overlay(data, player_index) end
+    if name_blacklist[ghost and current_entity.ghost_name or current_entity.name] then return clear_overlay(data, player_index) end
+    watch(player_index, true)
     local prototype = ghost and current_entity.ghost_prototype or current_entity.prototype
     if not data then
         data = {}
@@ -168,14 +155,17 @@ local function refresh_selection(player_index, player)
     data.text_object = draw_text{
         text = overlay_text(data.label),
         surface = current_entity.surface,
-        target = current_entity,
-        target_offset = text_offset,
+        target = {entity = current_entity, offset = text_offset},
         scale = player.display_scale,
         color = text_color,
         players = {player_index},
         scale_with_zoom = true,
         vertical_alignment = 'baseline',
     }
+end
+
+refresh_visible = function()
+    for index in pairs(viewers) do refresh_selection(index) end
 end
 
 local function on_entity_selected(event)
@@ -213,11 +203,11 @@ local function on_setting_changed(event)
         init_toggle_button(player)
     elseif name == 'inserter-throughput-show-toggle' then
         button.visible = enabled
-    else
+    elseif button.auto_toggle then
         button.toggled = enabled
     end
     if name == 'inserter-throughput-enabled' then
-        if enabled then refresh_selection(index, player) else clear_overlay(data) end
+        if enabled then refresh_selection(index, player) else clear_overlay(data, index) end
     end
 end
 
@@ -237,7 +227,7 @@ local function on_gui_clicked(event)
     -- event.alt            state of Alt key
     -- event.control        state of Ctrl key
     -- event.shift          state of Shift key
-    if event.element.name == 'inserter-throughput-toggle' then
+    if event.element.valid and event.element.name == 'inserter-throughput-toggle' and event.element.get_mod() == script.mod_name then
         on_toggle(event)
     end
 end
@@ -256,6 +246,7 @@ local function stopwatch_command(event)
         return
     end
     local player = game.get_player(event.player_index)
+    if not player then return end
     local inserter = player.selected
     if not inserter or inserter.type ~= 'inserter' or name_blacklist[inserter.name] then
         player.print{'inserter-throughput.stopwatch-help'}
@@ -267,12 +258,19 @@ local function stopwatch_command(event)
     entry.entity_position = inserter.position
     entry.entity_surface = inserter.surface.name
     entry.timeout_tick = event.tick + stopwatch_timeout
-    if not storage.stopwatch then
+    local watches = storage.stopwatch
+    if not watches then
         storage.stopwatch = {entry}
-    else
-        table.insert(storage.stopwatch, entry)
+        update_tick_handler()
+        return
     end
-    update_tick_handler()
+    for i = 1, #watches do
+        if watches[i].player == player and watches[i].inserter == inserter then
+            watches[i] = entry -- repeat command restarts this measurement
+            return
+        end
+    end
+    watches[#watches + 1] = entry
 end
 
 commands.add_command(
@@ -314,21 +312,24 @@ local function init()
     --      .text_object    the rendering system object showing the text
     for _, player in pairs(game.players) do
         init_toggle_button(player)
+        refresh_selection(player.index, player)
     end
+    update_tick_handler()
 end
 
 local function on_player_joined_game(event)
-    -- event.player_index   current player
-    init_toggle_button(game.get_player(event.player_index))
+    local player = game.get_player(event.player_index)
+    if player then
+        init_toggle_button(player)
+        refresh_selection(player.index, player)
+    end
 end
 
 -- Paranoidal: a removed player's text record is dropped (its render object is destroyed first).
 local function on_player_removed(event)
     local data = storage.player_data and storage.player_data[event.player_index]
-    if data then
-        clear_overlay(data)
-        storage.player_data[event.player_index] = nil
-    end
+    clear_overlay(data, event.player_index)
+    if data then storage.player_data[event.player_index] = nil end
 end
 
 -- Paranoidal: the throughput text is recomputed when the hovered inserter or its targets change while it is
@@ -338,39 +339,18 @@ local function refresh_entity(entity)
     if not (entity and entity.valid) then
         return
     end
-    local player_data = storage.player_data
-    if not player_data then
-        return
-    end
-    for player_index, data in pairs(player_data) do
-        local text_object = data.text_object
-        if text_object and text_object.valid then
-            local player = game.get_player(player_index)
-            if player and player.selected == entity then
-                refresh_selection(player_index, player)
-            end
-        end
+    for index in pairs(viewers) do
+        local data = storage.player_data[index]
+        if data and data.entity == entity then refresh_selection(index) end
     end
 end
 
 -- Research/effect changes belong to the hovered entity's force, not the viewer's.
 local function refresh_force(force)
-    for player_index, data in pairs(storage.player_data or {}) do
-        local text_object = data.text_object
-        if text_object and text_object.valid then
-            local player = game.get_player(player_index)
-            local entity = player and player.selected
-            if entity and entity.valid and entity.force == force
-                and (entity.type == 'inserter' or (entity.type == 'entity-ghost' and entity.ghost_type == 'inserter')) then
-                local prototype = get_inserter_prototype(entity)
-                local hand_size = get_stack_size(entity, prototype)
-                if hand_size ~= data.hand_size then
-                    local precision = player.mod_settings['inserter-throughput-rounding-precision'].value
-                    data.value, data.hand_size = get_throughput(entity, prototype, hand_size)
-                    update_label(data, precision)
-                end
-            end
-        end
+    for index in pairs(viewers) do
+        local data = storage.player_data[index]
+        local entity = data and data.entity
+        if entity and entity.valid and entity.force == force then refresh_selection(index) end
     end
 end
 
@@ -398,7 +378,7 @@ local function on_tick(event)
         local player = entry.player
         local inserter = entry.inserter
         local end_watch = false
-        if not player.valid then -- they're gone, just stop wasting time
+        if not player.valid or not player.connected then
             end_watch = true
         elseif not inserter.valid then -- inserter is gone
             local pos = entry.entity_position
@@ -442,8 +422,9 @@ update_tick_handler = function()
 end
 
 script.on_event(defines.events.on_player_joined_game, on_player_joined_game)
-script.on_event(defines.events.on_player_removed, on_player_removed)
-script.on_event(defines.events.on_player_rotated_entity, on_entity_rotated)
+script.on_event({defines.events.on_player_removed, defines.events.on_player_left_game}, on_player_removed)
+script.on_event({defines.events.on_player_rotated_entity, defines.events.on_player_flipped_entity,
+    defines.events.on_gui_closed, defines.events.script_raised_teleported}, on_entity_rotated)
 script.on_event(defines.events.on_entity_settings_pasted, on_settings_pasted)
 script.on_event({defines.events.on_research_finished, defines.events.on_research_reversed}, on_research_changed)
 script.on_event(defines.events.on_technology_effects_reset, function(event) refresh_force(event.force) end)
@@ -458,4 +439,11 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, on_setting_change
 script.on_event(defines.events.on_gui_click, on_gui_clicked)
 script.on_event('inserter-throughput-toggle', on_toggle)
 script.on_init(init)
-script.on_load(update_tick_handler)
+script.on_configuration_changed(init)
+script.on_load(function()
+    for index, data in pairs(storage.player_data or {}) do
+        if data.text_object then viewers[index] = true end
+    end
+    script.on_nth_tick(60, next(viewers) and refresh_visible or nil)
+    update_tick_handler()
+end)

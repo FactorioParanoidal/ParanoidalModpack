@@ -70,10 +70,6 @@ local green_clicked_graphical_set = {
   base = { position = { 119, 17 }, corner_size = 8 },
   shadow = shadow,
 }
-local green_disabled_graphical_set = {
-  base = { position = { 85, 17 }, corner_size = 8 },
-  shadow = shadow,
-}
 
 local blue_default_graphical_set = {
   base = { position = { 329, 48 }, corner_size = 8 },
@@ -145,10 +141,8 @@ data.raw["gui-style"].default.red_bob_inserter_checkbox = {
   type = "checkbox_style",
   font = "default",
   parent = "bob_inserter_checkbox",
-  --  default_graphical_set = data.raw["gui-style"].default.red_button.default_graphical_set,
   hovered_graphical_set = data.raw["gui-style"].default.red_button.hovered_graphical_set,
   clicked_graphical_set = data.raw["gui-style"].default.red_button.clicked_graphical_set,
-  --  disabled_graphical_set = data.raw["gui-style"].default.red_button.disabled_graphical_set,
   selected_graphical_set = data.raw["gui-style"].default.red_button.default_graphical_set,
   selected_hovered_graphical_set = data.raw["gui-style"].default.red_button.hovered_graphical_set,
   selected_clicked_graphical_set = data.raw["gui-style"].default.red_button.clicked_graphical_set,
@@ -158,10 +152,8 @@ data.raw["gui-style"].default.green_bob_inserter_checkbox = {
   type = "checkbox_style",
   font = "default",
   parent = "bob_inserter_checkbox",
-  --  default_graphical_set = green_default_graphical_set,
   hovered_graphical_set = green_hovered_graphical_set,
   clicked_graphical_set = green_clicked_graphical_set,
-  --  disabled_graphical_set = green_disabled_graphical_set,
   selected_graphical_set = green_default_graphical_set,
   selected_hovered_graphical_set = green_hovered_graphical_set,
   selected_clicked_graphical_set = green_clicked_graphical_set,
@@ -171,7 +163,6 @@ data.raw["gui-style"].default.blue_bob_inserter_checkbox = {
   type = "checkbox_style",
   font = "default",
   parent = "bob_inserter_checkbox",
-  --  default_graphical_set = blue_default_graphical_set,
   hovered_graphical_set = blue_hovered_graphical_set,
   clicked_graphical_set = blue_clicked_graphical_set,
   selected_graphical_set = blue_default_graphical_set,

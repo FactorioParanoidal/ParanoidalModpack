@@ -5,9 +5,9 @@ if
     and settings.startup["bobmods-logistics-inserteroverhaul"].value == true
   )
 then
-  -- Tier 2 also registers tier 1. Keep that order and create fresh nested tables each time.
-  local function make_long_inserters_1()
-    return {
+  -- Logistics or another provider may already own the tier-1 unlocks.
+  if not data.raw.technology["bob-long-inserters-1"] then
+    data:extend({{
       type = "technology",
       name = "bob-long-inserters-1",
       icon = "__bobinserters__/graphics/icons/technology/long-inserters.png",
@@ -23,16 +23,11 @@ then
         },
         time = 15,
       },
-    }
-  end
-
-  if not data.raw.technology["bob-long-inserters-1"] then
-    data:extend({ make_long_inserters_1() })
+    }})
   end
 
   if settings.startup["bobmods-inserters-long2"].value == true and not data.raw.technology["bob-long-inserters-2"] then
     data:extend({
-      make_long_inserters_1(),
       {
         type = "technology",
         name = "bob-long-inserters-2",

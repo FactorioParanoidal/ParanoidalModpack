@@ -1,6 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.0.9
 Date: 2026-09-11
+  Changes:
+    - Share the crane catalogue across data and control, index source unlocks once and reconcile actual crane recipes across all their unlocks without changing unrelated recipes.
+    - Retain ingredient constraints and inherited icon layers. Handle nested, optional, flipped and frozen sprites, declare crane footprints and avoid zero-sized hands from slow providers.
+    - Keep item and entity descriptions blank for all eight Paranoidal cranes in English and Russian. Recipe and technology text, prices and colour-specific performance overrides are independent of these fields.
   Graphics:
     - Halved the wide crane platform sheet and colour icon resolution; adjusted frame and icon sizes to preserve displayed dimensions. Resized PNGs compressed with pingo -s4 -lossless -noalpha; visual and compression-result checks skipped at the user's request.
   Locale:

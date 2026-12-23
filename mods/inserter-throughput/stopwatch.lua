@@ -1,195 +1,106 @@
 local lib = require('lib')
 local floor = math.floor
-
 local cycles = 6
 
-local states = {
-    collecting = 1,
-    carrying = 2,
-    waiting_for_space = 3,
-    depositing = 4,
-    returning = 5,
-    waiting_for_items = 6,
-}
-
-local beltlike = {
-    ['linked-belt'] = true,
-    ['loader-1x1'] = true,
-    ['loader'] = true,
-    ['splitter'] = true,
-    ['transport-belt'] = true,
-    ['underground-belt'] = true,
-}
-
-local state_machine = {
-    [states.collecting] = function(watch)
-        local inserter = watch.inserter
-        local cur_pos = inserter.held_stack_position
-        local pick_pos = inserter.pickup_position
-        local pick_entity = inserter.pickup_target
-        if pick_entity and beltlike[pick_entity.type] then
-            if floor(cur_pos.x) ~= floor(pick_pos.x) or floor(cur_pos.y) ~= floor(pick_pos.y) then
-                return states.carrying
-            end
-        else -- must be container-like and therefore inserter won't move around while collecting
-            if cur_pos.x ~= pick_pos.x or cur_pos.y ~= pick_pos.y then
-                return states.carrying
-            end
-        end
-        return nil
-    end,
-    [states.carrying] = function(watch)
-        local inserter = watch.inserter
-        local cur_pos = inserter.held_stack_position
-        local drop_pos = inserter.drop_position
-        if cur_pos.x == drop_pos.x and cur_pos.y == drop_pos.y then
-            return states.waiting_for_space
-        end
-        local held_stack = inserter.held_stack
-        local item_count = held_stack.valid_for_read and held_stack.count or 0
-        if item_count < watch.item_count then
-            return states.waiting_for_space
-        end
-        return nil
-    end,
-    [states.waiting_for_space] = function(watch)
-        local held_stack = watch.inserter.held_stack
-        local item_count = held_stack.valid_for_read and held_stack.count or 0
-        if item_count < watch.item_count then
-            return states.depositing
-        end
-        return nil
-    end,
-    [states.depositing] = function(watch)
-        if not watch.inserter.held_stack.valid_for_read then
-            return states.returning
-        end
-        return nil
-    end,
-    [states.returning] = function(watch)
-        local inserter = watch.inserter
-        local cur_pos = inserter.held_stack_position
-        local pick_pos = inserter.pickup_position
-        if cur_pos.x == pick_pos.x and cur_pos.y == pick_pos.y then
-            return states.waiting_for_items
-        end
-        if inserter.held_stack.valid_for_read and watch.item_count == 0 then
-            return states.waiting_for_items
-        end
-        return nil
-    end,
-    [states.waiting_for_items] = function(watch)
-        if watch.inserter.held_stack.valid_for_read and watch.item_count == 0 then
-            return states.collecting
-        end
-        return nil
-    end,
-}
-
-local function tick(watch, tick)
-    local new_state = watch.state
-    local ended = false
-    local changed = false
-    repeat
-        new_state = state_machine[new_state](watch)
-        if not new_state then
-            break
-        end
-        changed = true
-        watch.state = new_state
-        if new_state == states.collecting then
-            local cycle = watch.cycle + 1
-            watch.cycle = cycle
-            if cycle > cycles then
-                ended = true
-            end
-        elseif new_state == states.waiting_for_space then
-            watch.counts[watch.cycle] = watch.item_count
-        end
-        watch.timestamps[new_state][watch.cycle] = tick
-    until ended
-    local held_stack = watch.inserter.held_stack
-    watch.item_count = held_stack.valid_for_read and held_stack.count or 0
-    watch.hand_position = watch.inserter.held_stack_position
-    return ended, changed
-end
+-- Keep the state numbers and timestamps of watches already in storage.
+local COLLECT, CARRY, WAIT_SPACE, DEPOSIT, RETURN, WAIT_ITEM = 1, 2, 3, 4, 5, 6
 
 local function new(inserter)
-    local timestamps = {}
-    for _, state in pairs(states) do
-        timestamps[state] = {}
-    end
-    local held_stack = inserter.held_stack
+    local times = {}
+    for i = COLLECT, WAIT_ITEM do times[i] = {} end
+    local stack = inserter.held_stack
     return {
-        inserter = inserter,
-        cycle = 0,
-        -- a hack to make the cycle start unambiguously when inserter picks up items
-        state = states.waiting_for_items,
-        item_count = held_stack.valid_for_read and held_stack.count or 0,
-        hand_position = inserter.held_stack_position,
-        timestamps = timestamps,
-        counts = {},
+        inserter = inserter, cycle = 0, state = WAIT_ITEM,
+        item_count = stack.valid_for_read and stack.count or 0,
+        timestamps = times, counts = {},
+        hand_size = lib.get_stack_size(inserter, inserter.prototype),
     }
 end
 
-local function get_statistics(series)
-    local min, max, sum = series[1], series[1], series[1]
-    for i = 2, cycles do
-        if series[i] < min then
-            min = series[i]
-        elseif series[i] > max then
-            max = series[i]
-        end
-        sum = sum + series[i]
+local function at_pickup(inserter, pos)
+    local pick, target = inserter.pickup_position, inserter.pickup_target
+    if target and lib.beltlike[target.type] then
+        return floor(pos.x) == floor(pick.x) and floor(pos.y) == floor(pick.y)
     end
-    return min, max, sum
+    return pos.x == pick.x and pos.y == pick.y
 end
 
-local waiting_state = {
-    [states.waiting_for_space] = true,
-    [states.waiting_for_items] = true,
-}
+local function tick(watch, tick)
+    local inserter, previous = watch.inserter, watch.item_count
+    local stack = inserter.held_stack
+    local count = stack.valid_for_read and stack.count or 0
+    local changed, pos = count ~= previous, nil
+    watch.item_count = count
+    -- A fast arm can finish several phases in one tick. In particular, a
+    -- decrease is a deposit even when both customised endpoints share a tile.
+    while true do
+        local state = watch.state
+        if state == WAIT_ITEM then
+            if count == 0 or previous ~= 0 then break end
+            watch.cycle = watch.cycle + 1
+            state = COLLECT
+            watch.counts[watch.cycle] = count
+        elseif state == COLLECT then
+            if count >= previous then
+                pos = pos or inserter.held_stack_position
+                if at_pickup(inserter, pos) then break end
+            end
+            state = CARRY
+        elseif state == CARRY then
+            if count >= previous then
+                pos = pos or inserter.held_stack_position
+                local drop = inserter.drop_position
+                if pos.x ~= drop.x or pos.y ~= drop.y then break end
+            end
+            state = WAIT_SPACE
+        elseif state == WAIT_SPACE then
+            if count >= previous then break end
+            state = DEPOSIT
+        elseif state == DEPOSIT then
+            if count ~= 0 then break end
+            state = RETURN
+        else -- RETURN
+            if count == 0 or previous ~= 0 then
+                pos = pos or inserter.held_stack_position
+                local pick = inserter.pickup_position
+                if pos.x ~= pick.x or pos.y ~= pick.y then break end
+            end
+            state = WAIT_ITEM
+        end
+        watch.timestamps[state][watch.cycle] = tick
+        watch.state, changed = state, true
+        if watch.cycle > cycles then return true, true end
+    end
+    if watch.cycle > 0 then
+        local i = watch.cycle
+        watch.counts[i] = math.max(watch.counts[i] or 0, previous, count)
+    end
+    return false, changed
+end
 
 local function result(watch)
-    if watch.cycle <= cycles then
-        error('Невозможно получить результат работающего секундомера.')
+    local times, counts = watch.timestamps, watch.counts
+    local elapsed = times[COLLECT][cycles + 1] - times[COLLECT][1]
+    local capacity = lib.get_stack_size(watch.inserter, watch.inserter.prototype)
+    local stable = not watch.hand_size or watch.hand_size == capacity
+    local items = 0
+    for i = 1, cycles do
+        items = items + counts[i]
+        if counts[i] ~= capacity then stable = false end
     end
-    local stable = true
-    local timestamps = watch.timestamps
-    local total_time = 0
-    for state, state_timestamps in pairs(timestamps) do
-        local diffs = {}
-        if timestamps[state + 1] then
-            for i = 1, cycles do
-                diffs[i] = timestamps[state + 1][i] - state_timestamps[i]
-            end
-        else
-            for i = 1, cycles do
-                diffs[i] = timestamps[states.collecting][i + 1] - state_timestamps[i]
-            end
+    -- Durations still diagnose uneven motion and waiting. Elapsed time itself
+    -- is just the difference between the seventh and first pickup timestamps.
+    for state = COLLECT, WAIT_ITEM do
+        local starts = times[state]
+        local ends = times[state + 1] or times[COLLECT]
+        local offset = state == WAIT_ITEM and 1 or 0
+        local first = ends[1 + offset] - starts[1]
+        if (state == WAIT_ITEM or state == WAIT_SPACE) and first > 0 then stable = false end
+        for i = 2, cycles do
+            if ends[i + offset] - starts[i] ~= first then stable = false; break end
         end
-        local min, max, sum = get_statistics(diffs)
-        if min ~= max or waiting_state[state] and sum > 0 then
-            stable = false
-        end
-        total_time = total_time + sum
     end
-    local hand_size = lib.get_stack_size(watch.inserter, watch.inserter.prototype)
-    local item_min, item_max, item_sum = get_statistics(watch.counts)
-    if item_min ~= item_max or item_sum ~= hand_size * cycles then
-        stable = false
-    end
-    -- 60 ticks per second
-    return {
-        throughput = (item_sum * 60 / total_time),
-        stable = stable,
-        items = item_sum,
-        ticks = total_time,
-    }
+    return {throughput = items * 60 / elapsed, stable = stable, items = items, ticks = elapsed}
 end
 
-return {
-    new = new,
-    tick = tick,
-    get_throughput = result,
-}
+return {new = new, tick = tick, get_throughput = result}
