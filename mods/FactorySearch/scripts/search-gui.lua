@@ -22,12 +22,22 @@ local function get_signal_name(signal)
     prototype = prototypes.fluid[signal.name]
   elseif signal_type == "virtual" then
     prototype = prototypes.virtual_signal[signal.name]
+  elseif signal_type == "entity" then
+    prototype = prototypes.entity[signal.name]
+  elseif signal_type == "recipe" then
+    prototype = prototypes.recipe[signal.name]
+  elseif signal_type == "quality" then
+    prototype = prototypes.quality[signal.name]
+  elseif signal_type == "space-location" then
+    prototype = prototypes.space_location[signal.name]
+  elseif signal_type == "asteroid-chunk" then
+    prototype = prototypes.asteroid_chunk[signal.name]
   end
-  return prototype and prototype.localised_name
+  return prototype and prototype.localised_name or signal.name
 end
 
-local categories = {"consumers", "producers", "storage", "logistics", "modules", "entities",
-  "ground_items", "requesters", "signals", "map_tags"}
+local Pages = require("scripts.result-pages")
+SearchGui.turn_page = Pages.turn
 
 -- Keep unlike units separate. Ties use scan order, not the previous dropdown choice.
 local function sort_key(group, index)
@@ -36,7 +46,7 @@ local function sort_key(group, index)
     rank = group.resource_count and 1 or group.resource_percent and 2 or group.item_count and 3
       or group.fluid_count and 4 or 5,
     amount = group.resource_count or group.resource_percent or group.item_count or group.fluid_count
-      or group.module_count or group.request_count or group.count,
+      or group.module_count or group.request_count or group.signal_count or group.count,
   }
 end
 
@@ -52,66 +62,50 @@ local function less(a, b, mode)
   return a.order < b.order
 end
 
--- Only completed surfaces reach the renderer. Do not retain selection boxes,
--- inventories or other search data a second time just to reorder the buttons.
-local function category_grids(surface_index, data, mode, partial)
-  local grids, sortable = {}, {}
-  for _, category in ipairs(categories) do
-    local groups = data[category]
-    if groups and #groups > 0 then
-      local grid = {type = "table", column_count = 10, style = "slot_table"}
-      if #groups > 1 then
-        -- Partial publications redisplay already completed surfaces. Sort them once.
-        if not groups[1].sort_key then
-          for i, group in ipairs(groups) do group.sort_key = sort_key(group, i) end
-          table.sort(groups, function(a, b) return less(a.sort_key, b.sort_key, mode) end)
-        end
-        if not partial then
-          local keys = {}
-          for i, group in ipairs(groups) do keys[i] = group.sort_key end
-          sortable[category] = keys
-          grid.ref = {category}
-        end
-      end
-      grid.children = SearchGui.build_surface_category_results(surface_index, groups)
-      grids[#grids + 1] = grid
-    end
+-- A chart tag can use an item, recipe or signal with the same ID as an entity.
+local function result_sprite(group)
+  if group.icon_kind then
+    local kind = group.icon_kind == "virtual" and "virtual-signal" or group.icon_kind
+    local path = kind .. "/" .. group.entity_name
+    if helpers.is_valid_sprite_path(path) then return path end
   end
-  return grids, sortable
+  for _, kind in ipairs({"entity", "item", "fluid", "recipe", "virtual-signal"}) do
+    local path = kind .. "/" .. group.entity_name
+    if helpers.is_valid_sprite_path(path) then return path end
+  end
+  return "utility/questionmark"
+end
+
+local function recipes_tooltip(recipes)
+  local text, count = {""}, 0
+  if not recipes then return text end
+  for _ in pairs(recipes) do count = count + 1 end
+  local shown = 0
+  for name, recipe in pairs(recipes) do
+    if shown == 10 then
+      text[#text + 1] = {"", "\n", {"search-gui.more-recipes", count - shown}}
+      break
+    end
+    local prefix = count > 1 and ("[font=default-bold]" .. recipe.count .. " × [/font]") or ""
+    text[#text + 1] = {"", "\n" .. prefix .. "[recipe=" .. name .. "] ", recipe.localised_name}
+    shown = shown + 1
+  end
+  return text
 end
 
 ---@param surface_index uint32
 ---@param entity_groups EntityGroup[]
 ---@return GuiElemDef[]
-function SearchGui.build_surface_category_results(surface_index, entity_groups)
+function SearchGui.build_surface_category_results(surface_index, entity_groups, block, first, last)
   local gui_elements = {}
-  for _, group in ipairs(entity_groups) do
-    local entity_name = group.entity_name
+  for i = first, last do
+    local group = entity_groups[i]
     local distance_info = {""}
     if group.distance then
       distance_info = {"", "\n[font=default-semibold][color=255, 230, 192]", {"search-gui.distance-tooltip"}, ":[/color][/font] ", util.format_number(math.ceil(group.distance), true), "m"}
     end
     local extra_info = {""}
-    if group.recipe_list then
-      local number_of_recipes = 0
-      for _ in pairs(group.recipe_list) do
-        number_of_recipes = number_of_recipes + 1
-        if number_of_recipes > 10 then break end
-      end
-      if number_of_recipes <= 10 then
-        local multiple_recipes = number_of_recipes > 1
-        -- Localised strings must not have more than 20 parameters
-        for name, recipe_info in pairs(group.recipe_list) do
-          local string = "\n"
-          if multiple_recipes then
-            string = string .. "[font=default-bold]" .. recipe_info.count .. " × [/font]"
-          end
-          string = string .. "[recipe=" .. name .. "] "
-          table.insert(extra_info, string)
-          table.insert(extra_info, recipe_info.localised_name)
-        end
-      end
-    end
+    local recipes = recipes_tooltip(group.recipe_list)
     if group.item_count then
       extra_info = {"", "\n[font=default-semibold][color=255, 230, 192]", {"gui-train.add-item-count-condition"}, ":[/color][/font] ", util.format_number(math.floor(group.item_count), true)}
     end
@@ -128,32 +122,17 @@ function SearchGui.build_surface_category_results(surface_index, entity_groups)
       extra_info = {"", "\n[font=default-semibold][color=255, 230, 192]", {"search-gui.signal-count-tooltip"}, ":[/color][/font] ", util.format_number(math.floor(group.signal_count), true)}
     end
     if group.resource_percent then
-      extra_info = {"", "\n", {"search-gui.total-resource-percent"}, ": ", util.format_number(math.floor(group.resource_percent), true), "%"}
+      extra_info = {"", "\n", {"search-gui.resource-yield", util.format_number(math.floor(group.resource_percent), true)}}
     end
-    local sprite = "entity/" .. entity_name
-    if not helpers.is_valid_sprite_path(sprite) then
-      sprite = "item/" .. entity_name
-      if not helpers.is_valid_sprite_path(sprite) then
-        sprite = "fluid/" .. entity_name
-        if not helpers.is_valid_sprite_path(sprite) then
-          sprite = "recipe/" .. entity_name
-          if not helpers.is_valid_sprite_path(sprite) then
-            sprite = "virtual-signal/" .. entity_name
-            if not helpers.is_valid_sprite_path(sprite) then
-              sprite = "utility/questionmark"
-            end
-          end
-        end
-      end
-    end
+    local sprite = result_sprite(group)
     table.insert(gui_elements,
       {
         type = "sprite-button",
         sprite = sprite,
-        tooltip = {"", "[font=default-bold]", group.localised_name, "[/font]", distance_info, extra_info, "\n", {"search-gui.result-tooltip"}},
+        tooltip = {"", "[font=default-bold]", group.localised_name, "[/font]", distance_info, extra_info, recipes, "\n", {"search-gui.result-tooltip"}},
         style = "slot_button",
         number = group.resource_count or group.count, -- infinite deposits: locations here, percentage in tooltip
-        tags = {position = group.avg_position, surface_index = surface_index, selection_boxes = group.selection_boxes, group_selection_box = group.selection_box},
+        tags = {fs_block = block, fs_position = i, fs_order = group.sort_key.order},
         handler = {[defines.events.on_gui_click] = SearchGui.open_location_on_map}
       }
     )
@@ -240,6 +219,9 @@ function SearchGui.build_surface_count(surface_statistics, surface_name_included
   end
   if surface_statistics.ground_count then
     table.insert(labels, count_label({"search-gui.total-ground"}, surface_statistics.ground_count))
+    if surface_statistics.ground_items then
+      table.insert(labels, count_label({"search-gui.total-ground-items"}, surface_statistics.ground_items))
+    end
   end
   if surface_statistics.request_count then
     table.insert(labels, count_label({"search-gui.total-requested"}, surface_statistics.request_count))
@@ -264,75 +246,88 @@ function SearchGui.build_surface_count(surface_statistics, surface_name_included
   return flow
 end
 
+-- A linked inventory can be visible on multiple surfaces. Retain the small
+-- stock observations, not the complete scan, so removal can promote the next
+-- access point without discarding unrelated pages or rerunning the search.
+local function add_stock(view, id, st)
+  view.stock[id] = {item_count = st.item_count, linked_stock = st.linked_stock}
+  view.surface_count = view.surface_count + 1
+  view.item_count = view.item_count + (st.item_count or 0)
+  -- The lowest included surface index wins regardless of scan order. When a
+  -- lower ID arrives, replace the previous observation rather than adding both.
+  for key, amount in pairs(st.linked_stock or {}) do
+    local old = view.stock_owner[key]
+    if not old or id < old then
+      if old then view.item_count = view.item_count - view.stock[old].linked_stock[key] end
+      view.stock_owner[key] = id
+    else
+      view.item_count = view.item_count - amount
+    end
+  end
+end
+
+local function update_stock_total(view)
+  if not view.total.valid then return end
+  view.total.visible = view.surface_count > 1 and next(view.stock_owner) ~= nil
+  if view.total.visible then
+    view.total.caption = count_label({"search-gui.unique-items"}, view.item_count).caption
+  end
+end
+
 ---@param data table<uint32, SurfaceData>
 ---@param statistics table<uint32, SurfaceStatistics>
 ---@param player_data PlayerData
 ---@param force LuaForce?
 ---@param surfaces table<uint32, LuaSurface>?
----@param partial boolean?
-function SearchGui.build_results(data, statistics, player_data, force, surfaces, partial)
+---@param completed_index uint32? Only publish this newly completed surface; nil finalises the view.
+function SearchGui.build_results(data, statistics, player_data, force, surfaces, completed_index)
   local frame = player_data.refs.result_flow
   if not (frame and frame.valid) then return end
-
-  frame.clear()
-  -- Keep only identities published by this view, not a mutable reference to the scan table.
-  local published = {}
-  player_data.result_force = force
-  player_data.result_surfaces = published
-  local result_sort = {}
-  player_data.result_sort = result_sort
-  local surface_count = 0
-  for index, surface in pairs(surfaces or {}) do
-    if surface.valid then
-      published[index] = surface
-      surface_count = surface_count + 1
+  local view = player_data.result_sort
+  local reuse = view and view.stock_owner and view.total.valid and player_data.result_force == force
+  if not reuse then
+    frame.clear()
+    view = {sections = {}, blocks = {}, stock = {}, stock_owner = {}, surface_count = 0, item_count = 0,
+      total = frame.add{type = "label", style = "bold_label", visible = false}}
+    player_data.result_sort, player_data.result_surfaces, player_data.result_force = view, {}, force
+    player_data.refs.highlighted_button = nil
+  end
+  local published = player_data.result_surfaces
+  local function publish(index, surface_data)
+    local surface = surfaces and surfaces[index]
+    if not (surface and surface.valid) or published[index] == surface then return end
+    published[index] = surface
+    add_stock(view, index, statistics[index])
+    local found = false
+    for _, category in pairs(surface_data) do
+      if next(category) then found = true; break end
+    end
+    if not found then return end
+    local root = frame.add{type = "flow", direction = "vertical"}
+    local _, title = gui.add(root, SearchGui.build_surface_name(true, surface))
+    local _, counts = gui.add(root, SearchGui.build_surface_count(statistics[index], true))
+    local first = #view.blocks + 1
+    Pages.add(player_data, root, surface, surface_data, sort_key, less)
+    view.sections[index] = {surface = surface, root = root, title = title, counts = counts, first = first, last = #view.blocks}
+    player_data.refs.sort_results_dropdown.enabled = true
+  end
+  if completed_index and reuse then
+    publish(completed_index, data[completed_index])
+  else
+    -- Also handles a blocking search, or an unfinished save with an older view.
+    for index, surface_data in pairs(data) do publish(index, surface_data) end
+  end
+  update_stock_total(view)
+  if completed_index then return end
+  if view.surface_count == 1 then
+    local _, section = next(view.sections)
+    if section then
+      section.title.visible = false
+      section.counts.style.top_margin = 0
     end
   end
-  local include_surface_name = partial or surface_count > 1
-
-  -- Each surface shows stock accessible there. Only published, still-valid surfaces
-  -- contribute to the cross-surface total. For a changing stock use the observation
-  -- on the lowest indexed included surface, never twice the same inventory.
-  if surface_count > 1 then
-    local ids, seen, total, linked = {}, {}, 0, false
-    for id in pairs(published) do if statistics[id] then ids[#ids + 1] = id end end
-    table.sort(ids)
-    for _, id in ipairs(ids) do
-      local st = statistics[id]
-      total = total + (st.item_count or 0)
-      for key, amount in pairs(st.linked_stock or {}) do
-        linked = true
-        if seen[key] then total = total - amount else seen[key] = true end
-      end
-    end
-    if linked then gui.add(frame, {count_label({"search-gui.unique-items"}, total)}) end
-  end
-  local result_found = false
-  for index, surface_data in pairs(data) do
-    local surface = published[index]
-    if not surface then goto continue end
-    local surface_contains_results = false
-    for _, category_data in pairs(surface_data) do
-      if next(category_data) then surface_contains_results = true; break end
-    end
-    result_found = result_found or surface_contains_results
-    if not surface_contains_results then
-      goto continue
-    end
-
-    local grids, sortable = category_grids(index, surface_data, player_data.sort_results_by, partial)
-    local elements = gui.add(frame, {
-      SearchGui.build_surface_name(include_surface_name, surface),
-      SearchGui.build_surface_count(statistics[index], include_surface_name),
-      {type = "frame", direction = "vertical", style = "slot_button_deep_frame", children = grids},
-    })
-    for category, keys in pairs(sortable) do
-      result_sort[#result_sort + 1] = {grid = elements[category], keys = keys, surface = surface}
-    end
-    ::continue::
-  end
-
-  if not result_found and not partial then
+  if not next(view.sections) then
+    player_data.result_sort = nil
     frame.clear()
     gui.add(frame, {
       {
@@ -370,6 +365,7 @@ end
 ---@param refs SearchGuiRefs
 ---@param progress? double
 function SearchGui.show_search_progress(refs, progress)
+  refs.searching_label.caption = {"search-gui.searching"}
   refs.searching_label.visible = true
   refs.search_progressbar.visible = progress ~= nil
   
@@ -390,11 +386,51 @@ function SearchGui.invalidate_force_results(player, player_data)
   player_data.result_surfaces = nil
   player_data.result_sort = nil
   local refs = player_data.refs
+  refs.highlighted_button = nil
   SearchGui.clear_results(refs.result_flow)
   ResultLocation.clear_markers(player)
-  if not storage.current_searches[player.index] then
-    SearchGui.hide_search_progress(refs)
-    refs.sort_results_dropdown.enabled = true
+  local pending = storage.current_searches[player.index]
+  refs.sort_results_dropdown.enabled = not pending
+  if not pending then SearchGui.hide_search_progress(refs) end
+end
+
+-- A cleared surface can remain a valid LuaSurface. An old address must not
+-- point into its replacement world. Keep unaffected groups and page numbers.
+function SearchGui.withdraw_surface(player, data, index)
+  if not (data.result_surfaces and data.result_surfaces[index]) then return end
+  local view = data.result_sort
+  data.result_surfaces[index] = nil
+  if not view then return end
+  if not view.sections or not view.stock_owner or not view.total or not view.total.valid then
+    return SearchGui.invalidate_force_results(player, data)
+  end
+  Pages.remove(data, index)
+  -- Re-elect shared inventory owners only when an observation disappears.
+  local stock = view.stock or {}
+  view.stock, view.stock_owner, view.item_count, view.surface_count = {}, {}, 0, 0
+  for id, surface in pairs(data.result_surfaces) do
+    if surface.valid and stock[id] then add_stock(view, id, stock[id]) end
+  end
+  update_stock_total(view)
+  if not next(view.sections) and not storage.current_searches[player.index] then
+    data.result_sort = nil
+    local flow = data.refs.result_flow
+    flow.clear()
+    flow.add{type = "label", caption = {"search-gui.surface-removed"}}
+  end
+end
+
+function SearchGui.fit(player, refs)
+  local display = player.display_resolution
+  local scale = player.display_scale
+  local height = math.min(800, math.max(240, math.floor(display.height / scale) - 48))
+  local width = math.max(360, math.floor(display.width / scale) - 48)
+  refs.frame.style.maximal_height = height
+  refs.frame.style.maximal_width = width
+  if refs.filters and refs.filters.valid then refs.filters.style.maximal_height = math.max(100, height - 108) end
+  if refs.results_pane and refs.results_pane.valid then
+    refs.results_pane.style.maximal_height = math.max(100, height - 108)
+    refs.results_pane.style.maximal_width = math.max(180, width - 260)
   end
 end
 
@@ -408,6 +444,11 @@ end
 ---@param player LuaPlayer
 ---@return PlayerData
 function SearchGui.build(player)
+  -- A job belongs to its original selector, not to an unrelated replacement window.
+  if storage.current_searches[player.index] then
+    storage.current_searches[player.index] = nil
+    Search.sync_tick()
+  end
   local refs = gui.add(player.gui.screen, {
     {
       type = "frame",
@@ -417,7 +458,7 @@ function SearchGui.build(player)
       ref = {"frame"},
       style_mods = {maximal_height = 800},
       handler = {
-        [defines.events.on_gui_closed] = SearchGui.close,  -- TODO check that this works
+        [defines.events.on_gui_closed] = SearchGui.close,
       },
       children = {
         {
@@ -481,6 +522,7 @@ function SearchGui.build(player)
                       type = "label",
                       style = "subheader_caption_label",
                       ref = {"subheader_title"},
+                      style_mods = {horizontally_squashable = true, maximal_width = 300},
                     },
                     {
                       type = "empty-widget",
@@ -516,8 +558,11 @@ function SearchGui.build(player)
               direction = "horizontal",
               children = {
                 {
-                  type = "flow",
-                  direction = "vertical",
+                  type = "scroll-pane",
+                  ref = {"filters"},
+                  style = "naked_scroll_pane",
+                  horizontal_scroll_policy = "never",
+                  vertical_scroll_policy = "auto",
                   style_mods = {padding = 12, right_padding = 6},
                   children = {
                     {
@@ -647,8 +692,9 @@ function SearchGui.build(player)
                 },
                 {
                   type = "scroll-pane",
+                  ref = {"results_pane"},
                   style = "naked_scroll_pane",
-                  horizontal_scroll_policy = "never",
+                  horizontal_scroll_policy = "auto",
                   vertical_scroll_policy = "auto-and-reserve-space",
                   style_mods = {top_padding = 12, bottom_padding = 12, left_padding = 6},
                   children = {
@@ -698,6 +744,7 @@ function SearchGui.build(player)
     }
   })
   ---@cast refs SearchGuiRefs
+  SearchGui.fit(player, refs)
   refs.frame.force_auto_center()
   local player_data = {refs = refs, sort_results_by = "name"}
   storage.players[player.index] = player_data
@@ -714,17 +761,21 @@ function SearchGui.open(player, player_data)
   if not player_data.pinned then
     player.opened = refs.frame
   end
+  -- Closing the previous window may have started a different interaction.
+  if not player.valid or not refs.frame.valid or storage.players[player.index] ~= player_data then return end
+  if not player_data.pinned and player.opened ~= refs.frame then return end
   refs.frame.visible = true
   refs.frame.bring_to_front()
   player.set_shortcut_toggled("search-factory", true)
-  SearchGui.update_recent_panel(player_data)
+  if player_data.recent_dirty ~= false then SearchGui.update_recent_panel(player_data) end
+  return player_data
 end
 
 ---@param player LuaPlayer
 ---@param player_data PlayerData
 function SearchGui.destroy(player, player_data)
   local main_frame = player_data.refs.frame
-  if main_frame then
+  if main_frame and main_frame.valid then
     main_frame.destroy()
   end
   storage.players[player.index] = nil
@@ -754,12 +805,21 @@ function SearchGui.toggle_pin(player, player_data)
   player_data.pinned = not player_data.pinned
   player_data.refs.pin_button.toggled = player_data.pinned
   if player_data.pinned then
-    player_data.ignore_close = true
-    player.opened = nil
+    if player.opened == player_data.refs.frame then
+      player_data.ignore_close = true
+      player.opened = nil
+      player_data.ignore_close = false
+    end
     player_data.refs.close_button.tooltip = {"gui.close"}
   else
-    player.opened = player_data.refs.frame
-    player_data.refs.frame.force_auto_center()
+    local frame = player_data.refs.frame
+    player.opened = frame
+    if not player.valid or not frame.valid or storage.players[player.index] ~= player_data then return end
+    if player.opened ~= frame then
+      player_data.pinned, player_data.refs.pin_button.toggled = true, true
+      return
+    end
+    frame.force_auto_center()
     player_data.refs.close_button.tooltip = {"gui.close-instruction"}
   end
 end
@@ -787,12 +847,15 @@ end
 ---@param element LuaGuiElement sprite-button
 ---@param mouse_button defines.mouse_button_type
 function SearchGui.open_location_on_map(player, player_data, element, mouse_button)
-  local tags = element.tags  --[[@as ResultLocationData]]
+  local tags = element.tags
+  local location = tags -- results from a pre-paging save carry their own boxes
+  if tags.fs_block then location = Pages.location(player, player_data, element, tags) end
+  if not location then return end
   local shown
   if mouse_button == defines.mouse_button_type.left then
-    shown = ResultLocation.open(player, tags)
+    shown = ResultLocation.open(player, location)
   elseif mouse_button == defines.mouse_button_type.right then
-    shown = ResultLocation.highlight(player, tags)
+    shown = ResultLocation.highlight(player, location)
   else
     return
   end
@@ -801,6 +864,12 @@ function SearchGui.open_location_on_map(player, player_data, element, mouse_butt
     return
   end
 
+  if not player.valid or not element.valid or storage.players[player.index] ~= player_data then return end
+  if tags.fs_block then
+    local view = player_data.result_sort
+    if not (view and view.blocks and view.blocks[tags.fs_block] == location.block) then return end
+    view.selected = {block = tags.fs_block, order = tags.fs_order}
+  end
   local highlighted_button = player_data.refs.highlighted_button
   if highlighted_button and highlighted_button.valid then
     highlighted_button.style = "slot_button"
@@ -848,17 +917,24 @@ function SearchGui.start_search(player, player_data, _, _, immediate)
   local elem_button = refs.item_select
   local item = elem_button.elem_value --[[@as SignalID]]
   storage.current_searches[player.index] = nil
+  player_data.result_all_surfaces = nil
   player_data.result_force = nil
   player_data.result_surfaces = nil
   player_data.result_sort = nil
-  refs.subheader_title.caption = item and get_signal_name(item) or ""
+  refs.highlighted_button = nil
+  local title = item and get_signal_name(item)
+  refs.subheader_title.caption = title or ""
+  refs.subheader_title.tooltip = title
   local search_started = false
   if item then
     local state = generate_state(refs)
     if is_valid_state(state) then
-      if state.all_qualities then
+      if item.type == "fluid" then
+        item.quality = nil
+      elseif state.all_qualities then
         item.quality = "any"
       end
+      player_data.result_all_surfaces = state.all_surfaces
       search_started = Search.find_machines(item, state, player, immediate)
       if search_started then
         SearchGui.build_loading_results(refs) -- Counting chunks for a percentage would block startup.
@@ -880,7 +956,7 @@ function SearchGui.start_search(player, player_data, _, _, immediate)
 
   -- SignalID reads omit the type for items; interop v1 still publishes their names.
   if item and item.name and (not item.type or item.type == "item" or item.type == "fluid") then
-    interop.raise_item_selected(player.index, item.name)
+    interop.raise_item_selected(player.index, item.name, item.type)
   end
 end
 
@@ -894,9 +970,15 @@ end
 ---@param player_data PlayerData
 function SearchGui.sort_results_dropdown_changed(player, player_data)
   local option = sort_options[player_data.refs.sort_results_dropdown.selected_index]
-  if not option or option.id == player_data.sort_results_by or storage.current_searches[player.index] then return end
+  if not option or option.id == player_data.sort_results_by then return end
+  -- A selection already dispatched when a restart clears the last page
+  -- still belongs to this viewer. Future pages read the same preference.
   player_data.sort_results_by = option.id
   if player_data.result_force ~= player.force then return end
+  if player_data.result_sort and player_data.result_sort.blocks then
+    return Pages.sort(player_data, option.id, less)
+  end
+  -- Buttons already in a save from before paging still use compact sort keys.
   for _, block in ipairs(player_data.result_sort or {}) do
     if block.surface.valid and block.grid.valid then
       local keys, previous = block.keys, {}
@@ -923,30 +1005,25 @@ end
 function SearchGui.update_recent_panel(player_data)
   local flow = player_data.refs.recent_items_flow
   if not flow or not flow.valid then return end
-
+  player_data.recent_dirty = false
   flow.clear()
 
   local items = storage.recent_external_items and storage.recent_external_items[player_data.refs.frame.player_index]
   if not items or #items == 0 then return end
 
   for _, entry in ipairs(items) do
-    local sprite_path
-    if prototypes.item[entry.item_name] then
-      sprite_path = "item/" .. entry.item_name
-    elseif prototypes.fluid[entry.item_name] then
-      sprite_path = "fluid/" .. entry.item_name
-    end
-
-    if sprite_path then
-      local proto = prototypes.item[entry.item_name] or prototypes.fluid[entry.item_name]
-      local tooltip = proto and proto.localised_name or entry.item_name
+    local kind = interop.selection_kind(entry.item_name, entry.item_type)
+    if kind then
+      local sprite_path = kind .. "/" .. entry.item_name
+      local proto = kind == "fluid" and prototypes.fluid[entry.item_name] or prototypes.item[entry.item_name]
+      local tooltip = proto.localised_name
       gui.add(flow, {
         {
           type = "sprite-button",
           sprite = sprite_path,
           tooltip = tooltip,
           style = "frame_action_button",
-          tags = { fs_recent_item_name = entry.item_name },
+          tags = {fs_recent_item_name = entry.item_name, fs_recent_type = kind},
           handler = {[defines.events.on_gui_click] = SearchGui.on_recent_item_clicked},
         }
       })
@@ -961,14 +1038,8 @@ function SearchGui.on_recent_item_clicked(player, player_data, element)
   local item_name = element.tags.fs_recent_item_name
   if not item_name then return end
 
-  local sig_type
-  if prototypes.item[item_name] then
-    sig_type = "item"
-  elseif prototypes.fluid[item_name] then
-    sig_type = "fluid"
-  else
-    return
-  end
+  local sig_type = interop.selection_kind(item_name, element.tags.fs_recent_type)
+  if not sig_type then return end
 
   player_data.refs.item_select.elem_value = { type = sig_type, name = item_name }
   SearchGui.start_search(player, player_data)
@@ -978,7 +1049,9 @@ gui.add_handlers(SearchGui,
   function(event, handler)
     local player = game.get_player(event.player_index)  ---@cast player -?
     local player_data = storage.players[event.player_index]
+    if not player or not player_data or not player_data.refs.frame.valid then return end
     local element = event.element
+    if not (element and element.valid and element.get_mod() == script.mod_name) then return end
     local mouse_button = event.button
     handler(player, player_data, element, mouse_button)
   end

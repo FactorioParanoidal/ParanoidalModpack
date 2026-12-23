@@ -23,20 +23,21 @@ Factorio 2.0 has some brilliant built-in search functionality ([Product, Tag, an
 - Press `Shift + F` to open search interface (can be changed in Settings > Controls)
 - Pick any combination of the following search modes
     - Ingredient: Search for machines that consume this item (either as  ingredient or fuel)
-    - Product: Search for machines that produce this item or fluid
+    - Product: Search for machines that produce this item or fluid. A recipe search uses its selected item quality (not a forecast of chance upgrades or individual product overrides). Fluids have no quality. Idle furnaces use their previous recipe.
     - Storage: Search for containers that contain this item or fluid
     - Logistics: Search for logistics entities that are transporting this item
     - Module: Search for machines that are using this module
     - Entity: Search for built entities of this item, including resource patches
-    - Ground: Search for this item on the ground
-    - Request: Search for logistic containers that are requesting this item
-    - Signal: Search device settings and readings for this signal. A constant combinator matches a nonzero filter in an active section; this does not measure its net output.
+    - Ground: Locate dropped stacks and see their item count separately from stock in storage and transit.
+    - Request: Find logistic requests and item requests for specific slots. Totals are item quantities, not a count of requesters.
+    - Signal: Search device settings and readings for this signal. A constant combinator matches a nonzero filter in an active section; this does not measure its net output. Pipes and tanks distinguish local contents, segment contents and the configured temperature output. Drill readings are associated with the products of the resources in the reading area.
     - Tag: Search for tags on the map that have this icon
 - Factory Search will present a list of machines matching the selected search modes, grouped by name and proximity
-- Displays results from all planets/surfaces, so works well with Space Age and Space Exploration
-- Click on a result group to open it in remote view
+- Search the current surface or combine eligible surfaces. Blueprint Sandboxes labs are excluded from the combined search; select only the current surface to search inside a lab.
+- Each category shows up to 80 groups per page. Browse and sort completed surfaces while background search continues. Changing the sort order brings the selected group back into view without repeating the search.
+- Left-click a result to open remote view. Right-click to highlight it without moving the camera. Clearing or deleting a surface removes its results and highlights, not those on other surfaces.
 - `Alt + Shift + Click` on any game object (e.g. built entity, inventory item, recipe) to open the search interface with that item selected
-- Supports multiplayer and compatible with any mod. No UPS impact when not in use, but searching may freeze the game for a couple of seconds on larger maps
+- In multiplayer, ready searches take turns. On large maps a whole-surface search can temporarily freeze the game.
     - Background search can be enabled to search in the background instead of freezing the game (enabled by default in multiplayer)
 
 Check out Xterminator's mod spotlight [here](https://youtu.be/_60XPAT3uas) (though this version is from 1.1 and quite old).

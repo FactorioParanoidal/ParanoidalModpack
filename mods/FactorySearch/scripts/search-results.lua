@@ -7,6 +7,12 @@ local floor = math.floor
 -- The index is derived, rebuilt from the saved group order after a reload, and never stored.
 local indexes = setmetatable({}, {__mode = "k"})
 
+-- Pages retain their group arrays until the next search. Once a surface is
+-- complete, the mutable spatial index must not stay alive with those arrays.
+function SearchResults.finish_surface(surface_data)
+  for _, groups in pairs(surface_data) do indexes[groups] = nil end
+end
+
 local function cells(box)
   return floor(box.left_top.x / CELL), floor(box.left_top.y / CELL),
     floor(box.right_bottom.x / CELL), floor(box.right_bottom.y / CELL)
@@ -271,6 +277,7 @@ function SearchResults.add_tag(tag, entity_groups)
     count = 1,
     avg_position = tag_position,
     entity_name = tag.icon.name,
+    icon_kind = tag.icon.type or "item",
     selection_boxes = {
       [1] = selection_box
     },
