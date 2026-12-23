@@ -5,10 +5,8 @@ local raw = data.raw
 local unlock = shared.unlock
 
 -- Unlocks in existing technologies (Beta 8 placement; fusion-reactor-equipment is fission-reactor-equipment in 2.0).
-for _, recipe in pairs({"explosive-autocannon-shell", "Schall-tank-L", "Schall-tank-M"}) do
-  unlock("tank", recipe)
-end
-for _, recipe in pairs({
+shared.tank_unlocks()
+for _, recipe in ipairs({
   "Schall-sniper-uranium-rounds-magazine",
   "uranium-cannon-H1-shell", "uranium-cannon-H2-shell",
   "explosive-uranium-cannon-H1-shell", "explosive-uranium-cannon-H2-shell",
@@ -37,20 +35,25 @@ if shared.setting("vehicle-nuclear-reactor-enable") then
   unlock("nuclear-power", "vehicle-nuclear-reactor-equipment")
 end
 
--- Vanilla tank recipe.
+-- The medium T0 chassis has the same Beta 8 bill of materials as the
+-- vanilla tank and is unlocked by the same research, even without MK1.
 if not shared.setting("tank-to-recipe-keep") then
-  local technology = raw.technology["tank"]
-  if technology and technology.effects then
-    for index = #technology.effects, 1, -1 do
-      local effect = technology.effects[index]
-      if effect.type == "unlock-recipe" and effect.recipe == "tank" then
-        table.remove(technology.effects, index)
+  local vanilla = raw.recipe.tank
+  if vanilla then
+    vanilla.enabled = false
+    vanilla.hidden = true
+  end
+  local upgrade = mods.bobwarfare and raw.recipe["bob-tank-2"]
+  local chassis = shared.tank_name("M", 0)
+  if upgrade and upgrade.ingredients and raw.recipe[chassis] and raw.technology.tank then
+    local original, already_present
+    for _, ingredient in ipairs(upgrade.ingredients) do
+      if ingredient.type == "item" then
+        if ingredient.name == "tank" then original = ingredient end
+        if ingredient.name == chassis then already_present = true end
       end
     end
-  end
-  if raw.recipe["tank"] then
-    raw.recipe["tank"].enabled = false
-    raw.recipe["tank"].hidden = true
+    if original and not already_present then original.name = chassis end
   end
 end
 
@@ -66,14 +69,27 @@ set_attack("tank-flamethrower", {range = 15})
 set_attack("tank-cannon", {range = 27, min_range = 5, damage_modifier = 1.5})
 set_attack("tank-machine-gun", {damage_modifier = 1.5})
 
+-- Trigger and TriggerDelivery may independently be a single entry or a list.
+local function use_handheld_stream(action)
+  if not action then return end
+  if action.type == "stream" then
+    action.stream = "handheld-flamethrower-fire-stream"
+  elseif action.action_delivery then
+    use_handheld_stream(action.action_delivery)
+  elseif not action.type then
+    for _, entry in ipairs(action) do use_handheld_stream(entry) end
+  end
+end
+
 local flamethrower_ammo = raw.ammo["flamethrower-ammo"]
 if flamethrower_ammo and flamethrower_ammo.ammo_type then
-  for _, ammo_type in pairs(flamethrower_ammo.ammo_type) do
-    if type(ammo_type) == "table" and ammo_type.source_type == "vehicle" then
+  for _, ammo_type in ipairs(flamethrower_ammo.ammo_type) do
+    if ammo_type.source_type == "vehicle" then
       ammo_type.consumption_modifier = 1
-      local delivery = ammo_type.action and ammo_type.action.action_delivery
-      if delivery and shared.setting("tank-flamethrower-fire-stream-incendiary") then
-        delivery.stream = "handheld-flamethrower-fire-stream"
+      if shared.setting("tank-flamethrower-fire-stream-incendiary") then
+        -- A shared action must not change the default (handheld) ammo entry.
+        ammo_type.action = table.deepcopy(ammo_type.action)
+        use_handheld_stream(ammo_type.action)
       end
     end
   end

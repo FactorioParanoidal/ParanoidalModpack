@@ -10,7 +10,11 @@ local minimap_style = shared.setting("minimap-representation")
 local hide_resistances = shared.setting("vehicle-hide-resistances")
 
 local function scale_box(box, factor)
-  return {{box[1][1] * factor, box[1][2] * factor}, {box[2][1] * factor, box[2][2] * factor}}
+  return {
+    shared.scale_vector(box.left_top or box[1], factor),
+    shared.scale_vector(box.right_bottom or box[2], factor),
+    box.orientation or box[3],
+  }
 end
 
 local function minimap(scale)
@@ -22,13 +26,9 @@ local function minimap(scale)
 end
 
 local function icons(spec, tier)
-  local list = {}
-  if spec.tinted_icon then
-    list[1] = {icon = shared.icons .. "tank-to-tint.png", tint = spec.tint}
-  else
-    list[1] = {icon = "__base__/graphics/icons/tank.png", tint = spec.tint}
-  end
-  if tier > 0 then table.insert(list, shared.tier_icon[tier]) end
+  local base = spec.tinted_icon and (shared.icons .. "tank-to-tint.png") or "__base__/graphics/icons/tank.png"
+  local list = {{icon = base, tint = table.deepcopy(spec.tint)}}
+  if tier > 0 then list[2] = table.deepcopy(shared.tier_icon[tier]) end
   return list
 end
 
@@ -59,7 +59,7 @@ local function entity(spec, tier, values)
     fuel_categories = {"chemical"},
     effectivity = values.burner_effectivity,
     fuel_inventory_size = values.fuel_inventory_size,
-    smoke = table.deepcopy(base_tank.energy_source.smoke)
+    smoke = tank.energy_source and tank.energy_source.smoke
   }
   tank.terrain_friction_modifier = spec.terrain_friction_modifier
   tank.friction_force = 0.002 -- Factorio 2.1: VehiclePrototype::friction -> friction_force
@@ -73,15 +73,17 @@ local function entity(spec, tier, values)
   tank.minimap_representation = minimap(spec.scale)
   tank.selected_minimap_representation = nil
 
-  shared.tint_sprite(tank.animation, spec.tint)
+  shared.tint_sprite(tank.animation, table.deepcopy(spec.tint))
   shared.rescale_sprite(tank.animation, spec.scale)
   shared.rescale_sprite(tank.turret_animation, spec.scale)
   shared.rescale_sprite(tank.light_animation, spec.scale)
   -- LightDefinition is either a single light or a list of lights.
-  local lights = tank.light and (tank.light.type and {tank.light} or tank.light) or {}
-  for _, light in pairs(lights) do
-    if type(light) == "table" and light.shift then
-      light.shift = shared.scale_vector(light.shift, spec.scale)
+  local light = tank.light
+  if light and light.shift then
+    light.shift = shared.scale_vector(light.shift, spec.scale)
+  elseif light then
+    for _, entry in ipairs(light) do
+      if entry.shift then entry.shift = shared.scale_vector(entry.shift, spec.scale) end
     end
   end
   if tank.water_reflection then
@@ -120,15 +122,15 @@ local function tank_recipe(spec, tier, values)
   if tier > 0 then
     table.insert(ingredients, {shared.tank_name(spec.class, tier - 1), 1})
   end
-  for _, ingredient in pairs(values.recipe.ingredients) do
-    table.insert(ingredients, ingredient)
+  for _, ingredient in ipairs(values.recipe.ingredients) do
+    ingredients[#ingredients + 1] = ingredient
   end
   return recipe({name = shared.tank_name(spec.class, tier), time = values.recipe.time, ingredients = ingredients})
 end
 
 local prototypes = {}
-for _, spec in pairs(specs) do
-  for _, tier in pairs(shared.tiers) do
+for _, spec in ipairs(specs) do
+  for _, tier in ipairs(shared.tiers) do
     local values = spec.tiers[tier]
     table.insert(prototypes, entity(spec, tier, values))
     table.insert(prototypes, item(spec, tier))

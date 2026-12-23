@@ -35,7 +35,7 @@ local function rebuild()
   storage.snapping = {}
   storage.shields = storage.shields or {}
   storage.version = 1
-  shields.read_settings()
+  shields.apply_settings()
   drift.rebuild()
   for index in pairs(storage.snap) do
     if not game.get_player(index) then storage.snap[index] = nil end
@@ -56,7 +56,16 @@ end)
 
 local function recheck(event)
   local player = game.get_player(event.player_index)
-  if event.name == E.on_player_driving_changed_state then drift.track(event.entity, event.tick) end
+  if event.name == E.on_player_driving_changed_state then
+    local car = event.entity
+    drift.track(car, event.tick)
+    -- The passenger can become the driver when the previous driver exits.
+    if car and car.valid and car.type == "car" then
+      local driver = car.get_driver()
+      local current = driver and (driver.is_player() and driver or driver.player)
+      if current and current.valid and current ~= player and not storage.snapping[current.index] then snap.recheck(current) end
+    end
+  end
   if player then
     snap.recheck(player)
     local vehicle = player.physical_vehicle or player.vehicle
@@ -84,9 +93,12 @@ end, {{filter = "type", type = "car"}})
 script.on_event(E.on_runtime_mod_setting_changed, function(event)
   if event.setting == snap.setting then
     local player = event.player_index and game.get_player(event.player_index)
-    if player then snap.setup(player); refresh_tick() end
+    if player then snap.setup(player)
+    elseif not event.player_index then for _, p in pairs(game.players) do snap.setup(p) end end
+    refresh_tick()
   elseif event.setting == shields.setting then
-    shields.read_settings()
+    shields.apply_settings()
+    refresh_tick()
   end
 end)
 

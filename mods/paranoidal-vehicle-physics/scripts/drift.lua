@@ -161,6 +161,8 @@ local function car_step(unit, car, tick)
   local drift = car.drift
   if speed == 0 and car.last_speed == 0 and car.idle_ticks >= 49 then
     car.last_pos, car.position = pos, pos
+    -- An idle turn or an unannounced transfer is not steering input on restart.
+    car.orientation, car.surface_index = e.orientation, e.surface_index
     drift.x, drift.y = 0, 0
     return
   end

@@ -1,8 +1,8 @@
--- Builds a 2.0 recipe from compact Beta 8 data: ingredients {name, amount[, "fluid"]}.
+-- Builds a 2.1 recipe from compact Beta 8 data: ingredients {name, amount[, "fluid"]}.
 return function(spec)
   local ingredients = {}
-  for _, ingredient in pairs(spec.ingredients) do
-    table.insert(ingredients, {type = ingredient[3] or "item", name = ingredient[1], amount = ingredient[2]})
+  for index, ingredient in ipairs(spec.ingredients) do
+    ingredients[index] = {type = ingredient[3] or "item", name = ingredient[1], amount = ingredient[2]}
   end
   return {
     type = "recipe",

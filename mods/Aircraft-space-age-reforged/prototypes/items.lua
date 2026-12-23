@@ -1,4 +1,5 @@
-local ICONPATH = "__Aircraft-space-age-reforged__/graphics/icons/"
+local aircraft = require("shared.aircraft")
+local ICONPATH = aircraft.path .. "graphics/icons/"
 local heavygunshotsounds = {
   variations = {
     { filename = "__base__/sound/fight/heavy-gunshot-1.ogg", volume = 0.8 },
@@ -14,52 +15,17 @@ local flamethrowersounds = {
 local rocketlaunchersound = { {filename = "__base__/sound/fight/rocket-launcher.ogg", volume = 0.7 } }
 local tankcannonsound = { { filename = "__base__/sound/fight/tank-cannon.ogg", volume = 1 } }
 
+local planes = {}
+for i, spec in ipairs(aircraft.aircraft) do
+  planes[i] = {
+    type = "item-with-entity-data", name = spec.name, place_result = spec.name,
+    icon = aircraft.icon(spec, false), icon_size = 64, flags = {}, stack_size = 1,
+    subgroup = "transport", order = "b[personal-transport]-" .. spec.order .. "[" .. spec.name .. "]"
+  }
+end
+data:extend(planes)
+
 data:extend({
------------------------------------------------AIRPLANES----------------------------------------------------
- { -- Gunship
-    type = "item-with-entity-data",
-    name = "gunship",
-    icon = ICONPATH .. "gunship_icon.png",
-    icon_size = 64,
-    flags = {},
-    subgroup = "transport",
-    order = "b[personal-transport]-e[gunship]",
-    place_result = "gunship",
-    stack_size = 1,
-  },
-  { -- Cargo Plane
-    type = "item-with-entity-data",
-    name = "cargo-plane",
-    icon = ICONPATH .. "cargo_plane_icon.png",
-    icon_size = 64,
-    flags = {},
-    subgroup = "transport",
-    order = "b[personal-transport]-f[cargo-plane]",
-    place_result = "cargo-plane",
-    stack_size = 1,
-  },
-  { -- Jet
-    type = "item-with-entity-data",
-    name = "jet",
-    icon = ICONPATH .. "jet_icon.png",
-    icon_size = 64,
-    flags = {},
-    subgroup = "transport",
-    order = "b[personal-transport]-g[jet]",
-    place_result = "jet",
-    stack_size = 1,
-  },
-  { -- Flying Fortress
-    type = "item-with-entity-data",
-    name = "flying-fortress",
-    icon = ICONPATH .. "flying_fortress_icon.png",
-    icon_size = 64,
-    flags = {},
-    subgroup = "transport",
-    order = "b[personal-transport]-h[flying-fortress]",
-    place_result = "flying-fortress",
-    stack_size = 1,
-  },
 -----------------------------------------------WEAPONS----------------------------------------------------
   { -- Aircraft machine gun
     type = "gun",
@@ -88,7 +54,7 @@ data:extend({
       },
       projectile_creation_distance = 0.65,
       range = 30,
-      sound = heavygunshotsounds,
+      sound = table.deepcopy(heavygunshotsounds),
     },
     stack_size = 1
   },
@@ -109,7 +75,7 @@ data:extend({
       projectile_creation_distance = 0.6,
       range = 35,
       projectile_center = {-0.17, 0},
-      sound = rocketlaunchersound,
+      sound = table.deepcopy(rocketlaunchersound),
     },
     stack_size = 1
   },
@@ -140,7 +106,7 @@ data:extend({
       },
       projectile_creation_distance = 0.65,
       range = 15,
-      sound = heavygunshotsounds,
+      sound = table.deepcopy(heavygunshotsounds),
     },
     stack_size = 1
   },

@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
+    - Removed Chinese labels for the retired legacy aircraft statistics setting.
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 6 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
@@ -8,14 +9,19 @@ Date: 2026-11-11
   Major Features:
     - Aircraft Reforged: renamed to Aircraft-space-age-reforged and rebuilt for Factorio 2.1.24. Existing aircraft, item, recipe, equipment, technology and AircraftRealism sprite IDs are retained.
   Changes:
+    - Use the flight catalog for placing items. Isolate weapon sounds and individual napalm effects. Keep triggered research separate from formula and numeric costs, including the Muluna afterburner.
+    - Reapply non-combat restrictions after force resets and configuration changes without recording the mod's own locks as external restrictions.
     - One shared aircraft catalog drives movement, geometry, grids, settings and all standard/carbon-fiber/airborne variants. Cargo holds and equipment grid dimensions are unchanged.
+    - Keep aircraft shield research behind the gunship prerequisites rather than the disabled gunship technology in non-combat mode. Match frame research to materials retained in each bill.
     - Aerodynamics uses 350 red/green/blue science packs instead of a crafting trigger, matching the Paranoidal research layer.
     - With Bob materials, Jets replace 50 of 200 structural plates with Nitinol instead of silently attempting to replace absent iron. Material technology gates follow the actual selected material.
     - Retired the ineffective Fortress Invar substitution; the existing steel-to-copper-tungsten/tungsten route remains.
     - Fuel multiplier remains 10 by default, with a positive range of 0.1 to 100 and compensated wheel output.
     - Napalm fire spread count is bounded at 100 instead of 500. Initial fire count and damage are unchanged.
   Bugfixes:
-    - Update existing forces only on non-combat mode transitions, retaining prior force restrictions, completed research and cargo aircraft.
+    - Retain prior restrictions on combat research when switching modes and reapply the block to a merged force without changing research progress or cargo aircraft.
+    - Select the material and research provider together. Add the Angel tungsten route for games without ExtendedAngels and skip disabled or hidden providers.
+    - Detach compatible recipe, grid, burner and technology lists before adjusting variants and third-party prototypes.
     - Keep inherited napalm burnt-patch tile entries instead of appending duplicate water overrides.
     - Hide the carbon-fiber takeoff-speed options without Space Age and explain when they take effect with Space Age. Existing setting IDs and values are retained.
     - Correct the syntax of five historical version headings without changing their dates or entries.

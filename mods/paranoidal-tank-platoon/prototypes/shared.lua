@@ -50,18 +50,31 @@ shared.caliber_icon = {
 }
 shared.tank_equipment_icon = {icon = shared.icons .. "tank-equipment.png", icon_size = 128}
 
--- Multiplies volume of a Sound definition in place (single file or variations).
+-- Scale actual sound leaves, not the wrapper around variations. The short
+-- filename form and a missing volume both mean a fixed volume of 1.
 function shared.scale_sound(sound, factor)
-  if type(sound) ~= "table" then return end
-  if sound.volume then sound.volume = sound.volume * factor end
-  local variations = sound.variations or (sound.filename == nil and sound) or nil
-  if variations then
-    for _, variation in pairs(variations) do
-      if type(variation) == "table" and variation.volume then
-        variation.volume = variation.volume * factor
+  local seen = {}
+  local function scale(value)
+    if type(value) == "string" then return {filename = value, volume = factor} end
+    if type(value) ~= "table" or seen[value] then return value end
+    seen[value] = true
+    if value.layers then
+      for i, layer in ipairs(value.layers) do value.layers[i] = scale(layer) end
+    elseif value.variations then
+      value.variations = scale(value.variations)
+    elseif value.filename then
+      if value.volume == nil and value.min_volume ~= nil then
+        value.min_volume = value.min_volume * factor
+        value.max_volume = (value.max_volume or 1) * factor
+      else
+        value.volume = (value.volume or 1) * factor
       end
+    else
+      for i, variation in ipairs(value) do value[i] = scale(variation) end
     end
+    return value
   end
+  return scale(sound)
 end
 
 -- Vectors may be written as {x, y} or {x = x, y = y}.
@@ -117,6 +130,22 @@ function shared.unlock(technology_name, recipe_name)
   end
   table.insert(technology.effects, {type = "unlock-recipe", recipe = recipe_name})
   return true
+end
+
+-- Bob's AAI compatibility can replace this technology's entire effects array
+-- in final fixes. Reconcile only the tank unlocks this mod owns.
+function shared.tank_unlocks()
+  shared.unlock("tank", "explosive-autocannon-shell")
+  shared.unlock("tank", shared.tank_name("L", 0))
+  shared.unlock("tank", shared.tank_name("M", 0))
+  if shared.setting("tank-to-recipe-keep") then return end
+  local technology = data.raw.technology.tank
+  local effects = technology and technology.effects
+  if not effects then return end
+  for i = #effects, 1, -1 do
+    local effect = effects[i]
+    if effect.type == "unlock-recipe" and effect.recipe == "tank" then table.remove(effects, i) end
+  end
 end
 
 return shared

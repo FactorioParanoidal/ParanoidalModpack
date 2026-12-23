@@ -38,6 +38,17 @@ local function remove_effect(record)
   record.effect = nil
 end
 
+-- Never mutate storage during on_load. Synchronize active effects on writable changes only.
+function M.apply_settings()
+  M.read_settings()
+  for unit, record in pairs(storage.shields) do
+    if (record.trail and alternate) or (not record.trail and not alternate) then
+      remove_effect(record)
+      storage.shields[unit] = nil
+    end
+  end
+end
+
 local function smoke(entity, spec, first)
   local s = {name = spec.big and "shield-effect-big" or "shield-effect",
     position = position(entity, first and spec.initial or spec.trail)}
@@ -48,7 +59,7 @@ end
 
 function M.hit(event)
   local e = event.entity
-  if not (e and e.valid and e.health and e.health > 0 and e.unit_number) then return end
+  if not (e and e.valid and e.health and e.health > 0 and e.unit_number) or event.original_damage_amount <= 0 then return end
   local spec = profile(e)
   if not spec then return end
   local grid = e.grid

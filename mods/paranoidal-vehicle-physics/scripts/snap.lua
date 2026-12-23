@@ -34,11 +34,19 @@ local function correction(o, amount)
   return best
 end
 
+local function driven_car(player, data)
+  if not (player and player.connected and data and data.enabled) then return end
+  local vehicle = player.physical_vehicle or player.vehicle
+  if not (vehicle and vehicle.valid and vehicle.type == "car") then return end
+  local driver = vehicle.get_driver()
+  if driver and (driver == player or driver == player.character) then return vehicle end
+end
+
 function M.recheck(player)
   local data = data_for(player)
-  local vehicle = player.connected and data.enabled and player.vehicle
+  local vehicle = driven_car(player, data)
   data.ticks, data.unit = 0, nil
-  if vehicle and vehicle.valid and vehicle.type == "car" then
+  if vehicle then
     storage.snapping[player.index] = true
     data.unit, data.last = vehicle.unit_number, vehicle.orientation
   else
@@ -67,14 +75,13 @@ end
 function M.tick()
   for index in pairs(storage.snapping) do
     local player, data = game.get_player(index), storage.snap[index]
-    local vehicle = player and player.connected and data and data.enabled and player.vehicle
-    if not (vehicle and vehicle.valid and vehicle.type == "car") then
+    local vehicle = driven_car(player, data)
+    if not vehicle then
       -- Remote view and the return to a character both raise controller events.
       -- Destruction, on the other hand, may not raise a driving-state event.
       storage.snapping[index] = nil
     else
-      local driver = vehicle.get_driver()
-      if not driver or (driver ~= player and driver ~= player.character) or abs(vehicle.speed) <= 0.03 then
+      if abs(vehicle.speed) <= 0.03 then
         data.ticks = 0
       else
         local o = vehicle.orientation
