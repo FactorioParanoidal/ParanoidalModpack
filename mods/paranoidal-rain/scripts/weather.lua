@@ -259,10 +259,11 @@ local function enter(index, w, phase, duration, entry)
   -- The custom event and synchronous remote readers must see the actual phase, not a one-tick placeholder.
   w.tLeft, w.total = duration, duration
   update_stage(w)
+  if R.on_phase then R.on_phase(index, old, phase) end
+  -- A subscriber may query the solar property, override the phase, or retire the surface.
   script.raise_event(events.on_phase_changed, {
     surface_index = index, old_phase = old, phase = phase, duration_ticks = duration,
   })
-  if R.on_phase then R.on_phase(index, old, phase) end
 end
 
 local function start_wet(index, w, forced_duration)
@@ -331,11 +332,7 @@ function M.forget(index)
   if storage.weather then storage.weather[index] = nil end
 end
 
-function M.on_tick()
-  local weather = storage.weather
-  local indices = R.surfaces.rain_indices()
-  for i = 1, #indices do
-    local index = indices[i]
+local function advance(index, weather)
     local w = weather[index]
     if not w then
       w = new_state()
@@ -370,6 +367,14 @@ function M.on_tick()
     elseif w.phase == "wet" and not w.forced_stage and (w.tLeft % 60 == 0 or w.total < 60) then
       update_stage(w)
     end
+end
+
+function M.on_tick()
+  local indices = R.surfaces.rain_indices()
+  for i = 1, #indices do
+    if not storage.cfg.enabled then return end
+    local index = indices[i]
+    if R.surfaces.is_rain(index) then advance(index, storage.weather) end
   end
 end
 

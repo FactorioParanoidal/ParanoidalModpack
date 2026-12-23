@@ -4,6 +4,7 @@ Date: 2026-10-08
   Optimizations:
     - Calculate calendar season spans directly from the integer day boundaries instead of walking the season for each query.
   Bugfixes:
+    - Release seasonal lighting and the solar factor when Nauvis is renamed. Adopt the new clock without counting intervening ticks as days on a replacement surface.
     - Localise the debug season for each reader, including autumn. Keep the public fall identifier.
     - Count complete short days between clock samples, ignore frozen-time edits and retain midnight crossings during settings changes. Estimate old calendars before restoring the default Clockwork day length.
     - Split the oldest changelog entries into their documented version sections.

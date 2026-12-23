@@ -108,13 +108,16 @@ local function weights(key)
   return WEIGHTS
 end
 
+local function baseline(surface)
+  -- Beta 8's non-seasonal baseline; the LUT stays a startup setting.
+  surface.daytime_parameters = {dusk = 0.2, evening = 0.3, morning = 0.7, dawn = 0.8}
+  surface.min_brightness = 0.15
+  surface.brightness_visual_weights = WEIGHTS
+end
+
 local function apply_day(surface, announce)
   if storage.mod_disabled then
-    -- Beta 8's non-seasonal baseline; the LUT stays a startup setting.
-    surface.daytime_parameters = {dusk = 0.2, evening = 0.3, morning = 0.7, dawn = 0.8}
-    surface.min_brightness = 0.15
-    -- Brightness must still darken the picture: the night LUT only covers the short summer night.
-    surface.brightness_visual_weights = WEIGHTS
+    baseline(surface)
     storage.active_solar = 1
     apply_solar(surface)
     return
@@ -228,9 +231,28 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
   end
 end)
 
-script.on_event(defines.events.on_surface_created, function(event)
+-- A different surface can inherit the name. Keep the map calendar, but never
+-- infer elapsed midnights by comparing clocks from two different surfaces.
+local function adopt_clock(event)
   local surface = game.surfaces[event.surface_index]
-  if surface and surface.name == "nauvis" then configure(false, false) end
+  if surface and surface.name == "nauvis" then
+    storage.last_daytime, storage.last_tick = nil, nil
+    configure(false, false)
+  end
+end
+
+script.on_event(defines.events.on_surface_created, adopt_clock)
+script.on_event(defines.events.on_surface_renamed, function(event)
+  if event.old_name == "nauvis" then
+    local surface = game.surfaces[event.surface_index]
+    storage.last_daytime, storage.last_tick = nil, nil
+    if surface then
+      baseline(surface)
+      apply_solar(surface) -- a non-Nauvis season factor is 1, pollution still belongs to VP
+    end
+  elseif event.new_name == "nauvis" then
+    adopt_clock(event)
+  end
 end)
 
 script.on_nth_tick(INTERVAL, update)

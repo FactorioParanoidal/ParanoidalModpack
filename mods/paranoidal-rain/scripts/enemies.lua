@@ -49,6 +49,14 @@ local function apply(boost, attack_factor)
   end
 end
 
+-- Both kinds of force reset discard custom damage modifiers, not the map's pollution setting.
+function M.on_reset(event)
+  local s = storage.enemy_boost
+  if not s or event.force ~= game.forces.enemy then return end
+  s.boost, s.categories = 0, nil
+  M.sync()
+end
+
 -- on_nth_tick(CHECK), phase changes and setting changes.
 function M.sync()
   local c = storage.cfg

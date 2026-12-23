@@ -49,8 +49,13 @@ function M.add(index)
   entry.added_by_api = true
   if not entry.rain then
     entry.rain = true
-    c.rain[#c.rain + 1] = index
-    table.sort(c.rain)
+    -- A phase listener can add a lower index in the middle of the weather tick.
+    -- Keep the list that tick is iterating stable, without copying it every tick.
+    local rain = {}
+    for i, current in ipairs(c.rain) do rain[i] = current end
+    rain[#rain + 1] = index
+    table.sort(rain)
+    c.rain = rain
   end
   return true
 end

@@ -137,7 +137,7 @@ function M.process_sounds(tick)
     local e = list[i]
     local player = game.get_player(e.player)
     if player and player.connected and player.surface_index == e.surface_index
-        and R.weather.thunder_factor(e.surface_index) > 0 then
+        and (e.kind ~= "roll" or c.thunder_layering) and R.weather.thunder_factor(e.surface_index) > 0 then
       local volume = min(1, max(0, e.volume)) * c.thunder_volume
       if e.kind == "far" then
         player.play_sound { path = PATHS.far, volume_modifier = volume }
@@ -157,11 +157,13 @@ local function discard(field, value)
   for tick, list in pairs(s.sounds) do
     if tick < game.tick then
       s.sounds[tick] = nil
-    elseif field then
+    elseif field or not c.thunder_layering then
       local n = 0
       for i = 1, #list do
         local e = list[i]
-        if e[field] ~= value then n = n + 1; list[n] = e end
+        if (not field or e[field] ~= value) and (c.thunder_layering or e.kind ~= "roll") then
+          n = n + 1; list[n] = e
+        end
       end
       for i = #list, n + 1, -1 do list[i] = nil end
       if n == 0 then s.sounds[tick] = nil end

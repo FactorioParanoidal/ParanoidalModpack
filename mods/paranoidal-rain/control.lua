@@ -124,6 +124,9 @@ script.on_event(E.on_runtime_mod_setting_changed, function(event)
     if index then
       R.players.refresh_hide(index)
       if storage.no_flash and storage.no_flash[index] then R.dark.stop_flash(index) end
+    else
+      R.players.refresh_all_hide()
+      for id in pairs(storage.no_flash) do R.dark.stop_flash(id) end
     end
     return
   end
@@ -270,7 +273,12 @@ script.on_nth_tick(R.forecast.CHECK, function() R.forecast.check() end)
 script.on_nth_tick(R.enemies.CHECK, function() R.enemies.sync() end)
 script.on_event(E.on_research_finished, function(event) R.forecast.on_research(event, true) end)
 script.on_event(E.on_research_reversed, function(event) R.forecast.on_research(event, false) end)
-script.on_event({ E.on_force_created, E.on_force_reset }, R.forecast.reconcile)
+script.on_event(E.on_force_created, R.forecast.reconcile)
+script.on_event(E.on_force_reset, function(event)
+  R.enemies.on_reset(event)
+  R.forecast.reconcile(event)
+end)
+script.on_event(E.on_technology_effects_reset, R.enemies.on_reset)
 
 commands_module.register()
 
