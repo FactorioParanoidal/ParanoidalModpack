@@ -1,81 +1,14 @@
-data:extend(
-{ 	{
-		type = "bool-setting",
-		name = "laserfix-doubletint", 
-		setting_type = "startup",
-		default_value = true,
-		order="a",
-		per_user = false,
-	},
-	--{
-	--	type = "string-setting",
-	--	name = "laserfix-color", 
-	--	setting_type = "startup",
-	--	default_value = "Red",
-	--	allowed_values = {"Red", "'Disco'", "Custom"},
-	--	order="a0",
-	--	per_user = false,
-	--},
-	{
-		type = "double-setting",
-		name = "laserfix-r", 
-		setting_type = "startup",
-		default_value = 255,
-		maximum_value = 255,
-		minimum_value = 0,
-		order="a2",
-		per_user = false,
-	},	
-	{
-		type = "double-setting",
-		name = "laserfix-g", 
-		setting_type = "startup",
-		default_value = 0,
-		maximum_value = 255,
-		minimum_value = 0,
-		order="a3",
-		per_user = false,
-	},	
-		{
-		type = "double-setting",
-		name = "laserfix-b", 
-		setting_type = "startup",
-		default_value = 0,
-		maximum_value = 255,
-		minimum_value = 0,
-		order="a4",
-		per_user = false,
-	},
-	{
-		type = "double-setting",
-		name = "laserfix-glow-r", 
-		setting_type = "startup",
-		default_value = 128,
-		maximum_value = 255,
-		minimum_value = 0,
-		order="a5",
-		per_user = false,
-	},
-	{
-		type = "double-setting",
-		name = "laserfix-glow-g", 
-		setting_type = "startup",
-		default_value = 13,
-		maximum_value = 255,
-		minimum_value = 0,
-		order="a6",
-		per_user = false,
-	},
-	{
-		type = "double-setting",
-		name = "laserfix-glow-b", 
-		setting_type = "startup",
-		default_value = 13,
-		maximum_value = 255,
-		minimum_value = 0,
-		order="a7",
-		per_user = false,
-	},	
-}   
-)
+data:extend({{
+  type = "bool-setting", name = "laserfix-doubletint",
+  setting_type = "startup", default_value = true, order = "a",
+}})
 
+-- Stable startup IDs, order and fractional RGB values from existing profiles.
+for index, channel in ipairs({"r", "g", "b", "glow-r", "glow-g", "glow-b"}) do
+  local defaults = {255, 0, 0, 128, 13, 13}
+  data:extend({{
+    type = "double-setting", name = "laserfix-" .. channel,
+    setting_type = "startup", default_value = defaults[index],
+    minimum_value = 0, maximum_value = 255, order = "a" .. (index + 1),
+  }})
+end

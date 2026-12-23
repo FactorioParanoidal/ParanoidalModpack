@@ -1,131 +1,139 @@
-if data.raw["technology"]["physical-projectile-damage-2"] then
-	table.insert(data.raw["technology"]["physical-projectile-damage-2"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.2})
-end
-if data.raw["technology"]["physical-projectile-damage-3"] then
-	table.insert(data.raw["technology"]["physical-projectile-damage-3"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.2})
-end
-if data.raw["technology"]["physical-projectile-damage-4"] then
-	table.insert(data.raw["technology"]["physical-projectile-damage-4"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.2})
-end
-if data.raw["technology"]["physical-projectile-damage-5"] then
-	table.insert(data.raw["technology"]["physical-projectile-damage-5"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.2})
-end
-if data.raw["technology"]["physical-projectile-damage-6"] then
-	if mods["space-age"] then
-		table.insert(data.raw["technology"]["physical-projectile-damage-6"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.2})
-	else
-		table.insert(data.raw["technology"]["physical-projectile-damage-6"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.4})
-	end
-end
-if data.raw["technology"]["physical-projectile-damage-7"] then
-	if mods["space-age"] then
-		table.insert(data.raw["technology"]["physical-projectile-damage-7"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.2})
-	else
-		table.insert(data.raw["technology"]["physical-projectile-damage-7"].effects, {type = "turret-attack", turret_id = "w93-scattergun-turret", modifier = 0.7})
-	end
+local function add_effect(name, effect)
+  local tech = data.raw.technology[name]
+  if not tech then return end
+  for _, current in ipairs(tech.effects or {}) do
+    if current.type == effect.type and current.turret_id == effect.turret_id and current.recipe == effect.recipe then
+      return
+    end
+  end
+  tech.effects = table.deepcopy(tech.effects or {})
+  tech.effects[#tech.effects + 1] = effect
 end
 
-if data.raw["ammo"]["cannon-shell"] and data.raw["projectile"]["cannon-projectile"] then
-	data.raw["ammo"]["cannon-shell"].ammo_type.target_type = "position"
-	data.raw["ammo"]["cannon-shell"].ammo_type.action.action_delivery.max_range = nil
-	data.raw["ammo"]["cannon-shell"].ammo_type.action.action_delivery.direction_deviation = nil
-	data.raw["ammo"]["cannon-shell"].ammo_type.action.action_delivery.range_deviation = nil
-	data.raw["projectile"]["cannon-projectile"].force_condition = "not-same"
-	data.raw["projectile"]["cannon-projectile"].direction_only = false
-	data.raw["projectile"]["cannon-projectile"].hit_collision_mask = {layers={object=true, player=true, train=true, trigger_target=true}}
+local scattergun = "w93-scattergun-turret"
+if data.raw["ammo-turret"][scattergun] then
+  local late = not mods["space-age"] and {[6] = 0.4, [7] = 0.7} or {}
+  for level = 2, 7 do
+    add_effect("physical-projectile-damage-" .. level, {
+      type = "turret-attack", turret_id = scattergun, modifier = late[level] or 0.2,
+    })
+  end
 end
-if data.raw["ammo"]["explosive-cannon-shell"] and data.raw["projectile"]["explosive-cannon-projectile"] then
-	data.raw["ammo"]["explosive-cannon-shell"].ammo_type.target_type = "position"
-	data.raw["ammo"]["explosive-cannon-shell"].ammo_type.action.action_delivery.max_range = nil
-	data.raw["projectile"]["explosive-cannon-projectile"].force_condition = "not-same"
-	data.raw["projectile"]["explosive-cannon-projectile"].hit_collision_mask = {layers={object=true, player=true, train=true, trigger_target=true}}
-end
-if data.raw["ammo"]["uranium-cannon-shell"] and data.raw["projectile"]["uranium-cannon-projectile"] then
-	data.raw["ammo"]["uranium-cannon-shell"].ammo_type.target_type = "position"
-	data.raw["ammo"]["uranium-cannon-shell"].ammo_type.action.action_delivery.max_range = nil
-	data.raw["ammo"]["uranium-cannon-shell"].ammo_type.action.action_delivery.direction_deviation = nil
-	data.raw["ammo"]["uranium-cannon-shell"].ammo_type.action.action_delivery.range_deviation = nil
-	data.raw["projectile"]["uranium-cannon-projectile"].force_condition = "not-same"
-	data.raw["projectile"]["uranium-cannon-projectile"].direction_only = false
-	data.raw["projectile"]["uranium-cannon-projectile"].hit_collision_mask = {layers={object=true, player=true, train=true, trigger_target=true}}
-end
-if data.raw["ammo"]["explosive-uranium-cannon-shell"] and data.raw["projectile"]["explosive-uranium-cannon-projectile"] then
-	data.raw["ammo"]["explosive-uranium-cannon-shell"].ammo_type.target_type = "position"
-	data.raw["ammo"]["explosive-uranium-cannon-shell"].ammo_type.action.action_delivery.max_range = nil
-	data.raw["projectile"]["explosive-uranium-cannon-projectile"].force_condition = "not-same"
-	data.raw["projectile"]["explosive-uranium-cannon-projectile"].hit_collision_mask = {layers={object=true, player=true, train=true, trigger_target=true}}
+if data.raw.recipe["w93-uranium-shotgun-shell"] then
+  add_effect("uranium-ammo", {type = "unlock-recipe", recipe = "w93-uranium-shotgun-shell"})
 end
 
-if data.raw["projectile"]["shotgun-pellet"] then
-	data.raw["projectile"]["shotgun-pellet"].hit_collision_mask = {layers={object=true, player=true, train=true, trigger_target=true}}
-end
-if data.raw["projectile"]["piercing-shotgun-pellet"] then
-	data.raw["projectile"]["piercing-shotgun-pellet"].hit_collision_mask = {layers={object=true, player=true, train=true, trigger_target=true}}
+local function projectile_mask()
+  return {layers = {object = true, player = true, train = true, trigger_target = true}}
 end
 
-if data.raw["fluid-turret"]["flamethrower-turret"] then
-	data.raw["fluid-turret"]["flamethrower-turret"].attack_parameters.fluid_consumption = 2
+local function list(value)
+  if not value then return {} end
+  return value.type and {value} or value
 end
 
-if data.raw["technology"]["uranium-ammo"] then
-	table.insert(data.raw["technology"]["uranium-ammo" ].effects, {type = "unlock-recipe", recipe = "w93-uranium-shotgun-shell"})
+-- Only the primary shell delivery changes. A separate marker, nested
+-- explosion or alternate weapon action may have its own range and target.
+local function shell(prefix, explosive)
+  local ammo = data.raw.ammo[prefix .. "cannon-shell"]
+  local name = prefix .. "cannon-projectile"
+  local projectile = data.raw.projectile[name]
+  if not (ammo and ammo.ammo_type and projectile) then return end
+  local types = table.deepcopy(ammo.ammo_type)
+  for _, form in ipairs(types[1] and types or {types}) do
+    for _, action in ipairs(list(form.action)) do
+      for _, delivery in ipairs(list(action.action_delivery)) do
+        if delivery.type == "projectile" and delivery.projectile == name then
+          form.target_type = "position"
+          delivery.max_range = nil
+          if not explosive then
+            delivery.direction_deviation, delivery.range_deviation = nil, nil
+          end
+        end
+      end
+    end
+  end
+  ammo.ammo_type = types
+  projectile.force_condition = "not-same"
+  projectile.hit_collision_mask = projectile_mask()
+  if not explosive then projectile.direction_only = false end
 end
 
-if settings.startup["enable-pretargeting"].value == true then
-	data.raw["ammo-turret"]["w93-hmg-turret"].prepare_range = 35
-	data.raw["ammo-turret"]["w93-hmg-turret2"].prepare_range = 40
-	data.raw["ammo-turret"]["w93-gatling-turret"].prepare_range = 40
-	data.raw["ammo-turret"]["w93-gatling-turret2"].prepare_range = 45
-	data.raw["ammo-turret"]["w93-lcannon-turret"].prepare_range = 50
-	data.raw["ammo-turret"]["w93-lcannon-turret2"].prepare_range = 55
-	data.raw["ammo-turret"]["w93-dcannon-turret"].prepare_range = 65
-	data.raw["ammo-turret"]["w93-dcannon-turret2"].prepare_range = 70
-	data.raw["ammo-turret"]["w93-hcannon-turret"].prepare_range = 80
-	data.raw["ammo-turret"]["w93-hcannon-turret2"].prepare_range = 85
-	data.raw["ammo-turret"]["w93-rocket-turret"].prepare_range = 95
-	data.raw["ammo-turret"]["w93-rocket-turret2"].prepare_range = 100
-	data.raw["electric-turret"]["w93-plaser-turret"].prepare_range = 45
-	data.raw["electric-turret"]["w93-plaser-turret2"].prepare_range = 50
-	data.raw["electric-turret"]["w93-tlaser-turret"].prepare_range = 60
-	data.raw["electric-turret"]["w93-tlaser-turret2"].prepare_range = 65
-	data.raw["electric-turret"]["w93-beam-turret"].prepare_range = 35
-	data.raw["electric-turret"]["w93-beam-turret2"].prepare_range = 55
+shell("", false)
+shell("explosive-", true)
+shell("uranium-", false)
+shell("explosive-uranium-", true)
+for _, name in ipairs({"shotgun-pellet", "piercing-shotgun-pellet"}) do
+  local pellet = data.raw.projectile[name]
+  if pellet then pellet.hit_collision_mask = projectile_mask() end
+end
+local flame = data.raw["fluid-turret"]["flamethrower-turret"]
+if flame and flame.attack_parameters then
+  flame.attack_parameters = table.deepcopy(flame.attack_parameters)
+  flame.attack_parameters.fluid_consumption = 2
+end
+
+if settings.startup["enable-pretargeting"].value then
+  local function prepare(kind, family, front, back)
+    local name = "w93-" .. family .. "-turret"
+    local turrets = data.raw[kind]
+    if turrets[name] then turrets[name].prepare_range = front end
+    if turrets[name .. "2"] then turrets[name .. "2"].prepare_range = back end
+  end
+  prepare("ammo-turret", "hmg", 35, 40)
+  prepare("ammo-turret", "gatling", 40, 45)
+  prepare("ammo-turret", "lcannon", 50, 55)
+  prepare("ammo-turret", "dcannon", 65, 70)
+  prepare("ammo-turret", "hcannon", 80, 85)
+  prepare("ammo-turret", "rocket", 95, 100)
+  prepare("electric-turret", "plaser", 45, 50)
+  prepare("electric-turret", "tlaser", 60, 65)
+  prepare("electric-turret", "beam", 35, 55)
 end
 
 if mods["space-age"] then
-	data.raw["technology"]["w93-modular-turrets-dcannon"].prerequisites = { "w93-modular-turrets-lcannon", "military-4", "speed-module" }
-	data.raw["technology"]["w93-modular-turrets-dcannon"].unit.ingredients = { {"automation-science-pack", 1},{"logistic-science-pack", 1},{"military-science-pack", 1},{"chemical-science-pack", 1},{"utility-science-pack", 1} }
-	data.raw["technology"]["w93-modular-turrets-dcannon"].unit.count = 500
-
-	data.raw["technology"]["w93-modular-turrets-hcannon"].prerequisites = { "w93-modular-turrets-lcannon", "military-3", "metallurgic-science-pack" }
-	data.raw["technology"]["w93-modular-turrets-hcannon"].unit.ingredients = { {"automation-science-pack", 1},{"logistic-science-pack", 1},{"military-science-pack", 1},{"chemical-science-pack", 1},{"space-science-pack", 1},{"metallurgic-science-pack", 1} }
-	data.raw["technology"]["w93-modular-turrets-hcannon"].unit.count = 500
-	data.raw["recipe"]["w93-modular-gun-hcannon"].ingredients = {
-		{type="item", name="low-density-structure", amount=2},
-		{type="item", name="tungsten-plate", amount=5},
-		{type="item", name="advanced-circuit", amount=2},
-		{type="fluid", name="lubricant", amount=50}
-}
-
-	data.raw["technology"]["w93-modular-turrets-plaser"].prerequisites = { "w93-modular-turrets", "military-3", "laser", "speed-module", "space-science-pack" }
-	data.raw["technology"]["w93-modular-turrets-plaser"].unit.ingredients = { {"automation-science-pack", 1},{"logistic-science-pack", 1},{"military-science-pack", 1},{"chemical-science-pack", 1},{"space-science-pack", 1} }
-	data.raw["recipe"]["w93-modular-gun-plaser"].ingredients = {
-		{type="item", name="carbon", amount=10},
-		{type="item", name="electronic-circuit", amount=5},
-		{type="item", name="battery", amount=10},
-		{type="item", name="speed-module", amount=1}}
-	if mods["SpaceAgeWithoutSpace"] then
-		table.insert(data.raw["technology"]["w93-modular-turrets-plaser"].prerequisites, "tungsten-carbide")
-	end
-
-	data.raw["technology"]["w93-modular-turrets-tlaser"].prerequisites = { "w93-modular-turrets-plaser", "efficiency-module-2", "electromagnetic-science-pack" }
-	data.raw["technology"]["w93-modular-turrets-tlaser"].unit.ingredients = { {"automation-science-pack", 1},{"logistic-science-pack", 1},{"military-science-pack", 1},{"chemical-science-pack", 1},{"space-science-pack", 1},{"electromagnetic-science-pack", 1} }
-	data.raw["recipe"]["w93-modular-gun-tlaser"].ingredients = {
-		{type="item", name="plastic-bar", amount=10},
-		{type="item", name="supercapacitor", amount=5},
-		{type="item", name="efficiency-module-2", amount=1}}
-
-	data.raw["technology"]["w93-modular-turrets-beam"].prerequisites = { "w93-modular-turrets", "military-4", "laser", "nuclear-power" }
-
-	data.raw["technology"]["w93-modular-turrets-radar"].unit.ingredients = { {"automation-science-pack", 1},{"logistic-science-pack", 1},{"chemical-science-pack", 1},{"utility-science-pack", 1},{"space-science-pack", 1} }
+  local function research(family, prerequisites, packs, count)
+    local tech = data.raw.technology["w93-modular-turrets-" .. family]
+    if not tech then return end
+    if prerequisites then tech.prerequisites = prerequisites end
+    if packs and tech.unit then
+      local unit = table.deepcopy(tech.unit)
+      unit.ingredients = {{"automation-science-pack", 1}, {"logistic-science-pack", 1}}
+      for _, pack in ipairs(packs) do unit.ingredients[#unit.ingredients + 1] = {pack .. "-science-pack", 1} end
+      if count then unit.count, unit.count_formula = count, nil end
+      tech.unit = unit
+    end
+  end
+  local function weapon(family, ingredients)
+    local recipe = data.raw.recipe["w93-modular-gun-" .. family]
+    if recipe then recipe.ingredients = ingredients end
+  end
+  research("dcannon", {"w93-modular-turrets-lcannon", "military-4", "speed-module"},
+    {"military", "chemical", "utility"}, 500)
+  research("hcannon", {"w93-modular-turrets-lcannon", "military-3", "metallurgic-science-pack"},
+    {"military", "chemical", "space", "metallurgic"}, 500)
+  weapon("hcannon", {
+    {type = "item", name = "low-density-structure", amount = 2},
+    {type = "item", name = "tungsten-plate", amount = 5},
+    {type = "item", name = "advanced-circuit", amount = 2},
+    {type = "fluid", name = "lubricant", amount = 50},
+  })
+  local pulse = {"w93-modular-turrets", "military-3", "laser", "speed-module", "space-science-pack"}
+  if mods["SpaceAgeWithoutSpace"] then pulse[#pulse + 1] = "tungsten-carbide" end
+  research("plaser", pulse, {"military", "chemical", "space"})
+  weapon("plaser", {
+    {type = "item", name = "carbon", amount = 10},
+    {type = "item", name = "electronic-circuit", amount = 5},
+    {type = "item", name = "battery", amount = 10},
+    {type = "item", name = "speed-module", amount = 1},
+  })
+  research("tlaser", {"w93-modular-turrets-plaser", "efficiency-module-2", "electromagnetic-science-pack"},
+    {"military", "chemical", "space", "electromagnetic"})
+  weapon("tlaser", {
+    {type = "item", name = "plastic-bar", amount = 10},
+    {type = "item", name = "supercapacitor", amount = 5},
+    {type = "item", name = "efficiency-module-2", amount = 1},
+  })
+  research("beam", {"w93-modular-turrets", "military-4", "laser", "nuclear-power"})
+  research("radar", nil, {"chemical", "utility", "space"})
 end

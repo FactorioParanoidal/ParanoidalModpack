@@ -25,22 +25,10 @@ for _, pair in ipairs(special) do
 	local shotgun = pair[1] == "he" and "explosive" or pair[1]
 	prerequisites["bob-shotgun-" .. shotgun .. "-shells"] = { "bob-shotgun-shells", alien }
 end
-for name, list in pairs(prerequisites) do
-	local technology = data.raw.technology[name]
-	local available = technology and technology.max_level ~= "infinite"
-	for _, prerequisite in ipairs(list) do available = available and data.raw.technology[prerequisite] ~= nil end
-	if available then technology.prerequisites = list end
-end
-local rocket = data.raw.technology["bob-rocket"]
-if rocket and rocket.max_level ~= "infinite" then
-	rocket.unit = {
-		count = 100, time = 30,
-		ingredients = {
-			{ "automation-science-pack", 1 },
-			{ "logistic-science-pack", 1 },
-			{ "military-science-pack", 1 },
-			{ "chemical-science-pack", 1 },
-			{ "production-science-pack", 1 },
-		},
-	}
-end
+local research = require("tweaks.technology.finite-research")
+research.batch(prerequisites, {
+	["bob-rocket"] = research.unit(100, 30, {
+		"automation-science-pack", "logistic-science-pack", "military-science-pack",
+		"chemical-science-pack", "production-science-pack",
+	}),
+})

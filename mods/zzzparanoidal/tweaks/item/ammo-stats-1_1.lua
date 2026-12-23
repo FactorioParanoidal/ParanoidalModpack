@@ -28,8 +28,17 @@ local function apply_numbers(prototype_type, name, stats)
 			end
 		elseif node.type == "area" and stats.radius then
 			node.radius = stats.radius
-		elseif node.type == "direct" and node.repeat_count and stats.repeat_count then
-			node.repeat_count = stats.repeat_count
+		elseif stats.repeat_count and node.repeat_count and
+			(node.type == "direct" or (node.type == "area" and node.target_entities == false)) then
+			-- В 2.1 базовая дробь разлетается из вложенной area, без явной дальности.
+			-- Повторяется доставка дробинок, но не вспышка внешнего direct.
+			local deliveries = node.action_delivery or {}
+			for _, delivery in ipairs(deliveries.type and { deliveries } or deliveries) do
+				if delivery.type == "projectile" and delivery.projectile then
+					node.repeat_count = stats.repeat_count
+					delivery.max_range = stats.max_range or delivery.max_range
+				end
+			end
 		elseif node.type == "projectile" and node.projectile and node.max_range and stats.max_range then
 			node.max_range = stats.max_range
 		end
@@ -37,7 +46,11 @@ local function apply_numbers(prototype_type, name, stats)
 			visit(value, area)
 		end
 	end
-	visit(prototype_type == "ammo" and prototype.ammo_type or prototype.action, false)
+	local key = prototype_type == "ammo" and "ammo_type" or "action"
+	if prototype[key] then
+		prototype[key] = table.deepcopy(prototype[key])
+		visit(prototype[key], false)
+	end
 end
 
 -- Магазины: прямой урон и площадь поражения из финального дампа 1.1.
@@ -138,7 +151,8 @@ end
 
 for _, name in ipairs({ "bob-acid-rocket", "bob-electric-rocket" }) do
 	local projectile = data.raw.projectile[name]
-	if projectile then
+	if projectile and projectile.action then
+		projectile.action = table.deepcopy(projectile.action)
 		visit_attack(projectile.action, function(node)
 			for index = #node, 1, -1 do
 				local effect = node[index]
@@ -151,18 +165,26 @@ for _, name in ipairs({ "bob-acid-rocket", "bob-electric-rocket" }) do
 end
 for name, sticker in pairs({ ["bob-shotgun-flame-projectile"] = "fire-sticker", ["bob-shotgun-poison-projectile"] = "poison-sticker" }) do
 	local projectile = data.raw.projectile[name]
-	if projectile and data.raw.sticker[sticker] then
+	if projectile and projectile.action and data.raw.sticker[sticker] then
+		projectile.action = table.deepcopy(projectile.action)
 		visit_attack(projectile.action, function(node)
-			if node.type == "area" and node.action_delivery and node.action_delivery.target_effects then
-				local effects = node.action_delivery.target_effects
-				local present = false
-				for _, effect in ipairs(effects) do
-					present = present or (effect.type == "create-sticker" and effect.sticker == sticker)
-				end
-				if not present then
-					table.insert(effects, { type = "create-sticker", sticker = sticker })
+			local deliveries = node.type == "area" and node.action_delivery
+			if not deliveries then return end
+			local target
+			for _, delivery in ipairs(deliveries.type and { deliveries } or deliveries) do
+				local effects = delivery.target_effects
+				if effects then
+					for _, effect in ipairs(effects.type and { effects } or effects) do
+						if effect.type == "create-sticker" and effect.sticker == sticker then return end
+					end
+					if delivery.type == "instant" then target = target or delivery end
 				end
 			end
+			if not target then return end
+			local effects = target.target_effects
+			if effects.type then effects = { effects } end
+			effects[#effects + 1] = { type = "create-sticker", sticker = sticker }
+			target.target_effects = effects
 		end)
 	end
 end
@@ -179,6 +201,7 @@ if ground_fire then
 		local bio_fire = table.deepcopy(ground_fire)
 		bio_fire.name = "paranoidal-bio-cannon-fire"
 		data:extend({ bio_fire })
+		if bio_napalm.action then bio_napalm.action = table.deepcopy(bio_napalm.action) end
 		visit_attack(bio_napalm.action, function(node)
 			if node.type == "create-entity" and node.entity_name == "fire-flame" then
 				node.entity_name = bio_fire.name
@@ -201,17 +224,25 @@ end
 -- Полётные параметры пушечных снарядов и ракет 1.1, без замены формата ammo 2.0.
 for _, name in ipairs({ "cannon-shell", "uranium-cannon-shell", "explosive-cannon-shell", "explosive-uranium-cannon-shell" }) do
 	local ammo = data.raw.ammo[name]
-	if ammo then
-		-- Стрельба по точке, как в 1.1; раньше держалось только на data-updates scattergun_turret.
-		ammo.ammo_type.target_type = "position"
-		ammo.ammo_type.range_modifier = nil
-		visit_attack(ammo.ammo_type, function(node)
-			if node.type == "projectile" then
-				node.max_range = 160
-				node.direction_deviation = 0.1
-				node.range_deviation = 0.1
+	if ammo and ammo.ammo_type then
+		-- Стрельба по точке: поля принадлежат конкретному AmmoType, не массиву.
+		local forms = table.deepcopy(ammo.ammo_type)
+		for _, form in ipairs(forms[1] and forms or { forms }) do
+			local actions = form.action or {}
+			for _, action in ipairs(actions.type and { actions } or actions) do
+				local deliveries = action.action_delivery or {}
+				for _, delivery in ipairs(deliveries.type and { deliveries } or deliveries) do
+					if delivery.type == "projectile" then
+						form.target_type = "position"
+						form.range_modifier = nil
+						delivery.max_range = 160
+						delivery.direction_deviation = 0.1
+						delivery.range_deviation = 0.1
+					end
+				end
 			end
-		end)
+		end
+		ammo.ammo_type = forms
 	end
 end
 apply_numbers("ammo", "w93-uranium-shotgun-shell", { max_range = 36 })
@@ -968,8 +999,14 @@ for _, spec in ipairs(legacy_ammo) do
 		for _, name in ipairs(spec.unlocks) do
 			local technology = data.raw.technology[name]
 			if technology then
-				technology.effects = technology.effects or {}
-				table.insert(technology.effects, { type = "unlock-recipe", recipe = spec.name })
+				local present = false
+				for _, effect in ipairs(technology.effects or {}) do
+					if effect.type == "unlock-recipe" and effect.recipe == spec.name then present = true; break end
+				end
+				if not present then
+					technology.effects = table.deepcopy(technology.effects or {})
+					table.insert(technology.effects, { type = "unlock-recipe", recipe = spec.name })
+				end
 			end
 		end
 	end

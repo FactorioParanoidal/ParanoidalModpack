@@ -8,6 +8,7 @@ local function apply_stats(prototype_type, name, health, attack)
 	if health then
 		turret.max_health = health
 	end
+	turret.attack_parameters = table.deepcopy(turret.attack_parameters)
 	for field, value in pairs(attack) do
 		turret.attack_parameters[field] = value
 	end
@@ -125,6 +126,13 @@ local function apply_full_stats(prototype_type, name, stats, gun_writes)
 	if not attack then
 		return
 	end
+	-- Артиллерия адресуется по конкретной пушке, а не по общему Lua-объекту
+	-- attack_parameters двух прототипов. Повторный вызов для той же пушки его сохраняет.
+	local owner = gun or prototype
+	if not gun or not gun_writes[owner] then
+		attack = table.deepcopy(attack)
+		owner.attack_parameters = attack
+	end
     local rampant
     if rampantFlame and name == "flamethrower-turret" then
         local delivery = attack.ammo_type and attack.ammo_type.action and attack.ammo_type.action.action_delivery
@@ -146,12 +154,12 @@ local function apply_full_stats(prototype_type, name, stats, gun_writes)
 	end
 	-- Башня и вагон могут писать в одну и ту же пушку. Внутри этого прохода
 	-- сравниваем исходные параметры, но не разделяем копии между разными пушками.
-	local previous = gun_writes[attack]
+	local previous = gun_writes[owner]
 	if gun and not stats.attack.fluids and not rampant then
 		if previous and table.compare(previous, stats.attack) then return end
-		gun_writes[attack] = stats.attack
+		gun_writes[owner] = stats.attack
 	elseif previous then
-		gun_writes[attack] = nil
+		gun_writes[owner] = nil
 	end
 	for _, field in ipairs(attack_fields) do
 		attack[field] = nil
@@ -190,11 +198,12 @@ return function()
 		for level = 1, 2 do
 			local technology = data.raw.technology["physical-projectile-damage-" .. level]
 			if technology then
-				technology.effects = technology.effects or {}
+				technology.effects = table.deepcopy(technology.effects or {})
 				local present = false
-				for _, effect in ipairs(technology.effects) do
+				for i = #technology.effects, 1, -1 do
+					local effect = technology.effects[i]
 					if effect.type == "turret-attack" and effect.turret_id == "w93-scattergun-turret" then
-						effect.modifier = 0.1
+						if present then table.remove(technology.effects, i) else effect.modifier = 0.1 end
 						present = true
 					end
 				end

@@ -14,34 +14,45 @@ local trails = {
 local function add_trail(ammo_type, trail_name)
   local actions = ammo_type.action
   if not actions then return end
-  -- A bullet needs one tracer on its first direct, instant hit, not one per side effect.
+  -- Prefer an actual impact over a separate muzzle-flash delivery. A bullet
+  -- that has only source effects keeps the original fallback delivery.
+  local first, hit, existing
   for _, action in ipairs(actions.type and {actions} or actions) do
     local deliveries = action.action_delivery
     if action.type == "direct" and deliveries then
       for _, delivery in ipairs(deliveries.type and {deliveries} or deliveries) do
         if delivery.type == "instant" then
+          first = first or delivery
           local effects = delivery.target_effects or {}
-          if effects.type then effects = {effects} end
-          delivery.target_effects = effects
-          for _, effect in ipairs(effects) do
+          for _, effect in ipairs(effects.type and {effects} or effects) do
+            hit = hit or delivery
             if effect.type == "create-explosion" and effect.entity_name
               and effect.entity_name:sub(1, 12) == "bullet-beam-" then
-              effect.entity_name = trail_name
-              return
+              existing = existing or effect
             end
           end
-          effects[#effects + 1] = {type = "create-explosion", entity_name = trail_name}
-          return
         end
       end
     end
+  end
+  if existing then
+    existing.entity_name = trail_name
+  elseif first then
+    local delivery = hit or first
+    local effects = delivery.target_effects or {}
+    if effects.type then effects = {effects} end
+    effects[#effects + 1] = {type = "create-explosion", entity_name = trail_name}
+    delivery.target_effects = effects
   end
 end
 
 for name, ammo in pairs(data.raw.ammo) do
   local trail = trails[name] or (ammo.ammo_category == "bullet" and "bullet-beam-white-faint")
   if trail and ammo.ammo_type then
-    local forms = ammo.ammo_type
+    -- Mods reuse actions across magazine tiers. A colour belongs to the
+    -- magazine, not the shared donor or the last prototype in pairs().
+    local forms = table.deepcopy(ammo.ammo_type)
+    ammo.ammo_type = forms
     for _, form in ipairs(forms[1] and forms or {forms}) do
       add_trail(form, trail)
     end
