@@ -1,342 +1,82 @@
-if data.raw.fluid["bob-hydrogen"] and data.raw.fluid["bob-oxygen"] and data.raw.fluid["bob-nitrogen"] then
-  data:extend({
-    {
-      type = "fluid",
-      name = "ammonia",
-      icon = "__bobrevamp__/graphics/icons/ammonia.png",
-      icon_size = 64,
-      subgroup = "fluid",
-      order = "a[fluid]-g[ammonia]",
-      default_temperature = 15,
-      max_temperature = 100,
-      heat_capacity = "1kJ",
-      base_color = { r = 0.5, g = 0.5, b = 1.0 },
-      flow_color = { r = 0.5, g = 0.5, b = 1.0 },
-      gas_temperature = -34,
-    },
-
-    {
-      type = "fluid",
-      name = "bob-dinitrogen-tetroxide",
-      icon = "__bobrevamp__/graphics/icons/dinitrogen-tetroxide.png",
-      icon_size = 64,
-      subgroup = "fluid",
-      order = "a[fluid]-g[dinitrogen-tetroxide]",
-      default_temperature = 15,
-      max_temperature = 100,
-      heat_capacity = "1kJ",
-      base_color = { r = 0.7, g = 0.7, b = 0.3 },
-      flow_color = { r = 0.3, g = 0.3, b = 0.7 },
-      gas_temperature = 21,
-    },
-
-    {
-      type = "fluid",
-      name = "bob-hydrazine",
-      icon = "__bobrevamp__/graphics/icons/hydrazine.png",
-      icon_size = 64,
-      subgroup = "fluid",
-      order = "a[fluid]-g[hydrazine]",
-      default_temperature = 15,
-      max_temperature = 100,
-      heat_capacity = "1kJ",
-      base_color = { r = 0.7, g = 0.7, b = 1.0 },
-      flow_color = { r = 0.3, g = 0.3, b = 0.0 },
-      gas_temperature = 114,
-      emissions_multiplier = 1.2,
-      fuel_value = "340kJ", --"190kJ", --"380kJ", --halved for 0.17. increased by 80% for changes to hydrazine generator.
-    },
-
-    {
-      type = "fluid",
-      name = "bob-hydrogen-peroxide",
-      icon = "__bobrevamp__/graphics/icons/hydrogen-peroxide.png",
-      icon_size = 64,
-      subgroup = "fluid",
-      order = "a[fluid]-g[hydrogen-peroxide]",
-      default_temperature = 15,
-      max_temperature = 100,
-      heat_capacity = "1kJ",
-      base_color = { r = 0.0, g = 0.5, b = 1.0 },
-      flow_color = { r = 0.7, g = 0.7, b = 0.7 },
-      gas_temperature = 150,
-    },
-  })
-
-  if not data.raw.fluid["bob-nitrogen-dioxide"] then
-    data:extend({
-      {
-        type = "fluid",
-        name = "bob-nitrogen-dioxide",
-        icon = "__bobrevamp__/graphics/icons/nitrogen-dioxide.png",
-        icon_size = 64,
-        subgroup = "fluid",
-        order = "a[fluid]-g[bob-nitrogen-dioxide]",
-        default_temperature = 25,
-        max_temperature = 100,
-        heat_capacity = "1kJ",
-        base_color = { r = 0.8, g = 0.0, b = 1.0 },
-        flow_color = { r = 0.8, g = 0.0, b = 1.0 },
-        gas_temperature = -12,
-      },
-    })
-  end
-
-  data:extend({
-    {
-      type = "recipe",
-      name = "ammonia",
-      icon = "__bobrevamp__/graphics/icons/ammonia.png",
-      icon_size = 64,
-      order = "b[fluid-chemistry]-b[ammonia]",
-      energy_required = 1,
-      categories = {"chemistry"},
-      subgroup = "fluid-recipes",
-      enabled = false,
-      ingredients = {
-        { type = "fluid", name = "bob-nitrogen", amount = 10 },
-        { type = "fluid", name = "bob-hydrogen", amount = 24 },
-      },
-      results = {
-        { type = "fluid", name = "ammonia", amount = 20 },
-      },
-      main_product = "ammonia",
-      crafting_machine_tint = {
-        primary = { r = 0.0, g = 0.0, b = 1.0, a = 0.000 },
-        secondary = { r = 0.7, g = 0.7, b = 0.7, a = 0.000 },
-        tertiary = { r = 0.5, g = 0.5, b = 1.0, a = 0.000 },
-      },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-hydrogen-peroxide",
-      icon = "__bobrevamp__/graphics/icons/hydrogen-peroxide.png",
-      icon_size = 64,
-      order = "b[fluid-chemistry]-b[hydrogen-peroxide]",
-      energy_required = 1,
-      categories = {"chemistry"},
-      subgroup = "fluid-recipes",
-      enabled = false,
-      ingredients = {
-        { type = "fluid", name = "bob-hydrogen", amount = 16 },
-        { type = "fluid", name = "bob-oxygen", amount = 20 },
-      },
-      results = {
-        { type = "fluid", name = "bob-hydrogen-peroxide", amount = 8 },
-      },
-      main_product = "bob-hydrogen-peroxide",
-      crafting_machine_tint = {
-        primary = { r = 0.7, g = 0.7, b = 0.7, a = 0.000 },
-        secondary = { r = 0.8, g = 0.0, b = 0.0, a = 0.000 },
-        tertiary = { r = 0.0, g = 0.5, b = 1.0, a = 0.000 },
-      },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-hydrazine",
-      icon = "__bobrevamp__/graphics/icons/hydrazine.png",
-      icon_size = 64,
-      order = "b[fluid-chemistry]-b[hydrazine]",
-      energy_required = 1,
-      categories = {"chemistry"},
-      subgroup = "fluid-recipes",
-      enabled = false,
-      ingredients = {
-        { type = "fluid", name = "ammonia", amount = 20 },
-        { type = "fluid", name = "bob-hydrogen-peroxide", amount = 4 },
-      },
-      results = {
-        { type = "fluid", name = "bob-hydrazine", amount = 8 },
-        { type = "fluid", name = "water", amount = 4 },
-      },
-      main_product = "bob-hydrazine",
-      crafting_machine_tint = {
-        primary = { r = 0.5, g = 0.5, b = 1.0, a = 0.000 },
-        secondary = { r = 0.0, g = 0.5, b = 1.0, a = 0.000 },
-        tertiary = { r = 0.7, g = 0.7, b = 1.0, a = 0.000 },
-      },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-nitrogen-dioxide",
-      icon = "__bobrevamp__/graphics/icons/nitrogen-dioxide.png",
-      icon_size = 64,
-      order = "b[fluid-chemistry]-b[bob-nitrogen-dioxide]",
-      energy_required = 1,
-      categories = {"chemistry"},
-      subgroup = "fluid-recipes",
-      enabled = false,
-      ingredients = {
-        { type = "fluid", name = "bob-nitrogen", amount = 10 },
-        { type = "fluid", name = "bob-oxygen", amount = 20 },
-      },
-      results = {
-        { type = "fluid", name = "bob-nitrogen-dioxide", amount = 20 },
-      },
-      main_product = "bob-nitrogen-dioxide",
-      crafting_machine_tint = {
-        primary = { r = 0.0, g = 0.0, b = 1.0, a = 0.000 },
-        secondary = { r = 0.7, g = 0.0, b = 0.0, a = 0.000 },
-        tertiary = { r = 0.8, g = 0.0, b = 1.0, a = 0.000 },
-      },
-    },
-
-    {
-      type = "recipe",
-      name = "bob-dinitrogen-tetroxide",
-      icon = "__bobrevamp__/graphics/icons/dinitrogen-tetroxide.png",
-      icon_size = 64,
-      order = "b[fluid-chemistry]-b[dinitrogen-tetroxide]",
-      energy_required = 1,
-      categories = {"chemistry"},
-      subgroup = "fluid-recipes",
-      enabled = false,
-      ingredients = {
-        { type = "fluid", name = "bob-nitrogen-dioxide", amount = 20 },
-      },
-      results = {
-        { type = "fluid", name = "bob-dinitrogen-tetroxide", amount = 8 },
-      },
-      main_product = "bob-dinitrogen-tetroxide",
-      crafting_machine_tint = {
-        primary = { r = 0.8, g = 0.0, b = 1.0, a = 0.000 },
-        secondary = { r = 0.7, g = 0.7, b = 0.7, a = 0.000 },
-        tertiary = { r = 0.7, g = 0.7, b = 0.3, a = 0.000 },
-      },
-    },
-  })
-
-  if bobmods.plates.make_void_fluid_recipe then
-    bobmods.plates.make_void_fluid_recipe("ammonia", 25, 15)
-  end
-
-  if settings.startup["bobmods-revamp-hardmode"].value == true then
-    data:extend({
-      {
-        type = "fluid",
-        name = "bob-nitric-oxide",
-        icon = "__bobrevamp__/graphics/icons/nitric-oxide.png",
-        icon_size = 64,
-        subgroup = "fluid",
-        order = "a[fluid]-g[nitric-oxide]",
-        default_temperature = 15,
-        max_temperature = 100,
-        heat_capacity = "1kJ",
-        base_color = { r = 1.0, g = 0.0, b = 1.0 },
-        flow_color = { r = 1.0, g = 0.2, b = 1.0 },
-        gas_temperature = -152,
-      },
-
-      {
-        type = "recipe",
-        name = "bob-nitric-oxide",
-        icon = "__bobrevamp__/graphics/icons/nitric-oxide.png",
-        icon_size = 64,
-        order = "b[fluid-chemistry]-b[nitric-oxide]",
-        energy_required = 1,
-        categories = {"chemistry"},
-        subgroup = "fluid-recipes",
-        enabled = false,
-        ingredients = {
-          { type = "fluid", name = "ammonia", amount = 20 },
-          { type = "fluid", name = "bob-oxygen", amount = 25 },
-        },
-        results = {
-          { type = "fluid", name = "bob-nitric-oxide", amount = 20 },
-          { type = "fluid", name = "water", amount = 12 },
-        },
-        main_product = "bob-nitric-oxide",
-        crafting_machine_tint = {
-          primary = { r = 0.5, g = 0.5, b = 1.0, a = 0.000 },
-          secondary = { r = 0.8, g = 0.0, b = 0.0, a = 0.000 },
-          tertiary = { r = 1.0, g = 0.0, b = 1.0, a = 0.000 },
-        },
-      },
-
-      {
-        type = "recipe",
-        name = "bob-nitrogen-dioxide",
-        icon = "__bobrevamp__/graphics/icons/nitrogen-dioxide.png",
-        icon_size = 64,
-        order = "b[fluid-chemistry]-b[bob-nitrogen-dioxide]",
-        energy_required = 1,
-        categories = {"chemistry"},
-        subgroup = "fluid-recipes",
-        enabled = false,
-        ingredients = {
-          { type = "fluid", name = "bob-nitric-oxide", amount = 20 },
-          { type = "fluid", name = "bob-oxygen", amount = 10 },
-        },
-        results = {
-          { type = "fluid", name = "bob-nitrogen-dioxide", amount = 20 },
-        },
-        main_product = "bob-nitrogen-dioxide",
-        crafting_machine_tint = {
-          primary = { r = 0.0, g = 0.0, b = 1.0, a = 0.000 },
-          secondary = { r = 0.7, g = 0.0, b = 0.0, a = 0.000 },
-          tertiary = { r = 0.8, g = 0.0, b = 1.0, a = 0.000 },
-        },
-      },
-    })
-  end
-
-  if data.raw.item["bob-enriched-fuel"] then
-    data:extend({
-      {
-        type = "recipe",
-        name = "bob-enriched-fuel-from-hydrazine",
-        categories = {"chemistry"},
-        enabled = false,
-        energy_required = 12,
-        ingredients = {
-          { type = "fluid", name = "bob-hydrazine", amount = 100 },
-          { type = "item", name = "solid-fuel", amount = 1 },
-        },
-        results = { { type = "item", name = "bob-enriched-fuel", amount = 1 } },
-        subgroup = "bob-chemical-fuels",
-        order = "d[bob-enriched-fuel]-2",
-        crafting_machine_tint = {
-          primary = { r = 0.9, g = 0.9, b = 0.9, a = 0.000 },
-          secondary = { r = 0.8, g = 0.8, b = 0.8, a = 0.000 },
-          tertiary = { r = 1.0, g = 1.0, b = 1.0, a = 0.000 },
-        },
-      },
-    })
-  end
-
-  data:extend({
-    {
-      type = "technology",
-      name = "bob-hydrazine",
-      icon = "__bobrevamp__/graphics/icons/technology/hydrazine.png",
-      icon_size = 128,
-      prerequisites = {},
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "bob-hydrazine",
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "bob-hydrogen-peroxide",
-        },
-      },
-      unit = {
-        count = 200,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-        },
-        time = 30,
-      },
-      order = "d-b-b6",
-    },
-  })
-
-  if data.raw.recipe["rocket-fuel"] then
-    data.raw.recipe["rocket-fuel"].auto_recycle = false
-  end
+local raw = data.raw
+if not (raw.fluid["bob-hydrogen"] and raw.fluid["bob-oxygen"] and raw.fluid["bob-nitrogen"]) then return end
+local hard = settings.startup["bobmods-revamp-hardmode"].value
+local icons = "__bobrevamp__/graphics/icons/"
+local function gas(name, id, boiling, base, flow, temperature, order)
+  -- In particular Space Age can already own ammonia and Plates supplies NO2.
+  if raw.fluid[name] then return end
+  local fluid = {
+    type = "fluid", name = name, icon = icons .. id .. ".png", icon_size = 64,
+    subgroup = "fluid", order = "a[fluid]-g[" .. (order or id) .. "]",
+    default_temperature = temperature or 15, max_temperature = 100, heat_capacity = "1kJ",
+    base_color = base, flow_color = flow, gas_temperature = boiling,
+  }
+  if name == "bob-hydrazine" then fluid.emissions_multiplier, fluid.fuel_value = 1.2, "340kJ" end
+  data:extend({fluid})
 end
+local function color(r, g, b) return {r = r, g = g, b = b} end
+gas("ammonia", "ammonia", -34, color(0.5, 0.5, 1), color(0.5, 0.5, 1))
+gas("bob-dinitrogen-tetroxide", "dinitrogen-tetroxide", 21, color(0.7, 0.7, 0.3), color(0.3, 0.3, 0.7))
+gas("bob-hydrazine", "hydrazine", 114, color(0.5, 0.5, 1), color(0.3, 0.3, 0))
+gas("bob-hydrogen-peroxide", "hydrogen-peroxide", 150, color(0.5, 0.5, 1), color(0.7, 0.7, 0.7))
+gas("bob-nitrogen-dioxide", "nitrogen-dioxide", -12, color(0.8, 0, 1), color(0.8, 0, 1), 25, "bob-nitrogen-dioxide")
+if hard then gas("bob-nitric-oxide", "nitric-oxide", -152, color(0.5, 0, 1), color(1, 0.2, 0)) end
+
+local function fluid(name, amount) return {type = "fluid", name = name, amount = amount} end
+local function tint(r, g, b) return {r = r, g = g, b = b, a = 0} end
+local function colors(primary, secondary, tertiary)
+  return {primary = primary, secondary = secondary, tertiary = tertiary}
+end
+local function synthesis(name, id, ingredients, amount, water, palette, order)
+  if raw.recipe[name] then return end
+  local results = {fluid(name, amount)}
+  if water then results[2] = fluid("water", water) end
+  data:extend({{
+    type = "recipe", name = name, icon = icons .. id .. ".png", icon_size = 64,
+    order = "b[fluid-chemistry]-b[" .. (order or id) .. "]", energy_required = 1,
+    categories = {"chemistry"}, subgroup = "fluid-recipes", enabled = false,
+    ingredients = ingredients, results = results, main_product = name, crafting_machine_tint = palette,
+  }})
+end
+synthesis("ammonia", "ammonia", {fluid("bob-nitrogen", 10), fluid("bob-hydrogen", 24)}, 20, nil,
+  colors(tint(0, 0, 1), tint(0.7, 0.7, 0.7), tint(0.5, 0.5, 1)))
+synthesis("bob-hydrogen-peroxide", "hydrogen-peroxide", {fluid("bob-hydrogen", 16), fluid("bob-oxygen", 20)}, 8, nil,
+  colors(tint(0.7, 0.7, 0.7), tint(0.8, 0, 0), tint(0, 0.5, 1)))
+synthesis("bob-hydrazine", "hydrazine", {fluid("ammonia", 20), fluid("bob-hydrogen-peroxide", 4)}, 8, 4,
+  colors(tint(0.5, 0.5, 1), tint(0.7, 0.7, 0.7), tint(0, 0.5, 1)))
+synthesis("bob-dinitrogen-tetroxide", "dinitrogen-tetroxide", {fluid("bob-nitrogen-dioxide", 20)}, 8, nil,
+  colors(tint(0.8, 0, 1), tint(0.7, 0.7, 0.7), tint(0.7, 0.7, 0.3)))
+if hard then
+  synthesis("bob-nitric-oxide", "nitric-oxide", {fluid("ammonia", 20), fluid("bob-oxygen", 25)}, 20, 12,
+    colors(tint(0.5, 0, 1), tint(0.8, 0, 0), tint(1, 0.2, 0)))
+end
+local dioxide = "bob-nitrogen-dioxide"
+local reactants = hard and {fluid("bob-nitric-oxide", 20), fluid("bob-oxygen", 10)}
+  or {fluid("bob-nitrogen", 10), fluid("bob-oxygen", 20)}
+if hard and raw.recipe[dioxide] and mods.bobplates then
+  -- Plates owns this prototype. Change only the hard-mode inputs, retaining
+  -- its products, icons, category, flags and any product quality filters.
+  bobmods.lib.recipe.set_ingredients(dioxide, reactants)
+else
+  synthesis(dioxide, "nitrogen-dioxide", reactants, 20, nil,
+    colors(tint(0, 0, 1), tint(0.7, 0, 0), tint(0.8, 0, 1)), dioxide)
+end
+if bobmods.plates and bobmods.plates.make_void_fluid_recipe and not raw.recipe["void-ammonia"] then
+  bobmods.plates.make_void_fluid_recipe("ammonia", 25, 15)
+end
+if raw.item["bob-enriched-fuel"] then
+  data:extend({{
+    type = "recipe", name = "bob-enriched-fuel-from-hydrazine", categories = {"chemistry"}, enabled = false,
+    energy_required = 12, ingredients = {fluid("bob-hydrazine", 100), {type = "item", name = "solid-fuel", amount = 1}},
+    results = {{type = "item", name = "bob-enriched-fuel", amount = 1}},
+    subgroup = "bob-chemical-fuels", order = "d[bob-enriched-fuel]-2",
+    crafting_machine_tint = colors(tint(0.9, 0.9, 0.9), tint(0.8, 0.8, 0.8), tint(1, 1, 1)),
+  }})
+end
+data:extend({{
+  type = "technology", name = "bob-hydrazine", icon = icons .. "technology/hydrazine.png", icon_size = 128,
+  prerequisites = {}, effects = {{type = "unlock-recipe", recipe = "bob-hydrazine"},
+    {type = "unlock-recipe", recipe = "bob-hydrogen-peroxide"}},
+  unit = {count = 200, ingredients = {{"automation-science-pack", 1}, {"logistic-science-pack", 1}}, time = 30},
+  order = "d-b-b6",
+}})

@@ -22,9 +22,19 @@ data.raw["assembling-machine"]["oil-refinery"].icons = util.table.deepcopy(data.
 data.raw["assembling-machine"]["oil-refinery"].fast_replaceable_group = "oil-refinery"
 
 -- oil
-data.raw["resource"]["crude-oil"]["minable"].results = {
-  { type = "fluid", name = "angels-liquid-multi-phase-oil", amount_min = 10, amount_max = 10, independent_probability = 1 },
-}
+local oil = data.raw.resource["crude-oil"]
+if oil and oil.minable and data.raw.fluid["angels-liquid-multi-phase-oil"] then
+  local mining = table.deepcopy(oil.minable)
+  local products = mining.results or {}
+  local changed = false
+  for i, product in ipairs(products) do
+    if product.type == "fluid" and product.name == "crude-oil" then
+      products[i] = { type = "fluid", name = "angels-liquid-multi-phase-oil", amount_min = 10, amount_max = 10, independent_probability = 1 }
+      changed = true
+    end
+  end
+  if changed then oil.minable = mining end
+end
 move_item("crude-oil", "angels-petrochem-raw-fluids", "bb", "fluid")
 angelsmods.functions.hide("petroleum-gas")
 angelsmods.functions.hide("light-oil")
@@ -50,10 +60,9 @@ OV.add_unlock("plastics", "angels-solid-plastic")
 -- sulfur
 data.raw["item"]["sulfur"].icon = "__angelspetrochemgraphics__/graphics/icons/solid-sulfur.png"
 data.raw["item"]["sulfur"].icon_size = 32
-OV.global_replace_icon(
-  { "__base__/graphics/icons/fluid/sulfuric-acid.png" },
-  { "__angelspetrochemgraphics__/graphics/icons/liquid-sulfuric-acid.png", icon_size = 64 }
-)
+-- Sulfuric acid is a stack of coloured liquid layers and a molecule,
+-- not a standalone liquid-sulfuric-acid.png sprite.
+OV.global_replace_icon("__base__/graphics/icons/fluid/sulfuric-acid.png", data.raw.fluid["sulfuric-acid"])
 move_item("sulfur", "angels-petrochem-sulfur", "a[sulfer]-a[sulfer]")
 if angelsmods.trigger.early_sulfuric_acid == true then
   OV.remove_prereq("battery", "sulfur-processing")
@@ -95,24 +104,11 @@ OV.patch_recipes({
   },
 })
 
-local function remove_item(tab, liquid)
-  if type(liquid) == "table" then
-    for _, liq in pairs(liquid) do
-      remove_item(tab, liq)
-    end
-  else
-    for k, v in pairs(tab) do
-      if v.type == liquid then
-        table.remove(tab, k)
-      end
-    end
-  end
-end
---do we want to add all "thermal fluids" to this list... in particular, in exploration?
-local turret_params = data.raw["fluid-turret"]["flamethrower-turret"].attack_parameters.fluids
-remove_item(turret_params, { "heavy-oil", "light-oil" })
-table.insert(turret_params, { type = "angels-liquid-naphtha", damage_modifier = 1.05 })
-table.insert(turret_params, { type = "angels-liquid-fuel-oil", damage_modifier = 1.1 })
+local update_turret = require("prototypes.override.turret-fuels")
+update_turret({
+  { type = "angels-liquid-naphtha", damage_modifier = 1.05 },
+  { type = "angels-liquid-fuel-oil", damage_modifier = 1.1 },
+}, { ["heavy-oil"] = "angels-liquid-naphtha", ["light-oil"] = "angels-liquid-fuel-oil" })
 
 -- rocket fuel
 OV.patch_recipes({
@@ -218,7 +214,9 @@ if data.raw["reactor"]["nuclear-reactor"] then
   }
   data.raw["reactor"]["nuclear-reactor"].use_fuel_glow_color = true -- should use glow color from fuel item prototype as light color and tint for working_light_picture
   data.raw["reactor"]["nuclear-reactor"].default_fuel_glow_color = { 0, 1, 0, 1 } -- color used as working_light_picture tint for fuels that don't have glow color defined
-  data.raw["reactor"]["nuclear-reactor"].energy_source.light_flicker = {
+  local reactor = data.raw.reactor["nuclear-reactor"]
+  reactor.energy_source = table.deepcopy(reactor.energy_source)
+  reactor.energy_source.light_flicker = {
     color = { 0, 0, 0 },
     minimum_light_size = 0,
     light_intensity_to_size_coefficient = 0,
@@ -249,7 +247,9 @@ if data.raw["recipe-category"]["chemistry-or-cryogenics"] then
         end
       end
       if addit then
-        table.insert(entity.crafting_categories, "chemistry-or-cryogenics")
+        local categories = table.deepcopy(entity.crafting_categories)
+        categories[#categories + 1] = "chemistry-or-cryogenics"
+        entity.crafting_categories = categories
       end
     end
   end

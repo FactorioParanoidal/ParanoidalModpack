@@ -42,23 +42,33 @@ local Energy_table = {
   ["bob-liquid-fuel"] = { fv = 300, em = 1.5, turr = false }, --down from 2.3MJ
   ["angels-gas-ethanol"] = { fv = mods["angelsbioprocessing"] and 135.2 or nil }, --liquid ethanol (), - (ethanol(L) 21.1 MJ/L)(26.7 MJ/kg)
 }
-local turret_params = data.raw["fluid-turret"]["flamethrower-turret"].attack_parameters.fluids
-
 if mods["bobplates"] then
+  local fuels = {}
   for fluid, vals in pairs(Energy_table) do
     if vals.fv and data.raw.fluid[fluid] then
       data.raw.fluid[fluid].fuel_value = (math.floor(vals.fv / 5 + 0.5)) * 5 .. "kJ"
       data.raw.fluid[fluid].emissions_multiplier = vals.em or data.raw.fluid[fluid].emissions_multiplier or 1
       if vals.turr ~= false then
-        table.insert(turret_params, {
+        table.insert(fuels, {
           type = fluid,
           damage_modifier = math.floor(vals.fv / Energy_table["angels-gas-methane"].fv * 10 + 0.5) / 10,
         })
       end
     end
   end
-  --fuel oil balancing
-  data.raw.recipe["bob-enriched-fuel"].ingredients = { { type = "fluid", name = "bob-liquid-fuel", amount = 100 } } --up from 20
+  local update_turret = require("prototypes.override.turret-fuels")
+  update_turret(fuels)
+  -- Raise only the existing liquid-fuel input from 20 to 100. Preserve the
+  -- recipe's other inputs and port constraints if a compatibility pass added any.
+  local enriched = data.raw.recipe["bob-enriched-fuel"]
+  for index, row in ipairs(enriched and enriched.ingredients or {}) do
+    if row.type == "fluid" and row.name == "bob-liquid-fuel" then
+      local inputs = table.deepcopy(enriched.ingredients)
+      inputs[index].amount = 100
+      enriched.ingredients = inputs
+      break
+    end
+  end
 end
 
 -------------------------------------------------------------------------------
@@ -235,9 +245,7 @@ if mods["bobplates"] or mods["bobelectronics"] then
         OV.add_prereq("bob-vehicle-roboport-equipment-3", "angels-rubbers")
       end
     end
-    if mods["bobwarfare"] then
-      OV.add_prereq("bob-walking-vehicle", "angels-rubbers")
-    end
+    -- The optional walking vehicle is handled by the Warfare integration.
   else
     angelsmods.functions.hide("bob-rubber")
     OV.disable_recipe("bob-rubber")

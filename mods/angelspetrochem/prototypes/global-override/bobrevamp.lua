@@ -29,13 +29,30 @@ if mods["bobrevamp"] then
   OV.converter_fluid("ammonia", "angels-gas-ammonia")
 
   if angelsmods.trigger.disable_bobs_chemical_plants then
-    OV.global_replace_technology("chemical-plant", "angels-basic-chemistry-2")
+    -- Bob 2.1 names the research bob-chemical-plant; the recipe is still
+    -- chemical-plant. Only retire gates whose reward Angel actually replaces.
+    local destination = data.raw.technology["angels-basic-chemistry-2"]
+    local function grants_plant(technology, exclusive)
+      local found = false
+      for _, effect in ipairs(technology and technology.effects or {}) do
+        if effect.type == "unlock-recipe" and effect.recipe == "chemical-plant" then found = true
+        elseif exclusive then return false end
+      end
+      return found
+    end
+    if destination and not destination.hidden and destination.enabled ~= false and grants_plant(destination) then
+      for _, name in ipairs({"bob-chemical-plant", "chemical-plant"}) do
+        if grants_plant(data.raw.technology[name], true) then OV.global_replace_technology(name, destination.name) end
+      end
+    end
   end
 
   OV.converter_fluid("bob-dinitrogen-tetroxide", "angels-gas-dinitrogen-tetroxide")
   OV.converter_fluid("bob-hydrazine", "angels-gas-hydrazine")
   local generator = data.raw.generator["bob-hydrazine-generator"]
-  if generator and generator.fluid_box.filter == "bob-hydrazine" and data.raw.fluid["angels-gas-hydrazine"] then
+  local box = generator and generator.fluid_box
+  if box and box.filter == "bob-hydrazine" and data.raw.fluid["angels-gas-hydrazine"] then
+    generator.fluid_box = table.deepcopy(box)
     generator.fluid_box.filter = "angels-gas-hydrazine"
   end
   OV.global_replace_technology("bob-hydrazine", "angels-nitrogen-processing-3")
@@ -76,7 +93,11 @@ if mods["bobrevamp"] then
 
     OV.converter_fluid("bob-nitric-oxide", "angels-gas-nitrogen-monoxide")
 
-    OV.converter_fluid("bob-nitric-dioxide", "angels-gas-nitrogen-dioxide")
+    -- The current bob-nitrogen-dioxide conversion belongs to the Plates
+    -- override. A legacy provider may additionally expose the older ID.
+    if data.raw.fluid["bob-nitric-dioxide"] then
+      OV.converter_fluid("bob-nitric-dioxide", "angels-gas-nitrogen-dioxide")
+    end
 
     OV.disable_recipe({
       "bob-nitric-oxide",

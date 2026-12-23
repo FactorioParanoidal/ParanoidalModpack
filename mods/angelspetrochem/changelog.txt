@@ -1,8 +1,17 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
+  Bugfixes:
+    - Handle optional Revamp hydrogen fuel and cobaltate separately and attach the RTG prerequisite only to the matching technologies.
+    - Apply the fluid-control and rubber prerequisites to the current Bob barrel-processing and walking-vehicle IDs. Handle optional Warfare fluids independently of the recipes.
+    - Isolate base turret fuel changes and avoid duplicated oil entries. Keep additional mining products, extra enriched-fuel inputs and other machines' crafting categories.
   Optimizations:
+    - Removed the unreferenced pre-transfer heavy pump prototype file. Barreling in refining is unchanged.
+    - Removed four unused local pipe picture builders and unused local references in the raw fluids and overrides. The exported pipe graphics are unchanged.
     - Skip category lookups for hidden recipes when filling missing machine tints.
+    - Keep added fluid ports and tier-specific crafting categories local to their centrifuge rather than editing inherited arrays.
+    - Group the Bob fluid aliases and submit flare recipes in ordered batches, retaining the separate clarifier route for aqueous sodium hydroxide.
     - Register each sodium compound replacement once when Bob hard mode and RTG are both enabled.
+    - Recognise Revamp's current chemical plant gate without hiding extra research rewards. Isolate the hydrazine generator filter when converting to Angel's gas.
     - Skip the second empty override flush after the recipe tint pass in ordinary builds.
     - Register identical Bob fluid conversions and the thorium-cell recipe closure once; skip the empty data-updates flush after recycling is updated.
 Date: 04.06.2026

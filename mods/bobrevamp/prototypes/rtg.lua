@@ -342,7 +342,9 @@ if bobmods.plates and settings.startup["bobmods-revamp-rtg"].value == true then
     },
   })
 
-  if bobmods.plates.make_void_fluid_recipe then
+  -- Hard mode normally owns the CO2 vent. The non-hard route does not
+  -- produce this fluid, but a separate provider can still supply it.
+  if bobmods.plates.make_void_fluid_recipe and data.raw.fluid["bob-carbon-dioxide"] and not data.raw.recipe["void-bob-carbon-dioxide"] then
     bobmods.plates.make_void_fluid_recipe("bob-carbon-dioxide", 25, 10)
   end
 

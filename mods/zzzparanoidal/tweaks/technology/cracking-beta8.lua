@@ -3,7 +3,19 @@
 -- ПР-024 разрешает только связи электрокотлов I/II, не их рецепты/характеристики.
 if not mods["angelspetrochem"] then return end
 local technologies = data.raw.technology
-if not technologies["angels-steam-cracking-1"] or not technologies["angels-steam-cracking-2"] then return end
+local research = require("tweaks.technology.finite-research")
+local unlocks = require("tweaks.technology.unlock-batch")
+-- Both new branches need their independent parents, not a copy of the gas gates.
+for _, name in ipairs({"angels-steam-cracking-1", "angels-steam-cracking-2", "angels-gas-processing",
+	"angels-oil-processing", "angels-advanced-chemistry-1", "angels-advanced-chemistry-2"}) do
+	if not unlocks.active(technologies[name]) then return end
+end
+-- Neither create half an oil chain nor redirect gas consumers to an
+-- existing but unavailable tier. Inspect both before publishing the first.
+for tier = 1, 2 do
+	local oil = technologies["angels-oil-steam-cracking-" .. tier]
+	if oil and not unlocks.active(oil) then return end
+end
 for tier = 1, 2 do
 	local name = "angels-oil-steam-cracking-" .. tier
 	if not technologies[name] then
@@ -41,10 +53,7 @@ local prerequisites = {
 	["angels-electric-boiler"] = { "angels-oil-steam-cracking-1", "angels-steam-cracking-1" },
 	["angels-electric-boiler-2"] = { "angels-electric-boiler", "angels-oil-steam-cracking-2", "angels-steam-cracking-2" },
 }
-for name, list in pairs(prerequisites) do
-	local technology = technologies[name]
-	if technology and technology.max_level ~= "infinite" then technology.prerequisites = list end
-end
+local installed = research.batch(prerequisites)
 -- Общие постройки открываются каждой из двух веток своего уровня, как в Beta 8.
 -- Переносим только эти рецепты; другие и non-unlock эффекты сохраняем.
 local moves = {
@@ -68,4 +77,12 @@ local moves = {
 	{ "vinyl-chloride-synthesis", { "angels-chlorine-processing-2" } },
 	{ "methyl-methacrylate-synthesis", { "angels-advanced-chemistry-2" } },
 }
-require("tweaks.technology.unlock-batch").apply(moves, true)
+local accepted = {}
+for _, move in ipairs(moves) do
+	local ready = true
+	for _, name in ipairs(move[2]) do
+		if not installed[name] then ready = false; break end
+	end
+	if ready then accepted[#accepted + 1] = move end
+end
+unlocks.apply(accepted, true)

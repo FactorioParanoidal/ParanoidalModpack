@@ -9,12 +9,15 @@ data.raw["furnace"]["bob-electric-furnace-2"].result_inventory_size = 2
 data.raw["furnace"]["bob-electric-furnace-3"].result_inventory_size = 2
 
 --Исправление загрязнения для отстойника и факельной стойки
-data.raw["furnace"]["angels-clarifier"].energy_source.emissions_per_minute = { pollution = 75 }
-data.raw["furnace"]["angels-flare-stack"].energy_source.emissions_per_minute = { pollution = 75 }
-
--- Factorio 2.1 требует выходной слот даже для служебного результата с вероятностью 0.
-data.raw["furnace"]["angels-clarifier"].result_inventory_size = 1
-data.raw["furnace"]["angels-flare-stack"].result_inventory_size = 1
+for _, name in ipairs({"angels-clarifier", "angels-flare-stack"}) do
+	local furnace = data.raw.furnace[name]
+	local source = table.deepcopy(furnace.energy_source)
+	source.emissions_per_minute = source.emissions_per_minute or {}
+	source.emissions_per_minute.pollution = 75
+	furnace.energy_source = source
+	-- Даже служебный продукт с вероятностью 0 требует выходной слот.
+	furnace.result_inventory_size = math.max(1, furnace.result_inventory_size or 0)
+end
 
 -- Иконки и графика зарядников BET 1–3 — tweaks/entity/battery-electric-train-chargers.lua (data-updates).
 

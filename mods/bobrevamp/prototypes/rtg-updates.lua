@@ -1,29 +1,35 @@
-if bobmods.plates and settings.startup["bobmods-revamp-rtg"].value == true then
-  if settings.startup["bobmods-revamp-hardmode"].value == true then
-    data.raw.recipe["bob-sodium-cobaltate"].emissions_multiplier = 0.2
-    bobmods.lib.recipe.add_result("bob-sodium-cobaltate", { type = "fluid", name = "bob-carbon-dioxide", amount = 150 })
-
-    if data.raw.fluid["bob-pure-water"] then
-      bobmods.lib.recipe.remove_result("bob-sodium-carbonate", "water")
-      bobmods.lib.recipe.add_result(
-        "bob-sodium-carbonate",
-        { type = "fluid", name = "bob-pure-water", amount = 10, fluidbox_index = 1, ignored_by_productivity = 10 }
-      )
-
-      bobmods.lib.recipe.remove_result("bob-ammonium-chloride-reprocessing", "water")
-      bobmods.lib.recipe.add_result(
-        "bob-ammonium-chloride-reprocessing",
-        { type = "fluid", name = "bob-pure-water", amount = 10 }
-      )
-
-      bobmods.lib.recipe.replace_ingredient("bob-brine", "water", "bob-pure-water")
-    end
-
-    bobmods.lib.tech.add_recipe_unlock("bob-rtg", "bob-brine-electrolysis")
-
-    bobmods.lib.tech.add_recipe_unlock("bob-rtg", "bob-brine")
-    bobmods.lib.tech.add_recipe_unlock("bob-rtg", "bob-ammoniated-brine")
-    bobmods.lib.tech.add_recipe_unlock("bob-rtg", "bob-sodium-bicarbonate")
-    bobmods.lib.tech.add_recipe_unlock("bob-rtg", "bob-ammonium-chloride-reprocessing")
-  end
+local startup = settings.startup
+if not (bobmods.plates and startup["bobmods-revamp-rtg"].value and startup["bobmods-revamp-hardmode"].value) then return end
+local raw, api = data.raw, bobmods.lib.recipe
+local cobaltate = raw.recipe["bob-sodium-cobaltate"]
+if cobaltate and raw.fluid["bob-carbon-dioxide"] then
+  cobaltate.emissions_multiplier = 0.2
+  require("prototypes.routes").add_byproduct(cobaltate, {type = "fluid", name = "bob-carbon-dioxide", amount = 150})
 end
+
+if raw.fluid["bob-pure-water"] then
+  local carbonate = raw.recipe["bob-sodium-carbonate"]
+  if carbonate then
+    -- Preserve the water outlet (first fluid box) and CO2 outlet. Do not
+    -- remove water by name and append an unconditional ten-unit product.
+    local results
+    for i, row in ipairs(carbonate.results or {}) do
+      if row.type == "fluid" and row.name == "water" then
+        results = results or table.deepcopy(carbonate.results)
+        local replacement = results[i]
+        replacement.name = "bob-pure-water"
+        if row.amount and row.ignored_by_productivity == nil then replacement.ignored_by_productivity = row.amount end
+      end
+    end
+    if results then
+      carbonate.results = results
+      if carbonate.main_product == "water" then carbonate.main_product = "bob-pure-water" end
+    end
+  end
+  if raw.recipe["bob-ammonium-chloride-reprocessing"] then
+    api.replace_product("bob-ammonium-chloride-reprocessing", "fluid", "water", "bob-pure-water")
+  end
+  if raw.recipe["bob-brine"] then api.replace_ingredient("bob-brine", "water", "bob-pure-water", "fluid") end
+end
+bobmods.lib.tech.add_recipe_unlocks("bob-rtg", {"bob-brine-electrolysis", "bob-brine", "bob-ammoniated-brine",
+  "bob-sodium-bicarbonate", "bob-ammonium-chloride-reprocessing"})

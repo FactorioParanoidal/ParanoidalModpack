@@ -26,7 +26,7 @@ if data.raw.item["angels-solid-saw"] then
     { type = "item", name = "angels-solid-saw", amount = 1, ignored_by_stats = 1 })
   table.insert(slabbing.results,
     { type = "item", name = "angels-solid-saw", amount = 1, independent_probability = 0.95,
-      ignored_by_productivity = 1, ignored_by_stats = 1 })
+      affected_by_quality = false, ignored_by_productivity = 1, ignored_by_stats = 1 })
 end
 angelsmods.functions.set_recipe_category(data.raw.recipe["rubber-powderisation"], "angels-powder-mixing")
 angelsmods.functions.set_recipe_category(data.raw.recipe["rubber-pelletisation"], "angels-pellet-pressing")

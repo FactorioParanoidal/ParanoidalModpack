@@ -3,110 +3,99 @@ require("prototypes.rocket-parts-updates")
 require("prototypes.hard-mode-updates")
 require("prototypes.rtg-updates")
 
--- oil overhaul
-if settings.startup["bobmods-revamp-old-oil"].value == true or settings.startup["bobmods-revamp-oil"].value == true then
-  bobmods.lib.tech.remove_recipe_unlock("oil-processing", "chemical-plant")
-  bobmods.lib.tech.remove_recipe_unlock("oil-processing", "solid-fuel-from-petroleum-gas")
-  bobmods.lib.tech.add_recipe_unlock("flammables", "solid-fuel-from-petroleum-gas")
-  bobmods.lib.tech.remove_prerequisite("oil-processing", "steel-processing")
-  data.raw.technology["oil-processing"].icon = "__base__/graphics/technology/oil-processing.png"
-  bobmods.lib.tech.set_science_pack_count("oil-processing", 30)
+-- The new path takes precedence if both options are selected. Angel's
+-- Petrochem sets both oil options to false and manages its own overrides.
+local sour = settings.startup["bobmods-revamp-oil"].value
+if not (sour or settings.startup["bobmods-revamp-old-oil"].value) then return end
+local raw, api, tech = data.raw, bobmods.lib.recipe, bobmods.lib.tech
+local routes = require("prototypes.routes")
+local active, produces = routes.active, routes.produces
+local oil, plant, sulfur = "oil-processing", "bob-chemical-plant", "sulfur-processing"
+local chemistry = "bob-chemical-processing-2"
+local petroleum, acid = "petroleum-gas", "sulfuric-acid"
+local sweet, gas = "bob-petroleum-gas-sweetening", "bob-sour-gas"
 
-  if
-    data.raw.recipe["basic-oil-processing"]
-    and data.raw.recipe["basic-oil-processing"].results
-    and data.raw.recipe["basic-oil-processing"].results[1].name == "petroleum-gas"
-    and data.raw.recipe["basic-oil-processing"].results[1].amount == 45
-  then
-    data.raw.recipe["basic-oil-processing"].results[1].amount = 70 --increase PG count for 0.17.60.
+if active(plant) and raw.recipe["chemical-plant"] then
+  tech.redirect_recipe_unlocks(oil, plant, {"chemical-plant"})
+  tech.add_prerequisite(plant, "steel-processing")
+  tech.add_prerequisite(plant, "electronics")
+  for _, name in ipairs({oil, "lubricant", "plastics", chemistry}) do
+    if raw.technology[name] then tech.add_prerequisite(name, plant) end
   end
-  bobmods.lib.recipe.set_ingredient("coal-liquefaction", { type = "fluid", name = "heavy-oil", amount = 10 })
-
-  bobmods.lib.tech.replace_prerequisite("fluid-handling", "oil-processing", "steel-processing")
-  bobmods.lib.tech.set_science_pack_count("fluid-handling", 30)
-
-  --chemical plant before oil processing
-  bobmods.lib.tech.add_prerequisite("oil-processing", "bob-chemical-plant")
-  if data.raw.technology["bob-chemical-processing-2"] then
-    bobmods.lib.tech.remove_recipe_unlock("bob-chemical-processing-2", "chemical-plant")
-    bobmods.lib.tech.add_prerequisite("bob-chemical-processing-2", "bob-chemical-plant")
-    bobmods.lib.tech.remove_recipe_unlock("bob-chemical-processing-2", "bob-solid-fuel-from-hydrogen")
-    bobmods.lib.tech.add_recipe_unlock("flammables", "bob-solid-fuel-from-hydrogen")
-    bobmods.lib.tech.replace_prerequisite("bob-nitrogen-processing", "bob-chemical-processing-2", "bob-chemical-plant")
+  if raw.technology[chemistry] then
+    tech.redirect_recipe_unlocks(chemistry, plant, {"chemical-plant"})
+    tech.redirect_recipe_unlocks(chemistry, "flammables", {"bob-solid-fuel-from-hydrogen"})
+    if raw.technology["bob-nitrogen-processing"] then tech.replace_prerequisite("bob-nitrogen-processing", chemistry, plant) end
   end
-
-  bobmods.lib.tech.add_prerequisite("lubricant", "bob-chemical-plant")
-  bobmods.lib.tech.add_prerequisite("plastics", "bob-chemical-plant")
-  bobmods.lib.tech.add_prerequisite("bob-chemical-plant", "steel-processing")
-  bobmods.lib.tech.add_prerequisite("bob-chemical-plant", "electronics")
-
-  if data.raw.fluid["bob-chlorine"] then
-    bobmods.lib.recipe.replace_ingredient("plastic-bar", "coal", "bob-chlorine")
-    bobmods.lib.tech.add_prerequisite("plastics", "bob-electrolysis-2")
-  end
-  if data.raw.fluid["bob-sulfur-dioxide"] and data.raw.recipe["bob-sulfuric-acid-2"] then
-    for i, technology in pairs(data.raw.technology) do
-      bobmods.lib.tech.remove_recipe_unlock(technology.name, "sulfuric-acid")
-    end
-    bobmods.lib.recipe.hide("sulfuric-acid")
-  end
+  if raw.technology[oil] then tech.remove_prerequisite(oil, "steel-processing") end
+end
+tech.redirect_recipe_unlocks(oil, "flammables", {"solid-fuel-from-petroleum-gas"})
+local owner = raw.technology[oil]
+if owner then
+  owner.icon = "__base__/graphics/technology/oil-processing.png"
+  tech.set_science_pack_count(oil, 30)
+end
+local basic = raw.recipe["basic-oil-processing"]
+local product = basic and basic.results and basic.results[1]
+if product and product.type == "fluid" and product.name == petroleum and product.amount == 45 then
+  local results = api.prepare_fixed_yield(basic, petroleum, 70, "fluid")
+  if results then basic.results = results end
+end
+if raw.recipe["coal-liquefaction"] then
+  api.set_ingredient("coal-liquefaction", {type = "fluid", name = "heavy-oil", amount = 10})
+end
+if raw.technology["fluid-handling"] then
+  tech.replace_prerequisite("fluid-handling", oil, "steel-processing")
+  tech.set_science_pack_count("fluid-handling", 30)
+end
+if raw.fluid["bob-chlorine"] and raw.recipe["plastic-bar"] and active("bob-electrolysis-2")
+    and api.replace_ingredient("plastic-bar", "coal", "bob-chlorine") then
+  tech.add_prerequisite("plastics", "bob-electrolysis-2")
 end
 
---old oil overhaul
-if
-  settings.startup["bobmods-revamp-old-oil"].value == true
-  and not settings.startup["bobmods-revamp-oil"].value == true
-then
-  bobmods.lib.tech.remove_recipe_unlock("sulfur-processing", "sulfur")
-  bobmods.lib.tech.remove_recipe_unlock("oil-processing", "sulfur")
-  bobmods.lib.recipe.hide("sulfur")
-  bobmods.lib.tech.add_recipe_unlock("sulfur-processing", "bob-oil-processing-with-sulfur")
-
-  if data.raw.fluid["bob-sulfur-dioxide"] then
-    bobmods.lib.tech.add_recipe_unlock("sulfur-processing", "bob-oil-processing-with-sulfur-dioxide")
-    bobmods.lib.tech.add_recipe_unlock("sulfur-processing", "bob-oil-processing-with-sulfur-dioxide-2")
-    bobmods.lib.tech.add_recipe_unlock("sulfur-processing", "bob-oil-processing-with-sulfur-dioxide-3")
-  end
+-- A replacement must actually yield the material and have a live owner
+-- before retiring the ordinary route. Do not select by prototype name alone.
+local function grant(name, kind, output)
+  if not (active(sulfur) and produces(name, kind, output)) then return false end
+  tech.add_recipe_unlock(sulfur, name)
+  return true
 end
-
---new oil overhaul
-if settings.startup["bobmods-revamp-oil"].value == true then
-  if data.raw.recipe["bob-sulfur-2"] or data.raw.recipe["bob-sulfur-3"] then
-    bobmods.lib.tech.remove_recipe_unlock("sulfur-processing", "sulfur")
-    bobmods.lib.tech.remove_recipe_unlock("oil-processing", "sulfur")
-    bobmods.lib.recipe.hide("sulfur")
+if raw.recipe[acid] and raw.fluid["bob-sulfur-dioxide"] and grant("bob-sulfuric-acid-2", "fluid", acid) then
+  for name, technology in pairs(raw.technology) do
+    if technology.effects then tech.remove_recipe_unlock(name, acid) end
   end
-  bobmods.lib.tech.add_recipe_unlock("flammables", "bob-solid-fuel-from-sour-gas")
-  bobmods.lib.tech.add_recipe_unlock("oil-processing", "bob-petroleum-gas-sweetening")
-  bobmods.lib.create_gas_bottle(data.raw.fluid["bob-sour-gas"])
-
-  if data.raw.fluid["bob-hydrogen-sulfide"] then
-    bobmods.lib.recipe.add_result(
-      "bob-petroleum-gas-sweetening",
-      { type = "fluid", name = "bob-hydrogen-sulfide", amount = 15 }
-    )
+  api.hide(acid)
+end
+local alternative
+if not sour then
+  alternative = grant("bob-oil-processing-with-sulfur", "item", "sulfur")
+  if raw.fluid["bob-sulfur-dioxide"] and active(sulfur) then
+    tech.add_recipe_unlocks(sulfur, {"bob-oil-processing-with-sulfur-dioxide", "bob-oil-processing-with-sulfur-dioxide-2",
+      "bob-oil-processing-with-sulfur-dioxide-3"})
   end
-
-  local function change_pg_to_sg(results)
-    for i, result in pairs(results) do
-      if result.name == "petroleum-gas" then
-        result.name = "bob-sour-gas"
-      end
+else
+  local sweetening = raw.recipe[sweet]
+  if not (active(oil) and raw.fluid[gas] and not raw.fluid[gas].hidden and produces(sweet, "fluid", petroleum)
+      and routes.contains(sweetening.ingredients, "fluid", gas)) then return end
+  tech.add_recipe_unlock(oil, sweet)
+  local fuel = raw.recipe["bob-solid-fuel-from-sour-gas"]
+  if fuel then
+    if active("flammables") then tech.add_recipe_unlock("flammables", fuel.name) end
+    if raw["item-subgroup"]["bob-chemical-fuels"] then fuel.subgroup = "bob-chemical-fuels" end
+  end
+  bobmods.lib.create_gas_bottle(raw.fluid[gas])
+  routes.add_byproduct(sweetening, {type = "fluid", name = "bob-hydrogen-sulfide", amount = 15})
+  for name, recipe in pairs(raw.recipe) do
+    -- Even if another integration reclassifies the sweetener, never rewrite
+    -- its petroleum output back to its own feedstock.
+    if name ~= sweet and api.get_category(recipe) == oil and routes.contains(recipe.results, "fluid", petroleum) then
+      api.replace_product(name, "fluid", petroleum, gas)
     end
   end
-
-  for i, recipe in pairs(data.raw.recipe) do
-    if bobmods.lib.recipe.get_category(recipe) == "oil-processing" then
-      if recipe.results then
-        change_pg_to_sg(recipe.results)
-      end
-      if recipe.main_product == "petroleum-gas" then
-        recipe.main_product = "bob-sour-gas"
-      end
-    end
-  end
-
-  if data.raw["item-subgroup"]["bob-chemical-fuels"] then
-    data.raw.recipe["bob-solid-fuel-from-sour-gas"].subgroup = "bob-chemical-fuels"
-  end
+  alternative = grant("bob-sulfur-2", "item", "sulfur") or grant("bob-sulfur-3", "item", "sulfur")
+end
+if alternative and raw.recipe.sulfur then
+  tech.remove_recipe_unlock(sulfur, "sulfur")
+  if owner then tech.remove_recipe_unlock(oil, "sulfur") end
+  api.hide("sulfur")
 end

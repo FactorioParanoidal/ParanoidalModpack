@@ -10,35 +10,11 @@ local moves = {
     { "vinyl-acetlyene-chlorination", "angels-chlorine-processing-2", "angels-advanced-chemistry-3" },
     { "vinyl-chloride-synthesis", "angels-chlorine-processing-2", "angels-advanced-chemistry-3" },
 }
-for _, move in ipairs(moves) do
-    local recipe = data.raw.recipe[move[1]]
-    local old, target = data.raw.technology[move[2]], data.raw.technology[move[3]]
-    if recipe and old and target then
-        for index = #(old.effects or {}), 1, -1 do
-            local effect = old.effects[index]
-            if effect.type == "unlock-recipe" and effect.recipe == move[1] then
-                table.remove(old.effects, index)
-            end
-        end
-        target.effects = target.effects or {}
-        local found = false
-        for _, effect in ipairs(target.effects) do
-            if effect.type == "unlock-recipe" and effect.recipe == move[1] then found = true end
-        end
-        if not found then
-            table.insert(target.effects, { type = "unlock-recipe", recipe = move[1] })
-        end
-    end
-end
+require("tweaks.technology.unlock-batch").transfer(moves)
 
 -- Химзавод III — единственная машина этого рецепта; древесный уголь обеспечен его предком.
 local chemistry = data.raw.technology["angels-advanced-chemistry-5"]
 local charcoal = "bi-tech-coal-processing-1"
 if data.raw.recipe["bi-mineralized-sulfuric-waste"] and chemistry and data.raw.technology[charcoal] then
-    chemistry.prerequisites = chemistry.prerequisites or {}
-    local found = false
-    for _, name in ipairs(chemistry.prerequisites) do
-        if name == charcoal then found = true end
-    end
-    if not found then table.insert(chemistry.prerequisites, charcoal) end
+    bobmods.lib.tech.add_prerequisite(chemistry.name, charcoal)
 end

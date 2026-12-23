@@ -68,7 +68,8 @@ data:extend({
 		results =
 		{
 			{ type = "fluid", name = "liquid-acrylonitrile",          amount = 100 },
-			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 1 }
+			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
+			  ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false }
 		},
 		icons = angelsmods.functions.create_liquid_recipe_icon(
 			{ { icon = "__paranoidal-petrochem__/graphics/icons/raw/acrylonitrile.png", icon_size = 72 } }, "CNH"),
@@ -91,7 +92,8 @@ data:extend({
 		results =
 		{
 			{ type = "fluid", name = "gas-vinyl-chloride",            amount = 75 },
-			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 2 }
+			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 2,
+			  ignored_by_stats = 2, ignored_by_productivity = 2, affected_by_quality = false }
 		},
 		icons = angelsmods.functions.create_gas_recipe_icon(
 			{ { icon = "__paranoidal-petrochem__/graphics/icons/raw/vinyl-chloride.png", icon_size = 72 } }, "CClH"),
@@ -238,7 +240,8 @@ data:extend({
 		},
 		results = {
 			{ type = "fluid", name = "gas-hydrogen-cyanide",          amount = 20 },
-			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 1 }
+			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
+			  ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false }
 		},
 		icons = angelsmods.functions.create_gas_recipe_icon(
 			{ { icon = "__paranoidal-petrochem__/graphics/icons/raw/hydrogen-cyanide.png", icon_size = 72 } }, "CNH"),
@@ -310,7 +313,8 @@ data:extend({
 		results =
 		{
 			{ type = "fluid", name = "angels-liquid-fuel-oil",        amount = 80 },
-			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 1 },
+			{ type = "item",  name = "angels-catalyst-metal-carrier", amount = 1,
+			  ignored_by_stats = 1, ignored_by_productivity = 1, affected_by_quality = false },
 		},
 		icons = angelsmods.functions.create_liquid_recipe_icon({ "angels-liquid-fuel-oil" },
 			{ { r = 233 / 255, g = 254 / 255, b = 127 / 255 }, { r = 233 / 255, g = 254 / 255, b = 127 / 255 }, { r = 255, g = 105, b = 180 } }),

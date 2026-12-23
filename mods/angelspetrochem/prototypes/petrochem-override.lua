@@ -1,5 +1,4 @@
 local OV = angelsmods.functions.OV
-local move_item = angelsmods.functions.move_item
 
 --PREPARATIONS
 OV.remove_output("angels-gas-sulfur-dioxide-calcium-sulfate", "angels-void")

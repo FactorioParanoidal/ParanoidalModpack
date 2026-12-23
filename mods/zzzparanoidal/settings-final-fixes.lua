@@ -243,11 +243,20 @@ if mods["BottleneckLite"] then
     set_settings_default_value("bool-setting", "bnl-include-mining-drills", false)
 end
 if mods["bobassembly"] then
-    set_settings_default_value("bool-setting", "bobmods-assembly-centrifuge", false)
+    -- Petrochem has already chosen the centrifuges and the providers of
+    -- chemical plants and electrolysers. Do not advertise contrary defaults
+    -- for a hidden, forced switch. Keep the standalone defaults otherwise.
+    local function assembly_default(suffix, value)
+        local id = "bobmods-assembly-" .. suffix
+        local setting = data.raw["bool-setting"][id]
+        if setting and setting.hidden and setting.forced_value ~= nil then value = setting.forced_value end
+        set_settings_default_value("bool-setting", id, value)
+    end
+    assembly_default("centrifuge", false)
     set_settings_default_value("bool-setting", "bobmods-assembly-oilfurnaces", false)
-    set_settings_default_value("bool-setting", "bobmods-assembly-chemicalplants", true)
+    assembly_default("chemicalplants", true)
     set_settings_default_value("bool-setting", "bobmods-assembly-distilleries", false)
-    set_settings_default_value("bool-setting", "bobmods-assembly-electrolysers", true)
+    assembly_default("electrolysers", true)
     set_settings_default_value("bool-setting", "bobmods-assembly-limits", false)
     set_settings_default_value("bool-setting", "bobmods-assembly-multipurposefurnaces", true)
 end

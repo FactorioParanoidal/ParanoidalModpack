@@ -133,8 +133,9 @@ data:extend({
   {
     type = "technology",
     name = "Fuel-Additive",
-    icon = "__paranoidal-petrochem__/graphics/fuel-additive/Fuel-Additive.png",
-    icon_size = 64,
+    -- The pack supplies a full technology icon later. Use a shipped product in the meantime.
+    icon = "__paranoidal-petrochem__/graphics/fuel-additive/high-octane-enriched-fuel.png",
+    icon_size = 32,
     prerequisites = {"angels-steam-cracking-1", "angels-chlorine-processing-1", "angels-sodium-processing-1", "angels-lead-smelting-1"},
     effects =
     {

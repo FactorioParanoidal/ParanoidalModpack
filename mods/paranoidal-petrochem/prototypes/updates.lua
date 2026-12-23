@@ -28,7 +28,8 @@ OV.add_prereq("rubber-processing", "angels-ore-processing-2")
 
 for tier, power in ipairs({"1500kW", "2000kW", "2500kW", "3000kW"}) do
   local name = tier == 1 and "angels-electrolyser" or ("angels-electrolyser-" .. tier)
-  data.raw["assembling-machine"][name].energy_usage = power
+  local machine = data.raw["assembling-machine"][name]
+  if machine then machine.energy_usage = power end
 end
 recipes["angels-gas-compressed-air"].energy_required = 1
 recipes["angels-air-separation"].energy_required = 1
@@ -52,7 +53,7 @@ else
   if not (first and second) then first, second = "angels-ore1", "angels-ore4" end
 end
 recipes["catalyst-metal-cyan"].ingredients = {
-  {type = "item", name = "angels-catalyst-metal-carrier", amount = 10},
+  {type = "item", name = "angels-catalyst-metal-carrier", amount = 10, ignored_by_stats = 10},
   {type = "item", name = first, amount = 1},
   {type = "item", name = second, amount = 1},
 }

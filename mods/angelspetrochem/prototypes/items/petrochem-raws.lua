@@ -1,5 +1,3 @@
-local show_formula = settings.startup["angels-show-chemical-formula"].value
-
 data:extend({
   --RAWS
   {
