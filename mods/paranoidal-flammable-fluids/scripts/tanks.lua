@@ -58,8 +58,7 @@ end
 local function catastrophe(id, st, content)
   local entity = st.entity
   forget(id)
-  FO.core.run(record(st, content, { "flo-cause.overheat" }), entity)
-  FO.core.die_silently(entity) -- the explosion is done: its death must not explode volatile contents again
+  FO.core.resolve_catastrophe(entity, record(st, content, { "flo-cause.overheat" }))
 end
 
 ---Killed while burning: use the common explosion dispatch.

@@ -44,7 +44,10 @@ local function place(surface, name, x, y, force)
 end
 
 local function fill(entity, fluid, amount)
-  if entity and entity.valid and prototypes.fluid[fluid] then entity.insert_fluid { name = fluid, amount = amount } end
+  if entity and entity.valid and prototypes.fluid[fluid] then
+    return entity.insert_fluid { name = fluid, amount = amount }
+  end
+  return 0
 end
 
 local function stock(entity, items)
@@ -96,16 +99,29 @@ function steps.fuse(task)
   if first and first.valid then FO.core.guarded_fuse(run, nil, first.damage, 100000, "neutral", "fire") end
 end
 
+-- A player can connect or repurpose the demonstration tank during the delay.
+-- Old tasks had the same gas charge, but did not record the accepted amount.
+local function demo_charge(task)
+  local tank = task.tank
+  if not tank.valid or tank.fluids_count ~= 1 or (task.owner and task.owner ~= tank.force) then return end
+  local fluid = tank.get_fluid(1)
+  if not fluid or fluid.name ~= "petroleum-gas" or fluid.amount > (task.charge or 20000) then return end
+  for _, port in pairs(tank.get_fluid_box_pipe_connections(1)) do
+    if port.target and port.target.valid then return end
+  end
+  return fluid
+end
+
 function steps.ignite(task)
-  if task.tank.valid then FO.tanks.ignite(task.tank, { "flo-cause.heat" }) end
+  if demo_charge(task) then FO.tanks.ignite(task.tank, { "flo-cause.heat" }) end
 end
 
 function steps.drain(task)
-  if task.tank.valid then
-    task.tank.clear_fluid_inside()
-    if task.player.valid then
-      task.player.print { "", { "flo-demo.drained" }, " ", gps(task.tank.surface, task.tank.position) }
-    end
+  local fluid = demo_charge(task)
+  if not fluid then return end
+  local removed = task.tank.extract_fluid { name = fluid.name, amount = fluid.amount }
+  if removed > 0 and not task.tank.get_fluid(1) and task.player.valid then
+    task.player.print { "", { "flo-demo.drained" }, " ", gps(task.tank.surface, task.tank.position) }
   end
 end
 
@@ -159,11 +175,11 @@ function M.start(player)
   local sx, sy = px + 90, py + 30
   prepare(surface, sx - 3, sy - 3, sx + 5, sy + 5)
   local saved = place(surface, "storage-tank", sx + 0.5, sy + 0.5, force)
-  fill(saved, "petroleum-gas", 20000)
-  say(player, "saved", { x = sx, y = sy })
-  if saved then
-    later(5, "ignite", { tank = saved })
-    later(40, "drain", { tank = saved, player = player })
+  local charge = fill(saved, "petroleum-gas", 20000)
+  if charge > 0 then
+    say(player, "saved", { x = sx, y = sy })
+    later(5, "ignite", { tank = saved, owner = force, charge = charge })
+    later(40, "drain", { tank = saved, owner = force, charge = charge, player = player })
   end
 
   -- 3. chemical accidents: toxic and fire

@@ -127,7 +127,7 @@ end
 
 local function shrapnel(surface, pos, radius, damage, damage_type, entity)
   FO.fx.damage_area(surface, pos, radius, damage, "neutral", damage_type, entity)
-  if entity.valid then entity.damage(damage, "neutral", "explosion") end
+  if entity.valid and entity.surface == surface then entity.damage(damage, "neutral", "explosion") end
 end
 
 local function pop(task)
@@ -180,7 +180,7 @@ local function pop(task)
     return
   end
   st.interval = math.max(C.COOK_MIN_INTERVAL, math.floor(st.interval * C.COOK_ACCEL))
-  FO.sched.schedule(st.interval * FO.weather.slowdown(surface), task) -- rain (paranoidal-rain): slower
+  FO.sched.schedule(st.interval * FO.weather.slowdown(entity.surface), task) -- the store may have moved during damage
 end
 
 FO.sched.register("cook", pop)

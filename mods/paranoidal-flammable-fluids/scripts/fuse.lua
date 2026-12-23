@@ -12,11 +12,25 @@ function M.ignite(entity, chain, cause, run, edge)
   if not (entity and entity.valid) or C.FUSE_STOP_TYPES[entity.type] then return end
   run = run or {}
   local id = entity.unit_number
-  if id then
-    if run[id] then return end
-    run[id] = true
+  local pending = id and run[id]
+  if pending == true then return end -- already handled, direct ignition or a legacy reservation
+  if pending and (not edge or (edge.source == pending.source and edge.from == pending.from and
+      edge.index == pending.index and edge.fluid == pending.fluid and edge.surface == pending.surface and
+      edge.position.x == pending.position.x and edge.position.y == pending.position.y)) then return end
+  local delay = C.FUSE_DELAY * FO.weather.slowdown(entity.surface)
+  if pending then
+    -- Keep one scheduled task, not one per incoming pipe. An alternative can
+    -- take over only if the original route fails, and never before it is due.
+    local other = pending.alternatives or {}
+    pending.alternatives = other
+    edge.due, edge.chain, edge.cause = game.tick + math.max(1, math.floor(delay)), chain or 0, cause
+    local i = #other + 1
+    while i > 1 and other[i - 1].due > edge.due do i = i - 1 end
+    table.insert(other, i, edge)
+    return
   end
-  FO.sched.schedule(C.FUSE_DELAY * FO.weather.slowdown(entity.surface),
+  if id then run[id] = edge or true end
+  FO.sched.schedule(delay,
     { kind = "fuse", entity = entity, chain = chain or 0, cause = cause, run = run, edge = edge })
 end
 
@@ -29,7 +43,7 @@ function M.contacts(entity, only_box, ports, run)
     local connections = ports or entity.get_fluid_box_pipe_connections(k)
     for _, port in pairs(connections or NO_PORTS) do
       local target, index = port.target, port.target_fluidbox_index
-      if target and target.valid and not (run and run[target.unit_number]) and not C.FUSE_STOP_TYPES[target.type] then
+      if target and target.valid and not (run and run[target.unit_number] == true) and not C.FUSE_STOP_TYPES[target.type] then
         local fluid = FO.fluids.fuse_fuel(target, index)
         if fluid then
           out = out or {}
@@ -76,21 +90,42 @@ local function step(task)
   if not (entity and entity.valid) then return end
   local entity_type = entity.type
   if C.FUSE_STOP_TYPES[entity_type] then return end
-  if FO.protection.entity(entity) then return end
-  local edge, fluid, ports = task.edge
-  if edge then
-    fluid, ports = received_fuel(entity, edge)
-    if not fluid then return end
-  end
   local run, id = task.run or {}, entity.unit_number
+  if FO.protection.entity(entity) then
+    if id then run[id] = true end
+    return
+  end
+  local tank = entity_type == "storage-tank" and FO.tanks.is_tank(entity)
+  local edge, fluid, ports, content = task.edge
+  while edge do
+    fluid, ports = received_fuel(entity, edge)
+    if fluid then
+      if tank then break end
+      content = FO.fluids.measure(entity, edge.index, fluid)
+      if content and content.energy >= C.FUSE_MIN_ENERGY then break end
+    end
+    local other = edge.alternatives
+    if not other then
+      if id and run[id] == edge then run[id] = nil end
+      return
+    end
+    edge = table.remove(other, 1)
+    if other[1] then edge.alternatives = other end
+    run[id] = edge
+    task.edge, task.chain, task.cause = edge, edge.chain, edge.cause
+    if edge.due > game.tick then
+      FO.sched.schedule(edge.due - game.tick, task)
+      return
+    end
+  end
   if id then run[id] = true end
   local chain = task.chain or 0
-  if entity_type == "storage-tank" and FO.tanks.is_tank(entity) then
+  if tank then
     FO.tanks.ignite(entity, task.cause or { "flo-cause.fuse" }, run, chain)
     return
   end
 
-  local content = FO.fluids.measure(entity, edge and edge.index, fluid)
+  if not edge then content = FO.fluids.measure(entity) end
   if not content or content.energy < C.FUSE_MIN_ENERGY then return end
 
   local surface, pos = entity.surface, entity.position

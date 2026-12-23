@@ -8,7 +8,9 @@ Date: 2026-12-23
     - Register platform construction. Discard obsolete traps, blasts and hot spills after a surface clear. Retire armed ruin traps when a deleted chunk overlaps the ruin.
     - An already cooking ammunition store no longer needs a second ignition roll on death. Recheck fire protection before a queued explosion.
     - Activate fire protection only after withdrawing the standby charge. Allow for unfolding, turning and holding a jet before the next service. With a full charge, put out overflow targets immediately. Keep grouped aim points and recheck the dead zone after movement.
-    - Start one fuse incident in the demo and use the drained tank's surface for its delayed map link.
+    - Start one fuse incident in the demo and use the drained tank's surface for its delayed map link. Only ignite and drain its isolated gas charge, not a replacement fluid or a newly connected network.
+    - Keep a second incoming spark if the first route goes stale. Respect its own arrival time and receiving box without scheduling duplicate burns.
+    - Suppress a second explosion if damage callbacks kill the overheating tank. Recheck the tank's site and owner before killing it, and keep blast damage and ignition on the original surface.
   Optimizations:
     - Reuse the port list for the return check and onward spread. Skip visited targets before reading their fuel, and calculate fuse damage without reading radius settings or allocating a settings table.
     - Handle water jet hits through a dedicated event. Avoid position reads when no turret is active, inventory scans for protected pops and a temporary tank list for area dousing.

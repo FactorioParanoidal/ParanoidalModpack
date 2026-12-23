@@ -9,7 +9,7 @@ FO.core = M
 
 local processing = false -- true while our own explosion/fuse damages entities
 local active_fuse, active_depth -- incident and branch depth of synchronous chain reactions
-local silenced = nil      -- unit number of an entity we kill ourselves after its explosion (die())
+local silenced = nil      -- tank whose catastrophe already owns the blast, including damage callbacks
 
 ---Run fn with chain reactions queued instead of recursing.
 function M.guarded(fn, ...)
@@ -36,13 +36,16 @@ function M.guarded_fuse(run, depth, fn, ...)
   active_fuse, active_depth = previous, previous_depth
 end
 
----Kill an entity whose explosion was already handled: its on_entity_died must not explode it again
----(volatile contents would otherwise trigger a second explosion).
-function M.die_silently(entity)
-  if not entity.valid then return end
+-- Damage callbacks from the blast itself can kill its source before die().
+-- Keep the suppression scoped to that tank; all other deaths still propagate.
+function M.resolve_catastrophe(entity, rec)
   local previous = silenced
   silenced = entity.unit_number
-  entity.die()
+  M.run(rec, entity)
+  if entity.valid and entity.surface == rec.surface and entity.force == rec.force then
+    local p = entity.position
+    if p.x == rec.position.x and p.y == rec.position.y then entity.die() end
+  end
   silenced = previous
 end
 
@@ -304,7 +307,7 @@ function M.on_entity_damaged(event)
   local entity = event.entity
   if not entity.valid then return end
   if entity.type == "storage-tank" then
-    if FO.tanks.is_burning(entity) or not M.check_cooldown(entity.unit_number) then return end
+    if (silenced and entity.unit_number == silenced) or FO.tanks.is_burning(entity) or not M.check_cooldown(entity.unit_number) then return end
     FO.tanks.ignite(entity, M.cause_of(event))
   else
     FO.cook.start(entity)

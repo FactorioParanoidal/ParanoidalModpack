@@ -94,11 +94,13 @@ function M.damage_area(surface, position, radius, damage, force, damage_type, ex
     position = position, radius = radius, type = C.NO_HEALTH_TYPES, invert = true,
   }
   for _, nearby in pairs(found) do
-    if nearby.valid and nearby ~= exclude and nearby.health then
+    -- Earlier damage can synchronously transfer a later target to another surface.
+    if nearby.valid and nearby ~= exclude and nearby.surface == surface and nearby.health then
       local npos = nearby.position
       local dx, dy = npos.x - px, npos.y - py
       local amount = damage * (1 - math.sqrt(dx * dx + dy * dy) / radius)
       if amount > 0 then
+        if type(force) ~= "string" and not force.valid then force = "neutral" end
         nearby.damage(amount, force, damage_type)
       end
     end
@@ -112,7 +114,7 @@ function M.scan_hazards(surface, position, radius, exclude, ammo_only)
     position = position, radius = radius, type = ammo_only and AMMO_TYPES or HAZARD_TYPES,
   }
   for _, entity in pairs(found) do
-    if entity.valid and entity ~= exclude then
+    if entity.valid and entity ~= exclude and entity.surface == surface then
       if not ammo_only and entity.type == "storage-tank" then
         FO.tanks.ignite(entity, { "flo-cause.heat" })
       else
