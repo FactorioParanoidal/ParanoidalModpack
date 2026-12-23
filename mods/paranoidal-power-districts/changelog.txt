@@ -2,6 +2,8 @@
 Version: 0.2.1
 Date: 2026-11-12
   Features:
+    - Rotate a placed transformer with an empty cursor to exchange the two bushings without reversing power flow. Wires follow the same input and output; a wire out of reach cancels the turn.
+    - Keep the layout in blueprints and when replacing transformers along the T-40 to T-320 upgrade chain.
     - The transformer window splits measured output into direct load and transit, and shows the green child count and transit bonus for a working trunk.
     - Research Cascade power transmission after T-80 to supply two or more separate lower-tier districts. Trunks in the total-load green zone earn up to 3/4/5 % on transit based on the share of green districts earning a bonus. Direct load still qualifies separately.
     - Publishes get_managed_interval_event after 3600 consecutive controller-measured ticks in a working green-zone district with positive non-transit consumption and net saving. Invalid samples, bypasses, loops and discontinuities reset the interval; energy formulas are unchanged.
@@ -16,9 +18,8 @@ Date: 2026-11-12
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Graphics:
-    - New transformer art in the vanilla style: weathered steel tank, tall brown porcelain input bushing with a
-      grading ring on the left, short grey output bushing on the right, a warning sign at the input, flow chevrons
-      and a lamp at the output; the tier stripes keep the tier colours. New shadow, icons and technology icons.
+    - Both transformer layouts share the same shadow and tinted tier stripes. The tall brown bushing is always the input, the short grey one the output. The status lens and halo now use one sprite, including in tips.
+    - New weathered steel tank, shadow, icons and technology icons.
     - All PNGs recompressed with pingo (764 -> 461 KB): entity sprites -quality=75, icons, technology icons and
       thumbnail -quality=45, the status lamp, its halo, the shadow and the GUI pictures lossless.
   Changes:

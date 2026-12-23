@@ -62,16 +62,28 @@ local function matches(entity, x, y, w, force, ghost)
   if not entity.valid or entity.force ~= force or w.q and entity.quality.name ~= w.q then return false end
   local name = ghost and entity.ghost_name or entity.name
   local p = entity.position
-  return name == w.n and (w.t or (ghost and entity.ghost_type or entity.type) == (w.kind or "electric-pole"))
+  -- Upgrading a blueprint changes the entity name, not a neighbouring transformer's stored wire tag.
+  local compatible = name == w.n or (w.t and S.TIER_BY_NAME[w.n] and S.TIER_BY_NAME[name])
+  return compatible and (w.t or (ghost and entity.ghost_type or entity.type) == (w.kind or "electric-pole"))
     and math.abs(p.x - x) < 0.001 and math.abs(p.y - y) < 0.001
 end
 
 local function endpoint(e, x, y, w, ghost)
   local filter = { position = { x, y }, radius = 0.1, force = e.force }
-  if ghost then filter.type, filter.ghost_name = "entity-ghost", w.n else filter.name = w.n end
-  for _, part in ipairs(e.surface.find_entities_filtered(filter)) do
-    if matches(part, x, y, w, e.force, ghost) then return part end
+  if ghost then filter.type = "entity-ghost" end
+  if not w.t then
+    if ghost then filter.ghost_name = w.n else filter.name = w.n end
+  elseif not ghost then
+    filter.type = "constant-combinator"
   end
+  local found
+  for _, part in ipairs(e.surface.find_entities_filtered(filter)) do
+    if matches(part, x, y, w, e.force, ghost) then
+      if found then return nil end
+      found = part
+    end
+  end
+  return found
 end
 
 -- The copper connector of a built pole, or the selected bushing of a built transformer.

@@ -61,6 +61,7 @@ ui_dsp.set_hub({ open_transformer = ui_tr.open, schedule = schedule_dispatchers 
 
 local function on_tick(e)
   if storage.cloned_parts then clones.finish() end
+  if storage.ppd_replacements then build.expire_replacements() end
   -- The last removal can leave one chart frame after the normal scheduler goes idle.
   if not next(storage.tr) then
     if next(storage.emap) then map.clear_all() end
@@ -101,7 +102,8 @@ local function on_tick(e)
 end
 
 local function register_tick()
-  local active = machines_active() or storage.cloned_parts ~= nil or (storage.emap and next(storage.emap) ~= nil)
+  local active = machines_active() or storage.cloned_parts ~= nil or storage.ppd_replacements ~= nil
+    or (storage.emap and next(storage.emap) ~= nil)
   script.on_event(E.on_tick, active and on_tick or nil)
 end
 
@@ -192,7 +194,7 @@ local function on_built(e)
   if not (entity and entity.valid) then return end
   local name = entity.name
   if S.TIER_BY_NAME[name] then
-    local m = build.add_transformer(entity, e.tags)
+    local m = build.add_transformer(entity, e.tags, e)
     if m.bp_wires then
       bpwires.restore(m, m.bp_wires)
       m.bp_wires = nil
@@ -257,6 +259,9 @@ local function on_removed(e)
       -- the ghost left by the death gets the settings (on_post_entity_died)
       storage.dead[unit] = build.tags_of(m)
     end
+    if m and (e.name == E.on_player_mined_entity or e.name == E.on_robot_mined_entity) then
+      build.hold_replacement(m, e)
+    end
     build.remove_transformer(unit)
     retired(unit)
   elseif name == S.LOAD_BANK then
@@ -309,14 +314,26 @@ script.on_event(E.on_object_destroyed, function(e)
   storage.dead[id] = nil
 end)
 
--- 0.2.0 transformers do not rotate; a 0.1.0 one rotated before the update only gets its bushings put right
-script.on_event(E.on_player_rotated_entity, function(e)
-  local entity = e.entity
-  if entity and entity.valid and S.TIER_BY_NAME[entity.name] then
-    local m = storage.tr[entity.unit_number]
-    if m then build.relocate_poles(m) end
+-- R and Shift+R both exchange the bushings. Leave cursor items and blueprint rotation to the engine.
+local function rotate_transformer(event)
+  local player = game.get_player(event.player_index)
+  local selected = player and player.selected
+  if not (selected and selected.valid and selected.unit_number and player.is_cursor_empty()) then return end
+  local bush = storage.bush and storage.bush[selected.unit_number]
+  local m = storage.tr[bush and bush.u or selected.unit_number]
+  if not (m and m.e.valid and m.e.force == player.force and m.e.operable and player.can_reach_entity(m.e)) then return end
+  local group = player.permission_group
+  if group and not group.allows_action(defines.input_action.rotate_entity) then return end
+  local ok, reason = build.rotate(m)
+  if ok then
+    engine.update_marks(m)
+    player.play_sound({ path = "utility/rotated_medium", position = m.e.position })
+  else
+    player.create_local_flying_text({ text = { "ppd-flying." .. (reason or "cannot-rotate") }, create_at_cursor = true })
   end
-end)
+end
+script.on_event("ppd-rotate", rotate_transformer)
+script.on_event("ppd-reverse-rotate", rotate_transformer)
 
 -- Picker requests this native notification only for the final successful teleport;
 -- its separate custom notification must not run this reconciliation a second time.
@@ -654,8 +671,8 @@ remote.add_interface("ppd", {
       nominal = m.nominal, idle = m.idle, tap = m.tap, tap_auto = m.tap_auto, boosting = m.boosting, win = m.win,
       wout = m.wout, sum_out = m.sum_out, sum_saved = m.sum_saved, name = m.name,
       icon_in = m.icon_in ~= nil and m.icon_in.valid, icon_out = m.icon_out ~= nil and m.icon_out.valid,
-      lamp = m.lamp_lens ~= nil and m.lamp_lens.valid and m.lamp_lens.color or nil,
-      lamp_blink = m.lamp_lens ~= nil and m.lamp_lens.valid and m.lamp_lens.blink_interval or nil,
+      lamp = m.lamp_halo ~= nil and m.lamp_halo.valid and m.lamp_halo.color or nil,
+      lamp_blink = m.lamp_halo ~= nil and m.lamp_halo.valid and m.lamp_halo.blink_interval or nil,
       ein = m.ein and m.ein.valid and m.ein.energy, eout = m.eout and m.eout.valid and m.eout.energy,
       ein_limit = m.ein and m.ein.valid and m.ein.input_flow_limit,
       eout_limit = m.eout and m.eout.valid and m.eout.output_flow_limit }

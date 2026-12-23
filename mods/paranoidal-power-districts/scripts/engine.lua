@@ -625,8 +625,7 @@ function M.clear_signals(m)
 end
 
 -- Status lamp on the front (0.2.1): the colour of the status diode (green - all right, yellow - out of the green zone
--- or waiting, red - not working, blinking). A tinted lens over the unlit glass of the art, an additive halo and a
--- light at night; drawn once, recoloured on a status change. Render objects on the entity go with it.
+-- or waiting, red - not working, blinking). One tinted sprite and a night light, recoloured on status changes.
 local LAMP = {
   [DIODE.green] = { color = { 0.30, 1, 0.35 }, blink = 0 },
   [DIODE.yellow] = { color = { 1, 0.78, 0.12 }, blink = 0 },
@@ -638,13 +637,11 @@ local function lamp(m, status)
   if not (e and e.valid) then return end
   local l = LAMP[(M.STATUS[status] or M.STATUS.idle).diode] or LAMP[DIODE.yellow]
   local c = l.color
-  local halo_c = { c[1] * 0.55, c[2] * 0.55, c[3] * 0.55, 0.55 }
   local target = { entity = e, offset = S.LAMP }
-  local lens, halo, light = m.lamp_lens, m.lamp_halo, m.lamp_light
-  if not (lens and lens.valid) then
-    lens = rendering.draw_sprite({ sprite = "ppd-lamp-lens", target = target, surface = e.surface,
-      render_layer = "higher-object-under" })
-    m.lamp_lens = lens
+  local halo, light = m.lamp_halo, m.lamp_light
+  if m.lamp_lens then
+    if m.lamp_lens.valid then m.lamp_lens.destroy() end
+    m.lamp_lens = nil
   end
   if not (halo and halo.valid) then
     halo = rendering.draw_sprite({ sprite = "ppd-lamp-halo", target = target, surface = e.surface,
@@ -656,16 +653,17 @@ local function lamp(m, status)
       intensity = 0.8, minimum_darkness = 0.2 })
     m.lamp_light = light
   end
-  lens.color, halo.color, light.color = c, halo_c, c
-  lens.blink_interval, halo.blink_interval, light.blink_interval = l.blink, l.blink, l.blink
+  halo.color, light.color = c, c
+  halo.blink_interval, light.blink_interval = l.blink, l.blink
 end
 M.lamp = lamp
 
 local function set_status(m, status)
   if m.status == status then
     -- transformers of 0.2.0 saves and ones whose marks were rebuilt get the lamp on the next pass
-    if not (m.lamp_lens and m.lamp_lens.valid and m.lamp_halo and m.lamp_halo.valid
-      and m.lamp_light and m.lamp_light.valid) then lamp(m, status) end
+    if m.lamp_lens or not (m.lamp_halo and m.lamp_halo.valid and m.lamp_light and m.lamp_light.valid) then
+      lamp(m, status)
+    end
     return false
   end
   m.status = status

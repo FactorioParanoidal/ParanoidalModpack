@@ -186,11 +186,10 @@ function S.animate()
   end
 end
 
--- Status lamp as the mod draws it (scripts/engine.lua lamp()): its own lens and halo sprites over the glass
+-- Same combined status lamp as scripts/engine.lua.
 function S.lamp(entity)
   local target = {entity = entity, offset = K.lamp}
   return {
-    lens = rendering.draw_sprite{sprite = "ppd-lamp-lens", target = target, surface = surface, render_layer = "higher-object-under"},
     halo = rendering.draw_sprite{sprite = "ppd-lamp-halo", target = target, surface = surface, render_layer = "higher-object-under"},
   }
 end
@@ -199,10 +198,7 @@ function S.set_lamp(l, status)
   if l.diode == diode then return end
   l.diode = diode
   local spec = K.lamp_color[diode]
-  local c = spec.color
-  l.lens.color = c
-  l.halo.color = {c[1] * 0.55, c[2] * 0.55, c[3] * 0.55, 0.55}
-  l.lens.blink_interval = spec.blink
+  l.halo.color = spec.color
   l.halo.blink_interval = spec.blink
 end
 function S.status_color(status) return (K.status[status] or K.status.idle).color end

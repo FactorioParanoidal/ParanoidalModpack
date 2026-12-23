@@ -8,8 +8,6 @@ local M = {}
 local D = defines.direction
 local copper = defines.wire_connector_id.pole_copper
 
--- 0.2.0: one fixed layout (the transformer does not rotate): input = tall bushing on the left, output = right
-
 local SEC_OUT = defines.electric_interface_mode.secondary_output
 local MODES = {
   [1] = defines.electric_interface_mode.primary_input,
@@ -224,12 +222,17 @@ function M.apply_priority(m)
   end
 end
 
-local function make(surface, name, pos, force)
-  local e = surface.create_entity({ name = name, position = pos, force = force, create_build_effect_smoke = false })
+local function make(surface, name, pos, force, quality)
+  local e = surface.create_entity({ name = name, position = pos, force = force, quality = quality, create_build_effect_smoke = false })
   if e then
     e.destructible = false
   end
   return e
+end
+
+local function bushing(e, input, reversed, quality)
+  local tip = input and (reversed and S.TIP_IN_R or S.TIP_IN) or (reversed and S.TIP_OUT_R or S.TIP_OUT)
+  return make(e.surface, input and S.POLE_IN or S.POLE_OUT, offset(e.position, tip), e.force, quality)
 end
 
 -- create whatever hidden part is missing; returns true when all parts are valid
@@ -241,12 +244,12 @@ function M.ensure_parts(m)
   -- a recreated bushing loses its "plug here" icon with it: m.win/m.wout = nil makes the next check redraw it
   if not (m.pin and m.pin.valid) then
     if storage.bush and m.pin_unit then storage.bush[m.pin_unit] = nil end
-    m.pin = make(surface, S.POLE_IN, offset(pos, S.TIP_IN), force)
+    m.pin = bushing(e, true, e.direction == D.south, e.quality)
     m.win = nil
   end
   if not (m.pout and m.pout.valid) then
     if storage.bush and m.pout_unit then storage.bush[m.pout_unit] = nil end
-    m.pout = make(surface, S.POLE_OUT, offset(pos, S.TIP_OUT), force)
+    m.pout = bushing(e, false, e.direction == D.south, e.quality)
     m.wout = nil
   end
   local alt
@@ -352,11 +355,52 @@ local function apply_tags(m, tags)
 end
 
 function M.tags_of(m)
-  return { ppd = { name = m.name, color = m.color, prio = m.prio, can_shed = m.can_shed, reserve = m.reserve,
+  return { ppd = { reversed = m.e.direction == D.south, name = m.name, color = m.color, prio = m.prio,
+    can_shed = m.can_shed, reserve = m.reserve,
     guard = m.guard, msg = m.msg, sig = m.sig, cond = m.cond, tap = m.tap, tap_auto = m.tap_auto } }
 end
 
-function M.add_transformer(entity, tags)
+-- A fast replacement mines the old body and builds the new one in the same tick. Keep the actual
+-- player terminals (including their wires) for that actor and tile only; the private links die with the old room.
+function M.hold_replacement(m, event)
+  local e = m.e
+  -- The last item may already have left the cursor. Match the actual build, not the held stack.
+  local target = e.get_upgrade_target()
+  if target and not S.TIER_BY_NAME[target.name] then return end
+  if not (event.player_index or event.robot) or e.to_be_deconstructed() then return end
+  local rows = storage.ppd_replacements or {}
+  rows[#rows + 1] = { tick = event.tick, player = event.player_index, robot = event.robot,
+    surface = e.surface, force = e.force, pos = e.position, from = e.name, to = target and target.name, tags = M.tags_of(m),
+    pin = m.pin, pout = m.pout }
+  storage.ppd_replacements = rows
+  m.pin, m.pout = nil, nil
+end
+
+local function take_replacement(entity, event)
+  local rows = storage.ppd_replacements
+  if not (rows and event and event.tick) then return end
+  local p = entity.position
+  for i, row in ipairs(rows) do
+    if row.tick == event.tick and row.player == event.player_index and row.robot == event.robot
+      and row.from ~= entity.name and (not row.to or row.to == entity.name)
+      and row.surface == entity.surface and row.force == entity.force
+      and row.pos.x == p.x and row.pos.y == p.y then
+      table.remove(rows, i)
+      if #rows == 0 then storage.ppd_replacements = nil end
+      return row
+    end
+  end
+end
+
+function M.expire_replacements()
+  for _, row in ipairs(storage.ppd_replacements) do
+    if row.pin and row.pin.valid then row.pin.destroy() end
+    if row.pout and row.pout.valid then row.pout.destroy() end
+  end
+  storage.ppd_replacements = nil
+end
+
+function M.add_transformer(entity, tags, event)
   local tier = S.TIER_BY_NAME[entity.name]
   local unit = entity.unit_number
   if storage.tr[unit] then return storage.tr[unit] end
@@ -368,6 +412,18 @@ function M.add_transformer(entity, tags)
     lo = 0, lt = game.tick, avg = 0, ld = 0, take = 0, saved = 0, status = "idle", since = game.tick,
     h5 = {}, h60 = {}, h600 = {}, hacc = 0, hdt = 0, hn = 0,
   }
+  local replacement = take_replacement(entity, event)
+  if replacement then
+    m.pin, m.pout = replacement.pin, replacement.pout
+    tags = replacement.tags
+  end
+  -- The body cannot be quarter-turned. A blueprint may omit the direction of a non-rotatable prototype.
+  local tag = tags and tags.ppd
+  if type(tag) == "table" and type(tag.reversed) == "boolean" then
+    entity.direction = tag.reversed and D.south or D.north
+  elseif entity.direction ~= D.south then
+    entity.direction = D.north
+  end
   apply_tags(m, tags)
   storage.tr[unit] = m
   storage.order_dirty = true
@@ -392,6 +448,61 @@ function M.register_bushings(m)
     m.pout_unit = m.pout.unit_number
     storage.bush[m.pout_unit] = { u = m.unit, s = "o" }
   end
+end
+
+-- Keep both original poles live until *every* new connection has succeeded. Reuse the exact remote
+-- connector, not just its owner (a switch has two), and include ghost wires and private script links.
+local function copy_connections(m, old, new)
+  for id, source in pairs(old.get_wire_connectors(false)) do
+    local dest = new.get_wire_connector(id, true)
+    if not dest then return false end
+    for _, wire in pairs(source.connections) do
+      local target = wire.target
+      local origin = wire.origin or defines.wire_origin.player
+      if not target.valid or target.owner == m.pin or target.owner == m.pout then return false end
+      local check = origin == defines.wire_origin.player
+      if check and not dest.can_wire_reach(target) then return false, "wire-reach" end
+      if not dest.connect_to(target, check, origin) then return false end
+    end
+  end
+  return true
+end
+
+function M.rotate(m)
+  local e, pin, pout = m.e, m.pin, m.pout
+  if not (pin and pin.valid and pout and pout.valid and m.ain and m.ain.valid and m.aout and m.aout.valid) then
+    return false
+  end
+  local reversed = e.direction ~= D.south
+  local next_in, next_out
+  local success, ok, reason = pcall(function()
+    next_in = bushing(e, true, reversed, pin.quality)
+    next_out = bushing(e, false, reversed, pout.quality)
+    if not (next_in and next_out) then return false end
+    local copied, why = copy_connections(m, pin, next_in)
+    if not copied then return false, why end
+    copied, why = copy_connections(m, pout, next_out)
+    if not copied then return false, why end
+    local direction = reversed and D.south or D.north
+    e.direction = direction
+    return e.direction == direction
+  end)
+  if not (success and ok) then
+    if next_in and next_in.valid then next_in.destroy() end
+    if next_out and next_out.valid then next_out.destroy() end
+    if not success then log("ppd: rotation cancelled: " .. tostring(ok)) end
+    return false, reason
+  end
+  storage.bush[pin.unit_number], storage.bush[pout.unit_number] = nil, nil
+  m.pin, m.pout = next_in, next_out
+  M.register_bushings(m)
+  pin.destroy()
+  pout.destroy()
+  M.check_links(m)
+  m.win, m.wout = nil, nil
+  storage.topo_dirty = true
+  storage.next_plan = math.min(storage.next_plan, game.tick + 1)
+  return true
 end
 
 function M.destroy_parts(m)
@@ -442,8 +553,7 @@ function M.migrate_layout(m)
   M.relocate_poles(m)
 end
 
--- put the bushing poles where the current layout has them and keep the player's wires
--- (0.1.0 transformers rotated and had other tips; also used if an old transformer still gets rotated)
+-- Legacy migration only. Live rotation must not destroy the originals before checking the new wires.
 function M.relocate_poles(m)
   local saved = {}
   for _, k in ipairs({ "pin", "pout" }) do
