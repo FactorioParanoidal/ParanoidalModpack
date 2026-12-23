@@ -1,4 +1,5 @@
 angelsmods.functions.make_void("clowns-water-radioactive-waste", "water")
-clowns.functions.add_to_table("clowns-centrifuging-20pc-ore",{type = "item", name = "angels-uranium-234", amount = 1, independent_probability = 0.000055},"res")
---update angels nuclear cells
-clowns.functions.replace_ing("angels-advanced-mixed-oxide-reprocessing","uranium-235","35pc-uranium","res")
+-- Both first-grade recipes own their isotope roll at registration.
+-- Keep the existing roll on the mixed-oxide byproduct; change only its name.
+local grades = require("prototypes.nuclear.grades")
+clowns.functions.replace_ing("angels-advanced-mixed-oxide-reprocessing", "uranium-235", grades[2].item, "res")

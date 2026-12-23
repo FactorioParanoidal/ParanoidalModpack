@@ -9,8 +9,7 @@
       ingredients = {
         {type="item",name="angels-thorium-ore", amount=10}
       },
-      icon = "__paranoidal-clowns__/graphics/nuclear/icons/thorium-processing.png",
-      icon_size = 32,
+      -- Use the product icon; this recipe has one result.
       crafting_machine_tint =
       {
         primary = {r = 1, g = 1, b = 0}, -- thorium
@@ -35,8 +34,8 @@
         {type="item", name="angels-plutonium-239", amount=2},
         {type="item", name="angels-thorium-232", amount=2}
       },
-      icon = "__paranoidal-clowns__/graphics/nuclear/icons/thorium-nuclear-fuel-mixed-oxide.png",
-      icon_size = 32,
+      icon = "__paranoidal-clowns__/graphics/nuclear/technology/mixed-oxide.png",
+      icon_size = 128,
       subgroup = "clowns-nuclear-cells",
       order = "d-b",
       results =
@@ -102,11 +101,11 @@
       enabled = false,
       ingredients = {
         {type="item", name="clowns-solid-thorium-salt",amount=13},
-        {type="fluid",name="angels-liquid-naphtha",amount=200}
+        {type="fluid",name="angels-liquid-naphtha",amount=200,ignored_by_stats=200}
       },
       results = {
         {type="item", name="angels-thorium-232",amount=9},
-        {type="fluid",name="angels-liquid-naphtha",amount=200},
+        {type="fluid",name="angels-liquid-naphtha",amount=200,ignored_by_stats=200,ignored_by_productivity=200},
         {type="item", name="angels-slag",amount=4}
       },
       main_product = "angels-thorium-232",

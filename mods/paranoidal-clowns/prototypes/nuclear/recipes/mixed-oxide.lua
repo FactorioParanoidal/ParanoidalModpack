@@ -10,8 +10,8 @@ data:extend(
 			{type="item",name="iron-plate", amount=2},
 			{type="item",name="uranium-238", amount=2},
 		},
-		icon = "__paranoidal-clowns__/graphics/nuclear/icons/nuclear-fuel-mixed-oxide.png",
-		icon_size = 32,
+		icon = "__paranoidal-clowns__/graphics/nuclear/technology/mixed-oxide.png",
+		icon_size = 128,
 		subgroup = "clowns-nuclear-cells",
 		order = "d-a",
 		results =

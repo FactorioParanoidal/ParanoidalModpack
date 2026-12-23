@@ -1,17 +1,12 @@
 --------------------------------------------------------------------------------------------------
 -- START WITH THE "SEGMENTED" EXPLOSION PARTS
 --------------------------------------------------------------------------------------------------
-local explosion_animations = require("__base__.prototypes.entity.explosion-animations")
-local smoke_animations = require("__base__.prototypes.entity.smoke-animations")
-local smoke_animations = require("__base__.prototypes.entity.smoke-animations")
-local sounds = require("__base__.prototypes.entity.sounds")
+require("__base__.prototypes.entity.explosion-animations")
+require("__base__.prototypes.entity.smoke-animations")
+require("__base__.prototypes.entity.sounds")
 -- regular nuke setting
-local max_nuke_shockwave_movement_distance_deviation = 2
-local max_nuke_shockwave_movement_distance = 19 + max_nuke_shockwave_movement_distance_deviation / 6
 local nuke_shockwave_starting_speed_deviation = 0.075
 -- thermonuke setting
-local max_thermonuke_shockwave_movement_distance_deviation = 10
-local max_thermonuke_shockwave_movement_distance = 25 + max_thermonuke_shockwave_movement_distance_deviation / 6
 local thermonuke_shockwave_starting_speed_deviation = 0.075
 
 local size_up=1.4 --1.6 was a tad big :D

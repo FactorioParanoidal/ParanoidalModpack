@@ -39,10 +39,8 @@ local ordering_fix = {
   --fuels
 }
 for name, props in pairs(ordering_fix) do
-  --if data.raw["recipe"][name] then --need to always check they exist
-  data.raw["recipe"][name].subgroup = props.subgroup
-  data.raw["recipe"][name].order = props.order
-  --end
+  local recipe = data.raw.recipe[name]
+  if recipe then recipe.subgroup, recipe.order = props.subgroup, props.order end
 end
 --Recipe Plate updates - cells
 if mods["bobplates"] then
