@@ -6,7 +6,9 @@ local Equipment = {}
 ---@return LuaInventory
 function Equipment.Init(default)
     local equipment = game.create_inventory(1)
-    Equipment.Set(equipment, default)
+    if not Equipment.Set(equipment, default) then
+        log("Blueprint Sandboxes: default equipment was not imported; a replacement can be selected in lab properties")
+    end
     return equipment
 end
 
@@ -22,6 +24,11 @@ local function import_single(value, target)
 end
 
 function Equipment.IsSingleBlueprint(value) return import_single(value) end
+
+function Equipment.SetCursor(cursor, value)
+    if not cursor.valid or cursor.valid_for_read or type(value) ~= "string" then return false end
+    return import_single(value, cursor)
+end
 
 -- Updates the default equipment Blueprint(s)
 ---@param equipment LuaInventory
@@ -44,57 +51,62 @@ is inverted, so it may break in the future if that API changes.
 ---@param surface LuaSurface
 ---@param forceName ForceID
 function Equipment.Place(stack, surface, forceName)
-    if stack.is_blueprint then
-        Equipment.Prepare(stack, surface)
-        Equipment.BuildBlueprint(stack, surface, forceName)
-        return true
+    local inventory, owner = Lab.GetEquipmentInventory(surface)
+    if not inventory or inventory[1] ~= stack then return false end
+    local revision, epoch, force = owner.equipmentRevision, owner.orderEpoch, game.forces[forceName]
+    local generation = (owner.equipmentGeneration or 0) + 1
+    owner.equipmentGeneration = generation
+    -- Both chunk generation and tile placement may trigger a reset, a force
+    -- transfer or an edit in the same blueprint slot.
+    local function stillOwned()
+        local current, data = Lab.GetEquipmentInventory(surface)
+        return current == inventory and data == owner and data.orderEpoch == epoch and data.equipmentRevision == revision
+            and data.equipmentGeneration == generation and stack.valid and stack.valid_for_read
+            and force and force.valid and game.forces[forceName] == force
+            and (Isolation.IsFull() and data.sandboxForceName or data.forceName) == forceName
     end
+    if not stillOwned() then return false end
+    local tiles = stack.get_blueprint_tiles()
+    local hasEntities = Equipment.Prepare(stack, surface, tiles)
+    if not stillOwned() then return false end
+    return Equipment.BuildBlueprint(stack, surface, forceName, tiles, stillOwned, hasEntities)
 end
 
 -- Prepares a Surface for an Equipment Blueprint
 ---@param stack LuaItemStack
 ---@param surface LuaSurface
-function Equipment.Prepare(stack, surface)
-    -- We need to know how many Chunks must be generated to fit this Blueprint
-    local radius = 0
-    ---@param thing BlueprintEntity | Tile
-    local function updateRadius(thing)
-        local x = math.abs(thing.position.x)
-        local y = math.abs(thing.position.y)
-        radius = math.max(radius, x, y)
+function Equipment.Prepare(stack, surface, tiles)
+    -- A single far-away tile must not generate the square from the origin to it.
+    -- Keep a margin around each occupied chunk, including the arrival point.
+    local requested = {}
+    local function request(p)
+        local x, y = math.floor(p.x / 32), math.floor(p.y / 32)
+        local row = requested[y]
+        if not row then row = {}; requested[y] = row end
+        if row[x] then return end
+        row[x] = true
+        surface.request_to_generate_chunks(p, 1)
     end
+    request{x = 0, y = 0}
     local entities = stack.get_blueprint_entities()
-    local tiles = stack.get_blueprint_tiles()
-    if entities then
-        for _, thing in pairs(entities) do
-            updateRadius(thing)
-        end
-    end
-    if tiles then
-        for _, thing in pairs(tiles) do
-            updateRadius(thing)
-        end
-    end
-
-    -- Then, we can forcefully generate the necessary Chunks
-    local chunkRadius = 1 + math.ceil(radius / 32)
-    surface.request_to_generate_chunks({ x = 0, y = 0 }, chunkRadius)
+    for _, entity in ipairs(entities or {}) do request(entity.position) end
+    for _, tile in ipairs(tiles or {}) do request(tile.position) end
     surface.force_generate_chunk_requests()
+    return entities ~= nil and #entities > 0
 end
 
 -- Applies an Equipment Blueprint to a Surface
 ---@param stack LuaItemStack
 ---@param surface LuaSurface
 ---@param forceName ForceID
-function Equipment.BuildBlueprint(stack, surface, forceName)
-    -- Then, place the Tiles ourselves since it might prevent placing the Blueprint
-    local tiles = stack.get_blueprint_tiles()
+function Equipment.BuildBlueprint(stack, surface, forceName, tiles, stillOwned, hasEntities)
     if tiles then
         surface.set_tiles(tiles, true, true, true, true)
+        if not stillOwned() then return false end
     end
 
     -- Finally, we can place the Blueprint
-    stack.build_blueprint({
+    local created = stack.build_blueprint({
         surface = surface.name,
         force = forceName,
         position = { 0, 0 },
@@ -103,12 +115,14 @@ function Equipment.BuildBlueprint(stack, surface, forceName)
         raise_built = true,
     })
 
-    -- Since we may have changed the ghosts into real entities, we need to simply count entities
-    local surfaceEntityCount = surface.count_entities_filtered({})
-    local blueprintEntityCount = stack.get_blueprint_entity_count()
-    if surfaceEntityCount ~= blueprintEntityCount then
-        log("Surface has " .. surfaceEntityCount .. " entities, Blueprint wanted " .. blueprintEntityCount .. " entities")
+    -- Instant builders can invalidate every returned ghost. Only an empty list
+    -- means that no entity placement was reported. Never replay a partial build.
+    if not stillOwned() then return false end
+    if hasEntities and not next(created) then
+        log("Blueprint Sandboxes: no equipment ghosts reported for " .. surface.name)
+        return false
     end
+    return true
 end
 
 return Equipment

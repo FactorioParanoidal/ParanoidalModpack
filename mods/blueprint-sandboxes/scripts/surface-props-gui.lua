@@ -29,6 +29,7 @@ SurfacePropsGUI.cancel = SurfacePropsGUI.pfx .. "cancel"
 SurfacePropsGUI.confirm = SurfacePropsGUI.pfx .. "confirm"
 
 function SurfacePropsGUI.InitPresets()
+    SurfacePropsGUI.propertyPresets = {}
     local function addPropertyValues(preset, source)
         for propId, prop in pairs(prototypes.surface_property) do
             if not SurfacePropsGUI.propertiesWithNoRuntimeEffect[propId] then
@@ -79,10 +80,25 @@ end
 
 ---@param player LuaPlayer
 function SurfacePropsGUI.IsOpen(player)
-    if player.gui.screen[SurfacePropsGUI.name] then
-        return true
-    end
-    return false
+    return player and player.valid and player.gui.screen[SurfacePropsGUI.name] ~= nil
+end
+
+-- FindByName is for our own tree. A GUI event may be raised by any mod and
+-- can survive a controller switch, so names alone are not authorization.
+local function owns(player, element)
+    if not (SurfacePropsGUI.IsOpen(player) and element and element.valid) then return false end
+    local frame = player.gui.screen[SurfacePropsGUI.name]
+    if player.opened ~= frame then return false end
+    local node = element
+    while node and node ~= frame do node = node.parent end
+    return node == frame
+end
+
+local function active_lab(player, frame)
+    local surface, tags = player.surface, frame.tags
+    if tags.surface_index ~= surface.index or not Lab.GetActorRole(player, surface) then return end
+    local lab = Lab.Registered(surface)
+    if lab and tags.force == lab.forceName and tags.sandbox_force == lab.sandboxForceName then return lab end
 end
 
 ---@param pane LuaGuiElement
@@ -113,15 +129,14 @@ local function AddDayNightTab(pane, surface)
         state = surface.freeze_daytime,
     }
 
-    daylightFlow.add {
-        type = "slider",
-        name = SurfacePropsGUI.daytimeSlider,
-        value = surface.daytime,
-        minimum_value = 0.5,
-        maximum_value = 0.975,
-        value_step = 0.025,
-        style = "notched_slider",
-    }.style.horizontally_stretchable = true
+    local slider = daylightFlow.add {
+        type = "slider", name = SurfacePropsGUI.daytimeSlider,
+        value = math.min(surface.daytime, 0.975), minimum_value = 0,
+        maximum_value = 0.975, value_step = 0.025, style = "notched_slider",
+    }
+    slider.style.horizontally_stretchable = true
+    -- Keep the live clock (including values between notches) until the user actually moves the slider.
+    slider.tags = {initial = slider.slider_value}
 
     pane.add_tab(tab, innerFrame)
 end
@@ -167,6 +182,7 @@ local function AddSurfacePropertiesTab(pane, surface)
     planetPresetFlow.add {
         type = "sprite-button",
         name = SurfacePropsGUI.propertyPresetReset,
+        enabled = false,
         tooltip = { "gui-description." .. SurfacePropsGUI.propertyPresetReset },
         style = "tool_button_red",
         sprite = "utility/reset",
@@ -212,13 +228,14 @@ local function AddSurfacePropertiesTab(pane, surface)
                 text = tostring(surface.get_property(propId)),
                 numeric = true,
                 allow_decimal = true,
+                allow_negative = true,
                 style = "short_number_textfield",
                 tags = { [SurfacePropsGUI.propertyTag] = propId }
             }
 
             propertiesTable.add {
                 type = "label",
-                caption = { "surface-property-unit." .. propId, "" },
+                caption = {prop.localised_unit_key, ""},
             }
         end
     end
@@ -291,11 +308,14 @@ function SurfacePropsGUI.Init(player)
 
     local surface = player.surface
     if not Lab.GetActorRole(player, surface) then return end
+    local lab = Lab.Registered(surface)
+    if not lab then return end
 
     local frame = player.gui.screen.add {
         type = "frame",
         name = SurfacePropsGUI.name,
-        tags = { surface_index = surface.index, revision = storage.labSurfaces[surface.name].editRevision or 0 },
+        tags = {surface_index = surface.index, revision = lab.editRevision or 0,
+            equipment_revision = lab.equipmentRevision or 0, force = lab.forceName, sandbox_force = lab.sandboxForceName},
         caption = { "gui." .. SurfacePropsGUI.name },
         visible = true,
         direction = "vertical",
@@ -341,6 +361,7 @@ function SurfacePropsGUI.Init(player)
         tags = { action = SurfacePropsGUI.confirm },
     }
 
+    frame.auto_center = true
     player.opened = frame
 end
 
@@ -384,8 +405,9 @@ function SurfacePropsGUI.LoadPreset(player)
         return
     end
 
-    local planetIndex = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.propertyPresetDropDown).selected_index
-    if not planetIndex then
+    local selector = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.propertyPresetDropDown)
+    local planetIndex = selector and selector.selected_index
+    if not planetIndex or planetIndex == 0 then
         log("Cannot import Surface Properties without a selected preset")
         return
     end
@@ -400,7 +422,7 @@ function SurfacePropsGUI.LoadPreset(player)
         local propId = child.tags[SurfacePropsGUI.propertyTag] --[[@as string]]
         if propId then
             local presetPropValue = preset.propValues[propId]
-            child.text = tostring(presetPropValue)
+            if presetPropValue ~= nil then child.text = tostring(presetPropValue) end
         end
     end
 end
@@ -414,8 +436,10 @@ function SurfacePropsGUI.Apply(player)
 
     local sandboxSurface = player.surface
     local frame = player.gui.screen[SurfacePropsGUI.name]
-    if frame.tags.surface_index ~= sandboxSurface.index or not Lab.GetActorRole(player, sandboxSurface) then
-        log("Cannot apply Surface Properties outside the registered Lab that opened the dialog")
+    if player.opened ~= frame then return false end
+    local lab = active_lab(player, frame)
+    if not lab then
+        player.print({"messages.sandbox-lab-properties-stale"})
         return
     end
 
@@ -429,39 +453,79 @@ function SurfacePropsGUI.Apply(player)
     local equipmentString = equipment.tags[SurfacePropsGUI.equipmentBlueprintTag]
     if type(equipmentString) ~= "string" then return end
 
-    local lab = storage.labSurfaces[sandboxSurface.name]
-    if frame.tags.revision ~= (lab.editRevision or 0) then
-        player.print({"messages.sandbox-lab-properties-stale"}); return
+    if frame.tags.revision ~= (lab.editRevision or 0) or frame.tags.equipment_revision ~= (lab.equipmentRevision or 0) then
+        -- Keep the fields available for copying but never replay them over a
+        -- newer revision on a second click or a confirm hotkey.
+        player.print({"messages.sandbox-lab-properties-stale"})
+        local confirm = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.confirm)
+        if confirm then confirm.enabled = false; confirm.tooltip = {"messages.sandbox-lab-properties-stale"} end
+        return false
     end
-    if equipmentString ~= Lab.GetEquipmentBlueprint(sandboxSurface) and not Lab.SetEquipmentBlueprint(sandboxSurface, equipmentString) then
-        player.print({"messages.sandbox-equipment-single"}); return
-    end
-    lab.editRevision = (lab.editRevision or 0) + 1
-    sandboxSurface.freeze_daytime = forcedDay.state
-    sandboxSurface.daytime = daytime.slider_value
-    sandboxSurface.ignore_surface_conditions = ignoreConditions.state
-    for _, child in pairs(propertiesTable.children) do
-        local propId = child.tags[SurfacePropsGUI.propertyTag] --[[@as string]]
-        if propId then
-            local propValue = tonumber(child.text)
-            if propValue ~= nil then
-                sandboxSurface.set_property(propId, propValue)
+    -- Validate every field before changing either the blueprint or the surface.
+    local values = {}
+    for _, child in ipairs(propertiesTable.children) do
+        local id = child.tags[SurfacePropsGUI.propertyTag]
+        if id then
+            local value = tonumber(child.text)
+            if not value or value ~= value or math.abs(value) == math.huge then
+                player.print{"messages.sandbox-invalid-property", prototypes.surface_property[id].localised_name}
+                child.focus()
+                return false
             end
+            if value ~= sandboxSurface.get_property(id) then values[id] = value end
         end
     end
-
-    if globalElectric.state then
-        sandboxSurface.create_global_electric_network()
-    else
-        sandboxSurface.destroy_global_electric_network()
+    local missing = not Lab.GetEquipmentInventory(sandboxSurface)
+    local changeEquipment = missing or equipmentString ~= Lab.GetEquipmentBlueprint(sandboxSurface)
+    local freeze, ignore, electric = forcedDay.state, ignoreConditions.state, globalElectric.state
+    local clock = daytime.slider_value ~= daytime.tags.initial and daytime.slider_value or nil
+    if not changeEquipment and not next(values) and not clock and freeze == sandboxSurface.freeze_daytime
+        and ignore == sandboxSurface.ignore_surface_conditions and electric == sandboxSurface.has_global_electric_network then
+        return true -- a read-only visit must not invalidate another player's draft
     end
+    if changeEquipment and not Lab.SetEquipmentBlueprint(sandboxSurface, equipmentString) then
+        player.print({"messages.sandbox-equipment-single"}); return false
+    end
+    lab.editRevision = (lab.editRevision or 0) + 1
+    if sandboxSurface.freeze_daytime ~= freeze then sandboxSurface.freeze_daytime = freeze end
+    if clock then sandboxSurface.daytime = clock end
+    if sandboxSurface.ignore_surface_conditions ~= ignore then sandboxSurface.ignore_surface_conditions = ignore end
+    for id, value in pairs(values) do sandboxSurface.set_property(id, value) end
+    if electric ~= sandboxSurface.has_global_electric_network then
+        if electric then sandboxSurface.create_global_electric_network()
+        else sandboxSurface.destroy_global_electric_network() end
+    end
+    if missing and sandboxSurface.valid then
+        for _, viewer in pairs(game.connected_players) do
+            if viewer.surface == sandboxSurface then ToggleGUI.Update(viewer) end
+        end
+    end
+    return true
+end
 
+function SurfacePropsGUI.Confirm(player, sound)
+    if not SurfacePropsGUI.IsOpen(player) then return end
+    local frame = player.gui.screen[SurfacePropsGUI.name]
+    if player.opened ~= frame then return end
+    local result = SurfacePropsGUI.Apply(player)
+    if result == false or not player.valid or not frame.valid then return end
+    if result and sound then player.play_sound{path = "utility/confirm"} end
+    frame.destroy()
+end
+
+function SurfacePropsGUI.OnClosed(event)
+    local frame = event.element
+    if frame and frame.valid and frame.name == SurfacePropsGUI.name then
+        local player = game.get_player(event.player_index)
+        if player and player.gui.screen[SurfacePropsGUI.name] == frame then frame.destroy() end
+    end
 end
 
 ---@param event EventData.on_gui_selection_state_changed
 function SurfacePropsGUI.OnGuiDropdown(event)
     local player = game.players[event.player_index]
-    if event.element.name == SurfacePropsGUI.propertyPresetDropDown then
+    if event.element.name == SurfacePropsGUI.propertyPresetDropDown and owns(player, event.element) then
+        if not active_lab(player, player.gui.screen[SurfacePropsGUI.name]) then return end
         SurfacePropsGUI.LoadPreset(player)
         local reset = SurfacePropsGUI.FindByName(player, SurfacePropsGUI.propertyPresetReset)
         if reset and reset.enabled == false then
@@ -473,20 +537,25 @@ end
 ---@param event EventData.on_gui_click
 function SurfacePropsGUI.OnGuiClick(event)
     local player = game.players[event.player_index]
+    if not owns(player, event.element) then return false end
     if event.element.name == SurfacePropsGUI.cancel then
         SurfacePropsGUI.Destroy(player)
+        return true
     elseif event.element.name == SurfacePropsGUI.confirm then
-        SurfacePropsGUI.Apply(player)
-        SurfacePropsGUI.Destroy(player)
+        SurfacePropsGUI.Confirm(player)
+        return true
     elseif event.element.name == SurfacePropsGUI.propertyPresetReset then
-        SurfacePropsGUI.LoadPreset(player)
+        if active_lab(player, player.gui.screen[SurfacePropsGUI.name]) then SurfacePropsGUI.LoadPreset(player) end
+        return true
     elseif event.element.name == SurfacePropsGUI.equipmentBlueprintInput then
+        if not active_lab(player, player.gui.screen[SurfacePropsGUI.name]) then return true end
         if event.button == defines.mouse_button_type.right then
             event.element.tags = { [SurfacePropsGUI.equipmentBlueprintTag] = Lab.equipmentString }
             event.element.toggled = false
         else
-            local held = player.cursor_stack
-            if held and held.valid_for_read and held.is_blueprint_book then
+            local held, record = player.cursor_stack, player.cursor_record
+            if (held and held.valid_for_read and held.is_blueprint_book)
+                or (record and record.valid and record.type == "blueprint-book") then
                 player.print({"messages.sandbox-equipment-single"}); return true
             end
             local blueprintString = Inventory.GetCursorBlueprintString(player)
@@ -496,10 +565,13 @@ function SurfacePropsGUI.OnGuiClick(event)
                 end
                 event.element.tags = { [SurfacePropsGUI.equipmentBlueprintTag] = blueprintString }
                 event.element.toggled = blueprintString ~= Lab.equipmentString
-            elseif not player.is_cursor_blueprint() and Inventory.WasCursorSafelyCleared(player) then
+            elseif player.is_cursor_empty() and held and held.valid then
                 local equipmentString = event.element.tags[SurfacePropsGUI.equipmentBlueprintTag]
-                player.cursor_stack.import_stack(equipmentString)
-                player.cursor_stack_temporary = true
+                if Equipment.SetCursor(held, equipmentString) and player.valid and held.valid and held.valid_for_read then
+                    player.cursor_stack_temporary = true
+                else
+                    if player.valid then player.print({"messages.sandbox-equipment-single"}) end
+                end
             end
         end
         return true

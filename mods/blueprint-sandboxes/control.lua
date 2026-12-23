@@ -1,7 +1,6 @@
 -- Required by basically everything immediately
 BPSB = require("scripts.bpsb")
 Settings = require("scripts.settings")
-Debug = require("scripts.debug")
 Queue = require("scripts.queue")
 
 -- Required by some
@@ -51,7 +50,9 @@ script.on_event(defines.events.on_player_created, function(event)
 end)
 
 script.on_event(defines.events.on_player_joined_game, function(event)
-    BaseAlerts.Refresh(game.get_player(event.player_index))
+    local player = game.get_player(event.player_index)
+    BaseAlerts.Refresh(player)
+    Sandbox.ReturnPendingInventory(player)
 end)
 
 script.on_event(defines.events.on_player_left_game, function(event)
@@ -67,12 +68,7 @@ script.on_event(defines.events.on_player_removed, function(event)
     if playerData.sandboxInventory then
         playerData.sandboxInventory.destroy()
     end
-    if playerData.preSandboxInventory then
-        playerData.preSandboxInventory.destroy()
-    end
-    for _, backup in ipairs(playerData.inventoryReturn or {}) do
-        if backup.valid then backup.destroy() end
-    end
+    Inventory.RetireReturns(playerData, event.player_index)
     storage.players[event.player_index] = nil
 end)
 
@@ -152,7 +148,8 @@ script.on_event(defines.events.on_console_chat, Chat.OnChat)
 
 script.on_event(defines.events.on_research_finished, Research.OnResearched)
 script.on_event(defines.events.on_research_reversed, Research.OnResearched)
-script.on_event(defines.events.on_research_moved, Research.OnResearchReordered)
+script.on_event({defines.events.on_research_moved, defines.events.on_research_queued,
+    defines.events.on_research_cancelled}, Research.OnResearchReordered)
 script.on_event(defines.events.on_research_started, Research.OnResearchStarted)
 script.on_event(defines.events.on_technology_effects_reset, Force.OnTechnologyEffectsReset)
 
@@ -164,7 +161,7 @@ end)
 
 script.on_event(defines.events.on_player_changed_surface, function(event)
     local player = game.players[event.player_index]
-    Sandbox.OnPlayerSurfaceChanged(player)
+    Sandbox.OnPlayerSurfaceChanged(player, event.surface_index)
     Lab.TryRetired()
     ToggleGUI.Update(player)
     BaseAlerts.Refresh(player)
@@ -178,17 +175,15 @@ script.on_event(defines.events.on_surface_created, function(event)
         return
     end
     RemoteView.DetermineVisibilityForEveryone(surface)
-    if Lab.GetEquipmentInventory(surface) then
-        Lab.AfterCreate(surface)
-        Lab.Equip(surface)
-    end
+    if Lab.Registered(surface) and Lab.AfterCreate(surface) then Lab.Equip(surface) end
 end)
 
 script.on_event(defines.events.on_surface_cleared, function(event)
     local surface = game.surfaces[event.surface_index]
-    if not Sandbox.IsSandbox(surface) then
-        return
-    end
+    local owner = Lab.Registered(surface)
+    if not owner then return end
+    -- Retire pre-reset requests only after the engine actually cleared the lab.
+    owner.orderEpoch = (owner.orderEpoch or 0) + 1
     Lab.Equip(surface)
 end)
 
@@ -196,6 +191,7 @@ script.on_event(defines.events.on_pre_surface_deleted, function(event)
     local surface = game.surfaces[event.surface_index]
     Lab.ReleaseLab(surface.name)
     for _, playerData in pairs(storage.players) do
+        if playerData.lastSandboxPositions then playerData.lastSandboxPositions[surface.name] = nil end
         if playerData.preSandboxSurfaceName == surface.name then
             playerData.preSandboxSurfaceName = nil
         end
@@ -209,10 +205,7 @@ end)
 
 script.on_event(defines.events.on_surface_renamed, function(event)
     local surface = game.surfaces[event.surface_index]
-    if storage.labSurfaces[event.old_name] then
-        storage.labSurfaces[surface.name] = storage.labSurfaces[event.old_name]
-        storage.labSurfaces[event.old_name] = nil
-    end
+    Lab.Rename(event.old_name, surface)
     for _, playerData in pairs(storage.players) do
         if playerData.preSandboxSurfaceName == event.old_name then
             playerData.preSandboxSurfaceName = surface.name
@@ -225,8 +218,11 @@ end)
 
 script.on_event(defines.events.on_marked_for_deconstruction, God.OnMarkedForDeconstruct)
 script.on_event(defines.events.on_marked_for_upgrade, God.OnMarkedForUpgrade)
-script.on_event(defines.events.on_built_entity, God.OnBuiltEntity, God.onBuiltEntityFilters)
-script.on_event(defines.events.script_raised_built, God.OnBuiltEntity, God.onBuiltEntityFilters)
+for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
+        defines.events.on_space_platform_built_entity, defines.events.script_raised_built,
+        defines.events.script_raised_revive, defines.events.on_entity_cloned, defines.events.script_raised_teleported}) do
+    script.on_event(event, God.OnBuiltEntity, God.onBuiltEntityFilters)
+end
 script.on_event(defines.events.on_player_crafted_item, God.OnPlayerCraftedItem)
 script.on_event(defines.events.on_player_main_inventory_changed, God.OnInventoryChanged)
 
@@ -252,20 +248,22 @@ end)
 script.on_event(SurfacePropsGUI.confirm, function(event)
     local player = game.players[event.player_index]
     if SurfacePropsGUI.IsOpen(player) then
-        SurfacePropsGUI.Apply(player)
-        player.play_sound({ path = "utility/confirm" })
-        SurfacePropsGUI.Destroy(player)
+        SurfacePropsGUI.Confirm(player, true)
     end
 end)
 
 -- GUI
+script.on_event(defines.events.on_gui_closed, SurfacePropsGUI.OnClosed)
 ---@param event EventData.on_gui_click
 script.on_event(defines.events.on_gui_click, function (event)
-    local _ = ToggleGUI.OnGuiClick(event) or SurfacePropsGUI.OnGuiClick(event) or BaseAlerts.OnClick(event)
-        or SelectionPlanner.OnGuiClick(event)
+    if not event.element.valid then return end
+    if ToggleGUI.OnGuiClick(event) or not event.element.valid then return end
+    if SurfacePropsGUI.OnGuiClick(event) or not event.element.valid then return end
+    if not BaseAlerts.OnClick(event) and event.element.valid then SelectionPlanner.OnGuiClick(event) end
 end)
 ---@param event EventData.on_gui_selection_state_changed
 script.on_event(defines.events.on_gui_selection_state_changed, function (event)
+    if not event.element.valid then return end
     local _ = ToggleGUI.OnGuiDropdown(event) or SurfacePropsGUI.OnGuiDropdown(event)
 end)
 script.on_event(defines.events.on_gui_elem_changed, SelectionPlanner.OnPrototypeSelected)

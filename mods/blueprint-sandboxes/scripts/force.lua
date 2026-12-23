@@ -128,12 +128,22 @@ function Force.BeginLabMerge(event)
     end
 end
 
+-- Merging the lab forces can synchronously raise another pair of force
+-- events. The outer transfer still owns the original lab and its player list.
+local transferring
 function Force.RetryLabMerges()
     local pending = storage.pendingLabMerges
     if not pending then return true end
-    for name, destination in pairs(pending) do
-        if not game.forces[name] and destination.valid and Force.Merge(name, destination) then pending[name] = nil end
+    if transferring then return false end
+    transferring = true
+    local sources = {}
+    for name in pairs(pending) do sources[#sources + 1] = name end
+    for _, name in ipairs(sources) do
+        local destination = pending[name]
+        if destination and destination.valid and not game.forces[name] and Force.Merge(name, destination)
+            and pending[name] == destination then pending[name] = nil end
     end
+    transferring = nil
     if next(pending) then return false end
     storage.pendingLabMerges = nil
     return true

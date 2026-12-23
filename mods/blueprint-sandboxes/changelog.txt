@@ -9,6 +9,20 @@ Date: 2025-11-25
   Compatibility:
     - Paranoidal: the optional dependency and the Factorissimo tip check follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
+    - Removed the unused stack debug module and the obsolete lab force transfer helper. Keep the character controller check for restoring the player.
+    - Removed an unreachable return after the two factory surface lookup branches.
+    - Removed the unused small wrapper image; both selection tools use the 56-pixel variant.
+    - Hold a God inventory on external lab entry before installing the sandbox template. Distinguish interrupted setup from a legacy session and respect controller changes during a return teleport.
+    - Bind panel actions to the active lab and control. Keep a conflicting draft available to copy; do not invalidate another player’s draft when confirming unchanged settings.
+    - Keep queued orders with the original lab registration across renames and factory moves. Stop selection operations if the actor loses access during a callback. Reject upgrades to restricted buildings before replacement.
+    - Move real God/editor stacks to holding slots rather than copying them. Refused entries and delayed exits return to empty slots without erasing new items. Retry an unavailable saved character instead of creating another body.
+    - Keep lab ownership changes out of nested merge events, refuse stale lab transfers and wait for players inside factory buildings before changing isolation.
+    - Retry a failed controller return with the sandbox shortcut instead of starting another session over the saved body and inventory. Keep base alert cameras and isolation changes out of a pending return.
+    - Keep the original remote view on exit, discard a cancelled cursor capture, and stop applying lab equipment replaced during chunk or tile callbacks.
+    - Revisit nearby construction requests even when blocked ghosts use the entire queue budget. Subdivide saturated searches and require matching lab ownership for item proxies and targets.
+    - Read loaded library records from the active cursor. Repair a missing equipment template in lab properties before clearing the lab. Generate chunks around equipment rather than filling the space between distant tiles.
+    - Fill equipment requests only at matching grid ghosts and in the requested quality. Leave unmatched requests and grid removals on the proxy. Skip targets marked for demolition.
+    - Recheck demolition orders after the factory removal hook.
     - Remove the unused layered-icon helper; both sandbox selection tools keep their icons.
     - Drop pre-port storage upgrade paths while retaining current initialization and configuration handling.
     - Paranoidal: rewrote the EN/RU automated-building tip for beginners; retained robot-free building, upgrades, deconstruction and adjustable processing speed, without Lua/tick details or obsolete engine-version history.
@@ -24,6 +38,12 @@ Date: 2025-11-25
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
     - ru: the mod name and the mod list description are the same as in ParanoidalLocale (format "English title (Russian translation)"), so the mod reads the same with or without it.
   Bugfixes:
+    - Preserve lab ownership and saved views on rename. Restore the controller on a refused move, avoid taking an unrelated body, and retain undelivered real stacks separately when a player is removed.
+    - Route cloned entities by destination. Deduplicate queued requests by entity, surface and lab ownership, defer failed ghost retries to the next processing interval and retire obsolete orders after a lab reset or reassignment.
+    - Keep revived requests, erasure, upgrades and equipment placement with the original lab across callbacks. Removing only a selected entity type no longer wipes unrelated decoratives.
+    - Scope selection tools to the actor's lab, respect selected quality on removal and coordinate erasure with factory cleanup. Keep characters and corpses out of the eraser.
+    - Use the full day cycle without resetting a running clock on unrelated edits. Validate property inputs before changes, honour unit keys and handle single-player research settings and queue changes.
+    - Relay chat to the opposite team regardless of camera position. Bind alert destinations to the original surface. Keep existing pollutant channels on lab tiles and handle partially available loader tiers.
     - Retain a removed player's private lab for safe deletion if a viewer or a blocked factory prevents immediate cleanup. Do not reuse the lab or release its equipment while deletion is pending.
     - Validate factory ownership across all affected labs before applying isolation or force changes. Keep refused transfers pending and leave linked containers alone.
     - Coordinate lab resets and god-mode deconstruction with Factorissimo before clearing inventories, inserters or belts.

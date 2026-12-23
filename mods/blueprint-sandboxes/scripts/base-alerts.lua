@@ -89,7 +89,8 @@ end
 
 local function publish(s, team, tick, alert_type, message, surface, position, urgent, sound)
     s.serial = s.serial + 1
-    local entry = {id = s.serial, tick = tick, message = message, surface = surface, position = position,
+    local entry = {id = s.serial, tick = tick, message = message, surface = surface,
+        world = surface and game.surfaces[surface], position = position,
         urgent = urgent, sound = sound, count = 1}
     show(team, entry, alert_type)
     return entry
@@ -103,7 +104,7 @@ local function native(s, team, alert_type, entity, tick, label)
     -- Four bounded buckets per alert type. Do not mix alerts from different surfaces.
     local bucket = index % 4
     local previous = groups[bucket]
-    if previous and previous.surface == index and tick - previous.tick < group_ticks then
+    if previous and previous.world == surface and tick - previous.tick < group_ticks then
         previous.count = previous.count + 1
         return
     end
@@ -146,7 +147,7 @@ end
 
 local function on_train_changed(e)
     local train = e.train
-    if train.state ~= defines.train_state.no_path then return end
+    if not train.valid or train.state ~= defines.train_state.no_path then return end
     local entity = train.front_stock or train.back_stock
     if not entity then return end
     local s = storage.bpsb_base_alerts
@@ -221,6 +222,7 @@ function Alerts.Leave(index, removed)
     local s = storage.bpsb_base_alerts
     if not s then return end
     forget(s, index)
+    s.camera[index] = nil
     if removed then s.opted_out[index] = nil end
 end
 
@@ -233,8 +235,9 @@ local function look_after_exit()
         local player = game.get_player(index)
         local surface = game.surfaces[target.surface]
         local data = storage.players[index]
-        if player and player.connected and data and not data.insideSandbox and player.force.index == target.force
-            and surface and not Sandbox.IsSandbox(surface) and not player.force.get_surface_hidden(surface)
+        if player and player.connected and data and not data.insideSandbox and not data.pendingControllerReturn
+            and player.force.index == target.force
+            and surface and target.world == surface and not Sandbox.IsSandbox(surface) and not player.force.get_surface_hidden(surface)
             and player.force.is_chunk_charted(surface, {floor(target.position.x / 32), floor(target.position.y / 32)}) then
             player.set_controller{type = defines.controllers.remote, surface = surface, position = target.position}
         end
@@ -270,9 +273,9 @@ function Alerts.OnClick(e)
         return true
     end
     -- Exit restores inventories, force and any previously open Remote View before the camera moves.
-    Sandbox.Exit(player)
-    if row.surface and row.position then
-        s.camera[player.index] = {force = viewer.force, surface = row.surface, position = row.position}
+    if not Sandbox.Exit(player) then return true end
+    if row.world and row.world.valid and row.position then
+        s.camera[player.index] = {force = viewer.force, surface = row.surface, world = row.world, position = row.position}
         script.on_event(event.on_tick, look_after_exit)
     end
     return true
@@ -293,6 +296,11 @@ end
 -- Optional, called only at a producer's original delivery point. A location may be omitted
 -- (e.g. a warning that intentionally does not reveal the location of an unseen enemy).
 remote.add_interface("blueprint-sandboxes", {
+    -- The surface can be renamed; callers cannot reconstruct ownership from its name.
+    is_lab_surface = function(index)
+        local surface = game.get_surface(index)
+        return surface ~= nil and storage.labSurfaces ~= nil and storage.labSurfaces[surface.name] ~= nil
+    end,
     relay_base_alert = function(force_index, message, surface_index, position, urgent, sound)
         local s = storage.bpsb_base_alerts
         local team = s and s.forces[force_index]

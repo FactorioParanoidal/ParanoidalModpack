@@ -1,43 +1,18 @@
--- Move Loaders to our Tab (only if they exist)
-if data.raw.recipe[BPSB.pfx .. "loader"] then
-    data.raw.item["loader"].subgroup = BPSB.pfx .. "loaders"
-    data.raw.item["loader"].order = "a-a"
+local function place(name, group, order)
+    local item = data.raw.item[name]
+    if not (item and data.raw.recipe[BPSB.pfx .. name]) then return end
+    item.subgroup, item.order = BPSB.pfx .. group, order
 end
 
-if data.raw.recipe[BPSB.pfx .. "fast-loader"] then
-    data.raw.item["fast-loader"].subgroup = BPSB.pfx .. "loaders"
-    data.raw.item["fast-loader"].order = "a-b"
+for i, name in ipairs({"loader", "fast-loader", "express-loader", "turbo-loader"}) do
+    place(name, "loaders", "a-" .. string.char(96 + i))
 end
 
-if data.raw.recipe[BPSB.pfx .. "express-loader"] then
-    data.raw.item["express-loader"].subgroup = BPSB.pfx .. "loaders"
-    data.raw.item["express-loader"].order = "a-c"
+-- Infinity filters remain usable by everyone. Other mods may have removed
+-- one of the helper items or entities between updates and final fixes.
+for i, name in ipairs({"electric-energy-interface", "heat-interface", "infinity-chest", "infinity-pipe", "infinity-cargo-wagon"}) do
+    place(name, "infinity", "a-" .. string.char(96 + i))
+    local kind = name == "infinity-chest" and "infinity-container" or name
+    local entity = data.raw[kind] and data.raw[kind][name]
+    if entity then entity.gui_mode = "all" end
 end
-
-if data.raw.recipe[BPSB.pfx .. "turbo-loader"] then
-    data.raw.item["turbo-loader"].subgroup = BPSB.pfx .. "loaders"
-    data.raw.item["turbo-loader"].order = "a-d"
-end
-
--- Move Infinity Entities to our Tab
-data.raw.item["electric-energy-interface"].subgroup = BPSB.pfx .. "infinity"
-data.raw.item["electric-energy-interface"].order = "a-a"
-
-data.raw.item["heat-interface"].subgroup = BPSB.pfx .. "infinity"
-data.raw.item["heat-interface"].order = "a-b"
-
-data.raw.item["infinity-chest"].subgroup = BPSB.pfx .. "infinity"
-data.raw.item["infinity-chest"].order = "a-c"
-
-data.raw.item["infinity-pipe"].subgroup = BPSB.pfx .. "infinity"
-data.raw.item["infinity-pipe"].order = "a-d"
-
-data.raw.item["infinity-cargo-wagon"].subgroup = BPSB.pfx .. "infinity"
-data.raw.item["infinity-cargo-wagon"].order = "a-e"
-
--- Allow anyone to use Infinity Filters
-data.raw["electric-energy-interface"]["electric-energy-interface"].gui_mode = "all"
-data.raw["heat-interface"]["heat-interface"].gui_mode = "all"
-data.raw["infinity-container"]["infinity-chest"].gui_mode = "all"
-data.raw["infinity-pipe"]["infinity-pipe"].gui_mode = "all"
-data.raw["infinity-cargo-wagon"]["infinity-cargo-wagon"].gui_mode = "all"

@@ -57,12 +57,15 @@ function Settings.OnRuntimeSettingChanged(event)
             ToggleGUI.Update(player)
         end
     elseif event.setting == Settings.qualityEntityPlanners then
-        local player = game.players[event.player_index]
-        ToggleGUI.Destroy(player)
-        ToggleGUI.Init(player)
-    elseif event.setting == Settings.bonusInventorySlots then
-        Force.SyncAllForces()
-    elseif event.setting == Settings.extraMiningSpeed then
+        local function rebuild(player)
+            if not (player and storage.players[player.index]) then return end
+            ToggleGUI.Destroy(player)
+            ToggleGUI.Init(player)
+            ToggleGUI.Update(player)
+        end
+        if event.player_index then rebuild(game.get_player(event.player_index))
+        else for _, player in pairs(game.players) do rebuild(player) end end
+    elseif event.setting == Settings.bonusInventorySlots or event.setting == Settings.extraMiningSpeed then
         Force.SyncAllForces()
     elseif event.setting == Settings.godAsyncTick then
         local newValue = settings.global[Settings.godAsyncTick].value

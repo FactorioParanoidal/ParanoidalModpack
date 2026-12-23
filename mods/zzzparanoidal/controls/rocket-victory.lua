@@ -12,7 +12,7 @@
 local M = {}
 
 local SKIP_SILOS = { ["ballistic-missile-silo"] = true } -- MIRV2: запуск боеголовки, не ракета в космос
-local SANDBOX_SURFACE = "bpsb-lab-" -- blueprint-sandboxes: поверхности песочниц
+local is_lab = require("controls.sandbox-surface")
 local SANDBOX_FORCE = "bpsb-sb-" -- и их команды
 
 local function on(event, callback)
@@ -58,8 +58,9 @@ end
 
 local function in_sandbox(rocket, silo, force)
 	if prefixed(force.name, SANDBOX_FORCE) then return true end
-	return (rocket and rocket.valid and prefixed(rocket.surface.name, SANDBOX_SURFACE))
-		or (silo and silo.valid and prefixed(silo.surface.name, SANDBOX_SURFACE))
+	local surface = rocket and rocket.valid and rocket.surface
+	if surface and is_lab(surface) then return true end
+	return silo and silo.valid and silo.surface ~= surface and is_lab(silo.surface)
 end
 
 local function on_launched(event)

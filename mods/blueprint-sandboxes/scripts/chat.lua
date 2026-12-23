@@ -8,19 +8,20 @@ function Chat.OnChat(event)
     if event.player_index == nil then
         return
     end
-    local player = game.players[event.player_index]
+    local player = game.get_player(event.player_index)
+    local data = storage.players[event.player_index]
+    if not (player and data) then return end
+    -- The camera can be on a factory floor or in remote view. The force, not
+    -- the camera, determines which team already received this message.
+    local main, lab = game.forces[data.forceName], game.forces[data.sandboxForceName]
+    if not main or not lab or main == lab or Sandbox.NameFromForce(main) ~= lab.name then return end
+    local recipient
+    if player.force == lab then recipient = main
+    elseif player.force == main then recipient = lab end
+    if not recipient then return end
     local name = player.name
     local message = name ~= "" and name .. ": " .. event.message or event.message
-
-    if Sandbox.IsPlayerInsideSandbox(player) then
-        local mainForce = Force.GetPlayerMainForce(player)
-        mainForce.print(message, player.chat_color)
-    else
-        local sandboxForce = Force.GetPlayerSandboxForce(player)
-        if sandboxForce ~= nil then
-            sandboxForce.print(message, player.chat_color)
-        end
-    end
+    recipient.print(message, {color = player.chat_color, skip = defines.print_skip.never})
 end
 
 return Chat

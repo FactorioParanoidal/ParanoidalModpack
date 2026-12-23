@@ -96,8 +96,10 @@ end
 ---@return number The number of chunks to generate in each direction
 local function CalculateChunkRadiusFromZoom(player)
     local resolution = player.display_resolution
-    local visibleTilesWidth = resolution.width / player.zoom / 32
-    local visibleTilesHeight = resolution.height / player.zoom / 32
+    local tilePixels = 32 * player.zoom * player.display_density_scale
+    if tilePixels <= 0 then return 8 end
+    local visibleTilesWidth = resolution.width / tilePixels
+    local visibleTilesHeight = resolution.height / tilePixels
     -- The API takes an integer radius, from the chunk containing the view center.
     return math.min(8, math.ceil(math.max(visibleTilesWidth, visibleTilesHeight) / 64))
 end
@@ -105,7 +107,7 @@ end
 -- Charts and generates chunks for all players in sandboxes
 function RemoteView.ChartAndGenerateOccupiedSandboxes()
     local requested, charted = {}, {}
-    for _, player in pairs(game.players) do
+    for _, player in pairs(game.connected_players) do
         local surface = player.surface
         if Sandbox.IsSandbox(surface) then
             local p, radius = player.position, CalculateChunkRadiusFromZoom(player)

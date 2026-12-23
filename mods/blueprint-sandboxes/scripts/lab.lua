@@ -6,21 +6,56 @@ local pfxLength = string.len(Lab.pfx)
 
 Lab.equipmentString = "0eNqFkdFqhDAQRf9lnuOi2WbB/EopQd3RDsRRkrjUSv69iQtSikvzNrlzz51MNmjtgrMjDqA3oG5iD/p9A08DNzbfcTMiaECLXXDUFcjohrVIDnR90yFEAcR3/AJdRXHibGkoDvc82d8OGT8EIAcKhM/gvVgNL2OLLiHFa4yAefLJOXFOS7RSwAq6kDHP8Qckxf8veQEs07zt0vfojKfvhKjK45wkXY8k4p44SUX3iT6c4C9qD5AXta/k2W08hkA8+NzlcJweaJak2TQm3g0FHJMU3IIxby/XeT3HPwp4oPN7irrJ+q2ulZLqdpVVjD/mj6gB"
 
+-- An external rename can occupy the canonical name of a different owner who
+-- hasn't opened their lab yet. Allocate a distinct name, never share the lab.
+local function availableName(base)
+    local data = storage.labSurfaces and storage.labSurfaces[base]
+    if not (data and (data.renamed or data.retired)) then return base end
+    local reserved = {}
+    for _, owner in pairs(storage.players) do reserved[owner.labName] = true end
+    for _, owner in pairs(storage.sandboxForces) do reserved[owner.labName] = true end
+    local name, suffix = base, 1
+    repeat
+        suffix = suffix + 1
+        name = base .. "-" .. suffix
+    until not game.surfaces[name] and not reserved[name]
+    return name
+end
+
 -- A unique per-Player Lab Name
 ---@param player LuaPlayer
 function Lab.NameFromPlayer(player)
-    return Lab.pfx .. "p-" .. player.name
+    return availableName(Lab.pfx .. "p-" .. player.name)
 end
 
 -- A unique per-Force Lab Name
 ---@param force LuaForce
 function Lab.NameFromForce(force)
-    return Lab.pfx .. "f-" .. force.name
+    return availableName(Lab.pfx .. "f-" .. force.name)
 end
 
 -- Whether the Surface (or Force) is specific to a Lab
 function Lab.IsLab(thingWithName)
-    return string.sub(thingWithName.name, 1, pfxLength) == Lab.pfx
+    local name = thingWithName.name
+    return string.sub(name, 1, pfxLength) == Lab.pfx or (storage.labSurfaces and storage.labSurfaces[name] ~= nil)
+end
+
+function Lab.Rename(oldName, surface)
+    local data, name = storage.labSurfaces[oldName], surface.name
+    if not data or name == oldName then return end
+    storage.labSurfaces[oldName], storage.labSurfaces[name] = nil, data
+    data.renamed = true
+    local function retarget(owner)
+        if owner.labName == oldName then owner.labName = name
+        elseif owner.labName == name then owner.labName = availableName(name) end
+    end
+    for _, owner in pairs(storage.sandboxForces) do retarget(owner) end
+    for _, owner in pairs(storage.players) do
+        retarget(owner)
+        local positions = owner.lastSandboxPositions
+        if positions then positions[name], positions[oldName] = positions[oldName], nil end
+    end
+    RemoteView.DetermineVisibilityForEveryone(surface)
 end
 
 -- A human-readable Lab Name
@@ -101,6 +136,23 @@ end
 
 function Lab.CommitTransfers(plans)
     if not plans[1] then return true end
+    -- Keep private ownership records out of the remote payload. A synchronous
+    -- factory transfer may rename, retire or remove a lab before returning.
+    local owners, seen = {}, {}
+    for i, plan in ipairs(plans) do
+        local surface = plan.surface
+        if not (surface.valid and plan.destination.valid) or seen[surface.index] then return false end
+        local data = storage.labSurfaces[surface.name]
+        if not data or data.retired then return false end
+        seen[surface.index] = true
+        owners[i] = {data = data, main = data.forceName, sandbox = data.sandboxForceName, epoch = data.orderEpoch}
+    end
+    local function current(i, plan)
+        local owner, surface = owners[i], plan.surface
+        return surface.valid and plan.destination.valid and storage.labSurfaces[surface.name] == owner.data
+            and not owner.data.retired and owner.data.orderEpoch == owner.epoch
+            and owner.data.forceName == owner.main and owner.data.sandboxForceName == owner.sandbox
+    end
     local interface = remote.interfaces[Factorissimo.name]
     if interface then
         -- A legacy single-lab API cannot safely commit a multi-lab transition.
@@ -109,19 +161,26 @@ function Lab.CommitTransfers(plans)
             return false
         end
     else
-        for _, plan in ipairs(plans) do
+        for i, plan in ipairs(plans) do
+            if not current(i, plan) then return false end
             for _, entity in pairs(plan.surface.find_entities_filtered {}) do
                 if entity.valid and entity.type ~= "character" and entity.type ~= "linked-container"
                     and plan.owners[entity.force_index] and entity.force ~= plan.destination then entity.force = plan.destination end
             end
         end
     end
-    for _, plan in ipairs(plans) do
+    for i, plan in ipairs(plans) do if not current(i, plan) then return false end end
+    for i, plan in ipairs(plans) do
         if plan.mainName then
-            local data = storage.labSurfaces[plan.surface.name]
+            local data = owners[i].data
+            if data.forceName ~= plan.mainName or data.sandboxForceName ~= plan.sandboxName then
+                data.orderEpoch = (data.orderEpoch or 0) + 1
+            end
             data.forceName, data.sandboxForceName = plan.mainName, plan.sandboxName
-            RemoteView.DetermineVisibilityForEveryone(plan.surface)
         end
+    end
+    for _, plan in ipairs(plans) do
+        if plan.mainName and plan.surface.valid then RemoteView.DetermineVisibilityForEveryone(plan.surface) end
     end
     return true
 end
@@ -164,7 +223,7 @@ function Lab.TryRetired()
             end
         end
     end
-    if not next(pending) then storage.retiredLabDeletes = nil end
+    if storage.retiredLabDeletes == pending and not next(pending) then storage.retiredLabDeletes = nil end
 end
 
 local function retire(name, oldMain, oldSandbox)
@@ -196,14 +255,31 @@ function Lab.ReleaseLab(surfaceName)
     local data = storage.labSurfaces[surfaceName]
     if not data then return end
     storage.labSurfaces[surfaceName] = nil
+    if data.renamed then
+        for index, owner in pairs(storage.players) do
+            local player = game.get_player(index)
+            if player and owner.labName == surfaceName then owner.labName = Lab.NameFromPlayer(player) end
+        end
+        for _, owner in pairs(storage.sandboxForces) do
+            local force = game.forces[owner.forceName]
+            if force and owner.labName == surfaceName then owner.labName = Lab.NameFromForce(force) end
+        end
+    end
     local inventory = data.equipmentBlueprints
     if inventory and inventory.valid then inventory.destroy() end
 end
 
-function Lab.GetEquipmentInventory(surface)
-    if not surface or not surface.valid or not Lab.IsLab(surface) or game.surfaces[surface.name] ~= surface then return end
+-- A failed default import must not revoke the owner's ability to repair the
+-- template. Registration authorizes edits; a readable template authorizes reset.
+function Lab.Registered(surface)
+    if not surface or not surface.valid or game.surfaces[surface.name] ~= surface then return end
     local data = storage.labSurfaces[surface.name]
-    local inventory = data and not data.retired and data.equipmentBlueprints
+    if data and not data.retired then return data end
+end
+
+function Lab.GetEquipmentInventory(surface)
+    local data = Lab.Registered(surface)
+    local inventory = data and data.equipmentBlueprints
     if inventory and inventory.valid and #inventory > 0 then
         local blueprint = inventory[1]
         if blueprint.valid_for_read and blueprint.is_blueprint then return inventory, data end
@@ -213,8 +289,12 @@ end
 -- Unlike prefix-based recognition for travel, these mutations require the exact registered lab.
 function Lab.GetActorRole(player, surface)
     if not player or not player.valid then return end
-    local equipment, data = Lab.GetEquipmentInventory(surface)
-    if not equipment then return end
+    local data = Lab.Registered(surface)
+    if not data then return end
+    local session = storage.players[player.index]
+    if not session or session.pendingControllerReturn or session.entryPending or session.pendingMainForce
+        or (storage.pendingLabMerges and storage.pendingLabMerges[data.forceName]) then return end
+    if player.force ~= game.forces[data.forceName] and player.force ~= game.forces[data.sandboxForceName] then return end
     local forceLab = storage.sandboxForces[data.sandboxForceName]
     if forceLab and forceLab.labName == surface.name and forceLab.forceName == data.forceName then
         local mainForce = game.forces[data.forceName]
@@ -224,10 +304,8 @@ function Lab.GetActorRole(player, surface)
         end
         return
     end
-    local actor = storage.players[player.index]
-    if actor and actor.labName == surface.name and not actor.pendingMainForce
-            and actor.forceName == data.forceName and actor.sandboxForceName == data.sandboxForceName
-            and not (storage.pendingLabMerges and storage.pendingLabMerges[data.forceName]) then return Sandbox.player end
+    if session.labName == surface.name and session.forceName == data.forceName
+            and session.sandboxForceName == data.sandboxForceName then return Sandbox.player end
 end
 
 function Lab.CanReset(player, surface)
@@ -237,6 +315,7 @@ function Lab.CanReset(player, surface)
             and game.is_multiplayer() and not player.admin then
         return false, "only-admins"
     end
+    if not Lab.GetEquipmentInventory(surface) then return false, "no-equipment" end
     return true
 end
 
@@ -257,10 +336,23 @@ end
 -- Set the Lab's equipment Blueprint for a Surface
 ---@param surface LuaSurface
 function Lab.SetEquipmentBlueprint(surface, equipmentString)
-    local inventory = Lab.GetEquipmentInventory(surface)
-    if not inventory then return false end
-    log("Setting Lab equipment: " .. surface.name)
-    return Equipment.Set(inventory, equipmentString)
+    local data = Lab.Registered(surface)
+    if not data then return false end
+    local inventory = data.equipmentBlueprints
+    local replacing = not inventory or not inventory.valid or #inventory == 0
+    if replacing then inventory = game.create_inventory(1) end
+    if (inventory[1].valid_for_read and not inventory[1].is_blueprint) or not Equipment.Set(inventory, equipmentString) then
+        if replacing then inventory.destroy() end
+        return false
+    end
+    if replacing then
+        local old = data.equipmentBlueprints
+        data.equipmentBlueprints = inventory
+        if old and old.valid then old.destroy() end
+    end
+    -- swap_stack changes the contents without invalidating the slot handle.
+    data.equipmentRevision = (data.equipmentRevision or 0) + 1
+    return true
 end
 
 -- Reset the Lab a Player is currently in
@@ -269,7 +361,7 @@ function Lab.Reset(player)
     local surface = player.surface
     if not Lab.CanReset(player, surface) then return false end
     log("Resetting Lab: " .. surface.name)
-    Teleport.ToCenterOfSurface(player)
+    if not Teleport.ToCenterOfSurface(player) then return false end
     if player.surface ~= surface or not Lab.CanReset(player, surface) or not prepareRemoval(surface) then return false end
     if not surface.valid or player.surface ~= surface or not Lab.CanReset(player, surface) then return false end
     surface.clear(true) -- do not erase associated characters during a delayed clear
@@ -304,7 +396,10 @@ function Lab.AfterCreate(surface)
 
     log("Handling Creation of Lab: " .. surface.name)
 
+    local owner = Lab.Registered(surface)
+    if not owner then return false end
     Lab.ExcludeFromMods(surface)
+    if Lab.Registered(surface) ~= owner then return false end
 
     surface.freeze_daytime = true
     surface.daytime = 0.95
@@ -327,17 +422,8 @@ function Lab.Equip(surface)
         if not storage.forces[force.name] then return false end
         force = Force.GetOrCreateSandboxForce(force)
     end
-    Equipment.Place(inventory[1], surface, force.name)
-
-    return true
-end
-
--- Update all Entities in Lab with a new Force
----@param surface LuaSurface
----@param force LuaForce
-function Lab.AssignEntitiesToForce(surface, force)
-    local plans = {}
-    return Lab.PlanTransfer(plans, surface, force) and Lab.CommitTransfers(plans)
+    if not inventory.valid or not force or not force.valid or Lab.Registered(surface) ~= surfaceData then return false end
+    return Equipment.Place(inventory[1], surface, force.name)
 end
 
 return Lab

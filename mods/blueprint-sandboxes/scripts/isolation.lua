@@ -25,16 +25,19 @@ end
 local function KickAllPlayersFromSandboxes()
     for _, player in pairs(game.players) do
         if Sandbox.IsPlayerInsideSandbox(player) then
-            Sandbox.Exit(player)
-            if Sandbox.IsPlayerInsideSandbox(player) then return false end
+            if not Sandbox.Exit(player) or Sandbox.IsPlayerInsideSandbox(player) then return false end
         end
+        local data = storage.players[player.index]
+        -- A factory interior may share a non-lab surface. It still belongs
+        -- to the active session and the player must leave it first.
+        if data and (data.pendingControllerReturn or data.entryPending or data.insideSandbox) then return false end
     end
     return true
 end
 
 -- Make adjustments if the isolation level changes
 ---@param event EventData.on_runtime_mod_setting_changed
-function Isolation.OnLevelChanged(event)
+local function applyLevel()
     local newLevel = settings.global[Settings.isolationLevel].value
     if Isolation.level ~= newLevel then
         log("Changing isolation level: " .. Isolation.level .. " -> " .. newLevel)
@@ -63,6 +66,19 @@ function Isolation.OnLevelChanged(event)
     end
     storage.effectiveIsolation = nil
     return true
+end
+
+local changing
+function Isolation.OnLevelChanged(event)
+    if changing then return false end
+    changing = true
+    local applied = applyLevel()
+    changing = nil
+    if Isolation.level ~= settings.global[Settings.isolationLevel].value then
+        storage.effectiveIsolation = Isolation.level
+        return false
+    end
+    return applied
 end
 
 return Isolation

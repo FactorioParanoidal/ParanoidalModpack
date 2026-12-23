@@ -9,10 +9,12 @@ local POLE_BY_SUPPORT = {
 	["paranoidal-rail-support-2"] = "paranoidal-rail-support-pole-2",
 	["paranoidal-rail-support-3"] = "paranoidal-rail-support-pole-3",
 }
-local SUPPORT_NAMES, POLE_NAMES = {}, {}
+local is_lab = require("controls.sandbox-surface")
+local SUPPORT_NAMES, POLE_NAMES, IS_POLE = {}, {}, {}
 for support, pole in pairs(POLE_BY_SUPPORT) do
 	SUPPORT_NAMES[#SUPPORT_NAMES + 1] = support
 	POLE_NAMES[#POLE_NAMES + 1] = pole
+	IS_POLE[pole] = true
 end
 
 local function active()
@@ -42,25 +44,38 @@ local function attach(support)
 	local name = POLE_BY_SUPPORT[support.name]
 	if not name then return end
 	local id = support.unit_number
+	if not id then return end
 	local current = poles()[id]
 	if not powered(support.force) then
 		if current then remove(id) end
 		return
 	end
-	if current and current.valid and current.name == name and current.force == support.force then return end
-	remove(id)
-	-- Pole of a replaced (upgraded) support at the same spot; its own record is cleared on destruction.
-	for _, stale in pairs(support.surface.find_entities_filtered{name = POLE_NAMES, position = support.position, radius = 0.1}) do
-		stale.destroy()
+	if current and current.valid and current.name == name and current.force == support.force
+		and current.surface == support.surface then
+		local p, s = current.position, support.position
+		if p.x == s.x and p.y == s.y then return end
 	end
-	local pole = support.surface.create_entity{
+	local surface, position, force = support.surface, support.position, support.force
+	-- Do not remove another force's helper or a nearby displaced pole. A
+	-- replacement's predecessor can survive until on_object_destroyed.
+	local nearby = surface.find_entities_filtered{name = POLE_NAMES, position = position, radius = 0.1, force = force}
+	local pole = surface.create_entity{
 		name = name,
-		position = support.position,
-		force = support.force,
+		position = position,
+		force = force,
 		create_build_effect_smoke = false,
 	}
 	if not pole then return end
 	pole.destructible = false
+	-- These helpers have an empty collision mask. Create first: a refused
+	-- move must not tear down the existing network on its own.
+	if current then remove(id) end
+	for _, stale in pairs(nearby) do
+		if stale.valid and stale ~= pole then
+			local p = stale.position
+			if p.x == position.x and p.y == position.y then stale.destroy() end
+		end
+	end
 	poles()[id] = pole
 	script.register_on_object_destroyed(support)
 end
@@ -94,8 +109,11 @@ function M.sync()
 	for id, pole in pairs(poles()) do
 		if not pole.valid then poles()[id] = nil end
 	end
-	for _, force in pairs(game.forces) do
-		sync_force(force)
+	-- One query per surface, including unpowered supports whose old pole must go.
+	for _, surface in pairs(game.surfaces) do
+		for _, support in pairs(surface.find_entities_filtered{name = SUPPORT_NAMES}) do
+			attach(support)
+		end
 	end
 end
 
@@ -115,7 +133,7 @@ local function sync_labs(event)
 	if not due or event.tick < due then return end
 	storage.rail_support_labs_due = nil
 	for _, surface in pairs(game.surfaces) do
-		if surface.name:sub(1, 9) == "bpsb-lab-" then
+		if is_lab(surface) then
 			for _, support in pairs(surface.find_entities_filtered{name = SUPPORT_NAMES}) do
 				attach(support)
 			end
@@ -132,10 +150,18 @@ function M.install()
 		on(defines.events.on_tick, sync_labs)
 	end
 	for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.script_raised_built, defines.events.script_raised_revive}) do
+		defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_space_platform_built_entity}) do
 		on(event, function(e) attach(e.entity) end)
 	end
-	on(defines.events.on_entity_cloned, function(e) attach(e.destination) end)
+	on(defines.events.on_entity_cloned, function(e)
+		local copy = e.destination
+		if not (copy and copy.valid) then return end
+		-- A cloned support gets its own managed pole. Its source's helper can
+		-- also be cloned by the engine, in either order; never keep that copy.
+		if IS_POLE[copy.name] then copy.destroy() else attach(copy) end
+	end)
+	on(defines.events.script_raised_teleported, function(e) attach(e.entity) end)
+	on(defines.events.on_forces_merged, function(e) sync_force(e.destination) end)
 	on(defines.events.on_object_destroyed, function(e)
 		if e.type == defines.target_type.entity and storage.rail_support_poles and storage.rail_support_poles[e.useful_id] then
 			remove(e.useful_id)
