@@ -6,7 +6,7 @@ data:extend({
     circuit_wire_max_distance = lab_circuit_wire_max_distance,
     icon = "__base__/graphics/icons/lab.png",
     icon_size = 64,
-    flags = { "player-creation", "placeable-player", "player-creation" },
+    flags = { "player-creation", "placeable-player" },
     minable = { mining_time = 1, result = "erp-lab" },
     max_health = 150,
     corpse = "big-remnants",

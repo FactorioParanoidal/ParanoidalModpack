@@ -1,6 +1,14 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.5
 Date: 29.06.2025
+  Changes:
+    - Removed the unused local binding for the satellite tracking helper; the module is still loaded.
+    - Removed old space lab icons and the unused icon and translations for a separate shuttle refurbishment building.
+    - Build the eight orbital research series from level bands with separate science, effect and prerequisite lists per prototype.
+    - Share the shuttle bills of materials, returned hulls and repurposing products. Keep separate output order and the established fabricator research gate.
+    - Generate regular and Space Age delivery unlocks from the same material lists as the recipes. Keep the existing menu IDs and mission item names.
+    - Separate the two workshop prototypes, their fluid inlets and power requirements. Only install legacy tracking for a visible tracking technology.
+    - Explain how to obtain the two research data items and distinguish shuttle cargo, delivery orders and the power receiver.
   Graphics:
     - Paranoidal: Recompress one PNG losslessly.
   Features:

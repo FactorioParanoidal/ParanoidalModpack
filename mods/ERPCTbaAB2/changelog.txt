@@ -1,5 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Changes:
+    - Removed the unused light variant of the random dropship icon.
+    - Replace only identified ERP refit outputs. Leave additional rolls intact and keep the corresponding ore unpacking unlock when a shuttle still supplies that cargo.
+    - Switch the ore-unpacking research only when the matching mining refit is available. Preserve unrelated products, research effects and lab inputs.
+    - Keep the four shuttle return chances separate from guaranteed cargo. Retain the additional composite cargo on the visible Space Age path.
+    - Select the ore table once and keep its independent probabilities and amount ranges. Gate optional products on their item prototypes.
+    - Select complete component recipes and compatible machine tiers. Use physical cable instead of cursor-only wire shortcuts before the late RCU pass. Avoid duplicate lab inputs and unlocks.
+    - Do not make the optional ion cannon depend on the GPS series hidden by Paranoidal.
   Locale:
     - Explain how the random cargo tables differ and when fabricator shuttle repairs require neither bricks nor heat shielding. No recipe changes.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

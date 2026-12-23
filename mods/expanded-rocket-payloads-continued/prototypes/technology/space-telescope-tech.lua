@@ -1,110 +1,17 @@
-local modutils = require("prototypes.modutils")
+local modutils = require('prototypes.modutils')
+local series = require('prototypes.technology.series')
 
-data:extend({
-    {
-      type = "technology",
-      name = "space-telescope",
-      icon_size = 128,
-      order = "y-a",    
-      icon = "__expanded-rocket-payloads-continued__/graphic/tess-128.png",
-      effects =
-      {
-        {
-          type = "unlock-recipe",
-          recipe = "space-telescope"
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "space-study-the-stars"
-        },
-        {
-          type = "unlock-recipe",
-          recipe = "study-the-planet",
-        },
-      },
-      prerequisites = {"observation-satellite", "ground-telescope"},
-      unit =
-      {
-        count = 20000,
-        ingredients = modutils.full_science_pack(),
-        time = 100
-      },
-    },
-    {
-      type = "technology",
-      name = "orbital-artillery-rangefinding-1",
-      icon_size = 128,
-      order = "y-a",    
-      icon = "__expanded-rocket-payloads-continued__/graphic/orbital-artillery-rangefinding.png",
-      effects =
-      {
-        {
-          type = "artillery-range",
-          modifier = 0.05
-        }
-      },
-      prerequisites = {"space-telescope"},
-      unit =
-      {
-        count_formula = "1",
-        ingredients =
-        {
-          {"planetary-data", 1},
-        },
-        time = 120
-      },
-      max_level = 25,
-    },
-    {
-      type = "technology",
-      name = "orbital-artillery-rangefinding-26",
-      icon_size = 128,
-      order = "y-a",    
-      icon = "__expanded-rocket-payloads-continued__/graphic/orbital-artillery-rangefinding.png",
-      effects =
-      {
-        {
-          type = "artillery-range",
-          modifier = 0.05
-        }
-      },
-      prerequisites = {"orbital-artillery-rangefinding-1"},
-      unit =
-      {
-        count_formula = "L",
-        ingredients =
-        {
-          {"planetary-data", 1},
+data:extend({{
+    type = 'technology', name = 'space-telescope', icon_size = 128, order = 'y-a',
+    icon = '__expanded-rocket-payloads-continued__/graphic/tess-128.png',
+    effects = modutils.unlock_recipes({'space-telescope', 'space-study-the-stars', 'study-the-planet'}),
+    prerequisites = {'observation-satellite', 'ground-telescope'},
+    unit = {count = 20000, ingredients = modutils.full_science_pack(), time = 100},
+}})
 
-        },
-        time = 240
-      },
-      max_level = 50,
-    },
-    {
-      type = "technology",
-      name = "orbital-artillery-rangefinding-51",
-      icon_size = 128,
-      order = "y-a",    
-      icon = "__expanded-rocket-payloads-continued__/graphic/orbital-artillery-rangefinding.png",
-      effects =
-      {
-        {
-          type = "artillery-range",
-          modifier = 0.05
-        }
-      },
-      prerequisites = {"orbital-artillery-rangefinding-26"},
-      unit =
-      {
-        count_formula = "15(L-48)",
-        ingredients =
-        {
-          {"planetary-data", 1},
-
-        },
-        time = 240
-      },
-      max_level = "infinite",
-    },
-})
+series{
+    name = 'orbital-artillery-rangefinding', icon = 'orbital-artillery-rangefinding', order = 'y-a',
+    requires = 'space-telescope', pack = 'planetary-data',
+    effect = 'artillery-range', bonus = 0.05,
+    levels = {{25, '1', 120}, {50, 'L', 240}, {'infinite', '15(L-48)', 240}},
+}
