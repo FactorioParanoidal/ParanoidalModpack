@@ -99,6 +99,15 @@ for i, tier in ipairs(tiers) do
     entity.per_lane_filters = true
     entity.next_upgrade = tiers[i + 1] and tiers[i + 1].name or nil
     entity.speed = belt.speed
+    -- These machines replace the original loaders after Enhanced Map Colors.
+    -- Do not propagate the yellow template to every tier (including shells).
+    local color = mods["Wr_Enhanced_Map_Colors"] and belt.friendly_map_color
+    if color then
+        local r, g, b = color.r or color[1], color.g or color[2], color.b or color[3]
+        if r and g and b then
+            entity.friendly_map_color = {r = r * 0.9, g = g * 0.9, b = b * 0.9, a = color.a or color[4]}
+        end
+    end
     entity.belt_animation_set = table.deepcopy(belt.belt_animation_set)
     entity.structure_render_layer = "object"
     entity.structure = {

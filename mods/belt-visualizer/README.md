@@ -10,6 +10,10 @@ Many thanks to _CodeGreen for Belt Visualizer and for allowing us to fork it. It
 most useful tools in a modpack this belt-heavy, and the changes below are offered back to the
 original mod: take whatever is useful.
 
+## Following a path
+
+By default **G** includes ghost belts and **Shift+G** follows built belts only. Press the same key over the same belt to cycle both lanes → left → right → off. Hold an item to trace its route through a filtered splitter. Hover mode also responds to an item or quality change without moving the pointer. A loader path through a container shows possible exits, not an inventory simulation.
+
 ## Changes in 9.0.3
 
 Full list: `changelog.txt`.
@@ -19,7 +23,7 @@ Full list: `changelog.txt`.
 - `on_tick` is registered only while highlights are being drawn, cleared or refreshed, and is
   restored in `on_load` from `storage`. Previously it ran every tick and read
   `settings.global` even when nothing was highlighted.
-- The `bv-highlight-maximum` setting is cached and reset in `on_runtime_mod_setting_changed`.
+- `bv-highlight-maximum` is a shared budget of queue entries, not a count of line segments. Integer shares rotate between players when the limit is small. Invalidated entries cost one step too. Line caching and removal of old drawings are separate.
 - A modification near a highlight refreshes it after 60 ticks of quiet, but no later than
   300 ticks after the first modification. Constant robot building next to a highlighted bus used
   to rebuild the whole highlight every second.
@@ -52,13 +56,13 @@ Full list: `changelog.txt`.
 
 ### Not covered
 
-- Quality in splitter filters.
-- Splitter filter changes made in its GUI (there is no event for them).
+- Native routing equivalence for custom equal-level quality orders. The fork places `ic-defect-*` below normal and uses prototype order for remaining same-level ties.
+- Live splitter changes before its GUI is closed. Closing it schedules a refresh.
 - Belts reversed by scripts through `LuaEntity.rotate()`, which raises no event.
 
 ### Checks
 
-Static checks and a plain Lua 5.1 run of the traversal with API stubs (line and 300-belt loop:
+Historical upstream evidence only, not a result for the current fork changes: static checks and a plain Lua 5.1 run of the traversal with API stubs (line and 300-belt loop:
 render count, refresh timing, `on_tick` on/off, `on_load`). Not yet checked in the game or in
 multiplayer.
 

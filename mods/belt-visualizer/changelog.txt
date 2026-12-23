@@ -2,6 +2,7 @@
 Version: 9.0.3
 Date: 2026-10-14
   Optimizations:
+    - Paranoidal: divide whole queue steps between players, rotating the remainder. Count stale entries toward the limit and budget old rendering removal separately.
     - Keep only the set of checked units for refreshes after a highlight finishes, without walking the network again on the final tick.
     - Version number starts with 9 (Paranoidal fork): the Mod Portal never offers an "update" over local changes.
     - on_tick is registered only while highlights are being drawn, cleared or refreshed
@@ -14,6 +15,9 @@ Date: 2026-10-14
     - Traversal-only tables are freed from storage when the highlight is finished
     - Renders use surface index and a shared player list
   Bugfixes:
+    - Resolve incoming lanes independently of outgoing geometry on linked belts and loaders. Do not follow an input as a missing forward output. Limit traversal to the origin force.
+    - Update active paths after container changes, blueprint paste, platform edits, closing a splitter and changing the passthrough setting. Re-evaluate the cursor filter while hovering.
+    - Distinguish Paranoidal defect qualities below normal and keep ghosts out of built-only searches.
     - Remember drawn line endpoints and shapes across loads during a highlight. Existing highlights can finish without converting their older markers.
     - Splitter path highlighting matches the cursor item's quality and the complete filter comparison.
     - Fixed splitter filter matching against the cursor ghost in 2.0
@@ -25,6 +29,7 @@ Date: 2026-10-14
     - Refresh after rotating or flipping a belt away from the highlight, after pasting splitter settings and after placing or removing belt ghosts
     - Hover mode state is kept when a player leaves the game, matching the shortcut toggle
   Changes:
+    - Removed the unused white hover toggle image and old shortcut sprite definitions.
     - Pressing the highlight key again on the same belt cycles both lanes -> left -> right -> off (the off step is new)
     - In hover mode the highlight key cycles the lanes the same way instead of freezing the highlight
     - Hovering a belt always starts from both lanes; re-hovering the same belt no longer cycles the lanes

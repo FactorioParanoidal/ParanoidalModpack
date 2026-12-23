@@ -42,8 +42,10 @@ function M.click(e, record)
     local frame, machine = player.gui.relative[PANEL], player.opened
     if not frame or button.parent ~= frame or not (machine and machine.valid) or frame.tags.unit ~= machine.unit_number then return end
     local r = record(machine)
-    if not (r and r.machine == machine and r.shell.valid) then return end
-    if not machine.operable or not can_edit(player, r.shell, action) then
+    if not (r and r.machine == machine and r.shell and r.shell.valid) then return end
+    if machine.filter_slot_count ~= 2 or not machine.prototype.per_lane_filters then M.close(player); return end
+    if not machine.operable or machine.force ~= r.shell.force or machine.surface ~= r.shell.surface
+        or machine.quality ~= r.shell.quality or not can_edit(player, r.shell, action) then
         player.create_local_flying_text{text = {"paranoidal-loader-lanes.no-access"}, create_at_cursor = true}
         return
     end

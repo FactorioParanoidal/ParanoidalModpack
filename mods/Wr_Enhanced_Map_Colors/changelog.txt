@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.5.10
+  Bugfixes:
+    - Turning off steam colours no longer skips radar, roboport and enemy colouring. Use one palette per belt family, including Bob's current tier names and nuclear splitters and tunnels.
+    - Retire old legend elements owned by this mod at configuration changes. Do not rebuild a disabled legend on research.
   Locale:
     - Rechart reports and legend sprite paths are logged and shown in chat only with paranoidal-debug-chat enabled. Rechart reports are Russian; map and legend behaviour are unchanged.
     - Russian hardcoded player-facing text: 19 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.

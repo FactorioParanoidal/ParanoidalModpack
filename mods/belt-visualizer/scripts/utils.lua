@@ -14,13 +14,21 @@ local function quality_name(quality)
     return type(quality) == "string" and quality or (quality and quality.name)
 end
 
+-- Paranoidal's defect grades and normal all have level 0. Keep negative
+-- grades below normal and use the engine's prototype sequence only to break
+-- ties among otherwise indistinguishable levels from other mods.
 local quality_order = {}
 do
-    local index = 0
-    for name in pairs(prototypes.quality) do
-        index = index + 1
-        quality_order[name] = index
+    local qualities = {}
+    for name, prototype in pairs(prototypes.quality) do
+        local defect = tonumber(name:match("^ic%-defect%-(%d+)$"))
+        qualities[#qualities + 1] = {name = name, grade = defect and -defect or prototype.level, sequence = #qualities + 1}
     end
+    table.sort(qualities, function(a, b)
+        if a.grade ~= b.grade then return a.grade < b.grade end
+        return a.sequence < b.sequence
+    end)
+    for index, entry in ipairs(qualities) do quality_order[entry.name] = index end
 end
 
 function utils.matches_item_filter(filter, name, quality)
@@ -44,8 +52,6 @@ end
 ---@param player LuaPlayer
 ---@return string?, string?
 function utils.get_cursor_item(player)
-    if player.is_cursor_empty() then return end
-
     local cursor = player.cursor_stack
     if cursor and cursor.valid_for_read then
         return cursor.name, cursor.quality.name
@@ -59,6 +65,11 @@ end
 ---@return string
 function utils.get_belt_type(entity)
     return entity.type == "entity-ghost" and entity.ghost_type or entity.type
+end
+
+function utils.can_visit(data, entity)
+    return entity and entity.valid and entity.unit_number and (data.ghost or entity.type ~= "entity-ghost")
+        and (not data.force_index or data.force_index == entity.force_index)
 end
 
 function utils.empty_check(type)

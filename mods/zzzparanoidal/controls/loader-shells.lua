@@ -22,6 +22,7 @@ if not feature_present() then
     return M
 end
 local lane_actions = require("controls.loader-lane-actions")
+local cargo = require("controls.loader-cargo")
 -- Exact own-name filters: never return unrelated combinators/loaders to Lua on init.
 local shell_names, machine_names = {}, {}
 for name in pairs(defs.shells) do shell_names[#shell_names + 1] = name end
@@ -60,6 +61,14 @@ local function position_key(e)
 end
 local function near(a, b)
     return math.abs(a.x - b.x) < 0.25 and math.abs(a.y - b.y) < 0.25
+end
+local function same_site(shell, machine)
+    return valid(shell) and valid(machine) and shell.surface == machine.surface
+        and shell.force == machine.force and near(shell.position, machine.position)
+end
+local function matching_worker(shell, machine)
+    return same_site(shell, machine) and shell.quality == machine.quality
+        and defs.shells[shell.name] and defs.shells[shell.name].machine == machine.name
 end
 local function record(e)
     if not valid(e) then return nil end
@@ -133,8 +142,13 @@ local function clear_mirroring(shell)
 end
 -- The worker stops exactly while its visible shell is marked for deconstruction.
 local function sync_disabled(r)
-    if valid(r.shell) and valid(r.machine) then
-        r.machine.disabled_by_script = r.shell.to_be_deconstructed()
+    if not (valid(r.shell) and valid(r.machine)) then return end
+    if r.shell.to_be_deconstructed() then
+        if not r.machine.disabled_by_script then
+            r.machine.disabled_by_script, r.held_for_removal = true, true
+        end
+    elseif r.held_for_removal then
+        r.machine.disabled_by_script, r.held_for_removal = false, nil
     end
 end
 local function external_wires(entity, excluded)
@@ -156,13 +170,17 @@ end
 -- Idempotent: safe to call repeatedly.
 local function sync_link(r)
     if not (valid(r.shell) and valid(r.machine)) then return end
-    local used = {}
-    for _, wire in ipairs(external_wires(r.shell, r.machine)) do used[wire.id] = true end
+    -- Poll until the first external wire; snapshot all wires only on replacement.
     for _, id in ipairs(wire_ids) do
         local a = r.shell.get_wire_connector(id, false)
-        local b = r.machine.get_wire_connector(id, false)
-        if used[id] then
-            a = a or r.shell.get_wire_connector(id, true)
+        local b = a and r.machine.get_wire_connector(id, false)
+        local used = false
+        if a then
+            for _, wire in pairs(a.connections) do
+                if wire.target.valid and wire.target.owner ~= r.machine then used = true; break end
+            end
+        end
+        if used then
             b = b or r.machine.get_wire_connector(id, true)
             if not (a and b) then
                 log("Paranoidal loader: shell circuit connector unavailable")
@@ -201,99 +219,47 @@ local function unregister(r)
     local s = state()
     if r.shell_registration then s.registrations[r.shell_registration] = nil end
     if r.machine_registration then s.registrations[r.machine_registration] = nil end
-    if r.shell_id then s.shells[r.shell_id] = nil end
-    if r.machine_id then s.machines[r.machine_id] = nil end
-    if s.replace_queue and r.shell_id then s.replace_queue[r.shell_id] = nil end
+    if s.shells[r.shell_id] == r then s.shells[r.shell_id] = nil end
+    if s.machines[r.machine_id] == r then s.machines[r.machine_id] = nil end
+    if s.replace_queue and s.replace_queue[r.shell_id] == r then s.replace_queue[r.shell_id] = nil end
 end
 local function close_viewers(r)
     for index, viewed in pairs(state().viewers) do
         if viewed == r then
             local player = game.get_player(index)
-            if player and valid(r.machine) and player.opened == r.machine then player.opened = nil end
             state().viewers[index] = nil
+            if player then
+                lane_actions.close(player)
+                if valid(r.machine) and player.opened == r.machine then player.opened = nil end
+            end
         end
     end
 end
 
--- Mining returns complete stacks (including metadata), never reconstructed name/count pairs.
--- A script destroy discards them, as the engine does for an ordinary belt.
-local function release_contents(machine, inventory, discard)
-    for i = 1, machine.get_max_transport_line_index() do
-        local line = machine.get_transport_line(i)
-        local details = line.get_detailed_contents()
-        if discard then
-            line.clear()
-        elseif #details > 0 then
-            local buffer = game.create_inventory(#details)
-            for j, entry in ipairs(details) do buffer[j].set_stack(entry.stack) end
-            line.clear()
-            for j = 1, #buffer do
-                local stack = buffer[j]
-                if stack.valid_for_read then
-                    local inserted = inventory and inventory.valid and inventory.insert(stack) or 0
-                    if inserted < stack.count then
-                        stack.count = stack.count - inserted
-                        machine.surface.spill_item_stack { position = machine.position, stack = stack, enable_looted = true, force = machine.force }
-                    end
-                end
-            end
-            buffer.destroy()
-        end
-    end
+local release_contents, take_contents, put_contents = cargo.release, cargo.take, cargo.put
+local function end_pending(pending)
+    if pending and pending.contents then put_contents(nil, pending.contents, pending) end
 end
--- Detach the contents of a worker that is replaced in place, per transport line and position.
-local function take_contents(machine)
-    local lines = {}
-    for i = 1, machine.get_max_transport_line_index() do
-        local line = machine.get_transport_line(i)
-        local details = line.get_detailed_contents()
-        if #details > 0 then
-            local buffer = game.create_inventory(#details)
-            local positions = {}
-            for j, entry in ipairs(details) do
-                buffer[j].set_stack(entry.stack)
-                positions[j] = entry.position
-            end
-            line.clear()
-            lines[i] = { buffer = buffer, positions = positions }
-        end
+-- A failed copy leaves native lines in place. Keep their original registration
+-- until takeover or configuration reconciliation; never finalize them as a
+-- deliberate script discard just because the shell has since disappeared.
+local function retain_worker(r)
+    r.unreleased = true
+    if not r.machine.disabled_by_script then
+        r.machine.disabled_by_script, r.held_for_removal = true, true
     end
-    return lines
-end
--- Put detached contents back at their former line positions; whatever does not fit
--- is spilled at `at` (any table with surface, position and force).
-local function put_contents(machine, lines, at)
-    for i, saved in pairs(lines or {}) do
-        local line = valid(machine) and i <= machine.get_max_transport_line_index() and machine.get_transport_line(i)
-        local buffer = saved.buffer
-        if buffer and buffer.valid then
-            for j = 1, #buffer do
-                local stack = buffer[j]
-                if stack.valid_for_read then
-                    local done = false
-                    if line then
-                        local ok, inserted = pcall(line.insert_at, saved.positions[j] or 0, stack, stack.count)
-                        done = ok and inserted
-                        if not done then
-                            ok, inserted = pcall(line.insert_at_back, stack, stack.count)
-                            done = ok and inserted
-                        end
-                    end
-                    if not done and valid(at.surface) then
-                        at.surface.spill_item_stack { position = at.position, stack = stack, enable_looted = true, force = at.force }
-                    end
-                end
-            end
-            buffer.destroy()
-        end
-    end
+    close_viewers(r)
 end
 -- keep_contents: the worker is being replaced in place (upgrade); its belt items wait
 -- for the replacement instead of going to the player's or robot's inventory.
-local function remove(r, inventory, keep_settings, discard, keep_contents)
+local function remove(r, inventory, keep_settings, discard, keep_contents, retiring)
+    if r.removing then return end
+    r.removing = true
+    local worker = r.machine
     if valid(r.machine) then
+        local pending
         if keep_settings and valid(r.shell) then
-            local pending = {
+            pending = {
                 tick = game.tick, config = configuration(r.machine), energy = r.machine.energy,
                 direction = r.machine.direction,
                 wires = external_wires(r.shell, r.machine),
@@ -302,13 +268,25 @@ local function remove(r, inventory, keep_settings, discard, keep_contents)
                 pending.contents = take_contents(r.machine)
                 pending.surface, pending.position, pending.force = r.shell.surface, r.shell.position, r.shell.force
             end
-            state().pending[position_key(r.shell)] = pending
         end
-        release_contents(r.machine, inventory, discard)
+        if not release_contents(worker, inventory, discard) then
+            retain_worker(r)
+            r.removing = nil
+            return
+        end
+        if pending then
+            local queue, key = state().pending, position_key(r.shell)
+            local previous = queue[key]
+            queue[key] = pending
+            end_pending(previous)
+        end
     end
-    close_viewers(r)
     unregister(r)
-    if valid(r.machine) then r.machine.destroy { raise_destroy = true } end
+    close_viewers(r)
+    r.removing = nil
+    -- Closing the native GUI can synchronously hand the worker to a new
+    -- shell. Also never destroy an entity from its own destroy notification.
+    if worker ~= retiring and valid(worker) and not record(worker) then worker.destroy { raise_destroy = true } end
 end
 
 -- defer: never destroy the shell inside an event raised for it. Script builders
@@ -318,7 +296,7 @@ replace_shell = function(r, defer)
     clear_mirroring(r.shell)
     local expected = defs.shell(r.machine.name, r.machine.loader_type)
     if r.shell.name == expected then
-        r.shell.direction = r.machine.direction
+        if r.shell.direction ~= r.machine.direction then r.shell.direction = r.machine.direction end
         sync_disabled(r)
         return
     end
@@ -330,6 +308,9 @@ replace_shell = function(r, defer)
         return
     end
     local old = r.shell
+    if not old.can_be_destroyed() or record(old) ~= r or record(r.machine) ~= r
+        or old.force ~= r.machine.force or old.surface ~= r.machine.surface
+        or not near(old.position, r.machine.position) then return end
     local wires = external_wires(old, r.machine)
     -- Robot orders live on the shell: carry them to the replacement.
     local deconstruct = old.to_be_deconstructed()
@@ -344,22 +325,39 @@ replace_shell = function(r, defer)
         return
     end
     replacement.health = old.health
+    replacement.operable, replacement.destructible = old.operable, old.destructible
+    replacement.minable_flag = old.minable_flag
     replacement.last_user = old.last_user
     replacement.combinator_description = old.combinator_description
     unregister(r)
     r.shell = replacement
     register(r)
     -- Let other mods track the swap; neither event reaches this module's own records.
-    old.destroy { raise_destroy = true }
+    local removed = old.destroy { raise_destroy = true }
+    if not (valid(replacement) and record(replacement) == r and valid(r.machine) and record(r.machine) == r) then return end
+    if not removed and valid(old) then
+        -- A refused retirement leaves the original wires and orders intact.
+        -- Only retract our unpublished shell; never take over a new owner.
+        if not record(old) and old.force == r.machine.force and old.surface == r.machine.surface then
+            unregister(r)
+            r.shell = old
+            register(r)
+            replacement.destroy()
+            sync_disabled(r)
+        end
+        return
+    end
     restore_wires(replacement, wires)
     connect_pair(r)
     if deconstruct then replacement.order_deconstruction(replacement.force) end
+    if not valid(replacement) or record(replacement) ~= r then return end
     if upgrade then
         replacement.order_upgrade {
             target = { name = upgrade.name, quality = upgrade_quality and upgrade_quality.name },
             force = replacement.force,
         }
     end
+    if not valid(replacement) or record(replacement) ~= r then return end
     sync_disabled(r)
     script.raise_script_built { entity = replacement }
 end
@@ -367,19 +365,41 @@ end
 -- A script fast-replace (instant upgrades of Blueprint Sandboxes, Nanobots, Kruise Kontrol)
 -- swaps the shell without a mined event, so the previous worker still occupies the tile.
 -- Take over its settings, energy and contents, then free the tile for the new worker.
-local function take_over_stale(shell)
-    for _, machine in pairs(shell.surface.find_entities_filtered {
+local function take_over_stale(shell, previous)
+    local nearby = previous and {previous.machine} or shell.surface.find_entities_filtered {
         type = "loader", position = shell.position, force = shell.force,
-    }) do
-        local r = defs.machines[machine.name] and record(machine)
-        if r and r.machine == machine and not valid(r.shell) then
+    }
+    for _, machine in pairs(nearby) do
+        local r = valid(machine) and defs.machines[machine.name] and record(machine)
+        if r and r.machine == machine and not valid(r.shell) and same_site(shell, machine) then
+            if r.removing or r.taking then return false end
+            -- Closing a GUI can remove or reassign either member. Do that
+            -- before capturing any stacks and do not touch a replacement.
+            local key = position_key(shell)
+            r.taking = true
+            close_viewers(r)
+            r.taking = nil
+            if not same_site(shell, machine) or position_key(shell) ~= key or record(shell)
+                or record(machine) ~= r or r.machine ~= machine or valid(r.shell) then return false end
+            if not machine.can_be_destroyed() then retain_worker(r); return false end
             local stale = {
                 config = configuration(machine), energy = machine.energy,
                 direction = machine.direction, contents = take_contents(machine),
             }
-            close_viewers(r)
-            unregister(r)
-            machine.destroy { raise_destroy = true }
+            if not stale.contents then retain_worker(r); return false end
+            stale.surface, stale.position, stale.force = machine.surface, machine.position, machine.force
+            -- Keep the old registration until retirement succeeds. The raised
+            -- destroy handler already ignores an in-progress removal.
+            r.removing = true
+            local removed = machine.destroy { raise_destroy = true }
+            r.removing = nil
+            if not removed and valid(machine) then
+                local owned = record(machine) == r and r.machine == machine and position_key(machine) == key
+                put_contents(owned and machine or nil, stale.contents, stale)
+                if owned then retain_worker(r) end
+                return false
+            end
+            if state().machines[r.machine_id] == r then unregister(r) end
             return stale
         end
     end
@@ -394,18 +414,34 @@ local function report_failure(shell)
     end
 end
 
-attach = function(shell, config, existing, no_snap)
+attach = function(shell, config, existing, no_snap, previous)
+    if not valid(shell) then return end
     local found = record(shell)
     if found then return found end
     local def = defs.shells[shell.name]
     if not def then return nil end
     clear_mirroring(shell)
     if type(config) ~= "table" then config = nil end
-    local pending = state().pending[position_key(shell)]
-    state().pending[position_key(shell)] = nil
-    if pending and pending.tick == game.tick then config = config or pending.config else pending = nil end
-    local stale = not existing and not pending and take_over_stale(shell) or nil
-    if stale then config = config or stale.config end
+    local queue, key = state().pending, position_key(shell)
+    local pending = queue[key]
+    queue[key] = nil
+    if pending and (pending.tick ~= game.tick or existing or previous) then
+        end_pending(pending)
+        pending = nil
+    end
+    if pending then config = config or pending.config end
+    local stale
+    if not existing and not pending then
+        stale = take_over_stale(shell, previous)
+        if stale == false then return record(shell) end
+    end
+    if stale then
+        if not valid(shell) or record(shell) or position_key(shell) ~= key then
+            end_pending(stale)
+            return record(shell)
+        end
+        config = config or stale.config
+    end
     -- Validate untrusted tags before passing a mode to create_entity or using it for orientation.
     local mode = config and loader_mode(config.mode, "output") or def.mode
     -- Scripts and robots keep the old direction; a player may place the item rotated.
@@ -480,7 +516,7 @@ local function wrap(machine)
             if c then c.disconnect_from(wire.target, wire.origin) end
         end
     end
-    connect_pair(r)
+    sync_link(r) -- attach already removed any shell signals
     return r
 end
 
@@ -497,38 +533,58 @@ local function has_loaders()
     return false
 end
 
+-- Only adopt an unclaimed native worker of the same prototype and quality.
+-- An incompatible worker already occupying the site is not a free slot.
+local function find_worker(shell)
+    local conflict
+    for _, machine in pairs(shell.surface.find_entities_filtered {
+        name = defs.shells[shell.name].machine, position = shell.position, force = shell.force,
+    }) do
+        if not record(machine) and same_site(shell, machine) then
+            if matching_worker(shell, machine) then return machine end
+            conflict = machine
+        end
+    end
+    return nil, conflict
+end
+
 function M.init()
     state()
     if not has_loaders() then return end
     -- Reconcile only this feature's native 1x2 loaders.
     -- Existing native machines are wrapped in place: contents, energy and filters survive.
     for _, surface in pairs(game.surfaces) do
+        local conflicts = {}
         for _, shell in pairs(#shell_names > 0 and surface.find_entities_filtered {
             type = "constant-combinator", name = shell_names,
         } or {}) do
-            if defs.shells[shell.name] then
+            if valid(shell) and defs.shells[shell.name] then
                 local r = record(shell)
                 if not r or not valid(r.machine) then
                     if r then unregister(r) end
-                    local existing
-                    for _, machine in pairs(surface.find_entities_filtered {
-                        name = defs.shells[shell.name].machine, position = shell.position, force = shell.force,
-                    }) do
-                        if not record(machine) then existing = machine; break end
+                    local existing, conflict = find_worker(shell)
+                    if conflict then
+                        conflicts[conflict.unit_number] = true
+                        log("Paranoidal loader: incompatible worker quality at " .. position_key(shell))
+                    else
+                        attach(shell, nil, existing, true)
                     end
-                    attach(shell, nil, existing, true)
-                else
+                elseif matching_worker(shell, r.machine) and record(r.machine) == r then
                     r.machine.destructible = false
                     r.machine.operable = true
                     connect_pair(r)
-                    sync_disabled(r)
+                    replace_shell(r, true)
                 end
             end
         end
         for _, machine in pairs(#machine_names > 0 and surface.find_entities_filtered {
             type = "loader", name = machine_names,
         } or {}) do
-            if defs.machines[machine.name] and not record(machine) then wrap(machine) end
+            if valid(machine) and defs.machines[machine.name] and not conflicts[machine.unit_number] then
+                local r = record(machine)
+                if not r then wrap(machine)
+                elseif r.unreleased and not valid(r.shell) then remove(r, nil, false, false) end
+            end
         end
     end
 end
@@ -561,28 +617,62 @@ local function cloned(event)
     if defs.shells[destination.name] then
         local source_record = record(source)
         local config = source_record and valid(source_record.machine) and configuration(source_record.machine)
-        local nearby = destination.surface.find_entities_filtered { name = defs.shells[destination.name].machine, position = destination.position, force = destination.force }
-        local existing
-        for _, machine in pairs(nearby) do if not record(machine) then existing = machine; break end end
-        attach(destination, config, existing, true)
+        local existing, conflict = find_worker(destination)
+        if conflict or record(destination) then return end
+        local pair = attach(destination, config, existing, true)
+        if not pair or record(destination) ~= pair or record(pair.machine) ~= pair then return end
+        if not existing and source_record then
+            state().pending["shell-clone:" .. pair.shell_id] = {
+                tick = game.tick, placeholder = pair.machine, source_id = source_record.machine_id,
+            }
+        end
+        if source_record and source_record.held_for_removal then
+            pair.held_for_removal = true
+            sync_disabled(pair)
+        end
     elseif defs.machines[destination.name] then
         -- clone_area may clone both members in either order. Prefer the engine's native
         -- clone, which already contains the exact transport-line contents and energy.
         local shells = destination.surface.find_entities_filtered { type = "constant-combinator", position = destination.position, force = destination.force }
         for _, shell in pairs(shells) do
             local r = record(shell)
-            if r and r.machine.name == destination.name then
+            local key = r and ("shell-clone:" .. r.shell_id)
+            local pending = key and state().pending[key]
+            if pending and pending.tick == game.tick and valid(source) and pending.source_id == source.unit_number
+                and pending.placeholder == r.machine and matching_worker(shell, destination) and matching_worker(shell, r.machine) then
                 local old = r.machine
+                if old == destination or record(destination) then return end
+                state().pending[key] = nil
+                close_viewers(r)
+                if not matching_worker(shell, old) or not matching_worker(shell, destination)
+                    or record(shell) ~= r or record(old) ~= r or record(destination) or not old.can_be_destroyed() then break end
+                -- attach may have restored cargo from a pending upgrade or a stale
+                -- worker here. It belongs to this site, not to the native clone.
+                local contents = take_contents(old)
+                if not contents then break end
+                local origin = { surface = old.surface, position = old.position, force = old.force }
                 unregister(r)
-                if valid(old) and old ~= destination then old.destroy { raise_destroy = true } end
+                local removed = old.destroy { raise_destroy = true }
+                if not removed and valid(old) then
+                    if matching_worker(shell, old) and not record(shell) and not record(old) then register(r) end
+                    put_contents(record(old) == r and old or nil, contents, origin)
+                    break
+                end
+                -- Same disposition as pending cargo when the native clone arrives first.
+                put_contents(nil, contents, origin)
+                if not matching_worker(shell, destination) or record(shell) or record(destination) then break end
                 r.machine = destination
+                local source_record = record(source)
+                r.held_for_removal = source_record and source_record.held_for_removal or nil
                 destination.destructible = false; destination.minable_flag = false; destination.operable = true
                 register(r); connect_pair(r); replace_shell(r, true)
                 return
             end
         end
         -- Leave until the end of this tick: its shell clone may follow it.
-        state().pending["clone:" .. destination.unit_number] = { tick = game.tick, clone = destination }
+        if valid(destination) and not record(destination) then
+            state().pending["clone:" .. destination.unit_number] = { tick = game.tick, clone = destination }
+        end
     end
 end
 
@@ -661,20 +751,31 @@ local function on(event, callback)
         callback(e)
     end)
 end
-for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive }) do on(event, built) end
+on(defines.events.on_forces_merging, function(e)
+    cargo.merge_force(e)
+    -- Unclaimed upgrades are not held pages yet. Their spill must use
+    -- the surviving force even if the replacement never arrives.
+    for _, pending in pairs(state().pending) do
+        if pending.force == e.source then pending.force = e.destination end
+    end
+end)
+for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity, defines.events.on_space_platform_built_entity,
+    defines.events.script_raised_built, defines.events.script_raised_revive }) do on(event, built) end
 on(defines.events.on_entity_cloned, cloned)
 -- A hand fast-replace announces itself with on_pre_build at the replaced position.
 on(defines.events.on_pre_build, function(e)
     local s = state()
     s.pre_build = s.pre_build or {}
-    s.pre_build[e.player_index] = { tick = e.tick, position = e.position }
+    local player = game.get_player(e.player_index)
+    s.pre_build[e.player_index] = player and { tick = e.tick, position = e.position, surface = player.surface_index } or nil
 end)
 on(defines.events.on_player_mined_entity, function(e)
     local r = record(e.entity)
     if not r then return end
     local s = state()
     local p = s.pre_build and s.pre_build[e.player_index]
-    local replacing = p and p.tick == e.tick and valid(r.shell) and near(p.position, r.shell.position)
+    local replacing = p and p.tick == e.tick and valid(r.shell) and p.surface == r.shell.surface.index and near(p.position, r.shell.position)
+    if replacing then s.pre_build[e.player_index] = nil end
     if not replacing and valid(r.shell) and valid(r.machine) then
         s.undo_queue = s.undo_queue or {}
         s.undo_queue[#s.undo_queue + 1] = {
@@ -684,12 +785,14 @@ on(defines.events.on_player_mined_entity, function(e)
     end
     remove(r, e.buffer, true, false, replacing)
 end)
-on(defines.events.on_robot_mined_entity, function(e)
+local function mined_automatically(e)
     local r = record(e.entity)
     if not r then return end
     -- A robot upgrade mines the old shell while its upgrade order is still set.
     remove(r, e.buffer, true, false, valid(r.shell) and r.shell.to_be_upgraded())
-end)
+end
+on(defines.events.on_robot_mined_entity, mined_automatically)
+on(defines.events.on_space_platform_mined_entity, mined_automatically)
 on(defines.events.on_undo_applied, undo_applied)
 -- The engine leaves a ghost of the dying shell. Drop the internal script link first,
 -- otherwise the ghost keeps dangling red/green connections to the destroyed loader.
@@ -727,8 +830,8 @@ on(defines.events.script_raised_destroy, function(e)
     local r = record(e.entity)
     if r then
         local shell = r.shell
-        remove(r, nil, false, true)
-        if valid(shell) and shell ~= e.entity then shell.destroy() end
+        remove(r, nil, false, true, false, e.entity)
+        if valid(shell) and shell ~= e.entity and not record(shell) then shell.destroy() end
     end
 end)
 -- A shell on the worker's tile that has no worker of its own.
@@ -736,7 +839,7 @@ local function unattached_shell(machine)
     for _, shell in pairs(machine.surface.find_entities_filtered {
         type = "constant-combinator", position = machine.position, force = machine.force,
     }) do
-        if defs.shells[shell.name] and not record(shell) then return shell end
+        if defs.shells[shell.name] and not record(shell) and near(machine.position, shell.position) then return shell end
     end
 end
 on(defines.events.on_object_destroyed, function(e)
@@ -747,11 +850,12 @@ on(defines.events.on_object_destroyed, function(e)
     -- hand this worker's state over to the new shell instead of dropping it.
     if entry.kind == "shell" and valid(r.machine) then
         local orphan = unattached_shell(r.machine)
-        if orphan and attach(orphan) then return end
+        if orphan and attach(orphan, nil, nil, false, r) then return end
+        if r.unreleased or record(r.machine) ~= r then return end
     end
     local shell = r.shell
     remove(r, nil, false, true)
-    if valid(shell) then shell.destroy() end
+    if valid(shell) and not record(shell) then shell.destroy() end
 end)
 on(defines.events.on_player_rotated_entity, function(e)
     local r = record(e.entity)
@@ -785,14 +889,38 @@ end)
 -- If it cannot stand there, it is rebuilt where it was; returns whether it followed.
 local function relocate_worker(r)
     local old, shell = r.machine, r.shell
-    local surface, from = old.surface, old.position
+    if not old.can_be_destroyed() or old.force ~= shell.force or old.surface ~= shell.surface then return false end
+    local surface, from, expected = old.surface, old.position, shell.position
     local saved = {
         config = configuration(old), energy = old.energy, contents = take_contents(old),
         name = old.name, quality = old.quality, force = old.force, direction = old.direction,
     }
+    if not saved.contents then return false end
+    local origin = {surface = surface, position = from, force = saved.force}
+    local function still_here(entity, position)
+        return valid(entity) and surface.valid and saved.force.valid and entity.surface == surface
+            and entity.force == saved.force and near(entity.position, position)
+    end
     close_viewers(r)
+    if not still_here(old, from) or not still_here(shell, expected) or record(old) ~= r or record(shell) ~= r then
+        put_contents(still_here(old, from) and record(old) == r and old or nil, saved.contents, origin)
+        return false
+    end
     unregister(r)
-    old.destroy { raise_destroy = true }
+    local retired = old.destroy { raise_destroy = true }
+    if not retired and valid(old) then
+        if still_here(old, from) and still_here(shell, expected) and not record(shell) and not record(old) then
+            register(r)
+            put_contents(old, saved.contents, origin)
+        else
+            put_contents(nil, saved.contents, origin)
+        end
+        return false
+    end
+    if not still_here(shell, expected) or record(shell) then
+        put_contents(nil, saved.contents, origin)
+        return false
+    end
     local function create(position, direction)
         return surface.create_entity {
             name = saved.name, position = position, direction = direction, type = saved.config.mode,
@@ -837,6 +965,7 @@ on(defines.events.script_raised_teleported, function(e)
         -- The engine never teleports belt-connectable entities: a moved shell gets its
         -- worker rebuilt at the new place instead.
         if not other.teleport(moved.position) and not (moved == r.shell and relocate_worker(r)) then
+            if not valid(moved) or (record(moved) and record(moved) ~= r) then return end
             if not moved.teleport(e.old_position) then
                 log("Paranoidal loader: paired teleport and rollback both refused")
                 return
@@ -846,6 +975,9 @@ on(defines.events.script_raised_teleported, function(e)
             if valid(r.machine) and record(r.machine) == r then replace_shell(r) end
             return
         end
+        if not (valid(r.machine) and valid(r.shell) and record(r.machine) == r and record(r.shell) == r
+            and r.shell.force == r.machine.force and r.shell.surface == r.machine.surface
+            and near(r.shell.position, r.machine.position)) then return end
         r.machine.direction = r.shell.direction
         r.machine.update_connections()
         connect_pair(r)
@@ -868,7 +1000,7 @@ on(defines.events.on_entity_settings_pasted, function(e)
         local direction = destination.machine.direction
         if config.mode ~= destination.machine.loader_type then direction = (direction + 8) % 16 end
         configure(destination.machine, config, direction)
-        replace_shell(destination, true); connect_pair(destination)
+        replace_shell(destination, true); sync_link(destination)
     end
 end)
 on(defines.events.on_player_setup_blueprint, function(e)
@@ -893,6 +1025,8 @@ on(defines.events.on_gui_opened, function(e)
     local r = record(entity)
     if not (r and valid(r.shell) and valid(r.machine)) then return end
     local player = game.get_player(e.player_index)
+    if not player or not r.machine.operable or not r.shell.operable or r.shell.force ~= r.machine.force
+        or r.shell.surface ~= r.machine.surface or not near(r.shell.position, r.machine.position) then return end
     if entity == r.shell then
         sync_link(r) -- drop a stale link whose external wire's other end is gone
         player.opened = r.machine
@@ -952,6 +1086,7 @@ for _, event in ipairs({ defines.events.on_player_left_game, defines.events.on_p
 end
 on(defines.events.on_tick, function(e)
     local s = state()
+    local linked
     for index, watched in pairs(wiring()) do
         local player = game.get_player(index)
         local selected, dragged
@@ -964,7 +1099,8 @@ on(defines.events.on_tick, function(e)
         if dragged then watched[dragged.shell_id] = dragged end
         for id, w in pairs(watched) do
             if valid(w.shell) and valid(w.machine) and id == w.shell_id then
-                sync_link(w)
+                linked = linked or {}
+                if not linked[w] then sync_link(w); linked[w] = true end
                 if w ~= selected and w ~= dragged then watched[id] = nil end
             else
                 watched[id] = nil
@@ -991,12 +1127,20 @@ on(defines.events.on_tick, function(e)
             s.pending[key] = nil
             if valid(pending.clone) and not record(pending.clone) then wrap(pending.clone) end
             -- An upgrade that never arrived: its belt items are not lost.
-            if pending.contents then put_contents(nil, pending.contents, pending) end
+            end_pending(pending)
         end
     end
     if e.tick % 30 == 0 then
         local seen = {}
-        for index in pairs(s.viewers) do sync_viewed(index, seen) end
+        for index, r in pairs(s.viewers) do
+            local player = game.get_player(index)
+            if player and player.connected and valid(r.machine) and player.opened == r.machine then
+                sync_viewed(index, seen)
+            else
+                s.viewers[index] = nil
+                if player then lane_actions.close(player) end
+            end
+        end
         for _, player in pairs(game.connected_players) do
             local r = record(player.selected)
             if r and not seen[r] then
