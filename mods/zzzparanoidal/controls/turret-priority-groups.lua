@@ -688,15 +688,16 @@ function M.on_opened(event)
 	update(player)
 end
 
--- HeroTurretRedux меняет ранг, пересоздавая турель в том же вызове (script_raised_destroy, затем
--- script_raised_built на том же месте): запись кнопки «летуны» переходит на новую турель.
--- Только между этими двумя событиями одного тика, поэтому не в storage: устаревшее значение с другим тиком
--- не применяется (у подключившегося игрока его нет).
+-- До on_object_destroyed в конце тика старая запись и связь с шаблоном ещё доступны.
+-- Hero сообщает номер именно заменяемой турели. Сопоставление по месту оставляем
+-- только для старого интерфейса Hero.
 local moving = nil
 
 function M.on_script_destroy(event)
 	local entity = event.entity
 	if not is_turret(entity) or entity.type == "entity-ghost" then return end
+	local hero = remote.interfaces.HeroTurretRedux
+	if hero and hero.replacement_source then return end
 	local record, group = state().air[entity.unit_number], presets.current(entity)
 	if record or group then
 		moving = {tick = event.tick, surface = entity.surface.index, x = entity.position.x, y = entity.position.y,
@@ -706,11 +707,23 @@ end
 
 function M.on_script_built(event)
 	local entity = event.entity
+	if not is_turret(entity) or entity.type == "entity-ghost" then return end
+	local hero = remote.interfaces.HeroTurretRedux
+	if hero and hero.replacement_source then
+		local s, links = storage.turret_priority_groups, storage.turret_priority_presets
+		if not ((s and next(s.air)) or (links and next(links.links))) then return end
+		local source = remote.call("HeroTurretRedux", "replacement_source", entity.unit_number)
+		if not source then return end
+		local record = s and s.air[source]
+		if record then remember_air(entity, record) end
+		local group = presets.for_unit(source, entity.force.index)
+		if group then presets.assign(entity, group, true) end
+		return
+	end
 	local m = moving
-	moving = nil
-	if not (m and m.tick == event.tick and is_turret(entity) and entity.type ~= "entity-ghost") then return end
-	if entity.surface.index == m.surface and entity.force.index == m.force
+	if m and m.tick == event.tick and entity.surface.index == m.surface and entity.force.index == m.force
 		and entity.position.x == m.x and entity.position.y == m.y then
+		moving = nil
 		remember_air(entity, m.record)
 		if m.group then presets.assign(entity, m.group, true) end
 	end

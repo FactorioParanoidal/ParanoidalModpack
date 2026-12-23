@@ -4,7 +4,7 @@
 local M = {}
 
 M.root = "__defence-tower-reforged__"
-M.tower = "repair-turret" -- the defence tower (container); the ID of Repair Turret is kept
+M.tower = require("shared").turret -- same visible container for both subsystems
 M.tech_base = "turret-shields-base" -- "Shield generation"
 M.tech_size = "turret-shields-size"
 M.tech_rate = "turret-shields-speed"
@@ -61,16 +61,18 @@ function M.stats(cfg, size, rate)
 	local hp = M.level_value(cfg.base_hp, cfg.size_steps, size) * cfg.share
 	local hps = M.level_value(cfg.base_rate, cfg.rate_steps, rate) * cfg.share
 	local j_per_hp = cfg.kj_per_hp * 1000
+	local buffer = math.min(hp * j_per_hp, MAX_ENERGY)
+	local recharge = math.min(hps * j_per_hp, MAX_ENERGY)
 	return {
-		hp = hp,
-		hps = hps,
-		buffer = math.min(hp * j_per_hp, MAX_ENERGY),
-		recharge = math.min(hps * j_per_hp, MAX_ENERGY),
+		hp = buffer / j_per_hp,
+		hps = recharge / j_per_hp,
+		buffer = buffer,
+		recharge = recharge,
 		drain = math.min(hp * cfg.drain * 1000, MAX_ENERGY),
 	}
 end
 
-local PREFIXES = {"", "k", "M", "G", "T", "P", "E", "Z", "Y"}
+local PREFIXES = {"", "k", "M", "G", "T", "P", "E", "Z", "Y", "R", "Q"}
 
 -- Prototype energy string without exponent notation: 5e6, "J" -> "5.000000MJ".
 function M.energy(value, unit)

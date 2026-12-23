@@ -166,7 +166,10 @@ local function restore_wires(entity, wires)
 		local connector = connectors[id]
 		if connector then
 			for _, connection in pairs(list) do
-				if connection.target.valid then connector.connect_to(connection.target, false, connection.origin) end
+				local peer, origin = connection.target, connection.origin
+				if peer.valid and not connector.is_connected_to(peer, origin) and not connector.connect_to(peer, false, origin) then
+					log('HeroTurretRedux: could not reconnect ' .. entity.name .. ' on connector ' .. id)
+				end
 			end
 		end
 	end
@@ -214,14 +217,16 @@ local function carried_fluids(entity)
 	return result
 end
 
-local function transfer_fluids(entity, new_entity, fluids)
+local function transfer_fluids(entity, new_entity, fluids, removed)
 	for i, fluid in pairs(fluids) do
 		if new_entity.type ~= "fluid-turret" or i > new_entity.fluids_count
 			or new_entity.get_fluid_capacity(i) < fluid.amount or new_entity.get_fluid(i)
 			or not fluid_matches(entity.get_fluid(i), fluid) then return false end
 	end
 	for i, fluid in pairs(fluids) do
+		local before = entity.get_fluid_segment_fluid(i) or fluid
 		local taken = entity.clear_fluid(i)
+		if taken then removed[i] = {fluid=taken, before=before} end
 		if not fluid_matches(taken, fluid) then return false end
 		local accepted = new_entity.set_fluid(i, taken)
 		if accepted ~= fluid.amount or not fluid_matches(new_entity.get_fluid(i), fluid) then return false end
@@ -229,9 +234,18 @@ local function transfer_fluids(entity, new_entity, fluids)
 	return true
 end
 
-local function restore_fluids(entity, fluids)
-	for i, fluid in pairs(fluids) do
-		if not fluid_matches(entity.get_fluid(i), fluid) then entity.set_fluid(i, fluid) end
+local function restore_fluids(entity, removed)
+	-- The input can share a segment. Removing the temporary turret may
+	-- already have redistributed some fluid. Never write an untouched box
+	-- or reconstruct the whole preflight snapshot over a live network.
+	for i, receipt in pairs(removed) do
+		local fluid, before = receipt.fluid, receipt.before
+		local live = entity.get_fluid_segment_fluid(i) or entity.get_fluid(i)
+		local missing = math.min(fluid.amount, math.max(0, before.amount - (live and live.amount or 0)))
+		if before.name ~= fluid.name or (live and live.name ~= fluid.name)
+			or (missing > 0 and entity.add_fluid(i, {name=fluid.name, amount=missing, temperature=fluid.temperature}) ~= missing) then
+			log('HeroTurretRedux: incomplete fluid rollback for ' .. entity.name .. ', storage ' .. i)
+		end
 	end
 end
 
@@ -245,25 +259,71 @@ local function release_ammo(buffer, inventory, surface, position, force)
 	for i = 1, #buffer do
 		local stack = buffer[i]
 		if stack.valid_for_read then
-			if inventory and inventory.valid and i <= #inventory then inventory[i].transfer_stack(stack) end
-			if stack.valid_for_read then
-				surface.spill_item_stack{position=position, stack=stack, force=force, drop_full_stack=true}
+			if inventory and inventory.valid then
+				if i <= #inventory then inventory[i].transfer_stack(stack) end
+				-- A change of rank may shrink/restrict a slot. Try other legal slots
+				-- with the actual magazine, retaining quality and rounds remaining.
+				for j = 1, #inventory do
+					if not stack.valid_for_read then break end
+					if j ~= i then inventory[j].transfer_stack(stack) end
+				end
+			end
+			if stack.valid_for_read and surface.valid and not surface.platform then
+				local drops = surface.spill_item_stack{position=position, stack=stack,
+					force=force.valid and force or nil, drop_full_stack=true,
+					allow_belts=false, use_start_position_on_failure=true}
+				local delivered = 0
+				for _, drop in ipairs(drops) do
+					local native = drop.valid and drop.stack
+					if native and native.valid_for_read and native.name == stack.name and native.quality == stack.quality then
+						delivered = delivered + native.count
+					end
+				end
+				if delivered >= stack.count then stack.clear()
+				elseif delivered > 0 then stack.count = stack.count - delivered end
 			end
 		end
 	end
-	buffer.destroy()
+	if buffer.is_empty() then buffer.destroy(); return end
+	local s = state()
+	s.ammo_conflicts = s.ammo_conflicts or {}
+	s.ammo_conflicts[#s.ammo_conflicts + 1] = {inventory=buffer, position=position, tick=game.tick,
+		surface=surface.valid and surface.index or nil, force=force.valid and force.index or nil}
+	log('HeroTurretRedux: unconfirmed ammunition retained in storage.heroturrets.ammo_conflicts')
 end
 
 -- Only synchronous callbacks can see a pending replacement. A raised build
 -- must not seed approximate counters over the exact ones being transferred.
-local replacing = {}
+local replacing, retiring = {}, {}
+
+-- Narrow handoff to the priority panel during the synchronous build event.
+function M.replacement_source(unit)
+	return replacing[unit]
+end
+
+local function publish(entity, old_unit, deploy)
+	local id = entity.unit_number
+	replacing[id] = old_unit
+	if deploy then remote.call('paranoidal_turret_deploy', 'skip_next', entity.name, id) end
+	local ok, failure = pcall(script.raise_script_built, {entity=entity})
+	replacing[id] = nil
+	if deploy then remote.call('paranoidal_turret_deploy', 'skip_next', nil, id) end
+	if not ok then error(failure, 0) end
+end
 
 -- Replaces a turret by another prototype at the same place. Ammo stacks (with partial magazines and
 -- quality), health, wires, circuit settings and priority targets are kept. keep_counters = false
 -- resets kills and damage (demotion). new_direction (optional) turns the new turret (zzzparanoidal turret rotation).
 local function replace_turret(entity, new_name, keep_counters, new_direction)
 	if not entity.can_be_destroyed() then return nil end
+	local old_unit = entity.unit_number
+	if retiring[old_unit] or replacing[old_unit] then return nil end
 	local surface, position, force = entity.surface, entity.position, entity.force
+	local function at_site(target)
+		if not (target.valid and surface.valid and force.valid and target.surface == surface and target.force == force) then return false end
+		local p = target.position
+		return p.x == position.x and p.y == position.y
+	end
 	local direction, orientation, quality = new_direction or entity.direction, entity.orientation, entity.quality
 	local health, max_health = entity.health, entity.max_health
 	local kills, damage = entity.kills, entity.damage_dealt
@@ -274,7 +334,8 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 	local deconstruct = entity.to_be_deconstructed()
 	-- zzzparanoidal turret deployment: a working turret stays working after the replacement;
 	-- a still deploying one gets the full delay again.
-	local deploy = not entity.disabled_by_script and remote.interfaces["paranoidal_turret_deploy"]
+	local deployment = remote.interfaces['paranoidal_turret_deploy']
+	local deploy = not entity.disabled_by_script and deployment and deployment.skip_next
 	local ignore_unprioritised = nil
 	if entity.type ~= "artillery-turret" then ignore_unprioritised = entity.ignore_unprioritised_targets end
 	local targets = priority_targets(entity)
@@ -290,9 +351,12 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 		create_build_effect_smoke = false,
 	})
 	if not (new_entity and new_entity.valid) then return nil end
-	if not transfer_fluids(entity, new_entity, fluids) then
-		new_entity.destroy()
-		restore_fluids(entity, fluids)
+	local removed = {}
+	local function rollback()
+		if at_site(new_entity) and new_entity.destroy() and at_site(entity) then restore_fluids(entity, removed) end
+	end
+	if not transfer_fluids(entity, new_entity, fluids, removed) then
+		rollback()
 		return nil
 	end
 
@@ -310,9 +374,9 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 	if ammo and not ammo.is_empty() then
 		buffer = game.create_inventory(#ammo)
 		for i = 1, #ammo do
-			if ammo[i].valid_for_read and not buffer[i].transfer_stack(ammo[i]) then
-				new_entity.destroy()
-				restore_fluids(entity, fluids)
+			if ammo[i].valid_for_read then buffer[i].transfer_stack(ammo[i]) end
+			if ammo[i].valid_for_read then
+				rollback()
 				release_ammo(buffer, ammo, surface, position, force)
 				return nil
 			end
@@ -332,32 +396,33 @@ local function replace_turret(entity, new_name, keep_counters, new_direction)
 	restore_control(new_entity, control)
 	if last_user then new_entity.last_user = last_user end
 
-	if not entity.destroy({raise_destroy = true}) then
-		if new_entity.valid then new_entity.destroy() end
-		if entity.valid then restore_fluids(entity, fluids) end
-		release_ammo(buffer, ammo, surface, position, force)
+	-- A raised destroy listener can invoke turn/demote on either body.
+	local new_unit = new_entity.unit_number
+	retiring[old_unit], retiring[new_unit] = true, true
+	local destroyed = entity.destroy({raise_destroy = true})
+	retiring[old_unit], retiring[new_unit] = nil, nil
+	if not destroyed then
+		rollback()
+		release_ammo(buffer, at_site(entity) and ammo or nil, surface, position, force)
 		return nil
 	end
-	if not new_entity.valid then
-		if surface.valid then release_ammo(buffer, nil, surface, position, force)
-		elseif buffer then buffer.destroy() end
-		return nil
+	if not at_site(new_entity) then
+		release_ammo(buffer, nil, surface, position, force)
+		return nil, 'removed-on-destroy'
 	end
 	release_ammo(buffer, dest, surface, position, force)
 	restore_wires(new_entity, wires)
-	-- zzzparanoidal pairs these two events to transfer deployment and group data.
-	local id = new_entity.unit_number
-	replacing[id] = true
-	if deploy then remote.call('paranoidal_turret_deploy', 'skip_next', new_name) end
-	script.raise_script_built({entity = new_entity})
-	if deploy then remote.call('paranoidal_turret_deploy', 'skip_next', nil) end
-	replacing[id] = nil
-	if not new_entity.valid then return nil end
+	-- After the original has gone a listener can also retire the replacement;
+	-- report that distinct outcome and never try to rebuild another copy.
+	publish(new_entity, old_unit, deploy)
+	if not at_site(new_entity) then return nil, 'removed-on-build' end
 	if deconstruct then new_entity.order_deconstruction(force)
 	elseif upgrade and upgrade.valid and (upgrade.name ~= new_name or upgrade_quality ~= quality) then
 		new_entity.order_upgrade{force=force, target={name=upgrade.name, quality=upgrade_quality}}
 	end
-	return new_entity.valid and new_entity or nil
+	-- The order itself may run a synchronous listener that moves the body.
+	if not at_site(new_entity) then return nil, 'removed-on-order' end
+	return new_entity
 end
 M.replace_turret = replace_turret
 
@@ -435,7 +500,7 @@ local function on_post_entity_died(event)
 		if ok then ignore_unprioritised = value end
 	end
 	local wires, plan = wire_connections(ghost), ghost.insert_plan
-	local original = ghost.ghost_name
+	local original, old_unit = ghost.ghost_name, ghost.unit_number
 	local params = {name='entity-ghost', inner_name=info.base, position=position, force=force,
 		direction=direction, quality=quality, tags=ghost.tags}
 	if not ghost.destroy() then return end
@@ -450,22 +515,34 @@ local function on_post_entity_died(event)
 	restore_targets(new_ghost, targets)
 	if ignore_unprioritised ~= nil then pcall(function() new_ghost.ignore_unprioritised_targets = ignore_unprioritised end) end
 	restore_wires(new_ghost, wires)
+	local presets = remote.interfaces.paranoidal_turret_presets
+	if old_unit and presets and presets.replace_ghost and new_ghost.valid then
+		remote.call('paranoidal_turret_presets', 'replace_ghost', old_unit, new_ghost)
+	end
 end
 
 -- A ranked turret that is built keeps at least the kills of its rank (Beta 8).
 local function valid_count(n) return type(n) == 'number' and n >= 0 and n < math.huge end
+local function turret_tags(stack, name)
+	if not (stack and stack.valid and stack.valid_for_read and stack.type == 'item-with-tags'
+		and stack.name:sub(-10) == '-with-tags') then return end
+	local place = stack.prototype.place_result
+	if not (place and place.name == name) then return end
+	local tags = stack.tags
+	if tags and valid_count(tags.kills) then return tags end
+end
+
 local function exact_tags(event, name)
+	-- An entity's blueprint tags are not a mined turret. Player placement
+	-- supplies consumed_items; robots and platforms supply the item stack.
 	local items = event.consumed_items
 	if items and items.valid then
 		for i = 1, #items do
-			local stack = items[i]
-			if stack.valid_for_read and stack.type == 'item-with-tags' and stack.name:sub(-10) == '-with-tags' then
-				local place = stack.prototype.place_result
-				if place and place.name == name and valid_count(stack.tags.kills) then return stack.tags end
-			end
+			local tags = turret_tags(items[i], name)
+			if tags then return tags end
 		end
 	end
-	if event.tags and valid_count(event.tags.kills) then return event.tags end
+	return turret_tags(event.stack, name)
 end
 
 local function on_built(event)
@@ -484,7 +561,8 @@ local function on_built(event)
 	if not info or not kill_table[info.rank] then return end
 	local multiplier = kill_multiplier[entity.type] or 1
 	entity.kills = math.min(MAX_COUNTER, math.max(kill_table[info.rank] * multiplier, entity.kills or 0))
-	entity.damage_dealt = math.max(damage_table[info.rank] * multiplier, entity.damage_dealt or 0)
+	-- The fuzzy fallback keeps the rank's kill floor only. No damage was
+	-- carried by this build and rank-by-damage is an independent setting.
 end
 
 -- Exact counter: the mined turret's kills travel in the item tags.
@@ -498,7 +576,8 @@ local function on_mined(event)
 	local drop = products and products[1] and products[1].name
 	for i = 1, #buffer do
 		local stack = buffer[i]
-		if stack.valid_for_read and stack.name == drop and stack.type == 'item-with-tags' then
+		if stack.valid_for_read and stack.name == drop and stack.quality == entity.quality
+			and stack.type == 'item-with-tags' then
 			stack.set_tag('kills', kills)
 			stack.custom_description = {'heroturrets.kills', kills}
 			if damage_counter then stack.set_tag('damage_dealt', damage) end
@@ -569,12 +648,13 @@ function M.register()
 	script.on_event(defines.events.on_entity_died, on_entity_died, type_filters(DIED_TYPES))
 	script.on_event(defines.events.on_post_entity_died, on_post_entity_died, turret_filters)
 	for _, id in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.script_raised_built, defines.events.script_raised_revive}) do
+		defines.events.on_space_platform_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}) do
 		script.on_event(id, on_built, turret_filters)
 	end
 	if exact_counter then
 		script.on_event(defines.events.on_player_mined_entity, on_mined, turret_filters)
 		script.on_event(defines.events.on_robot_mined_entity, on_mined, turret_filters)
+		script.on_event(defines.events.on_space_platform_mined_entity, on_mined, turret_filters)
 	end
 	script.on_event(defines.events.on_player_setup_blueprint, on_player_setup_blueprint)
 end

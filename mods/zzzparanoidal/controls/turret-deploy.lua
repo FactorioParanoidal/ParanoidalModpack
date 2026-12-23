@@ -39,9 +39,9 @@ local function ring_radius(entity)
 	return radius
 end
 
--- HeroTurretRedux меняет ранг, пересоздавая работающую турель: следующая постройка с этим именем
--- в том же вызове не задерживается. Не хранится в storage: ставится и снимается в одном событии.
-local skip_name = nil
+-- Замена работающей турели: исключение живёт только в стеке вызова.
+-- Старый протокол передавал лишь имя; новый отличает вложенные постройки.
+local skip_name, skip_units = nil, {}
 local equivalent_turn
 
 local function state()
@@ -79,6 +79,10 @@ local function hold(entity, due, radius)
 end
 
 local function activate(entity)
+	local status = entity.custom_status
+	local label = status and status.label
+	-- Захват логовом или другой скрипт может заменить нашу блокировку.
+	if status and not (type(label) == 'table' and label[1] == STATUS.label[1]) then return end
 	entity.disabled_by_script = false
 	entity.custom_status = nil
 end
@@ -86,12 +90,12 @@ end
 local function on_built(e)
 	local entity = e.entity
 	if not (entity and entity.valid and TYPES[entity.type]) then return end
-	if skip_name then
-		if skip_name == entity.name then
-			skip_name = nil
-			return
-		end
+	local unit = entity.unit_number
+	if unit and skip_units[unit] == entity.name then
+		skip_units[unit] = nil
+		return
 	end
+	if skip_name == entity.name then skip_name = nil; return end
 	local radius = ring_radius(entity)
 	if not radius then return end
 	local setting = entity.type == "artillery-turret" and SETTING_ARTILLERY or SETTING_TURRET
@@ -110,7 +114,15 @@ local function on_script_built(e)
 		and entity.surface == turn.surface and entity.quality == turn.quality and entity.direction == turn.direction then
 		local p = entity.position
 		if p.x == turn.position.x and p.y == turn.position.y then
-			turn.builds[#turn.builds + 1] = entity
+			-- A verified Hero replacement is observable by clone handlers before
+			-- turn() returns. Give that exact unit the remaining delay now.
+			local hero = remote.interfaces.HeroTurretRedux
+			if hero and hero.replacement_source and remote.call("HeroTurretRedux", "replacement_source", entity.unit_number) == turn.unit then
+				turn.bucket[turn.unit] = nil
+				if turn.due > game.tick then hold(entity, turn.due, ring_radius(entity)) else activate(entity) end
+			else
+				turn.builds[#turn.builds + 1] = entity
+			end
 			return
 		end
 	end
@@ -129,7 +141,8 @@ function M.turn(source, direction, replace)
 	end
 	if not due then return replace(source, direction) end
 	local prior = equivalent_turn
-	local turn = {source = source, name = source.name, force = source.force, surface = source.surface,
+	local turn = {source = source, unit = unit, due = due, bucket = bucket,
+		name = source.name, force = source.force, surface = source.surface,
 		position = source.position, quality = source.quality, direction = direction, builds = {}}
 	equivalent_turn = turn
 	local ok, turned = pcall(replace, source, direction)
@@ -202,11 +215,13 @@ end
 
 function M.install()
 	remote.add_interface("paranoidal_turret_deploy", {
-		-- HeroTurretRedux: name — турель, которая сейчас заменит работающую; nil — сбросить.
-		skip_next = function(name) skip_name = name end,
+		skip_next = function(name, unit)
+			if unit then skip_units[unit] = name else skip_name = name end
+		end,
 	})
 	on(defines.events.on_built_entity, on_built)
 	on(defines.events.on_robot_built_entity, on_built)
+	on(defines.events.on_space_platform_built_entity, on_built)
 	on(defines.events.script_raised_built, on_script_built)
 	on(defines.events.script_raised_revive, on_script_built)
 	on(defines.events.on_entity_cloned, on_cloned)

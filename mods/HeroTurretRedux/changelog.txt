@@ -1,9 +1,16 @@
 ﻿---------------------------------------------------------------------------------------------------
 Version: 1.0.38
+  Bugfixes:
+    - Limit fluid rollback to actual withdrawals and the segment shortfall. Guard both bodies during destruction, stop on a changed owner or site, and keep unconfirmed native magazines for manual reconciliation.
+    - Restore exact counters from the matching turret item, including robot and platform stacks, not arbitrary blueprint tags. Do not invent damage from the rank's kill floor.
+    - Pass the old unit number to the priority panel during replacement. Bind the deployment exemption to the new unit, including nested build callbacks.
+    - Hand off a replaced ranked ghost to the team preset owner. Do not return a turret moved or reassigned by an upgrade or deconstruction listener.
+    - Reject partial magazine extraction before committing. Keep physical stacks, prefer other compatible slots to dropping ammunition and report failed wire connections or fluid rollback.
   Locale:
     - Russian hardcoded player-facing text: 2 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 03/11/2026
   Changes:
+    - Removed unused high-resolution and item badges 5–10 and two obsolete technology icons. All ten droid insignia remain.
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Remove uncraftable rank placeholder recipes. Ranked items, entities, eligibility and recycling remain.
     - Paranoidal: the rank recipes are hidden from the signal selection window only when the zzzparanoidal setting "Show recipes in signal selection" is off (on by default).

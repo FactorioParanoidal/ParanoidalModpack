@@ -53,9 +53,10 @@ local area_border = {r = 0.3, g = 0.9, b = 0.3, a = 0.9}
 -- the towers repairs; range_changed(force_index, old, new) after the range of a force's towers changed.
 local shielded = function() return false end
 local range_changed = function() end
+local site_changed = function() end
 
-function R.set_shield(is_shielded, on_range_changed)
-  shielded, range_changed = is_shielded, on_range_changed
+function R.set_shield(is_shielded, on_range_changed, on_site_changed)
+  shielded, range_changed, site_changed = is_shielded, on_range_changed, on_site_changed
 end
 
 -- Caches derived only from prototypes: identical on every peer, safe outside storage.
@@ -268,14 +269,27 @@ end
 ---------------------------------------------------------------------------
 -- Watch list (dense array + index, swap-remove) with the members of every chunk
 
+local function leave_chunk(W, uid)
+  local key = W.key[uid]
+  local m = W.members[key]
+  if m then
+    m[uid] = nil
+    if not next(m) then W.members[key] = nil end
+  end
+  W.key[uid] = nil
+end
+
 local function watch_add(entity, uid, key)
   local W = data.watch
-  if W.pos[uid] then return end
-  local n = W.n + 1
-  W.n = n
-  W.list[n] = uid
-  W.pos[uid] = n
-  W.ent[uid] = entity
+  if W.pos[uid] then
+    if W.key[uid] == key then return end
+    leave_chunk(W, uid)
+  else
+    W.n = W.n + 1
+    W.list[W.n] = uid
+    W.pos[uid] = W.n
+    W.ent[uid] = entity
+  end
   W.key[uid] = key
   local m = W.members[key]
   if not m then m = {}; W.members[key] = m end
@@ -293,13 +307,7 @@ local function watch_remove(uid)
   W.list[n] = nil
   W.pos[uid] = nil
   W.ent[uid] = nil
-  local key = W.key[uid]
-  W.key[uid] = nil
-  local m = W.members[key]
-  if m then
-    m[uid] = nil
-    if not next(m) then W.members[key] = nil end
-  end
+  leave_chunk(W, uid)
   W.n = n - 1
 end
 
@@ -379,14 +387,17 @@ end
 -- Offer a damaged entity to every tower of its force that covers it.
 local function offer(entity, uid, x, y, surface_index, force_index)
   local list = turrets_at(surface_index, x, y)
-  if not list then return end
+  if not list then return false end
+  local accepted = false
   for tuid, T in pairs(list) do
     local r = T.range
     if T.force == force_index and tuid ~= uid and abs(x - T.x) <= r and abs(y - T.y) <= r then
       T.targets[uid] = entity
       if not T.active then activate(T) end
+      accepted = true
     end
   end
+  return accepted
 end
 
 -- A watched entity found damaged: offered to the towers covering it and its chunk becomes hot.
@@ -397,9 +408,14 @@ local function found_damaged(e, uid, tick)
     watch_remove(uid)
     return false
   end
-  local p = e.position
-  offer(e, uid, p.x, p.y, e.surface_index, e.force_index)
-  mark_hot(data.watch.key[uid], tick)
+  local p, s = e.position, e.surface_index
+  if not offer(e, uid, p.x, p.y, s, e.force_index) then
+    watch_remove(uid)
+    return false
+  end
+  local key = chunk_key(s, p.x, p.y)
+  if data.watch.key[uid] ~= key then watch_add(e, uid, key) end
+  mark_hot(key, tick)
   return true
 end
 
@@ -472,19 +488,18 @@ local function step(job)
     return y2 >= job.y2
   else -- purge
     local W = data.watch
-    local i, f = job.i, job.f
+    -- Walk backwards. Swap-removals can put a tail entry into an earlier
+    -- slot between batches; that slot must still be ahead of the cursor.
+    local i, f = min(job.before or W.n, W.n), job.f
     for _ = 1, PURGE_BATCH do
-      if i > W.n then return true end
+      if i < 1 then return true end
       local uid = W.list[i]
       local e = W.ent[uid]
-      if not e.valid or (e.force_index == f and shielded(e, e.name)) then
-        watch_remove(uid) -- the last entry moved to i
-      else
-        i = i + 1
-      end
+      if not e.valid or (e.force_index == f and shielded(e, e.name)) then watch_remove(uid) end
+      i = i - 1
     end
-    job.i = i
-    return i > W.n
+    job.before = i
+    return i < 1
   end
 end
 
@@ -542,16 +557,22 @@ local function create_energy(T)
     force = entity.force,
     create_build_effect_smoke = false,
   }
-  if eei then
-    eei.destructible = false
-    eei.operable = false
-    eei.electric_buffer_size = stats_of(T.force).buffer
-  end
+  if not (eei and eei.valid) then T.eei = nil; return nil end
+  eei.destructible = false
+  eei.operable = false
+  local cap = stats_of(T.force).buffer
+  eei.electric_buffer_size = cap
+  eei.energy = min(T.pending or 0, cap)
+  T.pending = nil
   T.eei = eei
   return eei
 end
 
-local function add_turret(entity)
+local function saved_energy(T)
+  return T and (T.eei and T.eei.valid and T.eei.energy or T.pending) or 0
+end
+
+local function add_turret(entity, energy)
   local uid = entity.unit_number
   local existing = data.turrets[uid]
   if existing then return existing end
@@ -566,6 +587,7 @@ local function add_turret(entity)
     y = position.y,
     beam_pos = {position.x, position.y - 2.5},
     inventory = entity.get_inventory(chest_inventory),
+    pending = energy,
     targets = {},
     active = false,
   }
@@ -602,11 +624,9 @@ local function update(T)
     return
   end
 
-  if entity.force_index ~= T.force or entity.surface_index ~= T.surface then
-    -- The cached power/repair state still belongs to the old tower owner.
-    T.targets = {}
-    set_warning(T, false)
-    deactivate(T)
+  local pos = entity.position
+  if entity.force_index ~= T.force or entity.surface_index ~= T.surface or pos.x ~= T.x or pos.y ~= T.y then
+    site_changed(entity)
     return
   end
 
@@ -627,7 +647,7 @@ local function update(T)
 
   for k, e in pairs(targets) do
     local missing
-    if e.valid and e.surface == surface and e.force == force then
+    if e.valid and e.surface == surface and e.force == force and not shielded(e, e.name) then
       local health = e.health
       if health and health > 0 then
         local m = e.max_health - health
@@ -652,11 +672,16 @@ local function update(T)
       if durability <= 0 then no_pack = true break end
       local heal = min(wanted, durability * speed)
       local cost = heal * ENERGY_PER_HP
-      if energy < cost then break end
-      energy = energy - cost
-      stack.drain_durability(durability)
-      e.health = e.health + heal
-      if heal >= missing then targets[k] = nil end
+      if energy <= 0 then break end
+      if energy < cost then goto next_target end -- a smaller repair may still fit
+      local before = e.health
+      e.health = before + heal
+      local gained = e.health - before
+      if gained <= 0 then goto next_target end -- health is a float; tiny deltas can round away
+      local credited = min(heal, gained)
+      energy = energy - credited * ENERGY_PER_HP
+      stack.drain_durability(min(durability, credited / speed))
+      if gained >= missing then targets[k] = nil end
       surface.create_entity
       {
         name = BEAM,
@@ -669,6 +694,7 @@ local function update(T)
       fired = fired + 1
       if fired >= beams then break end
     end
+    ::next_target::
   end
 
   if fired > 0 then eei.energy = energy end
@@ -682,19 +708,36 @@ end
 
 local function relocate(T)
   local entity = T.entity
-  local ox, oy = T.x, T.y
+  local ox, oy, os, of, r = T.x, T.y, T.surface, T.force, T.range
   map_remove(T)
   local position = entity.position
-  T.x, T.y = position.x, position.y
-  T.beam_pos = {position.x, position.y - 2.5}
-  if T.eei and T.eei.valid then
-    T.eei.teleport({T.x, T.y + EEI_OFFSET})
-  else
-    create_energy(T)
+  T.x, T.y, T.surface, T.force = position.x, position.y, entity.surface_index, entity.force_index
+  if T.force ~= of then
+    local n = (data.forces[of] or 1) - 1
+    data.forces[of] = n > 0 and n or nil
+    data.forces[T.force] = (data.forces[T.force] or 0) + 1
   end
+  local stats = stats_of(T.force)
+  T.range = stats.range
+  T.beam_pos = {T.x, T.y - 2.5}
+  local eei = T.eei
+  if eei and eei.valid then
+    local energy = eei.energy
+    if eei.surface_index == T.surface and eei.teleport({T.x, T.y + EEI_OFFSET}, nil, false, false) then
+      eei.force = entity.force
+      eei.electric_buffer_size = stats.buffer
+      eei.energy = min(energy, stats.buffer)
+    else
+      T.pending = energy
+      eei.destroy()
+      T.eei = nil
+    end
+  end
+  if not (T.eei and T.eei.valid) then create_energy(T) end
   T.targets = {}
+  set_warning(T, false)
   map_add(T)
-  queue_prune(T.surface, T.force, ox, oy, -1, T.range)
+  queue_prune(os, of, ox, oy, -1, r)
   queue_area(T, -1)
 end
 
@@ -724,7 +767,14 @@ local function refresh_force(force)
       end
     end
   end
-  if old then range_changed(index, old, S.range) end
+  if old then
+    range_changed(index, old, S.range)
+    for pi in pairs(data.hover) do
+      local player = game.get_player(pi)
+      local selected = player and player.selected
+      if selected and selected.force_index == index then R.on_selected_entity_changed{player_index = pi} end
+    end
+  end
 end
 
 local function clear_hover(player_index)
@@ -740,8 +790,10 @@ end
 function R.rebuild()
   placement.clear_all()
   local old = storage.rt
+  local energy_of = {}
   if old then
-    for _, T in pairs(old.turrets or {}) do
+    for uid, T in pairs(old.turrets or {}) do
+      energy_of[uid] = saved_energy(T)
       if T.warn and T.warn.valid then T.warn.destroy() end
     end
     for _, h in pairs(old.hover or {}) do
@@ -765,7 +817,7 @@ function R.rebuild()
     local found = surface.find_entities_filtered{name = TURRET}
     if found[1] then towers[#towers + 1] = found end
     for _, entity in pairs(found) do
-      add_turret(entity)
+      add_turret(entity, energy_of[entity.unit_number])
     end
   end
   return towers
@@ -783,15 +835,8 @@ end
 function R.shield_force_changed(force_index, on)
   if stale() then return end
   if on then
-    for _, T in pairs(data.turrets) do
-      if T.force == force_index then
-        local targets = T.targets
-        for uid, e in pairs(targets) do
-          if e.valid and shielded(e, e.name) then targets[uid] = nil end
-        end
-      end
-    end
-    work({op = "purge", f = force_index, i = 1})
+    -- Active beams recheck ownership at payment; no synchronous pass over all targets.
+    work({op = "purge", f = force_index})
   else
     for _, T in pairs(data.turrets) do
       if T.force == force_index and T.entity.valid then queue_area(T, -1) end
@@ -884,28 +929,15 @@ local function scan_hot(tick)
       H.due[key] = tick + HOT_PERIOD
       local m = W.members[key]
       if m then
-        local gone, damaged
+        -- Polling can only delete the current key from m. Moves insert into
+        -- another chunk; there is no need to retain two per-chunk work lists.
         for uid in pairs(m) do
           local e = W.ent[uid]
           if e.valid then
             local ratio = e.get_health_ratio()
-            if ratio and ratio < 1 and ratio > 0 then
-              damaged = damaged or {}
-              damaged[#damaged + 1] = uid
-            end
+            if ratio and ratio < 1 and ratio > 0 then found_damaged(e, uid, tick) end
           else
-            gone = gone or {}
-            gone[#gone + 1] = uid
-          end
-        end
-        if gone then
-          for k = 1, #gone do watch_remove(gone[k]) end
-        end
-        if damaged then
-          for k = 1, #damaged do
-            local uid = damaged[k]
-            local e = W.ent[uid]
-            if e then found_damaged(e, uid, tick) end
+            watch_remove(uid)
           end
         end
       end
@@ -944,16 +976,21 @@ local function search_moving(c, tick)
   local surface = game.surfaces[c.s]
   if not surface then return false end
   local found = surface.find_entities_filtered{area = {{x1, y1}, {x2, y2}}, force = forces, type = moving_type_list}
+  local present = false
   for _, e in pairs(found) do
+    local p, uid, f = e.position, e.unit_number, e.force_index
     local ratio = e.get_health_ratio()
     if ratio and ratio > 0 and ratio < 1 and is_repairable(e) then
-      local p = e.position
-      offer(e, e.unit_number, p.x, p.y, c.s, e.force_index)
-      local key = chunk_key(c.s, p.x, p.y)
-      if data.watch.members[key] then mark_hot(key, tick) end
+      if offer(e, uid, p.x, p.y, c.s, f) then
+        present = true
+        local key = chunk_key(c.s, p.x, p.y)
+        if data.watch.members[key] then mark_hot(key, tick) end
+      end
+    elseif not present and covered(uid, p.x, p.y, c.s, f) then
+      present = true
     end
   end
-  return found[1] ~= nil
+  return present
 end
 
 -- Every chunk entry is looked at about every MOVING_SWEEP ticks and searched when it is due.
@@ -985,7 +1022,15 @@ local function rescan_step()
   local uid, T = next(turrets, cursor)
   if not uid then uid, T = next(turrets) end
   data.rescan = uid
-  if T and T.entity.valid then queue_area(T, -1) end
+  if T and T.entity.valid then
+    local p = T.entity.position
+    if T.force ~= T.entity.force_index or T.surface ~= T.entity.surface_index or p.x ~= T.x or p.y ~= T.y then
+      site_changed(T.entity)
+    else
+      if not (T.eei and T.eei.valid) then create_energy(T) end
+      queue_area(T, -1)
+    end
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -1018,9 +1063,13 @@ function R.on_cloned(event)
   if not (entity and entity.valid) then return end
   if entity.name == ENERGY then
     entity.destroy() -- the tower clone gets its own
-  elseif entity.name == TURRET then
-    add_turret(entity)
+    return
   end
+  if entity.name == TURRET then
+    local source = event.source
+    add_turret(entity, saved_energy(source.valid and data.turrets[source.unit_number]))
+  end
+  R.on_built(event)
 end
 
 function R.on_object_destroyed(event)
@@ -1069,9 +1118,9 @@ function R.on_selected_entity_changed(event)
   local selected = player and player.selected
   if not (selected and selected.name == TURRET) then return end
   local r = stats_of(selected.force_index).range
-  local p = selected.position
   local surface = selected.surface
-  local left_top, right_bottom = {p.x - r, p.y - r}, {p.x + r, p.y + r}
+  local left_top = {entity = selected, offset = {-r, -r}}
+  local right_bottom = {entity = selected, offset = {r, r}}
   data.hover[index] =
   {
     rendering.draw_rectangle
@@ -1092,9 +1141,8 @@ function R.on_placement_context(event)
   local index = event.player_index
   local player = game.get_player(index)
   if not player then return end
-  local was_active = placement.active(index)
   placement.sync(player, data.turrets, R.range_of)
-  if was_active or placement.active(index) then R.on_selected_entity_changed(event) end
+  if data.hover[index] or player.selected then R.on_selected_entity_changed(event) end
 end
 
 function R.on_player_removed(event)
@@ -1116,13 +1164,23 @@ end
 -- A tower moved by a script (Even Pickier Dollies, script_raised_teleported).
 function R.on_moved(entity)
   if stale() then return end
-  if not (entity and entity.valid and entity.name == TURRET) then return end
+  if not (entity and entity.valid) then return end
+  if entity.name ~= TURRET then
+    local uid = entity.unit_number
+    if uid and not moving_types[entity.type] then
+      watch_remove(uid)
+      R.on_built{entity = entity}
+    end
+    return
+  end
   local T = data.turrets[entity.unit_number]
   if T then
     local p = entity.position
     if T.x == p.x and T.y == p.y and T.force == entity.force_index and T.surface == entity.surface_index then return end
     relocate(T)
     placement.tower_changed(entity)
+    watch_remove(T.uid)
+    R.on_built{entity = entity}
   end
 end
 

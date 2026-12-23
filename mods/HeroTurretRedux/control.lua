@@ -15,6 +15,8 @@ remote.add_interface("HeroTurretRedux", {
 	demote = turrets.demote,
 	-- zzzparanoidal turret rotation: the same turret in another direction, counters kept.
 	turn = turrets.turn,
+	-- Available only while raising the build event for this specific turret.
+	replacement_source = turrets.replacement_source,
 	-- Base turret name of a ranked turret, nil for others.
 	base_of = function(name)
 		local info = turrets.ranked[name]

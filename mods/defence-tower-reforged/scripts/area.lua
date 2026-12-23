@@ -8,13 +8,17 @@ local floor = math.floor
 
 A.CHUNK = CHUNK
 
--- One number per surface chunk (exact in a double: 17 + 18 + 18 bits).
+-- Keep existing numeric keys within the exact 17 + 18 + 18 bit domain.
+-- Surface indices are uint32; never alias adjacent chunks beyond that domain.
 function A.key(surface_index, cx, cy)
+	if surface_index >= OFF or cx < -OFF or cx >= OFF or cy < -OFF or cy >= OFF then
+		return surface_index .. ':' .. cx .. ':' .. cy
+	end
 	return (surface_index * SPAN + cx + OFF) * SPAN + cy + OFF
 end
 
 function A.chunk_key(surface_index, x, y)
-	return (surface_index * SPAN + floor(x / CHUNK) + OFF) * SPAN + floor(y / CHUNK) + OFF
+	return A.key(surface_index, floor(x / CHUNK), floor(y / CHUNK))
 end
 
 -- Rectangles {{x1, y1}, {x2, y2}} that cover the ring between the squares +-r_in and +-r_out around

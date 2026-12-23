@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.1
 Date: 2026-10-18
+  Bugfixes:
+    - Count ammunition from the turret ammo inventory in all modes. Blend icon opacity continuously across half capacity.
+    - Drop obsolete viewers on force, friendship and surface changes. Rebind moved turrets and use current player positions for new builds.
   Locale:
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Features:

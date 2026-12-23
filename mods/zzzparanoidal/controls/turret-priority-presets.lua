@@ -4,6 +4,7 @@ local M = {}
 local TAG = "pd_turret_priority"
 local GHOST = "pd_turret_priority_ghost"
 local REVISION = "pd_turret_priority_revision"
+local AIR = "pd_turret_priority_air"
 local function state()
 	local s = storage.turret_priority_presets
 	if not s then
@@ -18,9 +19,14 @@ local function linked(unit)
 	return s and s.links[unit]
 end
 
+-- A synchronous replacement may only have the old unit number, not a live entity.
+function M.for_unit(unit, force_index)
+	local group = linked(unit)
+	if group and group.force == force_index then return group end
+end
+
 function M.current(turret)
-	local group = linked(turret.unit_number)
-	if group and group.force == turret.force.index then return group end
+	return M.for_unit(turret.unit_number, turret.force.index)
 end
 
 function M.get(turret, id)
@@ -53,6 +59,7 @@ local function tag(ghost, group)
 	tags[TAG] = group and group.id
 	tags[GHOST] = group and ghost.unit_number
 	tags[REVISION] = group and group.version
+	tags[AIR] = nil -- The live ghost now owns its undo record.
 	ghost.tags = tags
 end
 
@@ -198,7 +205,23 @@ local function blueprint(event)
 		if group then
 			bp.set_blueprint_entity_tag(index, TAG, group.id)
 			bp.set_blueprint_entity_tag(index, REVISION, group.version)
+			-- The native list is local to this member, not necessarily the published one.
+			bp.set_blueprint_entity_tag(index, AIR, panel.air(entity) or false)
 		end
+	end
+end
+
+-- Blueprint tags can come from older or edited blueprints. Do not mix the
+-- publisher's undo with another member's list or feed arbitrary fields to undo.
+local function blueprint_air(value)
+	if type(value) ~= "table" or type(value.ignore) ~= "boolean" then return end
+	local function names(list)
+		if type(list) ~= "table" then return false end
+		for _, name in ipairs(list) do if type(name) ~= "string" then return false end end
+		return true
+	end
+	if names(value.kept) and names(value.removed) and (value.original == nil or names(value.original)) then
+		return value
 	end
 end
 
@@ -219,17 +242,36 @@ local function died(event)
 	end
 end
 
+-- Hero can replace the ranked ghost after our post-death handler. Only the
+-- exact retired member can pass its link and independent undo to its successor.
+local function replace_ghost(old, ghost)
+	local group = linked(old)
+	local member = group and group.members[old]
+	if not member or member.entity.valid or not panel.is_turret(ghost) or ghost.type ~= "entity-ghost"
+		or ghost.force.index ~= group.force or M.current(ghost) then return end
+	local tags = ghost.tags
+	if not tags or tags[TAG] ~= group.id or tags[GHOST] ~= old then return end
+	M.assign(ghost, group, true)
+	panel.restore_air(ghost, panel.air_for_unit(old))
+	unlink(old)
+end
+
 -- Immediate mine/build pairs only. A later manual rebuild on the same tile is unrelated.
 local replacing, pre_build
 local function mined(event)
 	local entity = event.entity
-	if not panel.is_turret(entity) or entity.type == "entity-ghost" or not M.current(entity) then return end
-	local target = entity.get_upgrade_target()
+	if not panel.is_turret(entity) or entity.type == "entity-ghost" then return end
+	local group = M.current(entity)
+	local actor = event.player_index or event.robot or event.platform
+	if not actor or not group and not panel.air_for_unit(entity.unit_number) then return end
+	local target, quality = entity.get_upgrade_target()
 	local pos = entity.position
-	if not target and not (pre_build and pre_build.tick == event.tick and pre_build.player == event.player_index
+	if not target and not (event.player_index and pre_build and pre_build.tick == event.tick and pre_build.player == event.player_index
 		and math.abs(pre_build.x - pos.x) < 0.25 and math.abs(pre_build.y - pos.y) < 0.25) then return end
-	replacing = {tick = event.tick, player = event.player_index, target = target and target.name,
-		x = pos.x, y = pos.y, surface = entity.surface.index, id = M.current(entity).id}
+	replacing = {tick = event.tick, actor = actor, target = target and target.name, quality = quality and quality.name,
+		x = pos.x, y = pos.y, surface = entity.surface.index, force = entity.force.index, id = group and group.id,
+		version = group and group.version, targets = panel.read(entity), ignore = entity.ignore_unprioritised_targets,
+		air = panel.air(entity)}
 end
 
 local function built(event)
@@ -241,9 +283,21 @@ local function built(event)
 	if ghost and not overlay and not tags[TAG] then tags = turret.tags or tags end
 	local id = tags[TAG]
 	local r = replacing
-	if not overlay and r and r.tick == event.tick and r.player == event.player_index and r.surface == turret.surface.index
-		and (not r.target or r.target == turret.name) and r.x == turret.position.x and r.y == turret.position.y then
-		id, replacing = id or r.id, nil
+	if not overlay and not ghost and r and r.tick == event.tick and r.actor == (event.player_index or event.robot or event.platform)
+		and r.surface == turret.surface.index and r.force == turret.force.index and (not r.target or r.target == turret.name)
+		and (not r.quality or r.quality == turret.quality.name) and r.x == turret.position.x and r.y == turret.position.y then
+		replacing = nil
+		if not id then
+			local current = r.id and M.get(turret, r.id)
+			local keep = not current or current.version == r.version
+			M.assign(turret, current, keep)
+			if keep then
+				panel.write(turret, r.targets)
+				turret.ignore_unprioritised_targets = r.ignore
+				panel.restore_air(turret, r.air)
+			end
+			return
+		end
 	end
 	if not (id or overlay) then return end
 	local group = M.get(turret, id)
@@ -257,7 +311,7 @@ local function built(event)
 		panel.restore_air(turret, panel.air_for_unit(tags[GHOST]))
 		unlink(tags[GHOST])
 	elseif keep then
-		panel.restore_air(turret, group.air)
+		panel.restore_air(turret, blueprint_air(tags[AIR]))
 	elseif not group then
 		panel.restore_air(turret, nil)
 	end
@@ -304,6 +358,7 @@ end
 
 function M.install(on, api)
 	panel = api
+	remote.add_interface("paranoidal_turret_presets", {replace_ghost = replace_ghost})
 	on(defines.events.on_entity_settings_pasted, paste)
 	on(defines.events.on_entity_cloned, paste)
 	on(defines.events.on_player_setup_blueprint, blueprint)

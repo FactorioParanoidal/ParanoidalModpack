@@ -79,6 +79,7 @@ local hooks = {
 	turret_off = function() end, -- (turret) taken out of the shield by the toggle
 	turret_on = function() end, -- (turret) given back to the shield by the toggle
 	hot = function() end, -- (surface_index, x, y, tick) damage seen at a turret
+	moved = function() end, -- coordinate a changed owner/site with the repair registry
 }
 
 function S.set_hooks(h)
@@ -238,81 +239,11 @@ local function hot(t, tick)
 end
 
 ---------------------------------------------------------------------------------------------------
--- Payments. choose() picks the covering tower with the highest cached charge fraction; take() pays
--- from it through a per-call cache (one buffer read and one write per tower, written by flush()).
+-- A scheduled volley shares balances, a lethal hit settles immediately.
 ---------------------------------------------------------------------------------------------------
-local cache_e, cache_list = {}, {}
-
-local function choose(t, tick)
-	local list = t.gens
-	local best, best_r
-	for i = 1, #list do
-		local g = gens[list[i]]
-		if g and g.on and g.broken < tick then
-			local r = g.est / g.cap
-			if not best or r > best_r then
-				best, best_r = g, r
-			end
-		end
-	end
-	return best
-end
-
-local function take(g, hp, tick)
-	local e = cache_e[g]
-	if not e then
-		local buf = g.buf
-		if not buf.valid then
-			g.broken = tick + BROKEN_TICKS -- the tower look builds a new buffer
-			return 0
-		end
-		e = buf.energy
-		cache_list[#cache_list + 1] = g
-	end
-	local need = hp * J_PER_HP
-	if e >= need then
-		e = e - need
-		cache_e[g], g.est, g.paid = e, e, g.paid + need
-		return hp
-	end
-	cache_e[g], g.est, g.paid = 0, 0, g.paid + e
-	g.broken = tick + BROKEN_TICKS
-	stats.broken = stats.broken + 1
-	return e / J_PER_HP
-end
-
--- take() checked every listed buffer in the same call, and nothing in between destroys buffers.
-local function flush()
-	for i = #cache_list, 1, -1 do
-		local g = cache_list[i]
-		g.buf.energy = cache_e[g]
-		cache_e[g] = nil
-		cache_list[i] = nil
-	end
-end
-
--- Pays up to hp health points for turret record t; returns the points paid.
--- At most one attempt per covering tower: take() marks a tower that cannot pay in full as broken,
--- so choose() moves on; the bound keeps the loop finite whatever take() does.
-local function pay(t, hp, tick)
-	local paid, n = 0, 0
-	for _ = 1, #t.gens do
-		local g = choose(t, tick)
-		if not g then
-			break
-		end
-		n = n + 1
-		local want = hp - paid
-		local got = take(g, want, tick)
-		paid = paid + got
-		if got >= want then
-			break
-		end
-	end
-	if n > 1 then
-		stats.fallback = stats.fallback + 1
-	end
-	return paid
+local debit, flush = require("scripts.payment")(J_PER_HP, BROKEN_TICKS)
+local function pay(t, hp, tick, minimum)
+	return debit(t, gens, stats, hp, tick, minimum)
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -322,7 +253,7 @@ local function set_limits(t, turret)
 	local max_health = turret.max_health
 	t.max = max_health
 	t.eps = max(0.01, max_health * 1e-6)
-	t.top = max_health - t.eps
+	t.top = min(max_health, max(MIN_SAVE, max_health - t.eps))
 end
 
 local function new_record(turret, tick)
@@ -418,43 +349,34 @@ end
 local function cover_turret(turret, tick)
 	local unit = turret.unit_number
 	local t = turrets[unit]
-	if t or disabled[unit] or not eligible(turret.name) then
-		return t
-	end
+	if disabled[unit] or not eligible(turret.name) then return nil end
 	local p = turret.position
 	local s, f = turret.surface_index, turret.force_index
+	if not level(f).on then return nil end
 	local list = hooks.towers_at(s, p.x, p.y)
-	if not list then
-		return nil
-	end
+	if not list then return nil end
 	local r = hooks.range_of(f)
-	local found
 	for uid in pairs(list) do
 		local g = gens[uid]
-		if live_cover(g, s, f, p, r) then
-			found = found or {}
-			found[#found + 1] = g
+		if g and not g.members[unit] and live_cover(g, s, f, p, r) then
+			t = t or new_record(turret, tick)
+			link(t, g)
 		end
-	end
-	if not found then
-		return nil
-	end
-	t = new_record(turret, tick)
-	for i = 1, #found do
-		link(t, found[i])
 	end
 	return t
 end
 
 -- An individual entity can change force without a force-merge event. Cull
 -- only obsolete links; a current-owner tower may already have linked it.
-local function reconcile(t, tick)
+local function reconcile(t, tick, expand)
 	local turret = t.turret
 	local p, s, f = turret.position, turret.surface_index, turret.force_index
+	if disabled[t.unit] or not level(f).on then drop(t); return nil end
+	local moved = t.surface ~= s or t.force ~= f or t.x ~= p.x or t.y ~= p.y
 	local r = hooks.range_of(f)
 	for i = #t.gens, 1, -1 do
 		local g = gens[t.gens[i]]
-		if not live_cover(g, s, f, p, r) then
+		if moved or not live_cover(g, s, f, p, r) then
 			if g and g.members[t.unit] then
 				g.members[t.unit] = nil
 				g.count = g.count - 1
@@ -462,11 +384,10 @@ local function reconcile(t, tick)
 			table.remove(t.gens, i)
 		end
 	end
-	if #t.gens == 0 then
-		drop(t)
-		return cover_turret(turret, tick)
-	end
 	t.x, t.y, t.surface, t.force = p.x, p.y, s, f
+	if moved or expand or #t.gens == 0 then cover_turret(turret, tick) end
+	if #t.gens == 0 then drop(t); return nil end
+	if t.max ~= turret.max_health then set_limits(t, turret) end
 	return t
 end
 
@@ -503,20 +424,19 @@ local function set_level(g, lv, energy)
 		if old_valid then
 			buf.destroy()
 		end
-		g.buf, g.name, g.on, g.cap, g.est = nil, nil, false, 0, 0
-		return
+		g.buf, g.name, g.on, g.cap, g.est, g.pending = nil, nil, false, 0, 0, nil
+		return true
 	end
-	if g.on and g.name == lv.name and old_valid then
-		return
-	end
-	if energy == nil then
-		energy = old_valid and buf.energy or 0
-	end
+	if g.on and g.name == lv.name and old_valid then return true end
+	if energy == nil then energy = old_valid and buf.energy or g.pending or 0 end
 	local new = g.entity.surface.create_entity({
 		name = lv.name, position = {g.x, g.y}, force = g.force, create_build_effect_smoke = false,
 	})
-	if not new then
-		return
+	if not (new and new.valid) then
+		if not old_valid then
+			g.buf, g.name, g.on, g.cap, g.est, g.pending = nil, nil, false, 0, 0, energy
+		end
+		return false
 	end
 	new.destructible = false
 	if old_valid then
@@ -524,10 +444,9 @@ local function set_level(g, lv, energy)
 	end
 	local st = stats_of(lv)
 	energy = min(max(energy, 0), st.buffer)
-	if energy > 0 then
-		new.energy = energy
-	end
-	g.buf, g.name, g.on, g.cap, g.est = new, lv.name, true, st.buffer, energy
+	new.energy = energy
+	g.buf, g.name, g.on, g.cap, g.est, g.pending = new, lv.name, true, st.buffer, energy, nil
+	return true
 end
 
 -- The whole square of a shielding tower: one search.
@@ -540,7 +459,11 @@ end
 -- turrets released when it goes off.
 local function sync(g, tick)
 	local was = g.on
-	set_level(g, level(g.force), nil)
+	local ready = set_level(g, level(g.force), nil)
+	if not ready then
+		g.due = tick + TOWER_LOOK
+		schedule(-g.unit, g.due)
+	end
 	if g.on and not was then
 		g.last, g.paid = -1, 0
 		cover_gen(g, tick)
@@ -651,7 +574,7 @@ local function work(job)
 	q[t] = job
 end
 
-local function add_gen(entity, energy, tick)
+local function add_gen(entity, energy, tick, broken)
 	local unit = entity.unit_number
 	local g = gens[unit]
 	if g then
@@ -660,12 +583,14 @@ local function add_gen(entity, energy, tick)
 	local p = entity.position
 	g = {
 		unit = unit, entity = entity, surface = entity.surface_index, x = p.x, y = p.y, force = entity.force_index,
-		members = {}, count = 0, on = false, cap = 0, est = 0, paid = 0, last = -1, broken = -1, step = -1,
+		members = {}, count = 0, on = false, cap = 0, est = 0, paid = 0, last = -1, broken = broken or -1, step = -1,
 	}
 	gens[unit] = g
 	script.register_on_object_destroyed(entity)
-	set_level(g, level(g.force), energy or 0)
-	if g.on then
+	if not set_level(g, level(g.force), energy or 0) then
+		g.due = tick + TOWER_LOOK
+		schedule(-unit, g.due)
+	elseif g.on then
 		work({op = "cover", unit = unit})
 		g.due = tick + 1
 		schedule(-unit, g.due)
@@ -705,18 +630,17 @@ local function look_gen(g, tick)
 	if not entity.valid then
 		return -- on_object_destroyed removes the record
 	end
-	if not g.on then
-		return -- shield research reversed; relevel() schedules the next look
+	local pos = entity.position
+	if entity.force_index ~= g.force or entity.surface_index ~= g.surface or pos.x ~= g.x or pos.y ~= g.y then
+		hooks.moved(entity)
+		return
+	end
+	local lv = level(g.force)
+	if not lv.on or not g.on or not (g.buf and g.buf.valid) or g.name ~= lv.name then
+		sync(g, tick)
+		if g.due or not g.on then return end -- retry, first look or disabled
 	end
 	local buf = g.buf
-	if not buf.valid then
-		g.on = false
-		set_level(g, level(g.force), 0)
-		buf = g.buf
-		if not buf then
-			return
-		end
-	end
 	local energy = buf.energy
 	local cap = g.cap
 	g.est = energy
@@ -884,17 +808,20 @@ end
 -- yet repaired damage of earlier hits).
 function S.on_lethal(event)
 	local turret = event.entity
-	if not turret.valid then
-		return -- destroyed by an earlier handler of another mod
-	end
-	local t = turrets[turret.unit_number]
-	if not t then
-		return
+	if not (turrets and turret.valid) or (turret.health or 0) > 0 then
+		return -- already destroyed or saved by another handler
 	end
 	local tick = event.tick
-	t = reconcile(t, tick)
+	local t = turrets[turret.unit_number]
+	if t then
+		local q = storage.shield.queue
+		t = reconcile(t, tick, q and q.head <= q.tail)
+	else
+		-- A queued area scan must not postpone protection against a fatal hit.
+		t = cover_turret(turret, tick)
+	end
 	if not t then return end
-	local paid = pay(t, t.top, tick)
+	local paid = pay(t, t.top, tick, MIN_SAVE)
 	flush()
 	if paid < MIN_SAVE then
 		stats.lost = stats.lost + 1
@@ -959,10 +886,12 @@ local function on_selected(event, on)
 	if event.item ~= TOOL then
 		return
 	end
+	local player = game.get_player(event.player_index)
+	if not player then return end
 	local entities = event.entities
 	for i = 1, #entities do
 		local turret = entities[i]
-		if turret.valid then
+		if turret.valid and turret.force_index == player.force_index and eligible(turret.name) then
 			if on then
 				enable(turret, event.tick)
 			else
@@ -1003,7 +932,8 @@ local function stash(turret, tick)
 		storage.shield.carry = carry
 	end
 	local p = turret.position
-	carry[#carry + 1] = {surface = turret.surface_index, x = p.x, y = p.y, off = true}
+	carry[#carry + 1] = {surface = turret.surface_index, force = turret.force_index, kind = turret.type,
+		x = p.x, y = p.y, off = true}
 end
 
 local function take_carried(turret, tick)
@@ -1015,7 +945,8 @@ local function take_carried(turret, tick)
 	local surface = turret.surface_index
 	for i = #carry, 1, -1 do
 		local c = carry[i]
-		if c.surface == surface and c.x == p.x and c.y == p.y then
+		if c.surface == surface and c.force == turret.force_index and c.kind == turret.type
+			and c.x == p.x and c.y == p.y then
 			table.remove(carry, i)
 			return c
 		end
@@ -1085,14 +1016,9 @@ function S.on_cloned(event)
 	end
 	local source = event.source
 	if name == TOWER then
-		local energy = 0
-		if source.valid then
-			local g = gens[source.unit_number]
-			if g and g.buf and g.buf.valid then
-				energy = g.buf.energy
-			end
-		end
-		add_gen(clone, energy, event.tick)
+		local g = source.valid and gens[source.unit_number]
+		local energy = g and (g.buf and g.buf.valid and g.buf.energy or g.pending) or 0
+		add_gen(clone, energy, event.tick, g and g.broken)
 		return
 	end
 	if eligible(name) then
@@ -1117,9 +1043,9 @@ function S.on_moved(entity, tick)
 	if name == TOWER then
 		local g = gens[unit]
 		if same_site(g, entity) then return end
-		local energy = g and g.buf and g.buf.valid and g.buf.energy or 0
+		local energy = g and (g.buf and g.buf.valid and g.buf.energy or g.pending) or 0
 		remove_gen(unit)
-		add_gen(entity, energy, tick)
+		add_gen(entity, energy, tick, g and g.broken)
 		return
 	end
 	if not eligible(name) then
@@ -1136,9 +1062,8 @@ function S.on_object_destroyed(event)
 		return
 	end
 	local unit = event.useful_id
-	if gens[unit] then
-		remove_gen(unit)
-	end
+	if gens[unit] then remove_gen(unit) end
+	if turrets[unit] then drop(turrets[unit]) end
 	disabled[unit] = nil
 end
 
@@ -1192,22 +1117,10 @@ function S.range_changed(force_index, old, new)
 		end
 		return
 	end
+	local tick = game.tick
 	for _, t in pairs(turrets) do
 		if t.force == force_index then
-			local list = t.gens
-			for i = #list, 1, -1 do
-				local g = gens[list[i]]
-				if not (g and inside(g, t.x, t.y, new)) then
-					if g and g.members[t.unit] then
-						g.members[t.unit] = nil
-						g.count = g.count - 1
-					end
-					table.remove(list, i)
-				end
-			end
-			if #list == 0 then
-				drop(t)
-			end
+			if t.turret.valid then reconcile(t, tick) else drop(t) end
 		end
 	end
 end
@@ -1261,11 +1174,10 @@ function S.full_rescan(tower_groups)
 	for _, t in pairs(turrets) do
 		drop(t) -- gives back the eps, removes the bubble
 	end
-	local energy_of = {}
+	local energy_of, broken_of = {}, {}
 	for unit, g in pairs(gens) do
-		if g.buf and g.buf.valid then
-			energy_of[unit] = g.buf.energy
-		end
+		energy_of[unit] = g.buf and g.buf.valid and g.buf.energy or g.pending
+		broken_of[unit] = g.broken
 		destroy_render(g.bar)
 		destroy_render(g.plug)
 	end
@@ -1283,7 +1195,7 @@ function S.full_rescan(tower_groups)
 	for _, found in ipairs(tower_groups) do
 		for i = 1, #found do
 			local e = found[i]
-			if e.valid then add_gen(e, energy_of[e.unit_number] or 0, tick) end
+			if e.valid then add_gen(e, energy_of[e.unit_number] or 0, tick, broken_of[e.unit_number]) end
 		end
 	end
 end
@@ -1299,9 +1211,9 @@ end
 function S.counts(force_index)
 	local n_gens, n_turrets, energy = 0, 0, 0
 	for _, g in pairs(gens) do
-		if g.on and (not force_index or g.force == force_index) then
+		if g.on and g.buf and g.buf.valid and (not force_index or g.force == force_index) then
 			n_gens = n_gens + 1
-			energy = energy + g.est
+			energy = energy + g.buf.energy
 		end
 	end
 	for _, t in pairs(turrets) do
