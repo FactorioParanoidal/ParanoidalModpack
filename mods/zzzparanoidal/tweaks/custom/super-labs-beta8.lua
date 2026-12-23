@@ -3,7 +3,15 @@
 for _, source in ipairs(require("prototypes.super-labs-beta8")) do
     local target = assert(data.raw[source.type][source.name])
     for field, value in pairs(source) do
-        if field ~= "effects" then
+        if field == "inputs" then
+            -- Bob registers the alien packs as one optional family. Restore
+            -- the Beta 8 order without introducing missing pack prototypes.
+            local inputs = {}
+            for _, pack in ipairs(value) do
+                if bobmods.lib.item.exists("item", pack) then inputs[#inputs + 1] = pack end
+            end
+            target.inputs = inputs
+        elseif field ~= "effects" then
             target[field] = table.deepcopy(value)
         end
     end
@@ -25,8 +33,9 @@ for _, source in ipairs(require("prototypes.super-labs-beta8")) do
             end
         end
         if not found then
-            target.effects = target.effects or {}
-            table.insert(target.effects, table.deepcopy(source.effects[1]))
+            local effects = {table.unpack(target.effects or {})}
+            effects[#effects + 1] = table.deepcopy(source.effects[1])
+            target.effects = effects
         end
     end
 end

@@ -1,11 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
-  Graphics:
-    - Build independent dome layers for all three labs from one definition. Use the Base shadow directly, including without the Paranoidal atlas remap.
 Date: 01. 06. 2026
   Features:
     - Paranoidal: give Lab 2 and the Alien Laboratory the same native circuit interface as the base lab.
   Graphics:
+    - Build independent dome layers for all three labs from one definition. Use the Base shadow directly, including without the Paranoidal atlas remap.
     - Paranoidal: Recompress one PNG losslessly.
     - Paranoidal: replaced 3 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.
     - Paranoidal build: removed the duplicate lab shadow already redirected to the base-game image by zzzparanoidal's final graphics pass. Prototype and runtime code are unchanged.
@@ -13,6 +12,9 @@ Date: 01. 06. 2026
     - Remove migrations for saves from before the Factorio 2.1 port.
     - Set item weights #553
   Bugfixes:
+    - Publish production and utility science batch sizes with the corresponding bills and select their prerequisites from the installed inputs. Preserve co-products.
+    - Group the advanced logistics research lines, skip absent equipment tiers and detach research triggers from numerical costs in the optional burner phase.
+    - Use one ordered artifact list for the optional labs, tools, recipes and unlocks. Keep each lab's input array private and refresh reverse recipes only with Recycler.
     - Configure DiscoScience from available packs and labs, not enemy settings. Only add glass to the burner lab if supplied.
     - Made it easier to upgrade labs #541
   Changes:

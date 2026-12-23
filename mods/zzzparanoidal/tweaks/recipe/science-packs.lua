@@ -38,7 +38,9 @@ paralib.bobmods.lib.recipe.set_ingredients("production-science-pack", {
 	{ type = "item", name = "sci-component-5", amount = 3 },
 })
 
-paralib.bobmods.lib.recipe.set_ingredients("utility-science-pack", {
+local utility = data.raw.recipe["utility-science-pack"]
+local results = bobmods.lib.recipe.prepare_fixed_yield(utility, "utility-science-pack", 4)
+if results and paralib.bobmods.lib.recipe.set_ingredients("utility-science-pack", {
 	{ type = "item", name = "processing-unit", amount = 5 },
 	{ type = "item", name = "express-transport-belt", amount = 10 },
 	{ type = "item", name = "bob-battery-2", amount = 10 },
@@ -46,9 +48,9 @@ paralib.bobmods.lib.recipe.set_ingredients("utility-science-pack", {
 	{ type = "item", name = "sci-component-4", amount = 3 },
 	{ type = "item", name = "bob-rubber", amount = 10 },
 	{ type = "item", name = "advsci-component-4", amount = 3 },
-})
-data.raw["recipe"]["utility-science-pack"].energy_required = 28
-data.raw["recipe"]["utility-science-pack"].results[1].amount = 4
+}) then
+	utility.energy_required, utility.results = 28, results
+end
 
 paralib.bobmods.lib.recipe.add_ingredient(
 	"bob-basic-circuit-board",

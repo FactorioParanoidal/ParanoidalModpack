@@ -1,116 +1,31 @@
-if
-  data.raw.item["bob-alien-artifact"]
-  and data.raw.item["bob-alien-artifact-blue"]
-  and data.raw.item["bob-alien-artifact-orange"]
-  and data.raw.item["bob-alien-artifact-purple"]
-  and data.raw.item["bob-alien-artifact-yellow"]
-  and data.raw.item["bob-alien-artifact-green"]
-  and data.raw.item["bob-alien-artifact-red"]
-then
-  data:extend({
-    {
-      type = "recipe",
-      name = "bob-science-pack-gold",
-      enabled = false,
-      energy_required = 30,
-      ingredients = {
-        { type = "item", name = "automation-science-pack", amount = 1 },
-        { type = "item", name = "logistic-science-pack", amount = 1 },
-        { type = "item", name = "chemical-science-pack", amount = 1 },
-        { type = "item", name = "military-science-pack", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-science-pack-gold", amount = 1 } },
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack", amount = 10 } },
-      allow_productivity = true,
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack-blue",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact-blue", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack-blue", amount = 10 } },
-      allow_productivity = true,
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack-orange",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact-orange", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack-orange", amount = 10 } },
-      allow_productivity = true,
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack-purple",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact-purple", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack-purple", amount = 10 } },
-      allow_productivity = true,
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack-yellow",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact-yellow", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack-yellow", amount = 10 } },
-      allow_productivity = true,
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack-green",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact-green", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack-green", amount = 10 } },
-      allow_productivity = true,
-    },
-    {
-      type = "recipe",
-      name = "bob-alien-science-pack-red",
-      enabled = false,
-      energy_required = 12,
-      ingredients = {
-        { type = "item", name = "bob-alien-artifact-red", amount = 1 },
-      },
-      results = { { type = "item", name = "bob-alien-science-pack-red", amount = 10 } },
-      allow_productivity = true,
-    },
+local packs = require("prototypes.alien-packs")
+if not packs[1] then return end
 
-    {
-      type = "recipe",
-      name = "bob-lab-alien",
-      enabled = false,
-      energy_required = 15,
-      ingredients = {
-        { type = "item", name = "lab", amount = 1 },
-        { type = "item", name = "bob-alien-artifact", amount = 10 },
-        { type = "item", name = "bob-alien-artifact-blue", amount = 5 },
-        { type = "item", name = "bob-alien-artifact-orange", amount = 5 },
-      },
-      results = { { type = "item", name = "bob-lab-alien", amount = 1 } },
-    },
-  })
+local function component(name, amount)
+  return {type = "item", name = name, amount = amount}
 end
+
+local recipes = {{
+  type = "recipe", name = "bob-science-pack-gold", enabled = false, energy_required = 30,
+  ingredients = {
+    component("automation-science-pack", 1), component("logistic-science-pack", 1),
+    component("chemical-science-pack", 1), component("military-science-pack", 1),
+  },
+  results = {component("bob-science-pack-gold", 1)},
+}}
+for _, pack in ipairs(packs) do
+  recipes[#recipes + 1] = {
+    type = "recipe", name = pack.name, enabled = false, energy_required = 12,
+    ingredients = {component(pack.artifact, 1)}, results = {component(pack.name, 10)},
+    allow_productivity = true,
+  }
+end
+recipes[#recipes + 1] = {
+  type = "recipe", name = "bob-lab-alien", enabled = false, energy_required = 15,
+  ingredients = {
+    component("lab", 1), component("bob-alien-artifact", 10),
+    component("bob-alien-artifact-blue", 5), component("bob-alien-artifact-orange", 5),
+  },
+  results = {component("bob-lab-alien", 1)},
+}
+data:extend(recipes)

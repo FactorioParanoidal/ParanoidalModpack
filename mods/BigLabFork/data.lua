@@ -1,9 +1,11 @@
 local hit_effects = require("__base__/prototypes/entity/hit-effects")
+local util = require("util")
+local magnification = 5
 
 -- The dome spans 15 tiles instead of 3. Scale both the artwork and its anchor
 -- around the entity origin, keeping active and idle geometry identical.
 local function animation(active)
-    local factor = 5
+    local factor = magnification
     local layers = {}
     local function add(sheet, width, height, x, y, animated)
         local layer = {
@@ -88,7 +90,8 @@ data:extend{{
     },
     energy_usage = "1500kW",
     researching_speed = 25,
-    inputs = {},
+    -- Give data-updates consumers the same starting set as the regular lab.
+    inputs = table.deepcopy(data.raw.lab.lab and data.raw.lab.lab.inputs or {}),
     module_slots = 6,
     icons_positioning = {
         {inventory_index = defines.inventory.lab_modules, shift = {0, 0.6}}, ---@diagnostic disable-line: assign-type-mismatch

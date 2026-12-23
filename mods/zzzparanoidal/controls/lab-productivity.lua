@@ -1,6 +1,7 @@
 local M = {}
 
 local NAME = "pd_lab_productivity"
+-- Private period: fluid-output-wake owns 10, deployment 15 and pump status 60.
 local REFRESH_TICKS = 12
 local events = defines.events
 local refresh
@@ -26,9 +27,10 @@ end
 
 local function stop(index, player)
 	local viewers = storage.pd_lab_productivity_viewers
-	if not viewers or viewers[index] == nil then return end
-	viewers[index] = nil
-	if not next(viewers) then set_refresh(false) end
+	if viewers and viewers[index] ~= nil then
+		viewers[index] = nil
+		if not next(viewers) then set_refresh(false) end
+	end
 	local panel = player and player.gui.relative[NAME]
 	if panel then panel.destroy() end
 end
@@ -74,7 +76,15 @@ local function sync_player(player)
 end
 
 function M.sync()
-	for _, player in pairs(game.connected_players) do sync_player(player) end
+	-- A configuration change can invalidate both a lab and an old relative
+	-- window. Rebuild the viewer index, including zero bonuses, from live GUIs.
+	storage.pd_lab_productivity_viewers = {}
+	set_refresh(false)
+	for _, player in pairs(game.players) do
+		local panel = player.gui.relative[NAME]
+		if panel then panel.destroy() end
+		if player.connected then sync_player(player) end
+	end
 end
 
 refresh = function()
@@ -98,13 +108,15 @@ end
 
 function M.install()
 	on(events.on_gui_opened, function(e)
-		local lab = e.entity
-		if e.gui_type == defines.gui_type.entity and lab and lab.valid and lab.type == "lab" then
-			track(game.get_player(e.player_index), lab)
-		end
+		-- A previous handler can have redirected the native window already.
+		if e.gui_type == defines.gui_type.entity then sync_player(game.get_player(e.player_index)) end
 	end)
 	on(events.on_gui_closed, function(e)
-		if e.gui_type == defines.gui_type.entity then stop(e.player_index, game.get_player(e.player_index)) end
+		local viewers = storage.pd_lab_productivity_viewers
+		if e.gui_type ~= defines.gui_type.entity or not (viewers and viewers[e.player_index] ~= nil) then return end
+		local player = game.get_player(e.player_index)
+		local current = player and opened_lab(player)
+		if current and current ~= e.entity then track(player, current) else stop(e.player_index, player) end
 	end)
 	on(events.on_player_joined_game, function(e) sync_player(game.get_player(e.player_index)) end)
 	on(events.on_player_left_game, function(e) stop(e.player_index, game.get_player(e.player_index)) end)

@@ -2,6 +2,9 @@
 Version: 0.1.1
 Date: 2025.9.23
   Bugfixes:
+    - Keep all registered science pack item types, including base Factorio 2.1 packs, when merging lab inputs.
+    - Skip missing optional science tools and mirror the visibility of the normal lab's unlock without reusing its custom description.
+    - Collect science packs into a separate list starting with the normal lab's order. Avoid changing other labs or technologies through shared tables.
     - Follow the normal lab's initial recipe state and unlocks without duplicate effects.
     - Scale the active and idle dome, base, light and shadow offsets with the larger building.
   Features:

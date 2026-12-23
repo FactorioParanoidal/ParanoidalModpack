@@ -1,8 +1,8 @@
+local packs = require("prototypes.alien-packs")
+if not packs[1] then return end
+
 local inputs = {"bob-science-pack-gold"}
-for _, suffix in ipairs({"", "-blue", "-orange", "-purple", "-yellow", "-green", "-red"}) do
-  if not data.raw.item["bob-alien-artifact" .. suffix] then return end
-  inputs[#inputs + 1] = "bob-alien-science-pack" .. suffix
-end
+for _, pack in ipairs(packs) do inputs[#inputs + 1] = pack.name end
 inputs[#inputs + 1] = "space-science-pack"
 
 local make_lab = require("prototypes.entity.lab")
