@@ -4,14 +4,22 @@
 -- Остальные поля (предки, открытия, бонусы) не меняются, кроме явно согласованных ниже.
 
 local technologies = data.raw.technology
+local private = require("__boblibrary__/private-list")
+local tech = bobmods.lib.tech
 
 -- The slot bonus and level range are independent of the science system.
 local function apply_toolbelt_effects()
     for _, name in ipairs({"toolbelt", "toolbelt-2", "toolbelt-3", "toolbelt-4", "toolbelt-5"}) do
         local technology = technologies[name]
-        for _, effect in ipairs(technology and technology.effects or {}) do
-            if effect.type == "character-inventory-slots-bonus" then effect.modifier = 10 end
+        local effects
+        for i, effect in ipairs(technology and technology.effects or {}) do
+            if effect.type == "character-inventory-slots-bonus" and effect.modifier ~= 10 then
+                effects = effects or private(technology.effects)
+                effects[i] = private(effect)
+                effects[i].modifier = 10
+            end
         end
+        if effects then technology.effects = effects end
     end
     if technologies["toolbelt-5"] then
         technologies["toolbelt-5"].max_level = 13
@@ -167,19 +175,24 @@ local prerequisites = {
 for name, unit in pairs(units) do
     local technology = technologies[name]
     if technology then
-        technology.unit = technology.unit or {}
+        technology.unit = private(technology.unit)
+        technology.research_trigger = nil
         technology.unit.count = not unit.formula and unit.count or nil
         technology.unit.count_formula = unit.formula
         technology.unit.time = unit.time
         technology.unit.ingredients = unit.ingredients
         -- Подсказка эволюции посчитана по старой цене: убрать, research-evolution-icon создаст заново.
-        for i = #(technology.effects or {}), 1, -1 do
-            local effect = technology.effects[i]
+        local kept
+        for i, effect in ipairs(technology.effects or {}) do
             local description = effect.type == "nothing" and type(effect.effect_description) == "table" and effect.effect_description[1]
             if description == "research-evolution-factor-effect" or description == "research-evolution-factor-effect-unknown" then
-                table.remove(technology.effects, i)
-            end
+                if not kept then
+                    kept = {}
+                    for j = 1, i - 1 do kept[j] = technology.effects[j] end
+                end
+            elseif kept then kept[#kept + 1] = effect end
         end
+        if kept then technology.effects = kept end
     else
         log("research-beta8: нет технологии " .. name)
     end
@@ -188,15 +201,8 @@ end
 for name, list in pairs(prerequisites) do
     local technology = technologies[name]
     if technology then
-        technology.prerequisites = technology.prerequisites or {}
         for _, prerequisite in ipairs(list) do
-            local present = false
-            for _, existing in ipairs(technology.prerequisites) do
-                if existing == prerequisite then present = true end
-            end
-            if technologies[prerequisite] and not present then
-                table.insert(technology.prerequisites, prerequisite)
-            end
+            if technologies[prerequisite] then tech.add_prerequisite(name, prerequisite) end
         end
     end
 end
@@ -205,11 +211,7 @@ end
 for _, name in ipairs({"bob-electronics-machine-3", "angels-ore-processing-5"}) do
     local technology = technologies[name]
     if technology and technology.prerequisites then
-        for i = #technology.prerequisites, 1, -1 do
-            if technology.prerequisites[i] == "space-science-pack" then
-                table.remove(technology.prerequisites, i)
-            end
-        end
+        tech.remove_prerequisite(name, "space-science-pack")
     end
 end
 
@@ -217,21 +219,9 @@ end
 -- (тир 6 за космосом), цена выше уже без белой колбы. «Автоматизация 7» остаётся за космосом напрямую:
 -- сборочный автомат 7 требует 5 космических научных пакетов.
 local automation_6 = technologies["automation-6"]
-if automation_6 and automation_6.prerequisites then
-    for i = #automation_6.prerequisites, 1, -1 do
-        if automation_6.prerequisites[i] == "space-science-pack" then table.remove(automation_6.prerequisites, i) end
-    end
-    local automation_7 = technologies["automation-7"]
-    if automation_7 and technologies["space-science-pack"] then
-        local present = false
-        for _, existing in ipairs(automation_7.prerequisites or {}) do
-            if existing == "space-science-pack" then present = true end
-        end
-        if not present then
-            automation_7.prerequisites = automation_7.prerequisites or {}
-            table.insert(automation_7.prerequisites, "space-science-pack")
-        end
-    end
+if automation_6 then tech.remove_prerequisite("automation-6", "space-science-pack") end
+if technologies["automation-7"] and technologies["space-science-pack"] then
+    tech.add_prerequisite("automation-7", "space-science-pack")
 end
 
 apply_toolbelt_effects()

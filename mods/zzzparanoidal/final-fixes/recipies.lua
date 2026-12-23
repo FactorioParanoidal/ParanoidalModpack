@@ -86,11 +86,7 @@ paralib.bobmods.lib.recipe.add_new_ingredient("bob-steam-turbine-2", { type = "i
 paralib.bobmods.lib.recipe.remove_ingredient("bob-steam-turbine-3", "bob-steam-turbine-2")
 paralib.bobmods.lib.recipe.add_new_ingredient("bob-steam-turbine-3", { type = "item", name = "bob-steam-turbine-2", amount = 2 })
 
-paralib.bobmods.lib.recipe.remove_ingredient("assembling-machine-2", "assembling-machine")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"assembling-machine-2",
-	{ type = "item", name = "assembling-machine", amount = 2 }
-)
+-- marathon-port installs the full assembling-machine-2 bill (two Mk 1s).
 paralib.bobmods.lib.recipe.remove_ingredient("assembling-machine-3", "assembling-machine-2")
 paralib.bobmods.lib.recipe.add_new_ingredient(
 	"assembling-machine-3",
@@ -112,11 +108,8 @@ paralib.bobmods.lib.recipe.add_new_ingredient(
 	{ type = "item", name = "bob-assembling-machine-5", amount = 2 }
 )
 
-paralib.bobmods.lib.recipe.remove_ingredient("bob-electronics-machine-1", "iron-gear-wheel")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-electronics-machine-1",
-	{ type = "item", name = "assembling-machine", amount = 1 }
-)
+-- batch01-blue-beta8 owns the first electronics machine. Keep Bob's original
+-- gears as a fallback if that complete replacement cannot be installed.
 paralib.bobmods.lib.recipe.remove_ingredient("bob-electronics-machine-2", "bob-electronics-machine-1")
 paralib.bobmods.lib.recipe.add_new_ingredient(
 	"bob-electronics-machine-2",
@@ -140,50 +133,23 @@ paralib.bobmods.lib.recipe.add_new_ingredient("angels-oil-refinery-3", { type = 
 paralib.bobmods.lib.recipe.remove_ingredient("angels-oil-refinery-4", "angels-oil-refinery-3")
 paralib.bobmods.lib.recipe.add_new_ingredient("angels-oil-refinery-4", { type = "item", name = "angels-oil-refinery-3", amount = 2 })
 
-paralib.bobmods.lib.recipe.remove_ingredient("bob-pumpjack-1", "pumpjack")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-pumpjack-1", { type = "item", name = "pumpjack", amount = 2 })
-paralib.bobmods.lib.recipe.remove_ingredient("bob-pumpjack-2", "bob-pumpjack-1")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-pumpjack-2", { type = "item", name = "bob-pumpjack-1", amount = 2 })
-paralib.bobmods.lib.recipe.remove_ingredient("bob-pumpjack-3", "bob-pumpjack-2")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-pumpjack-3", { type = "item", name = "bob-pumpjack-2", amount = 2 })
-
-paralib.bobmods.lib.recipe.remove_ingredient("bob-electric-furnace-2", "electric-furnace")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-electric-furnace-2", { type = "item", name = "electric-furnace", amount = 2 })
-paralib.bobmods.lib.recipe.remove_ingredient("bob-electric-furnace-3", "bob-electric-furnace-2")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-electric-furnace-3", { type = "item", name = "bob-electric-furnace-2", amount = 2 })
-
-paralib.bobmods.lib.recipe.remove_ingredient("bob-mining-drill-1", "electric-mining-drill")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-mining-drill-1",
-	{ type = "item", name = "electric-mining-drill", amount = 2 }
-)
-paralib.bobmods.lib.recipe.remove_ingredient("bob-mining-drill-2", "bob-mining-drill-1")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-mining-drill-2", { type = "item", name = "bob-mining-drill-1", amount = 2 })
-paralib.bobmods.lib.recipe.remove_ingredient("bob-mining-drill-3", "bob-mining-drill-2")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-mining-drill-3", { type = "item", name = "bob-mining-drill-2", amount = 2 })
-paralib.bobmods.lib.recipe.remove_ingredient("bob-mining-drill-4", "bob-mining-drill-3")
-paralib.bobmods.lib.recipe.add_new_ingredient("bob-mining-drill-4", { type = "item", name = "bob-mining-drill-3", amount = 2 })
-
-paralib.bobmods.lib.recipe.remove_ingredient("bob-area-mining-drill-1", "electric-mining-drill")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-area-mining-drill-1",
-	{ type = "item", name = "electric-mining-drill", amount = 2 }
-)
-paralib.bobmods.lib.recipe.remove_ingredient("bob-area-mining-drill-2", "bob-area-mining-drill")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-area-mining-drill-2",
-	{ type = "item", name = "bob-area-mining-drill-1", amount = 2 }
-)
-paralib.bobmods.lib.recipe.remove_ingredient("bob-area-mining-drill-3", "bob-area-mining-drill-2")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-area-mining-drill-3",
-	{ type = "item", name = "bob-area-mining-drill-2", amount = 2 }
-)
-paralib.bobmods.lib.recipe.remove_ingredient("bob-area-mining-drill-4", "bob-area-mining-drill-3")
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-area-mining-drill-4",
-	{ type = "item", name = "bob-area-mining-drill-3", amount = 2 }
-)
+-- Keep predecessor quantities on their actual item slots. A disabled family
+-- or missing tier must not donate the preceding survivor to the next tier.
+do
+	local function ladder(previous, prefix, first, last)
+		for tier = first, last do
+			local name = prefix .. tier
+			if data.raw.recipe[name] and data.raw.item[previous] then
+				bobmods.lib.recipe.set_ingredient(name, {type = "item", name = previous, amount = 2})
+			end
+			previous = name
+		end
+	end
+	ladder("pumpjack", "bob-pumpjack-", 1, 3)
+	ladder("electric-furnace", "bob-electric-furnace-", 2, 3)
+	ladder("electric-mining-drill", "bob-mining-drill-", 1, 4)
+	ladder("electric-mining-drill", "bob-area-mining-drill-", 1, 4)
+end
 
 paralib.bobmods.lib.recipe.add_new_ingredient("bob-plasma-turret-1", { type = "item", name = "laser-turret", amount = 4 })
 paralib.bobmods.lib.recipe.remove_ingredient("bob-plasma-turret-2", "bob-plasma-turret-1")
@@ -214,46 +180,16 @@ paralib.bobmods.lib.recipe.add_new_ingredient("bob-laser-turret-4", { type = "it
 paralib.bobmods.lib.recipe.remove_ingredient("bob-laser-turret-5", "bob-laser-turret-4")
 paralib.bobmods.lib.recipe.add_new_ingredient("bob-laser-turret-5", { type = "item", name = "bob-laser-turret-4", amount = 2 })
 
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-passive-provider-chest-2",
-	{ type = "item", name = "angels-logistic-chest-passive-provider", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-passive-provider-chest-3",
-	{ type = "item", name = "bob-passive-provider-chest-2", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-active-provider-chest-2",
-	{ type = "item", name = "angels-logistic-chest-active-provider", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-active-provider-chest-3",
-	{ type = "item", name = "bob-active-provider-chest-2", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-buffer-chest-2",
-	{ type = "item", name = "angels-logistic-chest-buffer", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-buffer-chest-3",
-	{ type = "item", name = "bob-buffer-chest-2", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-requester-chest-2",
-	{ type = "item", name = "angels-logistic-chest-requester", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-requester-chest-3",
-	{ type = "item", name = "bob-requester-chest-2", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-storage-chest-2",
-	{ type = "item", name = "angels-logistic-chest-storage", amount = 1 }
-)
-paralib.bobmods.lib.recipe.add_new_ingredient(
-	"bob-storage-chest-3",
-	{ type = "item", name = "bob-storage-chest-2", amount = 1 }
-)
+-- Only the Angel's input is optional. Bob's Mk 3 still takes the matching Mk 2.
+for _, role in ipairs({ "passive-provider", "active-provider", "buffer", "requester", "storage" }) do
+	local angels_chest = "angels-logistic-chest-" .. role
+	local prefix = "bob-" .. role .. "-chest-"
+	local mk2 = prefix .. "2"
+	if bobmods.lib.item.exists("item", angels_chest) then
+		paralib.bobmods.lib.recipe.add_new_ingredient(mk2, { type = "item", name = angels_chest, amount = 1 })
+	end
+	paralib.bobmods.lib.recipe.add_new_ingredient(prefix .. "3", { type = "item", name = mk2, amount = 1 })
+end
 
 --ANGELS
 
@@ -377,8 +313,7 @@ paralib.bobmods.lib.recipe.add_new_ingredient(
 	{ type = "item", name = "angels-electric-boiler-2", amount = 2 }
 )
 
-paralib.bobmods.lib.recipe.remove_ingredient("angels-powderizer-2", "angels-ore-powderizer")
-paralib.bobmods.lib.recipe.add_new_ingredient("angels-powderizer-2", { type = "item", name = "angels-ore-powderizer", amount = 2 })
+-- Keep the Mk 2 cost from Angel's recipe builder. Only Mk 3 overrides the predecessor count.
 paralib.bobmods.lib.recipe.remove_ingredient("angels-powderizer-3", "angels-powderizer-2")
 paralib.bobmods.lib.recipe.add_new_ingredient("angels-powderizer-3", { type = "item", name = "angels-powderizer-2", amount = 2 })
 
@@ -755,11 +690,7 @@ paralib.bobmods.lib.recipe.set_result(
 --19.08 починка рецепта взрывчатки 3
 bobmods.lib.recipe.set_category("angels-solid-trinitrotoluene", "angels-advanced-chemistry") -- Factorio 2.1: categories[1]
 
---добавление табличек holographic_signs в технологию (AKMF)
-if data.raw.recipe["hs_holo_sign"] then
-	data.raw["recipe"]["hs_holo_sign"].enabled = false
-	paralib.bobmods.lib.tech.add_recipe_unlock("circuit-network", "hs_holo_sign")
-end
+-- За открытие голографического знака отвечает tweaks.recipe.holographic-signs-port.
 
 -- Печи для сплавов: вшиваем базовую печь как в 1.1 (Oberhaul beltrecipes.lua:154-173).
 paralib.bobmods.lib.recipe.set_ingredients("bob-stone-mixing-furnace", {

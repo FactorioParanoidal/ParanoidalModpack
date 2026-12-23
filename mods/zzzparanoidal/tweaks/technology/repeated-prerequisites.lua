@@ -12,20 +12,31 @@ end
 local function trim(name, via, candidates)
     local t = active(name)
     if not (t and t.prerequisites and active(via)) then return end
-    local reached = {}
-    local function visit(parent)
-        if parent == name or reached[parent] then return end
-        local tech = active(parent)
-        if not tech then return end
-        reached[parent] = true
-        for _, ancestor in ipairs(tech.prerequisites or {}) do visit(ancestor) end
-    end
-    for _, parent in ipairs(t.prerequisites) do
-        if parent == via then visit(via); break end
-    end
+    local direct = {}
+    for _, parent in ipairs(t.prerequisites) do direct[parent] = true end
+    if not direct[via] then return end
+    local needed, remaining = {}, 0
     for _, candidate in ipairs(candidates) do
-        if candidate ~= via and reached[candidate] then
-            bobmods.lib.tech.remove_prerequisite(name, candidate)
+        if candidate ~= via and direct[candidate] and not needed[candidate] then
+            needed[candidate], remaining = true, remaining + 1
+        end
+    end
+    local seen, stack = {[name] = true, [via] = true}, {technologies[via]}
+    while remaining > 0 and #stack > 0 do
+        local parent = stack[#stack]
+        stack[#stack] = nil
+        for _, ancestor in ipairs(parent.prerequisites or {}) do
+            if not seen[ancestor] then
+                seen[ancestor] = true
+                local current = active(ancestor)
+                if current then
+                    if needed[ancestor] then
+                        bobmods.lib.tech.remove_prerequisite(name, ancestor)
+                        remaining = remaining - 1
+                    end
+                    stack[#stack + 1] = current
+                end
+            end
         end
     end
 end

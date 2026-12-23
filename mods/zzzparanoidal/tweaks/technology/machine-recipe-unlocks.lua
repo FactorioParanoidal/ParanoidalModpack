@@ -3,12 +3,7 @@
 -- Ториевый вариант РИТЭГа исключён из исследования по решению пользователя.
 local space_materials = data.raw.technology["extremely-advanced-material-processing"]
 if space_materials then
-    for i = #(space_materials.effects or {}), 1, -1 do
-        local effect = space_materials.effects[i]
-        if effect.type == "unlock-recipe" and effect.recipe == "radioisotope-thermoelectric-generator-thorium" then
-            table.remove(space_materials.effects, i)
-        end
-    end
+    bobmods.lib.tech.remove_recipe_unlock(space_materials.name, "radioisotope-thermoelectric-generator-thorium")
 end
 local moves = {
     { "angels-bio-puffer-2", "angels-bio-refugium-hatchery", "angels-bio-refugium-puffer-2" },
@@ -21,22 +16,4 @@ local moves = {
     -- Действующая ветка; angels-nuclear-fuel выше — отключённый дубликат.
     { "angels-nuclear-fuel-2", "angels-thorium-power", "thorium-nuclear-fuel-reprocessing-2" },
 }
-for _, move in ipairs(moves) do
-    local recipe, old, target = move[1], data.raw.technology[move[2]], data.raw.technology[move[3]]
-    if data.raw.recipe[recipe] and old and target then
-        for i = #(old.effects or {}), 1, -1 do
-            local effect = old.effects[i]
-            if effect.type == "unlock-recipe" and effect.recipe == recipe then
-                table.remove(old.effects, i)
-            end
-        end
-        target.effects = target.effects or {}
-        local found = false
-        for _, effect in ipairs(target.effects) do
-            if effect.type == "unlock-recipe" and effect.recipe == recipe then found = true end
-        end
-        if not found then
-            table.insert(target.effects, { type = "unlock-recipe", recipe = recipe })
-        end
-    end
-end
+require("tweaks.technology.unlock-batch").transfer(moves)

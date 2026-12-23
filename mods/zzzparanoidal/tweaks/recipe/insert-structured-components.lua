@@ -1,633 +1,119 @@
 require("paralib")
-local function replaceMachine()
-	-- Beta 8: поздний recipes/warehousing.lua оставлял warehouse-basic без этих компонентов.
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"factory-2",
-		{ type = "item", name = "basic-structure-components", amount = 50 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient("factory-2", { type = "item", name = "factory-1", amount = 2 })
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"factory-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 50 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient("factory-3", { type = "item", name = "factory-2", amount = 2 })
-	-- Factorissimo 4 (не было в Beta 8): та же лестница — продвинутые компоненты и два строения 3.
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"factory-4",
-		{ type = "item", name = "advanced-structure-components", amount = 50 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient("factory-4", { type = "item", name = "factory-3", amount = 2 })
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-salination-plant",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-salination-plant-2",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-washing-plant-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 3 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"centrifuge",
-		{ type = "item", name = "intermediate-structure-components", amount = 3 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-centrifuge-2",
-		{ type = "item", name = "advanced-structure-components", amount = 3 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-centrifuge-3",
-		{ type = "item", name = "advanced-structure-components", amount = 10 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"assembling-machine-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-assembling-machine-4",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-assembling-machine-5",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-assembling-machine-6",
-		{ type = "item", name = "advanced-structure-components", amount = 10 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"rocket-silo",
-		{ type = "item", name = "bob-assembling-machine-6", amount = 100 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electronics-machine-1",
-		{ type = "item", name = "basic-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electronics-machine-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 3 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electronics-machine-3",
-		{ type = "item", name = "advanced-structure-components", amount = 3 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electronics-machine-1",
-		{ type = "item", name = "inserter", amount = 4 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electronics-machine-2",
-		{ type = "item", name = "long-handed-inserter", amount = 4 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electronics-machine-3",
-		{ type = "item", name = "bob-turbo-inserter", amount = 4 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"oil-refinery",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-oil-refinery-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-oil-refinery-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 8 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-oil-refinery-4",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"chemical-plant",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-chemical-plant-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-chemical-plant-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 8 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-chemical-plant-4",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"electric-furnace",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-furnace-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-furnace-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-chemical-mixing-furnace",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-chemical-mixing-furnace-2",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-mixing-furnace",
-		{ type = "item", name = "bob-electric-chemical-furnace", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-mixing-furnace",
-		{ type = "item", name = "basic-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-chemical-furnace",
-		{ type = "item", name = "bob-stone-chemical-furnace", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-electric-chemical-furnace",
-		{ type = "item", name = "basic-structure-components", amount = 2 }
-	)
+-- Additions to the existing bill, not replacements. Profiles describe only
+-- the tiers present in the port; never infer a price for a new machine.
+local basic = "basic-structure-components"
+local intermediate = "intermediate-structure-components"
+local advanced = "advanced-structure-components"
+local otherworld = "anotherworld-structure-components"
+local function add(recipe, part, amount)
+	if not data.raw.recipe[recipe] then return end
+	paralib.bobmods.lib.recipe.add_ingredient(recipe, {type = "item", name = part, amount = amount})
 end
-local function replaceMining()
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-mining-drill-1",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-mining-drill-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-mining-drill-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-mining-drill-4",
-		{ type = "item", name = "anotherworld-structure-components", amount = 2 }
-	)
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-area-mining-drill-1",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-area-mining-drill-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-area-mining-drill-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-area-mining-drill-4",
-		{ type = "item", name = "anotherworld-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-pumpjack-1",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-pumpjack-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-pumpjack-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-end
-local function replacePower()
-	-- bob-steam-engine-2/3 structure-components включены в set_ingredients
-	-- в final-fixes/recipies.lua (часть marathon 1.1-баланса).
-
-	if data.raw["item"]["petroleum-generator"] then
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"petroleum-generator",
-			{ type = "item", name = "bob-steam-engine-3", amount = 1 }
-		)
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"petroleum-generator",
-			{ type = "item", name = "advanced-structure-components", amount = 1 }
-		)
+-- Only regular series use implicit -2, -3, ... suffixes. A first-tier
+-- exception (e.g. Base oil refinery) does not rename its upgrades.
+local function series(stem, profile, first)
+	for tier, row in ipairs(profile) do
+		local name = tier == 1 and (first or stem) or stem .. "-" .. tier
+		add(name, row[1], row[2])
 	end
-	if data.raw["item"]["steam-turbine"] then
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"steam-turbine",
-			{ type = "item", name = "advanced-structure-components", amount = 3 }
-		)
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"bob-steam-turbine-2",
-			{ type = "item", name = "advanced-structure-components", amount = 5 }
-		)
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"bob-steam-turbine-3",
-			{ type = "item", name = "anotherworld-structure-components", amount = 1 }
-		)
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"nuclear-reactor",
-			{ type = "item", name = "bob-boiler-4", amount = 1 }
-		)
-		paralib.bobmods.lib.recipe.add_ingredient(
-			"nuclear-reactor",
-			{ type = "item", name = "advanced-structure-components", amount = 10 }
-		)
-	end
+end
+local processing = {{basic, 1}, {intermediate, 2}, {intermediate, 8}, {advanced, 2}}
+local extraction = {{basic, 1}, {intermediate, 2}, {advanced, 2}}
+local metallurgy = {{basic, 5}, {intermediate, 5}, {advanced, 5}, {advanced, 10}}
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-small",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"solar-panel",
-		{ type = "item", name = "basic-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-large",
-		{ type = "item", name = "basic-structure-components", amount = 3 }
-	)
+-- Machines. Beta 8 left warehouse-basic alone. The fourth factory extends
+-- the existing progression by two tier-3 buildings and advanced components.
+for index, part in ipairs({basic, intermediate, advanced}) do
+	local name = "factory-" .. (index + 1)
+	add(name, part, 50)
+	add(name, "factory-" .. index, 2)
+end
+series("angels-salination-plant", {{intermediate, 5}, {advanced, 5}})
+add("angels-washing-plant-2", intermediate, 3)
+series("bob-centrifuge", {{intermediate, 3}, {advanced, 3}, {advanced, 10}}, "centrifuge")
+add("assembling-machine-3", intermediate, 2)
+add("bob-assembling-machine-4", intermediate, 5)
+add("bob-assembling-machine-5", advanced, 2)
+add("bob-assembling-machine-6", advanced, 10)
+add("rocket-silo", "bob-assembling-machine-6", 100)
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-small-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-large-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 3 }
-	)
+add("bob-electronics-machine-1", basic, 2)
+add("bob-electronics-machine-2", intermediate, 3)
+add("bob-electronics-machine-3", advanced, 3)
+for tier, part in ipairs({"inserter", "long-handed-inserter", "bob-turbo-inserter"}) do
+	add("bob-electronics-machine-" .. tier, part, 4)
+end
+series("angels-oil-refinery", processing, "oil-refinery")
+series("angels-chemical-plant", processing, "chemical-plant")
+series("bob-electric-furnace", extraction, "electric-furnace")
+series("bob-electric-chemical-mixing-furnace", {{intermediate, 2}, {advanced, 2}})
+add("bob-electric-mixing-furnace", "bob-electric-chemical-furnace", 2)
+add("bob-electric-mixing-furnace", basic, 2)
+add("bob-electric-chemical-furnace", "bob-stone-chemical-furnace", 2)
+add("bob-electric-chemical-furnace", basic, 2)
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-small-3",
-		{ type = "item", name = "advanced-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-solar-panel-large-3",
-		{ type = "item", name = "advanced-structure-components", amount = 3 }
-	)
+-- Mining: both drills have a fourth tier, the pumpjack list stops at III.
+for _, stem in ipairs({"bob-mining-drill", "bob-area-mining-drill"}) do
+	series(stem, extraction, stem .. "-1")
+	add(stem .. "-4", otherworld, 2)
+end
+series("bob-pumpjack", extraction, "bob-pumpjack-1")
+
+-- Power. Steam engines II and III get their complete bills in marathon-port.
+if data.raw.item["petroleum-generator"] then
+	add("petroleum-generator", "bob-steam-engine-3", 1)
+	add("petroleum-generator", advanced, 1)
+end
+if data.raw.item["steam-turbine"] then
+	series("bob-steam-turbine", {{advanced, 3}, {advanced, 5}, {otherworld, 1}}, "steam-turbine")
+	add("nuclear-reactor", "bob-boiler-4", 1)
+	add("nuclear-reactor", advanced, 10)
+end
+for tier, part in ipairs({basic, intermediate, advanced}) do
+	local suffix = tier == 1 and "" or "-" .. tier
+	add("bob-solar-panel-small" .. suffix, part, 1)
+	add(tier == 1 and "solar-panel" or "bob-solar-panel" .. suffix, part, 2)
+	add("bob-solar-panel-large" .. suffix, part, 3)
 end
 
-local function replaceAngelRefi()
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-thermal-extractor",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
+-- Refining
+add("angels-thermal-extractor", basic, 1)
+add("angels-ore-crusher-2", intermediate, 1)
+add("angels-ore-crusher-2", "engine-unit", 2)
+add("angels-ore-crusher-3", intermediate, 2)
+add("angels-ore-crusher-3", "electric-engine-unit", 2)
+add("angels-ore-sorting-facility-2", intermediate, 2)
+add("angels-ore-sorting-facility-3", intermediate, 3)
+add("angels-ore-sorting-facility-4", advanced, 4)
+series("angels-ore-floatation-cell", extraction)
+series("angels-ore-leaching-plant", extraction)
+series("angels-ore-refinery", {{intermediate, 2}, {advanced, 4}})
+series("angels-filtration-unit", {{basic, 4}, {intermediate, 4}})
+series("angels-crystallizer", {{basic, 4}, {intermediate, 4}})
+series("angels-hydro-plant", {{basic, 2}, {intermediate, 2}, {advanced, 2}})
+add("angels-algae-farm-2", basic, 5)
+add("angels-algae-farm-3", intermediate, 5)
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-crusher-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-crusher-2",
-		{ type = "item", name = "engine-unit", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-crusher-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-crusher-3",
-		{ type = "item", name = "electric-engine-unit", amount = 2 }
-	)
+-- Petrochemistry. Tank numbering is not the order of its component tiers.
+series("angels-electrolyser", processing)
+series("angels-advanced-chemical-plant", {{intermediate, 3}, {advanced, 3}})
+series("angels-gas-refinery-small", processing)
+series("angels-gas-refinery", {{basic, 5}, {intermediate, 5}, {intermediate, 10}, {advanced, 5}})
+series("angels-separator", processing)
+series("angels-steam-cracker", processing)
+add("angels-storage-tank-2", basic, 4)
+add("angels-storage-tank-1", intermediate, 6)
 
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-sorting-facility-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-sorting-facility-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 3 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-sorting-facility-4",
-		{ type = "item", name = "advanced-structure-components", amount = 4 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-floatation-cell",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-floatation-cell-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-floatation-cell-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-leaching-plant",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-leaching-plant-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-leaching-plant-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-refinery",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-refinery-2",
-		{ type = "item", name = "advanced-structure-components", amount = 4 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-filtration-unit",
-		{ type = "item", name = "basic-structure-components", amount = 4 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-filtration-unit-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 4 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-crystallizer",
-		{ type = "item", name = "basic-structure-components", amount = 4 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-crystallizer-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 4 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-hydro-plant",
-		{ type = "item", name = "basic-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-hydro-plant-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-hydro-plant-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-algae-farm-2",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-algae-farm-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
+for _, family in ipairs({"blast-furnace", "induction-furnace", "casting-machine", "ore-processing-machine"}) do
+	series("angels-" .. family, metallurgy)
 end
+series("angels-pellet-press", {metallurgy[1], metallurgy[2], metallurgy[3]})
 
-local function replaceAngelPetro()
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-electrolyser",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-electrolyser-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-electrolyser-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 8 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-electrolyser-4",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-advanced-chemical-plant",
-		{ type = "item", name = "intermediate-structure-components", amount = 3 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-advanced-chemical-plant-2",
-		{ type = "item", name = "advanced-structure-components", amount = 3 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-small",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-small-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-small-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 8 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-small-4",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 10 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-gas-refinery-4",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-separator",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-separator-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-separator-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 8 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-separator-4",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-steam-cracker",
-		{ type = "item", name = "basic-structure-components", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-steam-cracker-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-steam-cracker-3",
-		{ type = "item", name = "intermediate-structure-components", amount = 8 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-steam-cracker-4",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-storage-tank-2",
-		{ type = "item", name = "basic-structure-components", amount = 4 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-storage-tank-1",
-		{ type = "item", name = "intermediate-structure-components", amount = 6 }
-	)
-end
-
-local function replaceAngelMe()
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-blast-furnace",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-blast-furnace-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-blast-furnace-3",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-blast-furnace-4",
-		{ type = "item", name = "advanced-structure-components", amount = 10 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-induction-furnace",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-induction-furnace-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-induction-furnace-3",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-induction-furnace-4",
-		{ type = "item", name = "advanced-structure-components", amount = 10 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-casting-machine",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-casting-machine-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-casting-machine-3",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-casting-machine-4",
-		{ type = "item", name = "advanced-structure-components", amount = 10 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-processing-machine",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-processing-machine-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-processing-machine-3",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-ore-processing-machine-4",
-		{ type = "item", name = "advanced-structure-components", amount = 10 }
-	)
-
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-pellet-press",
-		{ type = "item", name = "basic-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-pellet-press-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 5 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"angels-pellet-press-3",
-		{ type = "item", name = "advanced-structure-components", amount = 5 }
-	)
-end
-
-local function replaceRobot()
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-roboport-2",
-		{ type = "item", name = "intermediate-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-roboport-3",
-		{ type = "item", name = "advanced-structure-components", amount = 2 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-roboport-4",
-		{ type = "item", name = "anotherworld-structure-components", amount = 1 }
-	)
-end
-
-local function addtoPowerarmor()
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-power-armor-mk3",
-		{ type = "item", name = "space-science-pack", amount = 100 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-power-armor-mk4",
-		{ type = "item", name = "planetary-data", amount = 1 }
-	)
-	paralib.bobmods.lib.recipe.add_ingredient(
-		"bob-power-armor-mk5",
-		{ type = "item", name = "station-science", amount = 1 }
-	)
-end
-
-replaceMachine()
-replaceMining()
-replacePower()
-replaceAngelRefi()
-replaceAngelPetro()
-replaceAngelMe()
-replaceRobot()
-addtoPowerarmor()
+add("bob-roboport-2", intermediate, 2)
+add("bob-roboport-3", advanced, 2)
+add("bob-roboport-4", otherworld, 1)
+add("bob-power-armor-mk3", "space-science-pack", 100)
+add("bob-power-armor-mk4", "planetary-data", 1)
+add("bob-power-armor-mk5", "station-science", 1)

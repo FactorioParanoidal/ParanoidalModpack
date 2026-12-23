@@ -43,14 +43,4 @@ local recipes = {
 		item("medium-electric-pole", 25), item("concrete", 400), item("bob-solar-panel-large-2", 10) } },
 }
 
-for name, spec in pairs(recipes) do
-	local recipe = data.raw.recipe[name]
-	if recipe then
-		if spec.category then bobmods.lib.recipe.set_main_category(recipe, spec.category) end -- Factorio 2.1: categories[1]
-		if spec.time then recipe.energy_required = spec.time end
-		if spec.ingredients then recipe.ingredients = spec.ingredients end
-		if spec.results then recipe.results = spec.results end
-	else
-		log("zzzparanoidal batch02: recipe not found: " .. name)
-	end
-end
+require("tweaks.recipe.fixed-bill").batch(recipes, "batch02")

@@ -34,25 +34,7 @@ local moves = {
     { "ASE-metal-die-wash", "angels-ironworks-3", "angels-ironworks-4" },
     { "ASE-iron-gear-casting-advanced", "angels-ironworks-3", "angels-ironworks-4" },
 }
-for _, move in ipairs(moves) do
-    local recipe, old, target = data.raw.recipe[move[1]], data.raw.technology[move[2]], data.raw.technology[move[3]]
-    if recipe and old and target then
-        for index = #(old.effects or {}), 1, -1 do
-            local effect = old.effects[index]
-            if effect.type == "unlock-recipe" and effect.recipe == move[1] then
-                table.remove(old.effects, index)
-            end
-        end
-        target.effects = target.effects or {}
-        local found = false
-        for _, effect in ipairs(target.effects) do
-            if effect.type == "unlock-recipe" and effect.recipe == move[1] then found = true end
-        end
-        if not found then
-            table.insert(target.effects, { type = "unlock-recipe", recipe = move[1] })
-        end
-    end
-end
+require("tweaks.technology.unlock-batch").transfer(moves)
 
 local prerequisites = {
     { "bob-electronics-machine-1", "angels-bronze-smelting-1" },
@@ -77,12 +59,5 @@ local prerequisites = {
 }
 for _, link in ipairs(prerequisites) do
     local technology, parent = data.raw.technology[link[1]], data.raw.technology[link[2]]
-    if technology and parent then
-        technology.prerequisites = technology.prerequisites or {}
-        local found = false
-        for _, name in ipairs(technology.prerequisites) do
-            if name == link[2] then found = true end
-        end
-        if not found then table.insert(technology.prerequisites, link[2]) end
-    end
+    if technology and parent then bobmods.lib.tech.add_prerequisite(link[1], link[2]) end
 end
