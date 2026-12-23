@@ -20,20 +20,19 @@ function M.sync()
     for _, turret in pairs(surface.find_entities_filtered{type = "fluid-turret"}) do
       local allowed = supported(registry, turret.name)
       if allowed then
-        local removed = false
-        for index = 1, turret.fluids_count do
-          if not turret.get_fluid_box_prototype(index) then
-            local fluid = turret.get_fluid(index)
-            if fluid and not allowed[fluid.name] then
-              local cleared = turret.clear_fluid(index)
-              if cleared then
-                amount = amount + cleared.amount
-                removed = true
-              end
+        -- The native and wagon variants use storage 1 for the external
+        -- input and 2 for ammunition. A nil box prototype alone does not
+        -- identify ammunition in 2.1. Leave unknown layouts untouched.
+        if turret.fluids_count == 2 and not turret.get_fluid_box_prototype(2) then
+          local fluid = turret.get_fluid(2)
+          if fluid and not allowed[fluid.name] then
+            local cleared = turret.clear_fluid(2)
+            if cleared then
+              amount = amount + cleared.amount
+              count = count + 1
             end
           end
         end
-        if removed then count = count + 1 end
       end
     end
   end
