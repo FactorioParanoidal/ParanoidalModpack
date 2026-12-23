@@ -1,4 +1,4 @@
-local BioInd = require('common')('Bio_Industries_2')
+require('common')('Bio_Industries_2')
 
 -- Merges table2's contents into table1.
 function thxbob.lib.table_merge(table1, table2)

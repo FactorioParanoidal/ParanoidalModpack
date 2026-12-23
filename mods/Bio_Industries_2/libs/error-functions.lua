@@ -1,4 +1,4 @@
-local BioInd = require('common')('Bio_Industries_2')
+require('common')('Bio_Industries_2')
 
 if not thxbob.lib.error then
   thxbob.lib.error = {}

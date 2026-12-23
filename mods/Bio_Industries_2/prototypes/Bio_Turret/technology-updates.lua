@@ -1,6 +1,4 @@
-local BioInd = require('common')('Bio_Industries_2')
-
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
+require('common')('Bio_Industries_2')
 
 if not mods["Natural_Evolution_Buildings"] then
   -- Simplified code in 0.17.39/0.18.6

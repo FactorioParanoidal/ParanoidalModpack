@@ -4,7 +4,7 @@
 -- storage.bi.tree_growing_stage_N[tick]     young trees (stage N) that grow at that tick
 -- Entries: {position, time, surface, seed_bomb} / {tree_name, final_tree, position, time, surface}
 -- storage.bi.tree_tick                      last tick that has been processed
--- storage.bi.tree_index[table][surface]["x,y"] tick of the entry at that place (for removal);
+-- storage.bi.tree_index[table][surface]["x,y"] list of rows at that place (for removal);
 --                                          rebuilt from the tables when missing
 ------------------------------------------------------------------------------------
 local M = {}
@@ -229,38 +229,39 @@ M.fertility = {
 local fertility = M.fertility
 
 -- Build local lookups once per script load, never per scan or per growth tick.
--- Colour selects the tree population; the original green target still sets the grade.
+-- Both tile families encode the same two grades. Green grass can be disabled
+-- independently of the local meadow colour.
 local standard, rich = "vegetation-green-grass-3", "vegetation-green-grass-1"
 local targets = {[standard] = {}, [rich] = {}}
+targets["grass-3"], targets["grass-1"] = targets[standard], targets[rich]
+local function eligible_tree(tree, weight)
+    local prototype = prototypes.entity[tree]
+    return prototype and prototype.type == "tree" and weight > 0
+end
 local meadows = prototypes.mod_data["pab-meadows"]
 if meadows then
-    local function bind(name, source, grade)
-        if not prototypes.tile[name] then return false end
-        -- An existing meadow keeps its rank even if a mod removes its local
-        -- species. In that case use the original green pool, including for new work.
-        fertility[name] = fertility[grade]
-        local weights = terrains[source]
+    local function pool(tile)
+        local weights = terrains[tile]
         if weights then
-            for tree in pairs(weights) do
-                if prototypes.entity[tree] then
-                    terrains[name] = weights
-                    return true
-                end
+            for tree, weight in pairs(weights) do
+                if eligible_tree(tree, weight) then return weights end
             end
         end
-        terrains[name] = terrains[grade]
-        return false
+    end
+    local function bind(name, source, grade, fallback, sources)
+        if not prototypes.tile[name] then return end
+        -- Existing meadows keep their rank even with vegetation disabled.
+        fertility[name] = fertility[grade]
+        terrains[name] = pool(source) or pool(grade) or pool(fallback)
+        if not terrains[name] or not sources[1] then return end
+        local regional = targets[grade]
+        for _, tile in ipairs(sources) do regional[tile] = name end
+        return regional
     end
     for _, row in pairs(meadows.data) do
-        local ordinary = bind(row.standard, row.base_standard, standard)
-        local advanced = bind(row.rich, row.base_rich, rich)
-        if ordinary and advanced and row.sources[1] then
-            for _, source in ipairs(row.sources) do
-                targets[standard][source] = row.standard
-                targets[rich][source] = row.rich
-            end
-            targets[rich][row.standard] = row.rich
-        end
+        bind(row.standard, row.base_standard, standard, "grass-3", row.sources)
+        local upgrades = bind(row.rich, row.base_rich, rich, "grass-1", row.sources)
+        if upgrades and prototypes.tile[row.standard] then upgrades[row.standard] = row.rich end
     end
 end
 
@@ -329,8 +330,8 @@ local function random_tree(tile_name)
         local weights = terrains[tile_name]
         if weights then
             local names = {}
-            for tree in pairs(weights) do
-                if prototypes.entity[tree] then
+            for tree, weight in pairs(weights) do
+                if eligible_tree(tree, weight) then
                     names[#names + 1] = tree
                 end
             end
@@ -401,84 +402,15 @@ end
 -- Position index: finds the entry of a removed seedling/tree without scanning all
 -- entries.
 ------------------------------------------------------------------------------------
-local TABLES = { "tree_growing", "tree_growing_stage_1", "tree_growing_stage_2", "tree_growing_stage_3",
-    "tree_growing_stage_4" }
+local sites = require("growth-sites")
+local TABLES, pos_key = sites.tables, sites.key
+local build_index, index_drop = sites.rebuild, sites.drop
 
-local function pos_key(position)
-    return position.x .. "," .. position.y
-end
-
-local function build_index(bi)
-    local index = {}
-    for _, name in ipairs(TABLES) do
-        local by_surface = {}
-        index[name] = by_surface
-        for tick, bucket in pairs(bi[name] or {}) do
-            for _, data in pairs(bucket) do
-                local surface = data.surface
-                if surface and surface.valid and data.position then
-                    local keys = by_surface[surface.index]
-                    if not keys then
-                        keys = {}
-                        by_surface[surface.index] = keys
-                    end
-                    local key = pos_key(data.position)
-                    if not keys[key] or keys[key] < tick then
-                        keys[key] = tick
-                    end
-                end
-            end
-        end
-    end
-    bi.tree_index = index
-    return index
-end
-
-local function get_index(bi)
-    return bi.tree_index or build_index(bi)
-end
-
-local function index_drop(bi, name, data, tick)
-    local surface = data.surface
-    if not surface.valid then
-        return
-    end
-    local keys = get_index(bi)[name][surface.index]
-    local key = pos_key(data.position)
-    if keys and keys[key] == tick then
-        keys[key] = nil
-    end
-end
-
-local function schedule(name, data, create_tree, note_deadline)
-    if create_tree then
-        local tree = data.surface.create_entity({ name = data.tree_name, position = data.position, force = "neutral", quality = data.planted_quality })
-        if not tree then
-            return
-        end
-        -- The entry keeps the actual position of the tree (the index and removal use it).
-        if data.tree_name == data.final_tree then return end -- terminal species has no young form
-        data.tree = tree
-        local p = tree.position
-        data.position = { x = p.x, y = p.y }
-    end
-    local bi = storage.bi
-    local tab = bi[name]
-    local bucket = tab[data.time]
-    if bucket then
-        bucket[#bucket + 1] = data
-    else
-        tab[data.time] = { data }
-        if note_deadline then note_deadline(data.time) end
-    end
-    local by_surface = get_index(bi)[name]
-    local surface_index = data.surface.index
-    local keys = by_surface[surface_index]
-    if not keys then
-        keys = {}
-        by_surface[surface_index] = keys
-    end
-    keys[pos_key(data.position)] = data.time
+local function plant_first(data, note_deadline)
+    local tree = data.surface.create_entity{name=data.tree_name, position=data.position, force="neutral", quality=data.planted_quality}
+    if not tree or data.tree_name == data.final_tree then return end
+    data.tree, data.position = tree, tree.position
+    sites.schedule(TABLES[2], data, note_deadline)
 end
 
 -- Old saves have only a position and deadline. Bind a sole compatible candidate
@@ -520,13 +452,14 @@ end
 local function plant_seed(entity, tick, t_base, t_penalty, seed_bomb)
     local surface = entity.surface
     bind_old_seedlings(storage.bi, entity)
+    if sites.find(storage.bi, TABLES[1], entity) then return end
     local p = entity.position
     local position = { x = p.x, y = p.y }
     -- Things will grow faster on fertile than on barren tiles
     -- (No penalty for tiles with maximum fertility)
     local value = tile_fertility(surface, position)
     local grow_time = math.max(1, math.random(t_base) + t_penalty - (40 * value))
-    schedule("tree_growing", {
+    sites.schedule(TABLES[1], {
         position = position,
         time = tick + grow_time,
         surface = surface,
@@ -585,30 +518,26 @@ local function grow_first_stage(data, tick, note_deadline)
     end
 
     if seedling then
-        seedling.destroy()
+        if not seedling.destroy() then return end
         if tree_name and fertile and not seed_bomb and
             surface.can_place_entity({ name = tree_name, position = position, force = "neutral" }) and
             growth_chance <= (value + 5) then
             -- Trees will grow faster on fertile than on barren tiles
             local grow_time = math.max(1, math.random(2000) + 4000 - (40 * value))
-            schedule("tree_growing_stage_1", {
+            plant_first({
                 tree_name = stage_name(tree_name, 1),
                 final_tree = tree_name,
                 planted_quality = quality,
                 position = position,
                 time = tick + grow_time,
                 surface = surface,
-            }, true, note_deadline)
+            }, note_deadline)
         end
     end
 
     if seed_bomb then
-        if seedling_2 then
-            seedling_2.destroy()
-        end
-        if seedling_3 then
-            seedling_3.destroy()
-        end
+        if seedling_2 and not seedling_2.destroy() then return end
+        if seedling_3 and not seedling_3.destroy() then return end
         if fertile and tree_name then
             local new_tree = { name = tree_name, position = position, force = "neutral" }
             if surface.can_place_entity(new_tree) and growth_chance <= value then
@@ -620,10 +549,9 @@ local function grow_first_stage(data, tick, note_deadline)
 end
 
 -- A new deadline belongs to the actual plant, not a later replacement at the same spot.
--- Older rows had only a name and a position; their current plant supplies the quality.
+-- Legacy candidates are bound once, before processing, not by position at maturity.
 local function growing_tree(data)
     local tree = data.tree
-    if not tree and not data.planted_quality then tree = data.surface.find_entity(data.tree_name, data.position) end
     if tree and tree.valid and tree.surface == data.surface and tree.name == data.tree_name then
         local p = tree.position
         if p.x == data.position.x and p.y == data.position.y then return tree end
@@ -635,67 +563,51 @@ local function growth_quality(data, tree)
     return q and prototypes.quality[q] and q or tree.quality.name
 end
 
-local function grow_last_stage(data)
-    local surface = data.surface
-    if not surface.valid then
-        return
-    end
-    local position = data.position
-    local tree = growing_tree(data)
-    if tree then
-        local quality = growth_quality(data, tree)
-        tree.destroy()
-        -- fertility will be 1 if terrain type not listed above, so very small change to grow.
-        local value, fertile = tile_fertility(surface, position)
-        -- Random value. Tree will grow if this value is smaller than the 'Fertility' value
-        local growth_chance = math.random(100)
-        --- Convert growing tree to fully grown tree
-        if fertile or growth_chance <= value then
-            surface.create_entity({ name = data.final_tree, position = position, force = "neutral", quality = quality })
-        end
-    end
+local function postpone(data, stage, note_deadline)
+    -- A temporary obstruction is not a failed fertility roll. Never spin in
+    -- the catch-up heap while the obstruction is still present.
+    data.time = game.tick + 3600
+    sites.schedule(TABLES[stage + 1], data, note_deadline)
 end
 
 local function grow_stage(data, stage, tick, note_deadline)
-    if data.tree_name == data.final_tree then return end -- old pending terminal entry
-    if stage == 4 then
-        return grow_last_stage(data)
-    end
     local surface = data.surface
-    if not surface.valid then
-        return
-    end
-    local position = data.position
+    if data.tree_name == data.final_tree or not surface.valid then return end
     local tree = growing_tree(data)
-    if not tree then
-        return
-    end
-    local quality = growth_quality(data, tree)
-    tree.destroy()
-
-    local final_tree = data.final_tree
+    if not tree then return end
+    if tree.to_be_deconstructed() then return postpone(data, stage, note_deadline) end
+    local position, quality = data.position, growth_quality(data, tree)
     local value, fertile = tile_fertility(surface, position)
-    local next_stage = stage + 1
-    local next_name = stage_name(final_tree, next_stage)
-
-    if surface.can_place_entity({ name = next_name, position = position, force = "neutral" }) then
-        if next_name == final_tree then
-            -- Tree reached final stage
-            surface.create_entity({ name = final_tree, position = position, force = "neutral", quality = quality })
-        else
-            -- Trees will grow faster on fertile than on barren tiles!
-            local s = stage_settings[stage][fertile and "fertilizer" or "default"]
-            local grow_time = math.max(1, math.random(s.max) + s.penalty - (s.factor * value))
-            schedule("tree_growing_stage_" .. next_stage, {
-                tree_name = next_name,
-                final_tree = final_tree,
-                planted_quality = quality,
-                position = position,
-                time = (data.time or tick) + grow_time,
-                surface = surface,
-            }, true, note_deadline)
+    local final = stage == 4
+    if final and not data.passed_final_roll then
+        local roll = math.random(100)
+        if not fertile and roll > value then
+            tree.destroy() -- intended failure on unlisted soil
+            return
         end
+        data.passed_final_roll = true
     end
+    local target = final and data.final_tree or stage_name(data.final_tree, stage + 1)
+    local health, force = tree.health, tree.force
+    -- The current tree collides with its own successor. Keep the old stage
+    -- until the eligibility decision, then replace without publishing events.
+    if not tree.destroy() then return postpone(data, stage, note_deadline) end
+    local next_tree
+    if final or surface.can_place_entity{name=target, position=position, force="neutral"} then
+        next_tree = surface.create_entity{name=target, position=position, force="neutral", quality=quality}
+    end
+    if not next_tree then
+        local restored = surface.create_entity{name=data.tree_name, position=position, force=force, quality=quality}
+        if not restored then return end
+        if health then restored.health = health end
+        data.tree, data.position, data.planted_quality = restored, restored.position, quality
+        return postpone(data, stage, note_deadline)
+    end
+    if target == data.final_tree then return end
+    local s = stage_settings[stage][fertile and "fertilizer" or "default"]
+    local delay = math.max(1, math.random(s.max) + s.penalty - s.factor * value)
+    sites.schedule(TABLES[stage + 2], {tree=next_tree, tree_name=target, final_tree=data.final_tree,
+        planted_quality=quality, position=next_tree.position, time=tick + delay, surface=surface}, note_deadline)
 end
 
 
@@ -768,6 +680,7 @@ function M.process(now)
         return
     end
     bind_old_seedlings(bi)
+    sites.bind_stages(bi)
     local last = bi.tree_tick
     bi.tree_tick = now
 
@@ -793,48 +706,35 @@ end
 ------------------------------------------------------------------------------------
 -- A seedling or a growing tree has been removed: forget it.
 ------------------------------------------------------------------------------------
-function M.removed(entity)
-    local bi = storage.bi
+local function table_for(entity)
     local name = entity.name
-    local tab_name
-    if name == "seedling" or name == "seedling-2" or name == "seedling-3" then
-        bind_old_seedlings(bi, entity)
-        tab_name = "tree_growing"
-    else
-        local stage = M.bio_trees[name]
-        tab_name = stage and TABLES[stage + 1]
-    end
-    if not tab_name then
-        return false
-    end
-    local surface_index = entity.surface.index
-    local keys = get_index(bi)[tab_name][surface_index]
-    local position = entity.position
-    local key = pos_key(position)
-    local tick = keys and keys[key]
-    if not tick then
-        return false
-    end
-    local tab = bi[tab_name]
-    local bucket = tab[tick]
-    if not bucket then
-        return false
-    end
-    local x, y = position.x, position.y
-    for i = #bucket, 1, -1 do
-        local data = bucket[i]
-        local p, surface = data.position, data.surface
-        if p.x == x and p.y == y and surface.valid and surface.index == surface_index and
-                (tab_name ~= "tree_growing" or data.seed == entity) and (not data.planted_quality or data.tree == entity) then
-            keys[key] = nil
-            table.remove(bucket, i)
-            if not bucket[1] then
-                tab[tick] = nil
-            end
-            return true
-        end
-    end
-    return false
+    if name == "seedling" or name == "seedling-2" or name == "seedling-3" then return TABLES[1] end
+    local stage = M.bio_trees[name]
+    return stage and TABLES[stage + 1]
+end
+
+function M.removed(entity)
+    local name = table_for(entity)
+    if not name then return false end
+    bind_old_seedlings(storage.bi, entity)
+    sites.bind_stages(storage.bi, entity)
+    return sites.remove(storage.bi, name, entity)
+end
+
+function M.cloned(event)
+    local source, target = event.source, event.destination
+    if not (source and source.valid and target and target.valid and source.name == target.name) then return end
+    local name = table_for(source)
+    if not name then return end
+    bind_old_seedlings(storage.bi, target)
+    sites.bind_stages(storage.bi, target)
+    sites.clone(storage.bi, name, source, target)
+end
+
+function M.moved(event)
+    if not (event.entity and event.entity.valid) then return end
+    local name = table_for(event.entity)
+    if name then sites.move(storage.bi, name, event) end
 end
 
 
@@ -905,6 +805,8 @@ function M.setup_storage()
         clean(bi["tree_growing_stage_" .. stage], true)
     end
     build_index(bi)
+    bind_old_seedlings(bi)
+    sites.bind_stages(bi)
     return removed
 end
 

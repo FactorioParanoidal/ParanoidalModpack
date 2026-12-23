@@ -2,7 +2,6 @@
 local BioInd = require('common')('Bio_Industries_2')
 BioInd.writeDebug("Entered prototypes.hidden_panels.lua of \"%s\".", { BioInd.modName })
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 
 ------------------------------------------------------------------------------------
@@ -43,7 +42,7 @@ BI.hidden_entities.types[h_key][Musk_name] = "bi-solar-mat"
 
 ------------------------------------------------------------------------------------
 -- Make the copies!
-local tmp, panel
+local panel
 local c_entities = BioInd.compound_entities
 
 for panel_name, locale_name in pairs(BI.hidden_entities.types[h_key]) do

@@ -1,173 +1,52 @@
-data:extend({
-  {
-    type = "fluid",
-    name = "angels-liquid-fish-atmosphere",
-    icons = angelsmods.functions.create_liquid_fluid_icon(
-      nil,
-      { { 194, 227, 091 }, { 184, 239, 000 }, { 156, 207, 000 } }
-    ),
-    subgroup = "angels-bio-fish",
-    order = "ba",
-    default_temperature = 0,
-    max_temperature = 0,
-    heat_capacity = "1kJ",
-    base_color = { r = 156 / 255, g = 206 / 255, b = 0 / 255 },
-    flow_color = { r = 156 / 255, g = 206 / 255, b = 0 / 255 },
-  },
-  {
-    type = "fluid",
-    name = "angels-liquid-polluted-fish-atmosphere",
-    icons = angelsmods.functions.create_liquid_fluid_icon(
-      nil,
-      { { 194, 227, 091 }, { 241, 050, 238 }, { 241, 050, 238 } }
-    ),
-    subgroup = "angels-bio-fish",
-    order = "bb",
-    default_temperature = 0,
-    max_temperature = 0,
-    heat_capacity = "1kJ",
-    base_color = { r = 156 / 255, g = 206 / 255, b = 0 / 255 },
-    flow_color = { r = 156 / 255, g = 206 / 255, b = 0 / 255 },
-  },
-  -----------------------------------------------------------------------------
-  -- FISH ---------------------------------------------------------------------
-  -----------------------------------------------------------------------------
-  {
-    type = "capsule",
-    name = "angels-alien-fish-1-raw",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-1.png",
-    icon_size = 32,
+local AF = angelsmods.functions
+local species = require("prototypes.fish-families")
+local prototypes = {}
+local function liquid(name, order, icons, r, g, b)
+  local function color() return {r = r / 255, g = g / 255, b = b / 255} end
+  prototypes[#prototypes + 1] = {
+    type = "fluid", name = name, icons = icons, subgroup = "angels-bio-fish", order = order,
+    default_temperature = 0, max_temperature = 0, heat_capacity = "1kJ",
+    base_color = color(), flow_color = color(),
+  }
+end
+liquid("angels-liquid-fish-atmosphere", "ba",
+  AF.create_liquid_fluid_icon(nil, {{194, 227, 91}, {184, 239, 0}, {156, 207, 0}}), 156, 206, 0)
+liquid("angels-liquid-polluted-fish-atmosphere", "bb",
+  AF.create_liquid_fluid_icon(nil, {{194, 227, 91}, {241, 50, 238}, {241, 50, 238}}), 241, 50, 238)
+
+-- Keep separate attack/action trees: downstream mods can change the healing
+-- of one species without changing other capsules or the base fish.
+for i = 2, #species do
+  local row = species[i]
+  prototypes[#prototypes + 1] = {
+    type = "capsule", name = row.item, icon = row.icon, icon_size = row.size,
     capsule_action = {
       type = "use-on-self",
       attack_parameters = {
-        type = "projectile",
-        activation_type = "consume",
-        ammo_category = "capsule",
-        cooldown = 30,
-        range = 0,
+        type = "projectile", activation_type = "consume", ammo_category = "capsule", cooldown = 30, range = 0,
         ammo_type = {
           target_type = "position",
           action = {
             type = "direct",
             action_delivery = {
               type = "instant",
-              target_effects = {
-                type = "damage",
-                damage = { type = "physical", amount = -40 },
-              },
+              target_effects = {type = "damage", damage = {type = "physical", amount = -40}},
             },
           },
         },
       },
     },
-    subgroup = "angels-bio-fish",
-    order = "ab",
-    stack_size = 100,
-  },
-  {
-    type = "capsule",
-    name = "angels-alien-fish-2-raw",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-2.png",
-    icon_size = 32,
-    capsule_action = {
-      type = "use-on-self",
-      attack_parameters = {
-        type = "projectile",
-        activation_type = "consume",
-        ammo_category = "capsule",
-        cooldown = 30,
-        range = 0,
-        ammo_type = {
-          target_type = "position",
-          action = {
-            type = "direct",
-            action_delivery = {
-              type = "instant",
-              target_effects = {
-                type = "damage",
-                damage = { type = "physical", amount = -40 },
-              },
-            },
-          },
-        },
-      },
-    },
-    subgroup = "angels-bio-fish",
-    order = "ac",
-    stack_size = 100,
-  },
-  {
-    type = "capsule",
-    name = "angels-alien-fish-3-raw",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-3.png",
-    icon_size = 32,
-    capsule_action = {
-      type = "use-on-self",
-      attack_parameters = {
-        type = "projectile",
-        activation_type = "consume",
-        ammo_category = "capsule",
-        cooldown = 30,
-        range = 0,
-        ammo_type = {
-          target_type = "position",
-          action = {
-            type = "direct",
-            action_delivery = {
-              type = "instant",
-              target_effects = {
-                type = "damage",
-                damage = { type = "physical", amount = -40 },
-              },
-            },
-          },
-        },
-      },
-    },
-    subgroup = "angels-bio-fish",
-    order = "ad",
-    stack_size = 100,
-  },
-  -----------------------------------------------------------------------------
-  -- PROCESSING ---------------------------------------------------------------
-  -----------------------------------------------------------------------------
-  {
-    type = "fluid",
-    name = "angels-liquid-raw-fish-oil",
-    icons = angelsmods.functions.create_viscous_liquid_fluid_icon(
-      nil,
-      { { 200, 113, 048 }, { 200, 113, 048 }, { 241, 155, 057, 0.8 }, { 241, 155, 057, 0.8 } }
-    ),
-    subgroup = "angels-bio-fish",
-    order = "da",
-    default_temperature = 0,
-    max_temperature = 0,
-    heat_capacity = "1kJ",
-    base_color = { r = 194 / 255, g = 122 / 255, b = 29 / 255 },
-    flow_color = { r = 194 / 255, g = 122 / 255, b = 29 / 255 },
-  },
-  {
-    type = "fluid",
-    name = "angels-liquid-fish-oil",
-    icons = angelsmods.functions.create_viscous_liquid_fluid_icon(
-      nil,
-      { { 191, 155, 037 }, { 191, 155, 037 }, { 244, 191, 015, 0.8 }, { 244, 191, 015, 0.8 } }
-    ),
-    subgroup = "angels-bio-fish",
-    order = "db",
-    default_temperature = 0,
-    max_temperature = 0,
-    heat_capacity = "1kJ",
-    base_color = { r = 194 / 255, g = 122 / 255, b = 29 / 255 },
-    flow_color = { r = 194 / 255, g = 122 / 255, b = 29 / 255 },
-  },
-  {
-    type = "item",
-    name = "angels-fish-pulp",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/fish-pulp.png",
-    icon_size = 32,
-    subgroup = "angels-bio-fish",
-    order = "dc",
-    stack_size = 200,
-  },
-})
+    subgroup = "angels-bio-fish", order = "a" .. row.order, stack_size = 100,
+  }
+end
+liquid("angels-liquid-raw-fish-oil", "da",
+  AF.create_viscous_liquid_fluid_icon(nil, {{200, 113, 48}, {200, 113, 48}, {241, 155, 57, 0.8}, {241, 155, 57, 0.8}}),
+  194, 122, 29)
+liquid("angels-liquid-fish-oil", "db",
+  AF.create_viscous_liquid_fluid_icon(nil, {{191, 155, 37}, {191, 155, 37}, {244, 191, 15, 0.8}, {244, 191, 15, 0.8}}),
+  191, 155, 37)
+prototypes[#prototypes + 1] = {
+  type = "item", name = "angels-fish-pulp", icon = "__angelsbioprocessinggraphics__/graphics/icons/fish-pulp.png",
+  icon_size = 32, subgroup = "angels-bio-fish", order = "dc", stack_size = 200,
+}
+data:extend(prototypes)

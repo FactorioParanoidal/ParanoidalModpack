@@ -1,6 +1,5 @@
 local tile_graphics = require("__base__/prototypes/tile/tile-graphics")
 local BioInd = require('common')('Bio_Industries_2')
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local WOODPATH = BioInd.modRoot .. "/graphics/entities/wood_products/"
 local REMNANTSPATH = BioInd.modRoot .. "/graphics/entities/remnants/"

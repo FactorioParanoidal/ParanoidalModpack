@@ -1,6 +1,5 @@
 local BioInd = require('common')('Bio_Industries_2')
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 
 data:extend({

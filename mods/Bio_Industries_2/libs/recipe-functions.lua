@@ -267,15 +267,26 @@ end
 
 function recipe.update_recycling_recipe_from_recipe(name, source_name, replace_icon)
   local target, source = get(name), get(source_name)
-  if not target or not source then return end
+  if not target or not source or target == source then return end
   local product = name:match("^(.+)%-recycling$")
   if not product then log("Not a recycling recipe: " .. name); return end
+  local inputs, categories = target.ingredients, target.categories
+  if not (categories and categories[1] == "recycling" and inputs and #inputs == 1) then return end
+  for _, category in ipairs(categories) do if category ~= "recycling" then return end end
+  local single = inputs[1]
+  if (single.type or "item") ~= "item" or (single.name or single[1]) ~= product
+      or (single.amount or single[2]) ~= 1 then return end
+  for _, category in ipairs(source.categories or {}) do
+    if category == "recycling" or category == "recycling-or-hand-crafting" then return end
+  end
   local count = 0
   for _, row in ipairs(source.results or {}) do
-    if row.type == "item" and row.name == product then
-      local amount = row.amount or (row.amount_min == row.amount_max and row.amount_min)
-      if type(amount) ~= "number" or amount <= 0 or (row.independent_probability or row.probability or 1) ~= 1
-          or row.shared_probability or (row.extra_count_fraction or 0) ~= 0 then
+    if (row.type or "item") == "item" then
+      if (row.name or row[1]) ~= product then return end
+      local amount = row.amount or row[2] or (row.amount_min == row.amount_max and row.amount_min)
+      local shared = row.shared_probability
+      if type(amount) ~= "number" or amount <= 0 or (row.independent_probability or 1) ~= 1
+          or (row.probability or 1) ~= 1 or (shared and (shared.min ~= 0 or shared.max ~= 1)) or (row.extra_count_fraction or 0) ~= 0 then
         log("No fixed positive output count for recycling " .. product)
         return
       end
@@ -285,12 +296,16 @@ function recipe.update_recycling_recipe_from_recipe(name, source_name, replace_i
   if count == 0 then log("No output " .. product .. " in " .. source_name); return end
   local results = {}
   for _, input in ipairs(source.ingredients or {}) do
-    if input.type == "item" then
-      local exact = input.amount / count / 4
-      local amount = math.floor(exact)
-      results[#results + 1] = { type = "item", name = input.name, amount = amount, extra_count_fraction = exact - amount }
+    if (input.type or "item") == "item" then
+      local id, amount, multiplier = input.name or input[1], input.amount or input[2], input.result_count or 1
+      if id == product or not item.find_item(id) or type(amount) ~= "number" or amount <= 0
+          or type(multiplier) ~= "number" or multiplier <= 0 then return end
+      local divisor = 4 * count * multiplier
+      results[#results + 1] = {type = "item", name = id, amount = math.floor(amount / divisor),
+        extra_count_fraction = (amount % divisor) / divisor}
     end
   end
+  if not results[1] then return end
   target.energy_required = math.max((source.energy_required or 0.5) / 16 / count, 0.0011)
   target.results = results
   if replace_icon then set_icons(target, item.find_item(product)) end

@@ -43,6 +43,7 @@ if BI.Settings.BI_Game_Tweaks_Tree then
                 --CHECK FOR VANILLA TREES WOOD x 4
                 if tree.minable.result == "wood" and tree.minable.count == 4 then
                     BioInd.writeDebug("Changing wood yield of %s to random value.", { tree.name })
+                    tree.minable = table.deepcopy(tree.minable)
                     tree.minable.mining_particle = "wooden-particle"
                     tree.minable.mining_time = 1.5
                     tree.minable.results = wood_yield()
@@ -51,17 +52,18 @@ if BI.Settings.BI_Game_Tweaks_Tree then
                 --CHECK FOR RESULTS TABLE
             elseif tree.minable.results then
                 BioInd.writeDebug("Checking minable.results!")
-                for r, result in pairs(tree.minable.results) do
-                    --CHECK FOR RESULT WOOD x 4
+                local mining = tree.minable
+                for r, result in pairs(mining.results) do
                     if result.type ~= "fluid" and result.name == "wood" and result.amount == 4 then
-                        BioInd.writeDebug("Changing result %s: %s", { r, result }, "line")
-                        result.amount = nil
-                        result.amount_min = 1
-                        result.amount_max = 6
+                        if tree.minable == mining then tree.minable = table.deepcopy(mining) end
+                        local drop = tree.minable.results[r]
+                        drop.amount, drop.amount_min, drop.amount_max = nil, 1, 6
                     end
                 end
-                tree.minable.result = nil
-                tree.minable.count = nil
+                if mining.result or mining.count then
+                    if tree.minable == mining then tree.minable = table.deepcopy(mining) end
+                    tree.minable.result, tree.minable.count = nil, nil
+                end
                 end -- Never turn a deliberately empty tree into a wood source.
             BioInd.writeDebug("New minable.results: %s",
                 { tree.minable and tree.minable.results or "nil" }, "line")

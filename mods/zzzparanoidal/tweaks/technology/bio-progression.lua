@@ -5,29 +5,42 @@ local bio2, bio3, paste = "angels-bio-processing-alien-2", "angels-bio-processin
 local slag, chemical, production = "angels-slag-processing-2", "chemical-science-pack", "production-science-pack"
 local gems = "paranoidal-late-gem-processing"
 local graphics = "__angelsbioprocessinggraphics__/graphics/"
-local moves = {}
-
+local moves, grants = {}, {}
+local finite = require("tweaks.technology.finite-research")
+local function active(technology)
+	return technology and not technology.hidden and technology.enabled ~= false and technology.max_level ~= "infinite"
+end
+-- All moves are applied together below. Index each participating owner only
+-- once, before creating any split research or moving a grant.
 local function opens(owner, name)
 	local recipe, technology = recipes[name], technologies[owner]
-	if not recipe or recipe.hidden or not technology or technology.hidden or technology.enabled == false then return false end
-	for _, effect in ipairs(technology.effects or {}) do
-		if effect.type == "unlock-recipe" and effect.recipe == name then return true end
+	if not recipe or recipe.hidden or not active(technology) then return false end
+	local found = grants[owner]
+	if not found then
+		found = {}
+		for _, effect in ipairs(technology.effects or {}) do
+			if effect.type == "unlock-recipe" and effect.recipe then found[effect.recipe] = true end
+		end
+		grants[owner] = found
 	end
-	return false
+	return found[name]
 end
 
 local function research(name, icon, size, order, parents, count, time, later)
 	local packs = { { "automation-science-pack", 1 }, { "logistic-science-pack", 1 }, { chemical, 1 } }
 	if later then packs[#packs + 1] = { production, 1 } end
+	local unit = {count = count, time = time, ingredients = packs}
+	if technologies[name] or not finite.available(name, parents, unit) then return false end
 	data:extend({ {
 		type = "technology", name = name, icon = graphics .. icon .. ".png", icon_size = size, order = order,
-		prerequisites = parents, unit = { count = count, time = time, ingredients = packs }, effects = {},
+		prerequisites = parents, unit = unit, effects = {},
 	} })
+	return true
 end
 
 local enhancer = "paranoidal-crystal-enhancement"
-if opens(bio2, "angels-crystal-enhancer") and opens(slag, "angels-catalysator-green") then
-	research(enhancer, "icons/crystal-enhancer", 32, "c-a", { bio2, slag }, 50, 30)
+if opens(bio2, "angels-crystal-enhancer") and opens(slag, "angels-catalysator-green")
+	and research(enhancer, "icons/crystal-enhancer", 32, "c-a", { bio2, slag }, 50, 30) then
 	moves[#moves + 1] = { "angels-crystal-enhancer", { enhancer } }
 	if opens("angels-bio-processing-crystal-shard-2", "angels-crystal-shard-crystalization-2") then
 		tech.add_prerequisite("angels-bio-processing-crystal-shard-2", enhancer)
@@ -49,15 +62,16 @@ for index, row in ipairs(colours) do
 	local precursor = "angels-alien-pre-artifact-" .. colour
 	local small = "angels-small-alien-artifact-" .. colour
 	if opens(paste, base) and opens(source, powder) and opens(bio3, precursor) and opens(bio3, small)
-		and (not late_gem or technologies[gems]) then
+		and (not late_gem or active(technologies[gems])) then
 		local name = "paranoidal-bio-artifacts-" .. colour
 		local prerequisites = { bio3, source }
 		if late_gem then prerequisites[#prerequisites + 1] = gems end
-		research(name, "icons/paste-" .. metal, 32, "c-a-" .. index, prerequisites, 30, 15, metal ~= "zinc")
-		for _, recipe in ipairs({ base, precursor, small }) do
-			moves[#moves + 1] = { recipe, { name } }
+		if research(name, "icons/paste-" .. metal, 32, "c-a-" .. index, prerequisites, 30, 15, metal ~= "zinc") then
+			for _, recipe in ipairs({base, precursor, small}) do
+				moves[#moves + 1] = {recipe, {name}}
+			end
+			split = true
 		end
-		split = true
 	end
 end
 

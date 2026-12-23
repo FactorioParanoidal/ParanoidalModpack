@@ -30,15 +30,8 @@ if replaced then
 	-- disabled, hidden normal-profile recipe, not an Industries science unlock.
 	local recipe = data.raw.recipe["bi-production-science-pack"]
 	recipe.enabled, recipe.hidden = false, true
-	for i = #(technology.effects or {}), 1, -1 do
-		local effect = technology.effects[i]
-		if effect.type == "unlock-recipe" and effect.recipe == recipe.name then table.remove(technology.effects, i) end
-	end
+	bobmods.lib.tech.remove_recipe_unlock(technology.name, recipe.name)
 	return
 end
 
-technology.effects = technology.effects or {}
-for _, effect in ipairs(technology.effects) do
-	if effect.type == "unlock-recipe" and effect.recipe == "bi-production-science-pack" then return end
-end
-table.insert(technology.effects, { type = "unlock-recipe", recipe = "bi-production-science-pack" })
+bobmods.lib.tech.add_recipe_unlock(technology.name, "bi-production-science-pack")

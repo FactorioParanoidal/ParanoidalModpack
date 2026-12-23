@@ -15,6 +15,7 @@ local HIDDEN = { POLE, PANEL }
 local FERTILIZERS = {
     ["fertilizer"] = true,
     ["bi-adv-fertilizer"] = true,
+    ["bob-fertiliser"] = true, -- Existing stock can still place the standard tile.
 }
 
 local floor = math.floor
@@ -59,6 +60,7 @@ end
 -- Create the hidden entities of a tile unless they exist already (musk floor restored
 -- after fertilizer, or placed again by a script).
 local function place(surface, x, y, force)
+    if not (prototypes.entity[POLE] and prototypes.entity[PANEL]) then return end
     local position = { x + 0.5, y + 0.5 }
     local have = {}
     for _, entity in pairs(surface.find_entities_filtered({ name = HIDDEN, position = position, radius = 0.01 })) do
@@ -75,7 +77,7 @@ local function place(surface, x, y, force)
     -- (including an unknown historical dummy). Only a genuinely new tile needs a default.
     force = force or (have[PANEL] and have[PANEL].force.name) or (recorded and game.forces[recorded] and recorded) or default_force()
     for _, name in ipairs(HIDDEN) do
-        local target_force = name == POLE and BioInd.UseMuskForce and BioInd.MuskForceName or force
+        local target_force = name == POLE and BioInd.UseMuskForce and game.forces[BioInd.MuskForceName] and BioInd.MuskForceName or force
         if have[name] then
             if have[name].force.name ~= target_force then have[name].force = target_force end
         else
@@ -84,7 +86,10 @@ local function place(surface, x, y, force)
                 created.minable_flag = false -- Factorio 2.1: LuaEntity::minable is read-only
                 created.destructible = false
                 -- Unlike the pole, the panel participates in external solar registries.
-                if name == PANEL then script.raise_script_built { entity = created } end
+                if name == PANEL then
+                    script.raise_script_built { entity = created }
+                    if not surface.valid or surface.get_tile(x, y).name ~= MAT then return end
+                end
             end
         end
     end
@@ -115,6 +120,7 @@ local function fertilizer_used(event, surface)
     local barren = trees.get_barren_tiles()
     local player = event.player_index and game.get_player(event.player_index)
     local robot = event.robot
+    local inventory = event.inventory
     local restore = {}
     local target = event.tile.name
     local target_rank = trees.fertility[target]
@@ -123,19 +129,27 @@ local function fertilizer_used(event, surface)
         local products = barren[old_name]
         local old_rank = trees.fertility[old_name]
         local keep_soil = old_name ~= target and target_rank and old_rank and old_rank >= target_rank
-        if products or keep_soil then
+        if (products or keep_soil) and old_name ~= target and surface.get_tile(t.position).name == target then
+            -- Another subscriber may already have restored or replaced this tile.
             restore[#restore + 1] = { name = old_name, position = t.position }
             if type(products) == "table" then
                 for _, product in ipairs(products) do
-                    local remove_this = { name = product.name, count = product.amount or product.amount_max or 1 }
-                    if player then
-                        player.remove_item(remove_this)
-                    elseif robot and robot.valid then
-                        robot.remove_item(remove_this)
+                    -- An event reports the old tile, not a random loot roll. Taking
+                    -- amount_max can confiscate items the builder already owned.
+                    local fixed = product.amount or product.amount_min
+                    -- Runtime products include a shared roll even for [0,1).
+                    -- Only reclaim the guaranteed minimum, not a random extra.
+                    local shared = product.shared_probability
+                    if product.type == 'item' and fixed and fixed >= 1 and (product.independent_probability or 1) == 1
+                        and (not shared or (shared.min == 0 and shared.max == 1)) then
+                        local remove_this = {name=product.name, count=fixed, quality=product.quality or 'normal'}
+                        if inventory and inventory.valid then inventory.remove(remove_this)
+                        elseif player then player.remove_item(remove_this)
+                        elseif robot and robot.valid then robot.remove_item(remove_this) end
                     end
                 end
             end
-        elseif old_name == MAT then
+        elseif old_name == MAT and surface.get_tile(t.position).name ~= MAT then
             local x, y = tile_xy(t.position)
             remove(surface, x, y)
         end
@@ -183,16 +197,18 @@ function M.on_tile_built(event)
             return
         end
         local force
-        if event.player_index then
-            force = game.get_player(event.player_index).force.name
+        local player = event.player_index and game.get_player(event.player_index)
+        if player then force = player.force.name
+        elseif event.platform and event.platform.valid then force = event.platform.force.name
         elseif event.robot and event.robot.valid then
             force = event.robot.force.name
         else
             force = default_force()
         end
         for _, t in pairs(event.tiles) do
+            if not surface.valid then return end -- a raised build can remove the surface
             local x, y = tile_xy(t.position)
-            place(surface, x, y, force)
+            if surface.get_tile(x, y).name == MAT then place(surface, x, y, force) end
         end
         return
     end
@@ -223,22 +239,29 @@ function M.on_script_set_tiles(event)
     local known = surface_tiles(surface_index)
     local surface
     for _, t in pairs(tiles) do
-        if t.name == MAT then
+        local x, y = tile_xy(t.position)
+        local column = known and known[x]
+        if t.name == MAT or (column and column[y]) then
             surface = surface or game.get_surface(surface_index)
-            if not surface then
-                return
-            end
-            local x, y = tile_xy(t.position)
-            place(surface, x, y)
-        elseif known then
-            local x, y = tile_xy(t.position)
-            local column = known[x]
-            if column and column[y] then
-                surface = surface or game.get_surface(surface_index)
-                if not surface then
-                    return
-                end
-                remove(surface, x, y)
+            if not (surface and surface.valid) then return end
+            -- The same position may occur repeatedly or have changed in an
+            -- earlier subscriber. Only the tile still there owns a panel.
+            if surface.get_tile(x,y).name == MAT then
+                place(surface, x, y)
+                known = surface_tiles(surface_index)
+            elseif column and column[y] then remove(surface, x, y) end
+        end
+    end
+end
+
+-- A former force name may be reused. Keep the saved owner aligned with the
+-- engine's transfer without relabelling panels belonging to unrelated forces.
+function M.merged(event)
+    local musk = storage.bi_musk_floor_table
+    for _, tiles in pairs(musk and musk.surfaces or {}) do
+        for _, column in pairs(tiles) do
+            for y, force in pairs(column) do
+                if force == event.source_name then column[y] = event.destination.name end
             end
         end
     end

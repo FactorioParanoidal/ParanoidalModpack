@@ -2,7 +2,6 @@
 local BioInd = require('common')('Bio_Industries_2')
 BioInd.writeDebug("Entered prototypes.hidden_radars.lua of \"%s\".", {BioInd.modName})
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_W = BioInd.modRoot .. "/graphics/icons/weapons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 
@@ -72,7 +71,7 @@ BioInd.show("radar.name", c_entities["bi-arboretum"].hidden[h_key].name)
     -- The cannon can only shoot if the radar has power, so we need to show
     -- if it is connected. Also, the collision_box of the radar should be big
     -- enough that it is within reach even of poles with a small supply_area.
-    radar.collision_box = base.collision_box
+    radar.collision_box = table.deepcopy(base.collision_box)
     radar.energy_source.render_no_network_icon = true
     radar.energy_source.render_no_power_icon = true
 
@@ -91,10 +90,8 @@ BioInd.show("radar.name", c_entities["bi-arboretum"].hidden[h_key].name)
     radar.BI_add_icon = true
 
     -- We want to be able to see the scanning progress of this radar!
-    for f, flag in pairs(radar.flags) do
-      if flag == "not-selectable-in-game" then
-        radar.flags[f] = nil
-      end
+    for i = #radar.flags, 1, -1 do
+      if radar.flags[i] == "not-selectable-in-game" then table.remove(radar.flags, i) end
     end
     radar.selectable_in_game = true
     -- For some reason, the default collision_mask (unset properties will be

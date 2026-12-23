@@ -30,21 +30,16 @@ local definitions = {
 	["angels-gardens-3"] = { ["prerequisites"] = { "angels-bio-farm-alien", "chemical-science-pack" } },
 	["garden-mutation"] = { ["prerequisites"] = { "nuclear-power", "angels-gardens" } },
 }
+local research = require("tweaks.technology.finite-research")
+local groups, obsolete = {}, {}
 for name, definition in pairs(definitions) do
-	local technology = data.raw.technology[name]
-	if technology and technology.max_level ~= "infinite" then
-		for field, value in pairs(definition) do
-			if field ~= "unlocks" then technology[field] = value end
-		end
-		if definition.unlocks then
-			local effects = {}
-			for _, recipe in ipairs(definition.unlocks) do
-				if data.raw.recipe[recipe] then effects[#effects + 1] = { type = "unlock-recipe", recipe = recipe } end
-			end
-			for _, effect in ipairs(technology.effects or {}) do
-				if effect.type ~= "unlock-recipe" then effects[#effects + 1] = effect end
-			end
-			technology.effects = effects
-		end
+	local technology = research.apply(name, definition.prerequisites, definition.unit)
+	if technology and definition.unlocks then
+		groups[#groups + 1] = {name, definition.unlocks}
+		if definition.hidden and definition.enabled == false then obsolete[#obsolete + 1] = name end
 	end
 end
+-- Не стираем сторонние открытия. Если перенос на соседнюю ступень невозможен,
+-- оставляем старый источник рецепта вместе с его исследованием.
+require("tweaks.technology.unlock-batch").regroup(groups)
+research.retire(obsolete)

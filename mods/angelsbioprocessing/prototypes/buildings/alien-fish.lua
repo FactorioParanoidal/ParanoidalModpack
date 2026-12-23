@@ -1,107 +1,40 @@
 local simulations = require("prototypes.factoriopedia-simulations")
+local register = require("prototypes.buildings.nauvis-placement")
+local species = require("prototypes.fish-families")
 
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-alien-fish-1"] = {}
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-alien-fish-2"] = {}
-data.raw.planet.nauvis.map_gen_settings.autoplace_settings.entity.settings["angels-alien-fish-3"] = {}
+-- Four disjoint tile classes. Unary '+' does not invert parity; use the
+-- complement of the odd mask, including on the negative half of the map.
+local x, y = "(abs(floor(x)) % 2)", "(abs(floor(y)) % 2)"
+local function chance(odd_x, odd_y)
+  local xx = odd_x and x or "(1 - " .. x .. ")"
+  local yy = odd_y and y or "(1 - " .. y .. ")"
+  return xx .. " * " .. yy .. " * 0.01"
+end
 
--- We have four types of fish
--- Make them spawn on different tiles
--- Else they will overwrite each other
---
---                    |  X   |  Y
--- ---------------------------------
---         Levac fish | Odd  | Odd
--- Dorflurp jellyfish | Even | Odd
---          Santa ray | Odd  | Even
---     Factorian fish | Even | Even
-
-data:extend({
-  {
-    type = "fish",
-    name = "angels-alien-fish-1",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-1.png",
-    icon_size = 32,
-    flags = { "placeable-neutral", "not-on-map" },
-    minable = { mining_time = 1, result = "angels-alien-fish-1-raw", count = 5 },
-    factoriopedia_simulation = simulations.factoriopedia_angels_alien_fish_1,
-    max_health = 20,
-    subgroup = "creatures",
-    order = "xa",
-    collision_box = { { -0.75, -0.75 }, { 0.75, 0.75 } },
-    selection_box = { { -0.5, -0.5 }, { 0.5, 0.5 } },
-    pictures = {
-      {
-        filename = "__angelsbioprocessinggraphics__/graphics/entity/aliens/fish-1.png",
-        priority = "extra-high",
-        width = 64,
-        height = 64,
-        scale = 0.5,
-      },
-    },
-    autoplace = {
-      order = "xa",
-      probability_expression = "x%2*y%2*0.01",
-    },
+local entities = {}
+for i = 2, #species do
+  local row = species[i]
+  register(row.entity)
+  local order = "x" .. species[i - 1].order
+  entities[#entities + 1] = {
+    type = "fish", name = row.entity, icon = row.icon, icon_size = row.size,
+    flags = {"placeable-neutral", "not-on-map"},
+    minable = {mining_time = 1, result = row.item, count = 5},
+    factoriopedia_simulation = simulations["factoriopedia_angels_alien_fish_" .. row.id],
+    max_health = 20, subgroup = "creatures", order = order,
+    collision_box = {{-0.75, -0.75}, {0.75, 0.75}}, selection_box = {{-0.5, -0.5}, {0.5, 0.5}},
+    pictures = {{
+      filename = "__angelsbioprocessinggraphics__/graphics/entity/aliens/fish-" .. row.id .. ".png",
+      priority = "extra-high", width = 64, height = 64, scale = 0.5,
+    }},
+    autoplace = {order = order, probability_expression = chance(row.id ~= 2, row.id ~= 3)},
     protected_from_tile_building = false,
-  },
-  {
-    type = "fish",
-    name = "angels-alien-fish-2",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-2.png",
-    icon_size = 32,
-    flags = { "placeable-neutral", "not-on-map" },
-    minable = { mining_time = 1, result = "angels-alien-fish-2-raw", count = 5 },
-    factoriopedia_simulation = simulations.factoriopedia_angels_alien_fish_2,
-    max_health = 20,
-    subgroup = "creatures",
-    order = "xb",
-    collision_box = { { -0.75, -0.75 }, { 0.75, 0.75 } },
-    selection_box = { { -0.5, -0.5 }, { 0.5, 0.5 } },
-    pictures = {
-      {
-        filename = "__angelsbioprocessinggraphics__/graphics/entity/aliens/fish-2.png",
-        priority = "extra-high",
-        width = 64,
-        height = 64,
-        scale = 0.5,
-      },
-    },
-    autoplace = {
-      order = "xb",
-      probability_expression = "+x%2*y%2*0.01",
-    },
-    protected_from_tile_building = false,
-  },
-  {
-    type = "fish",
-    name = "angels-alien-fish-3",
-    icon = "__angelsbioprocessinggraphics__/graphics/icons/alien-fish-3.png",
-    icon_size = 32,
-    flags = { "placeable-neutral", "not-on-map" },
-    minable = { mining_time = 1, result = "angels-alien-fish-3-raw", count = 5 },
-    factoriopedia_simulation = simulations.factoriopedia_angels_alien_fish_3,
-    max_health = 20,
-    subgroup = "creatures",
-    order = "xc",
-    collision_box = { { -0.75, -0.75 }, { 0.75, 0.75 } },
-    selection_box = { { -0.5, -0.5 }, { 0.5, 0.5 } },
-    pictures = {
-      {
-        filename = "__angelsbioprocessinggraphics__/graphics/entity/aliens/fish-3.png",
-        priority = "extra-high",
-        width = 64,
-        height = 64,
-        scale = 0.5,
-      },
-    },
-    autoplace = {
-      order = "xc",
-      probability_expression = "x%2*+y%2*0.01",
-    },
-    protected_from_tile_building = false,
-  },
-})
-
-if data.raw["fish"]["fish"] and data.raw["fish"]["fish"].autoplace then
-  data.raw["fish"]["fish"].autoplace.probability_expression = "+x%2*+y%2*0.01"
+  }
+end
+data:extend(entities)
+local base = data.raw.fish.fish
+if base and base.autoplace then
+  local placement = table.deepcopy(base.autoplace)
+  placement.probability_expression = chance(false, false)
+  base.autoplace = placement
 end

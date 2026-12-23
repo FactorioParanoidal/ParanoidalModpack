@@ -83,7 +83,8 @@ if angelsmods.trigger.paper then
   OV.add_prereq("angels-sodium-processing-1", "angels-metallurgy-2")
   OV.add_prereq("angels-sodium-processing-1", "angels-bio-paper-2")
 else
-  OV.hide_recipe({
+  -- A hidden recipe may still be unlocked by an existing technology.
+  OV.disable_recipe({
     "angels-solid-wood-pulp",
     "angels-solid-paper",
     "angels-solid-paper-2",
@@ -99,7 +100,6 @@ else
     "angels-solid-sodium-hypochlorite-decomposition",
   })
   angelsmods.functions.hide({
-    "pulping-liquor",
     "angels-liquid-brown-liquor",
     "angels-liquid-white-liquor",
     "angels-liquid-black-liquor",
@@ -123,5 +123,7 @@ else
   --prereq clean-out
   OV.remove_prereq("angels-gardens-3", "angels-bio-paper-1")
   OV.add_prereq("angels-gardens-3", "angels-bio-processing-paste")
+  -- Upstream grants alginic acid at paper 1; the pack may move it to brown algae.
+  OV.remove_unlock("angels-bio-paper-1", "angels-solid-alginic-acid")
   OV.remove_unlock("angels-bio-processing-brown", "angels-solid-alginic-acid")
 end

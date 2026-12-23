@@ -1,147 +1,17 @@
-data:extend({
-  {
-    type = "technology",
-    name = "angels-bio-yield-module",
-    icon = "__angelsbioprocessinggraphics__/graphics/technology/module-bio-productivity-1-tech.png",
-    icon_size = 256,
-    prerequisites = {
-      "productivity-module",
-      "efficiency-module",
-      "angels-gardens-2",
-    },
-    effects = {
-      {
-        type = "unlock-recipe",
-        recipe = "angels-bio-yield-module",
-      },
-    },
-    unit = {
-      count = 50,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack", 1 },
-        { "angels-token-bio", 1 },
-      },
-      time = 30,
-    },
-  },
-  {
-    type = "technology",
-    name = "angels-bio-yield-module-2",
-    icon = "__angelsbioprocessinggraphics__/graphics/technology/module-bio-productivity-2-tech.png",
-    icon_size = 256,
-    prerequisites = {
-      "angels-bio-yield-module",
-      "productivity-module-2",
-      "efficiency-module-2",
-    },
-    effects = {
-      {
-        type = "unlock-recipe",
-        recipe = "angels-bio-yield-module-2",
-      },
-    },
-    unit = {
-      count = 75,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack", 1 },
-        { "chemical-science-pack", 1 },
-        { "angels-token-bio", 1 },
-      },
-      time = 30,
-    },
-  },
-  {
-    type = "technology",
-    name = "angels-bio-yield-module-3",
-    icon = "__angelsbioprocessinggraphics__/graphics/technology/module-bio-productivity-3-tech.png",
-    icon_size = 256,
-    prerequisites = {
-      "angels-bio-yield-module-2",
-      "productivity-module-3",
-      "efficiency-module-3",
-    },
-    effects = {
-      {
-        type = "unlock-recipe",
-        recipe = "angels-bio-yield-module-3",
-      },
-    },
-    unit = {
-      count = 300,
-      ingredients = {
-        { "automation-science-pack", 1 },
-        { "logistic-science-pack", 1 },
-        { "chemical-science-pack", 1 },
-        { "production-science-pack", 1 },
-        { "angels-token-bio", 1 },
-      },
-      time = 30,
-    },
-  },
-})
-
-if mods["bobmodules"] then
-  data:extend({
-    {
-      type = "technology",
-      name = "angels-bio-yield-module-4",
-      icon = "__angelsbioprocessinggraphics__/graphics/technology/bobmodules/module-bio-productivity-bobs-4.png",
-      icon_size = 256,
-      prerequisites = {
-        "angels-bio-yield-module-3",
-        "bob-productivity-module-4",
-        "bob-pollution-create-module-4",
-      },
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "angels-bio-yield-module-4",
-        },
-      },
-      unit = {
-        count = 200,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-          { "utility-science-pack", 1 },
-          { "angels-token-bio", 1 },
-        },
-        time = 60,
-      },
-    },
-    {
-      type = "technology",
-      name = "angels-bio-yield-module-5",
-      icon = "__angelsbioprocessinggraphics__/graphics/technology/bobmodules/module-bio-productivity-bobs-5.png",
-      icon_size = 256,
-      prerequisites = {
-        "angels-bio-yield-module-4",
-        "bob-productivity-module-5",
-        "bob-pollution-create-module-5",
-      },
-      effects = {
-        {
-          type = "unlock-recipe",
-          recipe = "angels-bio-yield-module-5",
-        },
-      },
-      unit = {
-        count = 250,
-        ingredients = {
-          { "automation-science-pack", 1 },
-          { "logistic-science-pack", 1 },
-          { "chemical-science-pack", 1 },
-          { "production-science-pack", 1 },
-          { "utility-science-pack", 1 },
-          { "space-science-pack", 1 },
-          { "angels-token-bio", 1 },
-        },
-        time = 60,
-      },
-    },
-  })
+local packs = {"automation-science-pack", "logistic-science-pack", "chemical-science-pack",
+  "production-science-pack", "utility-science-pack", "space-science-pack"}
+local technologies = {}
+for i, row in ipairs(require("prototypes.yield-tiers").tiers) do
+  local ingredients = {}
+  for j = 1, i + 1 do ingredients[j] = {packs[j], 1} end
+  ingredients[#ingredients + 1] = {"angels-token-bio", 1}
+  local parents = row.previous and {row.previous, row.productivity_module, row.partner}
+    or {row.productivity_module, row.partner, "angels-gardens-2"}
+  technologies[i] = {
+    type = "technology", name = row.name,
+    icon = "__angelsbioprocessinggraphics__/graphics/technology/" .. row.technology_icon, icon_size = 256,
+    prerequisites = parents, effects = {{type = "unlock-recipe", recipe = row.name}},
+    unit = {count = row.count, time = row.research_time, ingredients = ingredients},
+  }
 end
+data:extend(technologies)

@@ -1,7 +1,6 @@
 -- Add functions that are also used in other files (debugging output etc.)
 local BioInd = require('common')('Bio_Industries_2')
 local ICONPATH = "__core__/graphics/"
-local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local HIDDENPATH = BioInd.modRoot .. "/prototypes/compound_entities/"
 
 BioInd.writeDebug("Entered prototypes.hidden_entities.lua of \"%s\".", {BioInd.modName})
@@ -91,7 +90,6 @@ BI.hidden_entities.misc = {
     render_no_network_icon = false,
     render_no_power_icon = false,
   },
-  fast_replaceable_group = "",
   light = nil,
   remove_decoratives = "false",
   water_reflection = {pictures = BI.hidden_entities.picture},
@@ -103,15 +101,16 @@ BI.hidden_entities.misc = {
 ------------------------------------------------------------------------------------
 BI.set_common_properties = function(h_entity)
   for s, sound in pairs(BI.hidden_entities.sounds) do
-    h_entity[s] = sound
+    h_entity[s] = table.deepcopy(sound)
   end
 
   for s, setting in pairs(BI.hidden_entities.misc) do
-    h_entity[s] = setting
+    h_entity[s] = type(setting) == "table" and table.deepcopy(setting) or setting
   end
   -- Factorio 2.1 rejects an empty entity ID: clear the inherited corpse and upgrade instead of setting "".
-  h_entity.corpse = nil
-  h_entity.next_upgrade = nil
+  h_entity.corpse, h_entity.next_upgrade, h_entity.fast_replaceable_group = nil, nil, nil
+  -- A nil-valued key never participates in pairs(misc).
+  h_entity.created_effect, h_entity.created_smoke, h_entity.damaged_trigger_effect, h_entity.light = nil, nil, nil, nil
 
   h_entity.icon = BI.hidden_entities.icon
   h_entity.icon_size = BI.hidden_entities.icon_size
@@ -126,20 +125,19 @@ BI.set_common_properties = function(h_entity)
       }
     }
   else
-    h_entity.icons = BI.hidden_entities.icons
+    h_entity.icons = table.deepcopy(BI.hidden_entities.icons)
   end
 
-  h_entity.picture = BioInd.is_debug and h_entity.picture or BI.hidden_entities.picture
-  h_entity.pictures = BioInd.is_debug and h_entity.pictures or BI.hidden_entities.picture
-  h_entity.overlay = BioInd.is_debug and h_entity.overlay or BI.hidden_entities.overlay
-  h_entity.flags = BI.hidden_entities.flags
+  h_entity.picture = BioInd.is_debug and h_entity.picture or table.deepcopy(BI.hidden_entities.picture)
+  h_entity.pictures = BioInd.is_debug and h_entity.pictures or table.deepcopy(BI.hidden_entities.picture)
+  h_entity.overlay = BioInd.is_debug and h_entity.overlay or table.deepcopy(BI.hidden_entities.overlay)
+  h_entity.flags = table.deepcopy(BI.hidden_entities.flags)
   h_entity.selectable_in_game = BI.hidden_entities.selectable_in_game
   h_entity.max_health = BI.hidden_entities.max_health
 
-  --h_entity.collision_mask = {}
-  h_entity.collision_mask = BI.hidden_entities.collision_mask
-  h_entity.collision_box = BI.hidden_entities.collision_box
-  h_entity.selection_box = BI.hidden_entities.selection_box
+  h_entity.collision_mask = table.deepcopy(BI.hidden_entities.collision_mask)
+  h_entity.collision_box = table.deepcopy(BI.hidden_entities.collision_box)
+  h_entity.selection_box = table.deepcopy(BI.hidden_entities.selection_box)
 
   h_entity.hidden = true
 end
@@ -154,7 +152,7 @@ end
 BI.make_hidden_entity_list = function(hidden_type)
   BioInd.check_args(hidden_type, "string", "valid handle for hidden entities")
 
-  local name, entity_locale
+  local name
   for c_name, c_data in pairs(BioInd.compound_entities) do
     BioInd.writeDebug("Checking %s for hidden %ss", {c_name, hidden_type})
     local h_type = c_data.hidden[hidden_type]

@@ -3,7 +3,7 @@ local function is_science_pack(name)
   return thxbob.lib.item.find_item(name) ~= nil
 end
 
-local BioInd = require('common')('Bio_Industries_2')
+require('common')('Bio_Industries_2')
 
 if not thxbob.lib.tech then
   thxbob.lib.tech = {}

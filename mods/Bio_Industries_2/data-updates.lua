@@ -19,7 +19,6 @@ end
 
 BioInd.show("BI.Settings.BI_Easy_Bio_Gardens", BI.Settings.BI_Easy_Bio_Gardens)
 local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
-local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 local ICONPATH_PY = "__Bio_Industries_2__/graphics/icons/mod_py/"
 local ICONPATH_BA = BioInd.modRoot .. "/graphics/icons/mod_bobangels/"
 

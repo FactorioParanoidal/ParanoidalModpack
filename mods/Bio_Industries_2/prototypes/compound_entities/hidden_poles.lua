@@ -2,7 +2,6 @@
 local BioInd = require('common')('Bio_Industries_2')
 BioInd.writeDebug("Entered prototypes.hidden_poles.lua of \"%s\".", {BioInd.modName})
 
-local ICONPATH = BioInd.modRoot .. "/graphics/icons/"
 local ICONPATH_E = BioInd.modRoot .. "/graphics/icons/entity/"
 
 ------------------------------------------------------------------------------------
@@ -29,7 +28,7 @@ h_entity.connection_points = BioInd.is_debug and
                               h_entity.connection_points or {
                                 {
                                   shadow = {},
-                                  wire = { copper_wire_tweak = {0, 0} }
+                                  wire = { copper = {0, 0} }
                                 }
                               }
 h_entity.radius_visualisation_picture = BioInd.is_debug and
@@ -68,7 +67,7 @@ end
 
 ------------------------------------------------------------------------------------
 -- Make the copies!
-local tmp, pole
+local pole
 local c_entities = BioInd.compound_entities
 
 BioInd.writeDebug("BI.hidden_entities.types[%s]: %s", {h_key, BI.hidden_entities.types[h_key]})
@@ -104,19 +103,19 @@ BioInd.show("locale_name", locale_name)
     if biofarm_connector then
 
       pole.draw_copper_wires = true
-      local vanilla = table.deepcopy(data.raw[h_type]["small-electric-pole"])
-      local cp = vanilla.connection_points[1]
-      local offset_y = 2.7
-
-      for img, img_data in ipairs({"shadow", "wire"}) do
-        cp[img_data].green = nil
-        cp[img_data].red = nil
-
-        cp[img_data].copper[1] = cp[img_data].copper[1] + (offset_x or 0)
-        cp[img_data].copper[2] = cp[img_data].copper[2] + (offset_y or 0)
+      local vanilla = data.raw[h_type]["small-electric-pole"]
+      local points = table.deepcopy(vanilla.connection_points)
+      local cp = points[1]
+      for _, part in ipairs({"shadow", "wire"}) do
+        local point = cp[part]
+        if point then
+          point.green, point.red = nil, nil
+          local copper = point.copper
+          if copper then point.copper = {copper.x or copper[1] or 0, (copper.y or copper[2] or 0) + 2.7} end
+        end
       end
-      pole.connection_points = BioInd.is_debug and vanilla.connection_points or {cp}
-      pole.pictures = BioInd.is_debug and vanilla.pictures or pole.pictures
+      pole.connection_points = BioInd.is_debug and points or {cp}
+      if BioInd.is_debug then pole.pictures = table.deepcopy(vanilla.pictures) end
       --~ pole.supply_area_distance = 1
       pole.supply_area_distance = 5
       -- Paranoidal: the 9x9 farm needs a reach beyond its own edge (4.5), otherwise the
