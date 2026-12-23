@@ -293,14 +293,23 @@ local function convert(root, body, inventory, name, count, quality, tick)
                 if stack.set_stack(result) then changed = changed + take end
             else
                 local box = game.create_inventory(3)
-                if box[3].set_stack(result) and matches(box[3], name, take, quality) then
-                    -- A real output stack exists before touching the mixed stock.
-                    stack.count = stack.count - take
-                    keep_delivery(root, box, body, tick)
-                    changed = changed + take
-                else
-                    box.destroy()
+                -- Split a private copy first. A count decrement alone can leave
+                -- wear in the original as well as in the outgoing lot.
+                local rest, part, converted = box[1], box[2], box[3]
+                local remaining = stack.count - take
+                if rest.set_stack(stack) and part.transfer_stack(rest, take)
+                    and matches(rest, name, remaining, "normal") and matches(part, name, take, "normal") then
+                    result = definition(part, kind, take, quality)
+                    if result and converted.set_stack(result) and matches(converted, name, take, quality)
+                        and stack.swap_stack(rest) then
+                        rest.clear()
+                        part.clear()
+                        keep_delivery(root, box, body, tick)
+                        changed = changed + take
+                        box = nil
+                    end
                 end
+                if box then box.destroy() end
             end
         end
     end
@@ -328,6 +337,12 @@ local function deliver_due(root, tick)
         end
         root.deliveries, root.delivery_due = wait[1] and wait or nil, due
     end
+end
+
+-- Turning off future rolls does not cancel ownership of a split refund.
+function M.deliver_pending(tick)
+    local root = storage.ic_cancel
+    if root and root.delivery_due and tick >= root.delivery_due then deliver_due(root, tick) end
 end
 
 function M.process(tick, get_player, random, finished, no_defect)
@@ -376,6 +391,7 @@ function M.process(tick, get_player, random, finished, no_defect)
 end
 
 function M.remove_player(player_index)
+    reorders[player_index] = nil
     local root = storage.ic_cancel
     if not root then return end
     root.skipped[player_index] = nil

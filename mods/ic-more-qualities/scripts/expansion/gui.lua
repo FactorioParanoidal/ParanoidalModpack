@@ -8,12 +8,60 @@ local rules = require("scripts.expansion.rules")
 local model = require("scripts.defects.model")
 local workshop = require("scripts.expansion.workshop")
 local post = require("scripts.expansion.post")
+local order_view = require("scripts.expansion.order-view")
 local modes = require("scripts.expansion.modes")
 local stats = require("scripts.stats")
 
 local M = {}
 local PANEL = "ic_quality_panel"
 local RELATIVE = "ic_quality_relative"
+local CHANCES = "ic_post_chances"
+
+-- Derived from live GUI roots, not saved. Rebuild in connected-player order
+-- after a load or a change in window membership. Never cache a frame itself.
+local viewers
+function M.reset_viewers()
+    viewers = nil
+end
+
+local function owned(frame)
+    return frame and frame.valid and frame.get_mod() == script.mod_name
+end
+
+local function remove_window(frame)
+    if not owned(frame) then return end
+    viewers = nil
+    frame.destroy()
+end
+
+function M.configure(active)
+    viewers = nil
+    if active then return end
+    -- With defects disabled the shortcut prototype is absent. Do not call
+    -- close_panel or leave its old controls connected to retired machines.
+    for _, player in pairs(game.players) do
+        local gui = player.gui
+        remove_window(gui.relative[RELATIVE])
+        remove_window(gui.screen[PANEL])
+        remove_window(gui.screen[CHANCES])
+    end
+end
+
+local function refresh_players(panel_tick)
+    if not viewers then
+        local relative, all = {}, {}
+        for _, player in pairs(game.connected_players) do
+            local gui = player.gui
+            local has_relative = owned(gui.relative[RELATIVE])
+            if has_relative then relative[#relative + 1] = player end
+            if has_relative or owned(gui.screen[PANEL]) or owned(gui.screen[CHANCES]) then
+                all[#all + 1] = player
+            end
+        end
+        viewers = {relative = relative, all = all}
+    end
+    return panel_tick and viewers.all or viewers.relative
+end
 
 ---------------------------------------------------------------------------------------------------
 -- Helpers
@@ -56,11 +104,6 @@ local function heading(parent, caption)
     return element
 end
 
-local function stretch(element)
-    element.style.horizontally_stretchable = true
-    return element
-end
-
 local function progressbar(parent, value, caption, width)
     local bar = parent.add({type = "progressbar", value = math.max(0, math.min(1, value or 0)), caption = caption})
     bar.style.width = width or 260
@@ -100,10 +143,11 @@ local function titlebar(frame, caption, close_action)
         tooltip = {"gui.close"}, tags = {ic = close_action}})
 end
 
-local function find_entity_by_unit(unit)
-    for _, root in ipairs({storage.ic_workshops, storage.ic_posts, storage.ic_modes}) do
-        local record = root and root.records[unit]
-        if record and record.entity.valid then return record.entity end
+local function find_entity_by_unit(unit, force)
+    for _, root in pairs({storage.ic_workshops, storage.ic_posts, storage.ic_modes}) do
+        local record = root.records and root.records[unit]
+        local entity = record and record.entity
+        if entity and entity.valid and entity.force == force then return entity end
     end
 end
 
@@ -114,18 +158,27 @@ local function opened_entity(player)
     if (kind == "userdata" or kind == "table") and entity.object_name == "LuaEntity" and entity.valid then return entity end
 end
 
-local function sorted_qualities(include_defects)
-    local list = {}
-    for name, quality in pairs(prototypes.quality) do
-        if not quality.hidden and (include_defects or not model.is_defect(name)) then list[#list + 1] = quality end
+-- A delayed event from a former relative panel must not operate on the
+-- machine the viewer has opened since then, even when both share a type.
+local function event_entity(player, element, edit)
+    local frame = player and player.gui.relative[RELATIVE]
+    local entity = frame and opened_entity(player)
+    if not entity or entity.unit_number ~= frame.tags.unit then return end
+    while element and element ~= frame do element = element.parent end
+    if element ~= frame then return end
+    if edit then
+        -- Keep the native window's remote reach. A view is not permission
+        -- to change another force's machine or a protected configuration.
+        local group = player.permission_group or game.permissions.get_group(0)
+        local action = entity.name == names.post and defines.input_action.set_filter or defines.input_action.build
+        if player.controller_type == defines.controllers.spectator or not entity.operable
+            or entity.force ~= player.force or not group or not group.allows_action(action) then
+            player.create_local_flying_text({text = {"ic-quality.no-edit"}, create_at_cursor = true})
+            M.open_entity(player, entity)
+            return
+        end
     end
-    table.sort(list, function(a, b)
-        local ga, gb = model.grade_of(a.name), model.grade_of(b.name)
-        if ga ~= gb then return ga < gb end
-        if a.level ~= b.level then return a.level < b.level end
-        return a.order < b.order
-    end)
-    return list
+    return entity, frame
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -251,23 +304,36 @@ local function production_tab(content, player)
     content.add({type = "line"}).style.top_margin = 6
     heading(content, {"ic-quality.lookup"})
     local settings = M.player_settings(player.index)
-    local flow = content.add({type = "flow", direction = "horizontal"})
+    local flow = content.add({type = "flow", name = "ic_lookup", direction = "horizontal"})
     local button = flow.add({type = "choose-elem-button", elem_type = "item", tags = {ic = "lookup"}})
+    if settings.lookup and not prototypes.item[settings.lookup] then settings.lookup = nil end
     button.elem_value = settings.lookup
-    local result = flow.add({type = "flow", name = "lookup_result", direction = "vertical"})
-    lookup_result(result, settings.lookup, defects_over(player.force))
+    local over = defects_over(player.force)
+    local result = flow.add({type = "flow", name = "lookup_result", direction = "vertical",
+        tags = {force = player.force.index, over = over}})
+    lookup_result(result, settings.lookup, over)
 end
 
 ---------------------------------------------------------------------------------------------------
 -- Panel: refinement tab
 ---------------------------------------------------------------------------------------------------
-local function workshops_of(force)
+-- A periodic refresh may have several viewers of the same fleet. Share its
+-- ordering only inside that call, never across events, force changes or loads.
+local function fleet(root, force, views)
+    if not root then return {} end
+    local lists = views and views[root]
+    local id = force.index
+    if lists and lists[id] then return lists[id] end
     local list = {}
-    local s = storage.ic_workshops
-    for _, record in pairs(s and s.records or {}) do
-        if record.entity.valid and record.entity.force == force then list[#list + 1] = record end
+    for _, record in pairs(root.records or {}) do
+        local entity = record.entity
+        if entity.valid and entity.force == force then list[#list + 1] = record end
     end
     table.sort(list, function(a, b) return a.id < b.id end)
+    if views then
+        if not lists then lists = {}; views[root] = lists end
+        lists[id] = list
+    end
     return list
 end
 
@@ -300,9 +366,27 @@ local function forecast(parent, value)
     end
 end
 
-local function refinement_dynamic(parent, player)
-    local list = workshops_of(player.force)
+local PAGE_SIZE = 60
+local function page_range(parent, player, kind, count)
+    local pages = math.max(1, math.ceil(count / PAGE_SIZE))
+    local settings = M.player_settings(player.index)
+    local key = kind .. "_page"
+    local page = math.max(1, math.min(pages, settings[key] or 1))
+    settings[key] = page
+    if pages > 1 then
+        local row = parent.add({type = "flow", direction = "horizontal"})
+        row.style.vertical_align = "center"
+        row.add({type = "button", caption = "‹", tags = {ic = "page", kind = kind, page = page - 1}}).enabled = page > 1
+        label(row, page .. " / " .. pages)
+        row.add({type = "button", caption = "›", tags = {ic = "page", kind = kind, page = page + 1}}).enabled = page < pages
+    end
+    return (page - 1) * PAGE_SIZE + 1, math.min(page * PAGE_SIZE, count)
+end
+
+local function refinement_dynamic(parent, player, views)
+    local list = fleet(storage.ic_workshops, player.force, views)
     heading(parent, {"ic-quality.workshops", #list})
+    local first, last = page_range(parent, player, "refinement", #list)
     if #list == 0 then
         label(parent, {"ic-quality.workshops-none"}).style.single_line = false
     else
@@ -313,7 +397,7 @@ local function refinement_dynamic(parent, player)
             {"ic-quality.col-resource"}, ""}) do
             label(tbl, caption, "bold_label")
         end
-        for index = 1, math.min(60, #list) do
+        for index = first, last do
             local record = list[index]
             local info = workshop.describe(record)
             tbl.add({type = "sprite", sprite = status_sprite(info.status)})
@@ -364,6 +448,8 @@ local function refinement_tab(content, player)
     local settings = M.player_settings(player.index)
     local flow = content.add({type = "flow", direction = "horizontal"})
     local button = flow.add({type = "choose-elem-button", elem_type = "item-with-quality", tags = {ic = "forecast"}})
+    if settings.forecast and (not prototypes.item[settings.forecast.name]
+        or not prototypes.quality[settings.forecast.quality or "normal"]) then settings.forecast = nil end
     if settings.forecast then button.elem_value = settings.forecast end
     local result = flow.add({type = "flow", name = "forecast_result", direction = "vertical"})
     forecast(result, settings.forecast)
@@ -382,18 +468,10 @@ local function order_caption(order)
     return {"", "[item=" .. order.item .. "] ", {"ic-quality.order-up-to"}, " ", quality_rich(order.quality)}
 end
 
-local function orders_dynamic(parent, player)
-    local list = {}
-    local s = storage.ic_posts
-    local force
-    for _, record in pairs(s and s.records or {}) do
-        if record.entity.valid then
-            force = force or player.force
-            if record.entity.force == force then list[#list + 1] = record end
-        end
-    end
-    table.sort(list, function(a, b) return a.id < b.id end)
+local function orders_dynamic(parent, player, views)
+    local list = fleet(storage.ic_posts, player.force, views)
     heading(parent, {"ic-quality.posts", #list})
+    local first, last = page_range(parent, player, "orders", #list)
     if #list == 0 then
         label(parent, {"ic-quality.posts-none"}).style.single_line = false
         return
@@ -405,7 +483,8 @@ local function orders_dynamic(parent, player)
         {"ic-quality.col-batches"}, ""}) do
         label(tbl, caption, "bold_label")
     end
-    for _, record in ipairs(list) do
+    for index = first, last do
+        local record = list[index]
         label(tbl, order_caption(record.order))
         label(tbl, {"ic-quality.order-state-" .. record.state})
         local required = record.order.required or 1
@@ -435,29 +514,45 @@ local tabs = {
 }
 
 function M.close_panel(player)
-    local frame = player.gui.screen[PANEL]
-    if frame then frame.destroy() end
+    remove_window(player.gui.screen[PANEL])
     player.set_shortcut_toggled(names.panel_shortcut, false)
 end
 
+local function fit_panel(player, pane)
+    local resolution, scale = player.display_resolution, player.display_scale
+    local height = math.min(640, math.max(120, math.floor(resolution.height / scale) - 154))
+    local width = math.max(240, math.floor(resolution.width / scale) - 86)
+    for _, tab in ipairs(tabs) do
+        local page = pane[tab.name]
+        if page then
+            page.style.maximal_height = height
+            page.style.minimal_width = math.min(600, width)
+            page.style.maximal_width = width
+        end
+    end
+end
+
 function M.open_panel(player)
+    local old = player.gui.screen[PANEL]
+    if old and not owned(old) then return end
     M.close_panel(player)
+    viewers = nil
     local settings = M.player_settings(player.index)
     local frame = player.gui.screen.add({type = "frame", name = PANEL, direction = "vertical"})
     titlebar(frame, {"ic-quality.panel-title"}, "panel-close")
     local inside = frame.add({type = "frame", style = "inside_deep_frame", direction = "vertical"})
     local pane = inside.add({type = "tabbed-pane", name = "ic_panel_tabs", tags = {ic = "panel-tab"}})
+    local selected = 1
     for index, tab in ipairs(tabs) do
         local button = pane.add({type = "tab", caption = tab.caption})
         local scroll = pane.add({type = "scroll-pane", name = tab.name})
-        scroll.style.maximal_height = 640
-        scroll.style.minimal_width = 600
         scroll.style.padding = 10
-        tab.build(scroll, player)
         pane.add_tab(button, scroll)
-        if settings.tab == tab.name then pane.selected_tab_index = index end
+        if settings.tab == tab.name then selected = index end
     end
-    if not pane.selected_tab_index then pane.selected_tab_index = 1 end
+    pane.selected_tab_index = selected
+    fit_panel(player, pane)
+    M.refresh_panel(player, frame)
     frame.force_auto_center()
     player.set_shortcut_toggled(names.panel_shortcut, true)
 end
@@ -466,18 +561,29 @@ function M.toggle_panel(player)
     if player.gui.screen[PANEL] then M.close_panel(player) else M.open_panel(player) end
 end
 
-function M.refresh_panel(player, frame)
+function M.refresh_panel(player, frame, views)
     frame = frame or player.gui.screen[PANEL]
-    if not frame then return end
+    if not owned(frame) or not frame.visible then return end
     local body = frame.children[2]
     local pane = body and body.ic_panel_tabs
     if not pane then return end
     local tab = tabs[pane.selected_tab_index or 1]
     local content = tab and pane[tab.name]
-    local dynamic = content and content.dyn
-    if not dynamic then return end
+    if not content then return end
+    local dynamic = content.dyn
+    if not dynamic then tab.build(content, player); return end
     dynamic.clear()
-    tab.refresh(dynamic, player)
+    tab.refresh(dynamic, player, views)
+    local lookup = content.ic_lookup and content.ic_lookup.lookup_result
+    if lookup then
+        local tags, force = lookup.tags, player.force
+        local over = defects_over(force)
+        if tags.force ~= force.index or tags.over ~= over then
+            lookup.tags = {force = force.index, over = over}
+            lookup.clear()
+            lookup_result(lookup, M.player_settings(player.index).lookup, over)
+        end
+    end
 end
 
 ---------------------------------------------------------------------------------------------------
@@ -537,7 +643,7 @@ local function collapsed_button(player, entity, gui_type, kind, mode, tooltip)
     local button = player.gui.relative.add({
         type = "sprite-button", name = RELATIVE, style = "tool_button_blue",
         sprite = mode == "normal" and "quality/normal" or ("ic-mode-" .. mode), tooltip = tooltip,
-        anchor = anchor_of(entity, gui_type), tags = {unit = entity.unit_number, ic = "rel-expand", kind = kind},
+        anchor = anchor_of(entity, gui_type), tags = {unit = entity.unit_number, ic = "rel-expand", kind = kind, mode = mode},
     })
     button.style.width = 40
     button.style.height = 40
@@ -627,6 +733,8 @@ local function workshop_panel(player, entity)
     -- Mode and two settings: state, cost and outcomes are left to the native furnace window.
     local inside = relative_frame(player, entity, gui_type, {"ic-quality.workshop-title"},
         {"ic-quality.ws-mode-help"}, "workshop")
+    inside.parent.tags = {unit = record.id, mode = current, circuit = record.settings.circuit,
+        reset = record.settings.reset_positive}
     local times = {}
     for index, name in ipairs(rules.mode_order) do times[index] = "×" .. rules.workshop_mode(name).time end
     mode_selector(inside, current, "ws-mode", nil, {
@@ -782,7 +890,7 @@ local function mode_panel(player, entity, gui_type)
     rows[#rows + 1] = {{"ic-quality.row-quality"}, mode_quality_values(entity), "quality_"}
     -- tags.level: the live refresh rebuilds the panel when the control level changes.
     -- 64: room for a bold Russian "28.6 sec" / "9.62 MW"; longer values widen their column.
-    local tbl = mode_selector(inside, current, "mode", suffix, rows, {level = level}, 64)
+    local tbl = mode_selector(inside, current, "mode", suffix, rows, {level = level, mode = current}, 64)
     for index in ipairs(rules.mode_order) do
         tbl["time_" .. index].tags = {key = times[index][1]}
         tbl["power_" .. index].tags = {key = powers[index][1]}
@@ -799,7 +907,7 @@ local function mode_refresh(player, frame, entity)
     -- Modules or the recipe may change while the window is open: the mode beacon follows at once.
     modes.wake(entity)
     local level = model.completed_level(entity.force.technologies)
-    if level ~= tags.level then
+    if level ~= tags.level or modes.mode_name(entity) ~= tags.mode then
         M.open_entity(player, entity)
         return
     end
@@ -821,7 +929,9 @@ local function mode_refresh(player, frame, entity)
 end
 
 -- Positive quality chain from normal by `next`: list (index 1 = normal, tier 0) and tier by name.
+local cached_chain, cached_tiers
 local function quality_chain()
+    if cached_chain then return cached_chain, cached_tiers end
     local list, tiers = {}, {}
     local quality = prototypes.quality.normal
     while quality and not tiers[quality.name] do
@@ -829,6 +939,7 @@ local function quality_chain()
         tiers[quality.name] = #list - 1
         quality = quality.next
     end
+    cached_chain, cached_tiers = list, tiers
     return list, tiers
 end
 
@@ -878,13 +989,11 @@ end
 
 -- Highest tier of the order item inside the post (0 = only standard copies) and the goal tier: shows how far
 -- the post got on the way to the goal. Not a share of the cost: every tier costs several times the previous one.
-local function post_best_tier(record)
+local function post_best_tier(record, contents)
     local chain, tiers = quality_chain()
     local target = tiers[record.order.quality] or 0
-    local entity = record.entity
-    local inventory = entity.valid and entity.get_inventory(defines.inventory.chest)
     local best = 0
-    for _, entry in pairs(inventory and inventory.get_contents() or {}) do
+    for _, entry in pairs(contents) do
         local tier = entry.name == record.order.item and tiers[entry.quality or "normal"]
         if tier and tier > best then best = tier end
     end
@@ -902,20 +1011,27 @@ local function progress_row(parent, caption, value_caption, value, tooltip)
     bar.style.horizontally_stretchable = true
 end
 
--- Progress of the order (rebuilt on every refresh). The state is in the status strip.
+-- One inventory snapshot serves both the best tier and the payment row.
 local function post_dynamic(parent, record)
     if not record.order.item then return end
     local required = record.order.required or 1
+    local inv = record.entity.get_inventory(defines.inventory.chest)
+    local contents = inv and inv.get_contents() or {}
+    local best, target, quality = post_best_tier(record, contents)
+    local count, charge = post.material_stock(record, inv, contents)
+    local counters = record.processed or {}
+    local key = table.concat({record.accepted, required, best, target, record.waiting_process or 0,
+        counters.used or 0, count or -1, charge or 0, record.stray or 0}, ":")
+    if parent.tags.key == key then return end
+    parent.clear()
+    parent.tags = {key = key}
     progress_row(parent, {"ic-quality.accepted"}, {"", record.accepted, " / ", required}, record.accepted / required)
-    local best, target, quality = post_best_tier(record)
     if target > 0 and quality then
         progress_row(parent, {"ic-quality.post-best"},
             {"ic-quality.post-best-value", quality_rich(quality.name), quality.localised_name, best, target},
             best / target, {"ic-quality.post-best-tooltip"})
     end
-    local counters = record.processed or {}
     local line = {"ic-quality.post-work-line", record.waiting_process or 0, counters.used or 0}
-    local count, charge = post.material_stock(record)
     if count then
         line = {"", line, "  ·  [item=" .. post.MATERIAL .. "] ", count}
     end
@@ -926,19 +1042,43 @@ local function post_dynamic(parent, record)
 end
 
 -- Separate window: goal, rule and the cost table of the order of one post.
-local CHANCES = "ic_post_chances"
+local function fit_chances(player, scroll)
+    local resolution, scale = player.display_resolution, player.display_scale
+    scroll.style.maximal_height = math.max(100, math.floor(resolution.height / scale) - 102)
+    scroll.style.maximal_width = math.max(220, math.floor(resolution.width / scale) - 68)
+end
+
+function M.resize(player)
+    local screen = player.gui.screen
+    local frame = screen[PANEL]
+    if owned(frame) and frame.visible then
+        local body = frame.children[2]
+        if body and body.ic_panel_tabs then fit_panel(player, body.ic_panel_tabs) end
+        frame.force_auto_center()
+    end
+    local chances = screen[CHANCES]
+    if owned(chances) and chances.visible and chances.ic_costs then
+        fit_chances(player, chances.ic_costs)
+        chances.force_auto_center()
+    end
+end
 function M.close_chances(player)
-    local frame = player.gui.screen[CHANCES]
-    if frame then frame.destroy() end
+    remove_window(player.gui.screen[CHANCES])
 end
 
 local function chances_window(player, record)
+    local old = player.gui.screen[CHANCES]
+    if old and not owned(old) then return end
+    local location = old and old.location
     M.close_chances(player)
+    viewers = nil
     local order = record.order
     local frame = player.gui.screen.add({type = "frame", name = CHANCES, direction = "vertical",
-        tags = {unit = record.id}})
+        tags = order_view.snapshot(record)})
     titlebar(frame, {"ic-quality.process-window-title"}, "post-chances-close")
-    local inside = frame.add({type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical"})
+    local body = frame.add({type = "scroll-pane", name = "ic_costs", style = "naked_scroll_pane"})
+    fit_chances(player, body)
+    local inside = body.add({type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical"})
     local chain, tiers = quality_chain()
     local target = tiers[order.quality] or 0
     if order.item and target > 0 then
@@ -955,12 +1095,10 @@ local function chances_window(player, record)
         wrapped(inside, {"ic-quality.process-pick-quality"}, nil, 480).style.font_color = {1, 0.75, 0.3}
     else
         local costs = rules.process_costs(chain, target + 1)
-        local scroll = inside.add({type = "scroll-pane", style = "naked_scroll_pane"})
-        scroll.style.top_margin = 8
-        scroll.style.maximal_height = 520
         local material = post.material()
         local per = post.operations_per_material()
-        local tbl = scroll.add({type = "table", column_count = material and 4 or 3, style = "bordered_table"})
+        local tbl = inside.add({type = "table", column_count = material and 4 or 3, style = "bordered_table"})
+        tbl.style.top_margin = 8
         label(tbl, {"ic-quality.process-col-from"}, "bold_label")
         label(tbl, {"ic-quality.process-col-chance"}, "bold_label", {"ic-quality.process-col-chance-tooltip"})
         label(tbl, {"ic-quality.process-col-cost", quality_rich(order.quality)}, "bold_label",
@@ -981,13 +1119,13 @@ local function chances_window(player, record)
             end
         end
     end
-    frame.force_auto_center()
+    if location then frame.location = location else frame.force_auto_center() end
 end
 
 -- Rebuilds an open chances window of this post (the order changed).
 local function refresh_chances(player, record)
     local frame = player.gui.screen[CHANCES]
-    if frame and frame.tags.unit == record.id then chances_window(player, record) end
+    if owned(frame) and frame.visible and frame.tags.unit == record.id then chances_window(player, record) end
 end
 
 -- Status strip like the game windows: an LED and a short state; the details in the tooltip.
@@ -1046,13 +1184,14 @@ end
 
 -- Window of the post: title with the info icon; a status strip with the controls; the order as a recipe
 -- (standard item -> the item at the goal quality x quantity) with its cost; progress; rare settings.
-local function post_panel(player, entity)
+local function post_panel(player, entity, draft)
     local record = post.track(entity)
     if not record then return end
     post.ensure_arrow(record)
     local inside = relative_frame(player, entity, defines.relative_gui_type.container_gui, {"ic-quality.post-title"},
         post_stats(record))
     inside.style.padding = 0
+    inside.parent.tags = order_view.snapshot(record)
     local order = record.order
 
     local strip = inside.add({type = "frame", name = "ic_strip", style = "subheader_frame", direction = "horizontal"})
@@ -1079,7 +1218,7 @@ local function post_panel(player, entity)
     body.style.vertical_spacing = 8
 
     -- The order as a recipe: [standard item] 5 in 1 -> [item at the goal quality] x [quantity] [ok].
-    local recipe = body.add({type = "flow", direction = "horizontal"})
+    local recipe = body.add({type = "flow", name = "ic_recipe", direction = "horizontal"})
     recipe.style.vertical_align = "center"
     recipe.style.horizontal_spacing = 8
     local chooser = recipe.add({type = "choose-elem-button", elem_type = "item", tooltip = {"ic-quality.post-item-tooltip"},
@@ -1090,10 +1229,10 @@ local function post_panel(player, entity)
         tooltip = {"ic-quality.post-result-tooltip"}, tags = {ic = "post-result"}})
     if order.item then result.elem_value = {name = order.item, quality = order.quality} end
     label(recipe, "×")
-    local field = recipe.add({type = "textfield", name = "ic_post_required", text = tostring(order.required),
+    local field = recipe.add({type = "textfield", name = "ic_post_required", text = draft and draft.text or tostring(order.required),
         numeric = true, allow_decimal = false, allow_negative = false, tooltip = {"ic-quality.order-required-tooltip"},
-        tags = {ic = "post-required"}})
-    field.style.width = 60
+        tags = draft and draft.tags or order_view.field_tags(record)})
+    field.style.width = 86 -- seven digits up to and including 1,000,000
     recipe.add({type = "sprite-button", style = "item_and_count_select_confirm", sprite = "utility/check_mark",
         tooltip = {"ic-quality.order-required-confirm"}, tags = {ic = "post-required-ok"}})
 
@@ -1147,30 +1286,48 @@ local function post_panel(player, entity)
 end
 
 function M.open_entity(player, entity)
+    local old = player.gui.relative[RELATIVE]
+    if old and not owned(old) then return end
+    local draft = entity and entity.valid and entity.name == names.post
+        and order_view.draft(old, entity.unit_number)
     M.close_entity(player)
     if not (entity and entity.valid) then return end
     if entity.name == names.workshop then
         workshop_panel(player, entity)
     elseif entity.name == names.post then
-        post_panel(player, entity)
+        post_panel(player, entity, draft)
     elseif modes.eligible(entity) then
         mode_panel(player, entity, entity.type == "furnace" and defines.relative_gui_type.furnace_gui
             or defines.relative_gui_type.assembling_machine_gui)
+    else
+        return
     end
+    viewers = nil
 end
 
 function M.close_entity(player)
-    local frame = player.gui.relative[RELATIVE]
-    if frame then frame.destroy() end
+    remove_window(player.gui.relative[RELATIVE])
 end
 
 function M.refresh_entity(player, frame)
     frame = frame or player.gui.relative[RELATIVE]
-    if not frame then return end
+    if not owned(frame) or not frame.visible then return end
     local entity = opened_entity(player)
-    if not entity or frame.tags.unit ~= entity.unit_number then return end
+    local tags = frame.tags
+    if not entity or tags.unit ~= entity.unit_number then
+        M.open_entity(player, entity)
+        return
+    end
     if entity.name == names.workshop then
-        workshop_refresh(frame, entity)
+        local record = workshop.get(entity)
+        if not record or tags.mode ~= workshop.mode_name(record) or (not tags.kind and
+            (tags.reset ~= record.settings.reset_positive or tags.circuit ~= record.settings.circuit)) then
+            M.open_entity(player, entity)
+        elseif not tags.kind then workshop_refresh(frame, entity) end
+        return
+    end
+    if tags.kind == "mode" then
+        if tags.mode ~= modes.mode_name(entity) then M.open_entity(player, entity) end
         return
     end
     local inside = frame.ic_inside
@@ -1184,7 +1341,11 @@ function M.refresh_entity(player, frame)
     if entity.name == names.post then
         local record = post.get(entity)
         if record then
-            dynamic.clear()
+            if not order_view.current(tags, record) then
+                M.open_entity(player, entity)
+                refresh_chances(player, record)
+                return
+            end
             post_dynamic(dynamic, record)
             local row = inside.ic_strip and inside.ic_strip.ic_row
             if row then
@@ -1203,32 +1364,56 @@ end
 ---------------------------------------------------------------------------------------------------
 
 
+function M.report_mode_problem(player, reason)
+    if reason ~= "marked" and reason ~= "protected" and reason ~= "fluid" and reason ~= "failed" then return end
+    if player and player.valid and player.connected then
+        player.create_local_flying_text({text = {"ic-quality.mode-" .. reason}, create_at_cursor = true})
+    end
+end
+
 local function reopen(player)
     local entity = opened_entity(player)
     if entity then M.open_entity(player, entity) end
 end
 
+local function own_tags(element)
+    if element and element.valid and element.get_mod() == script.mod_name then return element.tags end
+end
+
 function M.on_click(event, hooks)
     local element = event.element
-    local tags = element and element.valid and element.tags
+    local tags = own_tags(element)
     local action = tags and tags.ic
     if not action then return end
     local player = game.get_player(event.player_index)
     if not player then return end
     if action == "panel-close" then
         M.close_panel(player)
+    elseif action == "page" then
+        if tags.kind ~= "refinement" and tags.kind ~= "orders" then return end
+        M.player_settings(player.index)[tags.kind .. "_page"] = tags.page
+        M.refresh_panel(player)
     elseif action == "rel-collapse" or action == "rel-expand" then
+        if not event_entity(player, element) then return end
         set_collapsed(player, tags.kind, action == "rel-collapse")
         reopen(player)
     elseif action == "show" then
-        local entity = find_entity_by_unit(tags.unit)
+        local entity = find_entity_by_unit(tags.unit, player.force)
         if entity then player.centered_on = entity end
     elseif action == "post-chances-close" then
         M.close_chances(player)
     elseif action:find("^post%-") then
-        local entity = opened_entity(player)
+        if event.button and event.button ~= defines.mouse_button_type.left then return end
+        local entity, frame = event_entity(player, element, action ~= "post-chances")
         local record = entity and post.get(entity)
         if not record then return end
+        if action ~= "post-required-ok" and not order_view.current(frame.tags, record) then reopen(player); return end
+        if action == "post-start" and record.state == "active" then return end
+        if (action == "post-start" or (action == "post-pause" and record.state == "paused"))
+            and order_view.draft(frame, record.id) then
+            player.print({"ic-quality.order-unconfirmed"})
+            return
+        end
         if action == "post-start" and record.state == "paused" then action = "post-pause" end
         if action == "post-chances" then
             chances_window(player, record)
@@ -1248,8 +1433,7 @@ function M.on_click(event, hooks)
             post.rotate(record, tags.step or 1)
         elseif action == "post-required-ok" then
             local field = element.parent and element.parent.ic_post_required
-            local value = field and tonumber(field.text)
-            if value and value >= 1 then post.set_order(record, {required = value}) end
+            order_view.confirm(player, record, field)
         else
             return
         end
@@ -1259,12 +1443,18 @@ end
 
 function M.on_checked(event, hooks)
     local element = event.element
-    local tags = element and element.valid and element.tags
+    local tags = own_tags(element)
     local action = tags and tags.ic
     if not action then return end
     local player = game.get_player(event.player_index)
     if not player then return end
-    local entity = opened_entity(player)
+    local entity, frame = event_entity(player, element, action ~= "alerts" and action ~= "notify")
+    if entity and entity.name == names.workshop then
+        local record = workshop.get(entity)
+        local before = frame.tags
+        if not record or before.mode ~= workshop.mode_name(record) or before.reset ~= record.settings.reset_positive
+            or before.circuit ~= record.settings.circuit then reopen(player); return end
+    end
     if action == "alerts" then
         M.player_settings(player.index).alerts = element.state
     elseif action == "notify" then
@@ -1272,26 +1462,32 @@ function M.on_checked(event, hooks)
     elseif action == "ws-reset" or action == "ws-circuit" then
         local record = entity and workshop.get(entity)
         if not record then return end
-        if action == "ws-reset" then record.settings.reset_positive = element.state
+        if action == "ws-reset" then
+            record.settings.reset_positive = element.state
+            workshop.wake(record)
         else workshop.set_circuit(record, element.state) end
+        M.refresh_entity(player)
     elseif action == "mode" then
         if entity and element.state then
+            local inside = frame.ic_inside
+            local selector = inside and inside.ic_mode_table
+            if not selector or selector.tags.mode ~= modes.mode_name(entity) then reopen(player); return end
             -- The machine is replaced by its mode twin; the window follows the replacement.
-            local result, reason = modes.set(entity, tags.mode, hooks and hooks.track_machine)
-            if not result and (reason == "marked" or reason == "protected") then
-                player.create_local_flying_text({text = {"ic-quality.mode-" .. reason}, create_at_cursor = true})
-            end
-            reopen(player)
+            local _, reason = modes.set(entity, tags.mode, hooks and hooks.track_machine)
+            M.report_mode_problem(player, reason)
+            if player.valid and player.connected then reopen(player) end
         end
     elseif action == "ws-mode" then
         local record = entity and workshop.get(entity)
         if record and element.state then
             workshop.set_mode(record, tags.mode)
+            workshop.wake(record)
             reopen(player)
         end
     elseif action == "post-repeat" or action == "post-circuit" then
         local record = entity and post.get(entity)
         if not record then return end
+        if not order_view.current(frame.tags, record) then reopen(player); return end
         if action == "post-repeat" then post.set_order(record, {repeating = element.state})
         else post.set_circuit(record, element.state) end
         M.refresh_entity(player)
@@ -1300,7 +1496,7 @@ end
 
 function M.on_elem_changed(event)
     local element = event.element
-    local tags = element and element.valid and element.tags
+    local tags = own_tags(element)
     local action = tags and tags.ic
     if not action then return end
     local player = game.get_player(event.player_index)
@@ -1317,11 +1513,11 @@ function M.on_elem_changed(event)
         result.clear()
         forecast(result, settings.forecast)
     elseif action == "post-item" then
-        local entity = opened_entity(player)
+        local entity, frame = event_entity(player, element, true)
         local record = entity and post.get(entity)
         if record then
+            if not order_view.current(frame.tags, record) then reopen(player); return end
             post.set_order(record, {item = element.elem_value or false})
-            if not element.elem_value then record.order.item = nil end
             -- The window warns about items it cannot take: rebuild it.
             reopen(player)
             refresh_chances(player, record)
@@ -1331,15 +1527,17 @@ end
 
 function M.on_selection(event)
     local element = event.element
-    local tags = element and element.valid and element.tags
+    local tags = own_tags(element)
     local action = tags and tags.ic
     if not action then return end
     local player = game.get_player(event.player_index)
-    local entity = player and opened_entity(player)
+    local entity, frame = event_entity(player, element, true)
     local record = entity and post.get(entity)
     if not record then return end
     if action == "post-quality" then
+        if not order_view.current(frame.tags, record) then reopen(player); return end
         -- The list holds the qualities above standard in chain order: index i is tier i.
+        if element.selected_index < 1 then reopen(player); return end
         local quality = quality_chain()[element.selected_index + 1]
         if quality then post.set_order(record, {quality = quality.name}) end
         -- The result slot and the cost depend on the quality: rebuild the window.
@@ -1350,41 +1548,59 @@ end
 
 function M.on_text(event)
     local element = event.element
-    local tags = element and element.valid and element.tags
+    local tags = own_tags(element)
     if not (tags and tags.ic == "post-required") then return end
     -- Applied by Enter (on_gui_confirmed) or the confirm button: every change restarts the count.
     if event.name ~= nil and event.name == defines.events.on_gui_text_changed then return end
     local player = game.get_player(event.player_index)
-    local entity = player and opened_entity(player)
+    local entity = event_entity(player, element, true)
     local record = entity and post.get(entity)
-    local value = tonumber(element.text)
-    if record and value and value >= 1 then
-        post.set_order(record, {required = value})
+    if record then
+        order_view.confirm(player, record, element)
         reopen(player)
     end
 end
 
 function M.on_tab(event)
     local element = event.element
-    local tags = element and element.valid and element.tags
+    local tags = own_tags(element)
     if not tags or tags.ic ~= "panel-tab" then return end
+    local player = game.get_player(event.player_index)
+    local frame = player and player.gui.screen[PANEL]
+    if not owned(frame) or not frame.visible or element.parent ~= frame.children[2] then return end
     local tab = tabs[element.selected_tab_index or 1]
     if tab then
         M.player_settings(event.player_index).tab = tab.name
-        local player = game.get_player(event.player_index)
-        if player then M.refresh_panel(player) end
+        M.refresh_panel(player, frame)
     end
 end
 
 -- Called every 10 ticks: refresh only what players have open.
 function M.on_refresh(tick)
     local panel_tick = tick % 60 == 0
-    for _, player in pairs(game.connected_players) do
+    local views
+    for _, player in ipairs(refresh_players(panel_tick)) do
+        if not player.valid or not player.connected then
+            viewers = nil
+            goto next_viewer
+        end
         local gui = player.gui
         local relative = gui.relative[RELATIVE]
         if relative then M.refresh_entity(player, relative) end
         local panel = panel_tick and gui.screen[PANEL]
-        if panel then M.refresh_panel(player, panel) end
+        if panel then
+            views = views or {}
+            M.refresh_panel(player, panel, views)
+        end
+        local chances = panel_tick and gui.screen[CHANCES]
+        if owned(chances) and chances.visible then
+            local tags = chances.tags
+            local entity = find_entity_by_unit(tags.unit, player.force)
+            local record = entity and post.get(entity)
+            if not record then M.close_chances(player)
+            elseif not order_view.chances_current(tags, record) then chances_window(player, record) end
+        end
+        ::next_viewer::
     end
 end
 

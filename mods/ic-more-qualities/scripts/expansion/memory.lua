@@ -41,8 +41,15 @@ function M.export(entity)
     end
 end
 
+-- A committed replacement may also return a warning. Keep both results:
+-- the caller follows the replacement, but must not silently lose the warning.
+local function apply_mode(entity, mode, hooks)
+    local replacement, reason = modes.set(entity, mode, hooks and hooks.track_machine)
+    return replacement or entity, reason
+end
+
 -- Applies exported settings; hooks.track_machine lets the defect scheduler follow a replaced machine.
--- Returns the building to continue with (a mode may replace it).
+-- Returns the building to continue with and an optional mode warning.
 function M.import(entity, settings, hooks)
     if not (entity and entity.valid and type(settings) == "table") then return entity end
     if entity.name == names.workshop and settings.workshop then
@@ -52,7 +59,7 @@ function M.import(entity, settings, hooks)
         local record = post.track(entity)
         if record then post.apply_settings(record, settings.post) end
     elseif settings.mode and modes.eligible(entity) then
-        return modes.set(entity, settings.mode, hooks and hooks.track_machine) or entity
+        return apply_mode(entity, settings.mode, hooks)
     end
     return entity
 end
@@ -87,16 +94,19 @@ function M.on_settings_pasted(event, hooks)
         local from, to = post.get(source), post.track(destination)
         if from and to then post.apply_settings(to, post.export_settings(from)) end
     elseif modes.eligible(source) and modes.eligible(destination) then
-        return modes.set(destination, modes.mode_name(source), hooks and hooks.track_machine) or destination
+        return apply_mode(destination, modes.mode_name(source), hooks)
     end
     return destination
 end
 
+local function blueprint(stack)
+    if stack and stack.valid and stack.valid_for_read and stack.is_blueprint then return stack end
+end
+
 local function blueprint_target(event, player)
     if event.record and event.record.valid then return event.record end
-    for _, stack in ipairs({event.stack, player.blueprint_to_setup, player.cursor_stack}) do
-        if stack and stack.valid_for_read and stack.is_blueprint then return stack end
-    end
+    -- Stack and record are independently optional in on_player_setup_blueprint.
+    return blueprint(event.stack) or blueprint(player.blueprint_to_setup) or blueprint(player.cursor_stack)
 end
 
 function M.on_setup_blueprint(event)
@@ -106,11 +116,24 @@ function M.on_setup_blueprint(event)
     if not target then return end
     local mapping = event.mapping and event.mapping.get()
     if not mapping then return end
-    local twins = false
+    local twins, by_index = false, nil
     for index, entity in pairs(mapping) do
-        local settings = M.export(entity)
-        if settings then target.set_blueprint_entity_tag(index, TAG, settings) end
-        if entity.valid and modes.split(entity.name) then twins = true end
+        if entity.valid then
+            local settings = M.export(entity)
+            local split = modes.split(entity.name)
+            if settings or split then
+                -- An earlier mod may already have reordered/removed blueprint entries.
+                if not by_index then
+                    by_index = {}
+                    for _, row in pairs(target.get_blueprint_entities() or {}) do by_index[row.entity_number] = row end
+                end
+                local row = by_index[index]
+                if row and row.name == entity.name then
+                    if settings then target.set_blueprint_entity_tag(index, TAG, settings) end
+                    if split then twins = true end
+                end
+            end
+        end
     end
     if twins then M.untwin(target) end
 end
@@ -143,18 +166,25 @@ end
 function M.remember(kind, record)
     local settings = export_record(kind, record)
     if not (settings and record.surface_index and record.position) then return end
+    if record.pending_revert then return end
+    local surface = game.get_surface(record.surface_index)
+    if not surface or (record.world and record.world ~= surface) then return end
+    if kind == "mode" and not record.group then return end
     storage.ic_replaced = storage.ic_replaced or {}
     local force_index = record.entity.valid and record.entity.force.index or record.force_index
     storage.ic_replaced[key_of(record.surface_index, record.position)] = {
-        tick = game.tick, force_index = force_index, settings = settings,
+        tick = game.tick, force_index = force_index, settings = settings, world = surface,
+        position = record.position, group = kind == "mode" and record.group or nil,
     }
     -- The destroyed event may arrive after the replacement was built: look for it now.
-    local surface = game.get_surface(record.surface_index)
-    if not surface then return end
     for _, entity in pairs(surface.find_entities_filtered({position = record.position})) do
         if entity.valid and entity.unit_number and entity.unit_number ~= record.id
             and entity.position.x == record.position.x and entity.position.y == record.position.y then
-            M.consume(entity, M.hooks)
+            local old_id = entity.unit_number
+            local replacement = M.consume(entity, M.hooks)
+            if replacement and replacement.valid and replacement.unit_number ~= old_id and M.on_replaced then
+                M.on_replaced(old_id, replacement)
+            end
         end
     end
 end
@@ -167,11 +197,18 @@ function M.consume(entity, hooks)
     local key = key_of(entity.surface.index, entity.position)
     local entry = replaced[key]
     if not entry then return entity end
-    if game.tick - entry.tick > REPLACE_TICKS then
+    if game.tick - entry.tick > REPLACE_TICKS or (entry.world and entry.world ~= entity.surface) then
         replaced[key] = nil
         return entity
     end
+    if entry.position and (entry.position.x ~= entity.position.x or entry.position.y ~= entity.position.y) then return entity end
     if entry.force_index and entity.force.index ~= entry.force_index then return entity end
+    if entry.group and entity.prototype.fast_replaceable_group ~= entry.group then return entity end
+    if entry.group and modes.split(entity.name) then
+        -- A placement already carrying an explicit mode wins over the retiring machine.
+        replaced[key] = nil
+        return entity
+    end
     local settings = entry.settings
     if not ((settings.workshop and entity.name == names.workshop)
         or (settings.post and entity.name == names.post)
@@ -180,6 +217,17 @@ function M.consume(entity, hooks)
     end
     replaced[key] = nil
     return M.import(entity, settings, hooks)
+end
+
+function M.on_forces_merged(event)
+    for _, root in pairs({storage.ic_workshops, storage.ic_posts, storage.ic_modes}) do
+        for _, record in pairs(root.records or {}) do
+            if record.entity.valid then record.force_index = record.entity.force.index end
+        end
+    end
+    for key, entry in pairs(storage.ic_replaced or {}) do
+        if entry.force_index == event.source_index then storage.ic_replaced[key] = nil end
+    end
 end
 
 function M.cleanup()

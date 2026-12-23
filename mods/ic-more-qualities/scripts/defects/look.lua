@@ -80,6 +80,12 @@ function M.forget(unit)
     forget_smoke(s, unit)
 end
 
+-- Chunk boundaries and raised build events can report the same unit twice.
+function M.discover(entity)
+    local s, unit = storage.ic_look, entity.unit_number
+    if unit and not (s and s.objects[unit]) then M.draw(entity) end
+end
+
 -- Draws (or redraws) the look of a building; a building that is not defective loses its look.
 function M.draw(entity)
     if not (entity and entity.valid) then return end
@@ -135,6 +141,7 @@ function M.on_tick(tick)
     local credit = (s.smoke_credit or 0) + total
     local budget = math.floor(credit / SMOKE_PERIOD)
     s.smoke_credit = credit % SMOKE_PERIOD
+    if budget == 0 then return end
     local working = defines.entity_status.working
     local cursor = s.cursor
     for _ = 1, budget do

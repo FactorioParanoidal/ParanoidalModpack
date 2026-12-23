@@ -79,7 +79,7 @@ end
 -- Brings the next look of a workshop forward to the next tick (settings changed).
 function M.wake(record)
     record.next_tick = game.tick + 1
-    wheel.advance(M.state().buckets, record, record.next_tick)
+    wheel.advance(M.state().buckets, record, record.next_tick, game.tick)
 end
 
 local costs_cache
@@ -131,23 +131,28 @@ end
 local function drain(inventory, need)
     local drained = 0
     if not inventory or need <= 0 then return 0 end
-    for index = 1, #inventory do
-        local stack = inventory[index]
-        while need - drained > 1e-9 and stack.valid_for_read and stack.is_tool do
-            local maximum = stack.prototype.get_durability(stack.quality)
-            local current = stack.durability
-            local take = math.min(current, need - drained)
-            if current - take <= 1e-9 then
-                drained = drained + current
-                if stack.count > 1 then
-                    stack.count = stack.count - 1
-                    stack.durability = maximum
-                else
-                    stack.clear()
+    -- A full stack in the first slot must not hide a used pack in the
+    -- second. Consume all partial tops first, then whole stacks in slot order.
+    for pass = 1, 2 do
+        for index = 1, #inventory do
+            if need - drained <= 1e-9 then return drained end
+            local stack = inventory[index]
+            if stack.valid_for_read and stack.is_tool then
+                local maximum = stack.prototype.get_durability(stack.quality)
+                local current = stack.durability
+                if maximum and maximum > 0 and (pass == 2 or current < maximum - 1e-9) then
+                    local available = (stack.count - 1) * maximum + current
+                    local take = math.min(need - drained, pass == 1 and current or available)
+                    local left = available - take
+                    if left <= 1e-9 then
+                        stack.clear()
+                    else
+                        local count = math.max(1, math.ceil((left - 1e-9) / maximum))
+                        if stack.count ~= count then stack.count = count end
+                        stack.durability = math.min(maximum, left - (count - 1) * maximum)
+                    end
+                    drained = drained + take
                 end
-            else
-                stack.durability = current - take
-                drained = drained + take
             end
         end
     end
@@ -210,7 +215,7 @@ end
 function M.set_circuit(record, enabled)
     record.settings.circuit = enabled
     if enabled then
-        if not (record.emitter and record.emitter.valid) then record.emitter = emitter.create(record.entity) end
+        emitter.reanchor(record)
     else
         emitter.destroy(record.emitter)
         record.emitter, record.emitted = nil, nil
@@ -227,7 +232,7 @@ function M.track(entity, settings)
     record = {
         id = entity.unit_number, entity = entity, next_tick = 0, status = nil,
         settings = {reset_positive = false, circuit = false, mode = "normal"},
-        surface_index = entity.surface.index, force_index = entity.force.index,
+        world = entity.surface, surface_index = entity.surface.index, force_index = entity.force.index,
         position = {x = entity.position.x, y = entity.position.y},
     }
     s.records[record.id] = record
@@ -236,6 +241,7 @@ function M.track(entity, settings)
     entity.disabled_by_script = true
     ensure_drive(entity)
     record.interface = power.create(entity, names.workshop_power)
+    power.set(record.interface, entity.prototype.get_max_energy_usage(entity.quality) / 30)
     script.register_on_object_destroyed(entity)
     M.apply_settings(record, settings)
     return record
@@ -295,7 +301,7 @@ function M.reanchor(record)
         host.disabled_by_script = true
     end
     if record.settings.circuit then emitter.reanchor(record) end
-    record.surface_index, record.force_index = host.surface.index, host.force.index
+    record.world, record.surface_index, record.force_index = host.surface, host.surface.index, host.force.index
     record.position = {x = host.position.x, y = host.position.y}
     M.wake(record)
 end
@@ -346,6 +352,7 @@ end
 
 local function alert(record, active)
     local entity = record.entity
+    if not active and not record.alerted then return end
     local signal = {type = "virtual", name = S.ws_no_resource}
     if active then
         if record.alerted and game.tick < (record.alert_tick or 0) then return end
@@ -481,6 +488,7 @@ local function pay(record, attempt, ctx, force_index)
     if drained > 0 then
         attempt.paid = math.min(1, attempt.paid + drained / attempt.cost)
         stats.add(force_index, "refine.resource", drained)
+        if record.available then record.available = math.max(0, record.available - drained) end
     end
     if drained + 1e-9 < need then return false end
     attempt.paid = 1
@@ -518,7 +526,7 @@ local function furnace_step(record, entity, recipe, quality, ctx, paused)
         end
         attempt.key = nil
     end
-    if not (attempt and attempt.recipe == recipe_name and attempt.finished == finished) then
+    if not (attempt and attempt.recipe == recipe_name and attempt.finished == finished and attempt.from == quality.name) then
         attempt = new_attempt(record, recipe_name:sub(#names.refine_recipe_prefix + 1), quality.name, force_index)
         attempt.recipe, attempt.finished = recipe_name, finished
         if attempt.kind == "reset" then
@@ -610,6 +618,7 @@ local USED_EPSILON = 1e-9
 
 local function stateful(stack)
     if not (stack ~= nil and stack.valid_for_read) then return false end
+    if stack.health < 1 then return true end
     local kind = stack.type
     if kind == "tool" then
         local maximum = stack.prototype.get_durability(stack.quality)
@@ -624,7 +633,7 @@ end
 -- The leaving item: the top item of the input stack (the partly used one) at the reached quality, with the
 -- same share of durability (as in handcraft) or the same rounds.
 local function output_of(stack, quality)
-    local item = {name = stack.name, quality = quality, count = 1}
+    local item = {name = stack.name, quality = quality, count = 1, health = stack.health}
     if stack.type == "tool" then
         local prototype = stack.prototype
         local old_max = prototype.get_durability(stack.quality)
@@ -646,11 +655,13 @@ local function take_top(stack)
         stack.clear()
         return
     end
-    local is_tool = stack.type == "tool"
-    local maximum = is_tool and stack.prototype.get_durability(stack.quality) or stack.prototype.magazine_size
     stack.count = stack.count - 1
-    if maximum and maximum > 0 then
-        if is_tool then stack.durability = maximum else stack.ammo = maximum end
+    if stack.health < 1 then stack.health = 1 end
+    if stack.type == "tool" then
+        local maximum = stack.prototype.get_durability(stack.quality)
+        if maximum and maximum > 0 then stack.durability = maximum end
+    elseif stack.type == "ammo" then
+        stack.ammo = stack.prototype.magazine_size
     end
 end
 
@@ -672,10 +683,13 @@ local function script_step(record, entity, ctx, stack, paused, stop)
     local tick = ctx.tick
     local attempt = record.sc
     if attempt and not (stack and stack.valid_for_read and stack.name == attempt.item
-        and stack.quality.name == attempt.from) then
+        and stack.quality.name == attempt.from and (not attempt.identity or attempt.identity == stack.item_number)
+        and (not attempt.wear or attempt.wear == stack.health)
+        and (not attempt.rounds or (stack.is_ammo and attempt.rounds == stack.ammo))
+        and (not attempt.remaining or (stack.is_tool and attempt.remaining == stack.durability))) then
         record.sc, attempt = nil, nil
     end
-    if not attempt and not stateful(stack) then return false end
+    if not attempt and (not stateful(stack) or not M.refinable(stack.name)) then return false end
     -- The furnace never takes these items; an attempt of the furnace itself waits meanwhile.
     if not entity.disabled_by_script then entity.disabled_by_script = true end
     local full = machine_power(record)
@@ -689,6 +703,9 @@ local function script_step(record, entity, ctx, stack, paused, stop)
     local force_index = entity.force.index
     if not attempt then
         attempt = new_attempt(record, stack.name, stack.quality.name, force_index)
+        attempt.identity, attempt.wear = stack.item_number, stack.health
+        if stack.is_ammo then attempt.rounds = stack.ammo end
+        if stack.is_tool then attempt.remaining = stack.durability end
         attempt.last_tick = tick
         if attempt.kind == "pass" then attempt.progress = 1 end
         record.sc = attempt
@@ -802,9 +819,17 @@ function M.step(record, ctx)
     observe_completion(record)
     if not entity.valid then return end
     local tick = ctx.tick
-    if not (record.interface and record.interface.valid) then M.reanchor(record) end
-    record.force_index = entity.force.index
-    if (record.drive_tick or 0) <= tick then
+    local force_index = entity.force.index
+    local check_drive = (record.drive_tick or 0) <= tick
+    local moved = false
+    if check_drive then
+        local position = entity.position
+        moved = entity.surface.index ~= record.surface_index or not record.position
+            or position.x ~= record.position.x or position.y ~= record.position.y
+    end
+    if moved or force_index ~= record.force_index or not (record.interface and record.interface.valid)
+        or (record.settings.circuit and not (record.emitter and record.emitter.valid)) then M.reanchor(record) end
+    if check_drive then
         ensure_drive(entity)
         record.drive_tick = tick + 600
     end

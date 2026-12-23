@@ -143,6 +143,32 @@ function Z.upgrade(quality, effect, rolls)
   return result
 end
 
+-- Exact shares for the four display buckets: unchanged, +1, +2, +3 or more.
+function Z.shares(quality, effect)
+  local chances = quality.get_roll_chances(math.max(0, effect))
+  local shares = {0, 0, 0, 0}
+  local column = 1
+  while quality do
+    shares[column] = shares[column] + (chances[quality.name] or 0)
+    column = math.min(column + 1, 4)
+    quality = quality.next
+  end
+  return shares
+end
+
+-- When modules cannot upgrade intermediates, show the same roll on a finished product.
+function Z.example()
+  local allowed = prototypes.recipe["iron-gear-wheel"].allowed_effects
+  if allowed and not allowed.quality then return "iron-chest" end
+  return "iron-gear-wheel"
+end
+
+function Z.modules(entity, module, count)
+  local inventory = entity.get_module_inventory()
+  if not inventory or #inventory == 0 then return 0 end
+  return inventory.insert{name = module, count = math.min(count or #inventory, #inventory)}
+end
+
 -- Entities ---------------------------------------------------------------------------------------
 function Z.create(name, position, quality)
   return surface.create_entity{name = name, position = position, force = force, quality = quality or "normal",
@@ -280,7 +306,9 @@ function Z.histogram(x, y, names, width, step, labels)
   local h = {rows = {}, order = {}, total = 0}
   for i, name in ipairs(names) do
     local row = {name = name, count = 0, y = y + (i - 1) * (step or 0.8)}
-    row.title = Z.text({x - 0.3, row.y}, labels and Z.qname(name) or Z.qicon(name), {align = "right", scale = 0.85})
+    local title = labels and Z.qname(name) or Z.qicon(name)
+    if labels and i == #names and prototypes.quality[name].next then title = {"", title, "+"} end
+    row.title = Z.text({x - 0.3, row.y}, title, {align = "right", scale = 0.85})
     row.bar = Z.bar(x, row.y - 0.15, width, {0.35, 0.75, 1, 1})
     row.label = Z.text({x + width + 0.3, row.y}, "0", {align = "left", scale = 0.85, font = "default"})
     h.rows[name] = row
@@ -634,12 +662,12 @@ Z.start(function()
 end)
 ]=])
 
--- Контрольный пост: заказ — 4 бура третьей ступени; 5 изделий одной ступени → 1 на ступень выше
--- (иногда сразу через ступень, как process_outcome в ic rules.lua), годное — вперёд по стрелке.
+-- Контрольный пост: заказ на 4 бура качества rare или выше. Показаны операции без ожидания оплаты.
 simulations.defects_post = simulation([=[
 Z.start(function()
   Z.unlock_all()
-  -- Post-processing: every 5 of one tier become 1 of the next tier; tier 2 and better go forward.
+  -- Same five-for-one roll and cooldown as scripts/expansion/rules.lua.
+  local take, effect, delay = 5, 0.6, 15
   local tiers = Z.positive(3)
   Z.create("ic-control-post", {0, 0})
   Z.create("wooden-chest", {0.5, -4.5})
@@ -650,30 +678,15 @@ Z.start(function()
   local order = Z.text({-10.5, -4.5}, "", {align = "left", scale = 0.95})
   local inside = Z.text({2, 0}, "", {align = "left", scale = 0.85})
   local stock = {0, 0}
-  local accepted, spawned, hold, goal = 0, 0, 0, 4
+  local accepted, next_operation, hold, goal = 0, 0, 0, 4
   local function refresh()
     order.text = {"zzz-tips-sim.post-order", accepted, goal}
     inside.text = {"zzz-tips-sim.post-inside", Z.qicon(tiers[1].name), stock[1], Z.qicon(tiers[2].name), stock[2]}
   end
   refresh()
   local function arrive(token)
-    local tier = token.tier
     Z.destroy(token)
-    stock[tier] = stock[tier] + 1
-    while stock[tier] >= 5 do
-      stock[tier] = stock[tier] - 5
-      -- One operation: a tier up, then the chain chance of the tier reached may lift it further.
-      local up = tier + 1
-      while up < 3 and math.random() < (tiers[up].chain_probability or 0) do up = up + 1 end
-      if up >= 3 then
-        local made = Z.token("burner-mining-drill", tiers[3].name, {0, 0})
-        accepted = accepted + 1
-        Z.move(made, {0, -4}, 30, function(t) Z.destroy(t) end)
-      else
-        stock[up] = stock[up] + 1
-      end
-      tier = math.min(up, 2)
-    end
+    stock[1] = stock[1] + 1
     refresh()
   end
   Z.on_tick(function(t)
@@ -683,11 +696,21 @@ Z.start(function()
       return
     end
     if t % 12 == 0 then
-      spawned = spawned + 1
-      local token = Z.token("burner-mining-drill", tiers[1].name, {0, 5.5})
-      token.tier = 1
-      Z.move(token, {0, 1.4}, 30, arrive)
+      Z.move(Z.token("burner-mining-drill", tiers[1].name, {0, 5.5}), {0, 1.4}, 30, arrive)
     end
+    if t < next_operation then return end
+    local tier = stock[2] >= take and 2 or 1
+    if stock[tier] < take then return end
+    stock[tier] = stock[tier] - take
+    next_operation = t + delay
+    local result = Z.upgrade(tiers[tier], effect)
+    if result.name == tiers[1].name then stock[1] = stock[1] + 1
+    elseif result.name == tiers[2].name then stock[2] = stock[2] + 1
+    else
+      accepted = accepted + 1
+      Z.move(Z.token("burner-mining-drill", result.name, {0, 0}), {0, -4}, 30, Z.destroy)
+    end
+    refresh()
   end)
 end)
 ]=])
@@ -738,47 +761,38 @@ Z.start(function()
 end)
 ]=])
 
--- Четыре автомата II с модулями качества делают шестерни; движок сам бросает качество.
--- Справа — факт против расчёта «эффект × шанс перехода».
+-- Четыре автомата III: выход движка и ожидаемые доли по LuaQualityPrototype.
 simulations.quality_modules = simulation([=[
 Z.start(function()
   Z.unlock_all()
   Z.power(-9, 9, 6.5)
-  local module = "quality-module-3"
+  local module, recipe = "quality-module-3", Z.example()
   local machines = {}
   local positions = {{-9, -1.5}, {-5.5, -1.5}, {-9, 2}, {-5.5, 2}}
   local slots = 0
   for _, position in ipairs(positions) do
-    local entity = Z.machine("assembling-machine-3", position, "normal", "iron-gear-wheel")
-    local modules = entity.get_module_inventory()
-    slots = #modules
-    modules.insert{name = module, count = #modules}
-    machines[#machines + 1] = {entity = entity}
+    local entity = Z.machine("assembling-machine-3", position, "normal", recipe)
+    slots = Z.modules(entity, module)
+    machines[#machines + 1] = entity
   end
-  local effect = (prototypes.item[module].get_module_effects("normal").quality or 0) * slots
+  local effect = math.max(0, machines[1].effects.quality or 0)
   local tiers = Z.positive(4)
   local names = {}
   for i, q in ipairs(tiers) do names[i] = q.name end
   local hist = Z.histogram(0.5, -2.4, names, 4.5, 1.1, true)
   -- expected share: stay / +1 / +2 / +3 and more from normal ingredients
-  local n, u, r = tiers[1], tiers[2], tiers[3]
-  local reach1 = math.min(1, effect * n.next_probability)
-  local reach2 = reach1 * (u.chain_probability or 0)
-  local reach3 = reach2 * (r.chain_probability or 0)
-  local expected = {1 - reach1, reach1 - reach2, reach2 - reach3, reach3}
+  local expected = Z.shares(tiers[1], effect)
+  local reach1 = expected[2] + expected[3] + expected[4]
   for i, q in ipairs(names) do
     Z.text({7.9, hist.rows[q].y + 0.45}, {"zzz-tips-sim.expected", Z.pct(expected[i])}, {align = "left", scale = 0.7, font = "default", color = {1, 0.85, 0.4}})
   end
   Z.text({0, -4.6}, {"zzz-tips-sim.modules-title", slots, "[item=" .. module .. "]", Z.pct(effect), Z.pct(reach1)}, {scale = 1})
   Z.on_tick(function(t)
     if t % 30 ~= 0 then return end
-    for _, m in ipairs(machines) do
-      Z.feed(m.entity, "iron-gear-wheel", "normal", 4)
-      for _, stack in pairs(Z.take(m.entity)) do
-        local row = hist.rows[stack.quality]
-        if not row then
-          row = hist.rows[names[#names]]
-        end
+    for _, entity in ipairs(machines) do
+      Z.feed(entity, recipe, "normal", 4)
+      for _, stack in pairs(Z.take(entity)) do
+        local row = hist.rows[stack.quality] or hist.order[#hist.order]
         Z.hist_add(hist, row.name, stack.count)
       end
     end
@@ -799,39 +813,45 @@ Z.start(function()
   for _, entry in ipairs({{"quality-module", 1}, {"quality-module", 4}, {"quality-module-3", 4}, {"bob-quality-module-5", 4}}) do
     if prototypes.item[entry[1]] then sets[#sets + 1] = entry end
   end
-  local tiers = Z.positive(10)
-  local frame
-  local function build(set)
-    if frame and frame.valid then frame.destroy() end
+  local tiers = Z.positive(math.huge)
+  local frame = player.gui.screen.add{type = "frame", caption = {"zzz-tips-sim.ladder-title"}, direction = "vertical"}
+  frame.auto_center = true
+  local inner = frame.add{type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical"}
+  local title = inner.add{type = "label", style = "bold_label"}
+  local grid = inner.add{type = "table", column_count = 6, style = "bordered_table"}
+  for _, key in ipairs({"input", "step", "stay", "plus1", "plus2", "plus3"}) do
+    grid.add{type = "label", caption = {"zzz-tips-sim.ladder-" .. key}, style = "bold_label"}
+  end
+  local rows, index, offset = {}, 1, 0
+  for i = 1, math.min(10, #tiers) do
+    local row = {}
+    for column = 1, 6 do row[column] = grid.add{type = "label"} end
+    rows[i] = row
+  end
+  local function show()
+    local set = sets[index]
     local effect = (prototypes.item[set[1]].get_module_effects("normal").quality or 0) * set[2]
-    frame = player.gui.screen.add{type = "frame", caption = {"zzz-tips-sim.ladder-title"}, direction = "vertical"}
-    frame.auto_center = true
-    local inner = frame.add{type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical"}
-    inner.add{type = "label", caption = {"zzz-tips-sim.ladder-modules", set[2], "[item=" .. set[1] .. "]", Z.pct(effect)}, style = "bold_label"}
-    local grid = inner.add{type = "table", column_count = 6, style = "bordered_table"}
-    for _, key in ipairs({"input", "step", "stay", "plus1", "plus2", "plus3"}) do
-      grid.add{type = "label", caption = {"zzz-tips-sim.ladder-" .. key}, style = "bold_label"}
-    end
-    for _, q in ipairs(tiers) do
-      local a = q.next and math.min(1, effect * q.next_probability) or 0
-      local b = q.next and q.next.next and a * q.next.chain_probability or 0
-      local c = q.next and q.next.next and q.next.next.next and b * q.next.next.chain_probability or 0
-      grid.add{type = "label", caption = Z.qname(q.name)}
-      -- "Upgrade chance" of the tips text: the 2.0 next_probability, in 2.1 chain_probability (next_probability / 10)
-      grid.add{type = "label", caption = string.format("%.3f", q.chain_probability or 0)}
-      grid.add{type = "label", caption = Z.pct(1 - a)}
-      grid.add{type = "label", caption = Z.pct(a - b)}
-      grid.add{type = "label", caption = Z.pct(b - c)}
-      grid.add{type = "label", caption = Z.pct(c)}
+    title.caption = {"zzz-tips-sim.ladder-modules", set[2], "[item=" .. set[1] .. "]", Z.pct(effect)}
+    for i, row in ipairs(rows) do
+      local q = tiers[offset + i]
+      if q then
+        local shares = Z.shares(q, effect)
+        row[1].caption = Z.qname(q.name)
+        row[2].caption = Z.pct(shares[2] + shares[3] + shares[4])
+        for column = 1, 4 do row[column + 2].caption = Z.pct(shares[column]) end
+      else
+        for _, cell in ipairs(row) do cell.caption = "" end
+      end
     end
   end
-  local index = 1
-  build(sets[index])
-  Z.on_tick(function(t)
-    if t % 240 == 0 then
-      index = index % #sets + 1
-      build(sets[index])
+  show()
+  script.on_nth_tick(240, function()
+    index = index % #sets + 1
+    if index == 1 then
+      offset = offset + #rows
+      if offset >= #tiers then offset = 0 end
     end
+    Z.start(show)
   end)
 end)
 ]=])
@@ -873,39 +893,38 @@ end)
 simulations.quality_modes = simulation([=[
 Z.start(function()
   Z.unlock_all()
-  local module = "quality-module-3"
-  local effect = (prototypes.item[module].get_module_effects("normal").quality or 0) * 2
+  local module, recipe = "quality-module-3", Z.example()
   local normal = prototypes.quality.normal
-  local base = 30
   local lanes = {
     {x = -7.5, mode = "normal", time = 1, rolls = 1, roman = "I"},
     {x = 0, mode = "careful", time = 5, rolls = 3, roman = "II"},
     {x = 7.5, mode = "precise", time = 20, rolls = 10, roman = "III"},
   }
   Z.power(-9, 9, 6.5)
-  Z.text({0, -4.7}, {"zzz-tips-sim.quality-modes-title", "[item=" .. module .. "]"}, {scale = 1})
-  for _, lane in ipairs(lanes) do
-    local entity = Z.create("assembling-machine-3", {lane.x, -0.5})
-    pcall(function() local m = entity.get_module_inventory() m.insert{name = module, count = #m} end)
-    local chance = 1 - (1 - math.min(1, effect * normal.next_probability)) ^ lane.rolls
+  for i, lane in ipairs(lanes) do
+    local entity = Z.machine("assembling-machine-3", {lane.x, -0.5}, "normal", recipe)
+    local count = Z.modules(entity, module, 2)
+    if i == 1 then Z.text({0, -4.7}, {"zzz-tips-sim.quality-modes-title", "[item=" .. module .. "]", count}, {scale = 1}) end
+    lane.effect = math.max(0, entity.effects.quality or 0)
+    lane.ticks = math.max(1, 60 * prototypes.recipe[recipe].energy * lane.time / entity.crafting_speed)
+    local chance = 1 - (1 - math.min(1, lane.effect * normal.next_probability)) ^ lane.rolls
     Z.text({lane.x, -3.4}, {"", lane.roman, ". ", {"ic-quality.mode-" .. lane.mode}}, {scale = 1.1})
     Z.text({lane.x, -2.5}, {"zzz-tips-sim.quality-mode-chance", Z.pct(chance), lane.time}, {scale = 0.75, font = "default", color = {1, 0.85, 0.4}})
     lane.bar = Z.bar(lane.x - 1.5, 1.2, 3, {0.4, 0.8, 1, 1})
     lane.info = Z.text({lane.x, 2.4}, "", {scale = 0.85, font = "default"})
-    lane.rate = Z.text({lane.x, 3.3}, {"zzz-tips-sim.per-minute", string.format("%.1f", 3600 / (base * lane.time) * chance)}, {scale = 0.85, font = "default", color = {0.6, 1, 0.6}})
+    lane.rate = Z.text({lane.x, 3.3}, {"zzz-tips-sim.per-minute", string.format("%.1f", 3600 / lane.ticks * chance)}, {scale = 0.85, font = "default", color = {0.6, 1, 0.6}})
     lane.i, lane.crafts, lane.up = 0, 0, 0
   end
   Z.on_tick(function()
     for _, lane in ipairs(lanes) do
       lane.i = lane.i + 1
-      local n = base * lane.time
-      Z.set_bar(lane.bar, lane.i / n)
-      if lane.i >= n then
-        lane.i = 0
+      Z.set_bar(lane.bar, lane.i / lane.ticks)
+      if lane.i >= lane.ticks then
+        lane.i = lane.i - lane.ticks
         lane.crafts = lane.crafts + 1
-        local result = Z.upgrade(normal, effect, lane.rolls)
+        local result = Z.upgrade(normal, lane.effect, lane.rolls)
         if result.name ~= "normal" then lane.up = lane.up + 1 end
-        local token = Z.token("iron-gear-wheel", result.name, {lane.x, -0.5})
+        local token = Z.token(recipe, result.name, {lane.x, -0.5})
         Z.move(token, {lane.x, -1.9}, 30, function(item) Z.destroy(item) end)
         lane.info.text = {"zzz-tips-sim.crafts-upgrades", lane.crafts, lane.up}
       end
@@ -920,8 +939,7 @@ Z.start(function()
   Z.unlock_all()
   Z.power(-9, 9, 6.5)
   local recycler = Z.create("recycler", {-6, 0})
-  local slots = 0
-  pcall(function() local m = recycler.get_module_inventory() slots = #m m.insert{name = "quality-module-3", count = #m} end)
+  local slots = Z.modules(recycler, "quality-module-3")
   local tiers = Z.positive(4)
   local names = {}
   for i, q in ipairs(tiers) do names[i] = q.name end
@@ -929,21 +947,21 @@ Z.start(function()
   Z.text({-6, -3.3}, {"zzz-tips-sim.recycling-in", "[item=iron-chest]", slots, "[item=quality-module-3]"}, {scale = 0.9})
   Z.text({4, -4.6}, {"zzz-tips-sim.recycling-title"}, {scale = 1.1})
   local returned = Z.text({-6, 3.4}, "", {scale = 0.85, font = "default"})
-  local fed, got = 0, 0
   Z.on_tick(function(t)
     if t % 30 ~= 0 then return end
+    if hist.total >= 1000 then Z.hist_reset(hist) end
     local input = Z.input(recycler)
     local have = input.get_item_count({name = "iron-chest", quality = "normal"})
     if have < 5 then
       input.insert{name = "iron-chest", count = 5 - have}
-      fed = fed + 5 - have
     end
     for _, stack in pairs(Z.take(recycler)) do
-      got = got + stack.count
-      if hist.rows[stack.quality] then Z.hist_add(hist, stack.quality, stack.count) end
+      if stack.name == "iron-plate" then
+        local row = hist.rows[stack.quality] or hist.order[#hist.order]
+        Z.hist_add(hist, row.name, stack.count)
+      end
     end
-    returned.text = {"zzz-tips-sim.recycling-out", got}
-    if hist.total >= 1000 then Z.hist_reset(hist) end
+    returned.text = {"zzz-tips-sim.recycling-out", hist.total}
   end)
 end)
 ]=])

@@ -1,7 +1,29 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.1.5
+Date: 2026. 10. 14
+  Changes:
+    - Report refused mode changes and incomplete fluid restoration to the player pasting settings or placing a machine, as in the mode panel. Never retry an already applied change.
+    - Reconcile mode fluids only after accounting for previously empty or unexpectedly fuller storages. Transfer the running craft and mode before reopening viewers, without displacing a newly opened window.
+    - Keep a partially completed craft's decision through a pause. Carry a matching clone's decision against its own product counter. Wake newly opened machines and retire merged forces' cached warnings and levels.
+    - Exclude dormant hidden recipes from the starting set while retaining fixed production routes. Attach drill penalties only to classified items without sharing their tooltip lists.
+    - Derive blocking ingredients from live product rows without rebuilding whole bills. Apply the recycling time floor only to short cycles.
+    - Define both construction bills before recycling and add the workshop and control post unlocks at Burner mechanics, with a fallback for games without that technology.
+    - Keep unrelated research effects and their shared lists intact when retiring quality unlocks. Separate recycling from normal production in the ingredient rules.
   Optimizations:
+    - Removed unused local GUI helpers for stretching widgets and sorting qualities.
+    - Build panel pages on first access, share each team's sorted machine lists during a refresh and resize the panel and cost breakdown with the display. Discard old force views on team change.
+    - Track connected viewers between window changes for the 10/60 tick refreshes. Ignore hidden or foreign roots and retire the expansion windows and their input handlers when defects are disabled.
+    - Bound the reusable timer bucket pool and skip the automation context for stale deadlines.
     - Reuse open frames during quality panel refreshes and read the viewer's force once when listing control post orders.
+    - Select the highest eligible batch during the post's existing inventory walk. Page long lists of workshops and orders; keep a viewer's unconfirmed quantity separate from the shared order.
+    - Keep earlier machine deadlines when waking crafters after research loss; share chunk discovery with defect silhouettes.
+    - Propagate science gates through technology children and payloads. Skip category scans on fixed machines and the white recipe pass when quality is unrestricted.
+  Bugfixes:
+    - Retry protected mode reversions, reject ambiguous fluid segment mappings and keep an in-flight craft's weaker origin across mode changes.
+    - Handle zero-chance placeholders and fractional item returns consistently. Account for ordinary recipes on mixed recyclers and blocked furnaces.
+    - Keep category filters separate from allowed effects and preserve machine-specific defect energy multipliers.
+    - Close a finished post to new input immediately. Rebind cloned helpers, keep partial refund wear with its lot and drain partly used repair packs first.
+    - Follow platform construction, force merges and blueprint fallback stacks. Refresh open controls when another viewer changes the order.
     - Skip mode twin and beacon surface searches when no such entities exist; still migrate and rebuild the scheduler on configuration changes.
     - Rebuild defect silhouettes in one search per surface instead of one per grade, retaining grade and smoke order.
   Graphics:
@@ -14,7 +36,6 @@ Version: 9.1.5
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
-Date: 2026. 10. 14
   Changes:
     - Paranoidal: drop the retired KS Power turbine's defect exception; all three Wind Turbines Reforged tiers remain exempt.
     - Flow Control cursor fittings (elbows, T-junctions and straight pipes chosen with R, mod-data "flow-control-cursor") are materials like the ordinary pipe they alias: no defect rolls and no defect-look silhouettes for them. The public pipe-straight, pipe-elbow and pipe-junction items stay exempt finished products.
@@ -22,6 +43,9 @@ Date: 2026. 10. 14
     - Paranoidal packaging: moved standalone regression fixtures and their mocks out of the distributed mod into the local test collection.
     - Clarified precise production-mode tooltips: the mode prevents new defects but does not repair defective ingredients; the refinement workshop does that.
   Bugfixes:
+    - Supply the actual workshop and post bills before Recycler runs. Link construction before defect classification and leave Paranoidal's rebuilt reverse recipes in place.
+    - Use exact recycling categories for the research gate, refinement costs and recycler exclusion. Isolate shared technology effects when removing quality unlocks.
+    - Keep the source position, force, surface and fast-replace group when a production-mode twin is replaced. Expose the exact replacement of a newly built burner to Autofill. Flush completed workshop jobs before platform mining.
     - QueueToFrontLimited can move a craft to the front with defects switched off; a conflicting active accounting transaction still refuses the reorder.
     - A negative dynamic upgrade bonus can reduce a tier's chance to zero, but never below zero; the first-roll multiplier is unchanged.
     - Respect the individual minimum yield when draining infinite tiles. Read fluid-powered drill emissions for the existing defect pollution surcharge.

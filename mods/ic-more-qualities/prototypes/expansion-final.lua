@@ -1,8 +1,8 @@
 -- Quality-control expansion, data-final-fixes. Runs after defects-final.lua: the classification of
 -- finished products and the white intermediate recipes already exist, every item is defined.
 -- Builds: machine statistics from assembling machine 1, the refinement recipe of every finished product
--- with its cost (science kinds x health), repair packs as the workshop's resource, unlocks in quality
--- control 1 and the runtime mod-data (production mode twins: prototypes/mode-twins.lua).
+-- with its cost (science kinds x health), repair packs as the workshop's resource and the runtime
+-- mod-data (production mode twins: prototypes/mode-twins.lua). Construction is already available.
 local names = require("scripts.expansion.names")
 local rules = require("scripts.expansion.rules")
 local model = require("scripts.defects.model")
@@ -99,57 +99,6 @@ local function finish_machines(raw)
             item.order = (am1_item.order or "") .. "-z[ic]-" .. index
         end
     end
-
-    local circuit = find_item("bob-basic-circuit-board") and "bob-basic-circuit-board" or "electronic-circuit"
-    local function ingredients(list)
-        local result = {}
-        for _, entry in ipairs(list) do
-            if find_item(entry[1]) then
-                result[#result + 1] = {type = "item", name = entry[1], amount = entry[2]}
-            end
-        end
-        if #result == 0 then result[1] = {type = "item", name = "iron-plate", amount = 20} end
-        return result
-    end
-    -- Paranoidal: built from the burner assembling machine and opened together with it.
-    local machine = find_item("burner-assembling-machine") and "burner-assembling-machine" or "assembling-machine-1"
-    raw.recipe[names.workshop].ingredients = ingredients({
-        {machine, 1}, {"repair-pack", 10}, {circuit, 5}})
-    raw.recipe[names.post].ingredients = ingredients({
-        {machine, 1}, {"inserter", 3}, {circuit, 5}})
-
-    -- Burner mechanics (AAI); without it the first quality-control research (no prerequisites).
-    local technology = raw.technology["burner-mechanics"] or raw.technology[model.research(1).name]
-    if technology then
-        technology.effects = technology.effects or {}
-        table.insert(technology.effects, 1, {type = "unlock-recipe", recipe = names.post})
-        table.insert(technology.effects, 1, {type = "unlock-recipe", recipe = names.workshop})
-    else
-        raw.recipe[names.workshop].enabled = true
-        raw.recipe[names.post].enabled = true
-    end
-
-    -- Quality built their recycling in data-updates from the placeholder recipes: rebuild it now.
-    if mods and mods["recycler"] and data and raw == data.raw then
-        local recycling = require("__recycler__.recycling")
-        for _, name in ipairs({names.workshop, names.post}) do
-            local key = name .. "-recycling"
-            if raw.recipe[key] then
-                local old = raw.recipe[key]
-                raw.recipe[key] = nil
-                recycling.generate_recycling_recipe(raw.recipe[name])
-                if not raw.recipe[key] then raw.recipe[key] = old end
-                -- Factorio 2.1: the generator locks the recipe behind the recycling technology; recycling
-                -- is available from the start in this build (as in 2.0, see zzzparanoidal).
-                raw.recipe[key].enabled = true
-                local technology = raw.technology["recycling"]
-                for i = #(technology and technology.effects or {}), 1, -1 do
-                    local effect = technology.effects[i]
-                    if effect.type == "unlock-recipe" and effect.recipe == key then table.remove(technology.effects, i) end
-                end
-            end
-        end
-    end
 end
 
 -- Repair packs store their resource in the workshop's burner slots. Their fuel value is only shown
@@ -177,17 +126,16 @@ local function science_kinds(raw)
             end
         end
     end
-    local by_item = {}
+    local by_item, refinement_categories = {}, {[names.refine_category] = true}
     for name, recipe in pairs(raw.recipe) do
-        if recipe.hidden ~= true
-            and not classify.has_category(recipe, {[names.refine_category] = true}, "recycling") then
+        if recipe.hidden ~= true and not classify.is_recycling(recipe)
+            and not classify.has_category(recipe, refinement_categories) then
             local kinds = 0
             if recipe.enabled == false then kinds = by_recipe[name] end
             if kinds then
-                for _, product in ipairs(classify.products(recipe)) do
-                    if product.type == "item" and (by_item[product.name] == nil or kinds < by_item[product.name]) then
-                        by_item[product.name] = kinds
-                    end
+                for _, product in pairs(recipe.results or classify.products(recipe)) do
+                    local id = classify.item_product(product)
+                    if id and (by_item[id] == nil or kinds < by_item[id]) then by_item[id] = kinds end
                 end
             end
         end
@@ -261,14 +209,8 @@ M.no_mode_patterns = {
 }
 
 local function yields_item(recipe)
-    for _, result in ipairs(recipe.results or {}) do
-        if (result.type or "item") == "item" and (result.amount or result.amount_max or 0) > 0
-            -- Factorio 2.1: product probability is independent_probability (+ shared_probability range).
-            and (result.independent_probability == nil or result.independent_probability > 0)
-            and (result.shared_probability == nil
-                or (result.shared_probability.max or 1) > (result.shared_probability.min or 0)) then
-            return true
-        end
+    for _, result in pairs(recipe.results or classify.products(recipe)) do
+        if classify.item_product(result) then return true end
     end
     return false
 end
@@ -280,7 +222,7 @@ function M.is_recycler(machine)
     local list = machine.crafting_categories or {}
     if #list == 0 then return false end
     for _, category in ipairs(list) do
-        if not category:find("recycling", 1, true) then return false end
+        if not classify.recycling[category] then return false end
     end
     return true
 end
@@ -297,9 +239,15 @@ end
 
 function M.no_mode_machines(raw)
     local categories = {}
-    for name, recipe in pairs(raw.recipe or {}) do
-        if yields_item(recipe) then
-            for _, category in pairs(classify.categories(recipe)) do categories[category] = true end
+    for _, recipe in pairs(raw.recipe or {}) do
+        local routes = classify.categories(recipe)
+        for _, category in pairs(routes) do
+            if not categories[category] then
+                if yields_item(recipe) then
+                    for _, route in pairs(routes) do categories[route] = true end
+                end
+                break
+            end
         end
     end
     local result, list = {}, {}
@@ -307,7 +255,7 @@ function M.no_mode_machines(raw)
         for name, machine in pairs(raw[kind] or {}) do
             local excluded = false
             for _, pattern in ipairs(M.no_mode_patterns) do
-                if name:find(pattern) then excluded = true end
+                if name:find(pattern) then excluded = true; break end
             end
             if M.is_recycler(machine) then excluded = true end
             if not excluded then
@@ -317,7 +265,7 @@ function M.no_mode_machines(raw)
                 else
                     excluded = true
                     for _, category in ipairs(machine.crafting_categories or {}) do
-                        if categories[category] then excluded = false end
+                        if categories[category] then excluded = false; break end
                     end
                 end
             end

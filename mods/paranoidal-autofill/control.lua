@@ -68,7 +68,7 @@ end
 -- Built by hand: filled on the next tick, after other mods have handled the event
 -- (some of them replace or fill buildings on build).
 
-local on_tick
+local on_tick, register_modes
 local listening = false
 
 local function update_tick_handler()
@@ -92,6 +92,9 @@ on_tick = function()
 		local entity = job.entity
 		local player = entity and entity.valid and game.get_player(job.player)
 		if player and player.connected and entity.force == player.force
+			and (job.body == nil or job.body == (player.character or false))
+			and (not job.controller or player.controller_type == job.controller)
+			and (not job.force or job.force == player.force) and (not job.world or job.world == entity.surface)
 			and entity.surface_index == player.physical_surface_index and not entity.to_be_deconstructed() then
 			local data = storage.players[player.index]
 			if data and data.on_build then
@@ -107,8 +110,40 @@ local function on_built(event)
 	if not (entity and entity.valid and event.player_index) or entity.type == 'entity-ghost' or entity.type == 'tile-ghost' then return end
 	local data = storage.players[event.player_index]
 	if not (data and data.on_build and enabled_rule(data, entity.name)) then return end
-	table.insert(storage.pending, { player = event.player_index, entity = entity })
+	local player = game.get_player(event.player_index)
+	if not (player and player.connected and player.force == entity.force) then return end
+	-- A deferred build must not draw from a replacement character. False records
+	-- a controller with no body; nil is reserved for pending jobs in older saves.
+	local body = player.character
+	table.insert(storage.pending, { player = event.player_index, entity = entity, unit = entity.unit_number,
+		body = body or false, controller = not body and player.controller_type or nil,
+		force = entity.force, world = entity.surface, name = entity.name })
 	update_tick_handler()
+end
+
+-- IC replaces burners with a hidden twin without raising another native build.
+-- Only a placement reports a player, including when IC handles the native
+-- build first. A late handoff without a player can only redirect an order.
+local function on_mode_build(event)
+	local entity = event.entity
+	if not (entity and entity.valid and event.old_unit_number and entity.unit_number) then return end
+	for _, job in ipairs(storage.pending or {}) do
+		if job.unit == event.old_unit_number then
+			if (not event.player_index or event.player_index == job.player) and job.world == entity.surface
+				and job.force == entity.force and compat.canonical(job.name) == compat.canonical(entity.name) then
+				job.entity, job.unit, job.name = entity, entity.unit_number, entity.name
+			end
+			return
+		end
+	end
+	if event.player_index then on_built(event) end
+end
+
+register_modes = function()
+	local api = remote.interfaces['ic-more-qualities']
+	if api and api.get_mode_build_event then
+		script.on_event(remote.call('ic-more-qualities', 'get_mode_build_event'), on_mode_build)
+	end
 end
 
 ---------------------------------------------------------------------------
@@ -158,11 +193,13 @@ end
 
 script.on_init(function()
 	state.init()
+	register_modes()
 	for _, player in pairs(game.players) do setup_player(player) end
 end)
 
 script.on_configuration_changed(function()
 	state.init()
+	register_modes()
 	compat.reset()
 	storage.pending_filters = nil
 	state.validate_all()
@@ -175,7 +212,8 @@ script.on_configuration_changed(function()
 end)
 
 script.on_load(function()
-	-- Only re-register the dynamic handler; storage is not touched here.
+	-- Only re-register handlers; storage is not touched here.
+	register_modes()
 	update_tick_handler()
 end)
 
@@ -212,9 +250,12 @@ script.on_event(defines.events.on_player_removed, function(event)
 end)
 
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-	if event.setting == "gu_button_style_setting" and event.player_index then
+	if event.setting ~= "gu_button_style_setting" then return end
+	if event.player_index then
 		local player = game.get_player(event.player_index)
 		if player then gui.recreate_button(player) end
+	else
+		for _, player in pairs(game.players) do gui.recreate_button(player) end
 	end
 end)
 
@@ -228,7 +269,7 @@ local function queue_filters(player)
 	update_tick_handler()
 end
 script.on_event({defines.events.on_research_finished, defines.events.on_research_reversed,
-	defines.events.on_technology_effects_reset, defines.events.on_forces_merged}, function(event)
+	defines.events.on_technology_effects_reset, defines.events.on_force_reset, defines.events.on_forces_merged}, function(event)
 	local force = event.force or event.destination or event.research.force
 	for _, player in pairs(force.connected_players) do queue_filters(player) end
 end)

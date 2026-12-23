@@ -211,6 +211,13 @@ local function build()
 	}
 end
 
+-- 2.1 splits product probability into a private roll and a shared interval.
+local function possible(product)
+	local shared = product.shared_probability
+	return (product.independent_probability or 1) > 0 and (not shared or shared.max > shared.min)
+		and ((product.amount or product.amount_max or 0) > 0 or (product.extra_count_fraction or 0) > 0)
+end
+
 -- Only the researched picker needs manufacturing and raw-resource sources.
 -- Filling and validating existing rules use just the compatibility cache.
 local function research_index(c)
@@ -227,7 +234,7 @@ local function research_index(c)
 			local exclude
 			for _, product in pairs(recipe.products or {}) do
 				local pname = product.name
-				if product.type == 'item' and wanted[pname] and (product.probability or 1) > 0 then
+				if product.type == 'item' and wanted[pname] and possible(product) then
 					-- Most recipes have no fuel, ammo or building product of interest.
 					if not exclude then
 						exclude = {}
@@ -251,7 +258,7 @@ local function research_index(c)
 		local mp = proto.mineable_properties
 		if mp and mp.minable and mp.products then
 			for _, product in pairs(mp.products) do
-				if product.type == 'item' and wanted[product.name] and (product.probability or 1) > 0 then raw[product.name] = true end
+				if product.type == 'item' and wanted[product.name] and possible(product) then raw[product.name] = true end
 			end
 		end
 	end

@@ -66,10 +66,20 @@ local hooks = {track_machine = function(entity, old_id, keep)
     if old_id then automation.track_replaced(entity, old_id, keep) else automation.track(entity) end
 end}
 memory.hooks = hooks
+modes.on_lost = memory.remember
+-- Report only replacements made during placement or its short fast-replace handoff,
+-- not later UI changes. No second native build event and no guessed nearest machine.
+local mode_build_event = script.generate_event_name()
+function memory.on_replaced(old_id, entity, player_index)
+    if not entity.get_fuel_inventory() then return end
+    script.raise_event(mode_build_event, {entity = entity, old_unit_number = old_id, player_index = player_index})
+end
 modes.on_tracked = hooks.track_machine
 -- Look of defective buildings: a twin uses the silhouette of its original and is drawn after a mode switch.
 look.base_name = modes.base_name
-modes.on_swapped = look.draw
+modes.on_swapped = function(entity)
+    if enabled() then look.draw(entity) end
+end
 
 -- Paranoidal: every quality is available from the start (e.g. a quality module found in ruins).
 local function unlock_all_qualities(force)
@@ -104,6 +114,7 @@ local function configure_all()
     post.reset_cache()
     modes.reset_cache()
     look.reset_cache()
+    gui.configure(enabled())
     -- Registry of the abandoned per-tick machine prototype of this branch.
     storage.ic_defect_machines = nil
     for _, counters in pairs(storage.ic_stats or {}) do
@@ -131,7 +142,14 @@ end
 
 script.on_init(configure_all)
 script.on_configuration_changed(configure_all)
-events.on(defines.events.on_force_created, function(event) configure_force(event.force) end)
+events.on(defines.events.on_force_created, function(event)
+    stats.retire(event.force.index)
+    configure_force(event.force)
+end)
+events.on(defines.events.on_forces_merged, function(event)
+    stats.merged(event)
+    memory.on_forces_merged(event)
+end)
 events.on(defines.events.on_force_reset, function(event) configure_force(event.force) end)
 
 local function warn_player(player, status, detail)
@@ -204,18 +222,38 @@ local building_filters = {
 -- check the type themselves.
 local building_types = {furnace = true, container = true, ["assembling-machine"] = true}
 
-automation.register(enabled, automation_context, events)
+-- A single chunk query must cover both sets. Rocket silos have a craft
+-- scheduler but no defect silhouette; many visual-only types have no recipe.
+local discovery = {types = {}, draw = look.discover}
+local seen_types = {}
+for _, types in ipairs({automation.types, look_rules.types}) do
+    for _, kind in ipairs(types) do
+        if not seen_types[kind] then
+            discovery.types[#discovery.types + 1] = kind
+            seen_types[kind] = true
+        end
+    end
+end
+automation.register(enabled, automation_context, events, discovery)
 
 ---------------------------------------------------------------------------------------------------
 -- Quality-control expansion: workshop, control post, production modes, panel
 ---------------------------------------------------------------------------------------------------
+local built_events = {defines.events.on_built_entity, defines.events.on_robot_built_entity,
+    defines.events.on_space_platform_built_entity, defines.events.script_raised_built, defines.events.script_raised_revive}
 local function on_built(event)
-    if not enabled() then return end
     local entity = event.entity
+    if not enabled() then modes.defer_revert(entity); return end
     if not (entity and entity.valid and building_types[entity.type]) then return end
+    local original_id = entity.unit_number
     local settings = memory.tags_of(event)
     -- A mode from tags or a replaced machine swaps the machine: continue with the replacement.
-    if settings then entity = memory.import(entity, settings, hooks) else entity = memory.consume(entity, hooks) end
+    local reason
+    if settings then entity, reason = memory.import(entity, settings, hooks)
+    else entity, reason = memory.consume(entity, hooks) end
+    if reason and event.name == defines.events.on_built_entity then
+        gui.report_mode_problem(game.get_player(event.player_index), reason)
+    end
     if not (entity and entity.valid) then return end
     -- A twin built from its ghost (a destroyed machine in a mode) or by a script.
     if modes.split(entity.name) then modes.adopt(entity) end
@@ -225,14 +263,16 @@ local function on_built(event)
         local facing = event.player_index and gui.player_settings(event.player_index).post_facing
         post.track(entity, nil, facing)
     end
+    if original_id and entity.valid and entity.unit_number ~= original_id then
+        memory.on_replaced(original_id, entity, event.player_index)
+    end
 end
-for _, id in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-    defines.events.script_raised_built, defines.events.script_raised_revive}) do
+for _, id in ipairs(built_events) do
     events.on(id, on_built, building_filters)
 end
 events.on(defines.events.on_entity_cloned, function(event)
-    if not enabled() then return end
     local source, destination = event.source, event.destination
+    if not enabled() then modes.defer_revert(destination); return end
     if not (destination and destination.valid and building_types[destination.type]) then return end
     local settings = memory.export(source)
     if settings then destination = memory.import(destination, settings, hooks) end
@@ -241,11 +281,21 @@ events.on(defines.events.on_entity_cloned, function(event)
     if destination.name == names.workshop then workshop.track(destination)
     elseif destination.name == names.post then post.track(destination) end
 end, building_filters)
--- A cloned mode beacon belongs to no machine: the cloned twin gets its own.
-events.on(defines.events.on_entity_cloned, function(event)
-    local destination = event.destination
-    if destination and destination.valid and destination.name == names.mode_beacon then destination.destroy() end
-end, {{filter = "name", name = names.mode_beacon}})
+-- The destination host owns a newly created helper, never the independent
+-- clone of the source's power consumer, circuit emitter or mode beacon.
+local helper_names, helper_filters = {}, {}
+for _, name in ipairs({names.mode_beacon, names.workshop_power, names.emitter}) do
+    if prototypes.entity[name] then
+        helper_names[name] = true
+        helper_filters[#helper_filters + 1] = {filter = "name", name = name}
+    end
+end
+if #helper_filters > 0 then
+    events.on(defines.events.on_entity_cloned, function(event)
+        local destination = event.destination
+        if destination and destination.valid and helper_names[destination.name] then destination.destroy() end
+    end, helper_filters)
+end
 -- Only successful opt-in moves get this event (including same-unit Picker moves).
 events.on(defines.events.script_raised_teleported, function(event)
     if not enabled() then return end
@@ -270,8 +320,7 @@ for _, kind in ipairs(look_rules.types) do look_filters[#look_filters + 1] = {fi
 local function look_built(event)
     if enabled() then look.draw(event.entity) end
 end
-for _, id in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-    defines.events.script_raised_built, defines.events.script_raised_revive}) do
+for _, id in ipairs(built_events) do
     events.on(id, look_built, look_filters)
 end
 events.on(defines.events.on_entity_cloned, function(event)
@@ -290,28 +339,26 @@ end)
 -- A completed furnace product can precede its next scheduled look by one tick.
 -- Flush while the entity is still readable, before native mining/death removes it.
 for _, id in ipairs({defines.events.on_pre_player_mined_item, defines.events.on_robot_pre_mined,
-    defines.events.on_entity_died}) do
+    defines.events.on_space_platform_pre_mined, defines.events.on_entity_died}) do
     events.on(id, function(event)
         if enabled() then workshop.flush_completed(event.entity) end
     end, {{filter = "name", name = names.workshop}})
+end
+
+local function retire(id, kind, root, owner)
+    local record = root and root.records[id]
+    if not record then return end
+    if enabled() then memory.remember(kind, record) end
+    owner.forget(id)
 end
 
 events.on(defines.events.on_object_destroyed, function(event)
     local id = event.useful_id
     if event.type ~= defines.target_type.entity or not id or id == 0 then return end
     look.forget(id)
-    local kinds = {
-        {"workshop", storage.ic_workshops, workshop},
-        {"post", storage.ic_posts, post},
-        {"mode", storage.ic_modes, modes},
-    }
-    for _, kind in ipairs(kinds) do
-        local record = kind[2] and kind[2].records[id]
-        if record then
-            memory.remember(kind[1], record)
-            kind[3].forget(id)
-        end
-    end
+    retire(id, "workshop", storage.ic_workshops, workshop)
+    retire(id, "post", storage.ic_posts, post)
+    retire(id, "mode", storage.ic_modes, modes)
 end)
 events.on(defines.events.on_post_entity_died, function(event)
     if enabled() then memory.on_post_died(event) end
@@ -319,10 +366,11 @@ end)
 events.on(defines.events.on_entity_settings_pasted, function(event)
     if not enabled() then return end
     -- A pasted mode may replace the destination (an open window follows it).
-    local destination = memory.on_settings_pasted(event, hooks)
+    local destination, reason = memory.on_settings_pasted(event, hooks)
+    local player = game.get_player(event.player_index)
+    if reason then gui.report_mode_problem(player, reason) end
     if not (destination and destination.valid) then return end
     modes.wake(destination)
-    local player = game.get_player(event.player_index)
     if player and player.opened == destination then gui.open_entity(player, destination) end
 end)
 events.on(defines.events.on_player_setup_blueprint, function(event)
@@ -334,7 +382,7 @@ local function rotate(event, step)
     local player = game.get_player(event.player_index)
     if not player then return end
     local selected = player.selected
-    if selected and selected.valid and selected.name == names.post then
+    if selected and selected.valid and selected.name == names.post and selected.force == player.force then
         local record = post.track(selected)
         if record then
             post.rotate(record, step)
@@ -365,36 +413,70 @@ events.on(defines.events.on_lua_shortcut, function(event)
     if event.prototype_name == names.panel_shortcut then toggle_panel(event) end
 end)
 
-events.on(defines.events.on_gui_opened, function(event)
-    if not enabled() then return end
-    local player = game.get_player(event.player_index)
-    if player and event.entity then gui.open_entity(player, event.entity) end
-end)
-events.on(defines.events.on_gui_closed, function(event)
-    local player = game.get_player(event.player_index)
+local function resize_windows(event)
+    local player = enabled() and game.get_player(event.player_index)
+    if player then gui.resize(player) end
+end
+events.on(defines.events.on_player_display_resolution_changed, resize_windows)
+events.on(defines.events.on_player_display_scale_changed, resize_windows)
+events.on(defines.events.on_player_changed_force, function(event)
+    local player = enabled() and game.get_player(event.player_index)
     if not player then return end
-    if event.entity then
-        gui.close_entity(player)
-        if enabled() then modes.wake(event.entity) end
-    end
-    if event.element and event.element.valid and event.element.name == "ic_quality_panel" then gui.close_panel(player) end
+    gui.close_chances(player)
+    gui.close_entity(player)
+    -- Hidden pages also contain force-specific numbers, not just the visible one.
+    if player.gui.screen.ic_quality_panel then gui.open_panel(player) end
 end)
-events.on(defines.events.on_gui_click, function(event) gui.on_click(event, hooks) end)
-events.on(defines.events.on_gui_checked_state_changed, function(event) gui.on_checked(event, hooks) end)
-events.on(defines.events.on_gui_elem_changed, gui.on_elem_changed)
-events.on(defines.events.on_gui_selection_state_changed, gui.on_selection)
-events.on(defines.events.on_gui_text_changed, gui.on_text)
-events.on(defines.events.on_gui_confirmed, gui.on_text)
-events.on(defines.events.on_gui_selected_tab_changed, gui.on_tab)
+
+if enabled() then
+    events.on(defines.events.on_player_joined_game, gui.reset_viewers)
+    events.on(defines.events.on_player_left_game, gui.reset_viewers)
+    events.on(defines.events.on_gui_opened, function(event)
+        local player = game.get_player(event.player_index)
+        local entity = event.entity
+        if player and entity and entity.valid then
+            automation.wake(entity)
+            gui.open_entity(player, entity)
+        end
+    end)
+    events.on(defines.events.on_gui_closed, function(event)
+        local player = game.get_player(event.player_index)
+        if not player then return end
+        if event.entity then
+            gui.close_entity(player)
+            modes.wake(event.entity)
+        end
+        if event.element and event.element.valid and event.element == player.gui.screen.ic_quality_panel then
+            gui.close_panel(player)
+        end
+    end)
+    events.on(defines.events.on_gui_click, function(event) gui.on_click(event, hooks) end)
+    events.on(defines.events.on_gui_checked_state_changed, function(event) gui.on_checked(event, hooks) end)
+    events.on(defines.events.on_gui_elem_changed, gui.on_elem_changed)
+    events.on(defines.events.on_gui_selection_state_changed, gui.on_selection)
+    events.on(defines.events.on_gui_text_changed, gui.on_text)
+    events.on(defines.events.on_gui_confirmed, gui.on_text)
+    events.on(defines.events.on_gui_selected_tab_changed, gui.on_tab)
+end
 events.on(defines.events.on_player_removed, function(event)
-    if storage.ic_players then storage.ic_players[event.player_index] = nil end
-    cancel.remove_player(event.player_index)
+    gui.reset_viewers()
+    local index = event.player_index
+    if storage.ic_players then storage.ic_players[index] = nil end
+    local prefix = index .. ":"
+    for key in pairs(storage.ic_defect_warnings or {}) do
+        if key:sub(1, #prefix) == prefix then storage.ic_defect_warnings[key] = nil end
+    end
+    cancel.remove_player(index)
 end)
 
 local workshop_context = {}
 events.on(defines.events.on_tick, function(event)
-    if not enabled() then return end
     local tick = event.tick
+    if not enabled() then
+        if storage.ic_modes then modes.on_tick(tick, true) end
+        if storage.ic_cancel then cancel.deliver_pending(tick) end
+        return
+    end
     workshop_context.tick, workshop_context.random = tick, math.random
     workshop.on_tick(workshop_context)
     post.on_tick(tick)
@@ -418,6 +500,7 @@ end
 
 remote.add_interface("ic-more-qualities", {
     get_refinement_completed_event = workshop.get_refinement_completed_event,
+    get_mode_build_event = function() return mode_build_event end,
     get_order_completed_event = post.get_order_completed_event,
     get_counters = function(force_index) return stats.get(force_index) end,
     begin_queue_reorder = function(player_index)
