@@ -273,7 +273,7 @@ function paralib.bobmods.lib.recipe.set_ingredients(recipe, ingredients)
 	for _, ingredient in ipairs(ingredients) do
 		if not paralib.EnsureIngredientExists(ingredient) then return end
 	end
-	bobmods.lib.recipe.set_ingredients(recipe, ingredients)
+	return bobmods.lib.recipe.set_ingredients(recipe, ingredients)
 end
 
 function paralib.bobmods.lib.recipe.set_ingredient(recipe, ingredient)
