@@ -58,7 +58,7 @@ end
 util.copy = util.table.deepcopy
 
 util.first_key = function(map)
-  local k, v = next(map)
+  local k = next(map)
   return k
 end
 

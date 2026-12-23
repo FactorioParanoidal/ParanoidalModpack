@@ -23,13 +23,6 @@ local script_data =
 
 local preview_size = 256
 
-local debug_print = false
-local print = function(string)
-  if not debug_print then return end
-  game.print(string)
-  log(string)
-end
-
 local create_flash = function(surface, position)
   surface.create_entity{name = "teleporter-explosion", position = position}
   for k = 1, 3 do
@@ -55,24 +48,25 @@ local get_teleporter_frame = function(player)
   script_data.teleporter_frames[player.index] = nil
 end
 
+local unlink_teleporter
 local make_rename_frame = function(player, caption)
 
   local teleporter_frame = get_teleporter_frame(player)
-  if teleporter_frame then
-    teleporter_frame.ignored_by_interaction = true
-  end
-
-  player.opened = nil
-
-  local force = player.force
-  local teleporters = script_data.networks[force.name]
-  local param = teleporters[caption]
+  local teleporters = script_data.networks[player.force.name]
+  local param = teleporters and teleporters[caption]
+  if not (teleporter_frame and param and param.teleporter.valid and param.teleporter.force == player.force
+      and param.teleporter == script_data.player_linked_teleporter[player.index]) then return end
   local text = param.flying_text
+  if not (text and text.valid) then return end
+  teleporter_frame.ignored_by_interaction = true
   local gui = player.gui.screen
   local frame = gui.add{type = "frame", caption = {"rename-teleporter", caption}, direction = "horizontal"}
   frame.auto_center = true
-  player.opened = frame
   script_data.rename_frames[player.index] = frame
+  player.opened = frame
+  -- A synchronous GUI handler can replace the dialog or end this session.
+  if not player.valid or script_data.rename_frames[player.index] ~= frame then return end
+  if not frame.valid or player.opened ~= frame then return unlink_teleporter(player) end
 
   local textfield = frame.add{type = "textfield", text = caption, icon_selector = true}
   textfield.style.horizontally_stretchable = true
@@ -80,7 +74,7 @@ local make_rename_frame = function(player, caption)
   textfield.select_all()
   util.register_gui(script_data.button_actions, textfield, {type = "confirm_rename_textfield", textfield = textfield, flying_text = text, tag = param.tag})
 
-  local confirm = frame.add{type = "sprite-button", sprite = "utility/enter", style = "tool_button", tooltip = {"gui-train-rename.perform-change"}}
+  local confirm = frame.add{type = "sprite-button", sprite = "utility/enter", style = "tool_button", tooltip = {"gui.confirm"}}
   util.register_gui(script_data.button_actions, confirm, {type = "confirm_rename_button", textfield = textfield, flying_text = text, tag = param.tag})
 
 end
@@ -113,7 +107,7 @@ local add_recent = function(player, teleporter)
   end
 end
 
-local unlink_teleporter = function(player)
+unlink_teleporter = function(player)
   local index = player.index
   local source = script_data.player_linked_teleporter[index]
   script_data.player_linked_teleporter[index] = nil
@@ -128,9 +122,32 @@ local unlink_teleporter = function(player)
       add_recent(player, source)
     end
   end
+  close_gui(get_rename_frame(player))
+  script_data.rename_frames[index] = nil
   close_gui(get_teleporter_frame(player))
   script_data.teleporter_frames[index] = nil
+  script_data.button_actions[index] = nil
   if script_data.search_boxes then script_data.search_boxes[index] = nil end
+end
+
+local function linked_body(player, source)
+  if not (source and source.valid and player.controller_type == defines.controllers.character) or player.vehicle then return end
+  local body = player.character
+  local bodies = script_data.linked_characters
+  if not (body and body.valid and body.surface == source.surface) then return end
+  if bodies and bodies[player.index] and body ~= bodies[player.index] then return end
+  -- Entry snaps the character to the centre of a pad with a one-tile trigger radius.
+  local pos, centre = body.position, source.position
+  if (pos.x - centre.x)^2 + (pos.y - centre.y)^2 <= 1 then return body end
+end
+
+-- Only spans the synchronous teleport call; never a saved session flag.
+local jumping = {}
+local function changed_controller(event)
+  local source = script_data.player_linked_teleporter[event.player_index]
+  if not source or jumping[event.player_index] then return end
+  local player = game.get_player(event.player_index)
+  if player and not linked_body(player, source) then unlink_teleporter(player) end
 end
 
 local clear_teleporter_data = function(teleporter_data)
@@ -179,17 +196,17 @@ end
 
 local make_teleporter_gui = function(player, source)
 
-  local location
+  if not linked_body(player, source) then return unlink_teleporter(player) end
+  local location, search_text, searching
   local teleporter_frame = get_teleporter_frame(player)
   if teleporter_frame then
+    local box = script_data.search_boxes[player.index]
+    if box and box.valid then search_text, searching = box.text, box.visible end
     location = teleporter_frame.location
     script_data.teleporter_frames[player.index] = nil
-    print("Окно уже существует")
     close_gui(teleporter_frame)
     player.opened = nil
   end
-
-  print("Создаю новое окно")
 
   if not (source and source.valid and not script_data.to_be_removed[source.unit_number]) then
     unlink_teleporter(player)
@@ -211,8 +228,12 @@ local make_teleporter_gui = function(player, source)
     frame.auto_center = true
   end
 
-  player.opened = frame
   script_data.teleporter_frames[player.index] = frame
+  player.opened = frame
+  if not player.valid or script_data.teleporter_frames[player.index] ~= frame then return end
+  if not frame.valid or player.opened ~= frame or not linked_body(player, source) then
+    return unlink_teleporter(player)
+  end
   frame.ignored_by_interaction = false
   local title_flow = frame.add{type = "flow", direction = "horizontal"}
   title_flow.style.vertical_align = "center"
@@ -223,7 +244,8 @@ local make_teleporter_gui = function(player, source)
   pusher.style.horizontally_stretchable = true
   pusher.style.vertically_stretchable = true
   pusher.drag_target = frame
-  local search_box = title_flow.add{type = "textfield", visible = false}
+  local search_box = title_flow.add{type = "textfield", visible = searching or false, text = search_text or ""}
+  local needle = (search_text or ""):lower()
   local search_button = title_flow.add{type = "sprite-button", style = "frame_action_button", sprite = "utility/search", tooltip = {"gui.search-with-focus", {"search"}}}
   util.register_gui(script_data.button_actions, search_button, {type = "search_button", box = search_box})
   script_data.search_boxes[player.index] = search_box
@@ -236,7 +258,6 @@ local make_teleporter_gui = function(player, source)
   holding_table.style.horizontal_spacing = 2
   holding_table.style.vertical_spacing = 2
   local any = false
-  --print(table_size(network))
 
   local recent = script_data.recent[player.name] or {}
 
@@ -245,7 +266,7 @@ local make_teleporter_gui = function(player, source)
   local i = 1
   for name, teleporter in pairs (network) do
     if teleporter.teleporter and teleporter.teleporter.valid then
-      sorted[i] = {name = name, teleporter = teleporter, unit_number = teleporter.teleporter.unit_number}
+      sorted[i] = {name = name, folded = name:lower(), teleporter = teleporter, unit_number = teleporter.teleporter.unit_number}
       i = i + 1
     else
       stale = true
@@ -253,28 +274,15 @@ local make_teleporter_gui = function(player, source)
   end
 
   table.sort(sorted, function(a, b)
-    if recent[a.unit_number] and recent[b.unit_number] then
-      return recent[a.unit_number] > recent[b.unit_number]
-    end
-
-    if recent[a.unit_number] then
-      return true
-    end
-
-    if recent[b.unit_number] then
-      return false
-    end
-
-    return a.name:lower() < b.name:lower()
+    local ta, tb = recent[a.unit_number] or -1, recent[b.unit_number] or -1
+    if ta ~= tb then return ta > tb end
+    if a.folded ~= b.folded then return a.folded < b.folded end
+    return a.name < b.name
   end)
 
-  local sorted_network = {}
-  for k, sorted_script_data in pairs (sorted) do
-    sorted_network[sorted_script_data.name] = sorted_script_data.teleporter
-  end
-
   local chart = player.force.chart
-  for name, teleporter in pairs(sorted_network) do
+  for _, row in ipairs(sorted) do
+    local name, teleporter = row.name, row.teleporter
     local teleporter_entity = teleporter.teleporter
     if not (teleporter_entity.valid) then
       stale = true
@@ -285,7 +293,8 @@ local make_teleporter_gui = function(player, source)
       local position = teleporter_entity.position
       local area = {{position.x - preview_size / 2, position.y - preview_size / 2}, {position.x + preview_size / 2, position.y + preview_size / 2}}
       chart(teleporter_entity.surface, area)
-      local button = holding_table.add{type = "button", name = "_"..name}
+      local button = holding_table.add{type = "button", name = "_"..name,
+        visible = needle == "" or row.folded:find(needle, 1, true) ~= nil}
       button.style.height = preview_size + 32 + 8
       button.style.width = preview_size + 8
       button.style.left_padding = 0
@@ -332,24 +341,40 @@ local refresh_teleporter_frames = function()
   for player_index, source in pairs (script_data.player_linked_teleporter) do
     local player = players[player_index]
     local frame = player and player.valid and get_teleporter_frame(player)
-    if frame then
-      print("Обновляю окно")
-      make_teleporter_gui(player, source)
-    elseif player and player.valid and source.valid and script_data.to_be_removed[source.unit_number] then
-      unlink_teleporter(player)
+    if player and player.valid then
+      if not frame or not linked_body(player, source) or script_data.to_be_removed[source.unit_number] then
+        unlink_teleporter(player)
+      elseif not get_rename_frame(player) then
+        make_teleporter_gui(player, source)
+      end
     end
   end
 end
 
 local check_player_linked_teleporter = function(player)
-  print("Проверяю привязанный к игроку телепорт")
   local source = script_data.player_linked_teleporter[player.index]
   if source and source.valid then
-    print("Привязанный телепорт существует...")
     make_teleporter_gui(player, source)
   else
-    print("Отвязываю")
     unlink_teleporter(player)
+  end
+end
+
+local function add_pad_tag(name, data)
+  local pad = data.teleporter
+  local adding = script_data.adding_tag
+  script_data.adding_tag = true
+  local tag = pad.force.add_chart_tag(pad.surface, {
+    icon = {type = "item", name = teleporter_name},
+    position = pad.position,
+    text = name
+  })
+  script_data.adding_tag = adding
+  local network = pad.valid and script_data.networks[pad.force.name]
+  if network and network[name] == data and script_data.teleporter_map[pad.unit_number] == data and not data.tag then
+    data.tag = tag
+  elseif tag and tag.valid then
+    tag.destroy()
   end
 end
 
@@ -363,6 +388,8 @@ local resync_teleporter = function(name, teleporter_data)
   local color = get_force_color(force)
 
   clear_teleporter_data(teleporter_data)
+  teleporter_data.name, teleporter_data.force_name = name, force.name
+  teleporter_data.registration = script.register_on_object_destroyed(teleporter)
 
   local flying_text = rendering.draw_text
   {
@@ -377,16 +404,7 @@ local resync_teleporter = function(name, teleporter_data)
   }
   teleporter_data.flying_text = flying_text
 
-  script_data.adding_tag = true
-  local map_tag = force.add_chart_tag(surface,
-  {
-    icon = {type = "item", name = teleporter_name},
-    position = teleporter.position,
-    text = name
-  })
-  script_data.adding_tag = false
-
-  teleporter_data.tag = map_tag
+  add_pad_tag(name, teleporter_data)
 
 end
 
@@ -428,14 +446,13 @@ local function confirm_rename(event, param)
   if not (label and label.valid and label.id == flying_text.id) then return end
   local new_name = param.textfield.text
 
-  if new_name ~= old_name and not is_name_available(player.force, new_name) then
+  if new_name == "" or (new_name ~= old_name and not is_name_available(player.force, new_name)) then
     player.print({"name-already-taken"})
     return
   end
 
   close_gui(get_rename_frame(player))
   rename_teleporter(player.force, old_name, new_name)
-  print("Переименование: проверяю привязку")
 end
 
 local gui_actions =
@@ -446,8 +463,6 @@ local gui_actions =
   cancel_rename = function(event, param)
     local player = game.get_player(event.player_index)
     close_gui(get_rename_frame(player))
-
-    print("Отмена переименования: проверяю привязку")
     check_player_linked_teleporter(player)
   end,
   confirm_rename_button = function(event, param)
@@ -461,21 +476,32 @@ local gui_actions =
     if not teleport_param then return end
     local destination = teleport_param.teleporter
     if not (destination and destination.valid) then return end
-    local destination_surface = destination.surface
-    local destination_position = destination.position
     local player = game.players[event.player_index]
     if not (player and player.valid) then return end
     local source = script_data.player_linked_teleporter[player.index]
-    if not (source and source.valid and source ~= destination and source.force == destination.force) then return end
-    local origin_surface, origin_position = player.surface, player.position
+    local body = linked_body(player, source)
+    if not body then return unlink_teleporter(player) end
+    if source == destination or source.force ~= destination.force
+        or script_data.teleporter_map[destination.unit_number] ~= teleport_param
+        or not script_data.teleporter_map[source.unit_number] then return end
+    local destination_surface, destination_position = destination.surface, destination.position
+    local origin_surface, origin_position = body.surface, body.position
     local fact = {
       player_index = player.index,
       force_index = player.force.index,
       source_surface_index = origin_surface.index,
       destination_surface_index = destination_surface.index,
     }
-    if not player.teleport(destination_position, destination_surface) then
-      player.print({"paranoidal-teleport-failed"})
+    local index = player.index
+    if jumping[index] then return end
+    jumping[index] = true
+    local arrived = player.teleport(destination_position, destination_surface)
+    jumping[index] = nil
+    if not arrived then
+      if player.valid then
+        changed_controller(event)
+        player.print({"paranoidal-teleport-failed"})
+      end
       return
     end
 
@@ -483,7 +509,7 @@ local gui_actions =
     if origin_surface.valid then create_flash(origin_surface, origin_position) end
     if destination.valid then destination.timeout = destination.prototype.timeout end
     if player.valid then
-      unlink_teleporter(player)
+      if script_data.player_linked_teleporter[index] == source then unlink_teleporter(player) end
       if destination.valid then add_recent(player, destination) end
     end
     script.raise_event(jump_completed, fact)
@@ -494,7 +520,7 @@ local gui_actions =
     local search = box.text:lower()
     local parent = param.parent
     for k, child in pairs (parent.children) do
-      child.visible = child.name:lower():find(search, 1, true) ~= nil
+      child.visible = search == "" or child.name:sub(2):lower():find(search, 1, true) ~= nil
     end
   end,
   search_button = function(event, param)
@@ -532,15 +558,9 @@ local on_built_entity = function(event)
   refresh_teleporter_frames()
 end
 
-local on_teleporter_removed = function(entity)
-  if not (entity and entity.valid) then return end
-  if entity.name ~= teleporter_name then return end
-  local teleporter_data = script_data.teleporter_map[entity.unit_number]
-  local pad = teleporter_data and teleporter_data.teleporter
-  if not (pad and pad.valid and pad.unit_number == entity.unit_number) then return end
-  local network = script_data.networks[entity.force.name]
-  local label = teleporter_data.flying_text
-  local caption = label and label.valid and label.text
+local function retire(unit, teleporter_data)
+  local network = script_data.networks[teleporter_data.force_name]
+  local caption = teleporter_data.name
   if network and caption and network[caption] == teleporter_data then
     network[caption] = nil
   else
@@ -551,26 +571,33 @@ local on_teleporter_removed = function(entity)
       end
     end
   end
+  script_data.teleporter_map[unit] = nil
+  script_data.to_be_removed[unit] = true
   clear_teleporter_data(teleporter_data)
-  script_data.teleporter_map[entity.unit_number] = nil
-
-  script_data.to_be_removed[entity.unit_number] = true
   refresh_teleporter_frames()
-  script_data.to_be_removed[entity.unit_number] = nil
+  script_data.to_be_removed[unit] = nil
+end
+
+local function on_destroyed(event)
+  local data = script_data.teleporter_map[event.useful_id]
+  if data and data.registration == event.registration_number then retire(event.useful_id, data) end
 end
 
 local teleporter_triggered = function(entity, character)
-  if not (entity and entity.valid and entity.name == teleporter_name) then return error("HEOK") end
+  if not (entity and entity.valid and entity.name == teleporter_name) or entity.disabled_by_script then return end
   if character.type ~= "character" then return end
   local player = character.player
-  if not player or player.controller_type ~= defines.controllers.character or character.disabled_by_script
-    or script_data.player_linked_teleporter[player.index] then return end
+  if not player or player.controller_type ~= defines.controllers.character or player.vehicle or character.disabled_by_script
+    or jumping[player.index] or script_data.player_linked_teleporter[player.index] then return end
   local network = script_data.networks[entity.force.name]
   local known = script_data.teleporter_map[entity.unit_number]
   local label = known and known.flying_text
   if not (network and label and label.valid and network[label.text] == known) then return end
-  if not player.teleport(entity.position) then return end
-  if not (entity.valid and character.valid and player.valid and player.character == character) then return end
+  if character.surface ~= entity.surface or not player.teleport(entity.position) then return end
+  if not player.valid or linked_body(player, entity) ~= character or entity.disabled_by_script
+    or character.disabled_by_script or script_data.player_linked_teleporter[player.index]
+    or script_data.teleporter_map[entity.unit_number] ~= known then return end
+  if not known.registration then known.registration = script.register_on_object_destroyed(entity) end
   entity.disabled_by_script = true
   entity.timeout = entity.prototype.timeout
   character.disabled_by_script = true
@@ -582,8 +609,9 @@ end
 
 local on_entity_removed = function(event)
   local entity = event.entity
-  if not (entity and entity.valid) then return end
-  on_teleporter_removed(entity)
+  if not (entity and entity.valid and entity.name == teleporter_name) then return end
+  local data = script_data.teleporter_map[entity.unit_number]
+  if data and data.teleporter == entity then retire(entity.unit_number, data) end
 end
 
 local on_gui_action = function(event)
@@ -600,7 +628,6 @@ end
 
 
 local on_gui_closed = function(event)
-  --print("CLOSED "..event.tick)
   local element = event.element
   if not element then return end
 
@@ -609,7 +636,6 @@ local on_gui_closed = function(event)
   local rename_frame = get_rename_frame(player)
   if rename_frame and rename_frame == element then
     close_gui(rename_frame)
-    print("Окно переименования закрыто; проверяю привязку игрока")
     check_player_linked_teleporter(player)
     return
   end
@@ -618,7 +644,6 @@ local on_gui_closed = function(event)
   if teleporter_frame and teleporter_frame == element and not teleporter_frame.ignored_by_interaction then
     close_gui(teleporter_frame)
     unlink_teleporter(player)
-    print("Окно отвязано")
     return
   end
 
@@ -745,9 +770,9 @@ local on_chart_tag_removed = function(event)
   local name = tag.text
   local teleporter_data = tag_owner(force, tag, name)
   if not teleporter_data then return end
-  -- This event already precedes deletion. Do not destroy the same tag again.
+  -- Keep the render ID held by an open rename dialog; only the tag is going away.
   teleporter_data.tag = nil
-  resync_teleporter(name, teleporter_data)
+  add_pad_tag(name, teleporter_data)
 end
 
 local on_chart_tag_added = function(event)
@@ -799,55 +824,6 @@ local on_trigger_created_entity = function(event)
   teleporter_triggered(source, stuck_to)
 end
 
-
-
-
-local on_rocket_launched = function(event)
-  local rocket = event.rocket
-  if not (rocket and rocket.valid) then return end
-
-  local count = rocket.get_item_count(teleporter_name)
-  if count == 0 then return end
-
-  local rand = math.random
-  local rando = function(i)
-    return rand() * (i or 5)
-  end
-
-  local rando_autoplace = function(i)
-    return
-    {
-      frequency = rando(i),
-      richness = rando(i),
-      size = rando(i)
-    }
-  end
-
-  local settings = rocket.surface.map_gen_settings
-
-  for name, autoplace in pairs(settings.autoplace_controls) do
-    settings.autoplace_controls[name] = rando_autoplace(rando(2))
-  end
-
-  settings.cliff_settings =
-  {
-    cliff_elevation_0 = rando(20),
-    cliff_elevation_interval = rando(80),
-    name = "cliff",
-    richness = 1
-  }
-
-  settings.seed = math.floor(rando(2 ^ 32))
-  settings.terrain_segmentation = rando(3)
-  settings.water = rando(3)
-  settings.starting_area = rando(3)
-
-  local new_surface = game.create_surface("teleporter_surface"..game.tick..settings.seed, settings)
-
-  new_surface.create_entity{name = teleporter_name, position = {0, 0}, force = rocket.force, raise_built = true}
-
-end
-
 local teleporters = {}
 
 teleporters.events =
@@ -860,6 +836,7 @@ teleporters.events =
   [defines.events.on_space_platform_built_entity] = on_built_entity,
 
 
+  [defines.events.on_object_destroyed] = on_destroyed,
   [defines.events.on_entity_died] = on_entity_removed,
   [defines.events.on_player_mined_entity] = on_entity_removed,
   [defines.events.on_robot_mined_entity] = on_entity_removed,
@@ -877,6 +854,10 @@ teleporters.events =
   [defines.events.on_player_died] = end_session,
   [defines.events.on_player_left_game] = end_session,
   [defines.events.on_player_changed_force] = end_session,
+  [defines.events.on_player_changed_surface] = changed_controller,
+  [defines.events.on_player_changed_position] = changed_controller,
+  [defines.events.on_player_controller_changed] = changed_controller,
+  [defines.events.on_player_driving_changed_state] = changed_controller,
   [defines.events.on_pre_player_removed] = end_session,
   [defines.events.on_forces_merged] = reindex_teleporters,
   [defines.events.on_surface_deleted] = prune_invalid_teleporters,
@@ -887,8 +868,6 @@ teleporters.events =
   [defines.events.on_chart_tag_added] = on_chart_tag_added,
 
   [defines.events.on_trigger_created_entity] = on_trigger_created_entity
-  --[defines.events.on_rocket_launched] = on_rocket_launched
-
 }
 
 -- core/event_handler registers its dispatcher before these lifecycle callbacks.

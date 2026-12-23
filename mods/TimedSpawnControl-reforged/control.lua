@@ -509,7 +509,17 @@ local function build_shift_gui(player, prompt, open_dialog)
   if reopen then player.opened = frame end
 end
 
-select_shift_direction = function(player, prompt, key)
+local function shift_preview(player, prompt, saved, direction)
+  local surface = resolve_saved_surface(saved)
+  local nominal = shifted_position(saved, direction)
+  local position = surface and find_respawn_position(prompt.character_name, surface, nominal)
+  local enemy = position and surface.find_nearest_enemy{
+    position = position, max_distance = DANGER_RADIUS, force = player.force,
+  }
+  return {position = position, nominal = nominal, danger = not not enemy, choice = direction.key}
+end
+
+select_shift_direction = function(player, prompt, key, refreshed)
   local direction = DIRECTION_BY_KEY[key]
   local saved = storage.player_spawns[player.index]
   local frame = player.gui.screen[SHIFT_FRAME]
@@ -533,16 +543,13 @@ select_shift_direction = function(player, prompt, key)
       button.toggled = tags.direction == key
     end
   end
-  local surface = resolve_saved_surface(saved)
-  local nominal = shifted_position(saved, direction)
-  local candidate = surface and find_respawn_position(prompt.character_name, surface, nominal)
-  minimap.position = candidate or nominal
-  local enemy = candidate and surface.find_nearest_enemy{
-    position = candidate, max_distance = DANGER_RADIUS, force = player.force,
-  }
-  content.status.caption = {candidate and (enemy and "timed-spawn-control.shift-enemies" or "timed-spawn-control.shift-ready")
-    or "timed-spawn-control.shift-no-position"}
-  frame.footer.confirm.enabled = candidate ~= nil
+  local preview = refreshed or shift_preview(player, prompt, saved, direction)
+  prompt.preview = preview
+  minimap.position = preview.position or preview.nominal
+  local status = {preview.position and (preview.danger and 'timed-spawn-control.shift-enemies'
+    or 'timed-spawn-control.shift-ready') or 'timed-spawn-control.shift-no-position'}
+  content.status.caption = refreshed and preview.position and {'timed-spawn-control.shift-changed', status} or status
+  frame.footer.confirm.enabled = preview.position ~= nil
   local overlay = minimap.overlay
   local marker = overlay and overlay.marker
   if marker then
@@ -553,19 +560,22 @@ end
 local function confirm_shift(player, prompt)
   local saved = storage.player_spawns[player.index]
   local direction = prompt.choice and DIRECTION_BY_KEY[prompt.choice]
-  local surface = saved and resolve_saved_surface(saved)
   if not direction or player.ticks_to_respawn == nil or not valid_shift_prompt(player, prompt) then
     print_message(player, {"timed-spawn-control.shift-failed"})
     close_shift_prompt(player.index)
     return
   end
-  -- Recheck on confirmation: the preview may already be occupied.
-  local position = find_respawn_position(prompt.character_name, surface, shifted_position(saved, direction))
-  if not position then
-    print_message(player, {"timed-spawn-control.shift-no-position"})
+  -- A warning is advisory, but consent applies to the actual position shown.
+  -- Old dialogs without a snapshot must present a destination before committing.
+  local old = prompt.preview
+  local current = shift_preview(player, prompt, saved, direction)
+  local point = current.position
+  if not (old and old.position and point and old.choice == current.choice
+      and old.position.x == point.x and old.position.y == point.y and old.danger == current.danger) then
+    select_shift_direction(player, prompt, direction.key, current)
     return
   end
-  saved.position = position
+  saved.position = point
   saved.last_shift_tick = game.tick
   player_actions(player.index).last_shift_tick = game.tick
   print_message(player, {"timed-spawn-control.shift-done", {"timed-spawn-control.direction-" .. direction.key}})
@@ -602,10 +612,9 @@ local function check_overrun_on_death(event)
   close_shift_prompt(event.player_index)
 
   local player = game.get_player(event.player_index)
+  if not player then return end
   close_dialog(player, MANAGE_FRAME)
-  if not player or not player.connected then
-    return
-  end
+  if not player.connected then return end
   local saved = storage.player_spawns[event.player_index]
   local character = get_character(player)
   if not saved or not character then
