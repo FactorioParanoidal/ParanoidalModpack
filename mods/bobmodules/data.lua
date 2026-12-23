@@ -13,9 +13,9 @@ bobmods.modules.PollutionCreatePerLevel = settings.startup["bobmods-modules-perl
 bobmods.modules.SpeedPenaltyPerLevel = settings.startup["bobmods-modules-perlevel-penalty-speed"].value
 bobmods.modules.PollutionPenaltyPerLevel = settings.startup["bobmods-modules-perlevel-penalty-pollution"].value
 bobmods.modules.ConsumptionPenaltyPerLevel = settings.startup["bobmods-modules-perlevel-penalty-consumption"].value
--- Factorio 2.1: quality effect values are no longer multiplied by next_probability (prototype values were divided
--- by 10 and next_probability multiplied by 10), so the setting (shown as a percent) is the effect itself; in 2.0
--- it was multiplied by 10 here.
+-- Factorio 2.1 takes the effect itself, not the old value multiplied by ten.
+-- The first upgrade still depends on the ingredient grade's next_probability;
+-- any further steps use the chain_probability of each grade reached.
 bobmods.modules.QualityPerLevel = (
     settings.startup["bobmods-modules-perlevel-bonus-quality"]
       and settings.startup["bobmods-modules-perlevel-bonus-quality"].value

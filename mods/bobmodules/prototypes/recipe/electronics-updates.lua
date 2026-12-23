@@ -1,359 +1,76 @@
+local catalog = require("prototypes.recipe.families")
+local api, tech = bobmods.lib.recipe, bobmods.lib.tech
+local item, boards = catalog.item, catalog.boards
+local circuit = "bob-module-circuit-board"
+
 if data.raw.item["bob-tin-plate"] then
-  bobmods.lib.recipe.add_ingredient("bob-module-circuit-board", { type = "item", name = "bob-tin-plate", amount = 2 })
-  bobmods.lib.recipe.add_ingredient("bob-module-processor-board", { type = "item", name = "bob-tin-plate", amount = 2 })
+  api.add_ingredient(circuit, item("bob-tin-plate", 2))
+  api.add_ingredient(boards[1], item("bob-tin-plate", 2))
 end
-
 if data.raw.item["bob-silver-plate"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-module-processor-board-2",
-    { type = "item", name = "bob-silver-plate", amount = 4 }
-  )
-  bobmods.lib.tech.add_prerequisite("bob-modules-3", "bob-lead-processing")
+  api.add_ingredient(boards[2], item("bob-silver-plate", 4))
+  tech.add_prerequisite("bob-modules-3", "bob-lead-processing")
 end
-
 if data.raw.item["bob-gold-plate"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-module-processor-board-3",
-    { type = "item", name = "bob-gold-plate", amount = 8 }
-  )
-  bobmods.lib.tech.add_prerequisite("bob-modules-4", "bob-gold-processing")
+  api.add_ingredient(boards[3], item("bob-gold-plate", 8))
+  tech.add_prerequisite("bob-modules-4", "bob-gold-processing")
 end
-
 if data.raw.item["bob-tinned-copper-cable"] then
-  bobmods.lib.recipe.replace_ingredient("bob-module-contact", "copper-cable", "bob-tinned-copper-cable")
+  api.replace_ingredient("bob-module-contact", "copper-cable", "bob-tinned-copper-cable")
 end
 
-if data.raw.item["bob-wooden-board"] then
-  bobmods.lib.recipe.replace_ingredient("bob-module-circuit-board", "plastic-bar", "bob-wooden-board")
+local function substrate(recipe, name)
+  if data.raw.item[name] then api.replace_ingredient(recipe, "plastic-bar", name) end
 end
+substrate(circuit, "bob-wooden-board")
+substrate(boards[1], "bob-phenolic-board")
+substrate(boards[2], "bob-fibreglass-board")
+substrate(boards[3], "bob-fibreglass-board")
 
-if data.raw.item["bob-phenolic-board"] then
-  bobmods.lib.recipe.replace_ingredient("bob-module-processor-board", "plastic-bar", "bob-phenolic-board")
-end
-
-if data.raw.item["bob-fibreglass-board"] then
-  bobmods.lib.recipe.replace_ingredient("bob-module-processor-board-2", "plastic-bar", "bob-fibreglass-board")
-  bobmods.lib.recipe.replace_ingredient("bob-module-processor-board-3", "plastic-bar", "bob-fibreglass-board")
-end
-
-if data.raw.fluid["bob-ferric-chloride-solution"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-module-circuit-board",
-    { type = "fluid", name = "bob-ferric-chloride-solution", amount = 25 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-module-processor-board",
-    { type = "fluid", name = "bob-ferric-chloride-solution", amount = 25 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-module-processor-board-2",
-    { type = "fluid", name = "bob-ferric-chloride-solution", amount = 25 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-module-processor-board-3",
-    { type = "fluid", name = "bob-ferric-chloride-solution", amount = 50 }
-  )
+local etchant = "bob-ferric-chloride-solution"
+if data.raw.fluid[etchant] then
+  for _, name in ipairs({circuit, boards[1], boards[2], boards[3]}) do
+    api.add_ingredient(name, {type = "fluid", name = etchant, amount = name == boards[3] and 50 or 25})
+  end
   if mods["bobplates"] then
-    bobmods.lib.tech.add_prerequisite("modules", "bob-chemical-processing-2")
-    bobmods.lib.tech.add_prerequisite("advanced-circuit", "bob-chemical-processing-2")
+    tech.add_prerequisite("modules", "bob-chemical-processing-2")
+    tech.add_prerequisite("advanced-circuit", "bob-chemical-processing-2")
   end
 end
 
-if mods["bobelectronics"] then
-  data.raw.recipe["bob-speed-processor"].allow_productivity = false
-  data.raw.recipe["bob-speed-processor-2"].allow_productivity = false
-  data.raw.recipe["bob-speed-processor-3"].allow_productivity = false
-  data.raw.recipe["bob-productivity-processor"].allow_productivity = false
-  data.raw.recipe["bob-productivity-processor-2"].allow_productivity = false
-  data.raw.recipe["bob-productivity-processor-3"].allow_productivity = false
-  data.raw.recipe["bob-efficiency-processor"].allow_productivity = false
-  data.raw.recipe["bob-efficiency-processor-2"].allow_productivity = false
-  data.raw.recipe["bob-efficiency-processor-3"].allow_productivity = false
-  data.raw.recipe["bob-pollution-clean-processor"].allow_productivity = false
-  data.raw.recipe["bob-pollution-clean-processor-2"].allow_productivity = false
-  data.raw.recipe["bob-pollution-clean-processor-3"].allow_productivity = false
-  data.raw.recipe["bob-pollution-create-processor"].allow_productivity = false
-  data.raw.recipe["bob-pollution-create-processor-2"].allow_productivity = false
-  data.raw.recipe["bob-pollution-create-processor-3"].allow_productivity = false
+for _, name in ipairs({"bob-module-case", circuit, "bob-module-contact"}) do tech.add_recipe_unlock("modules", name) end
 
-  data.raw.recipe["bob-speed-processor"].ingredients = {
-    { type = "item", name = "bob-module-processor-board", amount = 1 },
-    { type = "item", name = "bob-basic-electronic-components", amount = 16 },
-    { type = "item", name = "bob-electronic-components", amount = 12 },
-  }
-  data.raw.recipe["bob-efficiency-processor"].ingredients = {
-    { type = "item", name = "bob-module-processor-board", amount = 1 },
-    { type = "item", name = "bob-basic-electronic-components", amount = 16 },
-    { type = "item", name = "bob-electronic-components", amount = 12 },
-  }
-  data.raw.recipe["bob-productivity-processor"].ingredients = {
-    { type = "item", name = "bob-module-processor-board", amount = 1 },
-    { type = "item", name = "bob-basic-electronic-components", amount = 20 },
-    { type = "item", name = "bob-electronic-components", amount = 16 },
-  }
-  data.raw.recipe["bob-pollution-clean-processor"].ingredients = {
-    { type = "item", name = "bob-module-processor-board", amount = 1 },
-    { type = "item", name = "bob-basic-electronic-components", amount = 12 },
-    { type = "item", name = "bob-electronic-components", amount = 10 },
-  }
-  data.raw.recipe["bob-pollution-create-processor"].ingredients = {
-    { type = "item", name = "bob-module-processor-board", amount = 1 },
-    { type = "item", name = "bob-basic-electronic-components", amount = 12 },
-    { type = "item", name = "bob-electronic-components", amount = 10 },
-  }
-
-  data.raw.recipe["bob-speed-processor-2"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-2", amount = 1 },
-    { type = "item", name = "bob-electronic-components", amount = 16 },
-    { type = "item", name = "bob-integrated-electronics", amount = 12 },
-  }
-  data.raw.recipe["bob-efficiency-processor-2"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-2", amount = 1 },
-    { type = "item", name = "bob-electronic-components", amount = 16 },
-    { type = "item", name = "bob-integrated-electronics", amount = 12 },
-  }
-  data.raw.recipe["bob-productivity-processor-2"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-2", amount = 1 },
-    { type = "item", name = "bob-electronic-components", amount = 20 },
-    { type = "item", name = "bob-integrated-electronics", amount = 16 },
-  }
-  data.raw.recipe["bob-pollution-clean-processor-2"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-2", amount = 1 },
-    { type = "item", name = "bob-electronic-components", amount = 12 },
-    { type = "item", name = "bob-integrated-electronics", amount = 10 },
-  }
-  data.raw.recipe["bob-pollution-create-processor-2"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-2", amount = 1 },
-    { type = "item", name = "bob-electronic-components", amount = 12 },
-    { type = "item", name = "bob-integrated-electronics", amount = 10 },
-  }
-
-  data.raw.recipe["bob-speed-processor-3"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-3", amount = 1 },
-    { type = "item", name = "bob-integrated-electronics", amount = 16 },
-    { type = "item", name = "bob-processing-electronics", amount = 12 },
-  }
-  data.raw.recipe["bob-efficiency-processor-3"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-3", amount = 1 },
-    { type = "item", name = "bob-integrated-electronics", amount = 16 },
-    { type = "item", name = "bob-processing-electronics", amount = 12 },
-  }
-  data.raw.recipe["bob-productivity-processor-3"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-3", amount = 1 },
-    { type = "item", name = "bob-integrated-electronics", amount = 20 },
-    { type = "item", name = "bob-processing-electronics", amount = 16 },
-  }
-  data.raw.recipe["bob-pollution-clean-processor-3"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-3", amount = 1 },
-    { type = "item", name = "bob-integrated-electronics", amount = 12 },
-    { type = "item", name = "bob-processing-electronics", amount = 10 },
-  }
-  data.raw.recipe["bob-pollution-create-processor-3"].ingredients = {
-    { type = "item", name = "bob-module-processor-board-3", amount = 1 },
-    { type = "item", name = "bob-integrated-electronics", amount = 12 },
-    { type = "item", name = "bob-processing-electronics", amount = 10 },
-  }
-
-  if mods["quality"] then
-    data.raw.recipe["bob-quality-processor"].allow_productivity = false
-    data.raw.recipe["bob-quality-processor-2"].allow_productivity = false
-    data.raw.recipe["bob-quality-processor-3"].allow_productivity = false
-    data.raw.recipe["bob-quality-processor"].ingredients = {
-      { type = "item", name = "bob-module-processor-board", amount = 1 },
-      { type = "item", name = "bob-basic-electronic-components", amount = 20 },
-      { type = "item", name = "bob-electronic-components", amount = 16 },
-    }
-    data.raw.recipe["bob-quality-processor-2"].ingredients = {
-      { type = "item", name = "bob-module-processor-board-2", amount = 1 },
-      { type = "item", name = "bob-electronic-components", amount = 20 },
-      { type = "item", name = "bob-integrated-electronics", amount = 16 },
-    }
-    data.raw.recipe["bob-quality-processor-3"].ingredients = {
-      { type = "item", name = "bob-module-processor-board-3", amount = 1 },
-      { type = "item", name = "bob-integrated-electronics", amount = 20 },
-      { type = "item", name = "bob-processing-electronics", amount = 16 },
-    }
+local parts = {"bob-basic-electronic-components", "bob-electronic-components", "bob-integrated-electronics", "bob-processing-electronics"}
+local last_chip = data.raw.item["bob-advanced-processing-unit"] and "bob-advanced-processing-unit" or "processing-unit"
+for _, family in ipairs(catalog.families) do
+  if family.native then
+    -- Pollution technologies already own their unlocks, as does tier 4 of each family.
+    tech.add_recipe_unlock(family.modules[2], family.processors[1])
+    tech.add_recipe_unlock(family.modules[3], family.processors[2])
   end
-  if data.raw.item["bob-solder"] then
-    bobmods.lib.recipe.add_ingredient("bob-speed-processor", { type = "item", name = "bob-solder", amount = 6 })
-    bobmods.lib.recipe.add_ingredient("bob-efficiency-processor", { type = "item", name = "bob-solder", amount = 6 })
-    bobmods.lib.recipe.add_ingredient("bob-productivity-processor", { type = "item", name = "bob-solder", amount = 7 })
-    bobmods.lib.recipe.add_ingredient(
-      "bob-pollution-clean-processor",
-      { type = "item", name = "bob-solder", amount = 4 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-pollution-create-processor",
-      { type = "item", name = "bob-solder", amount = 4 }
-    )
-
-    bobmods.lib.recipe.add_ingredient("bob-speed-processor-2", { type = "item", name = "bob-solder", amount = 7 })
-    bobmods.lib.recipe.add_ingredient("bob-efficiency-processor-2", { type = "item", name = "bob-solder", amount = 7 })
-    bobmods.lib.recipe.add_ingredient(
-      "bob-productivity-processor-2",
-      { type = "item", name = "bob-solder", amount = 8 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-pollution-clean-processor-2",
-      { type = "item", name = "bob-solder", amount = 5 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-pollution-create-processor-2",
-      { type = "item", name = "bob-solder", amount = 5 }
-    )
-
-    bobmods.lib.recipe.add_ingredient("bob-speed-processor-3", { type = "item", name = "bob-solder", amount = 8 })
-    bobmods.lib.recipe.add_ingredient("bob-efficiency-processor-3", { type = "item", name = "bob-solder", amount = 8 })
-    bobmods.lib.recipe.add_ingredient(
-      "bob-productivity-processor-3",
-      { type = "item", name = "bob-solder", amount = 11 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-pollution-clean-processor-3",
-      { type = "item", name = "bob-solder", amount = 7 }
-    )
-    bobmods.lib.recipe.add_ingredient(
-      "bob-pollution-create-processor-3",
-      { type = "item", name = "bob-solder", amount = 7 }
-    )
-
-    if mods["quality"] then
-      bobmods.lib.recipe.add_ingredient("bob-quality-processor", { type = "item", name = "bob-solder", amount = 7 })
-      bobmods.lib.recipe.add_ingredient("bob-quality-processor-2", { type = "item", name = "bob-solder", amount = 8 })
-      bobmods.lib.recipe.add_ingredient("bob-quality-processor-3", { type = "item", name = "bob-solder", amount = 11 })
+  local uses_gems = false
+  for grade, name in ipairs(family.processors) do
+    local recipe = data.raw.recipe[name]
+    if recipe then
+      if mods["bobelectronics"] then
+        local inputs = {
+          item(boards[grade], 1), item(parts[grade], family.lower), item(parts[grade + 1], family.upper),
+        }
+        if data.raw.item["bob-solder"] then inputs[4] = item("bob-solder", family.solder[grade]) end
+        recipe.ingredients, recipe.allow_productivity = inputs, false
+      elseif grade == 3 then
+        api.add_ingredient(name, item(last_chip, 1))
+      end
+      -- A partial gem provider need not offer every colour. Gate each row
+      -- on the stone it actually consumes, not the presence of ruby alone.
+      local gem = "bob-" .. family.gems[grade] .. "-5"
+      if data.raw.item[gem] then
+        api.add_ingredient(name, item(gem, grade))
+        uses_gems = true
+      end
     end
   end
-elseif data.raw.item["bob-advanced-processing-unit"] then
-  bobmods.lib.recipe.add_ingredient(
-    "bob-speed-processor-3",
-    { type = "item", name = "bob-advanced-processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-processor-3",
-    { type = "item", name = "bob-advanced-processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-processor-3",
-    { type = "item", name = "bob-advanced-processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-processor-3",
-    { type = "item", name = "bob-advanced-processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-processor-3",
-    { type = "item", name = "bob-advanced-processing-unit", amount = 1 }
-  )
-
-  if mods["quality"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-quality-processor-3",
-      { type = "item", name = "bob-advanced-processing-unit", amount = 1 }
-    )
+  if uses_gems and data.raw.technology["bob-gem-processing-3"] then
+    tech.add_prerequisite(family.modules[2], "bob-gem-processing-3")
   end
-else
-  bobmods.lib.recipe.add_ingredient("bob-speed-processor-3", { type = "item", name = "processing-unit", amount = 1 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-processor-3",
-    { type = "item", name = "processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-processor-3",
-    { type = "item", name = "processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-processor-3",
-    { type = "item", name = "processing-unit", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-processor-3",
-    { type = "item", name = "processing-unit", amount = 1 }
-  )
-
-  if mods["quality"] then
-    bobmods.lib.recipe.add_ingredient(
-      "bob-quality-processor-3",
-      { type = "item", name = "processing-unit", amount = 1 }
-    )
-  end
-end
-
-bobmods.lib.tech.add_recipe_unlock("modules", "bob-module-case")
-bobmods.lib.tech.add_recipe_unlock("modules", "bob-module-circuit-board")
-bobmods.lib.tech.add_recipe_unlock("modules", "bob-module-contact")
-bobmods.lib.tech.add_recipe_unlock("speed-module-2", "bob-speed-processor")
-bobmods.lib.tech.add_recipe_unlock("speed-module-3", "bob-speed-processor-2")
-bobmods.lib.tech.add_recipe_unlock("efficiency-module-2", "bob-efficiency-processor")
-bobmods.lib.tech.add_recipe_unlock("efficiency-module-3", "bob-efficiency-processor-2")
-bobmods.lib.tech.add_recipe_unlock("productivity-module-2", "bob-productivity-processor")
-bobmods.lib.tech.add_recipe_unlock("productivity-module-3", "bob-productivity-processor-2")
-
-if mods["quality"] then
-  bobmods.lib.tech.add_recipe_unlock("quality-module-2", "bob-quality-processor")
-  bobmods.lib.tech.add_recipe_unlock("quality-module-3", "bob-quality-processor-2")
-end
-
-if data.raw.item["bob-ruby-5"] then
-  bobmods.lib.tech.add_prerequisite("speed-module-2", "bob-gem-processing-3")
-  bobmods.lib.tech.add_prerequisite("efficiency-module-2", "bob-gem-processing-3")
-  bobmods.lib.tech.add_prerequisite("productivity-module-2", "bob-gem-processing-3")
-  bobmods.lib.tech.add_prerequisite("bob-pollution-clean-module-2", "bob-gem-processing-3")
-  bobmods.lib.tech.add_prerequisite("bob-pollution-create-module-2", "bob-gem-processing-3")
-  if mods["quality"] then
-    bobmods.lib.tech.add_prerequisite("quality-module-2", "bob-gem-processing-3")
-
-    bobmods.lib.recipe.add_ingredient("bob-quality-processor", { type = "item", name = "bob-emerald-5", amount = 1 })
-    bobmods.lib.recipe.add_ingredient("bob-quality-processor-2", { type = "item", name = "bob-topaz-5", amount = 2 })
-    bobmods.lib.recipe.add_ingredient("bob-quality-processor-3", { type = "item", name = "bob-diamond-5", amount = 3 })
-  end
-
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-processor",
-    { type = "item", name = "bob-sapphire-5", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-processor-2",
-    { type = "item", name = "bob-amethyst-5", amount = 2 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-productivity-processor-3",
-    { type = "item", name = "bob-diamond-5", amount = 3 }
-  )
-
-  bobmods.lib.recipe.add_ingredient("bob-speed-processor", { type = "item", name = "bob-ruby-5", amount = 1 })
-  bobmods.lib.recipe.add_ingredient("bob-speed-processor-2", { type = "item", name = "bob-emerald-5", amount = 2 })
-  bobmods.lib.recipe.add_ingredient("bob-speed-processor-3", { type = "item", name = "bob-topaz-5", amount = 3 })
-
-  bobmods.lib.recipe.add_ingredient("bob-efficiency-processor", { type = "item", name = "bob-ruby-5", amount = 1 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-processor-2",
-    { type = "item", name = "bob-sapphire-5", amount = 2 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-efficiency-processor-3",
-    { type = "item", name = "bob-amethyst-5", amount = 3 }
-  )
-
-  bobmods.lib.recipe.add_ingredient("bob-pollution-clean-processor", { type = "item", name = "bob-ruby-5", amount = 1 })
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-processor-2",
-    { type = "item", name = "bob-sapphire-5", amount = 2 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-clean-processor-3",
-    { type = "item", name = "bob-emerald-5", amount = 3 }
-  )
-
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-processor",
-    { type = "item", name = "bob-ruby-5", amount = 1 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-processor-2",
-    { type = "item", name = "bob-sapphire-5", amount = 2 }
-  )
-  bobmods.lib.recipe.add_ingredient(
-    "bob-pollution-create-processor-3",
-    { type = "item", name = "bob-emerald-5", amount = 3 }
-  )
 end

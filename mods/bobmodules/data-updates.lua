@@ -4,52 +4,17 @@ require("prototypes.recipe.module-updates")
 require("prototypes.recipe.module-merged-updates")
 require("prototypes.technology.module-updates")
 
-if mods["quality"] then
-  bobmods.lib.recipe.update_recycling_recipe({
-    "beacon",
-    "bob-beacon-2",
-    "bob-beacon-3",
-    "bob-efficiency-module-4",
-    "bob-efficiency-module-5",
-    "bob-efficiency-processor",
-    "bob-efficiency-processor-2",
-    "bob-efficiency-processor-3",
-    "bob-module-circuit-board",
-    "bob-module-contact",
-    "bob-module-processor-board",
-    "bob-module-processor-board-2",
-    "bob-module-processor-board-3",
-    "bob-pollution-clean-module-4",
-    "bob-pollution-clean-module-5",
-    "bob-pollution-clean-processor",
-    "bob-pollution-clean-processor-2",
-    "bob-pollution-clean-processor-3",
-    "bob-pollution-create-module-4",
-    "bob-pollution-create-module-5",
-    "bob-pollution-create-processor",
-    "bob-pollution-create-processor-2",
-    "bob-pollution-create-processor-3",
-    "bob-productivity-module-4",
-    "bob-productivity-module-5",
-    "bob-productivity-processor",
-    "bob-productivity-processor-2",
-    "bob-productivity-processor-3",
-    "bob-quality-module-4",
-    "bob-quality-module-5",
-    "bob-quality-processor",
-    "bob-quality-processor-2",
-    "bob-quality-processor-3",
-    "bob-speed-module-4",
-    "bob-speed-module-5",
-    "bob-speed-processor",
-    "bob-speed-processor-2",
-    "bob-speed-processor-3",
-  })
-  if data.raw.recipe["bob-god-module"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-god-module",
-      "bob-god-module-productivity",
-      "bob-god-module-quality",
-    })
+-- Only these recipes have changed bills since the data stage. Quality and
+-- Recycler are separate providers in 2.1; absent reverse pairs stay absent.
+if mods["recycler"] then
+  local catalog = require("prototypes.recipe.families")
+  local changed = {"beacon", "bob-beacon-2", "bob-beacon-3", "bob-module-circuit-board", "bob-module-contact"}
+  for _, name in ipairs(catalog.boards) do changed[#changed + 1] = name end
+  for _, family in ipairs(catalog.families) do
+    for _, name in ipairs(family.processors) do changed[#changed + 1] = name end
+    changed[#changed + 1] = family.modules[4]
+    changed[#changed + 1] = family.modules[5]
   end
+  for _, name in ipairs(catalog.merged) do changed[#changed + 1] = name end
+  bobmods.lib.recipe.update_recycling_recipe(changed)
 end

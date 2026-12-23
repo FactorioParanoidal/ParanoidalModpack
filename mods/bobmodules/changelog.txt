@@ -1,13 +1,20 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
 Date: 01. 06. 2026
+  Changes:
+    - Share module and processor families between bills, research, merged modules and updates. Keep the existing Base and Quality research effects.
+    - Update existing Recycler pairs independently of Quality and select optional inputs by their actual prototypes.
+    - Show the engine's six-module probabilities on long quality ladders in pages, including the combined chance of gaining four or more grades.
   Graphics:
+    - Removed two obsolete higher-tier god module technology images. Kept all three module variants and their beacon slots.
+    - Give each beacon its own graphics set and build all socket styles from one layout per slot count. Keep the two-slot vanilla light layers and the sixth socket's draw-order spacer.
     - Обычный корпус маяка использует штатные спрайты верха и низа; остальные варианты корпуса сохранены.
   Locale:
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Clarified Bio Industries and Noxys Trees setting tooltips against current code, corrected unavailable zero-value examples for Bob modules, and added contextual images; setting values and mechanics are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
   Bugfixes:
+    - Do not offer hidden legacy modules as Milestones goals or aliases.
     - Fixed crash with Classic Beacons mod #527
   Changes:
     - Remove migrations for saves from before the Factorio 2.1 port.
