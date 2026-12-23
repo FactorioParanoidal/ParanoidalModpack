@@ -18,7 +18,7 @@
 local aiPlanning = require("libs/AIPlanning")
 local aiPredicates = require("libs/AIPredicates")
 local peacefulMap = require("libs/PeacefulMap")
-local baseUtils = require("libs/BaseUtils")
+require("libs/BaseUtils")
 local chunkPropertyUtils = require("libs/ChunkPropertyUtils")
 local constants = require("libs/Constants")
 local mapProcessor = require("libs/MapProcessor")

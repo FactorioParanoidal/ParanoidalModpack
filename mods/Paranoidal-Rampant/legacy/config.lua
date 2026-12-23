@@ -35,7 +35,6 @@ end
     DOES NOT affect vanilla biters waves
 --]]
 config.attackWaveScaling = function (map)
-    local universe = map.universe
     return mCeil(gaussianRandomRange(config.getAttackWaveSize(map),
                                      map.attackWaveDeviation,
                                      1,

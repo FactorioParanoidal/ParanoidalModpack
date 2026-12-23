@@ -42,28 +42,37 @@ local function setup()
   storage.vanilla_biter_spawners = {'biter-spawner', 'spitter-spawner'}
 end
 
+-- Recover silent construction and prototype migrations without firing a build
+-- attack or reordering surviving sites (the order determines random draws).
+local function reconcile_silos()
+  local names, seen, sites = {}, {}, {}
+  for _, name in ipairs(silo_names) do if prototypes.entity[name] then names[#names+1] = name end end
+  local function include(entity)
+    if entity.valid and not seen[entity.unit_number] then
+      seen[entity.unit_number] = true
+      sites[#sites+1] = entity
+    end
+  end
+  for _, silo in ipairs(storage.rocket_silos) do include(silo) end
+  if #names > 0 then
+    for _, surface in pairs(game.surfaces) do
+      for _, silo in pairs(surface.find_entities_filtered{name=names}) do include(silo) end
+    end
+  end
+  storage.rocket_silos = sites
+end
+
 script.on_init(function()
   setup()
   storage.autoplaced_worms_removed = true
   integrations()
-  -- Installation in a running world: register existing sites, without
-  -- simulating construction or launching any immediate attacks.
-  if game.tick > 0 then
-    local names = {}
-    for _, name in ipairs(silo_names) do if prototypes.entity[name] then names[#names+1] = name end end
-    if #names > 0 then
-      for _, surface in pairs(game.surfaces) do
-        for _, silo in pairs(surface.find_entities_filtered{name=names}) do
-          storage.rocket_silos[#storage.rocket_silos+1] = silo
-        end
-      end
-    end
-  end
+  reconcile_silos()
 end)
 
 script.on_load(integrations)
 script.on_configuration_changed(function()
   setup()
+  reconcile_silos()
   for _, state in pairs(storage.biterzillas) do
     state.target, state.stuck, state.last_hp, state.last_dist = nil, nil, nil, nil
     state.kind, state.ammo_prev = nil, nil
@@ -77,7 +86,13 @@ end)
 script.on_event(e.on_gui_click, cam_on_gui_click)
 script.on_event(e.on_runtime_mod_setting_changed, policy.settings_changed)
 script.on_event(e.on_player_joined_game, policy.join)
-script.on_event(e.on_pre_player_removed, policy.remove_player)
+-- A camera charts the area for the viewer's force. Never carry the previous
+-- team's raid coordinates into another force, even for one camera update.
+script.on_event({e.on_player_changed_force, e.on_pre_player_removed}, function(event)
+  local player = game.get_player(event.player_index)
+  if player then CloseAllCamerasForPlayer(player) end
+  if event.name == e.on_pre_player_removed then policy.remove_player(event) end
+end)
 script.on_event(e.on_entity_died, terrain.died, {{filter='name', name='bm-volcano'}})
 script.on_event(e.on_player_mined_entity, events.mined, {{filter='type', type='tree'}})
 script.on_event(e.on_surface_created, policy.created)
@@ -96,7 +111,7 @@ script.on_event(e.on_forces_merged, function(event)
 end)
 
 local function built(event) events.track_silo(event.entity, true) end
-for _, id in ipairs({e.on_built_entity, e.on_robot_built_entity, e.script_raised_built, e.script_raised_revive}) do
+for _, id in ipairs({e.on_built_entity, e.on_robot_built_entity, e.on_space_platform_built_entity, e.script_raised_built, e.script_raised_revive}) do
   script.on_event(id, built, silo_filters)
 end
 script.on_event(e.on_entity_cloned, function(event) events.track_silo(event.destination, false) end, silo_filters)

@@ -16,9 +16,6 @@ local foreignEnemies = require("ForeignEnemies")
 
 local HIVE_BUILDINGS_TYPES = constants.HIVE_BUILDINGS_TYPES
 
-local DEFINES_WIRE_TYPE_RED = defines.wire_type.red
-local DEFINES_WIRE_TYPE_GREEN = defines.wire_type.green
-
 local CHUNK_PASS_THRESHOLD = constants.CHUNK_PASS_THRESHOLD
 
 local AI_STATE_ONSLAUGHT = constants.AI_STATE_ONSLAUGHT
@@ -30,7 +27,6 @@ local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
 local GENERATOR_PHEROMONE_LEVEL = constants.GENERATOR_PHEROMONE_LEVEL
 
 local GET_ENTITY_PHEROMONES = constants.GET_ENTITY_PHEROMONES
-local BUILDING_PHEROMONES = constants.BUILDING_PHEROMONES
 local isFactorissimoName = constants.isFactorissimoName
 local FACTORISSIMO_ENTITY_FEROMONE = constants.FACTORISSIMO_ENTITY_FEROMONE
 	

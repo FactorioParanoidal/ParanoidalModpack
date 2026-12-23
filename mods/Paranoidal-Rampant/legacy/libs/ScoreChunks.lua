@@ -8,9 +8,6 @@ local constants = require("legacy/libs/Constants")
 local chunkPropertyUtils = require("legacy/libs/ChunkPropertyUtils")
 
 
-local AI_STATE_SIEGE = constants.AI_STATE_SIEGE
-local AI_STATE_RAIDING = constants.AI_STATE_RAIDING
-
 local BASE_PHEROMONE = constants.BASE_PHEROMONE
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
 local PLAYER_PHEROMONE = constants.PLAYER_PHEROMONE

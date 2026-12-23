@@ -9,7 +9,7 @@ local task = require("SquadTask")
 local mapUtils = require("MapUtils")
 local constants = require("Constants")
 local chunkPropertyUtils = require("ChunkPropertyUtils")
-local config = require("__Paranoidal-Rampant__/config")
+require("__Paranoidal-Rampant__/config")
 
 -- constants
 

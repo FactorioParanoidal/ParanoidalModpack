@@ -3,11 +3,12 @@ local alerts = require('scripts.alerts')
 local terrain = {}
 local rocks = {'big-rock', 'huge-rock', 'big-sand-rock'}
 
-function terrain.invasion(surface, position, players, evo)
+function terrain.invasion(surface, position, players, evo, force, explicit)
   local amount = math.ceil(evo*20 + math.random(math.ceil(players/2)))
   local count = math.min(25, math.max(1, amount)) + storage.difficulty_level - 1
   local queue = storage.invasions
-  queue[#queue+1] = {name='bm-spawner', surface=surface, position=position, quant=count}
+  queue[#queue+1] = {name='bm-spawner', surface=surface, position=position, quant=count,
+    force=force, explicit=explicit}
   if evo > 0.8 and math.random(1, 2) == 1 then
     CallWormAttack(surface, position, math.ceil((count + storage.difficulty_level)/2), 0, 25)
   end
@@ -23,7 +24,10 @@ function terrain.invasions()
   for i = #queue, 1, -1 do
     local record = queue[i]
     local surface = record.surface
-    if record.quant > 0 and surface and surface.valid then
+    -- Old queues have no force or explicit-surface flag. Their original
+    -- surface suppression rules remain authoritative.
+    if record.quant > 0 and surface and surface.valid
+        and (not record.force or policy.accepts_queued(surface, record.force, record.explicit)) then
       local index = surface.index
       if allowed[index] == nil then allowed[index] = not policy.suppressed(surface) end
       if allowed[index] then
@@ -122,7 +126,7 @@ function terrain.erupt(tick)
     else
       local surface, pos = volcano.surface, volcano.position
       pos.y = pos.y-4
-      surface.pollute(pos, 75)
+      if surface.pollutant_type then surface.pollute(pos, 75) end
       surface.create_trivial_smoke{name='fire-smoke-on-adding-fuel', position=pos}
       surface.create_trivial_smoke{name='turbine-smoke', position=pos}
       if tick > entry.tiltick then

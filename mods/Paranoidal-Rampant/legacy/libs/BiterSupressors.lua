@@ -307,7 +307,6 @@ function biterSupressor.supressionType(entityName)
     end
 end
 
-local characterQuery = {type = "character", force = nil}
 function biterSupressor.processSupression(entity)
     if not entity.valid then
         return

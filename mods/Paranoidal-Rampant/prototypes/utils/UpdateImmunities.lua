@@ -56,8 +56,8 @@ function immunityUpdates.setPlasmaImmunities()
 	local immuneFactions = {"laser", "electric", "troll", "suicide", "nuclear", "energy-thief"}
 
 	local bobPlasmaFound = data.raw["electric-turret"]["bob-plasma-turret-1"]
+	local entity_name, electicResist
 	
-	local plasma = data.raw["damage-type"]["bob-plasma"]
 	for i=1,#immuneFactions do
 		local factionName = immuneFactions[i]
 		for u=1,#names do
@@ -106,7 +106,7 @@ end
 
 function immunityUpdates.setPierceImmunities()
 	local names = {{"biter", "unit"}, {"flyer", "unit"}, {"spitter", "unit"}, {"spitter-spawner", "unit-spawner"}, {"biter-spawner", "unit-spawner"}, {"worm", "turret"}, {"hive", "unit-spawner"}, {"super-hive", "unit-spawner"}}
-	--local immuneFactions = {"laser", "electric", "troll", "suicide", "nuclear", "energy-thief"}
+	local entity_name, pierceResistance
 
 	for i=1,#FACTION_SET do
 		local factionName = FACTION_SET[i].type
@@ -143,19 +143,12 @@ function immunityUpdates.setPierceImmunities()
 	end	
 	
 	local targetDummy = data.raw["radar"]["targetDummyPhysical-rampant"]
-	--if targetDummy then
-		targetDummy.resistances["bob-pierce"] = {
-			type = "bob-pierce",
-			percent = 100
-			}
-	--end
+	setResistancePercent(targetDummy, "bob-pierce", 100)
 	
 end
 
 function immunityUpdates.setArmorLaserElectricImmunities()
-	local electricResist
-	local electricResist
-	local laserResist
+	local fireResist, electricResist, laserResist
 	local entity 
 	
 	entity = data.raw["armor"]["modular-armor"]
@@ -220,15 +213,12 @@ function immunityUpdates.setResistanceToUnknownDamageTypes()
 					if not (factionName=="neutral") then
 						for tier = 2, 10 do
 							for variant = 1, 20 do
-								entity_name = factionName .. "-" .. name_type[1] .. "-v"..variant.."-t" ..tier.."-rampant"
+								local entity_name = factionName .. "-" .. name_type[1] .. "-v"..variant.."-t" ..tier.."-rampant"
 								local entity = data.raw[name_type[2]][entity_name]
 								if not entity then
 									break
 								end
-								entity.resistances[damageType] = {
-									type = damageType,
-									percent = math.min((tier - 1)*10, 70)
-								}
+								setResistancePercent(entity, damageType, math.min((tier - 1)*10, 70))
 							end	
 						end
 					end	
@@ -237,31 +227,16 @@ function immunityUpdates.setResistanceToUnknownDamageTypes()
 		end	
     end		
 
-	local entity
-    for damageType, _ in pairs(data.raw["damage-type"]) do
+	-- These are prototype arrays, not the runtime resistance dictionary.
+	local dummies = {"targetDummyPlasma-rampant", "targetDummyFire-rampant",
+		"targetDummyPhysical-rampant", "targetDummyLaser-rampant"}
+	for damageType in pairs(data.raw["damage-type"]) do
 		if not knownDamageTypes[damageType] then
-			entity =  data.raw["radar"]["targetDummyPlasma-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-			entity =  data.raw["radar"]["targetDummyFire-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-			entity =  data.raw["radar"]["targetDummyPhysical-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
-			entity =  data.raw["radar"]["targetDummyLaser-rampant"]
-			entity.resistances[damageType] = {
-				type = damageType,
-				percent = 99.99
-			}
+			for _, name in ipairs(dummies) do
+				setResistancePercent(data.raw.radar[name], damageType, 99.99)
+			end
 		end
-	end	
+	end
 end
 
 return immunityUpdates

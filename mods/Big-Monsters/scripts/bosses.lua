@@ -94,7 +94,7 @@ local function tunnel(surface, position)
   surface.create_entity{name='bm-large-tunnel', position=position, force=game.forces.neutral}
 end
 
-function bosses.giant(surface, spawn, players, evo, first, second, third, ultimate)
+function bosses.giant(surface, spawn, players, evo, first, second, third, ultimate, force, explicit)
   local name = giant_name(surface, evo, ultimate)
   local entity = place(surface, spawn, name)
   if not entity then return end
@@ -111,7 +111,7 @@ function bosses.giant(surface, spawn, players, evo, first, second, third, ultima
   track(entity, effect)
   if players > 1 and evo > 0.95 then
     if math.random(1, 2) == 1 then CallFrenzyAttack(surface, first)
-    elseif storage.chances.invasion.chance >= math.random(100) then terrain.invasion(surface, first, players, evo) end
+    elseif storage.chances.invasion.chance >= math.random(100) then terrain.invasion(surface, first, players, evo, force, explicit) end
   end
   if group.valid then group_set_command(group, first, second, third) end
   return entity

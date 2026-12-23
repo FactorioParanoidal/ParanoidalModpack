@@ -8,7 +8,7 @@ local unitGroupUtils = {}
 local mapUtils = require("legacy/libs/MapUtils")
 local constants = require("legacy/libs/Constants")
 local chunkPropertyUtils = require("legacy/libs/ChunkPropertyUtils")
-local config = require("legacy/config")
+require("legacy/config")
 
 -- constants
 

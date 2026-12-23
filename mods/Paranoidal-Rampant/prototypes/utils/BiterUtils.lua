@@ -11,7 +11,7 @@ local particleUtils = require("ParticleUtils")
 local spitter_alternative_attacking_animation_sequence = unitUtils.spitter_alternative_attacking_animation_sequence
 local biter_water_reflection = unitUtils.biter_water_reflection
 local spitter_water_reflection = unitUtils.spitter_water_reflection
-local math3d = require "math3d"	-- + !КДА 2021.11
+require "math3d"	-- + !КДА 2021.11
 -- + !КДА 2021.11
 local fireUtils = require("FireUtils")
 fireUtils.makeAcidFireStream()	
@@ -1447,31 +1447,6 @@ function biterFunctions.makeAlienLootEconomyTables()
     return checkedLoot(lootTables)
 end
 -------
-function biterFunctions.findRange(entity)
-    return entity.attack_parameters.range
-end
-
-local function findKey(key, obj)
-    for k,v in pairs(obj) do
-        if (k == key) and v then
-            return v
-        elseif (type(v) == "table") then
-            local val = findKey(key, v)
-            if val then
-                return val
-            end
-        end
-    end
-end
-
-function biterFunctions.findRunScale(entity)
-    return findKey("scale", entity.run_animation.layers)
-end
-
-function biterFunctions.findTint(entity)
-    return findKey("tint", entity.run_animation.layers)
-end
-
 function biterFunctions.createElectricAttack(attributes, electricBeam, animation)
     return
         {
@@ -1509,7 +1484,6 @@ function biterFunctions.createProjectileAttack(attributes, projectile, animation
 		speed_modifier = 0.8
 	end
 	local rangeModifier = (attributes.attackModifiers and attributes.attackModifiers.range) or 0
- 	local damageModifier = (attributes.attackModifiers and attributes.attackModifiers.damage) or 1
  	speed_modifier = speed_modifier * ((attributes.attackModifiers and attributes.attackModifiers.speedModifier) or 1)
     return {
         type = "projectile",
@@ -1813,19 +1787,6 @@ function biterFunctions.createStreamAttack(attributes, fireAttack, animation)
     }
 
     return attack
-end
-
-function biterFunctions.makeResistance(name, decrease, percentage)
-    local obj = {
-        type = name,
-    }
-    if (decrease ~= 0) then
-        obj.decrease = decrease
-    end
-    if (percentage ~= 0) then
-        obj.percent = percentage
-    end
-    return obj
 end
 
 return biterFunctions

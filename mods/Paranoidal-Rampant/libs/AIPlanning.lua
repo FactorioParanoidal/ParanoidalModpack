@@ -29,10 +29,7 @@ local AI_STATE_ONSLAUGHT = constants.AI_STATE_ONSLAUGHT
 local AI_STATE_SIEGE = constants.AI_STATE_SIEGE
 local AI_STATE_GROWING = constants.AI_STATE_GROWING
 
-local AI_UNIT_REFUND = constants.AI_UNIT_REFUND
-
 local AI_MAX_POINTS = constants.AI_MAX_POINTS
-local AI_POINT_GENERATOR_AMOUNT = constants.AI_POINT_GENERATOR_AMOUNT
 
 local AI_MIN_STATE_DURATION = constants.AI_MIN_STATE_DURATION
 local AI_MAX_STATE_DURATION = constants.AI_MAX_STATE_DURATION
@@ -529,17 +526,9 @@ local function planningMap(map, tick)
 end
 
 local function temperamentPlanner(map)
-    local destroyPlayerBuildings = map.destroyPlayerBuildings
     local lostEnemyUnits = map.lostEnemyUnits
-    local lostEnemyBuilding = map.lostEnemyBuilding
-    local builtEnemyBuilding = map.builtEnemyBuilding
-    local ionCannonBlasts = map.ionCannonBlasts
-    local artilleryBlasts = map.artilleryBlasts
     local activeNests = map.activeNests
     local activeRaidNests = map.activeRaidNests
-
-    local currentTemperament = map.temperamentScore
-    local delta = 0
 	
 	local universe = map.universe
 	

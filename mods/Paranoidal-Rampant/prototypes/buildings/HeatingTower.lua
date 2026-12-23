@@ -1,4 +1,3 @@
-local heating
 local heatingTower = util.table.deepcopy(data.raw["reactor"]["heating-tower"])
 heatingTower.name = "heating-tower-selfpowered"
 heatingTower.energy_source = {type = "void"}

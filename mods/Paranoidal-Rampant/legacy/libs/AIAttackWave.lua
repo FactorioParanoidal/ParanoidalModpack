@@ -24,16 +24,12 @@ local TACTICS = aiBrain.TACTICS
 
 -- constants
 
-local BASE_PHEROMONE = constants.BASE_PHEROMONE
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
-local PLAYER_PHEROMONE = constants.PLAYER_PHEROMONE
 local RESOURCE_PHEROMONE = constants.RESOURCE_PHEROMONE
-local MAX_BASE_DETECTION_PHEROMONES_IN_CHUNK = constants.MAX_BASE_DETECTION_PHEROMONES_IN_CHUNK
 
 local AGGRESSIVE_CAN_ATTACK_WAIT_MAX_DURATION = constants.AGGRESSIVE_CAN_ATTACK_WAIT_MAX_DURATION
 local AGGRESSIVE_CAN_ATTACK_WAIT_MIN_DURATION = constants.AGGRESSIVE_CAN_ATTACK_WAIT_MIN_DURATION
 
-local AI_SQUAD_COST = constants.AI_SQUAD_COST
 local AI_SETTLER_COST = constants.AI_SETTLER_COST
 local AI_VENGENCE_SQUAD_COST = constants.AI_VENGENCE_SQUAD_COST
 local AI_STATE_AGGRESSIVE = constants.AI_STATE_AGGRESSIVE
@@ -82,7 +78,6 @@ local createSquad = unitGroupUtils.createSquad
 local attackWaveScaling = config.attackWaveScaling
 local settlerWaveScaling = config.settlerWaveScaling
 local getAttackWaveMaxSize = config.getAttackWaveMaxSize
-local getDeathGenerator = chunkPropertyUtils.getDeathGenerator
 
 local validSiegeLocation = scoreChunks.validSiegeLocation
 local validSettlerLocation = scoreChunks.validSettlerLocation

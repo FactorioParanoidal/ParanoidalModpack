@@ -39,8 +39,6 @@ data:extend(
 )
 -- - !КДА 2021.11
 
-local attributes = {}
-
 -- acid-splash-purple удалён (Paranoidal): ни один прототип и скрипт на него не ссылался.
 
 local swarmUtils = require("prototypes/SwarmUtils")

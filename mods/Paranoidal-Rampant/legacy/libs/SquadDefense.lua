@@ -10,7 +10,7 @@ local mapUtils = require("legacy/libs/MapUtils")
 local unitGroupUtils = require("legacy/libs/UnitGroupUtils")
 local movementUtils = require("legacy/libs/MovementUtils")
 local chunkPropertyUtils = require("legacy/libs/ChunkPropertyUtils")
-local baseUtils = require("legacy/libs/BaseUtils")
+require("legacy/libs/BaseUtils")
 
 -- constants
 
@@ -25,8 +25,6 @@ local SQUAD_RETREATING = constants.SQUAD_RETREATING
 local COOLDOWN_RETREAT = constants.COOLDOWN_RETREAT
 
 -- imported functions
-
-local findNearbyBase = baseUtils.findNearbyBase
 
 local addSquadToChunk = chunkPropertyUtils.addSquadToChunk
 

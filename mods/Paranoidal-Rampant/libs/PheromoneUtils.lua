@@ -39,7 +39,6 @@ local addVictoryGenerator = chunkPropertyUtils.addVictoryGenerator
 
 local getNeighborChunks = mapUtils.getNeighborChunks
 
-local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 local getEnemySpawnersCount = chunkPropertyUtils.getEnemySpawnersCount
 local getPlayerTurretCount = chunkPropertyUtils.getPlayerTurretCount
 local getPathRating = chunkPropertyUtils.getPathRating
@@ -155,14 +154,9 @@ end
 -- This function has no recursive calls or event-raising engine writes.
 local staticPheromoneScratch = {}
 function pheromoneUtils.processStaticPheromone(map, chunk, parameters)
-    local chunkBase = -MAGIC_MAXIMUM_NUMBER
-	local chunkBaseDetection = -MAGIC_MAXIMUM_NUMBER
-    local chunkResource = -MAGIC_MAXIMUM_NUMBER
-
     local chunkPathRating = getPathRating(map, chunk)
 
     local tempNeighbors = getNeighborChunks(map, chunk.x, chunk.y, parameters and parameters.recursion)
-	local halveIfDecreasing = (parameters and parameters.halveIfDecreasing) or false
 
     local neighbor
     local neighborPass

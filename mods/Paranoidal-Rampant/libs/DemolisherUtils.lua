@@ -83,16 +83,11 @@ end
 
 function demolisherUtils.fearDemolishers(surface_index)
 	local universe = storage.universe
-	
-	local demolisherFeeded = false
-
-	
 	local surface = game.surfaces[surface_index]
 	local map = universe.maps[surface_index]
 	if not map then
 		return
 	end
-	local hunger = 0
 	if map.wildDemolishers then
 		for unit_number, wildDemolisherData in pairs(map.wildDemolishers) do
 			if wildDemolisherData.entity and wildDemolisherData.entity.valid then
@@ -347,7 +342,7 @@ end
 
 --------- prototypes
 function demolisherUtils.makeDemolisherFood()
-	local item_sounds = require("__base__.prototypes.item_sounds")
+	require("__base__.prototypes.item_sounds")
 	local newAmmo = util.table.deepcopy(data.raw["ammo"]["rocket"])
 	newAmmo.name = "demolisher-food-rocket-rampant"
 	newAmmo.icons = {

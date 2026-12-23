@@ -16,7 +16,7 @@
 local aiAttackWave = require("legacy/libs/AIAttackWave")
 local paranoidal_debug = require("legacy/paranoidal-debug-chat")
 local chatNames = require("legacy/libs/ChatNames")
-local aiPredicates = require("legacy/libs/AIPredicates")
+require("legacy/libs/AIPredicates")
 local aiPlanning = require("legacy/libs/AIPlanning")
 local aiBrain = require("legacy/libs/AIBrain")
 local flyerAI = require("legacy/libs/FlyerAI")
@@ -28,7 +28,7 @@ local foreignEnemies = require("legacy/libs/ForeignEnemies")
 local baseUtils = require("legacy/libs/BaseUtils")
 local bitersEnrage = require("legacy/libs/BitersEnrage")
 local biterSupressors = require("legacy/libs/BiterSupressors")
-local config = require("legacy/config")
+require("legacy/config")
 local constants = require("legacy/libs/Constants")
 local chunkProcessor = require("legacy/libs/ChunkProcessor")
 local chunkPropertyUtils = require("legacy/libs/ChunkPropertyUtils")
@@ -41,7 +41,7 @@ local mathUtils = require("legacy/libs/MathUtils")
 local pheromoneUtils = require("legacy/libs/PheromoneUtils")
 local squadAttack = require("legacy/libs/SquadAttack")
 local squadCompression = require("legacy/libs/SquadCompression")
-local squadDefense = require("legacy/libs/SquadDefense")
+require("legacy/libs/SquadDefense")
 local stringUtils = require("legacy/libs/StringUtils")
 local tests = require("legacy/libs/Tests")
 local undergroundAttack = require("legacy/libs/UndergroundAttack")
@@ -57,19 +57,10 @@ require("legacy/remote_interface")
 -- constants
 local BASE_CHANGING_CHANCE = constants.BASE_CHANGING_CHANCE
 
-local AI_SETTLER_COST = constants.AI_SETTLER_COST
-
 local RECOVER_NEST_COST = constants.RECOVER_NEST_COST
 local RECOVER_WORM_COST = constants.RECOVER_WORM_COST
 
-local RETREAT_GRAB_RADIUS = constants.RETREAT_GRAB_RADIUS
-
-local RETREAT_SPAWNER_GRAB_RADIUS = constants.RETREAT_SPAWNER_GRAB_RADIUS
-
 local PROCESS_QUEUE_SIZE = constants.PROCESS_QUEUE_SIZE
-
-local DEFINES_WIRE_TYPE_RED = defines.wire_type.red
-local DEFINES_WIRE_TYPE_GREEN = defines.wire_type.green
 
 local ENERGY_THIEF_CONVERSION_TABLE = constants.ENERGY_THIEF_CONVERSION_TABLE
 local ENERGY_THIEF_LOOKUP = constants.ENERGY_THIEF_LOOKUP
@@ -77,7 +68,6 @@ local ENERGY_THIEF_LOOKUP = constants.ENERGY_THIEF_LOOKUP
 local SURFACE_IGNORED = constants.SURFACE_IGNORED
 local OVERDAMAGEPROTECTION_THRESHOLD = constants.OVERDAMAGEPROTECTION_THRESHOLD
 
-local VANILLA_ENTITIES = constants.VANILLA_ENTITIES
 -- imported functions
 
 local processSupression = biterSupressors.processSupression
@@ -85,15 +75,12 @@ local biterSupressionType = biterSupressors.supressionType
 
 local isRampantSetting = stringUtils.isRampantSetting
 
-local canMigrate = aiPredicates.canMigrate
-
 local convertTypeToDrainCrystal = unitUtils.convertTypeToDrainCrystal
 
 local squadDispatch = squadAttack.squadDispatch
 local processDecompressQueue = squadCompression.processDecompressQueue
 local nonRampantCompressedSquads = squadCompression.nonRampantCompressedSquads
 local removeOneTickImmunity = squadCompression.removeOneTickImmunity
-local onUnitPreKilled = squadCompression.onUnitPreKilled
 
 local createUndergroudAttack = undergroundAttack.createUndergroudAttack
 local enrageBitersInRange = bitersEnrage.enrageBitersInRange
@@ -151,10 +138,6 @@ local findNearbyBase = baseUtils.findNearbyBase
 
 local processActiveNests = mapProcessor.processActiveNests
 
-local getDeathGenerator = chunkPropertyUtils.getDeathGenerator
-
-local retreatUnits = squadDefense.retreatUnits
-
 local accountPlayerEntity = chunkUtils.accountPlayerEntity
 local unregisterEnemyBaseStructure = chunkUtils.unregisterEnemyBaseStructure
 local registerEnemyBaseStructure = chunkUtils.registerEnemyBaseStructure
@@ -172,15 +155,10 @@ local rebuildNativeTables = baseUtils.rebuildNativeTables
 
 local mRandom = math.random
 
-local tRemove = table.remove
-
 local sFind = string.find
-local sSub = string.sub
-local ShowNewBaseAligments = baseUtils.ShowNewBaseAligments
 local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
 
 local mMax = math.max
-local mMin = math.min
 
 -- local references to global
 
@@ -1310,28 +1288,10 @@ targetDummyArray["targetDummyFire-rampant"] = true
 targetDummyArray["targetDummyPhysical-rampant"] = true
 targetDummyArray["targetDummyLaser-rampant"] = true
 
-local protectedAreaUnitsQuery = {
-        position = nil,
-        radius = 6,
-        force = "enemy",
-        type={"unit"}
-        }
-
 local function onSectorScanned(event)
     local entity = event.radar
     if entity.valid then
         if targetDummyArray[entity.name] then
-            -- canceled since 1.5.0
-            -- if entity.name == "targetDummyPlasma-rampant" then
-                -- protectedAreaUnitsQuery.position = entity.position
-                -- local protectedEntities = entity.surface.find_entities_filtered(protectedAreaUnitsQuery)
-                -- for i = 1, #protectedEntities do
-                    -- local protectedEntity = protectedEntities[i]
-                    -- protectedEntity.destructible = false
-                    -- universe.protectedUnits[protectedEntity.unit_number] = {entity = protectedEntity, tick = game.tick + 120}
-                    -- --game.print("tick:"..game.tick.. " add protection to "..universe.protectedUnits[protectedEntity.unit_number].tick)
-                -- end
-            -- end
             entity.damage(3000, "neutral")
         elseif hasSpaceAgeMod and biterSupressionType(entity.name) then
             processSupression(entity)
@@ -2430,19 +2390,6 @@ local function rampantForceMutations(event)
 end
 
 commands.add_command('rampantForceMutations', "", rampantForceMutations)
-
-local function rampantCreateCompressedBiter(event)
-    local newEntity = game.players[event.player_index].surface.create_entity({
-        name = "small-biter",
-        position = {0, 0}
-        })
-    if newEntity then
-        local compressedUnits = universe.compressedUnits
-        compressedUnits[newEntity.unit_number] = {count = 10, entity = newEntity}
-    end
-
-end
---commands.add_command('rampantCreateCompressedBiter', "", rampantCreateCompressedBiter)
 
 local function resetResourceSeetlerTick(event)
     local player = event.player_index and game.get_player(event.player_index)

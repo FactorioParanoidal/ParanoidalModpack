@@ -1,7 +1,14 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
+  Bugfixes:
+    - Count only known enemy nests on Nauvis, including early Bob variants. Stage the replacement before deleting a donor and reconcile deaths, clones and silent destruction by unit number.
+    - Preserve mixed basic flags and the randomized map order, handle repeated remote unlocks and avoid choosing locked factions by population.
+    - Discard pending artifact radar strips from before a surface clear without rescheduling other surfaces or marking newly placed items.
+  Optimizations:
+    - Index territory flags in local spatial buckets and advance the saved radar FIFO by cursor. Skip enemy handlers and population scans under external enemy management.
   Compatibility:
     - Paranoidal: the Rampant new enemies check (stop_all) follows the rename of RampantFixed to Paranoidal-Rampant.
+    - Paranoidal: refresh the artifact radar reverse recipe with Recycler, not Quality.
   Locale:
     - Paranoidal: corrected the Russian names of the purple and small purple alien artifacts.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.

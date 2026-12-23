@@ -23,7 +23,6 @@ local foreignEnemies = require("ForeignEnemies")
 
 -- constants
 
-local DURATION_ACTIVE_NEST_DIVIDER = constants.DURATION_ACTIVE_NEST_DIVIDER
 local DURATION_ACTIVE_NEST = constants.DURATION_ACTIVE_NEST
 
 local PROCESS_QUEUE_SIZE = constants.PROCESS_QUEUE_SIZE
@@ -41,7 +40,6 @@ local CHUNK_TICK = constants.CHUNK_TICK
 
 local PROCESS_STATIC_QUEUE_SIZE = constants.PROCESS_STATIC_QUEUE_SIZE
 
-local AI_VENGENCE_SQUAD_COST = constants.AI_VENGENCE_SQUAD_COST
 local AI_STATE_AGGRESSIVE = constants.AI_STATE_AGGRESSIVE
 
 local AI_STATE_PEACEFUL = constants.AI_STATE_PEACEFUL
@@ -62,7 +60,6 @@ local BASE_PROCESS_INTERVAL = constants.BASE_PROCESS_INTERVAL
 local processStaticPheromone = pheromoneUtils.processStaticPheromone
 local processPheromone = pheromoneUtils.processPheromone
 
-local getDeathGenerator = chunkPropertyUtils.getDeathGenerator
 local processBase = baseUtils.processBase
 
 local processNestActiveness = chunkPropertyUtils.processNestActiveness
@@ -85,11 +82,7 @@ local registerEnemyBaseStructure = chunkUtils.registerEnemyBaseStructure
 local getNestCount = chunkPropertyUtils.getNestCount
 local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 local getNestActiveness = chunkPropertyUtils.getNestActiveness
-local getNestActiveTick = chunkPropertyUtils.getNestActiveTick
-local setNestActiveTick = chunkPropertyUtils.setNestActiveTick
-
 local getRaidNestActiveness = chunkPropertyUtils.getRaidNestActiveness
-local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
 
 local squadDecompress = squadCompression.squadDecompress
 
@@ -817,7 +810,6 @@ local isForeign = foreignEnemies.isForeign
 local sFind = string.find
 -- growType = 0 - center
 local function growChunk(map, base, chunk, growType)
-	local growCenter
 	if growType == 0 then
 		local universe = map.universe
 		local area = querySpawners.area

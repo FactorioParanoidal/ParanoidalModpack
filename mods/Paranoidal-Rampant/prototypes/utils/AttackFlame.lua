@@ -13,14 +13,13 @@ local stickerUtils = require("StickerUtils")
 local makeStream = streamUtils.makeStream
 local makeFire = fireUtils.makeFire
 local makeSticker = stickerUtils.makeSticker
-local makeSpreadEffect = fireUtils.makeSpreadEffect
 local makeSpreadOnceEffect = fireUtils.makeSpreadOnceEffect
 
 -- module code
 
 function attackFlame.createAttackFlame(attributes)
 
-    local spawnEntityName = makeSpreadOnceEffect({		--makeSpreadEffect({
+    local spawnEntityName = makeSpreadOnceEffect({
             name = attributes.name,
             tint2 = attributes.tint2,
             fireDamagePerTick = attributes.fireDamagePerTick,

@@ -6,8 +6,6 @@ local GUI_Elements = {}
 local tests = require("libs/Tests")
 local addDebugButton = tests.addDebugButton
 local onDebugElementClick = tests.onDebugElementClick
-local debug_onUnitDamaged = tests.debug_onUnitDamaged
-local in_debug_list = tests.in_debug_list
 
 local constants = require("libs/Constants")
 local aiPredicates = require("libs/AIPredicates")

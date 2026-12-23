@@ -15,15 +15,11 @@ local isForeign = foreignEnemies.isForeign
 
 
 local PLAYER_PHEROMONE = constants.PLAYER_PHEROMONE
-local BASE_PHEROMONE = constants.BASE_PHEROMONE
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
 local PLAYER_PHEROMONE_GENERATOR_AMOUNT = constants.PLAYER_PHEROMONE_GENERATOR_AMOUNT
 
-local getChunkByXY = mapUtils.getChunkByXY
 local getChunkByPosition =  mapUtils.getChunkByPosition
 local positionToChunkXY = mapUtils.positionToChunkXY
-
-local euclideanDistancePoints = mathUtils.euclideanDistancePoints
 
 local mCeil = math.ceil
 local mMax = math.max
@@ -512,7 +508,6 @@ local function squadCompress(map, squad, snapshot)
 	end	
 
     local surface = map.surface
-    local position
     local groupPosition = group.position
     local x, y = positionToChunkXY(groupPosition)
 	
@@ -529,7 +524,6 @@ local function squadCompress(map, squad, snapshot)
 	local compressedUnits = map.universe.compressedUnits
 	local compressedUnit	
 	local compressedMembers = {}
-	local unitsCounter = 0
 	
     local members = snapshot or group.members
 	local champions = championUnits(map.universe)
@@ -688,7 +682,6 @@ local function squadSmoothCompress(map, squad, compressedSize, snapshot)
 		end	
 		
 		local unitsCounted = 0
-		local stacksCreated = 0
 		for i = #entities, 1, -1 do
 			local entity = entities[i]
 			local stackSize = mCeil((compressData.count - unitsCounted) / i)

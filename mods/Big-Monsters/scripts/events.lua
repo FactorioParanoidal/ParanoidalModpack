@@ -58,9 +58,9 @@ local function corner(surface, force, home, id)
   return first, second, spawn
 end
 
-local function ground_event(id, surface, force, target, players, evo, disclose)
+local function ground_event(id, surface, force, target, players, evo, disclose, explicit)
   if id == 'invasion' then
-    terrain.invasion(surface, target, players, evo)
+    terrain.invasion(surface, target, players, evo, force, explicit)
     alerts.send(force, 'bm-txt-invasion', 1, disclose and surface or nil, disclose and target or nil)
     if storage.show_cameras then CreateCameraForForce(force, target, surface, nil, nil, 120, 0.15) end
   elseif id == 'volcano' then
@@ -70,27 +70,27 @@ local function ground_event(id, surface, force, target, players, evo, disclose)
   end
 end
 
-local function mobile_event(id, surface, force, spawn, players, evo, first, second, home)
+local function mobile_event(id, surface, force, spawn, players, evo, first, second, home, explicit)
   if not spawn then return end
   if id == 'soldiers' then
     alerts.entity(force, 'bm-txt-human_soldiers', 2, bosses.squad(surface, spawn, players, evo, first, second, home))
   elseif id == 'gleba_invaders' then
     terrain.pod(surface, spawn, force, evo)
   elseif id == 'biterzilla' or id == 'ultimate_boss' then
-    local entity = bosses.giant(surface, spawn, players, evo, first, second, home, id == 'ultimate_boss')
+    local entity = bosses.giant(surface, spawn, players, evo, first, second, home, id == 'ultimate_boss', force, explicit)
     alerts.entity(force, messages[id], 3, entity)
   else
     alerts.entity(force, messages[id], 3, bosses[id](surface, spawn, evo))
   end
 end
 
-local function at_position(id, surface, force, pos, players)
+local function at_position(id, surface, force, pos, players, selected_evo)
   if id == 'swarm' then
     CallFrenzyAttack(surface, pos)
     alerts.send(force, 'bm-txt-swarm')
     return
   end
-  local evo = get_evo_here(surface)
+  local evo = selected_evo or get_evo_here(surface)
   if terrain_events[id] then
     local radius = id == 'invasion' and 60 or 50
     local target = surface.find_non_colliding_position('rocket-silo', get_random_pos_near(pos, 150), radius, 1)
@@ -137,9 +137,9 @@ local function for_surface(surface, requested, force_name, explicit)
           attacks[#attacks+1] = {surface=surface, target=first, force=force, explicit=explicit}
           alerts.send(force, 'bm-txt-swarm', 1, surface, first)
         elseif terrain_events[id] then
-          ground_event(id, surface, force, second, players, evo, true)
+          ground_event(id, surface, force, second, players, evo, true, explicit)
         else
-          mobile_event(id, surface, force, spawn, players, evo, first, second, home)
+          mobile_event(id, surface, force, spawn, players, evo, first, second, home, explicit)
         end
       end
     end
@@ -169,7 +169,7 @@ end
 -- The optional scalar is only a wake-up hint: old unsorted arrays need no migration.
 function events.wave(tick)
   local queue = storage.next_wave
-  if #queue == 0 or (storage.bm_wave_due and tick <= storage.bm_wave_due) then return end
+  if #queue == 0 or (storage.bm_wave_due and tick < storage.bm_wave_due) then return end
   local index, due, next_due
   for i, wave in ipairs(queue) do
     if not due or wave.tick < due then
@@ -178,7 +178,7 @@ function events.wave(tick)
       next_due = wave.tick
     end
   end
-  if tick <= due then storage.bm_wave_due = due; return end
+  if tick < due then storage.bm_wave_due = due; return end
   local wave = table.remove(queue, index)
   storage.bm_wave_due = next_due
   if wave.event_name ~= 'swarm' then return end
@@ -186,8 +186,7 @@ function events.wave(tick)
   for _, attack in ipairs(wave.attacks) do
     local surface, force = attack.surface, attack.force
     -- Older records have no force. They retain the original location gate.
-    if surface and surface.valid and (not force or (force.valid and in_list(storage.player_forces, force.name)))
-        and (attack.explicit or in_list(storage.surfaces, surface.name)) then
+    if policy.accepts_queued(surface, force, attack.explicit) then
       local key = surface.index
       if allowed[key] == nil then allowed[key] = not policy.suppressed(surface) end
       if allowed[key] then CallFrenzyAttack(surface, attack.target, attack.limit, attack.multiplier) end
@@ -227,7 +226,7 @@ function events.silos(requested)
   if not policy.supports(requested) then return end
   local silos = storage.rocket_silos
   compact(silos)
-  local selection, players = {}, {}
+  local selection, levels, players = {}, {}, {}
   for i = #silos, 1, -1 do
     local silo = silos[i]
     if silo.valid then
@@ -240,11 +239,12 @@ function events.silos(requested)
         if count > 0 then
           local id = selection[surface.index]
           if id == nil then
-            id = requested or policy.pick(surface) or false
+            id = requested
+            if not id then id, levels[surface.index] = policy.pick(surface) end
             if id and policy.suppressed(surface) then id = false end
-            selection[surface.index] = id
+            selection[surface.index] = id or false
           end
-          if id then at_position(id, surface, force, silo.position, count) end
+          if id then at_position(id, surface, force, silo.position, count, levels[surface.index]) end
         end
       end
     end
@@ -267,20 +267,20 @@ function events.mined(event)
   if not (player and player.valid) then return end
   local surface, force = tree.surface, player.force
   if not policy.registered(surface, force) or math.random() >= storage.tree_events_chance then return end
-  local id = policy.pick(surface, tree_exclude)
+  local id, evo = policy.pick(surface, tree_exclude)
   if id and not policy.suppressed(surface) then
-    at_position(id, surface, force, tree.position, math.max(1, count_players_on_surface(surface, force)))
+    at_position(id, surface, force, tree.position, math.max(1, count_players_on_surface(surface, force)), evo)
   end
 end
 
 function events.minute(event)
   local tick = event.tick
   compact(storage.other_enemies)
-  if storage.days > 0 and storage.next_event < tick then
+  if storage.days > 0 and storage.next_event <= tick then
     events.create()
     storage.next_event = tick + storage.days*(7 + math.random(-2,2))*3600
   end
-  if storage.days > 0 and storage.enable_silo_attack and storage.next_silo_event < tick then
+  if storage.days > 0 and storage.enable_silo_attack and storage.next_silo_event <= tick then
     events.silos()
     storage.next_silo_event = tick + storage.days*(7 + math.random(-4,-2))*3600
   else

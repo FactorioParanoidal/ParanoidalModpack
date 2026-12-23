@@ -1,11 +1,18 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.2
+  Bugfixes:
+    - Apply the existing piercing resistance of all five mother, energy and strong biterzilla tiers and the volcano even when Bob registers the damage type later. Preserve existing resistance entries.
+    - Close raid cameras when a player leaves the force so they cannot chart locations for another team.
+    - Respect registered forces and surfaces throughout delayed invasions. Retain the explicit remote surface exception.
+    - Process waves and raids at an aligned deadline, not one polling interval later. Preserve the selected planetary evolution for tree and silo events.
+    - Recover missing rocket silo sites at configuration changes without a new construction attack.
   Changes:
     - Paranoidal: build giant variants and their remains from the same family definitions. Keep level markers, distinct attacks and the event-only placement of worms. Prepare optional armoured units before assembling the boss spawn table.
     - Allow the first enemy Spidertron launcher to take the configured small nuclear rockets without changing player weapons. Apply the damage setting to the electric pulse.
   Features:
     - Paranoidal: mirror enabled team event warnings into fully isolated Blueprint Sandboxes without changing event selection or when monsters spawn.
   Locale:
+    - Removed obsolete Polish brutal biter setting labels and Brazilian Portuguese labels for retired event switches.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Clarified setting tooltips against current code, corrected units, conditions and default labels, and added contextual images; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.

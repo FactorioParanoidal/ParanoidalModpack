@@ -18,7 +18,7 @@
 local aiPlanning = require("legacy/libs/AIPlanning")
 local aiPredicates = require("legacy/libs/AIPredicates")
 local peacefulMap = require("legacy/libs/PeacefulMap")
-local baseUtils = require("legacy/libs/BaseUtils")
+require("legacy/libs/BaseUtils")
 local chunkPropertyUtils = require("legacy/libs/ChunkPropertyUtils")
 local constants = require("legacy/libs/Constants")
 local mapProcessor = require("legacy/libs/MapProcessor")

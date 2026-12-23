@@ -22,10 +22,6 @@ local mAbs = math.abs
 
 -- module code
 
-function mathUtils.roundToFloor(number, multiple)
-    return mFloor(number / multiple) * multiple
-end
-
 function mathUtils.roundToNearest(number, multiple)
     local num = number + (multiple * 0.5)
     return num - (num % multiple)
@@ -37,36 +33,8 @@ function mathUtils.randomTickEvent(tick, low, high)
     return tick + mathUtils.roundToNearest(TICKS_A_MINUTE * minutesToTick, 1)
 end
 
-function mathUtils.distort(xorRandom, num, stdDev, min, max)
-    local amin = min or num * 0.70
-    local amax = max or num * 1.30
-    local sd = stdDev or 0.17
-    if (num < 0) then
-        local t = amin
-        amin = amax
-        amax = t
-    end
-    return mathUtils.roundToNearest(mathUtils.gaussianRandomRangeRG(num, num * sd, amin, amax, xorRandom), 0.01)
-end
-
 function mathUtils.linearInterpolation(percent, min, max)
     return ((max - min) * percent) + min
-end
-
-function mathUtils.xorRandom(state)
-    local xor = bit32.bxor
-    local lshift = bit32.lshift
-    local rshift = bit32.rshift
-
-    state = state + 21594771
-
-    return function()
-        state = xor(state, lshift(state, 13))
-        state = xor(state, rshift(state, 17))
-        state = xor(state, lshift(state, 5))
-        state = state % 2147483647
-        return state * 4.65661287525e-10
-    end
 end
 
 -- Keep Rampant's log10 spread and draw order. Bound both rejection loops:
@@ -118,12 +86,6 @@ function mathUtils.mahattenDistancePoints(x1, y1, x2, y2)
     local xs = x1 - x2
     local ys = y1 - y2
     return mAbs(xs + ys)
-end
-
-function mathUtils.euclideanDistanceArray(p1, p2)
-    local xs = p1[1] - p2[1]
-    local ys = p1[2] - p2[2]
-    return ((xs * xs) + (ys * ys)) ^ 0.5
 end
 
 function mathUtils.distortPosition(position, size)

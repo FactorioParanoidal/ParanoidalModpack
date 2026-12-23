@@ -1,38 +1,6 @@
 local vanillaBuildings = require("prototypes/buildings/UpdatesVanilla")
 local immunityUpdates = require("prototypes/utils/UpdateImmunities")	
 
-
--- if settings.startup["rampantFixed--removeBloodParticles"].value then
-    -- local explosions = data.raw["explosion"]
-
-    -- for k,v in pairs(explosions) do
-        -- if string.find(k, "blood") then
-            -- v["created_effect"] = nil
-        -- end
-    -- end
--- end
-
---------- assign flying_layer to projectiles
-local function table_contains(table, check)
-  for k,v in pairs(table) do if v == check then return true end end
-  return false
-end
-
--- local collision_mask_util_extended = require("collision-mask-util-extended/data/collision-mask-util-extended")		
--- flying_layer = collision_mask_util_extended.get_make_named_collision_mask("flying-layer")
-
--- for _, prototype in pairs(data.raw.projectile) do	
-	-- if prototype.collision_box then
-		-- if not prototype.hit_collision_mask then
-			-- prototype.hit_collision_mask = collision_mask_util_extended.get_default_hit_mask("projectile")
-		-- else
-			-- if not table_contains(prototype.hit_collision_mask, flying_layer) then
-			  -- table.insert(prototype.hit_collision_mask, flying_layer)
-			-- end		
-		-- end
-	-- end	
--- end
-
 if settings.startup["rampantFixed--newEnemies"].value then
 	if data.raw["damage-type"]["bob-plasma"] then
 		immunityUpdates.setPlasmaImmunities()

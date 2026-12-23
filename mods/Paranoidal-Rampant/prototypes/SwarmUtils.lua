@@ -20,7 +20,6 @@ local mathUtils = require("__Paranoidal-Rampant__/libs/MathUtils")
 
 -- imported functions
 
-local roundToNearest = mathUtils.roundToNearest
 
 local mMax = math.max
 local mMin = math.min
@@ -28,7 +27,6 @@ local mFloor = math.floor
 
 local deepcopy = util.table.deepcopy
 
-local TIER_UPGRADE_SET_10 = constants.TIER_UPGRADE_SET_10
 -- + !КДА 2021.11
 local TIER_UPGRADE_SET_10_AS_IS = constants.TIER_UPGRADE_SET_10_AS_IS
 local OVERDAMAGEPROTECTION_THRESHOLD = constants.OVERDAMAGEPROTECTION_THRESHOLD
@@ -52,7 +50,6 @@ local function recalculateTableForEffectiveLevel(attributeTable, tierSet, precis
 end
 -- - !КДА 2021.11
 
-local biter_attack_animation = unitUtils.biter_attack_animation
 
 local createProjectileAttack = biterUtils.createProjectileAttack
 local createCapsuleProjectile = droneUtils.createCapsuleProjectile
@@ -83,7 +80,6 @@ local createSuicideAttack = biterUtils.createSuicideAttack
 local createAttackFlame = attackFlame.createAttackFlame
 local createStreamAttack = biterUtils.createStreamAttack
 
-local gaussianRandomRangeRG = mathUtils.gaussianRandomRangeRG
 
 local makeBloodFountains = particleUtils.makeBloodFountains
 
@@ -473,20 +469,6 @@ wormAttributeNumeric["fireDecrease"] = calculateValuesForLevels(wormAttributeNum
 wormAttributeNumeric["health"] = calculateValuesForLevels(wormAttributeNumeric["health"], TIER_UPGRADE_SET_10_AS_IS, 0)
 wormAttributeNumeric["healing"] = calculateValuesForLevels(wormAttributeNumeric["healing"], TIER_UPGRADE_SET_10_AS_IS, 4)
 
-local propTables10 = {
-     {{0, 1}, {0.27, 0.0}},
-    {{0.15, 1}, {0.38, 0.0}},
-    {{0.27, 1}, {0.47, 0.0}},
-    {{0.38, 1}, {0.56, 0.0}},
-    {{0.47, 1}, {0.65, 0.0}},
-    {{0.56, 1}, {0.74, 0.0}},
-    {{0.65, 1}, {0.82, 0.0}},
-    {{0.74, 1}, {0.91, 0.0}},
-    {{0.82, 1}, {1, 0.0}},
-    {{0.91, 1}, {1, 1.0}}
-	}	
-
-
 -- Flyers never spawn below this evolution, whatever their unit level (Paranoidal).
 local FLYER_MIN_EVOLUTION = 0.1
 
@@ -557,9 +539,6 @@ end
 
 local function unitSetToHiveProbabilityTable(unitSet, unitWeights)		-- +1 lvl
     local result = {}
-	local tierEnd = settings.startup["rampantFixed--tierEnd"].value
-	local evoOffset = mMax(tierEnd-5, 0)*0.02
-	
     fillUnitTable(result, unitSet, 1, {{0, 1}, {0.15, 0.0}}, unitWeights)
     fillUnitTable(result, unitSet, 2, {{0.00, 0}, {0.15, 0.5}, {0.27, 0.0}}, unitWeights)
     fillUnitTable(result, unitSet, 3, {{0.15, 0}, {0.27, 0.5}, {0.38, 0.0}}, unitWeights)
@@ -1002,7 +981,6 @@ local function fillEntityTemplate(entity)
                         end
 					elseif (attribute[1] == "spawnOnDestroyed") then	-- + !2022.10
  						local spawnLevel = entity.effectiveLevel + (attribute[3] or 0)	-- be careful: same unit and attribute[3]=0  ==> infinite respawn
-						local entity_name
 						if (spawnLevel<1) and (entity.effectiveLevel > 1) then
 							spawnLevel = 1
 						end
@@ -1322,7 +1300,6 @@ function swarmUtils.buildUnits(template, dyingEffects)
     local variations = settings.startup["rampantFixed--newEnemyVariations"].value
 
     for tier=1, 10 do
-		--local effectiveLevel = TIER_UPGRADE_SET_10[tier]
         local effectiveLevel = tier	-- + !КДА 2021.11
 		local result = {}
 

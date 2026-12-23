@@ -219,20 +219,19 @@
 	
 	
 	
-if data.raw["damage-type"]["bob-pierce"] then	
-local pierce_resistance = 
-    {
-        type = "bob-pierce",
-        decrease = 15,
-        percent = 90,
-    }
-local pierce_resistance100 = 
-    {
-        type = "bob-pierce",
-        percent = 100,
-    }
-table.insert(energy_resistances,pierce_resistance)	
-table.insert(strong_resistances,pierce_resistance)
-table.insert(acidweak_resistances,pierce_resistance)
-table.insert(volcano_resistances,pierce_resistance100)
+-- A provider may load before or after this mod. Keep the early templates for
+-- consumers of the family helpers and use the same rule for late registration.
+local function add_pierce(resistances, volcano)
+    if not data.raw["damage-type"]["bob-pierce"] then return end
+    for _, row in pairs(resistances) do
+        if row.type == "bob-pierce" then return end
+    end
+    resistances[#resistances + 1] = volcano and {type = "bob-pierce", percent = 100}
+        or {type = "bob-pierce", decrease = 15, percent = 90}
 end
+
+add_pierce(energy_resistances)
+add_pierce(strong_resistances)
+add_pierce(acidweak_resistances)
+add_pierce(volcano_resistances, true)
+return add_pierce

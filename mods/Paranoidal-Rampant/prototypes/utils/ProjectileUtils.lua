@@ -29,8 +29,6 @@ animation_default.shadow =
 }
 
 function projectileUtils.makeClusterProjectile(attributes, attack)
-   local n = attributes.name .. "-clusterProjectile-rampant"
-	local speedModifier = 0.75
 	local scaleModifier = 1.5
     local n = attributes.name .. "-projectile-rampant"
 

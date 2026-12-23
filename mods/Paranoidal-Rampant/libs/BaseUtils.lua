@@ -30,22 +30,14 @@ local GLOBAL_EVOLVE_COOLDOWN = constants.GLOBAL_EVOLVE_COOLDOWN
 
 local FACTION_SET = constants.FACTION_SET
 
-local BASE_DEADZONE_TTL = constants.BASE_DEADZONE_TTL
-
-local BASE_AI_MIN_STATE_DURATION = constants.BASE_AI_MIN_STATE_DURATION
-local BASE_AI_MAX_STATE_DURATION = constants.BASE_AI_MAX_STATE_DURATION
-
 local HIVE_BUILDINGS_COST = constants.HIVE_BUILDINGS_COST
 
 local BASE_DISTANCE_THRESHOLD = constants.BASE_DISTANCE_THRESHOLD
 local BASE_DISTANCE_LEVEL_BONUS = constants.BASE_DISTANCE_LEVEL_BONUS
 local BASE_DISTANCE_TO_EVO_INDEX = constants.BASE_DISTANCE_TO_EVO_INDEX
 
-local BASE_COLLECTION_THRESHOLD = constants.BASE_COLLECTION_THRESHOLD
-
 local CHUNK_SIZE = constants.CHUNK_SIZE
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
-local RAIDING_MINIMUM_BASE_THRESHOLD = constants.RAIDING_MINIMUM_BASE_THRESHOLD
 
 local highEvo = constants.highEvo
 local growPheromones_min = constants.growPheromones_min
@@ -53,7 +45,6 @@ local growPheromones_max = constants.growPheromones_max
 
 -- imported functions
 
-local randomTickEvent = mathUtils.randomTickEvent
 local euclideanDistancePoints = mathUtils.euclideanDistancePoints
 
 local getChunkByPosition = mapUtils.getChunkByPosition
@@ -66,7 +57,6 @@ local mFloor = math.floor
 
 local mMin = math.min
 local mMax = math.max
-local distort = mathUtils.distort
 
 local getChunkBase = chunkPropertyUtils.getChunkBase
 local setChunkBase = chunkPropertyUtils.setChunkBase
@@ -74,7 +64,6 @@ local getResourceGenerator = chunkPropertyUtils.getResourceGenerator
 local getNestCount = chunkPropertyUtils.getNestCount
 local getHiveCount = chunkPropertyUtils.getHiveCount
 local getTurretCount = chunkPropertyUtils.getTurretCount
-local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 local getNestActiveness = chunkPropertyUtils.getNestActiveness
 
 local next = next
@@ -102,10 +91,6 @@ local function evoToTierNorandom(universe, evolutionFactor, gameTick)
         end
     end
     return mMax(tier, tierByTime)
-end
-
-function baseUtils.evoToTier(universe, evolutionFactor, gameTick)
-	return evoToTierNorandom(universe, evolutionFactor, gameTick)
 end
 
 local evoToBuildingLvl = {}
@@ -269,7 +254,6 @@ local function findBaseMutations(map, targetEvolution, targetTier, mutationCount
 			roll = mRandom()*ratesSum
 		end	
 		for faction, rate in pairs(filteredAligments) do
-			local alignment = alignments[i]
 			roll = roll - filteredAligments[faction]
 			if (roll <= 0) then
 				if mutationRates and mutationRates[u] then
@@ -497,7 +481,6 @@ local function findEntityUpgrade(faction, originalEntity, map, evolve, entityTyp
 end
 
 local function findBaseInitialAlignment(map, evoIndex)
-    local dev = evoIndex * 0.3
 	local evoTop = evoIndex
 
     local result
@@ -793,14 +776,6 @@ local function replaceDeletedFactions(baseAlignment, map)
 	end
 end
 
-local function baseAlignmentAsString(baseAlignment)
-	local baseAlignmentAsString = ""
-	for faction, rate in pairs(baseAlignment) do
-		baseAlignmentAsString = baseAlignmentAsString..faction.."="..rate.."%, "
-	end
-	return baseAlignmentAsString
-end
-
 -- base.baseAlignment{troll = 0.7, acid = .3}
 -- upgradeType = 0 - change rates: instant changes (changing base.alignment)
 --	1 - change rates, allow change lowest rated faction: instant changes 
@@ -816,14 +791,7 @@ local function upgradeBase(map, base, upgradeType)
 	else
 		oldAlignment = base.alignment
 	end
-	local baseAlignment = base.alignment
 	local baseTier = base.tier
-	-- debug
-	-- local alignmentStr = ""
-	-- for faction, rate in pairs(oldAlignment) do
-		-- alignmentStr = alignmentStr .. faction .. ": "..rate.."," 
-	-- end
-	--
 	if (upgradeType == 0) or (upgradeType == 1) then		-- not used since v1.3. So, mistakes possible
 		local factions = {}
 		local factionTotal = 0
@@ -1047,7 +1015,6 @@ function baseUtils.changeEntityAndUpdateDynamicRates(entity, dynamicRates, map, 
 	if not oldFaction then		
 		return nil
 	end
-	local dynamicRatesTable = dynamicRates.dynamicRatesTable
 	if (dynamicRates.dynamicRatesTable.dynamicRate[oldFaction] or 0)>0 then
 		return nil
 	end

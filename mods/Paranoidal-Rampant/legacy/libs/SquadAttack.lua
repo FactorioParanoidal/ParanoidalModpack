@@ -26,12 +26,10 @@ local foreignEnemies = require("legacy/libs/ForeignEnemies")
 local PLAYER_PHEROMONE = constants.PLAYER_PHEROMONE
 local BASE_PHEROMONE = constants.BASE_PHEROMONE
 local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
-local RESOURCE_PHEROMONE = constants.RESOURCE_PHEROMONE
 local PLAYER_PHEROMONE_GENERATOR_AMOUNT = constants.PLAYER_PHEROMONE_GENERATOR_AMOUNT
 local MAX_BASE_DETECTION_PHEROMONES_IN_CHUNK = constants.MAX_BASE_DETECTION_PHEROMONES_IN_CHUNK
 
 
-local TEN_DEATH_PHEROMONE_GENERATOR_AMOUNT = constants.TEN_DEATH_PHEROMONE_GENERATOR_AMOUNT
 local FIVE_DEATH_PHEROMONE_GENERATOR_AMOUNT = constants.FIVE_DEATH_PHEROMONE_GENERATOR_AMOUNT
 local SQUAD_PATH_DEATH_PHEROMONE_GENERATOR_AMOUNT = constants.SQUAD_PATH_DEATH_PHEROMONE_GENERATOR_AMOUNT
 
@@ -43,7 +41,6 @@ local SQUAD_SETTLING = constants.SQUAD_SETTLING
 local SQUAD_GUARDING = constants.SQUAD_GUARDING
 local SQUAD_RETREATING = constants.SQUAD_RETREATING
 
-local AI_STATE_SIEGE = constants.AI_STATE_SIEGE
 
 local PLAYER_PHEROMONE_MULTIPLER = constants.PLAYER_PHEROMONE_MULTIPLER
 
@@ -100,7 +97,6 @@ local clearComresseData = squadCompression.clearComresseData
 local championUnits = unitUtils.championUnits
 local isForeign = foreignEnemies.isForeign
 
-local mCeil = math.ceil
 local mSqrt = math.sqrt
 local mRandom = math.random
 
@@ -113,7 +109,6 @@ local function settleHere(map, group, squad, dontDistract)
         return
     end
     local universe = map.universe
-    local targetPosition = universe.position
     local surface = map.surface
     --------- purple cloud
     local targetPosition = universe.position

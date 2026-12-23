@@ -45,6 +45,13 @@ function policy.registered(surface, force)
     and in_list(storage.surfaces, surface.name) and in_list(storage.player_forces, force.name)
 end
 
+-- A named remote event may target a surface outside the regular registry.
+-- Never extend that exception to the affected force or to a deleted surface.
+function policy.accepts_queued(surface, force, explicit)
+  return surface and surface.valid and (explicit or in_list(storage.surfaces, surface.name))
+    and (not force or (force.valid and in_list(storage.player_forces, force.name)))
+end
+
 local function roll(chance)
   -- The saucer is a double-setting; don't silently round 0.9% to zero.
   if chance % 1 ~= 0 then return math.random() < chance/100 end

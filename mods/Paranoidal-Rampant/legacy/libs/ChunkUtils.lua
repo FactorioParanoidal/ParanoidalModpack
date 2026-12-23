@@ -16,9 +16,6 @@ local foreignEnemies = require("legacy/libs/ForeignEnemies")
 
 local HIVE_BUILDINGS_TYPES = constants.HIVE_BUILDINGS_TYPES
 
-local DEFINES_WIRE_TYPE_RED = defines.wire_type.red
-local DEFINES_WIRE_TYPE_GREEN = defines.wire_type.green
-
 local CHUNK_PASS_THRESHOLD = constants.CHUNK_PASS_THRESHOLD
 
 local AI_STATE_ONSLAUGHT = constants.AI_STATE_ONSLAUGHT
@@ -30,7 +27,6 @@ local BASE_DETECTION_PHEROMONE = constants.BASE_DETECTION_PHEROMONE
 local GENERATOR_PHEROMONE_LEVEL = constants.GENERATOR_PHEROMONE_LEVEL
 
 local GET_ENTITY_PHEROMONES = constants.GET_ENTITY_PHEROMONES
-local BUILDING_PHEROMONES = constants.BUILDING_PHEROMONES
 local isFactorissimoName = constants.isFactorissimoName
 local FACTORISSIMO_ENTITY_FEROMONE = constants.FACTORISSIMO_ENTITY_FEROMONE
 
@@ -82,15 +78,11 @@ local processNestActiveness = chunkPropertyUtils.processNestActiveness
 
 local getEnemyStructureCount = chunkPropertyUtils.getEnemyStructureCount
 
-local evoToTier = baseUtils.evoToTier
 local findNearbyBase = baseUtils.findNearbyBase
 local createBase = baseUtils.createBase
 local upgradeEntity = baseUtils.upgradeEntity
 
-local changeEntityAligment = baseUtils.changeEntityAligment
 local changeEntityLvl = baseUtils.changeEntityLvl
-local getDynamicRates = baseUtils.getDynamicRates
-local changeEntityAndUpdateDynamicRates = baseUtils.changeEntityAndUpdateDynamicRates
 
 local thisIsNewEnemyPosition = chunkPropertyUtils.thisIsNewEnemyPosition
 
@@ -507,7 +499,6 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
     end
 
     local mutatesCnt = 0
-    local maxMutations = 5
     local tick = game.tick
 
     local pendingMutations = universe.pendingMutations
@@ -620,7 +611,6 @@ function chunkUtils.mapScanEnemyChunk(chunk, map)
     end
 
     if universe.NEW_ENEMIES and thisIsRampantEnemy then
-        local baseChunkFactions = {}
 
         if base then
             base.chunkFactions[chunk] = FactionCounts
