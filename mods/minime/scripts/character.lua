@@ -31,6 +31,10 @@ local function announce(player, old, current, data, old_id)
     script.raise_event(event_id, event)
     event.player_index, event.editor_mode, event.god_mode = nil, nil, nil
   end
+  -- A listener can detach or replace the announced character synchronously.
+  -- Never send a stale body to a second integration.
+  if not player.valid or (current and (not valid(current) or player.character ~= current)) then return end
+  if not valid(event.old_character) then event.old_character = nil end
   minime.remote_call("jetpack", "swap_jetpack_character", event)
 end
 
@@ -80,6 +84,14 @@ local function remember_controller(player, data)
   end
 end
 
+local function available(body, player)
+  return valid(body) and not body.player and (not body.associated_player or body.associated_player == player)
+end
+
+local function discard_clone(clone)
+  if valid(clone) and not clone.player and not clone.associated_player then clone.destroy() end
+end
+
 local function move_back(player, data)
   local body = data.detached_character
   if not valid(body) then
@@ -100,23 +112,27 @@ local function move_back(player, data)
   elseif not player.teleport(body.position, body.surface, true) then
     return false
   end
+  -- Cloning and teleporting can publish events before returning. A swap
+  -- reported by a listener now owns the detached index, not this request.
   local target = clone or body
-  if not valid(target) or player.character then
-    if valid(clone) and not clone.player then clone.destroy() end
+  if not player.valid or not player.connected or player.character or data.detached_character ~= body
+      or not available(target, player) or (valid(body) and not available(body, player)) then
+    if valid(body) then discard_clone(clone) end
     return false
   end
   player.character = target
-  if player.character ~= target then
-    if valid(clone) and not clone.player then clone.destroy() end
+  if not player.valid or player.character ~= target then
+    if valid(body) then discard_clone(clone) end
     return false
   end
   character.set_detached(player.index, data, nil)
   data.char_entity = target
   if clone then
     announce(player, body, clone, data)
-    if valid(body) and not body.player and valid(clone) and player.character == clone then body.destroy() end
+    if player.valid and valid(clone) and player.character == clone and available(body, player)
+        and data.detached_character ~= body then body.destroy() end
   end
-  return valid(target) and player.character == target
+  return player.valid and valid(target) and player.character == target, clone ~= nil
 end
 
 local function set_flashlight(body, enabled)
@@ -136,7 +152,7 @@ local function leave_body(player, data, options)
   if not editor and not data.god_mode then return false end
   if editor and not player.admin then return false end
   if valid(old) then
-    crafting.capture(player, data, old)
+    if not crafting.capture(player, data, old) then return false end
     if not snapshot.copy_character(old, ensure_backup(player, data), options) then
       crafting.restore(player, data)
       return false
@@ -165,17 +181,18 @@ local function return_to_body(player, data)
     player.toggle_map_editor()
     if player.controller_type == controllers.editor then return false end
   end
-  local attached = valid(player.character)
+  local attached, announced = valid(player.character), false
   if not attached and data.detached_character then
-    attached = move_back(player, data)
+    attached, announced = move_back(player, data)
     if attached == false then return false end
   end
   if attached then
     data.god_mode, data.editor_mode = nil, nil
     data.char_entity = player.character
     character.set_detached(player.index, data, nil)
-    announce(player, nil, player.character, data)
-    if not valid(player.character) then return false end
+    local current = player.character
+    if not announced then announce(player, nil, current, data) end
+    if not player.valid or not valid(current) or player.character ~= current then return false end
   end
   return true
 end
@@ -188,15 +205,15 @@ local function replace_body(player, data, version, options)
     -- A same-body switch must not cancel any queued crafts. This includes
     -- Blueprint Sandboxes returning a player with a nearly full inventory.
     crafting.restore(player, data)
-    snapshot.copy_character(old, backup, options)
-    return true
+    if not player.valid or not valid(old) or player.character ~= old then return false end
+    return snapshot.copy_character(old, backup, options)
   end
 
   local old_id, position, robots, quality
   if old then
     old_id, position = old.unit_number, old.position
     robots, quality = old.following_robots, old.quality
-    crafting.capture(player, data, old)
+    if not crafting.capture(player, data, old) then return false end
     if not snapshot.copy_character(old, backup, options) then
       crafting.restore(player, data)
       return false
@@ -211,7 +228,7 @@ local function replace_body(player, data, version, options)
       player.character = nil
       replacement.destroy()
     end
-    if valid(old) and not player.character and not old.player then
+    if not player.character and available(old, player) then
       player.character = old
       crafting.restore(player, data)
     end
@@ -220,36 +237,74 @@ local function replace_body(player, data, version, options)
   if not player.create_character{name = version, quality = quality} then return cancel() end
   local current = player.character
   if not valid(current) then return cancel() end
+  -- A created character can be offset to avoid a collision. Settle placement
+  -- before swapping numbered originals or notifying other mods. A refused
+  -- move still has the untouched original to return to.
+  local start = current.position
+  local moved = position and (start.x ~= position.x or start.y ~= position.y)
+  local surface = current.surface_index
+  if moved then
+    local placed = current.teleport(position)
+    if not player.valid or not player.connected or player.character ~= current then return false end
+    if not placed or not valid(current) or current.surface_index ~= surface or not available(old, player) then
+      return cancel(current)
+    end
+  end
   if not snapshot.copy_character(backup, current, {backup_to_player = player.index}) or
       not snapshot.exchange_numbered(old, current, backup) then return cancel(current) end
+  local main = current.get_main_inventory()
+  data.mirrored_main_size = main and #main or nil
   remember_body(player, data, current)
   -- The event promises a still-live old body. Restoration precedes publication:
   -- listeners must not see an empty replacement that will be reverted later.
   announce(player, old, current, data, old_id)
-  if not valid(current) or player.character ~= current then return false end
-  for _, robot in pairs(robots or minime.EMPTY_TAB) do
-    if robot.valid and robot.combat_robot_owner ~= current then robot.combat_robot_owner = current end
+  if valid(current) and player.valid and player.character == current then
+    for _, robot in pairs(robots or minime.EMPTY_TAB) do
+      if robot.valid and robot.combat_robot_owner ~= current then robot.combat_robot_owner = current end
+    end
   end
-  if valid(old) and not old.player and old ~= data.detached_character then
+  -- Notification commits the exchange even if an observer immediately
+  -- replaces the new body. Do not leave an unclaimed second inventory.
+  if valid(old) and not old.player and not old.associated_player and old ~= data.detached_character then
     assert(old.destroy(), "Cannot retire previous character")
   end
-  if position then current.teleport(position, nil, true) end
-  if not valid(current) or player.character ~= current then return false end
+  if not player.valid then return false end
+  if moved and valid(current) and player.character == current and current.surface_index == surface then
+    script.raise_script_teleported{entity = current, old_position = start, old_surface_index = surface}
+  end
+  if not (player.valid and valid(current) and player.character == current) then
+    if player.valid and player.connected and valid(player.character) and player.character == old then
+      crafting.restore(player, data)
+    end
+    return false
+  end
   crafting.restore(player, data)
+  return true
+end
+
+local function empty_body(body)
+  for _, name in ipairs(minime.inventory_list) do
+    local slots = body.get_inventory(defines.inventory["character_"..name])
+    if slots and (not slots.is_empty() or (slots.supports_filters() and slots.is_filtered())) then return false end
+  end
   return true
 end
 
 local function switch(player, data, options)
   local old = player.character
   if options.restore and valid(old) then
-    -- External respawns need not be a paired pre/post swap. Never overwrite
-    -- their inventories with the previous life or an uninitialised dummy.
-    if data.prepared_swap and valid(data.dummy) and data.prepared_swap ~= old then
+    -- A caller that moved its own items already owns the result. Never write
+    -- the previous snapshot on top of populated or filtered inventories.
+    local prepared = options.prepared_swap
+    if prepared and prepared ~= old and valid(data.dummy) and empty_body(old) and
+        (not valid(prepared) or (not prepared.player and not prepared.associated_player)) then
       if not snapshot.copy_character(data.dummy, old, {backup_to_player = player.index}) then return false end
+      if not snapshot.exchange_numbered(valid(prepared) and prepared or nil, old, data.dummy) then return false end
+      local main = old.get_main_inventory()
+      data.mirrored_main_size = main and #main or nil
     else
-      snapshot.copy_character(old, ensure_backup(player, data), options)
+      if not snapshot.copy_character(old, ensure_backup(player, data), options) then return false end
     end
-    data.prepared_swap = nil
     remember_body(player, data, old)
     return true
   end
@@ -260,13 +315,19 @@ local function switch(player, data, options)
   return replace_body(player, data, version, options)
 end
 
-function character.switch_characters(value, flags)
-  local player = minime.ascertain_player(value)
-  if not (player and player.connected) then return false end
+function character.can_switch(player)
+  if not (player and player.valid and player.connected) then return false end
   local controller, index = player.controller_type, player.index
   if controller ~= controllers.character and controller ~= controllers.editor and controller ~= controllers.god then return false end
+  local data = mod.player_data and mod.player_data[index]
+  return data ~= nil and not data.suspended and not switching[index]
+end
+
+function character.switch_characters(value, flags)
+  local player = minime.ascertain_player(value)
+  if not character.can_switch(player) then return false end
+  local index = player.index
   local data = mod.player_data[index]
-  if not data or data.suspended or switching[index] then return false end
   local zoom = player.zoom
   local flashlight = (player.character or player).is_flashlight_enabled()
   switching[index] = true
@@ -291,7 +352,7 @@ local function event_data(event)
 end
 
 function character.on_pre_player_toggled_map_editor(event)
-  local player, data = event_data(event)
+  local player = event_data(event)
   if not player or player.controller_type == controllers.editor then return end
   if valid(player.character) then minime_player.backup_player(event) end
 end
@@ -308,7 +369,8 @@ function character.on_player_controller_changed(event)
   local player, data = event_data(event)
   if not player or data.SE_nav_view then return end
   local old, new = event.old_type, player.controller_type
-  if old == controllers.character and new == controllers.god or old == controllers.god and new == controllers.character then
+  if (old == controllers.character and new == controllers.god) or
+      (new == controllers.character and (old == controllers.god or old == controllers.remote or old == controllers.spectator)) then
     -- Notification, not a second request to switch. A queued notification may
     -- already describe the final controller after a replacement.
     if new == controllers.character and player.character == data.char_entity and not data.god_mode then return end

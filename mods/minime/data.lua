@@ -8,7 +8,6 @@ minime.IMG_PATH = minime.modRoot.."/graphics/"
 ------------------------------------------------------------------------------------
 minime.sprite_names = {
   button = "toggle-char-selector-gui",
-  button_light = nil,
   shortcut = "toggle-char-selector-shortcut",
   shortcut_disabled = "toggle-char-selector-shortcut-disabled",
   shortcut_small = "toggle-char-selector-shortcut-mini",

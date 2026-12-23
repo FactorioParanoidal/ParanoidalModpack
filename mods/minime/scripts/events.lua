@@ -1,4 +1,5 @@
 local events = {}
+local crafting = require("scripts.crafting-queue")
 local ids = {}
 local handlers = {}
 local filters = {
@@ -60,6 +61,7 @@ function events.get_event_handlers()
     on_pre_player_toggled_map_editor = minime_character.on_pre_player_toggled_map_editor,
     on_player_toggled_map_editor = minime_character.on_player_toggled_map_editor,
     on_player_controller_changed = minime_character.on_player_controller_changed,
+    on_player_cancelled_crafting = crafting.on_cancelled,
   }
   if mod.minime_pending_mines then script.on_event(defines.events.on_tick, minime_corpse.finish_mining) end
   if minime.character_selector then
@@ -106,19 +108,6 @@ function events.detach_events(list)
     script.on_event(defines.events.on_lua_shortcut, nil)
   end
   for name in pairs(list or handlers) do script.on_event(ids[name] or defines.events[name], nil) end
-end
-
-function events.setup_skip_event(name)
-  mod.skip_events = mod.skip_events or {}
-  mod.skip_events[name] = mod.skip_events[name] or {}
-  return mod.skip_events[name]
-end
-
-function events.remove_skip_event(name)
-  local pending = mod.skip_events
-  if not pending then return end
-  if pending[name] and not next(pending[name]) then pending[name] = nil end
-  if not next(pending) then mod.skip_events = nil end
 end
 
 return events

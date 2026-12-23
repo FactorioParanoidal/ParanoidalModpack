@@ -7,7 +7,7 @@ local modes = {{minime.godmode_button_name, "god", "god_mode"}, {minime.editor_b
 
 local function context(value)
   local player = minime.ascertain_player(value)
-  if player then return player, mod.player_data and mod.player_data[player.index], player.gui.screen[frames.main] end
+  if player then return player, mod.player_data and mod.player_data[player.index], minime_gui.owned_window(player, frames.main) end
 end
 
 local function existing_buttons(player)
@@ -18,7 +18,7 @@ end
 local function set_toggle(player, enabled)
   local row = existing_buttons(player)
   local button = row and row[buttons.toggle_gui]
-  if button then
+  if button and button.get_mod() == script.mod_name then
     button.enabled = enabled
     button.tooltip = {enabled and "minime-GUI.toggle-char-selector-button-tooltip" or
       "minime-GUI.toggle-char-selector-button-tooltip-hidden"}
@@ -40,15 +40,8 @@ function selector.remove_toggle_button(value)
   local player = minime.ascertain_player(value)
   local row = player and existing_buttons(player)
   local button = row and row[buttons.toggle_gui]
-  if not button then return end
-  button.destroy()
-  -- Do not create a mod-gui frame just to remove a missing button, or destroy
-  -- the shared top-level GUI when a legacy button flow was in use.
-  if row.name == "mod_gui_inner_frame" and #row.children == 0 then
-    local parent = row.parent
-    row.destroy()
-    if parent and parent.valid and parent.name == "mod_gui_top_frame" and #parent.children == 0 then parent.destroy() end
-  end
+  -- Other mods may retain references to an empty mod-gui row or frame.
+  if button and button.get_mod() == script.mod_name then button.destroy() end
 end
 
 function selector.make_gui_character_pages(value) return minime_gui.make_gui_character_pages(value) end
@@ -284,6 +277,7 @@ function selector.init_gui(value)
   else selector.remove_toggle_button(player) end
   local visible = data.show_character_list and not data.suspended or false
   local frame = minime_gui.window(player, names, "mod-name.minime", visible)
+  if not frame then return end
   local area = frame.add{type = "frame", name = frames.characters, caption = {"minime-GUI.gui-name-charselector-caption"},
     direction = "vertical", style = "inside_shallow_frame_with_padding"}
   area.style.use_header_filler = false
@@ -323,6 +317,7 @@ end
 function selector.unhide_gui(value)
   local player, data, frame = context(value)
   if not player or not data or not minime.character_selector then return end
+  if data.settings and data.settings.toggle_gui_with == "button" then selector.create_toggle_button(player) end
   set_toggle(player, true)
   if frame then display(player, data, frame, data.show_character_list == true) end
 end

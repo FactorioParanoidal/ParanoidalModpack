@@ -43,7 +43,11 @@ There are several mods out there that allow to change the player's character. If
       -- player: player.index or player entity
     end
 
-    -- Use this *after* you've exchanged the character, so that I can update the player's GUI
+    -- Call once, in the same tick, *after* the exchange. If you have already
+    -- supplied items or slot filters, you own the entire inventory transfer.
+    -- Otherwise minime can restore the prepared snapshot into an empty body.
+    -- The caller remains responsible for retiring its old character.
+    -- An unpaired notification updates the player's GUI without restoring items.
     if remote.interfaces.minime and remote.interfaces.minime['player_changed_character'] then
       remote.call('minime', 'player_changed_character', player)
       -- player: player.index or player entity

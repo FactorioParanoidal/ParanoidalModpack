@@ -2,6 +2,7 @@ local available = {}
 local names = minime_gui_names.available
 local buttons, flows, prefix = names.buttons, names.flows, names.prefixes
 local frame_name = names.frames.main
+local function own_frame(player) return minime_gui.owned_window(player, frame_name) end
 local actions = {
   {buttons.enable_all, "enable-all-button"}, {buttons.disable_all, "disable-all-button"},
   {buttons.toggle_all, "toggle-all-button"}, {buttons.apply, "apply-changes"},
@@ -43,16 +44,6 @@ function available.init_player_character_list(value)
   return list, order
 end
 
-function available.count_hidden_characters(value)
-  local player = minime.ascertain_player(value)
-  local data = player and mod.player_data[player.index]
-  local hidden = 0
-  for _, enabled in pairs(data and data.available_characters or minime.EMPTY_TAB) do
-    if not enabled then hidden = hidden + 1 end
-  end
-  return hidden
-end
-
 local function stage(data, name, state)
   local pending = data.available_pending_changes
   if locked(data, name) or data.available_characters[name] == state then
@@ -82,7 +73,7 @@ end
 -- One pass handles every bulk operation and derives the button states from
 -- what is displayed, not from stale committed values or two scans of children.
 local function update(player, action)
-  local frame = player.gui.screen[frame_name]
+  local frame = own_frame(player)
   local grid, side = controls(frame)
   local data = mod.player_data[player.index]
   if not (grid and side and data) then return end
@@ -119,12 +110,12 @@ end
 
 function available.update_all_checkboxes(value)
   local player = minime.ascertain_player(value)
-  if player and player.gui.screen[frame_name] then update(player) end
+  if own_frame(player) then update(player) end
 end
 
 function available.remove_gui(value)
   local player = minime.ascertain_player(value)
-  local frame = player and player.gui.screen[frame_name]
+  local frame = own_frame(player)
   if frame then frame.destroy() end
 end
 
@@ -139,8 +130,9 @@ function available.init_gui(value, open)
     return available.remove_gui(player)
   end
   local visible = (open or data.show_available_character_list) and not data.suspended
-  if not visible and not player.gui.screen[frame_name] then return end
+  if not visible and not own_frame(player) then return end
   local frame = minime_gui.window(player, names, "minime-GUI.available-chars-frame-caption", visible)
+  if not frame then return end
   local main = minime_gui.make_flow{parent = frame, name = flows.main, direction = "horizontal"}
   main.style.vertical_align = "bottom"
   main.style.maximal_height = 500
@@ -166,7 +158,7 @@ end
 
 function available.hide_gui(value)
   local player = minime.ascertain_player(value)
-  local frame = player and player.gui.screen[frame_name]
+  local frame = own_frame(player)
   if frame then frame.visible = false end
 end
 
@@ -174,7 +166,7 @@ function available.unhide_gui(value)
   local player = minime.ascertain_player(value)
   local data = player and mod.player_data and mod.player_data[player.index]
   if not data or not data.show_available_character_list then return end
-  local frame = player.gui.screen[frame_name] or available.init_gui(player, true)
+  local frame = own_frame(player) or available.init_gui(player, true)
   if frame then frame.visible = true end
 end
 
@@ -182,7 +174,7 @@ function available.gui_toggle(value)
   local player = minime.ascertain_player(value)
   local data = player and mod.player_data and mod.player_data[player.index]
   if not data or data.suspended or not minime.character_selector then return end
-  local frame = player.gui.screen[frame_name]
+  local frame = own_frame(player)
   local show = not (frame and frame.visible)
   if not frame then frame = available.init_gui(player, true) end
   if not frame then return end
@@ -205,7 +197,7 @@ end
 
 function available.on_gui_click(event)
   local player = game.get_player(event.player_index)
-  local frame = player and player.gui.screen[frame_name]
+  local frame = own_frame(player)
   if not frame or not frame.visible then return end
   local name = event.element.name
   if name == buttons.main_frame_close then available.gui_toggle(player)
@@ -215,7 +207,7 @@ end
 
 function available.on_gui_checked_state_changed(event)
   local player = game.get_player(event.player_index)
-  local frame = player and player.gui.screen[frame_name]
+  local frame = own_frame(player)
   if not frame or not frame.visible then return end
   local checkbox = event.element
   local grid = controls(frame)

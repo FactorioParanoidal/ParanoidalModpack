@@ -1,11 +1,23 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.19
+  Bugfixes:
+    - Stop character replacement on an interrupted queue capture. Identify replayed orders for QueueToFrontLimited and stop replay when the controlled body changes.
+    - Include a confirmed tail cancellation when another listener edits the queue during capture. Report interrupted or incomplete restoration without transferring jobs to an unrelated character.
+    - Rebind the live character on return from full sandbox isolation even when the controller notification arrived during suspension. Do not replace the character or touch the live queue on that force change.
+    - Recheck detached character ownership after a clone or teleport. Announce a cross-surface return only once and leave reassigned bodies alone.
+    - Protect stored overflow and filters when armor, force or personal bonuses change the main inventory size. Move the boundary before copying armor.
+    - Settle character placement before announcing the swap. Consume a paired external snapshot only once in the same tick and keep caller-populated inventories intact.
+    - Reconcile sandbox suspension on join. Ignore unsupported controller selections and leave shared mod-gui containers and foreign windows alone.
   Changes:
+    - Removed unused event skip helpers, a duplicate hidden-character counter and two obsolete inventory shift wrappers with their private argument check.
+    - Removed an unused second result in the pre-editor transition handler.
     - Paranoidal: isolate shared sprite and gun layers, retain bounding-box orientation and angular offsets, honor opt-outs and keep armor animations dense. Apply the collision setting independently of graphics size.
     - Separate pre-death and gun events, reduce event wrapper and initialization work, and use current force research instead of a stale cache. Keep ownership of private surfaces explicit, including queued deletion and restoration.
   Graphics:
+    - Removed the unused light 64-pixel selector button image and its nil entry. Disabled shortcut icons remain available.
     - Paranoidal: Retire two unused character selector design images; all three icon schemes remain available.
   Locale:
+    - Removed the retired debug chat option's labels. Debug logging is unchanged.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - Added beginner-friendly English and Russian descriptions with contextual images for previously undocumented mod settings; existing names, values and tooltips are preserved.
     - Russian hardcoded player-facing text: 844 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.

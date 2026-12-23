@@ -16,18 +16,29 @@ function api.unregister_characters(names) minime_character.register(names, false
 -- Preserve the actual public return shape, including class and jetpack variants.
 function api.get_character_list() return mod.minime_characters end
 
+api.is_replaying_craft = require("scripts.crafting-queue").is_replaying
+
 function api.pre_player_changed_character(value)
   if not active() then return end
   local player = require_player(value)
   local backed_up = minime_player.backup_player({player = player})
   local data = mod.player_data[player.index]
-  if data then data.prepared_swap = backed_up and player.character or nil end
+  if data then
+    data.prepared_swap = backed_up and player.character or nil
+    data.prepared_tick = backed_up and game.tick or nil
+  end
 end
 api.backup_player = api.pre_player_changed_character
 
 function api.player_changed_character(value)
   if not active() then return end
-  minime_player.init_player({player = require_player(value), restore = true})
+  local player = require_player(value)
+  local data = mod.player_data[player.index]
+  local prepared = data and data.prepared_tick == game.tick and data.prepared_swap or nil
+  -- Consume before dispatch: a disconnected player, blocked controller or
+  -- failed restore must not reuse a previous life's snapshot at a later call.
+  if data then data.prepared_swap, data.prepared_tick = nil, nil end
+  minime_player.init_player({player = player, restore = true, prepared_swap = prepared})
 end
 
 -- Compatibility for mods written before data-stage custom event prototypes.
@@ -79,7 +90,8 @@ function api.on_character_swapped(event)
   local index = player.index
   local data = mod.player_data[index]
   if not data or data.suspended then return end
-  if new and new.player and new.player ~= player then return end
+  if new and ((new.player and new.player ~= player) or (new.associated_player and new.associated_player ~= player)) then return end
+  if player.connected and player.character and new and player.character ~= new and owner ~= index then return end
   local info = new and mod.minime_character_properties and mod.minime_character_properties[new.name]
   if owner == index and not (new and new.player) then
     minime_character.set_detached(index, data, new)

@@ -79,42 +79,69 @@ local function swap_slots(inv, a, b, filtered)
   if second then assert(inv.set_filter(a, second), "Cannot move destination filter") end
 end
 
+local function armor_slots(body)
+  local armor = body.get_inventory(defines.inventory.character_armor)
+  local item = armor and #armor > 0 and armor[1]
+  if not (item and item.valid_for_read) then return 0 end
+  return item.prototype.get_inventory_size_bonus(item.quality) or 0
+end
+
+-- The first N slots mirror the live inventory. Everything after N belongs
+-- to the dummy, not to the next armor, gun or RPG event taking a snapshot.
+-- Move the boundary once per actual size change, before copying armor.
+function inventories.align_main(body, dummy, data, requested_delta)
+  local main, inv = body.get_main_inventory(), dummy.get_main_inventory()
+  if not (main and inv) then return false end
+  local size = #main
+  local bonus, previous_bonus = body.character_inventory_slots_bonus, dummy.character_inventory_slots_bonus
+  local force_delta = body.force.character_inventory_slots_bonus - dummy.force.character_inventory_slots_bonus
+  local previous = data.mirrored_main_size
+  if not previous then
+    -- Older saves knew the bonuses but did not record the shared boundary.
+    local change = requested_delta or (bonus - previous_bonus + force_delta + armor_slots(body) - armor_slots(dummy))
+    previous = math.max(0, size - change)
+  end
+  local delta = size - previous
+  local last, filtered = #inv, inv.supports_filters() and inv.is_filtered()
+  if delta ~= 0 then
+    while last > previous and not inv[last].valid_for_read and not (filtered and inv.get_filter(last)) do
+      last = last - 1
+    end
+    -- Do not let a temporary combination of the new personal bonus and the
+    -- old armor evict the tail. Release the extra slots only after both fit.
+    if last > previous then
+      local final_size = #inv + bonus - previous_bonus + force_delta + armor_slots(body) - armor_slots(dummy)
+      if last + delta > final_size then return false end
+    end
+  end
+  local hold = math.max(bonus, previous_bonus + math.max(delta, 0) + math.max(-force_delta, 0))
+  if hold ~= previous_bonus then dummy.character_inventory_slots_bonus = hold end
+  if delta > 0 then
+    if last > previous and last + delta > #inv then
+      dummy.character_inventory_slots_bonus = previous_bonus
+      return false
+    end
+    for i = last, previous + 1, -1 do swap_slots(inv, i, i + delta, filtered) end
+  elseif delta < 0 then
+    -- Only discard obsolete copies, never the items stored past the boundary.
+    for i = size + 1, math.min(previous, #inv) do
+      if inv[i].valid_for_read then inv[i].clear() end
+      if filtered and inv.get_filter(i) then assert(inv.set_filter(i, nil), "Cannot clear old mirror filter") end
+    end
+    for i = previous + 1, last do swap_slots(inv, i, i + delta, filtered) end
+  end
+  data.mirrored_main_size = size
+  return true
+end
+
 local function resize(player, delta)
   player = minime.ascertain_player(player)
   if not player then return false end
   local record = mod.player_data and mod.player_data[player.index]
   local char, dummy = player.character, record and record.dummy
-  if not (char and char.valid and dummy and dummy.valid) then return false end
-  local main = char.get_main_inventory()
-  if not main then return false end
-  local bonus = char.character_inventory_slots_bonus
-  if delta > 0 then dummy.character_inventory_slots_bonus = bonus end
-  local inv = dummy.get_main_inventory()
-  if not inv then return false end
-  local filtered = inv.supports_filters() and inv.is_filtered()
-  if delta > 0 then
-    local first = math.max(1, #main - delta + 1)
-    for i = #inv - delta, first, -1 do swap_slots(inv, i, i + delta, filtered) end
-  elseif delta < 0 then
-    for i = #main + 1, #inv + delta do swap_slots(inv, i - delta, i, filtered) end
-    -- These are the displaced old mirror slots, never the preserved tail.
-    for i = math.max(#main + 1, #inv + delta + 1), #inv do
-      if inv[i].valid_for_read then inv[i].clear() end
-      if filtered and inv.get_filter(i) then inv.set_filter(i, nil) end
-    end
-    dummy.character_inventory_slots_bonus = bonus
-  end
-  minime_character.copy_character(char, dummy)
-  return true
+  if not (char and char.valid and dummy and dummy.valid) or record.suspended then return false end
+  return minime_character.copy_character(char, dummy, {resize_delta = delta})
 end
-
-local function positive_count(value)
-  if type(value) ~= "number" or value <= 0 or value % 1 ~= 0 then minime.arg_err(value, "положительное целое число") end
-  return value
-end
-
-function inventories.shift_slots_up(player, count) return resize(player, positive_count(count)) end
-function inventories.shift_slots_down(player, count) return resize(player, -positive_count(count)) end
 
 function inventories.main_inventory_resized(value)
   local player = minime.ascertain_player(value)
@@ -122,11 +149,10 @@ function inventories.main_inventory_resized(value)
   local record = mod.player_data and mod.player_data[player.index]
   local dummy = record and record.dummy
   if not (dummy and dummy.valid) then return end
-  local old = record.char_properties and record.char_properties.character_inventory_slots_bonus or 0
-  local current = player.character.character_inventory_slots_bonus
-  if old ~= current then
-    if dummy.character_inventory_slots_bonus < old then dummy.character_inventory_slots_bonus = old end
-    return resize(player, current - old)
+  local body = player.character
+  local main = body.get_main_inventory()
+  if main and (record.mirrored_main_size ~= #main or body.character_inventory_slots_bonus ~= dummy.character_inventory_slots_bonus) then
+    return resize(player)
   end
 end
 
@@ -147,8 +173,11 @@ function inventories.move_char_to_corpse(value, corpse)
         local source = inventory[i]
         if source.valid_for_read then
           while free <= #target and target[free].valid_for_read do free = free + 1 end
-          if free > #target or not target[free].transfer_stack(source) then return false end
-          free = free + 1
+          while source.valid_for_read do
+            if free > #target then return false end
+            if not target[free].valid_for_read then target[free].transfer_stack(source) end
+            free = free + 1
+          end
         end
       end
     end

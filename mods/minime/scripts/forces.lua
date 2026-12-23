@@ -65,6 +65,20 @@ function forces.clear_suspension(index)
   end
 end
 
+local function sandbox(force)
+  return BP_SANDBOXES and force and force.valid and minime.prefixed(force.name, "bpsb-sb-f-")
+end
+
+function forces.reconcile_suspension(player, data)
+  if sandbox(player.force) then
+    data.suspended, data.prepared_swap, data.prepared_tick = true, nil, nil
+    return true
+  end
+  if data.suspended then forces.clear_suspension(player.index) end
+  data.suspended = nil
+  return false
+end
+
 function forces.on_player_changed_force(event)
   local index = event.player_index
   local player = game.get_player(index)
@@ -72,23 +86,33 @@ function forces.on_player_changed_force(event)
   local old, current = event.force, player.force
   local records = mod.force_data
   local data = mod.player_data[index]
-  if BP_SANDBOXES then
-    local before = old and old.valid and minime.prefixed(old.name, "bpsb-sb-f-")
-    local after = minime.prefixed(current.name, "bpsb-sb-f-")
-    if after then
-      if not before and old and old.valid then
-        local record = records[old.name] or {}
-        records[old.name] = record
-        record.suspended_players = record.suspended_players or {}
-        record.suspended_players[index] = true
+  local before = sandbox(old)
+  if sandbox(current) then
+    if not before and old and old.valid then
+      local record = records[old.name] or {}
+      records[old.name] = record
+      record.suspended_players = record.suspended_players or {}
+      record.suspended_players[index] = true
+    end
+    if data then
+      forces.reconcile_suspension(player, data)
+      if minime.character_selector then minime_gui.disable_guis(player) end
+    end
+    return
+  elseif before or (data and data.suspended) then
+    forces.clear_suspension(index)
+    if data then data.suspended = nil end
+    if player.connected and (not data or not data.dummy or not data.dummy.valid or not data.char_properties) then
+      minime_player.init_player({player = player})
+    elseif data and player.connected then
+      -- Full isolation can restore the body while controller notifications
+      -- are still suspended. Rebind it without switching or replaying crafts:
+      -- the sandbox may not have restored the player's cheat mode yet.
+      if player.controller_type == defines.controllers.character and not data.SE_nav_view
+          and minime_character.can_switch(player) and player.character and player.character.valid then
+        minime_character.remember_body(player, data, player.character)
       end
-      if data then data.suspended = true end
-      if minime.character_selector and data then minime_gui.disable_guis(player) end
-      return
-    elseif before or (data and data.suspended) then
-      forces.clear_suspension(index)
-      if data then data.suspended = nil end
-      if minime.character_selector and data then minime_gui.enable_guis(player) end
+      if minime.character_selector then minime_gui.enable_guis(player) end
     end
   end
   if not records[current.name] then forces.init_force_data(current) end

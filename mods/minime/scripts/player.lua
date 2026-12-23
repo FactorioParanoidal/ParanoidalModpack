@@ -290,6 +290,13 @@ function players.init_player(event)
   local index = player.index
   local data = mod.player_data[index] or {}
   mod.player_data[index] = data
+  -- A join or configuration change need not be accompanied by a force
+  -- event. Never use a sandbox controller as the player's real snapshot.
+  if minime_forces.reconcile_suspension(player, data) then
+    update_settings(player, data)
+    if minime.character_selector then minime_gui.disable_guis(player) end
+    return
+  end
   local body = player.character
   if not valid(data.dummy) or data.dummy.name ~= minime.dummy_character_name or data.dummy.player or
       data.dummy.associated_player or data.dummy == data.detached_character or data.dummy == body then
@@ -322,13 +329,13 @@ function players.init_player(event)
     data.last_character = ""
   end
   if data.last_character == nil then data.last_character = "" end
-  if event.name == defines.events.on_player_respawned then data.prepared_swap = nil end
+  if event.name == defines.events.on_player_respawned then data.prepared_swap, data.prepared_tick = nil, nil end
   players.refresh_selector(player, true)
   if not valid(body) or data.suspended or controller ~= defines.controllers.character then return end
   if not event.restore then minime_inventories.main_inventory_resized(player) end
   local version = minime_character.pick_character_version(player)
   if event.restore or (version and version ~= body.name) then
-    minime_character.switch_characters(player, {restore = event.restore})
+    minime_character.switch_characters(player, {restore = event.restore, prepared_swap = event.prepared_swap})
   else
     minime_character.copy_character(body, data.dummy)
   end
@@ -363,7 +370,7 @@ function players.backup_player(event)
     players.init_player(event)
     data = mod.player_data[player.index]
   end
-  if not data or data.suspended or not valid(player.character) then return false end
+  if not data or data.suspended or not valid(player.character) or minime_character.is_writing(player.character) then return false end
   if not valid(data.dummy) then data.dummy = players.make_dummy(player) end
   return minime_character.copy_character(player.character, data.dummy)
 end
@@ -390,13 +397,7 @@ function players.remove_player(event)
     mod.player_data[index] = nil
     if data.settings and data.settings.toggle_gui_with == "shortcut" then shortcut_events(false) end
   end
-  for _, force in pairs(mod.force_data or minime.EMPTY_TAB) do
-    local suspended = force.suspended_players
-    if suspended then
-      suspended[index] = nil
-      if not next(suspended) then force.suspended_players = nil end
-    end
-  end
+  minime_forces.clear_suspension(index)
   for name in pairs(storage.minime_preview_rooms or minime.EMPTY_TAB) do
     minime_surfaces.preview_rooms.remove_one(name, index)
   end

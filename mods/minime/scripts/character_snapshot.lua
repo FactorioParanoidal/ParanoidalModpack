@@ -49,7 +49,7 @@ local function save_properties(body, dummy, data, keep_opened)
   end
   target.active = nil
   if dummy.force ~= force then dummy.force = force end
-  dummy.character_inventory_slots_bonus = body.character_inventory_slots_bonus
+  -- align_main keeps the larger capacity until the armor is in place.
   dummy.character_trash_slot_count_bonus = math.max(body.character_trash_slot_count_bonus,
     minime.character_trash_slot_count_bonus or 0)
 end
@@ -173,7 +173,7 @@ local function prepare_weapons(src, dst)
   end
 end
 
-local function copy_inventories(src, dst, flags)
+local function copy_inventories(src, dst, flags, mirroring)
   local strict = flags.dummy_migration and {require_all = true}
   prepare_weapons(src, dst)
   for _, name in ipairs(minime.inventory_list) do
@@ -191,6 +191,9 @@ local function copy_inventories(src, dst, flags)
         (not from.is_empty() or (from.supports_filters() and from.is_filtered())) then
       return false
     end
+    if mirroring and name == "armor" and dst.character_inventory_slots_bonus ~= src.character_inventory_slots_bonus then
+      dst.character_inventory_slots_bonus = src.character_inventory_slots_bonus
+    end
   end
   return copy_logistics(src, dst)
 end
@@ -201,9 +204,15 @@ function snapshot.copy_character(src, dst, options)
   local flags = options or minime.EMPTY_TAB
   local player = src.player or dst.player
   local data = player and mod.player_data[player.index]
+  local mirroring = not flags.dummy_migration and src.player and data and dst == data.dummy
   if flags.dummy_migration then
     migrate_properties(src, dst, flags.dummy_migration)
   elseif src.player and data then
+    if mirroring then
+      if not minime_inventories.align_main(src, dst, data, flags.resize_delta) then return false end
+    else
+      dst.character_inventory_slots_bonus = src.character_inventory_slots_bonus
+    end
     save_properties(src, dst, data, flags.keep_opened)
   elseif dst.player and data then
     snapshot.restore_properties(data, dst, flags.keep_opened)
@@ -212,8 +221,9 @@ function snapshot.copy_character(src, dst, options)
   end
   local id = dst.unit_number
   if id then writing[id] = true end
-  local complete = copy_inventories(src, dst, flags)
+  local ok, complete = pcall(copy_inventories, src, dst, flags, mirroring)
   if id then writing[id] = nil end
+  if not ok then error(complete, 0) end
   if flags.dummy_migration then assert(complete, "Cannot retain complete character backup") end
   return complete
 end
@@ -246,7 +256,8 @@ function snapshot.exchange_numbered(old, replacement, backup)
       local stack = from and i <= #from and from[i]
       if stack and stack.valid_for_read and stack.item_number then
         local copy = to and i <= #to and to[i]
-        if not (copy and copy.valid_for_read and copy.name == stack.name and stack.swap_stack(copy)) then return rollback() end
+        if not (copy and copy.valid_for_read and copy.name == stack.name and copy.quality == stack.quality
+            and copy.count == stack.count and stack.swap_stack(copy)) then return rollback() end
         moved[#moved + 1] = {stack, copy}
       end
     end

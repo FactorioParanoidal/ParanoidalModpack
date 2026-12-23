@@ -23,11 +23,17 @@ function gui.make_flow(spec)
   return flow
 end
 
+function gui.owned_window(player, name)
+  local frame = player and player.gui.screen[name]
+  if frame and frame.valid and frame.get_mod() == script.mod_name and frame.type == "frame" then return frame end
+end
+
 -- Keep an existing draggable frame and its position. Only replace the contents
 -- when the underlying set of choices changed, not on every toggle or click.
 function gui.window(player, names, title, visible)
   local screen = player.gui.screen
-  local frame = screen[names.frames.main]
+  local frame = gui.owned_window(player, names.frames.main)
+  if not frame and screen[names.frames.main] then return end
   if frame then frame.clear()
   else
     frame = screen.add{type = "frame", name = names.frames.main, direction = "vertical", visible = false}
@@ -91,7 +97,11 @@ end
 function gui.select_character(player, clicked, removal)
   local data = mod.player_data[player.index]
   if not data or data.suspended or not minime.prefixed(clicked, minime.character_button_prefix) then return false end
+  -- Native remote view, spectator and cutscene controllers can't accept a
+  -- switch. Leave the selected tile alone. SE has its own exit protocol.
+  if not (data.SE_nav_view or minime_character.can_switch(player)) then return false end
   local name = clicked:sub(#minime.character_button_prefix + 1)
+  local previous, god, editor_mode = data.last_character, data.god_mode, data.editor_mode
   if removal then
     if not player.admin or not mod.map_settings.show_removal_buttons then return false end
     local editor = name == minime.editor_button_name
@@ -105,12 +115,15 @@ function gui.select_character(player, clicked, removal)
   else
     if not mod.minime_characters[name] or not data.available_characters[name] or
         data.gui_character_pages_lookup[name] ~= data.character_gui_page then return false end
-    local previous = data.last_character
     data.last_character = name
     if data.SE_nav_view and not minime_player.stop_SE_remote_view(player, {keep_last_character = true}) then
       data.last_character = previous
       return false
     end
+  end
+  if not minime_character.can_switch(player) then
+    data.last_character, data.god_mode, data.editor_mode = previous, god, editor_mode
+    return false
   end
   if not minime_character.switch_characters(player) then return false end
   if data.settings.close_gui_on_selection and data.show_character_list then gui.selector.gui_toggle(player) end
