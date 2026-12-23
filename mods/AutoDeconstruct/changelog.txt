@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 9.0.14
+Date: 2026-12-23
+  Changes:
+    - Preserve fluid transit by default. Keep intermediate drills, recheck direct neighbours after actual removal, and open small fully exhausted groups only when no external route depends on them. Unknown connections are left alone.
+    - Added a shared fluid drill mode with English and Russian help. The previous pipe-ghost behaviour is opt-in. The existing permission to remove fluid drills and the pipe replacement checkbox are still respected.
+    - Keep order diagnostics local to the drill module. Invalid pipe names still warn all connected players without enabling debug chat.
+  Optimizations:
+    - Retire drill and belt queue entries without shifting their successors. Preserve service order, cancellation and pending work in dense saved queues. Stop polling outputs of protected transit drills and use destruction notifications instead of periodic network scans.
+    - Cache pipe priority at configuration time and producer searches within a belt discovery pass. Filter marked sources in the engine and avoid unrelated prototype rebuilds on setting changes.
+---------------------------------------------------------------------------------------------------
 Version: 1.0.14
 Date: 2026-07-29
   Changes:

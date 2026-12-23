@@ -3,7 +3,14 @@ Mod for Factorio that marks drills that have no more resources to mine for decon
 
 Automatically marks your mining drills for deconstruction when they run out of resources to mine, send spent miners and their modules back to base instead of leaving them idling in the field.
 Optionally removes the chest that the drill is outputting to (enabled by default).
-Optionally places pipe blueprints to reconnect rows of fluid miners.
+Keeps fluid transit intact by default; pipe blueprints are an optional alternative.
+
+## Fluid drills
+
+- **Preserve fluid transit** (default): remove disconnected drills and dead ends. Keep intermediate drills unmarked, even when no fluid is currently flowing. Recheck direct neighbours after actual removal, not when a deconstruction order hides a port. No periodic network scan or replacement ghosts are needed.
+- To open a closed group, all its directly connected drills must have reached their own depletion checks and still be eligible. The live connections must agree, with at most one external connection. The search stops at pipes and other non-drill entities. Groups over 64 drills, multiple connected fluid boxes and unsupported links are left alone. This limit does not apply to peeling a row from its ends.
+- **Replace with pipes**: legacy behaviour. The pipe checkbox determines whether to require a connected ghost plan or allow removal without replacement. Flow may stop until construction finishes.
+- **Never** or disabling the original fluid drill permission protects all drills with fluid storage, even if empty. Changing modes does not revoke existing deconstruction orders.
 
 https://mods.factorio.com/mod/AutoDeconstruct
 

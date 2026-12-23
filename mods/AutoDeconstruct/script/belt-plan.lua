@@ -1,5 +1,6 @@
 local beltutil = require("script.beltutil")
 local site = require("script.site")
+local fifo = require("script.queue")
 local plan = {}
 local CHECK_TIME, INACTIVITY_TIME, TIMEOUT = 15, 180, 1800
 
@@ -20,7 +21,7 @@ local function belt_orders()
     -- Saved queues from before the index may contain several orders for
     -- the same drill. Bind them once, never during on_load.
     storage.belt_orders = {}
-    for _, job in ipairs(storage.drill_queue or {}) do
+    for _, job in fifo.items, storage.drill_queue or {} do
       if job.belt_list then remember(storage.belt_orders, job) end
     end
   end
@@ -56,20 +57,26 @@ function plan.rebuild(previous)
   local queue, index = {}, {}
   storage.belt_orders = index
   if not previous or not settings.global["autodeconstruct-remove-belts"].value then return queue end
-  for _, job in ipairs(previous) do
-    if job.belt_list and job.belt_list[1] and job.tick and job.timeout and active(job) then
+  for _, job in fifo.items, previous do
+    if job.belt_list and fifo.first(job.belt_list) and job.tick and job.timeout and active(job) then
       -- Preserve the remaining list and original deadline, not a fresh walk
       -- of a possibly different network. Cancelled or unscoped lists retire.
-      queue[#queue+1] = job
+      fifo.push(queue, job)
       remember(index, job)
     end
   end
   return queue
 end
 
-local function eligible(belt, job, wired)
-  return site.owned(belt, job) and belt.unit_number and beltutil.belt_type_check[belt.type]
-    and site.removable(belt, job) and (wired or not belt.get_control_behavior()) and not site.has_source(belt)
+local function eligible(belt, job, wired, sources)
+  if not site.removable(belt, job) or not belt.unit_number or not beltutil.belt_type_check[belt.type]
+      or (not wired and belt.get_control_behavior()) then return false end
+  if not sources then return not site.has_source(belt) end
+  -- Failed branches can converge. Share producer searches only during the
+  -- read-only discovery walk, never across ticks or calls to site.mark.
+  local id = belt.unit_number
+  if sources[id] == nil then sources[id] = site.has_source(belt) end
+  return not sources[id]
 end
 
 -- Removing one of two opposite side feeders can turn a receiving belt and
@@ -94,8 +101,8 @@ end
 
 -- An upstream branch is admitted as a group. No orders are issued during
 -- discovery; marks are made only after the later output/ownership checks.
-local function collect(start, job, wired, planned)
-  if not eligible(start, job, wired) then return end
+local function collect(start, job, wired, planned, sources)
+  if not eligible(start, job, wired, sources) then return end
   local candidates, seen = {}, {[start.unit_number]=true}
   if safe_output(start, beltutil.get_belt_outputs(start, planned)) then candidates[1] = start end
   local inputs = beltutil.get_belt_inputs(start, planned)
@@ -105,7 +112,7 @@ local function collect(start, job, wired, planned)
     if not id then return end
     if not seen[id] then
       seen[id] = true
-      if not eligible(belt, job, wired) then return end
+      if not eligible(belt, job, wired, sources) then return end
       candidates[#candidates+1] = belt
       for _, upstream in ipairs(beltutil.get_belt_inputs(belt, planned)) do
         if not seen[upstream.unit_number] then inputs[#inputs+1] = upstream end
@@ -122,11 +129,11 @@ function plan.schedule(start, source)
   local job = {force=source.force, surface=source.surface, source=source.drill, belt_list={},
     source_position=source.position, source_direction=source.direction,
     tick=game.tick+CHECK_TIME, timeout=game.tick+TIMEOUT}
-  local downstream, queued, planned = {start}, {[start.unit_number]=true}, {}
+  local downstream, queued, planned, sources = {start}, {[start.unit_number]=true}, {}, {}
   while downstream[1] do
     local next_belt = table.remove(downstream)
     if not planned[next_belt.unit_number] then
-      local candidates = collect(next_belt, job, wired, planned)
+      local candidates = collect(next_belt, job, wired, planned, sources)
       if candidates then
         for _, belt in ipairs(candidates) do
           planned[belt.unit_number] = true
@@ -146,7 +153,7 @@ function plan.schedule(start, source)
   end
   if job.belt_list[1] then
     remember(belt_orders(), job)
-    table.insert(storage.drill_queue, job)
+    fifo.push(storage.drill_queue, job)
   end
 end
 
@@ -169,7 +176,7 @@ end
 -- refused by another handler cannot authorize the next belt in the chain.
 local function finish(job, wired)
   local allowed, dependents, sources, waiting, ids = {}, {}, {}, {}, {}
-  for _, belt in ipairs(job.belt_list) do
+  for _, belt in fifo.items, job.belt_list do
     if eligible(belt, job, wired) then
       local id = belt.unit_number
       allowed[id], waiting[id] = belt, 0
@@ -230,19 +237,21 @@ function plan.step(job, tick)
   if tick < job.tick then return false end
   local wired = settings.global["autodeconstruct-remove-wired-belts"].value
   if tick >= job.timeout then finish(job, wired); return true end
-  for i, belt in ipairs(job.belt_list) do
+  local list, previous = job.belt_list
+  for i, belt in fifo.items, list do
     if not site.owned(belt, job) or belt.to_be_deconstructed() then
-      table.remove(job.belt_list, i)
+      fifo.remove(list, i, previous)
       break
     elseif beltutil.is_unfed_and_empty(belt) then
       if eligible(belt, job, wired) and site.mark(belt, job) then
         job.timeout = math.max(job.timeout, tick + INACTIVITY_TIME)
       end
-      table.remove(job.belt_list, i)
+      fifo.remove(list, i, previous)
       break
     end
+    previous = i
   end
-  return #job.belt_list == 0
+  return not fifo.first(list)
 end
 
 return plan

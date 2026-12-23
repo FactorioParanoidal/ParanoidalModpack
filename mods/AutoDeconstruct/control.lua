@@ -1,39 +1,36 @@
 local autodeconstruct = require("script.autodeconstruct")
-local paranoidal_debug = require("paranoidal-debug-chat")
+local fifo = require("script.queue")
 local events = defines.events
-
-function msg_all(message)
-  local technical = message[1] == "autodeconstruct-debug" or message[1] == "autodeconstruct-err-specific"
-  if technical then table.insert(message, 2, debug.getinfo(2).name or script.mod_name) end
-  log(message)
-  if technical and not storage.debug and not paranoidal_debug.enabled() then return end
-  for _, player in pairs(game.connected_players) do player.print(message) end
-end
-
-function debug_message_with_position(entity, msg)
-  if not storage.debug then return end
-  msg_all({"autodeconstruct-debug", entity.surface.name .. ":" .. util.positiontostr(entity.position) .. " " .. entity.name .. " " .. msg})
-end
 
 -- Use a prime interval to avoid systematic collisions with even-numbered events.
 local UPDATE_INTERVAL = 17
-local ticking, on_nth_tick
-local function update_tick_event()
-  local wanted = storage.drill_queue ~= nil and next(storage.drill_queue) ~= nil
-  if wanted == ticking then return end
-  script.on_nth_tick(UPDATE_INTERVAL, wanted and on_nth_tick or nil)
-  ticking = wanted
+local ticking, watching, on_nth_tick, on_destroyed
+local function update_events()
+  local wanted = storage.drill_queue ~= nil and fifo.first(storage.drill_queue) ~= nil
+  if wanted ~= ticking then
+    script.on_nth_tick(UPDATE_INTERVAL, wanted and on_nth_tick or nil)
+    ticking = wanted
+  end
+  local linked = storage.transit ~= nil and next(storage.transit) ~= nil
+  if linked ~= watching then
+    script.on_event(events.on_object_destroyed, linked and on_destroyed or nil)
+    watching = linked
+  end
+end
+
+on_destroyed = function(event)
+  if autodeconstruct.on_destroyed(event) then update_events() end
 end
 
 on_nth_tick = function()
   autodeconstruct.process_queue()
   -- An order can synchronously queue more work.
-  update_tick_event()
+  update_events()
 end
 
 local function initialize()
   autodeconstruct.init_globals()
-  update_tick_event()
+  update_events()
 end
 
 local function cmd_debug(params)
@@ -65,7 +62,7 @@ end
 commands.add_command("ad-debug", {"autodeconstruct-command-help"}, cmd_debug)
 
 script.on_init(initialize)
-script.on_load(update_tick_event)
+script.on_load(update_events)
 script.on_configuration_changed(initialize)
 
 -- Only settings affecting drill eligibility or the prototype cache require a
@@ -73,6 +70,7 @@ script.on_configuration_changed(initialize)
 local rebuild_for = {
   ["autodeconstruct-pipe-name"] = true,
   ["autodeconstruct-remove-fluid-drills"] = true,
+  ["autodeconstruct-fluid-drill-mode"] = true,
   ["autodeconstruct-remove-wired"] = true,
   ["autodeconstruct-blacklist"] = true,
   ["autodeconstruct-ore-blacklist"] = true,
@@ -80,15 +78,19 @@ local rebuild_for = {
   ["autodeconstruct-preserve-inserter-chains"] = true,
 }
 script.on_event(events.on_runtime_mod_setting_changed, function(event)
-  if event.setting_type == "runtime-global" and rebuild_for[event.setting] then initialize() end
+  if event.setting_type == "runtime-global" and rebuild_for[event.setting] then
+    autodeconstruct.init_globals(event.setting)
+    update_events()
+  end
 end)
 script.on_event(events.on_cancelled_deconstruction, function(event)
   autodeconstruct.on_cancelled_deconstruction(event)
-  update_tick_event()
+  update_events()
 end, {{filter="type", type="mining-drill"}})
 script.on_event(events.on_resource_depleted, function(event)
   autodeconstruct.on_resource_depleted(event)
-  update_tick_event()
+  -- Depletion can only append checks, never retire jobs or change watches.
+  if not ticking and storage.drill_queue and fifo.first(storage.drill_queue) then update_events() end
 end)
 
 -- Global lock (thanks to eradicator!).

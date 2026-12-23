@@ -39,10 +39,24 @@ function pipeutil.cache_pipe_categories()
     if available[name] then
       if not added[name] then defaults[#defaults+1], added[name] = name, true end
     elseif name ~= "" then
-      msg_all({"autodeconstruct-err-pipe-name", name})
+      -- A bad setting is a user warning, not a debug-only order failure.
+      local message = {"autodeconstruct-err-pipe-name", name}
+      log(message)
+      for _, player in pairs(game.connected_players) do player.print(message) end
     end
   end
+  -- Prototype compatibility and preference order change only on a rebuild.
+  -- Tile, surface, network stock and quality checks still belong to each plan.
+  local rank, ordered = {}, {}
+  for i, name in ipairs(defaults) do rank[name] = i end
+  for name in pairs(available) do ordered[#ordered+1] = name end
+  table.sort(ordered, function(a, b)
+    local ra, rb = rank[a] or math.huge, rank[b] or math.huge
+    if ra == rb then return a < b end
+    return ra < rb
+  end)
   storage.pipe_to_category_map, storage.default_pipes = available, defaults
+  storage.pipe_rank, storage.pipe_order = rank, ordered
   storage.category_to_pipe_map = nil
 end
 
@@ -173,29 +187,25 @@ local function networks_for(layout)
 end
 
 local function choose(layout)
-  local candidates, rank = {}, {}
-  for i, name in ipairs(storage.default_pipes) do rank[name] = i end
-  for name, categories in pairs(storage.pipe_to_category_map) do
-    local proto = prototypes.entity[name]
-    if (not layout.required or layout.required == name) and proto and ordinary_pipe(proto) and fits(layout, proto, categories) then
-      candidates[#candidates+1] = name
-    end
+  local categories, rank = storage.pipe_to_category_map, storage.pipe_rank
+  local required = layout.required
+  if required then
+    if fits(layout, prototypes.entity[required], categories[required]) then return required, layout.quality end
+    return
   end
-  if not candidates[1] then return end
-  table.sort(candidates, function(a, b)
-    local ra, rb = rank[a] or math.huge, rank[b] or math.huge
-    if ra == rb then return a < b end
-    return ra < rb
-  end)
-  if layout.required then return layout.required, layout.quality end
   -- Index just the item prototypes that actually place these pipes. Neither
   -- their names nor their item counts need match the entity prototypes.
-  local by_item = {}
-  for _, name in ipairs(candidates) do
-    for _, item in pairs(prototypes.entity[name].items_to_place_this or {}) do
-      if item.count > 0 and not by_item[item.name] then by_item[item.name] = {name=name, count=item.count} end
+  local by_item, first = {}
+  for _, name in ipairs(storage.pipe_order) do
+    local proto = prototypes.entity[name]
+    if fits(layout, proto, categories[name]) then
+      first = first or name
+      for _, item in pairs(proto.items_to_place_this) do
+        if item.count > 0 and not by_item[item.name] then by_item[item.name] = {name=name, count=item.count} end
+      end
     end
   end
+  if not first then return end
   local chosen, quality, best_rank, best_count
   for _, network in ipairs(networks_for(layout)) do
     for _, item in pairs(network.get_contents()) do
@@ -203,14 +213,14 @@ local function choose(layout)
       if placement and item.count >= layout.needed * placement.count then
         local name, count = placement.name, math.floor(item.count / placement.count)
         local priority = rank[name] or math.huge
-        if name == candidates[1] and item.quality == "normal" then return name, item.quality end
+        if name == first and item.quality == "normal" then return name, item.quality end
         if not chosen or priority < best_rank or (priority == best_rank and count > best_count) then
           chosen, quality, best_rank, best_count = name, item.quality, priority, count
         end
       end
     end
   end
-  return chosen or candidates[1], quality or "normal"
+  return chosen or first, quality or "normal"
 end
 
 local function matches(plan, cell)
@@ -267,7 +277,7 @@ function pipeutil.plan_is_connected(plan)
 end
 
 function pipeutil.build_pipes(drill, endpoints)
-  if not storage.pipe_to_category_map then pipeutil.cache_pipe_categories() end
+  if not storage.pipe_order then pipeutil.cache_pipe_categories() end
   local plan
   for _, y_first in ipairs({false, true}) do
     plan = make_layout(drill, endpoints, y_first)

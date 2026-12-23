@@ -1,5 +1,6 @@
 -- Shared boundaries for drill and auxiliary orders. The initiating force is
 -- never inferred from a chest, belt, beacon or inserter found during cleanup.
+local util = require("util")
 local pipeutil = require("script.pipeutil")
 local site = {}
 local blacklist = prototypes.mod_data["autodeconstruct-blacklist"].data.surfaces
@@ -17,6 +18,19 @@ end
 function site.owned(entity, job)
   return not job.cancelled and entity and entity.valid and job.force and job.force.valid and job.surface and job.surface.valid
     and entity.force == job.force and entity.surface == job.surface
+end
+
+-- Jobs and destruction notifications use the same physical identity checks.
+function site.snapshot(drill)
+  return {drill=drill, unit=drill.unit_number, force=drill.force, surface=drill.surface,
+    position=drill.position, direction=drill.direction}
+end
+
+function site.valid_drill(job)
+  local drill = job.drill
+  if not site.owned(drill, job) or drill.type ~= "mining-drill" then return false end
+  local p = drill.position
+  return p.x == job.position.x and p.y == job.position.y and drill.direction == job.direction
 end
 
 -- A mined source can leave a valid follow-up order. A surviving source
@@ -57,7 +71,7 @@ local function drop_target(source, expected)
     if chest and chest.valid then return chest end
     local proto = source.type == "entity-ghost" and source.ghost_prototype or source.prototype
     local pos = util.moveposition(source.position, source.direction, 0.5 * math.floor(proto.radius * 4))
-    for _, candidate in pairs(source.surface.find_entities_filtered{position=pos}) do
+    for _, candidate in pairs(source.surface.find_entities_filtered{position=pos, type=expected and expected.type}) do
       if candidate == expected or (not expected and containers[kind(candidate)]) then return candidate end
     end
     return
@@ -69,7 +83,7 @@ local function drop_target(source, expected)
     if not proto.vector_to_place_result then return end
   end
   local target
-  for _, candidate in pairs(source.surface.find_entities_filtered{position=source.drop_position}) do
+  for _, candidate in pairs(source.surface.find_entities_filtered{position=source.drop_position, type=expected and expected.type}) do
     if expected then
       if candidate == expected then return expected end
     elseif candidate ~= source and (containers[candidate.type] or candidate.type == "transport-belt"
@@ -82,24 +96,24 @@ local function drop_target(source, expected)
 end
 site.drop_target = drop_target
 
+local function incoming(entity, sources)
+  for _, source in pairs(sources) do
+    if source.valid and source ~= entity and drop_target(source, entity) == entity then return true end
+  end
+  return false
+end
+
 function site.has_source(entity)
   -- An output loader can feed from a chest, a train or a future ghost.
   if loaders[entity.type] and entity.loader_type == "output" then return true end
   local surface, area = entity.surface, area_around(entity)
-  local function incoming(list)
-    for _, source in pairs(list) do
-      if source.valid and source ~= entity and not source.to_be_deconstructed()
-          and drop_target(source, entity) == entity then return true end
-    end
-    return false
-  end
-  return incoming(surface.find_entities_filtered{area=area, type=outputs})
-    or incoming(surface.find_entities_filtered{area=area, ghost_type=outputs})
+  return incoming(entity, surface.find_entities_filtered{area=area, type=outputs, to_be_deconstructed=false})
+    or incoming(entity, surface.find_entities_filtered{area=area, ghost_type=outputs, to_be_deconstructed=false})
 end
 
 function site.has_extractor(entity)
-  for _, arm in pairs(entity.surface.find_entities_filtered{area=area_around(entity), type="inserter"}) do
-    if arm.valid and arm.pickup_target == entity and not arm.to_be_deconstructed() then return true end
+  for _, arm in pairs(entity.surface.find_entities_filtered{area=area_around(entity), type="inserter", to_be_deconstructed=false}) do
+    if arm.valid and arm.pickup_target == entity then return true end
   end
   return false
 end
