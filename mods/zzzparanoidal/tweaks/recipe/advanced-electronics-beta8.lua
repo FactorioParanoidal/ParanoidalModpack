@@ -20,11 +20,4 @@ local definitions = {
 		{ type = "item", name = "condensator3", amount = 28 },
 	},
 }
-for name, ingredients in pairs(definitions) do
-	local recipe = data.raw.recipe[name]
-	local available = recipe ~= nil
-	for _, ingredient in ipairs(ingredients) do
-		available = available and data.raw[ingredient.type][ingredient.name] ~= nil
-	end
-	if available then recipe.ingredients = ingredients end
-end
+require("tweaks.recipe.fixed-bill").inputs(definitions)

@@ -6,6 +6,10 @@ Date: 06. 06. 2026
     - Paranoidal: the wood stack-size override moved to paranoidal-stack-sizes; item weight is unchanged.
     - Updated Korean locale #524
   Bugfixes:
+    - Assign electronics categories after machine providers have loaded. Refresh reverse recipes with Recycler, independently of quality modules.
+    - Select one silicon source for the three chip grades. Keep the AAI circuit substrate, charge solder once and transfer existing circuit effects without re-creating them.
+    - Handle AAI's optional circuit separately. Keep the original board when tablets are unavailable and move existing circuit unlocks only to a usable destination.
+    - Offer the tin solder alloy on Electronics when the lead route or its research is absent. Keep the normal Plates silver route on Lead processing.
     - Reuse the Base 2.1 splitter tutorial with Bob electronics research and current GUI selectors.
     - Fixed Basic electronic components using Carbon (with Space Age, without Bob's MCI mod) #597
   Graphics:

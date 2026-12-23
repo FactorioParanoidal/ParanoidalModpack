@@ -2,15 +2,28 @@
 Version: 0.6.16
 Date: 27. 02. 2026
   Optimizations:
+    - Removed an unused burner turbine sprite table and unused data utility bindings without changing module loading.
+    - Removed the second identical conditional ingredient assignment for ore-sorting-facility. The compatibility rule and amounts are unchanged.
+    - Paranoidal: collect the phase-two recipe unlock transfers before walking the technology tree. Resolve repeated transfers in declaration order.
+    - Keep unlock visibility and descriptions when moving recipes. Allocate prerequisite arrays only for technologies that lose a disabled fuel gate.
     - Paranoidal: combine the three industrial furnace rotors without changing their lights.
     - Paranoidal: store burner assembling machine motion separately as one C1 region.
     - Reuse the burner slot list and create default science recipe categories only for matching recipes.
   Bugfixes:
+    - Paranoidal: use the Bob electronics machine ID for the wood circuit variant. Add a machine route without replacing the existing category or reopening hidden recipes.
+    - Paranoidal: derive mining returns, placement costs and icons from the new AAI machine or defence. Isolate wall, gate, item and surface condition tables. Restrict graphic redirects to AAI's actual sheet families.
+    - Change science batch size and cost together. Do not assign new recipe locks to disabled owners, add circular prerequisites or remove the last research pack. Retain the processed fuel category independently of the research gate.
+    - Share filename and numeric conversions between util entry points. Preserve burner state, equipment ghosts, inventories and quality when copying grids.
+    - Pass equipment directly to order_removal. Reject an incomplete grid copy if a deconstruction mark cannot be reproduced.
+    - Keep optional K2 material unlocks and update the named wood yield rather than an unrelated by-product.
+    - Paranoidal: apply optional starting research only to the new force on creation. Skip hidden research, missing freeplay operations and scenarios without a ship on Nauvis.
+    - Paranoidal: separate shared science, recipe, lab, burner and simulation tables. Preserve unrelated research effects and distinguish fluid and item ingredients during merges.
     - Paranoidal: bounds the crashed ship's quick-start inventory resize and drops uninserted science by the ship without reducing the configured grant.
     - Paranoidal: preserves fuel-processing prerequisites when applicable and reconciles the saved research flag; processed fuel categories are added only to chemical burners.
     - Paranoidal: preserves both car headlamps, normalizes the random player tint and keeps wide drill graphics helpers local.
     - Paranoidal: restores compatible Dectorio wall upgrade links and updates legacy inventory copy/count helpers for typed inventories and quality.
   Graphics:
+    - Removed twelve obsolete low-resolution rough stone path sheets. All active tile and transition sprites use their original HR files.
     - Paranoidal: Remove six unused wall diode copies; the wall definitions still use the base graphics.
     - Paranoidal: Use the Core empty image for the burner turbine sprite placeholders.
     - Paranoidal: replaced 6 PNGs with smaller user-recompressed Beta-7 files selected by the approved filename, folder and dimension report; resource paths and prototype code are unchanged.

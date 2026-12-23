@@ -1,37 +1,42 @@
 local data_util = require("data-util")
 
-function convert_prereqs(old_prereq, new_prereq)
-  for tech, proto in pairs(data.raw.technology) do
-    if proto.prerequisites and data_util.table_contains(proto.prerequisites, old_prereq) then
-      data_util.tech_remove_prerequisites(tech, {old_prereq})
-      data_util.tech_add_prerequisites(tech, {new_prereq})
+local merge_ingredients = data_util.merge_ingredients
+
+local function replace_material_research()
+  local technologies, target = data.raw.technology, "kr-stone-processing"
+  local owner = technologies[target]
+  if not owner or owner.hidden or owner.enabled == false then return end
+  -- AAI's stone research may also carry unlocks added by other integrations.
+  -- Retiring the prototypes must not strand those recipes.
+  local effects, known = table.deepcopy(owner.effects or {}), {}
+  for _, effect in ipairs(effects) do
+    if effect.type == "unlock-recipe" then known[effect.recipe] = true end
+  end
+  for _, name in ipairs({"sand-processing", "glass-processing"}) do
+    local source = technologies[name]
+    for _, effect in ipairs(source and source.effects or {}) do
+      if effect.type ~= "unlock-recipe" then return end
+      if not known[effect.recipe] and data.raw.recipe[effect.recipe] then
+        effects[#effects + 1], known[effect.recipe] = table.deepcopy(effect), true
+      end
     end
   end
-end
-
-function merge_ingredients(recipe)
-  if not data.raw.recipe[recipe] then return end
-  if not data.raw.recipe[recipe].ingredients then return end
-  deduplicated_ingredients = {}
-  for _, ingredient in pairs(data.raw.recipe[recipe].ingredients) do
-    if deduplicated_ingredients[ingredient.name] then
-      deduplicated_ingredients[ingredient.name].amount = deduplicated_ingredients[ingredient.name].amount + ingredient.amount
-    else
-      deduplicated_ingredients[ingredient.name] = ingredient
+  owner.effects = effects
+  for name, proto in pairs(technologies) do
+    local list = proto.prerequisites
+    if list and (data_util.table_contains(list, "sand-processing") or data_util.table_contains(list, "glass-processing")) then
+      data_util.tech_remove_prerequisites(name, {"sand-processing", "glass-processing"})
+      if name ~= target then data_util.tech_add_prerequisites(name, target) end
     end
   end
-
-  data.raw.recipe[recipe].ingredients = {}
-  for _, ingredient in pairs(deduplicated_ingredients) do
-    table.insert(data.raw.recipe[recipe].ingredients, ingredient)
-  end
+  technologies["sand-processing"], technologies["glass-processing"] = nil, nil
 end
 
 if mods["Krastorio2"] then
-  data.raw.technology["basic-logistics"].prerequisites = {}
-  -- Factorio 2.1: category -> categories (the first entry is the main category)
-  data.raw.recipe["automation-science-pack"].categories = {"basic-crafting"}
-  data.raw.recipe["kr-blank-tech-card"].categories = {"basic-crafting"}
+  local logistics = data.raw.technology["basic-logistics"]
+  if logistics then logistics.prerequisites = {} end
+  data_util.set_primary_category(data.raw.recipe["automation-science-pack"], "basic-crafting")
+  data_util.set_primary_category(data.raw.recipe["kr-blank-tech-card"], "basic-crafting")
 
   merge_ingredients("repair-pack")
   data_util.replace_or_add_ingredient("repair-pack","iron-plate","iron-plate",3)
@@ -40,17 +45,16 @@ if mods["Krastorio2"] then
   merge_ingredients("solar-panel")
   data_util.replace_or_add_ingredient("solar-panel", aai_glass_name, aai_glass_name, 10)
 
-  -- Technology Prereq Conversion
-  -- Sand
-  convert_prereqs("sand-processing", "kr-stone-processing")
-  data.raw.technology["sand-processing"] = nil
-  -- Glass
-  convert_prereqs("glass-processing", "kr-stone-processing")
-  data.raw.technology["glass-processing"] = nil
+  replace_material_research()
 
-  -- Tech kr-laboratory should go.
-  if data.raw.technology["kr-laboratory"] then
-    data.raw.technology["kr-laboratory"] = nil
+  -- Only retire the obsolete laboratory when its last dependency is gone.
+  local function retire_laboratory()
+    local lab = data.raw.technology["kr-laboratory"]
+    if not lab or next(lab.effects or {}) then return end
+    for _, tech in pairs(data.raw.technology) do
+      if data_util.table_contains(tech.prerequisites or {}, lab.name) then return end
+    end
+    data.raw.technology[lab.name] = nil
   end
 
   -- Fuel prerequisite
@@ -86,12 +90,12 @@ if mods["Krastorio2"] then
   data_util.tech_remove_prerequisites("automation", {"electronics"})
   data_util.tech_add_prerequisites("automation-2", {"automation"})
 
-  data_util.remove_recipes_from_technologies({"inserter"})
-  data_util.tech_lock_recipes("logistics", {"inserter"})
+  data_util.tech_lock_recipes("logistics", "inserter")
 
   data_util.tech_add_prerequisites("automation-science-pack", "kr-automation-core")
   data_util.tech_add_prerequisites("kr-automation-core", "burner-mechanics")
   data_util.tech_remove_prerequisites("automation-science-pack", {"automation","kr-laboratory", "burner-mechanics"})
+  retire_laboratory()
 
   data_util.tech_remove_prerequisites("steam-power", {"fluid-handling"})
   data_util.tech_add_prerequisites("steam-power", {"basic-fluid-handling"})
@@ -100,24 +104,34 @@ if mods["Krastorio2"] then
   data_util.remove_ingredient("electronic-circuit", "iron-plate")
   data_util.remove_ingredient("electronic-circuit", "wood")
   data_util.replace_or_add_ingredient("electronic-circuit", "copper-cable", "copper-cable", 3)
-  data_util.recipe_set_time("electronic-circuit", data.raw.recipe["electronic-circuit-wood"].energy_required)
   data_util.recipe_set_result_count("electronic-circuit", 1)
-  
-  data_util.replace_or_add_ingredient("electronic-circuit-wood", "wood", "wood", 3)
-
-  -- Krastorio2 alters the icon for the electronic circuit, so we adjust the icon here to catch this update.
-  data_util.sub_icons(
-    data.raw.item["electronic-circuit"].icon,
-    data.raw.item["wood"].icon
-  )
+  local wooden = data.raw.recipe["electronic-circuit-wood"]
+  if wooden then
+    data_util.recipe_set_time("electronic-circuit", wooden.energy_required)
+    data_util.replace_or_add_ingredient(wooden, "wood", "wood", 3)
+    -- Use the updated K2 icon if it is still a single sprite.
+    local circuit, wood = data.raw.item["electronic-circuit"], data.raw.item.wood
+    if circuit and circuit.icon and wood and wood.icon then
+      wooden.icon = nil
+      wooden.icons = data_util.sub_icons(circuit.icon, wood.icon)
+    end
+  end
 
   -- fix fuel categories
-  data_util.add_fuel_category(data.raw["burner-generator"]["burner-turbine"].burner, "kr-vehicle-fuel")
-  data_util.add_fuel_category(data.raw["assembling-machine"]["burner-assembling-machine"].energy_source, "kr-vehicle-fuel")
-  data_util.add_fuel_category(data.raw["lab"]["burner-lab"].energy_source, "kr-vehicle-fuel")
+  local vehicle_fuel = data.raw["fuel-category"]["kr-vehicle-fuel"]
+  local function accept_vehicle_fuel(machine, field)
+    local source = machine and machine[field]
+    if not (vehicle_fuel and source and source.type == "burner") then return end
+    local copy = table.deepcopy(source)
+    data_util.add_fuel_category(copy, vehicle_fuel.name)
+    machine[field] = copy
+  end
+  accept_vehicle_fuel(data.raw["burner-generator"]["burner-turbine"], "burner")
+  accept_vehicle_fuel(data.raw["assembling-machine"]["burner-assembling-machine"], "energy_source")
+  accept_vehicle_fuel(data.raw.lab["burner-lab"], "energy_source")
 
   local fuel = data.raw.item["processed-fuel"]
-  if fuel then
+  if fuel and vehicle_fuel then
     fuel.fuel_acceleration_multiplier = 1.2
     fuel.fuel_top_speed_multiplier = 1.05
     fuel.fuel_categories = {"kr-vehicle-fuel"}
@@ -128,25 +142,31 @@ if mods["Krastorio2"] then
   -- 20 * 2MJ * 1.1 = in 120s. = 366 kW
   -- can get even more energy value with coke recipe.
   -- changes make player choose between energy production at the cost of stone, or free wood but much larger footprint.
-  local sand_wood = table.deepcopy(data.raw.recipe["wood"])
-  sand_wood.name = "kr-grow-wood-with-sand"
-  data:extend({sand_wood})
-  data_util.replace_or_add_ingredient("kr-grow-wood-with-sand", aai_sand_name, aai_sand_name, 10)
-  data_util.recipe_set_result_count("kr-grow-wood-with-sand", 40)
-  data_util.recipe_set_time("kr-grow-wood-with-sand", 60)
-  data_util.replace_or_add_ingredient("kr-grow-wood-with-sand", "water", "water", 200, true)
-  data_util.tech_lock_recipes("kr-greenhouse", "kr-grow-wood-with-sand")
-
-  data_util.recipe_set_result_count("wood", 20)
-  data_util.recipe_set_time("wood", 120)
-  data_util.replace_or_add_ingredient("wood", "water", "water", 800, true)
-
-  data_util.recipe_set_result_count("kr-wood-with-fertilizer", 80)
-  data_util.recipe_set_time("kr-wood-with-fertilizer", 60)
-  data_util.replace_or_add_ingredient("kr-wood-with-fertilizer", "water", "water", 400, true)
-  data_util.replace_or_add_ingredient("kr-wood-with-fertilizer", aai_sand_name, aai_sand_name, 5)
-
-  data.raw["assembling-machine"]["kr-greenhouse"].energy_usage = "350kW" -- still positive energy but much slower.
+  local function grow(recipe, yield, seconds, water, sand)
+    if not (recipe and data.raw.fluid.water) then return end
+    local batch = {ingredients = recipe.ingredients, results = recipe.results}
+    if not data_util.recipe_set_result_count(batch, yield, "wood")
+        or not data_util.replace_or_add_ingredient(batch, "water", "water", water, true) then return end
+    if sand and (not data.raw.item[aai_sand_name]
+        or not data_util.replace_or_add_ingredient(batch, aai_sand_name, aai_sand_name, sand)) then return end
+    recipe.results, recipe.ingredients, recipe.energy_required = batch.results, batch.ingredients, seconds
+    return true
+  end
+  local greenhouse = data.raw["assembling-machine"]["kr-greenhouse"]
+  local research = data.raw.technology["kr-greenhouse"]
+  if greenhouse and data.raw.recipe.wood then
+    if research and not research.hidden and research.enabled ~= false and not data.raw.recipe["kr-grow-wood-with-sand"] then
+      local sand_wood = table.deepcopy(data.raw.recipe.wood)
+      sand_wood.name = "kr-grow-wood-with-sand"
+      if grow(sand_wood, 40, 60, 200, 10) then
+        data:extend({sand_wood})
+        data_util.tech_lock_recipes(research.name, sand_wood.name)
+      end
+    end
+    grow(data.raw.recipe.wood, 20, 120, 800)
+    grow(data.raw.recipe["kr-wood-with-fertilizer"], 80, 60, 400, 5)
+    greenhouse.energy_usage = "350kW"
+  end
   data_util.recipe_set_result_count("kr-fertilizer", 5)
 
   for i = 0, 9 do
@@ -172,14 +192,13 @@ if mods["Krastorio2"] then
   }
 
   -- need to use assembler (makes burner assembler required to be used at least once)
-  local recipes = {"kr-blank-tech-card", "kr-biters-research-data", "kr-matter-research-data", "kr-matter-research-data", "kr-space-research-data",
+  local recipes = {"kr-blank-tech-card", "kr-biters-research-data", "kr-matter-research-data", "kr-space-research-data",
     "automation-science-pack", "logistic-science-pack", "military-science-pack", "chemical-science-pack", "production-science-pack", "utility-science-pack"}
   for _, recipe_name in pairs(recipes) do
     local recipe = data.raw.recipe[recipe_name]
     if recipe then
       if (recipe.categories or {"crafting"})[1] == "crafting" then -- Factorio 2.1: main category = categories[1]
-        recipe.categories = table.deepcopy(recipe.categories or {"crafting"})
-        recipe.categories[1] = "basic-crafting"
+        data_util.set_primary_category(recipe, "basic-crafting")
       end
       recipe.always_show_made_in = true
     end

@@ -1,4 +1,4 @@
-local util = require("data-util")
+require("data-util")
 
 data:extend({
   {

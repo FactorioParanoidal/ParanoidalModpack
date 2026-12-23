@@ -9,104 +9,41 @@ require("prototypes.distillery-updates")
 require("prototypes.fluid-furnace-updates")
 require("prototypes.centrifuge-updates")
 
-data.raw.fluid["crude-oil"].fuel_value = "1.9MJ"
-data.raw.fluid["crude-oil"].emissions_multiplier = 10
-data.raw.fluid["heavy-oil"].fuel_value = "1MJ"
-data.raw.fluid["heavy-oil"].emissions_multiplier = 3
-data.raw.fluid["light-oil"].fuel_value = "1.5MJ"
-data.raw.fluid["light-oil"].emissions_multiplier = 2
-data.raw.fluid["petroleum-gas"].fuel_value = "1.2MJ"
+local function fuel(name, value, emissions)
+  local fluid = data.raw.fluid[name]
+  if not fluid then return end
+  fluid.fuel_value = value
+  if emissions then fluid.emissions_multiplier = emissions end
+end
+fuel("crude-oil", "1.9MJ", 10)
+fuel("heavy-oil", "1MJ", 3)
+fuel("light-oil", "1.5MJ", 2)
+fuel("petroleum-gas", "1.2MJ")
 
-if mods["quality"] then
-  bobmods.lib.recipe.update_recycling_recipe({
-    "assembling-machine-2",
-    "assembling-machine-3",
-    "bob-assembling-machine-4",
-    "bob-assembling-machine-5",
-    "bob-assembling-machine-6",
-    "centrifuge",
-    "chemical-plant",
-    "oil-refinery",
-  })
-  if data.raw.recipe["bob-fluid-furnace"] then
-    bobmods.lib.recipe.update_recycling_recipe_single("bob-fluid-furnace", false)
-  end
-  if data.raw.recipe["bob-fluid-mixing-furnace"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-fluid-mixing-furnace",
-      "bob-fluid-chemical-furnace",
-    })
-  end
-  if data.raw.recipe["bob-electric-furnace-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-electric-furnace-2",
-      "bob-electric-furnace-3",
-    })
-  end
-  if data.raw.recipe["bob-electric-chemical-mixing-furnace"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-electric-chemical-mixing-furnace",
-      "bob-electric-chemical-mixing-furnace-2",
-    })
-  end
-  if data.raw.recipe["bob-electronics-machine-1"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-electronics-machine-1",
-      "bob-electronics-machine-2",
-      "bob-electronics-machine-3",
-    })
-  end
-  if data.raw.recipe["bob-centrifuge-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-centrifuge-2",
-      "bob-centrifuge-3",
-    })
-  end
-  if data.raw.recipe["bob-chemical-plant-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-chemical-plant-2",
-      "bob-chemical-plant-3",
-      "bob-chemical-plant-4",
-    })
-  end
-  if data.raw.recipe["bob-distillery-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-distillery",
-      "bob-distillery-2",
-      "bob-distillery-3",
-      "bob-distillery-4",
-      "bob-distillery-5",
-    })
-  end
-  if data.raw.recipe["bob-electrolyser-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-electrolyser-2",
-      "bob-electrolyser-3",
-      "bob-electrolyser-4",
-      "bob-electrolyser-5",
-    })
-  end
-  if data.raw.recipe["bob-oil-refinery-2"] then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "bob-oil-refinery-2",
-      "bob-oil-refinery-3",
-      "bob-oil-refinery-4",
-    })
-  end
-  if
-    settings.startup["bobmods-plates-convert-recipes"]
-    and settings.startup["bobmods-plates-convert-recipes"].value == true
-  then
-    bobmods.lib.recipe.update_recycling_recipe({
-      "stone-furnace",
-      "bob-stone-mixing-furnace",
-      "bob-stone-chemical-furnace",
-      "steel-furnace",
-      "bob-steel-mixing-furnace",
-      "bob-steel-chemical-furnace",
-      "electric-furnace",
-      "bob-electric-mixing-furnace",
-      "bob-electric-chemical-furnace",
-    })
+if not mods.recycler then return end
+local api = bobmods.lib.recipe
+-- Refresh only existing forward/reverse pairs. Test each tier separately:
+-- optional integrations can supply a single chemical or mixing furnace.
+local function series(stem, first, last)
+  for tier = first, last do api.update_recycling_recipe_single(stem .. "-" .. tier, true) end
+end
+series("assembling-machine", 2, 3)
+series("bob-assembling-machine", 4, 6)
+api.update_recycling_recipe({"centrifuge", "chemical-plant", "oil-refinery"})
+api.update_recycling_recipe_single("bob-fluid-furnace", false)
+api.update_recycling_recipe({"bob-fluid-mixing-furnace", "bob-fluid-chemical-furnace"})
+series("bob-electric-furnace", 2, 3)
+api.update_recycling_recipe({"bob-electric-chemical-mixing-furnace", "bob-electric-chemical-mixing-furnace-2"})
+series("bob-electronics-machine", 1, 3)
+series("bob-centrifuge", 2, 3)
+series("bob-chemical-plant", 2, 4)
+if data.raw.recipe["bob-distillery-2"] then api.update_recycling_recipe_single("bob-distillery", true) end
+series("bob-distillery", 2, 5)
+series("bob-electrolyser", 2, 5)
+series("bob-oil-refinery", 2, 4)
+local convert = settings.startup["bobmods-plates-convert-recipes"]
+if convert and convert.value then
+  for _, tier in ipairs({"stone", "steel", "electric"}) do
+    api.update_recycling_recipe({tier .. "-furnace", "bob-" .. tier .. "-mixing-furnace", "bob-" .. tier .. "-chemical-furnace"})
   end
 end

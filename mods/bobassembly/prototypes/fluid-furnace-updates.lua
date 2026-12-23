@@ -1,65 +1,28 @@
-if settings.startup["bobmods-assembly-oilfurnaces"].value == true then
-  if data.raw.item["bob-steel-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-fluid-furnace", "pipe", "bob-steel-pipe")
+local K = require("prototypes.upgrade-kit")
+if not K.option("oilfurnaces") then return end
+local api, raw = bobmods.lib.recipe, data.raw
+local convert = settings.startup["bobmods-plates-convert-recipes"]
+local function upgrade(name, reverse)
+  local recipe = raw.recipe[name]
+  if not (recipe and raw.item["bob-steel-pipe"]) then return end
+  local bill = api.prepare_changes(recipe, {{"replace", "pipe", "bob-steel-pipe"}})
+  if not bill then return end
+  if convert and convert.value and raw.recipe[reverse] then
+    -- Preserve the donor's return quantity, exclusions and product order.
+    if not api.replace_product(reverse, "item", "pipe", "bob-steel-pipe") then return end
   end
-  if data.raw.recipe["bob-fluid-mixing-furnace"] then
-    if data.raw.item["bob-steel-pipe"] then
-      bobmods.lib.recipe.replace_ingredient("bob-fluid-mixing-furnace", "pipe", "bob-steel-pipe")
-    end
+  recipe.ingredients = bill
+end
+upgrade("bob-fluid-furnace", "steel-furnace-from-fluid-furnace")
+for _, kind in ipairs({"mixing", "chemical"}) do
+  local name = "bob-fluid-" .. kind .. "-furnace"
+  if raw.recipe[name] then
+    upgrade(name, "steel-" .. kind .. "-furnace-from-fluid-" .. kind .. "-furnace")
+    K.limit(name, 4)
   end
-  if data.raw.recipe["bob-fluid-chemical-furnace"] then
-    if data.raw.item["bob-steel-pipe"] then
-      bobmods.lib.recipe.replace_ingredient("bob-fluid-chemical-furnace", "pipe", "bob-steel-pipe")
-    end
-  end
-
-  if settings.startup["bobmods-assembly-limits"].value == true then
-    if data.raw.recipe["bob-fluid-mixing-furnace"] then
-      data.raw["assembling-machine"]["bob-fluid-mixing-furnace"].ingredient_count = 4
-    end
-    if data.raw.recipe["bob-fluid-chemical-furnace"] then
-      data.raw["assembling-machine"]["bob-fluid-chemical-furnace"].ingredient_count = 4
-    end
-  end
-
-  if
-    settings.startup["bobmods-plates-convert-recipes"]
-    and settings.startup["bobmods-plates-convert-recipes"].value == true
-  then
-    if data.raw.item["bob-steel-pipe"] then
-      bobmods.lib.recipe.remove_result("steel-furnace-from-fluid-furnace", "pipe")
-      bobmods.lib.recipe.add_result(
-        "steel-furnace-from-fluid-furnace",
-        { type = "item", name = "bob-steel-pipe", amount = 2 }
-      )
-    end
-    if data.raw.recipe["bob-fluid-mixing-furnace"] then
-      if data.raw.item["bob-steel-pipe"] then
-        bobmods.lib.recipe.replace_ingredient("bob-fluid-mixing-furnace-from-fluid-furnace", "pipe", "bob-steel-pipe")
-
-        bobmods.lib.recipe.remove_result("steel-mixing-furnace-from-fluid-mixing-furnace", "pipe")
-        bobmods.lib.recipe.add_result(
-          "steel-mixing-furnace-from-fluid-mixing-furnace",
-          { type = "item", name = "bob-steel-pipe", amount = 2 }
-        )
-      end
-    end
-    if data.raw.recipe["bob-fluid-chemical-furnace"] then
-      if data.raw.item["bob-steel-pipe"] then
-        bobmods.lib.recipe.replace_ingredient("bob-fluid-chemical-furnace-from-fluid-furnace", "pipe", "bob-steel-pipe")
-
-        bobmods.lib.recipe.remove_result("steel-chemical-furnace-from-fluid-chemical-furnace", "pipe")
-        bobmods.lib.recipe.add_result(
-          "steel-chemical-furnace-from-fluid-chemical-furnace",
-          { type = "item", name = "bob-steel-pipe", amount = 2 }
-        )
-
-        bobmods.lib.recipe.remove_result("bob-fluid-furnace-from-fluid-chemical-furnace", "pipe")
-        bobmods.lib.recipe.add_result(
-          "bob-fluid-furnace-from-fluid-chemical-furnace",
-          { type = "item", name = "bob-steel-pipe", amount = 5 }
-        )
-      end
-    end
-  end
+end
+-- The mixing conversion swaps the furnace body only. The chemical pair
+-- separately adds and returns the five pipes for the reagent connection.
+if convert and convert.value then
+  upgrade("bob-fluid-chemical-furnace-from-fluid-furnace", "bob-fluid-furnace-from-fluid-chemical-furnace")
 end

@@ -1,7 +1,6 @@
 data.raw.lab.lab.fast_replaceable_group = data.raw.lab.lab.fast_replaceable_group or "lab"
-local burner_lab = table.deepcopy(data.raw.lab.lab)
-burner_lab.name = "burner-lab"
-burner_lab.minable.result = "burner-lab"
+local derive = require("prototypes.derived-entity")
+local burner_lab = derive(data.raw.lab.lab, "burner-lab")
 burner_lab.next_upgrade = "lab"
 burner_lab.energy_source = {
   type = "burner",
@@ -27,8 +26,6 @@ burner_lab.energy_source = {
     }
   }
 }
-burner_lab.icon = "__aai-industry__/graphics/icons/burner-lab.png"
-burner_lab.icon_size = 64
 burner_lab.on_animation =
 {
   layers =

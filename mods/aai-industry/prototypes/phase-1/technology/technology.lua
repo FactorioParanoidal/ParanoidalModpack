@@ -2,17 +2,22 @@ local util = require("data-util")
 
 data.raw.technology["logistics"].prerequisites = {"basic-logistics", "automation-science-pack"}
 
-data.raw.technology["automation"].unit.count = 100
+util.tech_set_count("automation", 100)
 data.raw.technology["automation"].prerequisites = {"electricity"}
 
-data.raw.technology["automation-2"].unit.count = 150
+util.tech_set_count("automation-2", 150)
 
 data.raw.technology["lamp"].prerequisites = {"electricity", "glass-processing"}
 
 data.raw.technology["gun-turret"].prerequisites = {"military"}
 
-data.raw.technology["automation-science-pack"].research_trigger.item = "burner-lab"
-data.raw.technology["automation-science-pack"].prerequisites = {"burner-mechanics"}
+local science = data.raw.technology["automation-science-pack"]
+if science.research_trigger and science.research_trigger.type == "craft-item" then
+    local trigger = table.deepcopy(science.research_trigger)
+    trigger.item = "burner-lab"
+    science.research_trigger = trigger
+end
+science.prerequisites = {"burner-mechanics"}
 
 data.raw.technology["electronics"].prerequisites = {"electricity"}
 data.raw.technology["electronics"].research_trigger = nil
@@ -62,7 +67,13 @@ data.raw.technology["toolbelt"].unit = {
     },
     time = 10
 }
-data.raw.technology["toolbelt"].effects = { { modifier = 5, type = "character-inventory-slots-bonus" } }
+-- AAI owns the slot bonus, not other effects added to the same research.
+local toolbelt = data.raw.technology.toolbelt
+local effects = {{modifier = 5, type = "character-inventory-slots-bonus"}}
+for _, effect in ipairs(toolbelt.effects or {}) do
+    if effect.type ~= "character-inventory-slots-bonus" then effects[#effects + 1] = effect end
+end
+toolbelt.effects = effects
 
 -- effects are added in technology-update
 data:extend{

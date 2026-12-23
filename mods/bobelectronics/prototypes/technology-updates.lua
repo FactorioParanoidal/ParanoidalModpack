@@ -17,7 +17,10 @@ if data.raw.recipe["bob-solder-alloy-lead"] then
   bobmods.lib.tech.add_recipe_unlock("bob-electronics", "bob-solder-alloy-lead")
 end
 if data.raw.recipe["bob-solder-alloy"] then
-  bobmods.lib.tech.add_recipe_unlock("bob-lead-processing", "bob-solder-alloy")
+  -- With Plates, silver is unlocked by lead processing; ordinary lead plates
+  -- are available earlier. A tin-only provider may not supply the lead route.
+  local late = data.raw.recipe["bob-solder-alloy-lead"] and data.raw.technology["bob-lead-processing"]
+  bobmods.lib.tech.add_recipe_unlock(late and "bob-lead-processing" or "bob-electronics", "bob-solder-alloy")
 end
 if data.raw.recipe["bob-tinned-copper-cable"] then
   bobmods.lib.tech.add_recipe_unlock("bob-electronics", "bob-tinned-copper-cable")

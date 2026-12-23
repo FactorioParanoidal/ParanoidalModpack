@@ -1,49 +1,26 @@
-if settings.startup["bobmods-assembly-oilrefineries"].value == true then
-  data.raw["assembling-machine"]["oil-refinery"].next_upgrade = "bob-oil-refinery-2"
-
-  if mods["bobplates"] then
-    bobmods.lib.recipe.replace_ingredient("oil-refinery", "iron-gear-wheel", "bob-steel-gear-wheel")
-    bobmods.lib.recipe.add_ingredient("oil-refinery", { type = "item", name = "bob-steel-bearing", amount = 5 })
-
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-2", "steel-plate", "bob-zinc-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-2", "stone-brick", "bob-nickel-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-2", "iron-gear-wheel", "bob-cobalt-steel-gear-wheel")
-    bobmods.lib.recipe.add_ingredient(
-      "bob-oil-refinery-2",
-      { type = "item", name = "bob-cobalt-steel-bearing", amount = 5 }
-    )
-    bobmods.lib.tech.add_prerequisite("oil-processing-2", "bob-zinc-processing")
-    bobmods.lib.tech.add_prerequisite("oil-processing-2", "bob-nickel-processing")
-    bobmods.lib.tech.add_prerequisite("oil-processing-2", "bob-cobalt-processing")
-
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-3", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-3", "stone-brick", "bob-brass-alloy")
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-3", "iron-gear-wheel", "bob-titanium-gear-wheel")
-    bobmods.lib.recipe.add_ingredient(
-      "bob-oil-refinery-3",
-      { type = "item", name = "bob-titanium-bearing", amount = 5 }
-    )
-    bobmods.lib.tech.add_prerequisite("oil-processing-3", "bob-titanium-processing")
-    bobmods.lib.tech.add_prerequisite("oil-processing-3", "bob-brass-processing")
-
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-4", "steel-plate", "tungsten-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-4", "stone-brick", "bob-copper-tungsten-alloy")
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-4", "iron-gear-wheel", "bob-tungsten-gear-wheel")
-    bobmods.lib.recipe.add_ingredient("bob-oil-refinery-4", { type = "item", name = "bob-nitinol-bearing", amount = 5 })
-    bobmods.lib.tech.add_prerequisite("oil-processing-4", "bob-tungsten-processing")
-    bobmods.lib.tech.add_prerequisite("oil-processing-4", "bob-nitinol-processing")
-
-    if mods["boblogistics"] then
-      bobmods.lib.recipe.replace_ingredient("oil-refinery", "pipe", "bob-steel-pipe")
-      bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-2", "pipe", "bob-aluminium-pipe")
-      bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-3", "pipe", "bob-titanium-pipe")
-      bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-4", "pipe", "bob-tungsten-pipe")
-      bobmods.lib.tech.add_prerequisite("oil-processing-2", "bob-aluminium-processing")
+local K = require("prototypes.upgrade-kit")
+if not (K.option("oilrefineries") and K.machines["bob-oil-refinery-2"]) then return end
+K.link("assembling-machine", "oil-refinery", "bob-oil-refinery-2")
+if mods.bobplates then
+  K.apply("oil-refinery", "oil-processing", {{"iron-gear-wheel", "bob-steel-gear-wheel"}, {5, "bob-steel-bearing"}})
+  K.apply("bob-oil-refinery-2", "oil-processing-2", {
+    {"steel-plate", "bob-zinc-plate", "bob-zinc-processing"}, {"stone-brick", "bob-nickel-plate", "bob-nickel-processing"},
+    {"iron-gear-wheel", "bob-cobalt-steel-gear-wheel", "bob-cobalt-processing"}, {5, "bob-cobalt-steel-bearing", "bob-cobalt-processing"},
+  })
+  K.apply("bob-oil-refinery-3", "oil-processing-3", {
+    {"steel-plate", "bob-titanium-plate", "bob-titanium-processing"}, {"stone-brick", "bob-brass-alloy", "bob-brass-processing"},
+    {"iron-gear-wheel", "bob-titanium-gear-wheel", "bob-titanium-processing"}, {5, "bob-titanium-bearing", "bob-titanium-processing"},
+  })
+  K.apply("bob-oil-refinery-4", "oil-processing-4", {
+    {"steel-plate", "tungsten-plate", "bob-tungsten-processing"}, {"stone-brick", "bob-copper-tungsten-alloy", "bob-tungsten-processing"},
+    {"iron-gear-wheel", "bob-tungsten-gear-wheel", "bob-tungsten-processing"}, {5, "bob-nitinol-bearing", "bob-nitinol-processing"},
+  })
+  if mods.boblogistics then
+    for i, material in ipairs({"steel", "aluminium", "titanium", "tungsten"}) do
+      local id = i == 1 and "oil-refinery" or "bob-oil-refinery-" .. i
+      K.apply(id, i == 1 and "oil-processing" or "oil-processing-" .. i,
+        {{"pipe", "bob-" .. material .. "-pipe", i == 2 and "bob-aluminium-processing" or nil}})
     end
   end
-
-  if mods["bobplates"] or mods["bobelectronics"] then
-    bobmods.lib.recipe.replace_ingredient("bob-oil-refinery-4", "processing-unit", "bob-advanced-processing-unit")
-    bobmods.lib.tech.add_prerequisite("oil-processing-4", "bob-advanced-processing-unit")
-  end
 end
+if mods.bobplates or mods.bobelectronics then K.apply("bob-oil-refinery-4", "oil-processing-4", {K.processor}) end

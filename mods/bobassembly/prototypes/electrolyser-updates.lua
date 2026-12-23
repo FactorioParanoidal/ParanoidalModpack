@@ -1,108 +1,34 @@
-if
-  settings.startup["bobmods-assembly-electrolysers"].value
-  and data.raw.technology["bob-electrolysis-1"]
-  and data.raw.item["bob-electrolyser"]
-  and data.raw["recipe-category"]["bob-electrolysis"]
-then
-  --Electrolyser power
-  if
-    settings.startup["bobmods-plates-expensive-electrolysis"]
-    and settings.startup["bobmods-plates-expensive-electrolysis"].value == true
-  then
-    data.raw["assembling-machine"]["bob-electrolyser-2"].energy_usage = "1475kW"
-    data.raw["assembling-machine"]["bob-electrolyser-2"].energy_source.drain = "17kW"
-    data.raw["assembling-machine"]["bob-electrolyser-3"].energy_usage = "2160kW"
-    data.raw["assembling-machine"]["bob-electrolyser-3"].energy_source.drain = "24kW"
-    data.raw["assembling-machine"]["bob-electrolyser-4"].energy_usage = "2690kW"
-    data.raw["assembling-machine"]["bob-electrolyser-4"].energy_source.drain = "30kW"
-    data.raw["assembling-machine"]["bob-electrolyser-5"].energy_usage = "3080kW"
-    data.raw["assembling-machine"]["bob-electrolyser-5"].energy_source.drain = "34kW"
-  end
-
-  data.raw["assembling-machine"]["bob-electrolyser"].next_upgrade = "bob-electrolyser-2"
-
-  if data.raw.item["bob-glass"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-2", "plastic-bar", "bob-glass")
-  else
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-2", "plastics")
-  end
-
-  if data.raw.item["bob-bronze-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-2", "pipe", "bob-bronze-pipe")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-2", "bob-alloy-processing")
-  elseif data.raw.item["bob-steel-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-2", "pipe", "bob-steel-pipe")
-  end
-
-  if data.raw.item["bob-zinc-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-3", "iron-plate", "bob-zinc-plate")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-3", "bob-zinc-processing")
-  end
-
-  if data.raw.item["bob-nickel-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-3", "plastic-bar", "bob-nickel-plate")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-3", "bob-nickel-processing")
-  end
-
-  if data.raw.item["bob-aluminium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-3", "steel-plate", "bob-aluminium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-3", "bob-aluminium-processing")
-  end
-
-  if data.raw.item["bob-aluminium-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-3", "pipe", "bob-aluminium-pipe")
-  elseif data.raw.item["bob-plastic-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-3", "pipe", "bob-plastic-pipe")
-  end
-
-  if data.raw.item["bob-silicon-nitride"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-4", "plastic-bar", "bob-silicon-nitride")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-4", "bob-ceramics")
-  end
-
-  if data.raw.item["bob-brass-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-4", "iron-plate", "bob-brass-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-4", "bob-brass-processing")
-  end
-
-  if data.raw.item["bob-titanium-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-4", "iron-plate", "bob-titanium-plate")
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-4", "steel-plate", "bob-titanium-plate")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-4", "bob-titanium-processing")
-  end
-
-  if data.raw.item["bob-titanium-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-4", "pipe", "bob-titanium-pipe")
-  end
-
-  if data.raw.item["bob-nitinol-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-5", "plastic-bar", "bob-nitinol-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-5", "bob-nitinol-processing")
-  end
-
-  if data.raw.item["tungsten-plate"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-5", "iron-plate", "tungsten-plate")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-5", "bob-tungsten-processing")
-  end
-
-  if data.raw.item["bob-copper-tungsten-alloy"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-5", "steel-plate", "bob-copper-tungsten-alloy")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-5", "bob-tungsten-processing")
-  end
-
-  if data.raw.item["bob-advanced-processing-unit"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-5", "processing-unit", "bob-advanced-processing-unit")
-    bobmods.lib.tech.add_prerequisite("bob-electrolyser-5", "bob-advanced-processing-unit")
-  end
-
-  if data.raw.item["bob-copper-tungsten-pipe"] then
-    bobmods.lib.recipe.replace_ingredient("bob-electrolyser-5", "pipe", "bob-copper-tungsten-pipe")
-  end
-
-  if settings.startup["bobmods-assembly-limits"].value == true then
-    data.raw["assembling-machine"]["bob-electrolyser"].ingredient_count = 4
-    data.raw["assembling-machine"]["bob-electrolyser-2"].ingredient_count = 6
-    data.raw["assembling-machine"]["bob-electrolyser-3"].ingredient_count = 8
-    data.raw["assembling-machine"]["bob-electrolyser-4"].ingredient_count = 10
+local K = require("prototypes.upgrade-kit")
+local raw, machines = data.raw, K.machines
+if not (K.option("electrolysers") and raw.technology["bob-electrolysis-1"] and raw.item["bob-electrolyser"]
+    and machines["bob-electrolyser"] and machines["bob-electrolyser-2"] and raw["recipe-category"]["bob-electrolysis"]) then return end
+local expensive = settings.startup["bobmods-plates-expensive-electrolysis"]
+if expensive and expensive.value then
+  for i, load in ipairs({{1475,17}, {2160,24}, {2690,30}, {3080,34}}) do
+    bobmods.lib.machine.set_electric_load(machines["bob-electrolyser-" .. (i + 1)], load[1] .. "kW", load[2] .. "kW")
   end
 end
+K.link("assembling-machine", "bob-electrolyser", "bob-electrolyser-2")
+local second = "bob-electrolyser-2"
+K.apply(second, nil, {
+  {"plastic-bar", "bob-glass"},
+  raw.item["bob-bronze-pipe"] and {"pipe", "bob-bronze-pipe", "bob-alloy-processing"} or {"pipe", "bob-steel-pipe"},
+})
+if raw.recipe[second] and K.contains(raw.recipe[second], "plastic-bar") then K.gate(second, "plastics") end
+K.apply("bob-electrolyser-3", nil, {
+  {"iron-plate", "bob-zinc-plate", "bob-zinc-processing"}, {"plastic-bar", "bob-nickel-plate", "bob-nickel-processing"},
+  {"steel-plate", "bob-aluminium-plate", "bob-aluminium-processing"},
+  {"pipe", raw.item["bob-aluminium-pipe"] and "bob-aluminium-pipe" or "bob-plastic-pipe"},
+})
+-- Brass takes the iron slot first. Titanium can take both only without brass.
+K.apply("bob-electrolyser-4", nil, {
+  {"plastic-bar", "bob-silicon-nitride", "bob-ceramics"}, {"iron-plate", "bob-brass-alloy", "bob-brass-processing"},
+  {"iron-plate", "bob-titanium-plate", "bob-titanium-processing"}, {"steel-plate", "bob-titanium-plate", "bob-titanium-processing"},
+  {"pipe", "bob-titanium-pipe"},
+})
+K.apply("bob-electrolyser-5", nil, {
+  {"plastic-bar", "bob-nitinol-alloy", "bob-nitinol-processing"}, {"iron-plate", "tungsten-plate", "bob-tungsten-processing"},
+  {"steel-plate", "bob-copper-tungsten-alloy", "bob-tungsten-processing"}, K.processor, {"pipe", "bob-copper-tungsten-pipe"},
+})
+K.limit("bob-electrolyser", 4)
+for i = 2, 4 do K.limit("bob-electrolyser-" .. i, 2 * i + 2) end

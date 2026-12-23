@@ -717,22 +717,4 @@ data.raw["produce-per-hour-achievement"]["computer-age-1"].amount = 1000
 data.raw["produce-per-hour-achievement"]["computer-age-2"].amount = 5000
 data.raw["produce-per-hour-achievement"]["computer-age-3"].amount = 15000
 
-bobmods.lib.recipe.add_additional_category("bob-tinned-copper-cable", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-insulated-cable", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-gilded-copper-cable", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-solder", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-basic-electronic-components", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-electronic-components", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-integrated-electronics", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-processing-electronics", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-wooden-board", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-phenolic-board", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-fibreglass-board", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-basic-circuit-board", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-circuit-board", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-superior-circuit-board", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("bob-multi-layer-circuit-board", "electronics-with-fluid")
-bobmods.lib.recipe.add_additional_category("electronic-circuit", "electronics")
-bobmods.lib.recipe.add_additional_category("advanced-circuit", "electronics")
-bobmods.lib.recipe.add_additional_category("processing-unit", "electronics")
-bobmods.lib.recipe.add_additional_category("bob-advanced-processing-unit", "electronics")
+-- Optional assembly categories are assigned in data-updates, after their providers load.

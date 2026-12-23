@@ -1,8 +1,7 @@
---[[for _, unit in pairs(data.raw.unit) do
-  if unit.max_heath and unit.max_heath > 0 and
-    (string.find(unit.name, "biter", 1, true) or string.find(unit.name, "spitter", 1, true)) then
-    unit.max_heath = unit.max_heath + 5
-  end
-end]]--
-
-data.raw.inserter["burner-inserter"].next_upgrade = "inserter"
+local inserters = data.raw.inserter
+local burner, electric = inserters["burner-inserter"], inserters.inserter
+-- Do not displace a tier inserted between these two inserters by another mod.
+if burner and electric and not burner.next_upgrade and not electric.hidden
+    and burner.fast_replaceable_group and burner.fast_replaceable_group == electric.fast_replaceable_group then
+  burner.next_upgrade = electric.name
+end

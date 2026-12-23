@@ -32,15 +32,29 @@ function util.remove_from_table(list, item)
     end
 end
 
-function util.transfer_burner (entity_a, entity_b)
-    if entity_a.burner and entity_a.burner.currently_burning and entity_b.burner then
-        local fuel = entity_a.burner.currently_burning
-        entity_b.burner.currently_burning = {name = fuel.name.name, quality = fuel.quality.name}
-        entity_b.burner.remaining_burning_fuel = entity_a.burner.remaining_burning_fuel
+-- These legacy helpers COPY state; the replacement owner decides when it is
+-- safe to release the source. Never erase a live destination fuel charge.
+local function copy_charge(from, to)
+    if not (from and to) or from == to or to.currently_burning then return false end
+    local fuel = from.currently_burning
+    if not fuel then return false end
+    local allowed = to.fuel_categories
+    for _, category in ipairs(fuel.name.fuel_categories or {}) do
+        if allowed[category] then
+            to.currently_burning = {name = fuel.name.name, quality = fuel.quality.name}
+            to.remaining_burning_fuel = from.remaining_burning_fuel
+            return true
+        end
     end
+    return false
+end
+function util.transfer_burner(entity_a, entity_b)
+    if not (entity_a and entity_a.valid and entity_b and entity_b.valid) then return false end
+    return copy_charge(entity_a.burner, entity_b.burner)
 end
 
 function util.transfer_inventory (entity_a, entity_b, inventory_type)
+    if not (entity_a and entity_a.valid and entity_b and entity_b.valid) then return 0 end
     local inv_a = entity_a.get_inventory(inventory_type)
     local inv_b = entity_b.get_inventory(inventory_type)
     local inserted = 0
@@ -58,9 +72,10 @@ function util.transfer_inventory (entity_a, entity_b, inventory_type)
 end
 
 function util.transfer_inventory_filters (entity_a, entity_b, inventory_type)
+    if not (entity_a and entity_a.valid and entity_b and entity_b.valid) then return end
     local inv_a = entity_a.get_inventory(inventory_type)
     local inv_b = entity_b.get_inventory(inventory_type)
-    if inv_a.supports_filters() and inv_b.supports_filters() then
+    if inv_a and inv_b and inv_a ~= inv_b and inv_a.supports_filters() and inv_b.supports_filters() then
         for i = 1, util.min(#inv_a, #inv_b) do
             local filter = inv_a.get_filter(i)
             if filter then
@@ -70,27 +85,59 @@ function util.transfer_inventory_filters (entity_a, entity_b, inventory_type)
     end
 end
 
-function util.transfer_equipment_grid (entity_a, entity_b)
-    if not (entity_a.grid and entity_b.grid) then return end
-    local grid_a = entity_a.grid
-    local grid_b = entity_b.grid
-    local equipment = grid_a.equipment
-    for _, item in pairs(equipment) do
-        local new_item = grid_b.put({
-                name=item.name,
-                quality=item.quality.name,
-                position=item.position})
-        if new_item then
-            if item.shield and item.shield > 0 then
-                new_item.shield = item.shield
+local function copy_slots(from, to)
+    if not from or from.is_empty() then return true end
+    if not to or #to < #from then return false end
+    for i = 1, #from do
+        if from[i].valid_for_read and not to[i].set_stack(from[i]) then return false end
+    end
+    return true
+end
+local function copy_equipment(from, to)
+    if from.type == "equipment-ghost" then return true end
+    local burner = from.burner
+    if burner then
+        local target = to.burner
+        if not target or not copy_slots(burner.inventory, target.inventory)
+            or not copy_slots(burner.burnt_result_inventory, target.burnt_result_inventory)
+            or (burner.currently_burning and not copy_charge(burner, target)) then return false end
+        target.heat = burner.heat
+    end
+    if from.type == "electric-energy-interface-equipment" then
+        to.electric_buffer_size = from.electric_buffer_size
+        to.power_production, to.power_usage = from.power_production, from.power_usage
+    end
+    if from.max_shield > 0 then to.shield = from.shield end
+    if from.energy > 0 then to.energy = from.energy end
+    return true
+end
+function util.transfer_equipment_grid(entity_a, entity_b)
+    if not (entity_a and entity_a.valid and entity_b and entity_b.valid) then return 0, false end
+    local grid_a, grid_b = entity_a.grid, entity_b.grid
+    if not (grid_a and grid_b) or grid_a == grid_b then return 0, false end
+    local equipment, copied = grid_a.equipment, 0
+    for _, item in ipairs(equipment) do
+        local ghost = item.type == "equipment-ghost"
+        local pos, shape = item.position, item.shape
+        if pos.x + shape.width <= grid_b.width and pos.y + shape.height <= grid_b.height then
+            local placed = grid_b.put{name = ghost and item.ghost_name or item.name, ghost = ghost,
+                quality = item.quality.name, position = pos}
+            if placed then
+                local ok, complete = pcall(copy_equipment, item, placed)
+                if ok and complete and not ghost and item.to_be_removed then
+                    -- Unlike take, order_removal takes a LuaEquipment directly.
+                    complete = grid_b.order_removal(placed)
+                end
+                if ok and complete then
+                    copied = copied + 1
+                else
+                    if placed.valid then grid_b.take{equipment = placed} end
+                    if not ok then error(complete, 0) end
+                end
             end
-            if item.energy and item.energy > 0 then
-                new_item.energy = item.energy
-            end
-        else
-            util.send_message("Error transfering "..item.name)
         end
     end
+    return copied, copied == #equipment
 end
 
 function util.position_to_tile(position)
@@ -157,6 +204,7 @@ end
 
 function util.vector_normalise(a)
     local length = util.vector_length(a)
+    if length == 0 then return {x = 0, y = 0} end
     return {x = a.x/length, y = a.y/length}
 end
 
@@ -226,41 +274,23 @@ function util.vector_to_orientation_xy(x, y)
 end
 
 function util.direction_to_orientation(direction)
-    if direction == defines.direction.north then
-        return 0
-    elseif direction == defines.direction.northeast then
-        return 0.125
-    elseif direction == defines.direction.east then
-        return 0.25
-    elseif direction == defines.direction.southeast then
-        return 0.375
-    elseif direction == defines.direction.south then
-        return 0.5
-    elseif direction == defines.direction.southwest then
-        return 0.625
-    elseif direction == defines.direction.west then
-        return 0.75
-    elseif direction == defines.direction.northwest then
-        return 0.875
-    end
-    return 0
+    -- Factorio 2.1 also supplies the eight half-winds between these axes.
+    if type(direction) ~= "number" or direction < 0 or direction >= 16 then return 0 end
+    return direction / 16
 end
 
 function util.signal_to_string(signal)
-    return signal.type .. "__" .. signal.name
+    return (signal.type or "item") .. "__" .. signal.name
 end
 
 function util.signal_container_add(container, signal, count)
-    if signal then
-        if not container[signal.type] then
-            container[signal.type] = {}
-        end
-        if container[signal.type][signal.name] then
-            container[signal.type][signal.name].count = container[signal.type][signal.name].count + count
-        else
-            container[signal.type][signal.name] = {signal = signal, count = count}
-        end
-    end
+    if not (signal and signal.name) then return end
+    local kind = signal.type or "item"
+    local group = container[kind] or {}
+    container[kind] = group
+    local row = group[signal.name]
+    if row then row.count = row.count + count
+    else group[signal.name] = {signal = signal, count = count} end
 end
 
 function util.signal_container_add_inventory(container, entity, inventory)
@@ -274,66 +304,15 @@ function util.signal_container_add_inventory(container, entity, inventory)
 end
 
 function util.signal_container_get(container, signal)
-    if container[signal.type] and container[signal.type][signal.name] then
-        return container[signal.type][signal.name]
-    end
+    local group = signal and container[signal.type or "item"]
+    if group then return group[signal.name] end
 end
 
-util.char_to_multiplier = {
-    m = 0.001,
-    c = 0.01,
-    d = 0.1,
-    h = 100,
-    k = 1000,
-    M = 1000000,
-    G = 1000000000,
-    T = 1000000000000,
-    P = 1000000000000000,
-}
-
-function util.string_to_number(str)
-    str = ""..str
-    local number_string = ""
-    local last_char = nil
-    for i = 1, #str do
-        local c = str:sub(i,i)
-        if c == "." or tonumber(c) ~= nil then
-            number_string = number_string .. c
-        else
-            last_char = c
-            break
-        end
-    end
-    if last_char and util.char_to_multiplier[last_char] then
-        return tonumber(number_string) * util.char_to_multiplier[last_char]
-    end
-    return tonumber(number_string)
-end
-
-function util.replace(str, what, with)
-    what = util.str_gsub(what, "[%(%)%.%+%-%*%?%[%]%^%$%%]", "%%%1") -- escape pattern
-    with = util.str_gsub(with, "[%%]", "%%%%") -- escape replacement
-    return util.str_gsub(str, what, with)
-end
-
-
-function util.replace_filenames_recursive(subject, what, with)
-  if subject.filename then
-    subject.filename = util.replace(subject.filename, what, with)
-  end
-  for _, sub in pairs(subject) do
-    if (type(sub) == "table") then
-      util.replace_filenames_recursive(sub, what, with)
-    end
-  end
-end
+require("__aai-industry__.shared")(util)
 
 function util.allow_productivity(recipe_name)
-  for _, prototype in pairs(data.raw["module"]) do
-    if prototype.limitation and string.find(prototype.name, "productivity", 1, true) then
-      table.insert(prototype.limitation, recipe_name)
-    end
-  end
+    local recipe = data and data.raw.recipe[recipe_name]
+    if recipe then recipe.allow_productivity = true end
 end
 
 return util

@@ -2,7 +2,7 @@ require "util"
 -- Keep this independent furnace available without the optional electronics family.
 -- Automation 2 is the standalone prerequisite of Bob's first electronics assembler.
 local electronics_prerequisite = settings.startup["bobmods-assembly-electronicmachines"].value
-  and "bob-electronics-machine-1" or "automation-2"
+  and data.raw.technology["bob-electronics-machine-1"] and "bob-electronics-machine-1" or "automation-2"
 data:extend(
 {
   {
@@ -20,7 +20,7 @@ data:extend(
     name = "electric-steel-furnace",
     circuit_connector = table.deepcopy(circuit_connector_definitions["steel-furnace"]),
     circuit_wire_max_distance = furnace_circuit_wire_max_distance,
-    icon = "__base__/graphics/icons/steel-furnace.png",
+    icon = "__MilesBobsExpansion2__/graphics/icons/electric-steel-furnace.png",
     icon_size = 32,
     flags = { "placeable-neutral", "placeable-player", "player-creation" },
     minable = { mining_time = 1, results = { { type = "item", name = "electric-steel-furnace", amount = 1 } } },

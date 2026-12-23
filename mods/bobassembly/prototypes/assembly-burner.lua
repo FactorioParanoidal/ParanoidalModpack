@@ -2,33 +2,7 @@
 local base_assembler_pictures = require("__base__.prototypes.entity.assembler-pictures")
 local function assembler2pipepictures() return table.deepcopy(base_assembler_pictures.assembler2pipepictures) end
 if not mods["aai-industry"] and settings.startup["bobmods-assembly-burner"].value == true then
-  circuit_connector_definitions["small-assembling-machine"] =
-    circuit_connector_definitions.create_vector(universal_connector_template, {
-      {
-        variation = 18,
-        main_offset = util.by_pixel(8, 16.25),
-        shadow_offset = util.by_pixel(13.25, 20.75),
-        show_shadow = true,
-      },
-      {
-        variation = 18,
-        main_offset = util.by_pixel(8, 16.25),
-        shadow_offset = util.by_pixel(13.25, 20.75),
-        show_shadow = true,
-      },
-      {
-        variation = 31,
-        main_offset = util.by_pixel(22, -10),
-        shadow_offset = util.by_pixel(26, -2.5),
-        show_shadow = true,
-      },
-      {
-        variation = 18,
-        main_offset = util.by_pixel(8, 16.25),
-        shadow_offset = util.by_pixel(13.25, 20.75),
-        show_shadow = true,
-      },
-    })
+  local connector = require("prototypes.small-connector")
 
   data:extend({
     {
@@ -75,7 +49,7 @@ if not mods["aai-industry"] and settings.startup["bobmods-assembly-burner"].valu
       minable = { mining_time = 0.2, result = "bob-burner-assembling-machine" },
       max_health = 200,
       circuit_wire_max_distance = assembling_machine_circuit_wire_max_distance,
-      circuit_connector = circuit_connector_definitions["small-assembling-machine"],
+      circuit_connector = connector(),
       corpse = "medium-remnants",
       dying_explosion = "medium-explosion",
       resistances = {

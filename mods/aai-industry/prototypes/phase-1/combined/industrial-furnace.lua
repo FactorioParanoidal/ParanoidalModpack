@@ -1,4 +1,4 @@
-local data_util = require("data-util")
+require("data-util")
 local sounds = require("__base__.prototypes.entity.sounds")
 local item_sounds = require("__base__.prototypes.item_sounds")
 
