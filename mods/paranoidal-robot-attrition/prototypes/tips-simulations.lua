@@ -547,7 +547,7 @@ S.run(function()
   local score = S.text({12.5, 7.4}, "", {scale = 0.6})
   local crash_text = S.text({-16.2, 7.6}, "", {scale = 0.6, align = "left"})
   S.footer({16.2, -6.1})
-  local progress, crafts = 0, 0
+  local progress, crafts, awaiting_port = 0, 0, 0
   S.stats.repaired, S.stats.failed, S.stats.wreck_items, S.stats.cargo_kept = 0, 0, 0, 0
   S.on_wreck = function(wreck, items)
     if items[K.wreck] then S.stats.wreck_items = S.stats.wreck_items + 1 end
@@ -560,19 +560,25 @@ S.run(function()
       local input = bench.get_inventory(defines.inventory.crafter_input)
       if input.get_item_count(pack) < K.repair_packs * 2 then bench.insert{name = pack, count = K.repair_packs * 2} end
     end
-    -- a finished craft: the progress wraps or drops to zero
+    -- Count only newly crafted robots, not a previous repair still waiting for a free port slot.
     local now = bench.crafting_progress
-    if now < progress - 0.5 then
-      crafts = crafts + 1
+    local finished = now < progress - 0.5
+    local got = 0
+    if finished or t % 60 == 0 then
       local output = bench.get_output_inventory()
-      local got = 0
-      for _, item in ipairs(output.get_contents()) do
-        if item.name == "logistic-robot" then
-          got = got + item.count
-          net.port.insert{name = item.name, count = item.count, quality = item.quality}
+      local port = net.port.get_inventory(defines.inventory.roboport_robot)
+      local present, moved = 0, 0
+      for i = 1, #output do
+        local item = output[i]
+        if item.valid_for_read and item.name == "logistic-robot" then
+          present = present + item.count
+          if port then moved = moved + port.transfer_from_stack(item) end
         end
       end
-      output.clear()
+      got, awaiting_port = present - awaiting_port, present - moved
+    end
+    if finished then
+      crafts = crafts + 1
       local at = {bench.position.x, bench.position.y - 2}
       if got > 0 then
         S.stats.repaired = S.stats.repaired + 1

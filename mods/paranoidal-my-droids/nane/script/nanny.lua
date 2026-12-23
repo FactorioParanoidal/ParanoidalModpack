@@ -448,7 +448,14 @@ end
 local function refuse(husk, stack, recipient)
   if stack and not (recipient and recipient.insert(stack) == 1) then
     local ground = husk.surface.spill_item_stack{position = husk.position, stack = stack, allow_belts = false, drop_full_stack = true}
-    if #ground == 0 then return end -- do not destroy the only physical item-equivalent if even the spill failed
+    if #ground == 0 then
+      -- Keep the physical deployment claimable, not an untracked unminable husk.
+      if not sandbox.entity(husk) then
+        husk.destructible = false
+        state.s.husks[husk.unit_number] = {entity = husk, kind = "found"}
+      end
+      return
+    end
   end
   husk.destroy()
 end

@@ -98,7 +98,7 @@ on(e.on_built_entity, built, filters(player_names))
 for _, id in ipairs{e.on_robot_built_entity, e.script_raised_built, e.script_raised_revive} do
   on(id, built, filters{Mo.dock, Nan.husk, C.terminal})
 end
-on(e.on_space_platform_built_entity, Droid.on_built, filters{Mo.dock})
+on(e.on_space_platform_built_entity, built, filters{Mo.dock, Nan.husk, C.terminal})
 
 local clone_names = {Mo.dock, Mo.bot, Mo.proxy, C.charge, C.charge_power}
 for _, role in ipairs(C.roles) do
@@ -122,6 +122,7 @@ on(e.on_player_mined_entity, function(event)
 end, {{filter = "name", name = Mo.dock}, {filter = "type", type = "simple-entity", mode = "or"},
   {filter = "type", type = "simple-entity-with-owner", mode = "or"}, {filter = "type", type = "container", mode = "or"}})
 on(e.on_robot_mined_entity, Droid.on_dock_mined, filters{Mo.dock})
+on(e.on_space_platform_mined_entity, Droid.on_dock_mined, filters{Mo.dock})
 
 local death_names = {Mo.bot, Nan.unit}
 for _, role in ipairs(C.roles) do

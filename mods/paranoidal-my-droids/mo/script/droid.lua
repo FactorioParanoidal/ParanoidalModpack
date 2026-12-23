@@ -178,7 +178,8 @@ local get_data_by_bot = function(unit_number)
   local s = state.s
   local dock_number = unit_number and s.bots[unit_number]
   local data = dock_number and s.docks[dock_number]
-  return data and data.dock.valid and data or nil
+  return data and data.dock.valid and data.dock.surface_index == data.surface_index and
+    data.bot and data.bot.valid and data.bot.unit_number == unit_number and data.bot.surface_index == data.surface_index and data or nil
 end
 
 -- Sparks round the contacts while the dock charges him: the roboport's, drawn on the bot so they go with it.
@@ -528,7 +529,12 @@ local unload = function(data)
   data.bin_full = backpack.count_empty_stacks() == 0 or nil
 end
 
+local function on_dock_world(data)
+  return data.dock.surface_index == data.surface_index and data.bot.surface_index == data.surface_index
+end
+
 local dock_bot = function(data, completed_return)
+  if not on_dock_world(data) then return end
   -- Rather than idling there and looking for dirt again.
   local arriving = data.state ~= states.charging or distance(data.port, data.bot.position) > 0.01
   release_target(data)
@@ -571,6 +577,7 @@ local all_clean = function(data, over)
 end
 
 local go_home = function(data, finished)
+  if not on_dock_world(data) then return end
   data.pick_retry = nil
   release_target(data)
   if finished then
@@ -920,6 +927,7 @@ local on_dock_built = function(dock)
   {
     dock = dock,
     surface_index = dock.surface.index,
+    world = dock.surface,
     force_index = dock.force.index,
     position = dock.position,
     direction = dock.direction,
@@ -990,23 +998,59 @@ local spill = function(surface, position, inventory, player)
     local stack = inventory[i]
     if stack.valid_for_read then
       local inserted = player and player.insert(stack) or 0
-      if inserted < stack.count then
-        if inserted > 0 then
-          stack.count = stack.count - inserted
+      if inserted == stack.count then
+        stack.clear()
+      else
+        if inserted > 0 then stack.count = stack.count - inserted end
+        local name, quality, remaining = stack.name, stack.quality.name, stack.count
+        local ground = surface.spill_item_stack{position = position, stack = stack, enable_looted = true,
+          allow_belts = false, drop_full_stack = true}
+        -- The spill returns entities, not an accepted quantity. Keep refused units in the same bin.
+        for _, entity in ipairs(ground) do
+          local placed = entity.valid and entity.stack
+          if placed and placed.valid_for_read and placed.name == name and placed.quality.name == quality then
+            remaining = remaining - placed.count
+          end
         end
-        surface.spill_item_stack{position = position, stack = stack, enable_looted = true, allow_belts = false}
+        if remaining <= 0 then stack.clear()
+        elseif remaining < stack.count then stack.count = remaining end
       end
-      stack.clear()
     end
   end
 end
 
--- Mined, the station hands over his bin: to the player who mined it, otherwise onto the floor by it.
+-- Once there is no owner to unload the bin, retain any refused stacks at the exact site.
+local function retire_bin(data)
+  local inventory = data.backpack
+  if not (inventory and inventory.valid) then return end
+  local world = data.world or game.get_surface(data.surface_index)
+  local bot = data.bot
+  local position = bot and bot.valid and bot.surface == world and bot.position or data.position
+  if world and world.valid and not inventory.is_empty() then
+    spill(world, position, inventory)
+    if not inventory.is_empty() then
+      local s = state.s
+      s.pending_bins = s.pending_bins or {}
+      s.pending_bins[#s.pending_bins + 1] = {world = world, position = position, inventory = inventory}
+      return
+    end
+  end
+  inventory.destroy()
+end
+
+-- A platform receives cargo through its mining buffer. Else keep the normal player/ground handoff.
 droid.on_dock_mined = function(event)
   local dock = event.entity
   if not (dock and dock.valid and dock.name == shared.dock) then return end
   local data = state.s.docks[dock.unit_number]
   if not (data and data.backpack and data.backpack.valid) then return end
+  if dock.surface_index ~= data.surface_index then return end
+  if event.platform and event.buffer and event.buffer.valid then
+    for i = 1, #data.backpack do
+      local stack = data.backpack[i]
+      if stack.valid_for_read then event.buffer.transfer_from_stack(stack) end
+    end
+  end
   local player = event.player_index and game.get_player(event.player_index)
   spill(dock.surface, dock.position, data.backpack, player)
 end
@@ -1050,13 +1094,7 @@ droid.on_object_destroyed = function(event)
     remove_from_dock_index(dock_index(), registration.dock, data)
     release_target(data)
     reactions.siren_down(data)
-    if data.backpack and data.backpack.valid then
-      local surface = game.get_surface(data.surface_index)
-      if surface then
-        spill(surface, data.position, data.backpack)
-      end
-      data.backpack.destroy()
-    end
+    retire_bin(data)
     if data.bot and data.bot.valid then
       s.bots[data.bot.unit_number] = nil
       data.bot.destroy()
@@ -1186,13 +1224,36 @@ local turn_back = function(data)
 end
 
 local function reanchor_dock(data)
-  local position = data.dock.position
+  local dock, bot = data.dock, data.bot
+  local position = dock.position
+  if dock.surface_index ~= data.surface_index or (bot and bot.valid and bot.surface_index ~= data.surface_index) then
+    -- Coordinate equality is not docking. End the old sortie before moving the index or the body.
+    local index = dock_index()
+    remove_from_dock_index(index, dock.unit_number, data)
+    release_target(data)
+    reactions.siren_down(data)
+    show_charging(data, false)
+    retire_bin(data)
+    if bot and bot.valid then
+      state.s.bots[bot.unit_number] = nil
+      bot.destroy()
+    end
+    data.bot, data.achievement_cycle, data.turned_back, data.cleaned = nil, nil, nil, nil
+    data.queue, data.queue_keys, data.scan_index, data.scan_paused_until = {}, {}, 1, nil
+    data.backpack, data.bin_full, data.next_unload = game.create_inventory(shared.backpack_slots), nil, nil
+    data.surface_index, data.world, data.force_index = dock.surface_index, dock.surface, dock.force.index
+    data.position, data.port, data.direction = position, get_port(dock), dock.direction
+    add_to_dock_index(index, dock.unit_number, data)
+    draw_port(data)
+    spawn_bot(data)
+    return
+  end
+  if not data.world then data.world = dock.surface end
   if position.x == data.position.x and position.y == data.position.y then return end
-  data.position, data.port = position, get_port(data.dock)
+  data.position, data.port = position, get_port(dock)
   -- The spiral and a previous no-dirt pause refer to the old location.
   data.scan_index, data.scan_paused_until = 1, nil
   rankings[data] = nil
-  local bot = data.bot
   if bot and bot.valid and (data.state == states.returning or
       data.state == states.charging and distance(data.port, bot.position) >= docked_distance) then
     go_home(data)
@@ -1260,7 +1321,7 @@ local update_dock = function(data, tick)
       set_status(data, status)
       achievement_facts.service(data, capacity, states.charging, docked_distance)
       -- The service event is public and synchronous.
-      if not (dock.valid and bot.valid and data.bot == bot) then return end
+      if not (dock.valid and bot.valid and data.bot == bot and on_dock_world(data)) then return end
       if data.battery >= capacity and tick >= (data.next_think or 0) then
         think(data)
       end
@@ -1326,6 +1387,17 @@ end
 -- some other way), so now and then it's all gone through. Tables left empty go too.
 droid.forget = function(event)
   local s = state.s
+  local bins = s.pending_bins
+  for i = bins and #bins or 0, 1, -1 do
+    local bin = bins[i]
+    local inventory, world = bin.inventory, bin.world
+    if world.valid and inventory.valid then spill(world, bin.position, inventory) end
+    if not world.valid or not inventory.valid or inventory.is_empty() then
+      if inventory.valid then inventory.destroy() end
+      bins[i] = bins[#bins]
+      bins[#bins] = nil
+    end
+  end
   for index, skipped in pairs(s.skipped) do
     for key, until_tick in pairs(skipped) do
       if until_tick <= event.tick then

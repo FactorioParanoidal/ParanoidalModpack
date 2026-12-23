@@ -8,13 +8,11 @@
 -- storage.hover[player index] = render object      -- range of the hovered tower
 local S = require("shared")
 
-local MAX_ITEMS = 1000      -- ground items looked at per pickup; the rest wait for the next one
+local collect = require("pickup")
 local TEXT_KINDS = 6        -- item kinds listed in the pickup text
 local TEXT_REACH = 32       -- the text is shown to players within radius + this many tiles
 local RANGE_COLOR = {r = 0.125, g = 0.05, b = 0.05, a = 0.05}
 
-local CHEST_INV = defines.inventory.chest
-local RED, GREEN = defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green
 local ENTITY_TARGET = defines.target_type.entity
 
 local TOWER, RADAR = {}, {}
@@ -128,6 +126,15 @@ local function index_tower(by_surface, unit, rec)
   bucket[unit] = rec
 end
 
+local function unindex_tower(rec)
+  local by_surface, index = storage.towers_by_surface, rec.surface_index
+  local bucket = by_surface and by_surface[index]
+  if bucket and bucket[rec.chest_unit] == rec then
+    bucket[rec.chest_unit] = nil
+    if not next(bucket) then by_surface[index] = nil end
+  end
+end
+
 local function surface_towers(index)
   local by_surface = storage.towers_by_surface
   if not by_surface then -- Same-version saves build the index on first use, without replacing radars.
@@ -147,8 +154,8 @@ local function show_view(player)
   local bucket = surface_towers(player.surface_index)
   if bucket then
     for unit, rec in pairs(bucket) do
-      -- A chest stays on its surface, but its force can change without a build or removal event.
-      if rec.chest.valid and rec.chest.force == force then
+      -- A silent teleport may precede the next sector event.
+      if rec.chest.valid and rec.chest.surface_index == player.surface_index and rec.chest.force == force then
         by_unit[unit] = add_viewer(rec, index)
       end
     end
@@ -188,8 +195,39 @@ local function remove_retry(rec)
   sync_retry()
 end
 
+-- Rebind only this tower's shared rectangle. A render object belongs to its
+-- original surface even when the chest it follows has been teleported.
+local function sync_location(rec)
+  local chest, unit = rec.chest, rec.chest_unit
+  local surface, force = chest.surface_index, chest.force_index
+  local moved = rec.surface_index ~= surface
+  if not moved and rec.force_index == force then return end
+  if moved then
+    unindex_tower(rec)
+    if storage.towers_by_surface then index_tower(storage.towers_by_surface, unit, rec) end
+  end
+  if moved or rec.force_index then rec.pickup_sweep = nil end
+  rec.surface_index, rec.force_index = surface, force
+  if rec.range_view then rec.range_view.destroy() end
+  rec.range_view, rec.range_players = nil, nil
+  for index, view in pairs(storage.views) do
+    local player = game.get_player(index)
+    if view.by_unit then
+      local old = view.by_unit[unit]
+      if old and old.valid then old.destroy() end
+      view.by_unit[unit] = nil
+      if player and player.connected and player.surface_index == surface and player.force_index == force then
+        view.by_unit[unit] = add_viewer(rec, index)
+      end
+    elseif player and player.connected then
+      show_view(player)
+    end
+  end
+end
+
 local function place_radar(rec)
   local chest = rec.chest
+  sync_location(rec)
   local pos = chest.position
   rec.x, rec.y = pos.x, pos.y
   local radar = chest.surface.create_entity{
@@ -209,6 +247,7 @@ local function place_radar(rec)
   end
   radar.destructible = false
   rec.radar, rec.radar_unit = radar, radar.unit_number
+  rec.radar_position = radar.position
   rec.radar_warned = nil
   storage.by_radar[rec.radar_unit] = rec.chest_unit
   script.register_on_object_destroyed(radar)
@@ -222,6 +261,7 @@ local function add_tower(chest)
   local tier = TOWER[chest.name]
   local rec = {
     chest = chest, chest_unit = unit, tier = tier,
+    surface_index = chest.surface_index, force_index = chest.force_index,
     radius = S.tiers[tier].radius * chest.quality.range_multiplier,
   }
   storage.towers[unit] = rec
@@ -249,12 +289,7 @@ local function remove_tower(unit)
   local rec = storage.towers[unit]
   if not rec then return end
   storage.towers[unit] = nil
-  local by_surface, index = storage.towers_by_surface, rec.surface_index
-  if by_surface and index then
-    local bucket = by_surface[index]
-    bucket[unit] = nil
-    if not next(bucket) then by_surface[index] = nil end
-  end
+  unindex_tower(rec)
   if rec.range_view then rec.range_view.destroy() end
   for _, view in pairs(storage.views) do
     local by_unit = view.by_unit
@@ -288,12 +323,32 @@ retry_radars = function()
   sync_retry()
 end
 
-local function follow_chest(rec)
-  local pos = rec.chest.position
-  if pos.x ~= rec.x or pos.y ~= rec.y then
+local function follow_chest(rec, radar_moved)
+  local chest, radar = rec.chest, rec.radar
+  sync_location(rec)
+  if not (radar and radar.valid) then return false end -- destruction callback or placement retry owns recovery
+  local pos, actual, previous = chest.position, radar.position, rec.radar_position
+  local other_surface, other_force = radar.surface_index ~= chest.surface_index, radar.force ~= chest.force
+  if other_force then radar.force = chest.force end
+  if other_surface or radar_moved or pos.x ~= rec.x or pos.y ~= rec.y
+      or (previous and (actual.x ~= previous.x or actual.y ~= previous.y)) then
+    rec.pickup_sweep = nil
     rec.x, rec.y = pos.x, pos.y
-    if rec.radar and rec.radar.valid then rec.radar.teleport({pos.x, pos.y + 0.01}) end
+    if not radar.teleport({pos.x, pos.y + 0.01}, chest.surface, false, false) then
+      drop_radar(rec)
+      place_radar(rec)
+      return false -- A replacement has not paid for a scan yet.
+    end
+    rec.radar_position = radar.position
+    -- Even on the same surface the old location can have a different power
+    -- supply. A movement notification only reconciles; a scan must stop here.
+    return false
+  elseif not previous then
+    rec.radar_position = actual
   end
+  -- A scan just paid for on another surface or by another owner is not a
+  -- collection pass on the destination network.
+  return not other_surface and not other_force
 end
 
 -- Full rebuild: every placed tower gets a fresh record and radar; stray radars are removed.
@@ -323,21 +378,6 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Pickup
 
--- Wired chest: only items with a negative network sum (its own contents included) are taken, up to that sum.
-local function allowance(chest)
-  local signals = chest.get_signals(RED, GREEN)
-  if not signals then return nil end
-  local allow = {}
-  for i = 1, #signals do
-    local s = signals[i]
-    local id = s.signal
-    if (id.type == nil or id.type == "item") and id.name then
-      allow[id.name] = (allow[id.name] or 0) - s.count
-    end
-  end
-  return allow
-end
-
 local function announce(rec, pos, got, kinds, more)
   local players = rec.chest.force.connected_players
   if #players == 0 then return end
@@ -366,156 +406,6 @@ local function announce(rec, pos, got, kinds, more)
   end
 end
 
--- A native limited area query has no offset. On saturation, cover smaller boxes instead of
--- asking for the same prefix. Only an already saturated <=4x4 box ever needs a full snapshot
--- (even coincident ground entities are possible); consume that snapshot in bounded slices.
-local function subdivide(todo, b)
-  local l,t,h,k = b[1],b[2],b[3],b[4]
-  if h-l <= 4 and k-t <= 4 then b[5] = true; todo[#todo+1] = b; return end
-  local mx,my = (l+h)/2,(t+k)/2
-  todo[#todo+1] = {mx,my,h,k}; todo[#todo+1] = {l,my,mx,k}
-  todo[#todo+1] = {mx,t,h,my}; todo[#todo+1] = {l,t,mx,my}
-end
-
-local function positive_request(allow)
-  for _, count in pairs(allow) do if count > 0 then return true end end
-  return false
-end
-
-local function pickup_page(rec, surface, x, y, r)
-  local chest, sweep = rec.chest, rec.pickup_sweep
-  if sweep and (sweep.x ~= x or sweep.y ~= y or sweep.surface ~= surface.index) then
-    rec.pickup_sweep, sweep = nil, nil
-  end
-  local allow
-  local fresh = not sweep
-  if sweep then
-    allow = allowance(chest)
-    if not allow then rec.pickup_sweep, sweep = nil, nil -- disconnected: full square this scan
-    elseif not positive_request(allow) then rec.pickup_sweep = nil; return end
-  end
-  local items = sweep and sweep.page
-  local saturated_root
-  local cached = items ~= nil
-  if not items then
-    local box = sweep and table.remove(sweep.todo) or {x-r,y-r,x+r,y+r}
-    items = surface.find_entities_filtered{area={{box[1],box[2]},{box[3],box[4]}}, type="item-entity",
-      limit=not box[5] and MAX_ITEMS or nil}
-    if fresh and items[1] then allow = allowance(chest) end
-    if not box[5] and #items == MAX_ITEMS and allow and positive_request(allow) then
-      if sweep then subdivide(sweep.todo, box) else saturated_root = box end
-    elseif #items > MAX_ITEMS then
-      sweep.page, sweep.first = items, 1
-    end
-  end
-  local first = sweep and sweep.first or 1
-  local last = math.min(first + MAX_ITEMS - 1, #items)
-  if sweep then
-    if last < #items then sweep.first = last + 1
-    else
-      sweep.page, sweep.first = nil, nil
-      if #sweep.todo == 0 then rec.pickup_sweep = nil end
-    end
-  end
-  return items, first, last, allow, cached, saturated_root
-end
-
-local function still_in_range(ent, surface, x, y, r)
-  if ent.surface ~= surface then return false end
-  local box = ent.bounding_box
-  return box.right_bottom.x >= x-r and box.left_top.x <= x+r
-     and box.right_bottom.y >= y-r and box.left_top.y <= y+r
-end
-
-local function pickup(rec)
-  local chest = rec.chest
-  local inv = chest.get_inventory(CHEST_INV)
-  if inv.is_full() then return end
-  follow_chest(rec)
-  local x, y, r = rec.x, rec.y, rec.radius
-  local surface = chest.surface
-  local items, first, last, allow, cached, saturated_root = pickup_page(rec, surface, x, y, r)
-  if not items or first > last then return end
-
-  local bar = inv.supports_bar() and inv.get_bar() or #inv + 1
-  local blocked = {}           -- name -> quality -> true: did not fit during this pickup
-  local index, got = {}, {}    -- name .. quality -> entry of got
-  local kinds, more, retired = 0, false, 0
-
-  for i = first, last do
-    local ent = items[i]
-    if cached and (not ent.valid or not still_in_range(ent, surface, x, y, r)) then goto next_item end
-    local stack = ent.stack
-    if stack.valid_for_read then
-      local name = stack.name
-      local left = allow and allow[name]
-      if not allow or (left and left > 0) then
-        local quality = stack.quality.name
-        local b = blocked[name]
-        if not (b and b[quality]) then
-          local count = stack.count
-          local want = (left and left < count) and left or count
-          local moved = 0
-          local native_transfer = false
-          if carries_data[name] then
-            if want == count then
-              local slot, slot_index = inv.find_empty_stack()
-              if slot and slot_index < bar and slot.set_stack(stack) then moved = count end
-            end
-          elseif want == count then
-            native_transfer = true
-            moved = inv.transfer_from_stack(stack)
-          else
-            stack.count = want
-            moved = inv.insert(stack)
-            stack.count = count
-          end
-
-          if moved > 0 then
-            -- A full native move may already invalidate the ground entity/stack.
-            if moved >= count then
-              retired = retired + 1
-              if ent.valid then ent.destroy() end
-            elseif not native_transfer then
-              stack.count = count - moved
-            end
-            if allow then allow[name] = left - moved end
-            local key = name .. "|" .. quality
-            local g = index[key]
-            if g then
-              g.count = g.count + moved
-            elseif kinds < TEXT_KINDS then
-              kinds = kinds + 1
-              g = {name = name, quality = quality, count = moved}
-              got[kinds], index[key] = g, g
-            else
-              more = true
-            end
-          end
-          if moved < want then
-            if not b then b = {}; blocked[name] = b end
-            b[quality] = true
-            if inv.is_full() then break end
-          end
-        end
-      end
-    end
-    ::next_item::
-  end
-  -- The cursor already advanced past the whole slice, even on a full chest.
-  -- Drop its handles but keep the dense length expected by saved page cursors.
-  if rec.pickup_sweep and rec.pickup_sweep.page then
-    for i = first, last do items[i] = false end
-  end
-  if saturated_root and retired < MAX_ITEMS then
-    local sweep = {x=x, y=y, surface=surface.index, todo={}}
-    rec.pickup_sweep = sweep
-    subdivide(sweep.todo, saturated_root)
-  end
-
-  if kinds > 0 then announce(rec, {x = x, y = y}, got, kinds, more) end
-end
-
 ---------------------------------------------------------------------------------------------------
 -- Events
 
@@ -540,9 +430,12 @@ local function on_cloned(e)
 end
 
 local function on_moved(entity)
-  if not (entity and entity.valid and TOWER[entity.name]) then return end
-  local rec = storage.towers[entity.unit_number]
-  if rec then follow_chest(rec) end
+  if not (entity and entity.valid) then return end
+  local radar = RADAR[entity.name]
+  local unit = entity.unit_number
+  if radar then unit = storage.by_radar[unit] elseif not TOWER[entity.name] then return end
+  local rec = unit and storage.towers[unit]
+  if rec and rec.chest.valid and (not radar or rec.radar == entity) then follow_chest(rec, radar) end
 end
 
 local function on_destroyed(e)
@@ -571,8 +464,8 @@ local function on_scanned(e)
     radar.destroy()
   elseif not rec.chest.valid then
     remove_tower(unit)
-  else
-    pickup(rec)
+  elseif rec.radar == radar and follow_chest(rec) then
+    collect(rec, carries_data, TEXT_KINDS, announce)
   end
 end
 
@@ -638,9 +531,13 @@ local function on_setting(e)
   refresh_player(e)
 end
 
+local function refresh_views()
+  for _, player in pairs(game.connected_players) do update_view(player, true) end
+end
+
 local function rebuild_and_refresh()
   rebuild()
-  for _, player in pairs(game.connected_players) do update_view(player, true) end
+  refresh_views()
 end
 
 -- Even Pickier Dollies: the tower chest may be moved, the hidden radar may not.
@@ -664,7 +561,7 @@ for _, id in ipairs({"on_player_mined_entity", "on_robot_mined_entity", "on_spac
   script.on_event(defines.events[id], on_removed, tower_filter)
 end
 script.on_event(defines.events.on_entity_cloned, on_cloned, all_filter)
-script.on_event(defines.events.script_raised_teleported, function(e) on_moved(e.entity) end, tower_filter)
+script.on_event(defines.events.script_raised_teleported, function(e) on_moved(e.entity) end, all_filter)
 script.on_event(defines.events.on_object_destroyed, on_destroyed)
 script.on_event(defines.events.on_sector_scanned, on_scanned, (function()
   local f = {}
@@ -677,7 +574,8 @@ script.on_event({defines.events.on_player_changed_surface, defines.events.on_pla
     defines.events.on_player_joined_game}, refresh_player)
 script.on_event({defines.events.on_player_left_game, defines.events.on_player_removed}, clear_player)
 script.on_event(defines.events.on_runtime_mod_setting_changed, on_setting)
-script.on_event(defines.events.on_forces_merged, rebuild_and_refresh)
+-- A force merge reassigns both entities in place. Keep energy, scan progress and sweeps.
+script.on_event(defines.events.on_forces_merged, refresh_views)
 
 script.on_init(function()
   init_storage()

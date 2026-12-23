@@ -2,6 +2,7 @@
 Version: 1.0.1
 Date: 2026-11-30
   Optimizations:
+    - Removed an unused geometry lookup from the M-O prototype. Both graphics modes and runtime offsets are unchanged.
     - Reuse the nanny status panel, rotate paired trail marks in place and avoid rebuilding the reader's page twice for the same action.
     - Pick the nearest M-O target without a heap on a clean pick; reuse the remaining ranking across stale-target slices while its inputs are unchanged. Keep at most twelve live probes per pick and the original tie order.
     - Update NAN-E's summary, card count and field-service controls in place. Skip field slot probes when the last active chassis retires, even with freight still in recovery.
@@ -9,6 +10,10 @@ Date: 2026-11-30
     - Update active case timers and reachable freight-return ports in place.
     - Repacked 19 PNG textures and icons, saving 214257 bytes in total without changing their dimensions.
   Bugfixes:
+    - Debit M-O's bin only for the matching items and grades actually dropped after any inventory handoff. Keep the unplaced part for the existing recovery path.
+    - End M-O's old sortie on a surface change, leave salvage on its original world and retry a refused drop. Send a platform-mined bin through the mining buffer.
+    - Handle platform deployments, continue the Axiom-6 search past blocked sites and keep a refused real-world husk claimable if its refund could not be placed.
+    - Stop unauthorized field jobs and invalid courier routes, and look past unsupported stacks when selecting freight.
     - Move actual stacks into the engineer's inventory when vacuuming; keep sneezes off paved tiles. Cancel stale inspections and report the current machine fault on arrival.
     - Plan a single graded payment for decoding. Preserve other readers' case selections and pending marker retries when teams merge. Restrict ruin cards to neutral and ruin-owned chests.
     - Leave mining-locked wrecks and their fire-held cargo alone; dismantle a wreck only once across dock handoffs. A missed engineer or changed team cannot produce a cleaning or service fact.

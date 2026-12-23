@@ -6,6 +6,7 @@ Version: 9.0.0
     - Russian hardcoded player-facing text: 4 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-10-30
   Bugfixes:
+    - Use both wreck slots for bulky cargo, defer ground deconstruction orders until transfers finish and stop crash processing after an ownership change. Refresh per-player panels on a bulk settings change. Retain undelivered repairs in the tips scene.
     - Pick placing items across all item types in stable order. Ignore recycling and impossible products for repair unlocks and preserve offsets inside repair pack icons.
   Optimizations:
     - Apply the pack's recipe signal rule during the producer scan and when making the repair recipes.

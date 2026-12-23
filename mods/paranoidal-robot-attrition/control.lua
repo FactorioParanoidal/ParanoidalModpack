@@ -111,8 +111,9 @@ local function reopen(index)
 end
 script.on_event(defines.events.on_player_joined_game, function(event) reopen(event.player_index) end)
 script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
-  if event.setting == shared.setting_panel and event.player_index then
-    reopen(event.player_index)
+  if event.setting == shared.setting_panel then
+    if event.player_index then reopen(event.player_index)
+    else for _, player in pairs(game.connected_players) do reopen(player.index) end end
   elseif event.setting == shared.setting then
     storage.scan_enabled = settings.global[shared.setting].value > 0
     update_subscription()

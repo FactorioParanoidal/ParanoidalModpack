@@ -77,18 +77,27 @@ local function drop(robot, ctx)
   if wreck then
     wreck.destructible = false
     local inventory = wreck.get_inventory(chest_inventory)
-    if stack and stack.valid_for_read then inventory[1].transfer_stack(stack) end
-    if wreck_name and inventory.insert{name = wreck_name, count = 1} == 1 then wreck_name = nil end
+    if inventory and inventory.valid then
+      -- An oversized cargo can occupy both slots; a plain wreck item can spill separately.
+      if stack and stack.valid_for_read then inventory.transfer_from_stack(stack) end
+      if wreck_name and inventory.insert{name = wreck_name, count = 1} == 1 then wreck_name = nil end
+    end
+  end
+  -- Mark ground items only after removing their originals: orders can invoke other mods immediately.
+  local ground, debris
+  if stack and stack.valid_for_read then
+    ground = surface.spill_item_stack{position = position, stack = stack, allow_belts = false,
+      drop_full_stack = true, use_start_position_on_failure = true}
+    if ground[1] then stack.clear() end
   end
   if wreck_name then
-    surface.spill_item_stack{position = position, stack = {name = wreck_name, count = 1}, force = force,
-      allow_belts = false}
+    debris = surface.spill_item_stack{position = position, stack = {name = wreck_name, count = 1},
+      allow_belts = false, drop_full_stack = true, use_start_position_on_failure = true}
   end
-  if stack and stack.valid_for_read then
-    local spilled = surface.spill_item_stack{position = position, stack = stack, force = force, allow_belts = false,
-      drop_full_stack = true}
-    if spilled[1] then stack.clear() end
-  end
+  if ground and ground[1] and ground[1].valid then ground[1].order_deconstruction(force) end
+  if not (force.valid and surface.valid) then return end
+  if debris and debris[1] and debris[1].valid then debris[1].order_deconstruction(force) end
+  if not (force.valid and surface.valid) then return end
   -- This can raise on_marked_for_deconstruction synchronously. Finish all
   -- transfers before a listener can mine the wreck or invalidate the robot.
   if wreck and wreck.valid then
@@ -163,7 +172,8 @@ function M.run(robot, ctx)
   local steps = M.steps
   for i = 1, #steps do
     steps[i](robot, ctx)
-    if not robot.valid or not ctx.force.valid or not ctx.surface.valid then return end
+    if not robot.valid or not ctx.force.valid or not ctx.surface.valid
+      or robot.force ~= ctx.force or robot.surface ~= ctx.surface then return end
   end
 end
 

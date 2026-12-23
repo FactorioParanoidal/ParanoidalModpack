@@ -106,11 +106,14 @@ local function courier(r,tick,dock_inv)
   if not r.item then return "choose-item" end
   local dst=S.chest(port.entity)
   if not S.free(dst) then return "full" end
+  local rejected=false
   local i=S.index(dock_inv,function(s)
-    return s.valid_for_read and s.name==r.item and (not r.filter_quality or s.quality.name==r.filter_quality)
+    if not s.valid_for_read or s.name~=r.item or (r.filter_quality and s.quality.name~=r.filter_quality) then return false end
+    if S.shippable(s) then return true end
+    rejected=true
+    return false
   end)
-  if not i then return "no-cargo" end
-  if not S.shippable(dock_inv[i]) then return "unsupported-stack" end
+  if not i then return rejected and "unsupported-stack" or "no-cargo" end
   if not depart(r,{target=port.entity},tick,{entity=port.entity}) then return "no-path" end
   if not S.swap(dock_inv[i],r.stock[1]) then home(r,tick,"transfer-blocked") end
 end
@@ -336,6 +339,9 @@ local function step(r,tick,seek)
   end
   local j=r.job
   if not j or j.seq~=r.job_seq then stranded(r,tick,"stale");return end
+  -- A configuration change can revoke an unlock without a research-reversed notification.
+  local tech=r.dock.force.technologies[C.role[r.role].tech]
+  if not (tech and tech.researched) then M.pause(r);abort(r,tick,"research");return end
   if r.energy<=C.reserve then abort(r,tick,"reserve");return end
   if j.target and not (r.role=="scout" and F.tree_is_eligible(r,j.target,R.state()) or
       r.role=="repair" and U.scope(r,j.target) or R.claimed(r,j.target)) then abort(r,tick,"target-lost");return end
@@ -463,7 +469,7 @@ function M.audit(tick)
       -- Removing a grade must not silently turn an exact route into an any-grade one.
       r.item,r.filter_quality=nil,nil
       r.config_rev=r.config_rev+1
-      M.pause(r)
+      if r.phase~="recovery" then stop_for_event(r,tick,"choose-item",false) end
     end
     if r and R.validate(r) then
       r.last_tick=tick

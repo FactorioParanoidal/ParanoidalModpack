@@ -3,7 +3,6 @@ local hit_effects = require("__base__.prototypes.entity.hit-effects")
 require("__core__.lualib.sound-util")
 
 local mode = settings.startup[shared.settings.graphics].value
-local geometry = shared.graphics[mode] or shared.graphics.own
 local path = shared.mod .. "/graphics/entity/droid-m-o/"
 -- Rendered frames (tools: blender/mo_model.py) are centred 0.30 tiles above the floor, seen at Factorio's 45 degrees.
 local own_shift = {0, -0.30 * 0.7071}

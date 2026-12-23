@@ -1,7 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-10-30
+  Changes:
+    - Reindex a moved tower and reassign its range view when its surface or owner changes. Follow the chest across surfaces and do not spend a scan from another network at the destination.
+    - Separate powered pickup from the radar registry. Distinguish an empty wired request from a disconnected tower, retaining the shared all-quality circuit limit.
+    - Move capped amounts from the actual ground stack and use matching empty slots for data-bearing items. Do not blacklist a kind after rejecting a single instance.
+    - Continue dense sweeps after an early full chest, including unwired towers, and move or replace a displaced radar before collecting. Refresh force views without recreating all radars on a merge.
   Bugfixes:
+    - Discard a sector scan that had to relocate the radar, even on the same surface. Do not spend power from the old position to collect at the new one.
     - A wired tower rotates through smaller areas when unwanted ground stacks fill the first 1000 results; even coincident stacks in a dense cell are checked in pages without discarding quality or instance data.
     - The native placement preview now matches the pickup square at each quality. Existing-tower overlays follow the current player, setting, force and surface, and removed towers no longer leave stale render references in new views.
     - Failed hidden-radar creation keeps the tower and inventory intact and retries one pending tower per second; optional radar references, removal, movement and reloads are handled safely. Normal radar quality and pickup behavior are unchanged.

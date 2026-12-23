@@ -710,19 +710,20 @@ memory.poll_axiom6 = function()
   for _, player in pairs(game.connected_players) do
     local char = sandbox.character(player)
     if char then
-      local ship = char.surface.find_entities_filtered{name = "bnl-old-expedition", position = char.position,
-        radius = axiom6_radius, limit = 1}[1]
-      if ship then
+      for _, ship in pairs(char.surface.find_entities_filtered{name = "bnl-old-expedition", position = char.position,
+          radius = axiom6_radius}) do
         local husk = memory.spawn_husk(ship.surface, {x = ship.position.x + 6, y = ship.position.y + 3}, player.force, "found", nil, 0.12)
-        if not husk then return end
-        a6.state, a6.cards_due, a6.hold = "stocking", 2, ship
-        a6.surface, a6.world = ship.surface.index, ship.surface
-        a6.surface_name = ship.surface.name
-        a6.origin_force_index = player.force.index
-        a6.position = {x = ship.position.x, y = ship.position.y}
-        a6.husk = husk
-        settle_axiom6(a6)
-        return
+        if husk then
+          -- Only a real body commits the site. A blocked wreck must not starve other engineers.
+          a6.state, a6.cards_due, a6.hold = "stocking", 2, ship
+          a6.surface, a6.world = ship.surface.index, ship.surface
+          a6.surface_name = ship.surface.name
+          a6.origin_force_index = player.force.index
+          a6.position = {x = ship.position.x, y = ship.position.y}
+          a6.husk = husk
+          settle_axiom6(a6)
+          return
+        end
       end
     end
   end
