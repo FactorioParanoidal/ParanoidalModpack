@@ -1360,9 +1360,6 @@ local function onSectorScanned(event)
 			entity.damage(3000, "neutral")
 		elseif hasSpaceAgeMod and biterSupressionType(entity.name) then
 			processSupression(entity)
-		elseif entity.name == "test-rampant" then
-			onEntitySpawned(event)
-			entity.damage(1, "neutral")
 		end
 	end
 	return
@@ -2341,7 +2338,7 @@ script.on_event(defines.events.on_build_base_arrived, onBuilderArrived)
 local sectorScannedFilters = {}
 local sectorFiltersBuilt = pcall(function()
     for _, name in pairs({"targetDummyPlasma-rampant", "targetDummyFire-rampant", "targetDummyPhysical-rampant",
-                         "targetDummyLaser-rampant", "test-rampant",
+                         "targetDummyLaser-rampant",
                          "biterSupressor1-rampant", "biterSupressor2-rampant", "biterSupressor3-rampant"}) do
         if prototypes.entity[name] then
             sectorScannedFilters[#sectorScannedFilters + 1] = {filter = "name", name = name}

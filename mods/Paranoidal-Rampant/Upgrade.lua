@@ -329,6 +329,21 @@ function upgrade.rebuildActivePlayerForces(universe)
     addCommandSet(universe)
 end
 
+-- v121 and v124 discard ignored surfaces. Count each squad once, even if its group is gone.
+local function clearIgnoredSquads(universe, squads)
+    local cleared = 0
+    for _, squad in pairs(squads) do
+        if squad.settlers then
+            universe.builderCount = universe.builderCount - 1
+        else
+            universe.squadCount = universe.squadCount - 1
+        end
+        if squad.group and squad.group.valid then squad.group.destroy() end
+        cleared = cleared + 1
+    end
+    return cleared
+end
+
 function upgrade.attempt(universe)
     local starting = storage.version
     if not storage.version or storage.version < 114 then
@@ -534,24 +549,7 @@ function upgrade.attempt(universe)
 			for i = 1,#mapsToDelete do
 				local surfaceIndex = mapsToDelete[i]
 				local map = universe.maps[surfaceIndex]	
-				--- squads check
-				local squads = map.groupNumberToSquad			-- im sure, no nests, bases, squads in factory floor! But just in case, we'll check the squads..
-				local builderCount = 0
-				local squadCount = 0
-				for groupNumber, squad in pairs(squads) do
-					if squad.settlers then
-						builderCount = builderCount + 1
-					else 
-						squadCount = squadCount + 1
-					end	
-                    if squad.group and squad.group.valid then
-                        squad.group.destroy()
-                    end
-					universe.builderCount = universe.builderCount - builderCount
-					universe.squadCount = universe.squadCount - squadCount
-					squadsCleared = squadsCleared + 1					
-				end	
-				-----
+				squadsCleared = squadsCleared + clearIgnoredSquads(universe, map.groupNumberToSquad)
 				if universe.mapIterator == surfaceIndex then
 					universe.mapIterator = nil
 				end	
@@ -602,24 +600,7 @@ function upgrade.attempt(universe)
 			for i = 1,#mapsToDelete do
 				local surfaceIndex = mapsToDelete[i]
 				local map = universe.maps[surfaceIndex]	
-				--- squads check
-				local squads = map.groupNumberToSquad			
-				local builderCount = 0
-				local squadCount = 0
-				for groupNumber, squad in pairs(squads) do
-					if squad.settlers then
-						builderCount = builderCount + 1
-					else 
-						squadCount = squadCount + 1
-					end	
-                    if squad.group and squad.group.valid then
-                        squad.group.destroy()
-                    end
-					universe.builderCount = universe.builderCount - builderCount
-					universe.squadCount = universe.squadCount - squadCount
-					squadsCleared = squadsCleared + 1					
-				end	
-				-----
+				squadsCleared = squadsCleared + clearIgnoredSquads(universe, map.groupNumberToSquad)
 				if universe.mapIterator == surfaceIndex then
 					universe.mapIterator = nil
 				end	
@@ -808,7 +789,7 @@ function upgrade.attempt(universe)
 							base.id = newId
 							base.mapIndex = map.surface.index
 							base.chunks = {}
-							base.state = BASE_AI_STATE_ACTIVE
+							base.state = constants.BASE_AI_STATE_ACTIVE
 							if universe.NEW_ENEMIES and (not universe.ALLOW_OTHER_ENEMIES) then
 								if not base.thisIsRampantEnemy then
 									base.tier = math.max(evoTier - base.tierHandicap, 0)
