@@ -17,11 +17,4 @@ if item then item.hidden = true end
 local entity = data.raw["offshore-pump"][NAME]
 if entity then entity.hidden = true end
 
-for _, technology in pairs(data.raw.technology) do
-	local effects = technology.effects or {}
-	for index = #effects, 1, -1 do
-		if effects[index].type == "unlock-recipe" and effects[index].recipe == NAME then
-			table.remove(effects, index)
-		end
-	end
-end
+return NAME -- batch unlock removal after both pump definitions

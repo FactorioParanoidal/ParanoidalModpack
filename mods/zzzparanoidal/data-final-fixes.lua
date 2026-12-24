@@ -276,8 +276,23 @@ require("tweaks.technology.heat-pipe-1-beta8")
 require("tweaks.technology.scattergun-prerequisite-beta8")
 require("tweaks.technology.boiler-inserter-prerequisites-beta8")
 require("prototypes.seafloor-pumps.integration")
-require("removals.angels-sea-pump")
-require("removals.angels-ground-water-pump") -- выведенная из игры скважина: скрыть предмет и здание
+-- Hide both legacy pumps before retiring their unlocks in one pass. Keep
+-- shared effect lists intact for any earlier holders of those lists.
+do
+    local retired = {
+        [require("removals.angels-sea-pump")] = true,
+        [require("removals.angels-ground-water-pump")] = true,
+    }
+    for _, technology in pairs(data.raw.technology) do
+        local effects = technology.effects
+        if effects then
+            for i = #effects, 1, -1 do
+                local effect = effects[i]
+                if effect.type == "unlock-recipe" and retired[effect.recipe] then table.remove(effects, i) end
+            end
+        end
+    end
+end
 -- После всех копий насосов и скрытия морского насоса Angels.
 require("tweaks.entity.landfill-pumps")
 require("tweaks.recipe.nickel-ammo-beta8-port")
@@ -444,8 +459,6 @@ require("tweaks.custom.crafting-menu-compaction")
 require("prototypes.tips-and-tricks.railway.railway")
 -- Из «Советов и подсказок» остаются только перечисленные категории (своё и сверенное с модами).
 require("removals.tips-and-tricks")
--- Иконки и цвет в трубах расплавов олова и хрома как в Beta 8.
-require("tweaks.custom.molten-tin-chrome-beta8")
 -- Картинка на конвейере/земле = итоговая иконка у согласованных сплавов и деталей; после всех замен иконок.
 require("tweaks.item.pictures-follow-icon")
 -- Factorio 2.1: отражение (F/V) всех машин с трубами, как в 2.0 (решение D30 «А»).

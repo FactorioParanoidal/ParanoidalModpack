@@ -175,6 +175,12 @@ for old, target in pairs(require("tweaks.custom.reskins-library-icons")) do
 	remap[old] = remap[target] or target
 end
 
+-- Apply the Beta 8 path before normal deduplication, exactly as the former
+-- separate traversal did. Fluid colours are assigned by the same module.
+for old, target in pairs(require("tweaks.custom.molten-tin-chrome-beta8")) do
+	remap[old] = remap[target] or target
+end
+
 local function fix_icon(t, key, size_key)
 	local size = t[size_key] or 64
 	local entry = D.icons[t[key] .. "|" .. size]
@@ -190,11 +196,14 @@ end
 -- Treat retained prototypes as roots. A shared death effect keeps its own
 -- redirected explosions and particles, even across a chain of references.
 local pending = require("removals.retired-skins").candidates()
+local animations = require("tweaks.custom.graphics-static-animation")
+local index = animations.begin_index(data.raw)
+local sources = animations.sources
 local visited = {}
 local function walk(t)
 	if visited[t] then return end
 	visited[t] = true
-	local icon_keys
+	local first_icon, more_icons
 	for key, value in pairs(t) do
 		local kind = type(value)
 		if kind == "string" then
@@ -209,9 +218,12 @@ local function walk(t)
 				value = target
 				inc("files_remapped")
 			end
-			if type(key) == "string" and (key == "icon" or key:sub(-5) == "_icon") and is_image(value) then
-				icon_keys = icon_keys or {}
-				icon_keys[#icon_keys + 1] = key
+			if (key == "icon" or (type(key) == "string" and key:sub(-5) == "_icon")) and is_image(value) then
+				if not first_icon then first_icon = key
+				else
+					more_icons = more_icons or {}
+					more_icons[#more_icons + 1] = key
+				end
 			elseif artwork[value] then
 				t[key] = artwork[value]
 			end
@@ -219,23 +231,28 @@ local function walk(t)
 			walk(value)
 		end
 	end
-	if icon_keys then
-		for _, key in ipairs(icon_keys) do
-			fix_icon(t, key, key == "icon" and "icon_size" or key .. "_size")
-			-- Preserve remap -> downscale/scale -> own artwork, once per shared table.
-			-- Neither pass reads another node's strings; stubs/compaction ran above.
+	if first_icon then
+		-- Do not add size keys until traversal of this table has finished.
+		for i = 0, more_icons and #more_icons or 0 do
+			local key = i == 0 and first_icon or more_icons[i]
+			local size_key = key == "icon" and "icon_size" or key .. "_size"
+			fix_icon(t, key, size_key)
 			if artwork[t[key]] then t[key] = artwork[t[key]] end
-			if reductions.icon(t, key, key == "icon" and "icon_size" or key .. "_size") then
-				inc("icons_reduced")
-			end
+			if reductions.icon(t, key, size_key) then inc("icons_reduced") end
 		end
 	end
-	if reductions.sprite(t) then inc("sprites_reduced") end
+	if t.filename or t.filenames then
+		if reductions.sprite(t) then inc("sprites_reduced") end
+		if sources[t.filename] then index.sheets[#index.sheets + 1] = t end
+	end
 end
 
 for _, prototypes in pairs(data.raw) do
 	for name, prototype in pairs(prototypes) do
-		if pending[name] ~= prototype then walk(prototype) end
+		if pending[name] ~= prototype then
+			walk(prototype)
+			index.roots[prototype] = true
+		end
 	end
 end
 for name, effect in pairs(pending) do

@@ -49,10 +49,17 @@ end
 
 local function set_icons(prototype, layers)
     if not prototype or not layers then return end
-    prototype.icons = table.deepcopy(layers)
+    prototype.icons = layers
     prototype.icon = nil
     prototype.icon_size = nil
     prototype.icon_mipmaps = nil
+end
+
+-- lighted_icons already creates a private list, so only a second owner needs a copy.
+local function set_pair(primary, secondary, layers)
+    if not layers then return end
+    set_icons(primary, layers)
+    if secondary then set_icons(secondary, table.deepcopy(layers)) end
 end
 
 for name, item in pairs(data.raw.item) do
@@ -64,12 +71,7 @@ for name, item in pairs(data.raw.item) do
         local source = menu_overrides[base_name]
             or (base_recipe and (base_recipe.icon or base_recipe.icons) and base_recipe)
             or base_item
-        local menu_icons = lighted_icons(source)
-        set_icons(item, menu_icons)
-        set_icons(data.raw.recipe[name], menu_icons)
-
-        local entity_icons = lighted_icons(pole)
-        set_icons(pole, entity_icons)
-        set_icons(data.raw.lamp[pole.name .. "-lamp"], entity_icons)
+        set_pair(item, data.raw.recipe[name], lighted_icons(source))
+        set_pair(pole, data.raw.lamp[pole.name .. "-lamp"], lighted_icons(pole))
     end
 end

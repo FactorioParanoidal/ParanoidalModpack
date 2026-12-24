@@ -7,20 +7,6 @@ local replacements = {
 	["__angelssmeltinggraphics__/graphics/icons/molten-chrome.png"] = "__zzzparanoidal__/graphics/casting-water-menu-beta8/57639bc626b0709c6bfa.png",
 }
 
-local seen = {}
-local function replace(node)
-	if seen[node] then return end
-	seen[node] = true
-	for key, value in pairs(node) do
-		if type(value) == "table" then
-			replace(value)
-		elseif type(value) == "string" and replacements[value] then
-			node[key] = replacements[value]
-		end
-	end
-end
-replace(data.raw)
-
 local colors = {
 	["angels-liquid-molten-tin"] = { r = 200 / 255, g = 186 / 255, b = 245 / 255 },
 	["angels-liquid-molten-chrome"] = { r = 87 / 255, g = 130 / 255, b = 96 / 255 },
@@ -32,3 +18,6 @@ for name, color in pairs(colors) do
 		fluid.flow_color = table.deepcopy(color)
 	end
 end
+
+-- The atlas already visits every retained string, including item pictures.
+return replacements

@@ -9,7 +9,7 @@ local shared = require("prototypes.expansion-shared")
 
 local M = {}
 
-local function joules(energy) return require("util").parse_energy(energy) end
+local joules = require("util").parse_energy
 local function watts(power) return joules(power) * 60 end
 local function power_string(value) return string.format("%.17gW", value) end
 local function energy_string(value) return string.format("%.17gJ", value) end
@@ -20,13 +20,15 @@ local function placing_items(raw)
     for kind in pairs(defines.prototypes.item) do
         for name, item in pairs(raw[kind] or {}) do
             local target = item.place_result
-            if type(target) == "string" and target ~= "" then
-                result[target] = result[target] or {}
-                table.insert(result[target], name)
+            if type(target) == "string" and target ~= "" and
+                (raw["assembling-machine"] and raw["assembling-machine"][target] or raw.furnace and raw.furnace[target]) then
+                local items = result[target] or {}
+                items[#items + 1] = name
+                result[target] = items
             end
         end
     end
-    for _, list in pairs(result) do table.sort(list) end
+    for _, list in pairs(result) do if #list > 1 then table.sort(list) end end
     return result
 end
 
@@ -59,13 +61,13 @@ end
 -- Twin of `machine` for `mode`: crafting speed / time, energy usage x time (energy per operation x time^2,
 -- as rules.modes[mode].energy), the same drain and pollution per minute (so pollution per operation x time),
 -- mined and placed as the original, merged with it in the deconstruction planner and Factoriopedia.
-function M.twin(machine, mode, items)
+function M.twin(machine, mode, items, usage)
     local definition = rules.modes[mode]
     local factor = definition.time
     local twin = table.deepcopy(machine)
     twin.name = machine.name .. names.mode_twin_suffix[mode]
     twin.crafting_speed = machine.crafting_speed / factor
-    local usage = watts(machine.energy_usage)
+    usage = usage or watts(machine.energy_usage)
     twin.energy_usage = power_string(usage * factor)
     local source = twin.energy_source
     if source then
@@ -86,9 +88,11 @@ function M.twin(machine, mode, items)
         twin.placeable_by = placing
     end
     local flags = twin.flags or {}
-    local seen = {}
-    for _, flag in ipairs(flags) do seen[flag] = true end
-    if not seen["not-in-made-in"] then flags[#flags + 1] = "not-in-made-in" end
+    local excluded = false
+    for _, flag in ipairs(flags) do
+        if flag == "not-in-made-in" then excluded = true; break end
+    end
+    if not excluded then flags[#flags + 1] = "not-in-made-in" end
     twin.flags = flags
     local base_name = machine.localised_name or {"?", {"entity-name." .. machine.name},
         items[machine.name] and {"item-name." .. items[machine.name][1]} or machine.name}
@@ -171,9 +175,10 @@ function M.apply(raw)
             machine.fast_replaceable_group = machine.name
             grouped = grouped + 1
         end
+        local usage = watts(machine.energy_usage)
         for _, mode in ipairs(rules.mode_order) do
             if mode ~= "normal" then
-                prototypes[#prototypes + 1] = M.twin(machine, mode, items)
+                prototypes[#prototypes + 1] = M.twin(machine, mode, items, usage)
                 count = count + 1
             end
         end

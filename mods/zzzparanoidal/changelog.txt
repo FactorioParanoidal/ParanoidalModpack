@@ -148,6 +148,9 @@ Version: 8.1.32
     - Request Freeplay victory separately for each force, even after Continue. Convert the pack’s known obsolete vehicle sound overrides without changing the native materials of unrelated entities.
     - Destroyed plain and logistic memory units no longer spill their item buffers when item-drop is enabled.
   Optimizations:
+    - Resolve molten metal icons in the atlas pass and index source sheets for the late animation split. Still process new prototypes, silhouettes and machine copies after quality generation.
+    - Compare recipe artwork before copying the selected layers. Give lighted poles independent icons without copying the first owner's list twice.
+    - Batch retired pump unlocks and discover both pole upgrade owners in one technology pass per phase.
     - Reuse the fluid-output wake probe and read each inserter filter slot at most once per check, preserving quality comparisons and ingredient order.
     - Avoid duplicate reads of automatic fluid drill filters and fluid boxes. Stop on the first conflicting supply without changing the last known fluid.
     - Apply identical artillery attacks only once per shared gun in each pass, keeping separate entity statistics and independent guns.

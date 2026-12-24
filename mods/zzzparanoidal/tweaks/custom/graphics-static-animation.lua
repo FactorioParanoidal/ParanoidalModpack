@@ -1,7 +1,16 @@
 -- One holed static frame plus a synchronized full-size or compact motion sheet.
 -- Run after reskins and IC's previews/mode twins. No entity, recipe or runtime behaviour changes.
 local sources = require("__zzzparanoidal__/tweaks/custom/graphics-static-animation-data")
-local M = {}
+local M = {sources = sources}
+
+-- The atlas sees the original sheets, but splitting them there would break
+-- IC's first-frame extraction. Pass only identities to the late owner; require
+-- caches are mod-local. Never put this disposable index into a prototype.
+function M.begin_index(raw)
+    local index = {raw = raw, roots = {}, sheets = {}}
+    if paralib then paralib.pending_animation_index = index end
+    return index
+end
 
 local function dimensions(node)
     local size = node.size
@@ -78,8 +87,23 @@ function M.apply(raw, logger)
             if type(child) == "table" then walk(child) end
         end
     end
-    for _, prototypes in pairs(raw) do
-        for _, prototype in pairs(prototypes) do walk(prototype) end
+    local index = paralib and paralib.pending_animation_index
+    if index and index.raw == raw then
+        paralib.pending_animation_index = nil
+        -- No transformations before IC has made its copies. The atlas already
+        -- located each shared sheet once. Check its current filename again.
+        for _, node in ipairs(index.sheets) do walk(node) end
+    else
+        index = nil -- standalone use, or a different catalogue
+    end
+    -- New/replaced prototypes in any family, including silhouettes and twins.
+    -- Machine graphics can also be edited in place by late integrations.
+    local live = {['assembling-machine'] = true, furnace = true, generator = true, ['mining-drill'] = true}
+    for kind, prototypes in pairs(raw) do
+        local roots = index and not live[kind] and index.roots
+        for _, prototype in pairs(prototypes) do
+            if not roots or not roots[prototype] then walk(prototype) end
+        end
     end
     if raw["assembling-machine"] then
         require("__zzzparanoidal__/tweaks/custom/graphics-induction-bodies")(raw["assembling-machine"])

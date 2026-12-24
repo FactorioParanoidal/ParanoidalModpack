@@ -28,23 +28,40 @@ local product_icon_authoritative = {
     ["bob-topaz-ore"] = true,
 }
 
-local function equal(a, b)
-    if type(a) ~= type(b) then return false end
-    if type(a) ~= "table" then return a == b end
-    for k, v in pairs(a) do if not equal(v, b[k]) then return false end end
-    for k in pairs(b) do if a[k] == nil then return false end end
+local function equal(a, b, layer)
+    if a == b then return true end
+    if type(a) ~= "table" or type(b) ~= "table" then return false end
+    if layer and (a.icon_size or 64) ~= (b.icon_size or 64) then return false end
+    for k, v in pairs(a) do
+        if not (layer and k == "icon_size") and not equal(v, b[k]) then return false end
+    end
+    for k in pairs(b) do
+        if not (layer and k == "icon_size") and a[k] == nil then return false end
+    end
     return true
 end
 
+-- Input layers are borrowed until a winner is installed. A missing size
+-- compares exactly like an explicit 64 without touching either owner.
 local function icon_layers(prototype)
     if prototype.icons then
-        local layers = table.deepcopy(prototype.icons)
-        for _, layer in ipairs(layers) do layer.icon_size = layer.icon_size or 64 end
-        return layers
+        return prototype.icons
     elseif prototype.icon then
         return {{icon = prototype.icon, icon_size = prototype.icon_size or 64}}
     end
 end
+
+local function same_icons(a, b)
+    if a == b then return true end
+    if not a or not b or #a ~= #b then return false end
+    for key, value in pairs(a) do
+        if not equal(value, b[key], type(key) == "number") then return false end
+    end
+    for key in pairs(b) do if a[key] == nil then return false end end
+    return true
+end
+
+local function by_recipe(a, b) return a.name < b.name end
 
 function M.apply(raw, item_types, emit)
     local items, candidates, blocked = {}, {}, {}
@@ -92,12 +109,15 @@ function M.apply(raw, item_types, emit)
     table.sort(names)
     for _, name in ipairs(names) do
         local list = candidates[name]
-        table.sort(list, function(a, b) return a.name < b.name end)
+        if #list > 1 then table.sort(list, by_recipe) end
         local conflict = product_icon_authoritative[name] and "process-icon"
             or (blocked[name] and "multiple-products" or nil)
-        for _, candidate in ipairs(list) do
-            if not product_icon_authoritative[name] and not equal(candidate.layers, list[1].layers) then
-                conflict = "different-icons"
+        if not product_icon_authoritative[name] then
+            for i = 2, #list do
+                if not same_icons(list[i].layers, list[1].layers) then
+                    conflict = "different-icons"
+                    break
+                end
             end
         end
         if conflict then
@@ -106,9 +126,10 @@ function M.apply(raw, item_types, emit)
             local entry = name .. " [" .. conflict .. "]: " .. table.concat(recipes, ", ")
             report.conflicts[#report.conflicts + 1] = entry
             emit("[recipe-item-icon-sync] skipped " .. entry)
-        elseif not equal(icon_layers(items[name]), list[1].layers) then
+        elseif not same_icons(icon_layers(items[name]), list[1].layers) then
             local item = items[name]
             item.icons = table.deepcopy(list[1].layers)
+            for _, layer in ipairs(item.icons) do layer.icon_size = layer.icon_size or 64 end
             item.icon = nil
             item.icon_size = nil
             item.icon_mipmaps = nil

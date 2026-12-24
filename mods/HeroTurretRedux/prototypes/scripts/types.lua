@@ -37,9 +37,13 @@ local function set_drop(entity, name)
     local mine = entity.minable
     if mine.results then mine.results[1].name = name else mine.result = name end
 end
+-- Only index the families, not their contents. Rank generation adds items
+-- during this pass; later probes must see those writes and new buckets.
+local item_types = {}
+for kind in pairs(defines.prototypes.item) do item_types[#item_types+1] = kind end
 local function find_item(name)
-    for kind in pairs(defines.prototypes.item) do
-        local group = data.raw[kind]
+    for i = 1, #item_types do
+        local group = data.raw[item_types[i]]
         if group and group[name] then return group[name] end
     end
 end
@@ -88,9 +92,12 @@ local bonuses_by_base = {}
 for _,technology in pairs(data.raw.technology) do
     local effects = technology.effects
     if effects then
-        local source = {effects=effects, by_id={}, flammable=technology.name:find('^refined%-flammables%-') ~= nil}
+        local source
         for _,effect in ipairs(effects) do
             if effect.type == 'turret-attack' and effect.turret_id then
+                if not source then
+                    source = {effects=effects, by_id={}, flammable=technology.name:find('^refined%-flammables%-') ~= nil}
+                end
                 local id = effect.turret_id
                 if not source.by_id[id] then
                     local list = bonuses_by_base[id] or {}

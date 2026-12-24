@@ -1,5 +1,7 @@
 ﻿---------------------------------------------------------------------------------------------------
 Version: 1.0.38
+  Optimizations:
+    - Build rank bonus indexes only for technologies with turret attack effects. Keep live item lookup while reusing the ordered item types.
   Bugfixes:
     - Limit fluid rollback to actual withdrawals and the segment shortfall. Guard both bodies during destruction, stop on a changed owner or site, and keep unconfirmed native magazines for manual reconciliation.
     - Restore exact counters from the matching turret item, including robot and platform stacks, not arbitrary blueprint tags. Do not invent damage from the rank's kill floor.
