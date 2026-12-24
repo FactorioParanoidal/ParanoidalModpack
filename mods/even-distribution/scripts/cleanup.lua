@@ -5,7 +5,7 @@ local util = scripts.util
 local protocache = require("scripts.protocache")
 local itemstate = require("scripts.itemstate")
 local qualities = require("scripts.quality")
-local _ = scripts.helpers.on
+local wrap = scripts.helpers.on
 local CRAFTING = {furnace=true, ["assembling-machine"]=true, ["rocket-silo"]=true}
 local CHESTS = {container=true, ["logistic-container"]=true}
 local TURRETS = {["ammo-turret"]=true, ["artillery-turret"]=true, ["artillery-wagon"]=true}
@@ -81,7 +81,7 @@ function this.getEntities(area, player)
         local name = entity.name
         if protocache.isAllowedEntity(name) and not ignored[name] and not remoteIgnored[name]
             and entity.operable and not entity.to_be_deconstructed() then
-            records[#records+1] = {entity=entity, w=_(entity), type=entity.type, prototype=entity.prototype}
+            records[#records+1] = {entity=entity, w=wrap(entity), type=entity.type, prototype=entity.prototype}
         end
     end
     return records
@@ -183,11 +183,11 @@ function this.processItem(player, records, item, amount, options, offY, marked, 
 end
 
 function this.on_inventory_cleanup(event)
-    local player = _(game.get_player(event.player_index))
+    local player = wrap(game.get_player(event.player_index))
     if player:isnot("valid player") or not player:setting("enableInventoryCleanupHotkey") then return end
     local items = player:trashItems()
     if #items == 0 then return end
-    local records = this.getEntities(_(player.physical_position):perimeter(player:droprange()), player)
+    local records = this.getEntities(wrap(player.physical_position):perimeter(player:droprange()), player)
     if #records == 0 then return end
     local options = {dropToChests=player:setting("dropTrashToChests"), dropToOutput=player:setting("dropTrashToOutput"),
         useFuelLimit=player:setting("cleanupUseFuelLimit"), useAmmoLimit=player:setting("cleanupUseAmmoLimit"),
