@@ -1,7 +1,7 @@
 -- The Forge of Hephaestus: the floor of the great hall breathes fire in a rhythm - stripes and
 -- checkers glow orange, then burn. Cross it to the anvil. The anvil flashes the order of the three
 -- bellows; work them in that order and the forge awakens. A wrong bellows spits fire.
-require("legendary.config")
+local C = require("legendary.config")
 
 local KIND = { name = "forge", tier = "trial", size = 96, weight = 1, relic = "pd-relic-hephaestus-forge" }
 

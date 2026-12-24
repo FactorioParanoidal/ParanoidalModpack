@@ -17,6 +17,7 @@ local V_OFFSET = -0.325   -- screen-space lift that puts the turrets on the wago
 local SERVICE_PERIOD = 60 -- ticks between two fuel/sanity services of one wagon
 local PARK_CHECK = 2      -- ticks at zero speed before the train state is read
 local fuel = require("script.fuel")
+require("util") -- table.deepcopy in the clone handler
 
 local ev = defines.events
 local ts = defines.train_state

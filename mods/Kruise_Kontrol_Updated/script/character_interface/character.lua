@@ -646,7 +646,7 @@ function Character:fuel_entity(target)
 end
 
 function Character:fuel_entities(entities)
-    self:push_state(States.fuel_entities(self, entities))
+    self:batch_job("fuel", entities)
 end
 
 local debug = false

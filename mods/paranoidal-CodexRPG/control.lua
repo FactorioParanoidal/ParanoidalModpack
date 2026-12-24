@@ -485,18 +485,18 @@ function XP_Player_upd()
 		if pending ~= 0 then
 			local connected = force.connected_players
 			local afk = storage.setting_afk_time * 3600
-			if #connected > 0 then
-				storage.XP[name] = 0
-				for _, player in ipairs(connected) do
-					if afk == 0 or player.afk_time < afk then
-						-- The time multiplier belongs to this recipient, not to the pool.
-						local award = math.ceil(pending * RatioXP(player))
-						local xp = storage.personalxp.XP
-						xp[player.name] = (xp[player.name] or 0) + award
-						printXP(player, award)
-					end
+			local distributed = false
+			for _, player in ipairs(connected) do
+				if afk == 0 or player.afk_time < afk then
+					-- The time multiplier belongs to this recipient, not to the pool.
+					local award = math.ceil(pending * RatioXP(player))
+					local xp = storage.personalxp.XP
+					xp[player.name] = (xp[player.name] or 0) + award
+					distributed = true
+					printXP(player, award)
 				end
 			end
+			if distributed then storage.XP[name] = 0 end
 		end
 	end
 	end
