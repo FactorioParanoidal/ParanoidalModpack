@@ -150,6 +150,10 @@ function M.step(record, level, ctx)
     local recipe_name = recipe_object.name
     local recipe = ctx.recipe(recipe_name)
     local quality_name_ = quality and quality.name or "normal"
+    -- Unwatched idle and active recipes have the same wake policy. A paused
+    -- decision or a recycler still needs the live craft state below.
+    local needed = recipe and needs(recipe, quality_name_, level)
+    if not needed and not craft and not machine.recycler then return sleep(entity, record, machine) end
     if not (recipe and entity.is_crafting()) then
         -- Preserve the decision of a paused, partially completed craft. A
         -- reset bar, new recipe or completed cycle invalidates that decision.
@@ -163,12 +167,12 @@ function M.step(record, level, ctx)
         end
         if machine.recycler then
             local delay = recycler_idle(entity, machine)
-            if recipe and needs(recipe, quality_name_, level) then
+            if needed then
                 return math.min(delay, half_of(entity, recipe.energy, M.MAX_IDLE))
             end
             return delay
         end
-        if recipe and needs(recipe, quality_name_, level) then
+        if needed then
             local delay = half_of(entity, recipe.energy, M.DORMANT)
             if record.type == "furnace" then return math.min(delay, half_of(entity, machine.min_energy, M.MAX_IDLE)) end
             return delay
@@ -178,8 +182,6 @@ function M.step(record, level, ctx)
 
     -- Most crafts after control 10 need no roll. A very short unrelated
     -- recipe must not warn or put a recycler to sleep through the next item.
-    local needed = needs(recipe, quality_name_, level)
-    if not needed and not craft and not machine.recycler then return sleep(entity, record, machine) end
     local speed, energy = entity.crafting_speed, recipe.energy
     if energy <= 0 or speed <= 0 then return 30 end
     local full = energy * 60 / speed

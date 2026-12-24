@@ -100,7 +100,7 @@ function M.track(entity, source, delay)
         return
     end
     local record = {id = id, entity = entity, kind = kind, name = entity.name, type = entity.type,
-        force_index = entity.force.index}
+        force_index = entity.force_index}
     -- A clone copies the machine state: keep the decision of its running craft or cycle.
     local previous = source and source.valid and source.unit_number and s.records[source.unit_number]
     if previous and previous.kind == kind then
@@ -157,7 +157,7 @@ function M.rescan()
             s.records[id] = nil
         else
             record.speed, record.multiplier, record.drain = nil, nil, nil
-            record.name, record.type, record.force_index = entity.name, entity.type, entity.force.index
+            record.name, record.type, record.force_index = entity.name, entity.type, entity.force_index
         end
     end
     surface_search(function(entity) M.track(entity, nil, false) end)
@@ -173,7 +173,7 @@ function M.wake_all(forces)
         if record.kind == "crafter" and (not record.due or record.due < now or record.due > now + 1) then
             -- Reassignment by script need not raise a train/build/merge event.
             if record.entity.valid then
-                record.force_index = record.entity.force.index
+                record.force_index = record.entity.force_index
                 if not forces or forces[record.force_index] then ids[#ids + 1] = id end
             else
                 s.records[id] = nil
@@ -262,7 +262,7 @@ function M.on_tick(tick, context)
     if s.force_recheck and tick >= s.force_recheck then
         s.force_recheck = nil
         for _, record in pairs(s.records) do
-            if record.entity.valid and record.entity.force.index ~= record.force_index then
+            if record.entity.valid and record.entity.force_index ~= record.force_index then
                 wheel.advance(s.buckets, record, tick, tick)
             end
         end
@@ -279,7 +279,7 @@ function M.on_tick(tick, context)
                 records[record.id] = nil
             else
                 -- The same unit can be reassigned without a build or merge event.
-                record.force_index = entity.force.index
+                record.force_index = entity.force_index
                 ctx = ctx or context()
                 local level = level_of(s, record.force_index)
                 local delay, warning
@@ -355,7 +355,7 @@ function M.register(enabled, context, events, discovery)
         clear_force_cache(s, event.source_index)
         levels[destination] = nil
         for _, record in pairs(s.records) do
-            if record.entity.valid then record.force_index = record.entity.force.index end
+            if record.entity.valid then record.force_index = record.entity.force_index end
         end
         if was_complete and level_of(s, destination) < 10 then M.wake_all({[destination] = true}) end
     end)

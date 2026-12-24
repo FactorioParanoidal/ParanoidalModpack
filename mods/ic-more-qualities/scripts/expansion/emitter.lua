@@ -47,15 +47,16 @@ function M.reanchor(record)
     record.emitter, record.emitted = M.create(host), nil
 end
 
--- values: array of {signal name, value}. Rewrites the section only when something changed.
-function M.set(record, values)
+-- The publisher overwrites every slot of its numeric scratch array before
+-- each call. Only a separate, committed snapshot can enter storage.
+function M.set(record, signals, values)
     local emitter = record.emitter
     if not (emitter and emitter.valid) then return end
     local previous = record.emitted
     local changed = type(previous) ~= "table" or #previous ~= #values
-    for i, entry in ipairs(values) do
-        local value = math.max(-2147483648, math.min(2147483647, math.floor(entry[2] + 0.5)))
-        entry[2] = value
+    for i = 1, #signals do
+        local value = math.max(-2147483648, math.min(2147483647, math.floor(values[i] + 0.5)))
+        values[i] = value
         if not changed and previous[i] ~= value then changed = true end
     end
     if not changed then return end
@@ -63,25 +64,42 @@ function M.set(record, values)
     local section = behavior.get_section(1) or behavior.add_section()
     if not section then return end
     local filters, sent = {}, {}
-    for i, entry in ipairs(values) do
-        local value = entry[2]
+    for i = 1, #signals do
+        local value = values[i]
         sent[i] = value
         if value ~= 0 then
-            filters[#filters + 1] = {value = {type = "virtual", name = entry[1], quality = "normal"}, min = value}
+            filters[#filters + 1] = {value = signals[i], min = value}
         end
     end
     section.filters = filters
     record.emitted = sent
 end
 
--- Sum of a command signal on both wires of the building.
-function M.read(host, name)
-    if not (host and host.valid) then return 0 end
-    local red, green = defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green
-    local signal = {type = "virtual", name = name}
-    if host.get_wire_connector(red, false) then return host.get_signal(signal, red, green) or 0 end
-    if host.get_wire_connector(green, false) then return host.get_signal(signal, green) or 0 end
-    return 0
+-- Immutable signal definitions are parsed by the engine on assignment.
+function M.layout(...)
+    local signals = {}
+    for i = 1, select('#', ...) do
+        signals[i] = {type = "virtual", name = select(i, ...), quality = "normal"}
+    end
+    return signals
+end
+
+local red, green = defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green
+local start = {type = "virtual", name = names.signals.cmd_start}
+local pause = {type = "virtual", name = names.signals.cmd_pause}
+local stop = {type = "virtual", name = names.signals.cmd_stop}
+
+-- A single live connector check per visit. Never cache the wiring between ticks.
+function M.commands(host, with_start)
+    if not (host and host.valid) then return false, false, false end
+    local wire, extra = red, green
+    if not host.get_wire_connector(red, false) then
+        if not host.get_wire_connector(green, false) then return false, false, false end
+        wire, extra = green, nil
+    end
+    local get = host.get_signal
+    local run = with_start and (get(start, wire, extra) or 0) > 0 or false
+    return (get(pause, wire, extra) or 0) > 0, (get(stop, wire, extra) or 0) > 0, run
 end
 
 return M

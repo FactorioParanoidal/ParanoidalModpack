@@ -134,24 +134,49 @@ local function matches_filter(filter, name, quality)
 	return false
 end
 
-local function allows(inserter, name, quality)
-	if not inserter.use_filters then return true end
-	local listed = false
-	for i = 1, inserter.filter_slot_count do
-		local filter = inserter.get_filter(i)
-		if filter and matches_filter(filter, name, quality) then
-			listed = true
-			break
+-- A filter slot costs a native lookup. Read each at most once per inserter,
+-- lazily, even if several ingredients are missing. Never reuse live filters
+-- across inserters or calls to wake.
+local function can_supply(inserter, output, need, count, item)
+	local slots = inserter.use_filters and inserter.filter_slot_count
+	local blacklist = slots and inserter.inserter_filter_mode == "blacklist"
+	local filters, seen
+	if slots and count > 1 then filters, seen = {}, 0 end
+	for n = 1, count do
+		local name = need[n]
+		local allowed = true
+		if slots then
+			allowed = blacklist
+			for i = 1, slots do
+				local filter
+				if filters and i <= seen then
+					filter = filters[i]
+				else
+					filter = inserter.get_filter(i)
+					if filters then filters[i], seen = filter, i end
+				end
+				if filter and matches_filter(filter, name, item.quality) then
+					allowed = not blacklist
+					break
+				end
+			end
+		end
+		if allowed then
+			item.name = name
+			if output.get_item_count(item) > 0 then return true end
 		end
 	end
-	if inserter.inserter_filter_mode == "blacklist" then return not listed end
-	return listed
+	return false
 end
 
 local function wake(inserter, machine)
 	inserter.drop_target = machine
 end
 
+-- Private to the synchronous tick pass. Only names and coordinates survive;
+-- no inventory, entity, position snapshot or count is retained.
+local need, filter = {}, {}
+local probe = {type = "inserter", area = {{0, 0}, {0, 0}}}
 local function check(s, rec)
 	local machine = rec.e
 	if not SHORTAGE[machine.status] then
@@ -170,30 +195,26 @@ local function check(s, rec)
 	local input = machine.get_inventory(CRAFTER_INPUT)
 	if not input then return end
 	local q = quality and quality.name or "normal"
-	local need
-	local filter = {quality = q}
+	local count = 0
+	filter.quality = q
 	for _, item in ipairs(spec) do
 		filter.name = item[1]
 		if input.get_item_count(filter) < item[2] then
-			need = need or {}
-			need[#need + 1] = filter.name
+			count = count + 1
+			need[count] = filter.name
 		end
 	end
-	if not need then return end
+	if count == 0 then return end
 	local box = machine.bounding_box
-	local area = { { box.left_top.x - reach, box.left_top.y - reach }, { box.right_bottom.x + reach, box.right_bottom.y + reach } }
-	for _, inserter in pairs(machine.surface.find_entities_filtered({ area = area, type = "inserter" })) do
+	local lo, hi = probe.area[1], probe.area[2]
+	lo[1], lo[2] = box.left_top.x - reach, box.left_top.y - reach
+	hi[1], hi[2] = box.right_bottom.x + reach, box.right_bottom.y + reach
+	for _, inserter in pairs(machine.surface.find_entities_filtered(probe)) do
 		if inserter.status == WAITING and inserter.drop_target == machine and not inserter.held_stack.valid_for_read then
 			local source = inserter.pickup_target
 			local output = source and source.valid and source.get_output_inventory()
-			if output then
-				for _, name in ipairs(need) do
-					filter.name = name
-					if allows(inserter, name, q) and output.get_item_count(filter) > 0 then
-						if pcall(wake, inserter, machine) then s.woken = s.woken + 1 end
-						break
-					end
-				end
+			if output and can_supply(inserter, output, need, count, filter) then
+				if pcall(wake, inserter, machine) then s.woken = s.woken + 1 end
 			end
 		end
 	end

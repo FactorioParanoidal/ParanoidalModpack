@@ -70,12 +70,11 @@ local function scc(adj)
           index[v], low[v] = idx, idx
           stack[#stack + 1] = v
           onstack[v] = true
-          top[2] = next(adj[v] or {})
-          top.started = true
+          top[2] = next(adj[v])
         end
         local w = top[2]
         if w ~= nil then
-          top[2] = next(adj[v] or {}, w)
+          top[2] = next(adj[v], w)
           if not index[w] then
             work[#work + 1] = { w, nil }
           elseif onstack[w] then
@@ -170,7 +169,8 @@ local function automation(t, by_in, groups_of_in)
               -- else the restore check below sees room for it at once and the district flaps on and off (0.2.1)
               local lead = tr[best.lead]
               local sub = lead and lead.pout and lead.pout.valid and lead.pout.electric_network
-              local fl = sub and sub.parent_network and sub.parent_network.flow_last_tick
+              local parent = sub and sub.parent_network
+              local fl = parent and parent.flow_last_tick
               if fl then load = max(load, fl.primary_demand + fl.secondary_demand) end
               for _, u in ipairs(best.units) do
                 local m = tr[u]
@@ -419,8 +419,7 @@ local function rebuild(t, conv_nets)
   local P = st.period
   local groups, list = {}, {}
   local by_in = {}
-  local adj = {}
-  local edges, cache = {}, {}
+  local cache = {}
   for unit, m in pairs(tr) do
     if not m.gathered or not st.parent_keys then gather_one(unit, m, t, P, cache) end
     local inn, out = m.feed_net, m.load_net
@@ -446,14 +445,7 @@ local function rebuild(t, conv_nets)
           by_in[inn] = bi
         end
         bi[#bi + 1] = unit
-        local a = adj[inn]
-        if not a then
-          a = {}
-          adj[inn] = a
-        end
-        a[out] = true
-        if not adj[out] then adj[out] = {} end
-        edges[unit] = true
+        m.loop = false
       end
     end
   end
@@ -461,26 +453,28 @@ local function rebuild(t, conv_nets)
   -- loops: an edge in -> out inside one strongly connected component; only networks that are both
   -- some transformer's input and some district can be on a cycle
   local core = {}
-  local any = false
   for net in pairs(by_in) do
-    if groups[net] then
-      core[net] = {}
-      any = true
-    end
+    if groups[net] then core[net] = {} end
   end
-  local comp = {}
-  if any then
-    for net, a in pairs(core) do
-      for out in pairs(adj[net]) do
-        if core[out] then a[out] = true end
+  -- by_in already stores every edge in transformer order. Build only the
+  -- induced graph; sources and sinks cannot participate in a cycle.
+  if next(core) then
+    for net, adjacent in pairs(core) do
+      for _, unit in ipairs(by_in[net]) do
+        local out = tr[unit].load_net
+        if core[out] then adjacent[out] = true end
       end
     end
-    comp = scc(core)
-  end
-  for unit in pairs(edges) do
-    local m = tr[unit]
-    local ci = comp[m.feed_net]
-    m.loop = ci ~= nil and ci == comp[m.load_net] and comp[-ci] == true
+    local comp = scc(core)
+    for net in pairs(core) do
+      local ci = comp[net]
+      if comp[-ci] then
+        for _, unit in ipairs(by_in[net]) do
+          local m = tr[unit]
+          m.loop = comp[m.load_net] == ci
+        end
+      end
+    end
   end
   mark("2-loops")
   -- unify district settings, ids, transit and loops per group
@@ -490,13 +484,12 @@ local function rebuild(t, conv_nets)
   st.out2did = {}
   for _, g in ipairs(list) do
     if not g.bypass then
-      local lead = tr[g.lead]
       -- the leader is the lowest non-reserve transformer
       for _, u in ipairs(g.units) do
         local m = tr[u]
         if not m.reserve and (tr[g.lead].reserve or u < g.lead) then g.lead = u end
       end
-      lead = tr[g.lead]
+      local lead = tr[g.lead]
       if #g.units > 1 or lead.did == nil then g.multi = true end
       if not lead.did or used_did[lead.did] then
         local did, dnum = state.new_did(lead.force)

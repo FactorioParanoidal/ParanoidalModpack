@@ -73,10 +73,9 @@ local function contains(box, position)
         and position.y >= box.left_top.y and position.y <= box.right_bottom.y
 end
 
+-- Callers have checked that the live storage exists (a dry-only target can
+-- have fewer storages than the prototype has ports).
 local function fluid_in(entity, index)
-    -- Dry-only targets can leave the process input completely unallocated.
-    -- Prototype indices are not live storages.
-    if index > entity.fluids_count then return nil end
     local fluid = entity.get_fluid(index)
     if not fluid and entity.has_fluid_segment(index) then fluid = entity.get_fluid_segment_fluid(index) end
     return fluid and fluid.amount > 0 and fluid.name or nil
@@ -90,12 +89,16 @@ local function supplied_fluid(entity, input)
     if input > entity.fluids_count then return nil end
     local inside = fluid_in(entity, input)
     if inside then return inside end
-    local found = {}
+    local supply
     for _, connection in pairs(entity.get_fluid_box_pipe_connections(input) or NO_PORTS) do
         if connection.flow_direction ~= "output" then
             if connection.target then
-                local fluid = fluid_in(connection.target, connection.target_fluidbox_index)
-                if fluid then found[fluid] = true end
+                local target, index = connection.target, connection.target_fluidbox_index
+                if index <= target.fluids_count then
+                    local fluid = fluid_in(target, index)
+                    if fluid and supply and supply ~= fluid then return nil end
+                    supply = fluid or supply
+                end
             else
                 -- A previous ore can filter the empty input against the incoming
                 -- liquid, so the engine connection may not exist yet. Inspect only
@@ -109,7 +112,9 @@ local function supplied_fluid(entity, input)
                                 if port.flow_direction ~= "input" and same_position(port.position, connection.target_position)
                                     and same_position(port.target_position, connection.position) then
                                     local fluid = fluid_in(neighbour, index)
-                                    if fluid then found[fluid] = true end
+                                    if fluid and supply and supply ~= fluid then return nil end
+                                    supply = fluid or supply
+                                    break -- the other ports of this box share its fluid
                                 end
                             end
                         end
@@ -118,12 +123,7 @@ local function supplied_fluid(entity, input)
             end
         end
     end
-    local fluid
-    for name in pairs(found) do
-        if fluid then return nil end -- conflicting supplies: do not guess or flush
-        fluid = name
-    end
-    return fluid
+    return supply
 end
 
 local function usable(record, resource, area)
@@ -196,17 +196,22 @@ local function manual(record)
     for index = 2, entity.filter_slot_count do
         if entity.get_filter(index) then return true end
     end
-    if not first then return false end
-    -- record.resource is always the filter last applied here (choose returns it).
-    return first ~= record.resource or entity.mining_drill_filter_mode ~= "whitelist"
+    -- choose only reads the engine. Reuse this snapshot until the first write.
+    local mode = entity.mining_drill_filter_mode
+    if first and (first ~= record.resource or mode ~= "whitelist") then return true end
+    return false, first, mode
 end
 
 local function update(record)
     local entity = record.entity
-    if manual(record) then return end
+    local overridden, first, mode = manual(record)
+    if overridden then return end
     local wanted = choose(record)
-    if entity.mining_drill_filter_mode ~= "whitelist" then entity.mining_drill_filter_mode = "whitelist" end
-    if filter_name(entity, 1) ~= wanted then entity.set_filter(1, wanted) end
+    if mode ~= "whitelist" then
+        entity.mining_drill_filter_mode = "whitelist"
+        first = filter_name(entity, 1)
+    end
+    if first ~= wanted then entity.set_filter(1, wanted) end
 end
 
 local function add(entity, source)
@@ -275,8 +280,8 @@ local function depleted(event)
 end
 
 local function tick(event)
-    if not state() or not state().wake then M.sync() end -- existing saves after a code-only update
     local s = state()
+    if not s or not s.wake then M.sync(); s = state() end -- existing saves after a code-only update
     local wake, bucket = s.wake, s.buckets[event.tick % PERIOD]
     for id in pairs(wake) do
         wake[id] = nil

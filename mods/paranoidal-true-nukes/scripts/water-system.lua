@@ -124,6 +124,13 @@ local function retire_chunks(surface_index, positions)
   end
 end
 
+-- A flood can reach a new column or row. Never insert a new key into the
+-- table being traversed by pairs. Existing neighbours still see rising water.
+local function raise_water(column, y, height)
+  local previous = column[y]
+  if not previous or previous < height then column[y] = height end
+end
+
 local function fastFill(event)
   -- fast crater filling
   if(storage.cratersFast==nil) then
@@ -153,6 +160,7 @@ local function fastFill(event)
         storage.cratersFastData[surface].xDone = {}
         storage.cratersFastData[surface].xCount = table_size(chunks)
       end
+      local new_columns = {}
       for x,xchunks in pairs(chunks) do
         if(storage.cratersFastData[surface].xDone[x]==nil) then  --ignore all the ones we have already done
           if(storage.cratersFastData[surface].xCountSoFar > storage.cratersFastData[surface].xCount*storage.cratersFastItterationCount/53) then
@@ -160,6 +168,7 @@ local function fastFill(event)
         end
         storage.cratersFastData[surface].xDone[x] = 1
         storage.cratersFastData[surface].xCountSoFar = storage.cratersFastData[surface].xCountSoFar + 1
+        local new_rows = {}
         for y,foundChunkH in pairs(xchunks) do
           local tileChanges = {}
           local ghostChanges = {}
@@ -257,39 +266,19 @@ local function fastFill(event)
                 for _,tileGhost in pairs(game.surfaces[surface].find_entities_filtered{position = {t.position.x+0.5, t.position.y+0.5}, name = "tile-ghost"}) do
                   table.insert(ghostChanges, {ghost_name = tileGhost.ghost_name, force = tileGhost.force, pos = {t.position.x+0.5, t.position.y+0.5}})
                 end
-                if(t.position.x == x*8) then
-                  if(chunks[x-1]==nil) then
-                    chunks[x-1] = {};
+                local nx = t.position.x == x*8 and x-1 or t.position.x == x*8+7 and x+1
+                if nx then
+                  local column = chunks[nx] or new_columns[nx]
+                  if not column then
+                    column = {}
+                    new_columns[nx] = column
                     storage.cratersFastData[surface].xCount = storage.cratersFastData[surface].xCount + 1
                   end
-                  if(chunks[x-1][y]==nil) then
-                    chunks[x-1][y] = currentH+1
-                  else
-                    chunks[x-1][y] = math.max(currentH+1, chunks[x-1][y])
-                  end
-                elseif(t.position.x == x*8+7) then
-                  if(chunks[x+1]==nil) then
-                    chunks[x+1] = {};
-                    storage.cratersFastData[surface].xCount = storage.cratersFastData[surface].xCount + 1
-                  end
-                  if(chunks[x+1][y]==nil) then
-                    chunks[x+1][y] = currentH+1
-                  else
-                    chunks[x+1][y] = math.max(currentH+1, chunks[x+1][y]);
-                  end
+                  raise_water(column, y, currentH+1)
                 end
-                if(t.position.y == y*8) then
-                  if(xchunks[y-1]==nil) then
-                    xchunks[y-1] = currentH+1
-                  else
-                    xchunks[y-1] = math.max(currentH+1, xchunks[y-1]);
-                  end
-                elseif(t.position.y == y*8+7) then
-                  if(xchunks[y+1]==nil) then
-                    xchunks[y+1] = currentH+1
-                  else
-                    xchunks[y+1] = math.max(currentH+1, xchunks[y+1]);
-                  end
+                local ny = t.position.y == y*8 and y-1 or t.position.y == y*8+7 and y+1
+                if ny then
+                  raise_water(xchunks[ny] and xchunks or new_rows, ny, currentH+1)
                 end
               end
             end
@@ -305,12 +294,14 @@ local function fastFill(event)
             xchunks[y] = nil
           end
         end
+        for ny, height in pairs(new_rows) do xchunks[ny] = height end
         if next(xchunks) == nil then
           chunks[x] = nil
           storage.cratersFastData[surface].xCount = storage.cratersFastData[surface].xCount - 1
         end
         end
       end
+      for nx, column in pairs(new_columns) do chunks[nx] = column end
       if next(chunks) == nil then
         storage.cratersFast[surface] = nil
         storage.cratersFastData[surface] = nil

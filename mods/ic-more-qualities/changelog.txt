@@ -10,6 +10,8 @@ Date: 2026. 10. 14
     - Define both construction bills before recycling and add the workshop and control post unlocks at Burner mechanics, with a fallback for games without that technology.
     - Keep unrelated research effects and their shared lists intact when retiring quality unlocks. Separate recycling from normal production in the ingredient rules.
   Optimizations:
+    - Share circuit layouts and sample connector availability once per workshop or post visit. Reuse readings within an idle workshop check.
+    - Read force indices directly and skip crafting-state queries for unwatched recipes without outstanding decisions outside recyclers.
     - Removed unused local GUI helpers for stretching widgets and sorting qualities.
     - Build panel pages on first access, share each team's sorted machine lists during a refresh and resize the panel and cost breakdown with the display. Discard old force views on team change.
     - Track connected viewers between window changes for the 10/60 tick refreshes. Ignore hidden or foreign roots and retire the expansion windows and their input handlers when defects are disabled.

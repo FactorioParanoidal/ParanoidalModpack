@@ -1008,6 +1008,30 @@ local function begin_network(pole, id)
 		sources = {}, now = {}, hour = {}, use = {}}
 end
 
+-- Only the eight busiest grids will be sampled for peaks. Keep their source
+-- lists, not every grid's, while the sweep is suspended between ticks.
+local PEAK_GRIDS = 8
+local function offer_grid(list, id, now, pole, sources)
+	local i = #list + 1
+	while i > 1 do
+		local prev = list[i-1]
+		if prev.now > now or (prev.now == now and prev.id < id) then break end
+		if i <= PEAK_GRIDS then list[i] = prev end
+		i = i - 1
+	end
+	if i <= PEAK_GRIDS then list[i] = {id = id, now = now, pole = pole, sources = sources} end
+end
+
+local function peak_grids(a)
+	if not a.nets_ranked then
+		-- A save can resume an older, unsorted sweep even at the peak phase.
+		local list = {}
+		for _, net in ipairs(a.nets) do offer_grid(list, net.id, net.now, net.pole, net.sources) end
+		a.nets, a.nets_ranked = list, true
+	end
+	return a.nets
+end
+
 -- Keep normal networks on one tick. Oversized ones resume between prototypes; publish their
 -- totals only after all samples were read from the same network.
 local function sample_network(a, pending, remaining)
@@ -1048,7 +1072,7 @@ local function sample_network(a, pending, remaining)
 	for name, value in pairs(pending.use) do add(a.power_use, name, value) end
 	if pending.produced > 0 then
 		a.networks = a.networks + 1
-		a.nets[#a.nets + 1] = {pole = pending.pole, id = pending.id, now = pending.now_total, sources = pending.sources}
+		offer_grid(peak_grids(a), pending.id, pending.now_total, pending.pole, pending.sources)
 	end
 	return ops, true
 end
@@ -1102,13 +1126,8 @@ end
 function STEP.peak(job, force)
 	local a = job.acc
 	if not job.pk then
-		table.sort(a.nets, function(x, y)
-			if x.now ~= y.now then return x.now > y.now end
-			return x.id < y.id
-		end)
-		job.pk = {}
-		for i = 1, math.min(8, #a.nets) do job.pk[i] = a.nets[i] end
-		a.nets = nil -- only the selected networks are needed for the remaining samples
+		job.pk = peak_grids(a)
+		a.nets, a.nets_ranked = nil, nil
 		job.n, job.k = 1, 1
 	end
 	local H10 = defines.flow_precision_index.ten_hours
@@ -1481,7 +1500,7 @@ local function new_job(force)
 			tech_total = 0, tech_done = 0, tech_top_cost = 0, tier_total = 0, tier_done = 0,
 			recipes = 0,
 			generated = 0, charted = 0, far2 = 0, footprint = 0,
-			power_now = {}, power_hour = {}, power_use = {}, networks = 0, nets = {}, peak = {},
+			power_now = {}, power_hour = {}, power_use = {}, networks = 0, nets = {}, nets_ranked = true, peak = {},
 		},
 	}
 end

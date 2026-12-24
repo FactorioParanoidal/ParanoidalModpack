@@ -784,20 +784,22 @@ local function process_once(record, inventory, random, start)
     return true
 end
 
+local signals = emitter.layout(S.order_active, S.order_required, S.order_accepted,
+    S.order_remaining, S.order_to_process, S.order_done, S.order_batches)
+local values = {}
 local function publish(record)
     if not (record.emitter and record.emitter.valid) then return end
     local active = record.state == "active" and not record.paused_by_circuit
     local done_pulse = record.done_tick and record.order.repeating and record.last_tick
         and record.last_tick - record.done_tick < 60
-    emitter.set(record, {
-        {S.order_active, active and 1 or 0},
-        {S.order_required, record.order.item and record.order.required or 0},
-        {S.order_accepted, record.accepted},
-        {S.order_remaining, record.order.item and math.max(0, record.order.required - record.accepted) or 0},
-        {S.order_to_process, record.waiting_process or 0},
-        {S.order_done, (record.state == "done" or done_pulse) and 1 or 0},
-        {S.order_batches, record.batches},
-    })
+    values[1] = active and 1 or 0
+    values[2] = record.order.item and record.order.required or 0
+    values[3] = record.accepted
+    values[4] = record.order.item and math.max(0, record.order.required - record.accepted) or 0
+    values[5] = record.waiting_process or 0
+    values[6] = (record.state == "done" or done_pulse) and 1 or 0
+    values[7] = record.batches
+    emitter.set(record, signals, values)
 end
 
 function M.step(record, tick, random)
@@ -805,7 +807,7 @@ function M.step(record, tick, random)
     record.last_tick = tick
     M.ensure_arrow(record)
     if record.order.condition ~= nil or not record.processed then M.migrate(record) end
-    if record.force_index ~= entity.force.index or (record.circuit and not (record.emitter and record.emitter.valid)) then
+    if record.force_index ~= entity.force_index or (record.circuit and not (record.emitter and record.emitter.valid)) then
         M.reanchor(record)
     end
     if record.order.item == M.MATERIAL and record.state ~= "idle" then
@@ -813,11 +815,9 @@ function M.step(record, tick, random)
         M.cancel(record)
     end
     if record.circuit then
-        local start = emitter.read(entity, S.cmd_start) > 0
+        local paused, stop, start = emitter.commands(entity, true)
         if start and not record.start_high then M.start(record) end
-        record.start_high = start
-        record.paused_by_circuit = emitter.read(entity, S.cmd_pause) > 0
-        record.stop_after = emitter.read(entity, S.cmd_stop) > 0
+        record.start_high, record.paused_by_circuit, record.stop_after = start, paused, stop
     else
         record.paused_by_circuit, record.stop_after = false, false
     end

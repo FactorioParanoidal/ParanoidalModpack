@@ -9,6 +9,7 @@ Version: 9.3.0
     - Refresh the XP panel, character stats, alarm countdowns and force-specific journal data. Keep session reminders separate from the manual alarm limit.
     - Count consumed science packs by quality even when imported. Discard stale calculations on surface and mod changes.
   Optimizations:
+    - Retain peak sampling sources for only the top eight electric networks during a census, including when resuming older snapshots. Still count every producing network.
     - Iterate generated map strips instead of the bounding rectangle, spread census and logistics work across ticks, and page large lists.
   Bugfixes:
     - Correct compact number formatting at unit boundaries and for negative values. Use the current water particle for splashes.

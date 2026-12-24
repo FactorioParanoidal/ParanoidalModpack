@@ -390,6 +390,9 @@ function M.progress(record, tick)
     return math.max(0, math.min(1, progress))
 end
 
+local signals = emitter.layout(S.ws_working, S.ws_progress, S.ws_grade, S.ws_resource,
+    S.ws_need, S.ws_no_resource, S.ws_no_item, S.ws_output_full)
+local values = {}
 local function publish(record, crafting, tick)
     if record.status_key and record.status_key ~= "no-resource" then
         record.starved_since = nil
@@ -398,16 +401,15 @@ local function publish(record, crafting, tick)
     if not (record.emitter and record.emitter.valid) then return end
     local attempt = record.sc or record.craft
     local refining = crafting and attempt and attempt.kind == "refine"
-    emitter.set(record, {
-        {S.ws_working, crafting and attempt and attempt.kind ~= "pass" and 1 or 0},
-        {S.ws_progress, refining and math.floor(M.progress(record, tick) * 100) or 0},
-        {S.ws_grade, refining and shown_grade(attempt) or 0},
-        {S.ws_resource, math.floor(record.available or 0)},
-        {S.ws_need, refining and math.ceil((1 - attempt.paid) * attempt.cost) or 0},
-        {S.ws_no_resource, record.status_key == "no-resource" and 1 or 0},
-        {S.ws_no_item, record.status_key == "waiting" and 1 or 0},
-        {S.ws_output_full, record.status_key == "output-full" and 1 or 0},
-    })
+    values[1] = crafting and attempt and attempt.kind ~= "pass" and 1 or 0
+    values[2] = refining and math.floor(M.progress(record, tick) * 100) or 0
+    values[3] = refining and shown_grade(attempt) or 0
+    values[4] = math.floor(record.available or 0)
+    values[5] = refining and math.ceil((1 - attempt.paid) * attempt.cost) or 0
+    values[6] = record.status_key == "no-resource" and 1 or 0
+    values[7] = record.status_key == "waiting" and 1 or 0
+    values[8] = record.status_key == "output-full" and 1 or 0
+    emitter.set(record, signals, values)
 end
 
 -- Status of a running or held attempt.
@@ -508,9 +510,8 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Furnace attempts
 ---------------------------------------------------------------------------------------------------
-local function furnace_step(record, entity, recipe, quality, ctx, paused)
+local function furnace_step(record, entity, recipe, quality, ctx, paused, force_index)
     local tick = ctx.tick
-    local force_index = entity.force.index
     local finished = entity.products_finished
     local progress = entity.crafting_progress
     local attempt = record.craft
@@ -679,7 +680,7 @@ end
 -- One look of a script attempt. The item stays in the input slot until it leaves (mining or taking it back
 -- returns it as it was; the packs already paid for the attempt are spent). Returns false when nothing is
 -- left for the script on this look (the furnace takes over).
-local function script_step(record, entity, ctx, stack, paused, stop)
+local function script_step(record, entity, ctx, stack, paused, stop, force_index)
     local tick = ctx.tick
     local attempt = record.sc
     if attempt and not (stack and stack.valid_for_read and stack.name == attempt.item
@@ -700,7 +701,6 @@ local function script_step(record, entity, ctx, stack, paused, stop)
         record.next_tick = tick + M.WORK_LOOK
         return true
     end
-    local force_index = entity.force.index
     if not attempt then
         attempt = new_attempt(record, stack.name, stack.quality.name, force_index)
         attempt.identity, attempt.wear = stack.item_number, stack.health
@@ -769,13 +769,12 @@ end
 ---------------------------------------------------------------------------------------------------
 -- Idle workshop
 ---------------------------------------------------------------------------------------------------
-local function idle_step(record, entity, tick, inv, disable)
+local function idle_step(record, entity, tick, inv, stack, disable, available)
     record.craft = nil
-    local stack = inv.source[1]
     local item = stack.valid_for_read
     -- Without packs a defective item stays in the input slot: the furnace would take it into an attempt at
     -- once and it seemed to vanish. Standard and positive items pass without packs.
-    local hold = (not item or model.grade_of(stack.quality.name) < 0) and resource(inv.fuel) <= 1e-9
+    local hold = (not item or model.grade_of(stack.quality.name) < 0) and (available or resource(inv.fuel)) <= 1e-9
     record.held = hold or nil
     -- An item without a refinement recipe (a material left from a save before 2026-10-29) can never be taken:
     -- the workshop stays stopped and says so, instead of being looked at every tick.
@@ -819,12 +818,12 @@ function M.step(record, ctx)
     observe_completion(record)
     if not entity.valid then return end
     local tick = ctx.tick
-    local force_index = entity.force.index
+    local force_index = entity.force_index
     local check_drive = (record.drive_tick or 0) <= tick
     local moved = false
     if check_drive then
         local position = entity.position
-        moved = entity.surface.index ~= record.surface_index or not record.position
+        moved = entity.surface_index ~= record.surface_index or not record.position
             or position.x ~= record.position.x or position.y ~= record.position.y
     end
     if moved or force_index ~= record.force_index or not (record.interface and record.interface.valid)
@@ -837,28 +836,29 @@ function M.step(record, ctx)
     local crafting = entity.is_crafting()
     -- Circuit control: pause holds the current attempt; "stop" lets it finish first.
     local paused, stop = false, false
-    if record.settings.circuit then
-        paused = emitter.read(entity, S.cmd_pause) > 0
-        stop = emitter.read(entity, S.cmd_stop) > 0
-    end
+    if record.settings.circuit then paused, stop = emitter.commands(entity) end
     -- The resource total is needed only for the circuit signal; the GUI counts it itself.
     record.available = record.emitter and record.emitter.valid and resource(inv.fuel) or nil
-    local input = inv.source[1]
+    local input, available = inv.source[1], record.available
     if record.sc or stateful(input) then
-        if script_step(record, entity, ctx, input, paused, stop) then return end
+        if script_step(record, entity, ctx, input, paused, stop, force_index) then return end
         if not entity.valid then return end
+        -- A completed script refinement may have raised an external event.
+        input, available, force_index = inv.source[1], nil, entity.force_index
         -- Delivered: the next used item is handled on the next look, a whole one by the furnace now.
         if stateful(input) then
             record.next_tick = tick + 1
             return
         end
     end
-    local recipe, quality = entity.get_recipe()
-    if not (crafting and recipe and quality) then
-        idle_step(record, entity, tick, inv, paused or stop)
-        return
+    if crafting then
+        local recipe, quality = entity.get_recipe()
+        if recipe and quality then
+            furnace_step(record, entity, recipe, quality, ctx, paused, force_index)
+            return
+        end
     end
-    furnace_step(record, entity, recipe, quality, ctx, paused)
+    idle_step(record, entity, tick, inv, input, paused or stop, available)
 end
 
 function M.on_tick(ctx)
