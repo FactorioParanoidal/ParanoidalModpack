@@ -2672,6 +2672,8 @@ local start_attack_speed_multiplier_when_killed = 2
 local prepared_alternative_speed_multiplier_when_killed = 2
 local folding_speed_multiplier_when_killed = 2
 local preparing_speed_multiplier_when_killed = 2
+local end_attack_starting_progress_when_killed = 13 / 22
+local prepared_starting_progress_when_killed = (71 - 15) / 71
 
 function bobmods.enemies.new_worm(inputs)
   local tier = inputs.tier or 3

@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
   Bugfixes:
+    - Apply the death blast chance defined for each explosive biter and spitter tier instead of always triggering the blast.
+    - Restore the base worm death animation offsets for the raised idle and end-of-attack phases.
     - Count only known enemy nests on Nauvis, including early Bob variants. Stage the replacement before deleting a donor and reconcile deaths, clones and silent destruction by unit number.
     - Preserve mixed basic flags and the randomized map order, handle repeated remote unlocks and avoid choosing locked factions by population.
     - Discard pending artifact radar strips from before a surface clear without rescheduling other surfaces or marking newly placed items.
