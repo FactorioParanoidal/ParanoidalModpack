@@ -2,6 +2,7 @@
 Version: 2.3.8
 Date: 2026-06-01
   Changes:
+    - Keep the laser beam library's default non-light layers instead of reading an undeclared global.
     - Removed a repeated blend mode field from the steel furnace remnant mask. Blending is unchanged.
     - Crop the two animated centrifuge masks and vertical steam engine mask frame by frame. Use the shared standalone animation splitter.
     - Match Beta 8 brass, ceramic and tungsten pipe tiers in Paranoidal. Coordinate belt skins with Prismatic through the library.

@@ -5,6 +5,7 @@ Date: 10.01.2025
     - Expose one-way upgrade pairs at the data stage, including the pulse laser and radar. Handle multiple cannon deliveries and avoid appending duplicate technology effects. Preserve separate Space Age science pack lists.
     - Fixed the RIFF length and malformed tails of the two cannon WAV files without changing any PCM samples.
   Changes:
+    - Stop reading an undeclared global for the pulse laser's non-light beam layers. Light layers are unchanged.
     - Removed the commented-out modular turret damage technology, its icon and its unused translations.
     - Paranoidal packaging: moved the turret spreadsheet to the local source-assets collection; game resources are unchanged.
   Graphics:

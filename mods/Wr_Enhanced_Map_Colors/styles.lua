@@ -91,7 +91,6 @@ default_style.map_color_graphic_basic = {
   bottom_padding = 0,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 0),
@@ -110,7 +109,6 @@ default_style.map_color_graphic_fast = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 9),
@@ -129,7 +127,6 @@ default_style.map_color_graphic_express = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 18),
@@ -148,7 +145,6 @@ default_style.map_color_graphic_ptg = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
 	default_graphical_set = color_graphics(0, 27),
@@ -167,7 +163,6 @@ default_style.map_color_graphic_medium = {
   bottom_padding = 1,
   left_padding = 1,
 
-	width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 36),
@@ -186,7 +181,6 @@ default_style.map_color_graphic_steam = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 45),
@@ -205,7 +199,6 @@ default_style.map_color_graphic_port = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(13, 54),
@@ -224,7 +217,6 @@ default_style.map_color_graphic_radar = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 54),
@@ -243,7 +235,6 @@ default_style.map_color_graphic_solar = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 72),
@@ -262,7 +253,6 @@ default_style.map_color_graphic_bob_logistics_4 = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(13, 9),
@@ -281,7 +271,6 @@ default_style.map_color_graphic_bob_logistics_5 = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(13, 0),
@@ -300,7 +289,6 @@ default_style.map_color_graphic_5dim_transport_4 = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
 	default_graphical_set = color_graphics(13, 18),
@@ -319,7 +307,6 @@ default_style.map_color_graphic_5dim_transport_5 = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(13, 27),
@@ -338,7 +325,6 @@ default_style.visible_bots_construction = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(0, 63),
@@ -357,7 +343,6 @@ default_style.visible_bots_logistic = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(13, 63),
@@ -377,7 +362,6 @@ default_style.map_color_graphic_accum = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics(13, 72),
@@ -397,7 +381,6 @@ default_style.map_color_graphic_wall = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics1(0, 0),
@@ -417,7 +400,6 @@ default_style.map_color_graphic_turrets = {
   bottom_padding = 1,
   left_padding = 1,
 
-  width = 48,
   width = 38,
 
   default_graphical_set = color_graphics1(13, 0),

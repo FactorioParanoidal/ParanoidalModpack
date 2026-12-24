@@ -16,7 +16,7 @@ local function apply(name, lens)
   -- A skin changes the art, never the damage, sound or lens assignment.
   beam.graphics_set = beams.graphics({
     color = root .. lens .. "/" .. lens .. "-", light = root .. "base/",
-    glow = util.color(colours[lens]), flags = beam_non_light_flags,
+    glow = util.color(colours[lens]),
   })
 end
 beams.each(false, apply)

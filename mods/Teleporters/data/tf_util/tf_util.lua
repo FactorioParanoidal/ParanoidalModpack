@@ -111,16 +111,6 @@ util.add_flag = function(prototype, flag)
   table.insert(prototype.flags, flag)
 end
 
-util.base_player = function()
-
-  local player = util.table.deepcopy(data.raw.player.player or error("Что происходит?"))
-  player.ticks_to_keep_gun = SU(600)
-  player.ticks_to_keep_aiming_direction = SU(100)
-  player.ticks_to_stay_in_combat = SU(600)
-  util.remove_flag(player, "not-flammable")
-  return player
-end
-
 util.path = function(str)
   return "__Teleporters__/" .. str
 end
@@ -178,11 +168,6 @@ util.base_ammo = function(name)
     magazine_size = 1,
     flags = {}
   }
-end
-
-local base_speed = 0.25
-util.speed = function(multiplier)
-  return multiplier * SD(base_speed)
 end
 
 util.remove_from_list = function(list, name)

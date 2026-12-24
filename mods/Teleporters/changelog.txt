@@ -21,6 +21,7 @@ Date: 2024-10-27
     - Failed travel leaves the teleporter menu open and does not apply the destination cooldown or record a successful visit. Failed entry does not immobilize the player.
     - Teleporter previews always use a positive integer column count, including narrow windows and large UI scales; links, destinations and saved positions are unchanged.
   Changes:
+    - Stop adding unused base_player and speed helpers that depend on the missing SU and SD globals to the shared data-stage utility table.
     - Removed disabled window logging. Player notifications and saved window actions are unchanged.
     - Removed an unregistered rocket event helper and an unused result in the first-key helper.
     - Share the two identical recipe rename helpers and the two rename confirmations without changing their public entry points.
