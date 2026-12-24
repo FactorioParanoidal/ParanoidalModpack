@@ -19,6 +19,7 @@ Date: 2026-11-15
   Optimizations:
     - Skip the flash updater on ticks with no active lights. When flashes overlap, the remaining lights still update every tick even if earlier entries have expired.
     - Only the light update is skipped. Blast waves, heat damage, delayed detonations, terrain work and cleanup keep their existing schedules.
+    - Keep the default single-frame shadows at both test sites without reading an undefined repeat_count global.
     - Removed an unused icon builder and redundant sprite lookups from the weapon appearance pass.
     - Removed unused module aliases and two unused flash calculations. Light and colour updates are unchanged.
     - Both post-detonation achievement checks stop counting surviving production buildings at the disqualifying twentieth match.
@@ -31,6 +32,7 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Name the generated 0.1 t to 15 kt fission tests in English, Russian and German, distinguishing standard, compact and very compact warheads.
     - Credit stopping a running 1 Gt test by mining only when the same player actually mines the site, not on an unsuccessful attempt.
     - Partition pressure rings into non-overlapping sectors, include the final partial ring and keep chunk catch-up behind the live pressure and heat fronts. Use rectangle distance and the actual radius at edges.
     - Retire deleted chunks in both detonation queues and water fill. Give newly generated terrain a single crater writer, limit writes to the owning chunk and count boiling water towards the terrain budget. Expire normal records even without new chunk generation and index lazy work by surface.

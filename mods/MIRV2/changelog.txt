@@ -4,6 +4,7 @@ Date: 05. 11. 2026
   Bugfixes:
     - Reject malformed target coordinates and non-numeric launch offsets in mirv.call_nuke before requesting chunks or creating the target. Keep both supported map position formats.
   Locale:
+    - Name the targeting flare in English and Russian.
     - Explain automatic targeting in Paranoidal and the optional targeting remote in the technology description.
   Changes:
     - Removed the unused legacy targeter binding. Strikes now retain the projectile result to handle a failed launch.
