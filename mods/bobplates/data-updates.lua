@@ -286,7 +286,6 @@ data.raw.fluid["petroleum-gas"].fuel_value = "1.2MJ" --"4.6MJ"
 data.raw.item["coal"].fuel_emissions_multiplier = 2
 data.raw.item["solid-fuel"].fuel_emissions_multiplier = 0.8
 data.raw.item["rocket-fuel"].fuel_emissions_multiplier = 1.2
-data.raw.item["nuclear-fuel"].fuel_emissions_multiplier = 5
 
 -- Weight changes
 data.raw.item["iron-plate"].weight = 1000
@@ -315,7 +314,6 @@ data.raw.item["copper-plate"].subgroup = "bob-material"
 data.raw.item["steel-plate"].subgroup = "bob-material"
 data.raw.item["plastic-bar"].subgroup = "bob-resource-chemical"
 data.raw.item["uranium-fuel-cell"].order = "r[uranium-processing]-a[uranium-fuel-cell]"
-data.raw.item["nuclear-fuel"].subgroup = "bob-chemical-fuels"
 data.raw.item["nuclear-fuel"].order = "e[nuclear-fuel]"
 data.raw.item["iron-gear-wheel"].subgroup = "bob-gears"
 data.raw.item["battery"].subgroup = "intermediate-product"

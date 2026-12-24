@@ -93,7 +93,6 @@ local function infected_ship()
     }}},
     integration = table.deepcopy(data.raw.container['crash-site-spaceship'].integration_patch)
   }
-  ship.vehicle_impact_sound = sounds.generic_impact
   register(ship)
 end
 

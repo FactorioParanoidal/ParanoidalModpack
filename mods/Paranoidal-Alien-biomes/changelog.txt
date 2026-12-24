@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.8.6
   Bugfixes:
+    - Assign terrain layers to unassigned decals without relying on an undeclared global. Keep engine-default sprite priorities for rocks and vegetation.
     - Pass the geology multiplier and walking speeds as strings so Factorio can load the field guide and route tips.
     - Keep the enabled sand, dirt and volcanic colour ranges distinct in field-centre geology. Preserve existing climate controls and larger tree rendering margins.
     - Show the vegetation warning once per player on either cutscene exit, not to the whole server on every skip.

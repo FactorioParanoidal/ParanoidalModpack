@@ -351,7 +351,6 @@ data:extend(
       fade_in_ticks = 4,
       fade_out_ticks = 20,
     },
-    vehicle_impact_sound = sounds.generic_impact,
     open_sound = sounds.drill_open,
     close_sound = sounds.drill_close,
 

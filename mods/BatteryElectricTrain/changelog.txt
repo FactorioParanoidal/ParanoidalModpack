@@ -2,6 +2,7 @@
 Version: 2.0.3
 Date: 2025-11-21
   Changes:
+    - Drop the obsolete generic impact sound reference from the charging machine.
     - Use a shared tier list for reference fuels, cumulative pack components, charging, recycling and research. Do not infer the tier from the last character of a recipe name.
     - Cache the return by active fuel prototype, including non-battery fuels and missing results. Let variants use the same decision without enumerating locomotive prototypes.
     - Include successful platform mining in the same optional battery return as player and robot mining.

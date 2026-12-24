@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
   Changes:
+    - Remove the missing oil sound lookup on the hidden sea pump resource. No oil footsteps are added to water.
     - Removed a repeated results field from pure ore 3 sorting; the result list is unchanged.
     - Removed an unused recursive copy helper, unused local bindings and the obsolete standalone fissure definition superseded by the resource builder.
     - Follow both Base and Bob filling routes through the pump category, package statistics and ordering. Recognise the actual filled item and keep earlier unlocks when a receiving research is unavailable.

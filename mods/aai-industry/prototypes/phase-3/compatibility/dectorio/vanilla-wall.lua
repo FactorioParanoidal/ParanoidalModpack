@@ -20,7 +20,6 @@ return {
   mined_sound = { filename = "__base__/sound/deconstruct-bricks.ogg",volume = 0.8},
   open_sound = sounds.machine_open,
   close_sound = sounds.machine_close,
-  vehicle_impact_sound = sounds.car_stone_impact,
   connected_gate_visualization =
   {
     filename = "__core__/graphics/arrows/underground-lines.png",

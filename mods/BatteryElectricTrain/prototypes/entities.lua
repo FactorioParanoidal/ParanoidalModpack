@@ -73,7 +73,6 @@ local base_charger = {
 	fast_replaceable_group = name_replace_chargers,
 	return_ingredients_on_change = true,
 	damaged_trigger_effect	= hit_effects.entity(),
-	vehicle_impact_sound	= sounds.generic_impact,
 	open_sound		= sounds.machine_open,
 	close_sound		= sounds.machine_close,
 }

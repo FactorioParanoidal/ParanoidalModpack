@@ -1,7 +1,6 @@
 local pic = function(name, number, width, height)
   return {
     filename = "__Paranoidal-Alien-biomes__/graphics/decorative/"..name.."/"..name.."-"..number..".png",
-    priority = base_decorative_sprite_priority,
     width = width,
     height = height,
     scale = 0.5

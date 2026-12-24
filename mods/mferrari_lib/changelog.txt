@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.6
   Changes:
+    - Do not overwrite the ship's inherited fields with an obsolete impact sound lookup.
     - Drop unused references to newly created close buttons without changing the controls.
     - Paranoidal: isolate generated attacks, loot and resistances. Respect fire cluster sizes, explicit weakness types and infantry options; distinguish boss death sounds and normal and boss nest settings.
     - Separate market item and fluid calculations, use the expected named output and cache unresolved dependencies per pass. Do not edit the caller's exclusion list.

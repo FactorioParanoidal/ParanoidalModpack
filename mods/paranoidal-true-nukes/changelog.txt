@@ -19,7 +19,7 @@ Date: 2026-11-15
   Optimizations:
     - Skip the flash updater on ticks with no active lights. When flashes overlap, the remaining lights still update every tick even if earlier entries have expired.
     - Only the light update is skipped. Blast waves, heat damage, delayed detonations, terrain work and cleanup keep their existing schedules.
-    - Keep the default single-frame shadows at both test sites without reading an undefined repeat_count global.
+    - Keep the default single-frame shadows at both test sites without reading an undefined repeat_count global. Remove obsolete generic impact sound lookups.
     - Removed an unused icon builder and redundant sprite lookups from the weapon appearance pass.
     - Removed unused module aliases and two unused flash calculations. Light and colour updates are unchanged.
     - Both post-detonation achievement checks stop counting surviving production buildings at the disqualifying twentieth match.

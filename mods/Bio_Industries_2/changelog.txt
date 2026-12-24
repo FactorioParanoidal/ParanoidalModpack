@@ -18,6 +18,7 @@ Version: 2.0.34
     - Russian hardcoded player-facing text: 5 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 24.02.2026
   Bugfixes:
+    - Restore the large accumulator's opening and closing sounds. Keep solar mat footsteps separate and drop the obsolete solar boiler impact lookup.
     - Keep regional meadow grades independent when green grass or a local tree pool is unavailable. Use the same species and weight checks for fallback and growth.
     - Let combined terraformer modes plant on sufficiently fertile soil without stocked fertilizer. Still require the selected quality and water, and pay for every soil improvement.
     - Apply the same paving and fertility protection to remaining Bob's fertilizer when it can be placed as a tile.

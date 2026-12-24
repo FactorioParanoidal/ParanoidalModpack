@@ -68,6 +68,8 @@ Version: 8.1.32
     - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
     - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
   Changes:
+    - Choose the shared wire shadow once, keeping transparency ahead of thick wire settings.
+    - Remove obsolete generic impact sound lookups from both battery locomotive definitions.
     - Place Helion from Paranoidal Nuclear next to the MK III reactor in the Production tab when available.
     - Keep the static Nauvis field guide from Paranoidal Alien Biomes in Tips and Tricks.
     - Removed an unused prerequisite helper, a stale commented Picker Dollies call and the empty, unreferenced module-contact file.

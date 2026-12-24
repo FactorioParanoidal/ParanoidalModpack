@@ -69,7 +69,7 @@ local function machine(variant, stage)
         dying_explosion = 'massive-explosion',
         resistances = {{type = 'fire', percent = 70}, {type = 'impact', percent = 60}},
         collision_box = collision, selection_box = main and square(4.5) or table.deepcopy(collision),
-        graphics_set = {animation = animation(stage, cargo)}, vehicle_impact_sound = sounds.generic_impact,
+        graphics_set = {animation = animation(stage, cargo)},
         working_sound = {
             sound = {filename = '__base__/sound/electric-mining-drill.ogg', volume = 1}, apparent_volume = 2,
         },

@@ -33,7 +33,6 @@ data:extend({
       not_colliding_with_itself = true
     },
     render_layer = "decals",
-    tile_layer = default_decal_layer,
     autoplace = {
       order = "a[doodad]-b[decal]",
       tile_restriction = alien_biomes.list_tiles(alien_biomes.require_tag(alien_biomes.all_tiles(), {"dirt", "grass"})),

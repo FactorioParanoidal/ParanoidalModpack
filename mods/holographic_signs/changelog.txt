@@ -6,6 +6,7 @@ Date: 2025-08-26
   Graphics:
     - thumbnail.png is redrawn at 144x144 after the old smaller picture: text and simple shapes are drawn again, the rest is resampled and sharpened.
   Bugfixes:
+    - Remove the obsolete generic impact sound lookup from the sign prototype.
     - Keep unconfirmed sign settings in a private editor draft. Reject stale confirmation after a paste or another editor's change. The power switch remains immediate.
     - Track rocket cargo by origin without counting other pods; include all qualities in electric network readings. Show the actual 50 and 1000 hour windows.
     - Restore the sign connector for a one-direction container and keep a live circuit icon separate from the settings copied to blueprints.

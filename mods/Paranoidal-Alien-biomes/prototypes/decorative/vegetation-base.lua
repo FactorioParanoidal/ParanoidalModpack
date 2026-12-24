@@ -1,3 +1,5 @@
+-- Leave copied sprite priorities unset, independently of other mods' globals.
+local base_decorative_sprite_priority = nil
 -- data:extend({
 --   {
 --     type = "noise-layer",

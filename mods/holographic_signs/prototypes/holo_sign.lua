@@ -68,7 +68,6 @@ data:extend({
     collision_box = {{-0.15, -0.15}, {0.15, 0.15}},
     selection_box = {{-0.5, -0.5}, {0.5, 0.5}},
     damaged_trigger_effect = hit_effects.entity(),
-    vehicle_impact_sound = sounds.generic_impact,
     inventory_size = 0,
     open_sound = sounds.machine_open,
     close_sound = sounds.machine_close,

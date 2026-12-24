@@ -2,6 +2,7 @@
 Version: 0.6.16
 Date: 27. 02. 2026
   Optimizations:
+    - Drop obsolete impact sound references from the area drill and the Dectorio wall integration.
     - Removed an unused burner turbine sprite table and unused data utility bindings without changing module loading.
     - Removed the second identical conditional ingredient assignment for ore-sorting-facility. The compatibility rule and amounts are unchanged.
     - Paranoidal: collect the phase-two recipe unlock transfers before walking the technology tree. Resolve repeated transfers in declaration order.

@@ -1,3 +1,5 @@
+-- These copied sprite definitions use the engine default, not base's private priority.
+local base_decorative_sprite_priority = nil
 local rock_max_prob_multiplier = 6
 return {
 {
@@ -1264,7 +1266,7 @@ return {
     not_colliding_with_itself = true
   },
   render_layer = "decals",
-  tile_layer = default_decal_layer, -- despite the name, this is not sand exclusive decal; draw under stone path and concrete
+  -- Not sand exclusive; let the terrain pass place it under stone path and concrete.
   autoplace = {
     order = "a[doodad]-b[decal]",
     probability_expression = "max_probability * sharpness_filter",
@@ -1492,7 +1494,6 @@ return {
     not_colliding_with_itself = true
   },
   render_layer = "decals",
-  tile_layer = default_decal_layer,
   autoplace =
   {
     order = "a[doodad]-b[decal]",
@@ -1751,7 +1752,7 @@ return {
     not_colliding_with_itself = true
   },
   render_layer = "decals",
-  tile_layer = default_decal_layer, -- under stone-path
+  -- The terrain pass places this under stone path.
   autoplace =
   {
     order = "a[doodad]-b[decal]",

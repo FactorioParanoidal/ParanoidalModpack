@@ -17,6 +17,7 @@ Date: 04. 06. 2026
     - Paranoidal: corrected the Russian name of purple alien artifact research.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
   Changes:
+    - Set the nuclear fuel emissions multiplier and subgroup only once in data-updates.
     - Removed a shadowed subgroup field from the carbon from wood recipe. It remains in bob-resource.
     - Removed an identical second productivity field from the silicon wafer recipe. Productivity is still allowed.
     - Удалены локальные копии ресурсов, совпадающие со штатными ресурсами Factorio 2.1.24.

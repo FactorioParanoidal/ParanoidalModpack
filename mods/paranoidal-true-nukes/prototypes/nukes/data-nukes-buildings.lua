@@ -256,7 +256,6 @@ data:extend{
     energy_usage = "1kW",
     open_sound = sounds.machine_open,
     close_sound = sounds.machine_close,
-    vehicle_impact_sound = sounds.generic_impact,
     working_sound =
     {
       sound =
@@ -386,7 +385,6 @@ data:extend{
     energy_usage = "1kW",
     open_sound = sounds.machine_open,
     close_sound = sounds.machine_close,
-    vehicle_impact_sound = sounds.generic_impact,
     working_sound =
     {
       sound =

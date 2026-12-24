@@ -157,7 +157,7 @@ apply_tile_aliases(alien_biomes.tile_alias)
 
 local function set_decals_to_layer(decal_layer)
   for _, decal in pairs(data.raw['optimized-decorative']) do
-    if decal.render_layer == "decals" and decal.tile_layer == default_decal_layer then
+    if decal.render_layer == "decals" and decal.tile_layer == nil then
       decal.tile_layer = decal_layer
     end
   end

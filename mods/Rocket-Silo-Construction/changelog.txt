@@ -2,6 +2,7 @@
 Version: 2.0.7
 Date: 26. 09. 2025
   Changes:
+    - Drop the obsolete generic impact sound lookup from construction stages.
     - Removed two unused lookups from the window close handler.
     - Keep the original unlock if the site kit no longer supplies its first stage. Respect disabled area drills and separate the fixed excavation costs from the quartered donor bill.
     - Pin the construction site while notifying other mods, including the orbital check immediately before paving. Do not pave or start attacks after a change of position, surface or force. Refuse a failure rollback if modules have returned to the silo.

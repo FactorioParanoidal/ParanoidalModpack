@@ -4,14 +4,12 @@ local core_graphics = "__zzzparanoidal__/graphics/ThickerLines"
 if settings.startup["wire"].value then
 	data.raw["utility-sprites"]["default"]["green_wire"].filename = core_graphics .. "/hr-green-wire.png"
 	data.raw["utility-sprites"]["default"]["red_wire"].filename = core_graphics .. "/hr-red-wire.png"
-	data.raw["utility-sprites"]["default"]["wire_shadow"].filename = core_graphics .. "/hr-wire-shadow.png"
 	data.raw["utility-sprites"]["default"]["green_wire_highlight"].filename = core_graphics .. "/hr-wire-highlight.png"
 	data.raw["utility-sprites"]["default"]["red_wire_highlight"].filename = core_graphics .. "/hr-wire-highlight.png"
 end
 
 if settings.startup["copper_wire"].value then
 	data.raw["utility-sprites"]["default"]["copper_wire"].filename = core_graphics .. "/hr-copper-wire.png"
-	data.raw["utility-sprites"]["default"]["wire_shadow"].filename = core_graphics .. "/hr-wire-shadow.png"
 end
 
 -- Wire transparency (Beta 8: PickerTweaks "Almost Invisible Wires").
@@ -38,5 +36,7 @@ end
 -- The shadow is shared by all wires: as in PickerTweaks, any non-default visibility removes it.
 if hide_shadow then
 	data.raw["utility-sprites"]["default"]["wire_shadow"].filename = transparency_graphics .. "/transparent.png"
+elseif settings.startup["wire"].value or settings.startup["copper_wire"].value then
+	data.raw["utility-sprites"]["default"]["wire_shadow"].filename = core_graphics .. "/hr-wire-shadow.png"
 end
 
