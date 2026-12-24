@@ -238,12 +238,14 @@ end
     Expects all neighbors adjacent to a chunk.
     noise (optional): randomised near-best first step for squad doctrines; avoidChunk is never a random pick.
 --]]
+local attackRefresh = {recursion = true, color = {1, 1, 1}}
 function movementUtils.scoreNeighborsForAttack(map, chunk, neighborDirectionChunks, scoreFunction, noise, avoidChunk, fieldSquad, tick)
     local highestChunk, highestDirection, highestScore, bestScore = bestNeighbor(map, chunk, neighborDirectionChunks,
         scoreFunction, nil, true, true, nil, noise, avoidChunk, fieldSquad, tick)
     -- a squad standing on a local maximum refreshes the static pheromones around it
     if (chunk ~= -1) and (scoreFunction(map, chunk) >= bestScore) then
-        pheromoneUtils.processStaticPheromone(map, chunk, {recursion = true, color = {1, 1, 1}})
+        -- The scorer has not changed the neighbours. Consume them before bestNextStep reuses the array.
+        pheromoneUtils.processStaticPheromone(map, chunk, attackRefresh, neighborDirectionChunks)
     end
     local nextHighestChunk, nextHighestDirection = bestNextStep(map, highestChunk, chunk, scoreFunction, highestScore, nil, fieldSquad, tick)
     return highestChunk, highestDirection, nextHighestChunk, nextHighestDirection

@@ -34,8 +34,7 @@ local FACTORISSIMO_ENTITY_FEROMONE = constants.FACTORISSIMO_ENTITY_FEROMONE
 local CHUNK_SIZE = constants.CHUNK_SIZE
 local CHUNK_SIZE_DIVIDER = constants.CHUNK_SIZE_DIVIDER
 
-local CHUNK_NORTH_SOUTH = constants.CHUNK_NORTH_SOUTH
-local CHUNK_EAST_WEST = constants.CHUNK_EAST_WEST
+local scanPaths = require("PathScan")(constants)
 
 local CHUNK_ALL_DIRECTIONS = constants.CHUNK_ALL_DIRECTIONS
 local CHUNK_IMPASSABLE = constants.CHUNK_IMPASSABLE
@@ -150,79 +149,6 @@ local function getEntityOverlapChunks(map, entity)
         end
     end
     return overlapArray
-end
-
-local function scanPaths(chunk, map, blockingTiles)
-    local surface = map.surface
-    local pass = CHUNK_IMPASSABLE
-
-    local x, y = chunk.x, chunk.y
-    local right, bottom = x + CHUNK_SIZE, y + CHUNK_SIZE
-
-    local universe = map.universe
-    local filteredEntitiesCliffQuery = universe.filteredEntitiesCliffQuery
-    local filteredTilesPathQuery = universe.filteredTilesPathQuery
-    local clearInside = false
-    if blockingTiles == 0 then
-        -- Both tile queries use the same collision mask. An empty full-chunk
-        -- result also proves every interior strip clear, but not the outer strip.
-        local area = universe.filteredTilesQuery.area
-        clearInside = area[1][1] == x and area[1][2] == y and area[2][1] == right and area[2][2] == bottom
-            and universe.filteredTilesQuery.collision_mask == filteredTilesPathQuery.collision_mask
-    end
-    local count_entities_filtered = surface.count_entities_filtered
-    local count_tiles_filtered = surface.count_tiles_filtered
-
-    local passableNorthSouth = false
-    local passableEastWest = false
-
-    local topPosition = filteredEntitiesCliffQuery.area[1]
-    local bottomPosition = filteredEntitiesCliffQuery.area[2]
-    topPosition[2] = y
-    bottomPosition[2] = bottom
-
-    -- Retain one actually clear interior strip per axis. Prefer the centre;
-    -- still test every original strip, including the outer fallback, for the ordinary pass flag.
-    local col, row = false, false
-    for i = 0, CHUNK_SIZE do
-        local xi = x + (i == 0 and 16 or i <= 16 and i-1 or i)
-        topPosition[1] = xi
-        bottomPosition[1] = xi + 1
-        if (count_entities_filtered(filteredEntitiesCliffQuery) == 0) and
-            ((clearInside and xi < right) or count_tiles_filtered(filteredTilesPathQuery) == 0)
-        then
-            passableNorthSouth = true
-            if xi < right then col = xi-x end
-            break
-        end
-    end
-
-    topPosition[1] = x
-    bottomPosition[1] = right
-
-    for i = 0, CHUNK_SIZE do
-        local yi = y + (i == 0 and 16 or i <= 16 and i-1 or i)
-        topPosition[2] = yi
-        bottomPosition[2] = yi + 1
-        if (count_entities_filtered(filteredEntitiesCliffQuery) == 0) and
-            ((clearInside and yi < bottom) or count_tiles_filtered(filteredTilesPathQuery) == 0)
-        then
-            passableEastWest = true
-            if yi < bottom then row = yi-y end
-            break
-        end
-    end
-
-    if passableEastWest and passableNorthSouth then
-        pass = CHUNK_ALL_DIRECTIONS
-    elseif passableEastWest then
-        pass = CHUNK_EAST_WEST
-    elseif passableNorthSouth then
-        pass = CHUNK_NORTH_SOUTH
-    end
-    chunk.colonyCol,chunk.colonyRow = col,row
-    chunk.terrainPass = pass -- not the later fallback for a chunk with structures
-    return pass
 end
 
 -- The filters depend on loaded prototypes and on the current player-structure query.

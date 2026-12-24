@@ -153,10 +153,9 @@ end
 -- Scratch data only: fully reset before every call, never stored or returned.
 -- This function has no recursive calls or event-raising engine writes.
 local staticPheromoneScratch = {}
-function pheromoneUtils.processStaticPheromone(map, chunk, parameters)
+function pheromoneUtils.processStaticPheromone(map, chunk, parameters, neighbors)
     local chunkPathRating = getPathRating(map, chunk)
-
-    local tempNeighbors = getNeighborChunks(map, chunk.x, chunk.y, parameters and parameters.recursion)
+    local tempNeighbors = neighbors or getNeighborChunks(map, chunk.x, chunk.y, parameters and parameters.recursion)
 
     local neighbor
     local neighborPass
