@@ -1,4 +1,6 @@
-local util = require("util")
+-- Keep Teleporters helpers private: core util is shared during data loading.
+local core = require("util")
+local util = {by_pixel = core.by_pixel, copy = core.table.deepcopy}
 
 local is_sprite_def = function(array)
   return array.width and array.height and (array.filename or array.stripes or array.filenames)
@@ -170,14 +172,8 @@ util.base_ammo = function(name)
   }
 end
 
-util.remove_from_list = function(list, name)
-  local remove = table.remove
-  for i = #list, 1, -1 do
-    if list[i] == name then
-      remove(list, i)
-    end
-  end
-end
+util.prototype = require("data/tf_util/prototype_util")
+util.remove_from_list = util.prototype.remove_from_list
 
 local recursive_hack_something
 recursive_hack_something = function(prototype, key, value)
@@ -201,10 +197,6 @@ recursive_hack_blend_mode = function(prototype, value)
     end
   end
 end
-
-util.copy = util.table.deepcopy
-
-util.prototype = require("data/tf_util/prototype_util")
 
 util.flying_unit_collision_mask = function()
   return {"not-colliding-with-itself", "layer-15"}

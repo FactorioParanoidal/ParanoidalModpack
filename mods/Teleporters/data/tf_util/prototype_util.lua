@@ -8,23 +8,20 @@ local rename_recipe = function(old, new)
       recipe.normal = nil
       recipe.expensive = nil
     end
-    for k, ingredient in pairs (recipe.ingredients) do
-      if ingredient.name and ingredient.name == old then
-        ingredient.name = new
-      end
-      if ingredient[1] and ingredient[1] == old then
-        ingredient[1] = new
+    for k, ingredient in pairs (recipe.ingredients or {}) do
+      if ingredient.type ~= "fluid" then
+        if ingredient.name == old then ingredient.name = new end
+        if ingredient[1] == old then ingredient[1] = new end
       end
     end
-    if recipe.result and recipe.result == old then
+    if recipe.result == old then
       recipe.result = new
+      if recipe.main_product == old then recipe.main_product = new end
     end
-    for k, product in pairs (recipe.products or {}) do
-      if product.name and product.name == old then
-        product.name = new
-      end
-      if product[1] and product[1] == old then
-        product[1] = new
+    for k, product in pairs (recipe.results or recipe.products or {}) do
+      if product.type ~= "fluid" and (product.name or product[1]) == old then
+        if product.name then product.name = new else product[1] = new end
+        if recipe.main_product == old then recipe.main_product = new end
       end
     end
     -- Will have to handle technologies.. so lets do it only when nescessary
@@ -39,18 +36,32 @@ end
 
 local rename_item = function(old, new)
   local items = data.raw.item
-  for k, item in pairs (items) do
-    if item.place_result and item.place_result == old then
-      item.place_result = new
-    end
-    if item.name == old then
-      item.name = new
-      item.localised_name = new
-      items[new] = item
-      items[old] = nil
-      rename_recipe(old, new)
+  if old == new then return end
+  assert(not (items[old] and items[new]), "Item already exists: " .. new)
+  for _, item in pairs(items) do
+    if item.place_result == old then item.place_result = new end
+  end
+  local item = items[old]
+  if item then
+    item.name = new
+    item.localised_name = new
+    items[new] = item
+    items[old] = nil
+    rename_recipe(old, new)
+  end
+end
+
+local function remove_from_list(list, name)
+  if not list then return false end
+  local removed = false
+  for i = #list, 1, -1 do
+    local entry = list[i]
+    if entry == name or (type(entry) == "table" and entry.type ~= "fluid" and (entry.name or entry[1]) == name) then
+      table.remove(list, i)
+      removed = true
     end
   end
+  return removed
 end
 
 local remove_from_recipe = function(recipe, name)
@@ -70,31 +81,11 @@ local remove_from_recipe = function(recipe, name)
   
   end
   local ingredients = recipe.ingredients
-  if ingredients then
-    for i = #ingredients, 1, -1 do
-      if (ingredients[i].name or ingredients[i][1]) == name then
-        table.remove(ingredients, i)
-      end
-    end
-    if #ingredients == 0 then
-      return
-    end
-  end
-  
-  local products = recipe.products
-  if products then
-    for i = #products, 1, -1 do
-      if (products[i].name or products[i][1]) == name then
-        table.remove(products, i)
-      end
-    end
-    if #products == 0 then
-      return
-    end
-  end
-
-  if recipe.main_product and recipe.main_product == name then
-    recipe.main_product = nil
+  if remove_from_list(ingredients, name) and #ingredients == 0 then return end
+  local products = recipe.results or recipe.products
+  if remove_from_list(products, name) then
+    if #products == 0 then return end
+    if recipe.main_product == name then recipe.main_product = nil end
   end
 
   return recipe
@@ -121,13 +112,8 @@ end
 local remove_item_from_technologies = function(name)
   local technologies = data.raw.technology
   for k, tech in pairs (technologies) do
-    local packs = tech.unit.ingredients
-    for i = #packs, 1, -1 do
-      if (packs[i].name or packs[i][1]) == name then
-        table.remove(packs, i)
-      end
-    end
-    if #packs == 0 then
+    local packs = tech.unit and tech.unit.ingredients
+    if remove_from_list(packs, name) and #packs == 0 then
       remove_technology(tech.name)
     end
   end
@@ -138,7 +124,7 @@ local remove_recipe_from_technologies = function(name)
   local technologies = data.raw.technology
   for k, technology in pairs (technologies) do
     local effects = technology.effects
-    if effects then
+    if effects and #effects > 0 then
       --log(technology.name.." = "..#effects)
       for i = #effects, 1, -1 do
         --log((effects[i].recipe or "nil").. " == "..name)
@@ -180,10 +166,10 @@ local remove_from_items = function(name)
       item.rocket_launch_product = nil
     end
     if item.rocket_launch_products then
-      util.remove_from_list(item.rocket_launch_products, name)
+      remove_from_list(item.rocket_launch_products, name)
     end
   end
-  local items = data.raw["item-with-entity-data"]
+  local items = data.raw["item-with-entity-data"] or {}
   for k, item in pairs (items) do
     if item.place_result == name then
       remove_item_from_recipes(item.name)
@@ -194,27 +180,26 @@ local remove_from_items = function(name)
       item.rocket_launch_product = nil
     end
     if item.rocket_launch_products then
-      util.remove_from_list(item.rocket_launch_products, name)
+      remove_from_list(item.rocket_launch_products, name)
     end
   end
 end
 
-local find_mention
-find_mention = function(table, name)
-  for k, v in pairs (table) do
-    if type(v) == "table" then
-      find_mention(v, name)
-    elseif k == name or ((type(v) == "string") and (v == name)) then
-      return true
-    end
+local function find_mention(tbl, name, seen)
+  if seen[tbl] then return false end
+  seen[tbl] = true
+  for k, v in pairs(tbl) do
+    if k == name or v == name then return true end
+    if type(v) == "table" and find_mention(v, name, seen) then return true end
   end
+  return false
 end
 
 local remove_from_achievements = function(name)
   for type_name, type in pairs (data.raw) do
     if string.find(type_name, "achievement") then
       for k, achievement in pairs (type) do
-        if find_mention(achievement, name) then
+        if find_mention(achievement, name, {}) then
           type[k] = nil
         end
       end
@@ -252,10 +237,10 @@ local remove_item_prototype = function(item)
   item = nil
 end
 
-remove_technology_effect_type = function(dict)
+local remove_technology_effect_type = function(dict)
   for k, tech in pairs (data.raw.technology) do
     local effects = tech.effects
-    if effects then
+    if effects and #effects > 0 then
       for i = #effects, 1, -1 do
         if dict[effects[i].type] then
           table.remove(effects, i)
@@ -269,6 +254,7 @@ remove_technology_effect_type = function(dict)
 end
 
 local lib = {}
+lib.remove_from_list = remove_from_list
 lib.rename_item = rename_item
 lib.rename_recipe = rename_recipe
 lib.remove_from_achievements = remove_from_achievements

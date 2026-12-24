@@ -7,6 +7,9 @@ Version: 2.0.0
     - Russian hardcoded player-facing text: 17 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2024-10-27
   Bugfixes:
+    - Keep data helpers private instead of overwriting core util functions or global names. Load the teleporter prototype directly.
+    - Propagate nested achievement matches in the removal helper without recursing through cycles.
+    - Rename items outside the prototype iteration. Handle current recipe results, empty ingredient lists and same-name fluids when renaming or removing items. Skip trigger technologies without science packs.
     - Recreate only the chart tag when a player removes it, keeping the open rename dialog bound to the same pad label.
     - Release a character moved off a pad on the same surface. Distinguish the teleporter's own jump and respect a session or window changed by another handler during entry.
     - Track registered pads through silent destruction. Bind travel to the same on-foot character at the original pad and release the session when the controller, surface or vehicle changes.

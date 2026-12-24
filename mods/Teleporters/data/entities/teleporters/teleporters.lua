@@ -1,3 +1,4 @@
+local util = require("data/tf_util/tf_util")
 local path = util.path("data/entities/teleporters/")
 local teleporter = util.copy(data.raw["land-mine"]["land-mine"])
 local names = require("shared")
