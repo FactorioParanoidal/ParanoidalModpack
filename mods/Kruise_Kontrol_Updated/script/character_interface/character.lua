@@ -718,12 +718,15 @@ function Character:on_destroyed()
     self:clear_remark()
 end
 
-function Character:load()
-    for k, state in pairs(self.state_stack) do
+local function restore_character(character, track_requests)
+    setmetatable(character, Character.metatable)
+    for _, state in pairs(character.state_stack) do
         local state_type = States[state.type]
         assert(state_type, "Что это за состояние? " .. state.type)
         setmetatable(state, state_type.metatable)
-        if state.path_request_index and not state.ready_path then requests[state.path_request_index] = state end
+        if track_requests and state.path_request_index and not state.ready_path then
+            requests[state.path_request_index] = state
+        end
     end
 end
 
@@ -799,9 +802,17 @@ lib.on_load = function()
     script_data = storage.character_interface or script_data
     active, ordered, requests = {}, nil, {}
     for k, character in pairs(script_data.characters) do
-        setmetatable(character, Character.metatable)
-        character:load()
+        restore_character(character, true)
         if character.state_stack[1] then active[k] = true end
+    end
+    -- A client can still reference a destroyed or replaced wrapper. Restore its
+    -- methods for cleanup without resuming its jobs or pending path requests.
+    local clients = storage.kruise_kontrol and storage.kruise_kontrol.klients
+    for _, klient in pairs(clients or {}) do
+        local character = klient.character
+        if character and script_data.characters[character.index] ~= character then
+            restore_character(character, false)
+        end
     end
     sync_tick()
 end

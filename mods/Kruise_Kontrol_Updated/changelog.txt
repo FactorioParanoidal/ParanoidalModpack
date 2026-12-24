@@ -31,6 +31,7 @@ Date: 2026-07-23
     - Check ammunition slots when selecting a weapon. Build and upgrade using the requested quality and charge only matching items from the main inventory.
     - Skip auto-repair targets that remain out of reach after one bounded approach.
     - Manual movement cancels on-foot autopilot. Auto-repair cancellation stops repairing and returns the tool it took when there is room in the inventory.
+    - Fixed crashes after loading a save and leaving the game when the player still referenced a destroyed or replaced character wrapper. Restore its cleanup methods without resuming old jobs.
     - Fixed on_object_destroyed using the removed unit_number field, so destroyed characters were never dropped from storage.
   Compatibility:
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
