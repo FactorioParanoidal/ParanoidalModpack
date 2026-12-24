@@ -1,6 +1,3 @@
-if (biterSupressorG) then
-    return biterSupressorG
-end
 local biterSupressor = {}
 
 local PULSE_TICKS = 300 * 60 -- 3000 MJ / 10 MW at nominal speed

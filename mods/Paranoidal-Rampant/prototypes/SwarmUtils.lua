@@ -754,7 +754,12 @@ local function fillEntityTemplate(entity)
         end
     end
 
-    for key, value in pairs(entity) do
+    -- Attributes add fields to entity. Visit only the original keys, in their
+    -- original order: resistance bonuses and random rolls depend on that order.
+    local keys = {}
+    for key in pairs(entity) do keys[#keys+1] = key end
+    for _, key in ipairs(keys) do
+        local value = entity[key]
         if (key == "drops") then
             if not entity.loot then
                 entity.loot = {}

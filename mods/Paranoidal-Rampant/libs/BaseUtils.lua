@@ -588,6 +588,7 @@ local function registerUpgrade(map, entity)
     local creep = remote.interfaces["kr-creep"]
     if creep and creep.spawn_creep_at_position then
         remote.call("kr-creep", "spawn_creep_at_position", map.surface, entity.position)
+        if not entity.valid then return nil end
     end
     superHives.register(map.universe, entity)
     return entity

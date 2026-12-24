@@ -802,11 +802,13 @@ local function growChunk(map, base, chunk, growType)
         end
         local newEntity
         for i = 1, 2 do
+            local registered = false
             local entity = entities[mRandom(#entities)]
             if entity and entity.valid then
                 if sFind(entity.name, "rampant", 1, true) then
                     -- the checked spawner itself (was a second random pick, possibly of another kind)
                     newEntity = baseUtils.upgradeEntity(entity, base.alignment, map, nil, true, true)
+                    registered = newEntity ~= nil -- registerUpgrade already handles creep
                 else
                     local newPosition = map.surface.find_non_colliding_position(
                         entity.name,
@@ -816,7 +818,7 @@ local function growChunk(map, base, chunk, growType)
                         true
                     )
                     if newPosition then
-                        newEntity = map.surface.create_entity({name = entity.name, position = newPosition, force = entity.force, raise_built = false})
+                        newEntity = map.surface.create_entity({name = entity.name, position = newPosition, force = entity.force, quality = entity.quality, raise_built = false})
                     end
                 end
             end
@@ -826,8 +828,9 @@ local function growChunk(map, base, chunk, growType)
                 -- game.print(newEntity.name.. " to [gps=" .. newEntity.position.x .. "," .. newEntity.position.y .. "," .. entity.surface.name .."]")	-- debug
                 chunk.growFails = nil
                 registerEnemyBaseStructure(map, newEntity, base)
-                if remote.interfaces["kr-creep"] then
-                    remote.call("kr-creep", "spawn_creep_at_position", map.surface, newEntity.position)
+                local creep = remote.interfaces["kr-creep"]
+                if creep and creep.spawn_creep_at_position then
+                    if not registered then remote.call("kr-creep", "spawn_creep_at_position", map.surface, newEntity.position) end
                 else
                     newEntity.spawn_decorations()
                 end

@@ -587,8 +587,10 @@ end
 
 local function registerUpgrade(map, entity)
     if not (entity and entity.valid) then return nil end
-    if remote.interfaces["kr-creep"] then
+    local creep = remote.interfaces["kr-creep"]
+    if creep and creep.spawn_creep_at_position then
         remote.call("kr-creep", "spawn_creep_at_position", map.surface, entity.position)
+        if not entity.valid then return nil end
     end
     superHives.register(map.universe, entity)
     return entity
@@ -637,7 +639,8 @@ function baseUtils.upgradeEntity(entity, baseAlignment, map, disPos, evolve, add
         or "chunk-scanner-nest-rampant"
     local newPosition = surface.find_non_colliding_position(scanner, position, CHUNK_SIZE, 1, true)
     if not newPosition then return nil end
-    return registerUpgrade(map, surface.create_entity{name = spawnerName, position = newPosition})
+    return registerUpgrade(map, surface.create_entity{name = spawnerName, position = newPosition,
+        force = entity.force, quality = entity.quality})
 end
 
 function baseUtils.evolveEntity(entity, map)
