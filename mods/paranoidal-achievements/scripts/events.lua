@@ -46,10 +46,28 @@ function events.register()
   for _, event in ipairs(order) do install(event) end
 end
 
--- Custom event IDs are resolved in on_init/on_load, after static registration.
+-- Only the tracker's generated events belong to this set. Never replace a
+-- filtered static handler with an untrusted ID, or publish a rejected binding.
+local dynamic, named_events = {}, {}
+for _, id in pairs(defines.events) do named_events[id] = true end
+function events.clear_dynamic()
+  for event in pairs(dynamic) do script.on_event(event, nil) end
+  dynamic = {}
+end
+
 function events.dynamic(event, fn)
-  events.on(event, fn)
-  install(event)
+  if type(event) ~= "number" or event <= 0 or event % 1 ~= 0 or named_events[event] or handlers[event] then
+    error("Invalid tracker event: " .. tostring(event))
+  end
+  local list = dynamic[event]
+  if not list then
+    list = {}
+    script.on_event(event, function(e)
+      for i = 1, #list do list[i](e) end
+    end)
+    dynamic[event] = list
+  end
+  list[#list + 1] = fn
 end
 
 return events

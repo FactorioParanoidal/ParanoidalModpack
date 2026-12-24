@@ -162,9 +162,18 @@ trackers["owner-facts"] = {
   custom = function()
     local map = {}
     for source, spec in pairs(FACT_EVENTS) do
+      local id
       if has_remote(spec[1], spec[2]) then
+        local ok, value = pcall(remote.call, spec[1], spec[2])
+        if ok and type(value) == "number" and value > 0 and value % 1 == 0 and not map[value] then
+          id = value
+        else
+          log("paranoidal-achievements: skipped owner event " .. source .. ": " .. tostring(value))
+        end
+      end
+      if id then
         local own_source = source
-        map[remote.call(spec[1], spec[2])] = function(event, entries, core)
+        map[id] = function(event, entries, core)
           local force = event.force_index and game.forces[event.force_index]
           if not (force and force.valid and valid_fact(own_source, event)) then return end
           local data = core.force_data(force.index)
@@ -448,7 +457,7 @@ trackers["robot-crash"] = {
     local owner = "paranoidal-robot-attrition"
     if not has_remote(owner, "get_event_ids") then return end
     local ids = remote.call(owner, "get_event_ids")
-    if not (ids and ids.on_robot_crashed) then return end
+    if type(ids) ~= "table" or not ids.on_robot_crashed then return end
     return {[ids.on_robot_crashed] = function(event, entries, core)
       local robot = event.robot
       if not (robot and robot.valid and robot.type == "logistic-robot") then return end
@@ -1012,9 +1021,11 @@ trackers["chunks"] = {
         n = remote.call("Delete-Chunk-Tool-reforged", "count_manual", event.surface_index, event.positions)
       elseif eraser.count_trimmed then
         -- Compatibility with the previous eraser interface.
-        n = #event.positions - remote.call("Delete-Chunk-Tool-reforged", "count_trimmed", event.surface_index, event.positions)
+        local trimmed = remote.call("Delete-Chunk-Tool-reforged", "count_trimmed", event.surface_index, event.positions)
+        if type(trimmed) ~= "number" then return end
+        n = #event.positions - trimmed
       end
-      if n <= 0 then return end
+      if type(n) ~= "number" or n <= 0 or n > #event.positions or n % 1 ~= 0 then return end
       local total = add(core.world(), "deleted_chunks", n)
       each(entries, function(entry) core.progress("world", entry, total) end)
     end,

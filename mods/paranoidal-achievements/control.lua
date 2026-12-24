@@ -86,7 +86,14 @@ local function delete_invalid_flow_statistics(flow_statistics_table)
     end
 end
 
+-- Before the initial preset is ready the final on_init sweep owns all
+-- existing surfaces, forces and players, including those created by other mods.
+local function milestones_ready()
+    return storage.forces and storage.players and storage.loaded_milestones
+end
+
 events.on(defines.events.on_surface_created, function(event)
+    if not milestones_ready() then return end
     local surface = game.get_surface(event.surface_index)
     if not surface or is_ignored_surface_name(surface.name) then return end
     for _, force in pairs(game.forces) do
@@ -101,6 +108,7 @@ events.on(defines.events.on_surface_created, function(event)
 end)
 
 events.on(defines.events.on_surface_renamed, function(event)
+    if not milestones_ready() then return end
     if is_ignored_surface_name(event.old_name) ~= is_ignored_surface_name(event.new_name) then
         remove_ignored_surface_statistics()
         reset_milestones_tracker()
@@ -108,6 +116,7 @@ events.on(defines.events.on_surface_renamed, function(event)
 end)
 
 events.on(defines.events.on_surface_deleted, function(event)
+    if not milestones_ready() then return end
     -- We can't check which LuaFlowStatistics belonged to that surface id
     -- Iterating through everything is wasteful, but it shouldn't happen very often so it's fine
     for _, storage_force in pairs(storage.forces) do
@@ -119,11 +128,13 @@ events.on(defines.events.on_surface_deleted, function(event)
 end)
 
 events.on(defines.events.on_force_created, function(event)
-    initialize_force_if_needed(event.force)
+    if milestones_ready() and event.force.valid then initialize_force_if_needed(event.force) end
 end)
 
 events.on(defines.events.on_player_changed_force, function(event)
+    if not milestones_ready() then return end
     local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
     if not storage.players[event.player_index] then -- Can happen if a mod changes a player's force during on_init
         initialize_player(player)
     end
@@ -134,6 +145,7 @@ events.on(defines.events.on_player_changed_force, function(event)
 end)
 
 events.on(defines.events.on_forces_merged, function(event)
+    if not milestones_ready() then return end
     local source = storage.forces[event.source_name]
     force_merge.merge(event.source_name, event.destination)
     if source and not is_ignored_force_name(event.source_name) and not is_ignored_force_name(event.destination.name) then
@@ -142,7 +154,9 @@ events.on(defines.events.on_forces_merged, function(event)
 end)
 
 events.on(defines.events.on_player_created, function(event)
-    local player = game.players[event.player_index]
+    if not milestones_ready() then return end
+    local player = game.get_player(event.player_index)
+    if not (player and player.valid) then return end
     if not storage.players[event.player_index] then -- storage.players could already exist if on_player_changed_force created it already
         initialize_player(player)
     end
@@ -152,7 +166,7 @@ events.on(defines.events.on_player_created, function(event)
 end)
 
 events.on(defines.events.on_player_removed, function(event)
-    clear_player(event.player_index)
+    if storage.players then clear_player(event.player_index) end
 end)
 
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)

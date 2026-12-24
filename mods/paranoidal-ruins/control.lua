@@ -416,6 +416,9 @@ script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
 end)
 
 script.on_event(defines.events.on_force_created, function()
+  -- Earlier mods may create forces during startup. Our init applies the
+  -- configured diplomacy to all of them after the spawn state is ready.
+  if not storage.queue then return end
   spawner.apply_diplomacy()
   legendary.on_force_created()
 end)

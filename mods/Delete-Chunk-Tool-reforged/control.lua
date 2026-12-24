@@ -478,8 +478,9 @@ local function pending_mode(index, k)
     local queued = storage.deletions and storage.deletions[index]
     local mode = queued and queued[k]
     if mode == true then
-        return storage.trimmed[index] and storage.trimmed[index][k] and AS_GENERATED
-            or (storage.marks[index] and storage.marks[index][k]) or AS_GENERATED
+        local trimmed = storage.trimmed and storage.trimmed[index]
+        local marks = storage.marks and storage.marks[index]
+        return trimmed and trimmed[k] and AS_GENERATED or (marks and marks[k]) or AS_GENERATED
     end
     return mode
 end
@@ -1021,7 +1022,7 @@ remote.add_interface(MOD, {
     ---@param surface_index uint
     ---@param position ChunkPosition
     is_regenerated = function(surface_index, position)
-        local marks = storage.marks[surface_index]
+        local marks = storage.marks and storage.marks[surface_index]
         return marks ~= nil and marks[key(position.x, position.y)] ~= nil
     end,
     -- Called from on_chunk_deleted. A subscriber may run before or after this mod.
@@ -1040,7 +1041,7 @@ remote.add_interface(MOD, {
     ---@param surface_index uint
     ---@param positions ChunkPosition[]
     count_trimmed = function(surface_index, positions)
-        local trimmed = storage.trimmed[surface_index]
+        local trimmed = storage.trimmed and storage.trimmed[surface_index]
         local n = 0
         for _, c in pairs(positions) do
             local k = key(c.x, c.y)

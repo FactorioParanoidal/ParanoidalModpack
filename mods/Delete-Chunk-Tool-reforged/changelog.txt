@@ -22,6 +22,7 @@ Date: 2026-10-31
     - Map trimming scans the generated map and builds an exact building and radar coverage index across ticks instead of pre-scanning the map and comparing each candidate against all radars. The radar snapshot reads the range once per prototype and quality.
     - Removed prototype fields that Factorio 2.0 does not read (stackable, show_in_library, toggleable).
   Bugfixes:
+    - Query missing deletion history without creating state. Still recognize legacy queued deletions when one of the history tables is absent.
     - Protect character corpses even on Shift selection. Refresh force filters on merges and reject further deletion batches after loss of administrator rights.
     - Bind confirmation to the selected surface and dialog. Show overlapping legendary sites and skip increased asset counts or newly threatened sites after a Shift preview. Use exact half-open selection edges.
     - Distinguish queued requests from confirmed deletions. The latest deletion determines enemy cleanup, while regeneration history stays permanent. Expose manual eraser counts separately from trims and external deletions.

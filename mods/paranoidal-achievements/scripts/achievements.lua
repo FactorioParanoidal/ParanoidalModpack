@@ -500,8 +500,10 @@ function M.poll(tick)
 end
 
 -- Custom events of other mods: their ids come from remote interfaces, so they are registered in
--- on_init and on_load.
+-- on_init and on_load. Rebuild after configuration changes too, when all
+-- providers have initialized. Never append a second copy of a live tracker.
 local function register_custom()
+  events.clear_dynamic()
   for tracker_name, entries in pairs(active) do
     local tracker = trackers[tracker_name]
     if tracker.custom then
@@ -610,12 +612,12 @@ function M.on_init()
     data.deaths_known = game.tick == 0
   end
   setup_trackers()
-  pcall(register_custom)
+  register_custom()
 end
 
 function M.on_load()
   read_setting()
-  pcall(register_custom)
+  register_custom()
 end
 
 function M.on_configuration_changed()
@@ -624,6 +626,7 @@ function M.on_configuration_changed()
   storage.mxlr.broken = {}
   record_static_failures()
   setup_trackers()
+  register_custom()
 end
 
 events.on(defines.events.on_runtime_mod_setting_changed, function(event)
