@@ -1,5 +1,0 @@
-{
-  "mod": "factorissimo-2-notnotmelon",
-  "source": "local",
-  "changeReason": "Собственный мод проекта: мост сохранений без содержимого. Хранит состояние Factorissimo в сейвах, сделанных до переименования factorissimo-2-notnotmelon в Paranoidal-factorissimo-4, и передаёт его в Paranoidal-factorissimo-4 при первой загрузке такого сейва. Это не Factorissimo 3 с Mod Portal: от него остались только имя и storage."
-}

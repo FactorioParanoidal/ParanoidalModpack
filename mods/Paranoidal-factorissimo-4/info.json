@@ -6,10 +6,12 @@
   "homepage": "https://github.com/notnotmelon/factorissimo-2-notnotmelon",
   "description": "Factorissimo adds factory buildings to Factorio. Place them down, walk in, build your factories inside! Now updated for space age!",
   "factorio_version": "2.1",
+  "migrates_from": ["factorissimo-2-notnotmelon"],
   "dependencies": [
     "base >= 2.0.64",
     "? space-age",
     "? space-exploration",
+    "! factorissimo-2-notnotmelon",
     "! Factorissimo2",
     "! Factorissimo2-Space-Age-Port",
     "! robotworld-continued",
@@ -21,7 +23,6 @@
     "(?) advanced_fluid_handling_for_py",
     "(?) SchallBeltConfiguration",
     "(?) any-planet-start",
-    "(?) Gregtorio",
-    "(?) factorissimo-2-notnotmelon >= 9.20.0"
+    "(?) Gregtorio"
   ]
 }

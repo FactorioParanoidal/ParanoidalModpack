@@ -164,19 +164,13 @@ end
 local function dropOldAuras(data)
     data.auraVersion = AURA_VERSION
     local records = data.records
-    -- auras drawn before the rename to Paranoidal-Rampant belong to the mod RampantFixed (now the save bridge)
-    local owners = {script.mod_name}
-    if script.active_mods["RampantFixed"] then
-        owners[2] = "RampantFixed"
-    end
-    for _, owner in ipairs(owners) do
-        for _, object in pairs(rendering.get_all_objects(owner)) do
-            local kind = object.valid and object.type
-            local target = ((kind == "sprite") or (kind == "circle")) and object.target
-            local entity = target and target.entity
-            if entity and entity.valid and entity.unit_number and records[entity.unit_number] then
-                object.destroy()
-            end
+    -- migrates_from also transfers ownership of pre-rename render objects.
+    for _, object in pairs(rendering.get_all_objects(script.mod_name)) do
+        local kind = object.valid and object.type
+        local target = ((kind == "sprite") or (kind == "circle")) and object.target
+        local entity = target and target.entity
+        if entity and entity.valid and entity.unit_number and records[entity.unit_number] then
+            object.destroy()
         end
     end
     for _, record in pairs(records) do

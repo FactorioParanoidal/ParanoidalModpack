@@ -1,5 +1,5 @@
 require "lib.lib"
-require "script.legacy-bridge" -- first initialization handler: takes over the state of saves made before the rename
+require "script.legacy-bridge" -- import pre-rename storage before the factory registries are initialized
 
 require "script.remote-api"
 require "script.external-rooms.init"
@@ -31,8 +31,5 @@ require "compat.maraxsis"
 require "compat.resource-spawner-overhaul"
 require "compat.picker-dollies"
 require "compat.space-exploration"
-
--- Last initialization handler: redraws the render objects after a save transfer (script/legacy-bridge.lua).
-factorissimo.on_event(factorissimo.events.on_init(), factorissimo.redraw_after_legacy_transfer)
 
 factorissimo.finalize_events()

@@ -4,6 +4,7 @@ Date: 2026-11-29
   Bugfixes:
     - Recognise the implicit main product of a single-result recipe with a different internal name. Keep the separate Factoriopedia page and explicit empty main product rules.
   Changes:
+    - Remove display names for the retired Factorissimo and Rampant save bridges.
     - Replace Nuclear exhibition and service objects with interactive pool shafts and racks. Active zones now use the original reactor IDs.
     - Include Yuoki industrial power equipment, its recipes, technology and generated variants in the origin catalogue.
     - Paranoidal Tooltip: use the engine's exported prototype origins in one late data pass. No registration hooks, runtime scripts or locale mod integration.

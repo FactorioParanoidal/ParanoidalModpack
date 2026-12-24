@@ -2123,52 +2123,10 @@ local function onConfigChanged()
     champions.onSettingsChanged(universe)
 end
 
--- Before 9.3.0 the state belonged to RampantFixed. When removed, Factorio hands it over via
--- migrates_from. If RampantFixed remains enabled as the save bridge, take its state through the existing interface.
-local LEGACY_BRIDGE = "RampantFixed-save-bridge"
-
-local function takeOverLegacyState()
-    local migrated = storage._migrated
-    local legacy = migrated and migrated.RampantFixed
-    local engineTransfer = (type(legacy) == "table") and (type(legacy.universe) == "table")
-    if not engineTransfer then
-        local bridge = remote.interfaces[LEGACY_BRIDGE]
-        if not (bridge and bridge.take) then return false end
-        legacy = remote.call(LEGACY_BRIDGE, "take")
-        if (type(legacy) ~= "table") or (type(legacy.universe) ~= "table") then return false end
-    end
-
-    for key, value in pairs(legacy) do
-        if key ~= "_migrated" then storage[key] = value end
-    end
-    if engineTransfer then
-        migrated.RampantFixed = nil
-        storage.releaseLegacyBridge = nil
-    else
-        -- The bridge's storage is not writable before its load completes.
-        storage.releaseLegacyBridge = true
-    end
-    log("Paranoidal-Rampant: the Rampant state of RampantFixed is taken over (storage.version " ..
-        tostring(storage.version) .. ")")
-    return true, engineTransfer
-end
-
-local function releaseLegacyBridge()
-    if not storage.releaseLegacyBridge then
-        return
-    end
-    storage.releaseLegacyBridge = nil
-    local bridge = remote.interfaces[LEGACY_BRIDGE]
-    if bridge and bridge.release then
-        remote.call(LEGACY_BRIDGE, "release")
-    end
-end
-
-local function onInit()
-    local tookOver, engineTransfer = takeOverLegacyState()
-    if tookOver then
+local function onInit(imported)
+    if imported then
         universe = storage.universe
-        if engineTransfer then GUI_Elements.clearMigratedLegacyGui() end
+        GUI_Elements.clearMigratedLegacyGui()
         hookEvents()
         updateEntityDamagedHandler()
         return
@@ -2191,7 +2149,6 @@ script.on_event(defines.events.on_surface_created, onSurfaceCreated)
 require("ai-version").bind(onInit, onLoad)
 script.on_event(defines.events.on_runtime_mod_setting_changed, onModSettingsChange)
 script.on_configuration_changed(function(data)
-    releaseLegacyBridge()
     onConfigChanged(data)
     syncNauvisMinEvoToSetting()
 end)

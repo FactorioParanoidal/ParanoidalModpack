@@ -126,7 +126,7 @@ function factorissimo.build_lights_upgrade(factory)
     queue_floor(index, state)
 end
 
--- Run before the first upgrade pass, including the legacy bridge's on_init.
+-- Run before the first upgrade pass, including imports from pre-rename saves.
 -- Never apply a delta relative to a flag that is absent from the floor counts.
 function factorissimo.prepare_floor_lighting()
     if storage.factory_floor_lighting then return end
