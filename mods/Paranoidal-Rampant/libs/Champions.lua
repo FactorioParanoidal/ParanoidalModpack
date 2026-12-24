@@ -195,14 +195,8 @@ local function weightAt(points, evo)
     return points[n].weight
 end
 
-local function unitKind(name)
-    if sFind(name, "flyer", 1, true) then
-        return "flyer"
-    elseif sFind(name, "spitter", 1, true) then
-        return "spitter"
-    end
-    return "biter"
-end
+local ladder = require("ChampionLadder")
+local strongerUnit = ladder.runtime()
 
 -- Big Monsters / mferrari spawners (libs/ForeignEnemies.lua)
 local excludedSpawner = require("ForeignEnemies").isForeign
@@ -274,31 +268,10 @@ local function resolveBoss(spawnerPrototype, desiredType, evo, tierUp)
         end
         return nil
     end
-    if sFind(best, "rampant", 1, true) or (unitKind(best) ~= desiredType) or (not entityPrototypes[best]) then
+    if sFind(best, "rampant", 1, true) or ladder.kind(best) ~= desiredType or not entityPrototypes[best] then
         return nil
     end
-    -- vanilla / Bob nests: tierUp steps to the next stronger unit of the same kind among the nest's units
-    local bossName = best
-    local bossHealth = entityPrototypes[best].get_max_health()
-    for _ = 1, tierUp do
-        local stronger, strongerHealth
-        for _, definition in pairs(units) do
-            local name = definition.unit
-            local prototype = entityPrototypes[name]
-            if prototype and (unitKind(name) == desiredType) then
-                local health = prototype.get_max_health()
-                if (health > bossHealth) and ((not strongerHealth) or (health < strongerHealth)) then
-                    stronger = name
-                    strongerHealth = health
-                end
-            end
-        end
-        if not stronger then
-            break
-        end
-        bossName = stronger
-        bossHealth = strongerHealth
-    end
+    local bossName = strongerUnit(spawnerPrototype.name, units, entityPrototypes, best, tierUp)
     if selfDestructs(bossName) then
         return nil
     end
