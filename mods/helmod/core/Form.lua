@@ -442,7 +442,7 @@ function Form:updateTopMenu(event)
 
       ---Tool button
       local tool_group = GuiElement.add(menu_panel, GuiFlowH("tool_group"))
-      for _, form in pairs(Controller.getViews()) do
+      for _, form in pairs(Controller:getViews()) do
         if self.add_special_button == true and form:isVisible() and form:isTool() then
           local icon_hovered, icon = form:getButtonSprites()
           GuiElement.add(tool_group, GuiButton(form.classname, "OPEN"):sprite("menu", icon_hovered, icon):style("helmod_frame_button"):tooltip(form.panelCaption))
@@ -451,7 +451,7 @@ function Form:updateTopMenu(event)
       
       ---special tab
       local special_group = GuiElement.add(menu_panel, GuiFlowH("special_group"))
-      for _, form in pairs(Controller.getViews()) do
+      for _, form in pairs(Controller:getViews()) do
         if self.add_special_button == true and form:isVisible() and form:isSpecial() then
           local icon_hovered, icon = form:getButtonSprites()
           GuiElement.add(special_group, GuiButton(form.classname, "OPEN"):sprite("menu", icon_hovered, icon):style("helmod_frame_button"):tooltip(form.panelCaption))

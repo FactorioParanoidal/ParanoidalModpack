@@ -159,7 +159,7 @@ end
 ---@return table
 ---
 function Controller:getViews()
-  if views == nil then Controller.prepare() end
+  if views == nil then Controller:prepare() end
   return views
 end
 
@@ -171,7 +171,7 @@ end
 ---@return table
 ---
 function Controller:getView(name)
-  if views == nil then Controller.prepare() end
+  if views == nil then Controller:prepare() end
   return views[name]
 end
 

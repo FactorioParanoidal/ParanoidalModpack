@@ -49,23 +49,24 @@ end
 -------------------------------------------------------------------------------
 ---Repport error
 ---@param error string
----@param trace string
+---@param trace? string
 function Player.repportError(error, trace)
-    if Lua_player ~= nil then
-        paranoidal_debug.print(error, Lua_player)
-    else
-        log(error)
+    local message = type(error) == "table" and serpent.line(error) or tostring(error)
+    if not (Lua_player and Lua_player.valid) then
+        log(message)
+        if trace then log(trace) end
+        return
     end
+    paranoidal_debug.print(message, Lua_player)
     if not paranoidal_debug.enabled() then
         Player.print("Не удалось выполнить действие в планировщике. Подробности записаны в журнал Factorio.")
     end
-    log(trace)
-    local error_message = {}
-    table.insert(error_message, error)
-    table.insert(error_message, trace)
-    
+    if trace then
+        log(trace)
+        message = message .. "\n" .. trace
+    end
     local storage_debug = Player.getStorageDebug()
-    storage_debug[Lua_player.index] = table.concat(error_message, "\n")
+    storage_debug[Lua_player.index] = message
 end
 
 -------------------------------------------------------------------------------

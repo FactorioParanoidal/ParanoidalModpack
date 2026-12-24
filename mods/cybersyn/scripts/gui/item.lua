@@ -715,8 +715,9 @@ local function train_entry(r, ctx, i)
 	local sig = table.concat({ r.status or -1, r.amount, to and to.name or "", from and from.name or "" }, "|")
 	return row_entry("trains", i, r.id .. "#" .. sig, function()
 		local chip = logic.train_chip(r.status)
-		local status = chip and { logic.train_chip_locale(chip, false) } or { "cybersyn-gui.trains-custom-status", tostring(r.status) }
-		local status_tip = chip and { logic.train_chip_locale(chip, false) .. "-tooltip" } or nil
+		local locale = chip and logic.train_chip_locale(chip)
+		local status = locale and { locale } or { "cybersyn-gui.trains-custom-status", tostring(r.status) }
+		local status_tip = locale and { locale .. "-tooltip" } or nil
 		local route = { "cybersyn-gui.item-train-route", from and from.name or NO_VALUE, to and to.name or NO_VALUE }
 		local route_sig = (from and from.name or "") .. "\1" .. (to and to.name or "")
 		return {

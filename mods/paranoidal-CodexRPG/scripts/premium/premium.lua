@@ -1502,39 +1502,44 @@ if script.active_mods["pd-port21-diag"] then
 		local player = game.get_player(index)
 		return player, player and find(player.gui.screen, name)
 	end
+	local function control(index, name, kind)
+		local player, e = element(index, name)
+		if not own_element{element = e} or (kind and e.type ~= kind) then return end
+		return e, player
+	end
 	remote.add_interface("rpg-premium-test", {
 		open = function(index) journal.open(game.get_player(index), "premium") end,
 		exists = function(index, name) local _, e = element(index, name) return e ~= nil end,
 		click = function(index, name)
-			local player, e = element(index, name)
+			local e, player = control(index, name)
 			if not e then return false end
-			P.on_click({element = e, player_index = index}, player)
-			return true
+			return P.on_click({element = e, player_index = index}, player)
 		end,
 		text = function(index, name, text)
-			local _, e = element(index, name)
-			if not e then return false end
+			local e = control(index, name, "textfield")
+			if not e or type(text) ~= "string" or (name ~= "rpgpm_hours" and name ~= "rpgpm_minutes" and name ~= "rpgpm_note") then return false end
 			e.text = text
 			P.on_text_changed({element = e, player_index = index})
 			return true
 		end,
 		select = function(index, name, i)
-			local _, e = element(index, name)
-			if not e then return false end
+			local e = control(index, name, "drop-down")
+			if not e or (name ~= "rpgpm_sound" and name ~= "rpgpm_rest_every") then return false end
+			if type(i) ~= "number" or i % 1 ~= 0 or i < 1 or i > #e.items then return false end
 			e.selected_index = i
 			P.on_selection_changed({element = e, player_index = index})
 			return true
 		end,
 		value = function(index, name, v)
-			local _, e = element(index, name)
-			if not e then return false end
+			local e = control(index, name, "slider")
+			if not e or name ~= "rpgpm_volume" or type(v) ~= "number" or not (v >= 10 and v <= 100) then return false end
 			e.slider_value = v
 			P.on_value_changed({element = e, player_index = index})
 			return true
 		end,
 		check = function(index, name, state)
-			local _, e = element(index, name)
-			if not e then return false end
+			local e = control(index, name, "checkbox")
+			if not e or name ~= "rpgpm_rest" or type(state) ~= "boolean" then return false end
 			e.state = state
 			P.on_checked_changed({element = e, player_index = index})
 			return true

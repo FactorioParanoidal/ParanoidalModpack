@@ -1,5 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
+  Bugfixes:
+    - Pass the controller as the method receiver when building and listing views.
+    - Preserve the original error when the solver has no event trace or no current player. Report the failed property without reading more fields of the object.
   Changes:
     - Pass the displayed block ID to the building tool, name the right recipe panel and use the standard orange selection colour.
     - Remove the obsolete tab builder and show base recipe inputs and outputs in the explorer without an undefined machine reference.

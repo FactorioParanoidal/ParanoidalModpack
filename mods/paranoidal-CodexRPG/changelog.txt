@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.3.0
   Bugfixes:
+    - Reject foreign controls and invalid field updates in Premium diagnostics instead of reporting a successful action.
+    - Stop overwriting mferrari_lib's ic_title_frame style. The RPG does not use it.
     - Keep shared XP pending while everyone is AFK or disconnected. Distribute it once to the next active recipients using each player's time multiplier.
     - Fill missing team play-time values without resetting pending XP or counters. Use the existing team fallback when a kill cause has already vanished. Document player_level on both RPG events.
     - Calculate each player's share from the original team award. Preserve levels on refunds, guard spending and character restores, and handle missing recipients and force merges.

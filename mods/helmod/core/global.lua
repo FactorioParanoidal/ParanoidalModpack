@@ -109,8 +109,7 @@ function readPropertySafeWithError(object, property, default)
       value = object[property]
     end)
     if not(ok) then
-      Player.print(object.name)
-      Player.repportError(err, Player.traceEvent(data))
+      Player.repportError(err, "property: " .. tostring(property))
     end
   end
   return value
