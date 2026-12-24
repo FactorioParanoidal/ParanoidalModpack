@@ -78,7 +78,7 @@ return function(warfare)
   modules()
   cost.remove_gate("modular-armor", "advanced-circuit")
   cost.gate("modular-armor", "logistic-science-pack")
-  if raw.technology[basic] and raw.tool["military-science-pack"] then
+  if raw.technology[basic] and bobmods.lib.item.exists("item", "military-science-pack") then
     tech.remove_science_pack(basic, "chemical-science-pack")
     tech.add_new_science_pack(basic, "military-science-pack", 1)
     cost.remove_gate(basic, "processing-unit")

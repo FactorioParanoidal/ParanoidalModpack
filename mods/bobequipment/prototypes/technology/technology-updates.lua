@@ -32,7 +32,7 @@ if cost.alien_family() then
   cost.science("bob-personal-laser-defense-equipment-6", "blue", "orange", "green")
   for _, name in ipairs({shield .. 4, "bob-battery-equipment-4", "bob-fission-reactor-equipment-3",
       "bob-personal-laser-defense-equipment-6"}) do cost.gate(name, "bob-alien-research") end
-elseif technologies["bob-productivity-module-5"] and technologies[shield .. 6] and data.raw.tool["space-science-pack"] then
+elseif technologies["bob-productivity-module-5"] and technologies[shield .. 6] and bobmods.lib.item.exists("item", "space-science-pack") then
   tech.add_new_science_pack(shield .. 6, "space-science-pack", 1)
 end
 cost.shields(shield)

@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
   Changes:
+    - Accept planetary and station samples of any item subtype in Bob's lab outside Paranoidal. The pack still uses its dedicated data centre.
     - Removed the unused light variant of the random dropship icon.
     - Replace only identified ERP refit outputs. Leave additional rolls intact and keep the corresponding ore unpacking unlock when a shuttle still supplies that cargo.
     - Switch the ore-unpacking research only when the matching mining refit is available. Preserve unrelated products, research effects and lab inputs.

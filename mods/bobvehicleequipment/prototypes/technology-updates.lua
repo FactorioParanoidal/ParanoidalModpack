@@ -21,7 +21,7 @@ if cost.alien_family() then
       "shield-equipment-4", "battery-equipment-4", "laser-defense-equipment-6"}) do
     cost.gate(prefix .. name, "bob-alien-research")
   end
-elseif technologies["bob-productivity-module-5"] and technologies[shield .. 6] and data.raw.tool["space-science-pack"] then
+elseif technologies["bob-productivity-module-5"] and technologies[shield .. 6] and bobmods.lib.item.exists("item", "space-science-pack") then
   tech.add_new_science_pack(shield .. 6, "space-science-pack", 1)
 end
 cost.shields(shield)

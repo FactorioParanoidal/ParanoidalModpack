@@ -5,6 +5,7 @@ Date: 01. 06. 2026
     - Removed 17 unused equipment and robot graphics, including the retired sixth personal battery tier. Active equipment and technology icons are unchanged.
     - Paranoidal: Recompress the laser beam end sheet losslessly.
   Bugfixes:
+    - Recognise space science as an item for tier 6 personal shields when the alien science family is unavailable.
     - Paranoidal: power armor MK3-MK5 keep their inventory slot bonuses and their inventory movement sound.
     - Paranoidal: refresh equipment recycling recipes only when Recycler is present.
     - Share the power armour recipe and research path with Warfare. Require the uncoloured alien sample too, detach each equipment research cost and avoid charging a second space pack.

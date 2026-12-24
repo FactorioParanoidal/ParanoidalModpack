@@ -2,6 +2,7 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Changes:
+    - Accept science packs of any item subtype in the military power armour and alien equipment research checks.
     - Assign missing bottle and canister unlocks as one group. Leave the original package pair alone if its new research is disabled, hidden or infinite.
     - Distinguish an accepted ore product request from a nonzero yield when the product was already supplied. Isolate planet map controls and entity filters on registration.
     - Prepare science pack edits before committing tuples and reject invalid or overflowing amounts. Support resizing a unique fixed item or fluid yield without rebuilding the other products.

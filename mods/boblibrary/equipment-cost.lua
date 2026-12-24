@@ -52,9 +52,9 @@ end
 -- but not the common sample. Do not put that missing sample in a lab bill.
 local gold, alien = "bob-science-pack-gold", "bob-alien-science-pack"
 function M.alien_family()
-  if not (raw.tool and raw.tool[gold] and raw.tool[alien]) then return false end
+  if not (exists("item", gold) and exists("item", alien)) then return false end
   for _, color in ipairs({"blue", "orange", "purple", "yellow", "green", "red"}) do
-    if not raw.tool[alien .. "-" .. color] then return false end
+    if not exists("item", alien .. "-" .. color) then return false end
   end
   return true
 end

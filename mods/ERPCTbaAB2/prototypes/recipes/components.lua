@@ -104,7 +104,7 @@ if lab == 'bob-lab-2' and not mods.zzzparanoidal then
     local seen = {}
     for _, input in ipairs(inputs) do seen[input] = true end
     for _, tool in ipairs({'planetary-data', 'station-science'}) do
-        if data.raw.tool[tool] and not seen[tool] then inputs[#inputs + 1] = tool end
+        if not seen[tool] and bobmods.lib.item.exists("item", tool) then inputs[#inputs + 1] = tool end
     end
     machine.inputs = inputs
 end

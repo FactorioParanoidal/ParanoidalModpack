@@ -2,6 +2,7 @@
 Version: 2.1.0
 Date: 01. 06. 2026
   Bugfixes:
+    - With advanced logistics science, require chemical science for tier 2 electric poles even when the pack is an ordinary item.
     - Paranoidal: use the steam grade for both exchanger temperatures and research packs. Retain the source effect when moving nuclear unlocks and match fuel pipes in both directions of boiler conversions.
     - Build each 3x3 heat source with its own heat, bonus and fuel ports. Keep the two fuel families separate on upgrade and select the hydrazine recycling icon by recipe ID.
     - Paranoidal: derive the power network, panel, accumulator and reactor families from shared tier data. Keep advanced material quantities separate from native bills and isolate connector, mask and energy tables.

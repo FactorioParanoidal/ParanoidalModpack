@@ -6,7 +6,7 @@ if settings.startup["bobmods-power-poles"].value == true then
   if bobmods.tech and bobmods.tech.advanced_logistic_science then
     local function add_pack(name, pack, gate)
       local parent, owner = research[pack], research[name]
-      if not (parent and parent.enabled ~= false and owner and owner.unit and data.raw.tool[pack]) then return end
+      if not (parent and parent.enabled ~= false and owner and owner.unit and bobmods.lib.item.exists("item", pack)) then return end
       if tech.add_new_science_pack(name, pack, 1) and gate then tech.add_prerequisite(name, pack) end
     end
     add_pack("bob-electric-pole-2", "chemical-science-pack", true)
