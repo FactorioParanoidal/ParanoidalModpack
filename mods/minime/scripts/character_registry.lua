@@ -5,9 +5,13 @@ local registry = {}
 local function class_names()
   local api = remote.interfaces.bobclasses
   if not (api and api.get_classes) then return end
+  local classes = remote.call("bobclasses", "get_classes")
+  if type(classes) ~= "table" then return end
   local names = {}
-  for class, record in pairs(remote.call("bobclasses", "get_classes") or minime.EMPTY_TAB) do
-    if class ~= "balanced" and type(record.entity_name) == "string" then names[class] = record.entity_name end
+  for class, record in pairs(classes) do
+    if class ~= "balanced" and type(record) == "table" and type(record.entity_name) == "string" then
+      names[class] = record.entity_name
+    end
   end
   return next(names) and names
 end

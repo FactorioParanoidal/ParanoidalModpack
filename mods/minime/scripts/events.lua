@@ -23,8 +23,13 @@ local function player_left(event)
 end
 
 local function include_external(interface, getter, key, handler)
-  local id = minime.remote_call(interface, getter)
-  if not id then return end
+  local ok, id = pcall(minime.remote_call, interface, getter)
+  if ok and id == nil then return end
+  if ok then ok, id = pcall(script.get_event_id, id) end
+  if not ok or type(id) ~= "number" or id <= 0 or id % 1 ~= 0 or minime.event_names[id] then
+    log("minime: skipped " .. interface .. "." .. getter .. ": " .. tostring(id))
+    return
+  end
   ids[key] = id
   minime.event_names[id] = key
   handlers[key] = handler
@@ -33,6 +38,13 @@ end
 -- Handler functions and generated event IDs are local. Rebuild them on load
 -- without changing the saved subscription flags or pending mining records.
 function events.get_event_handlers()
+  -- Configuration changes can replace or withdraw a provider after on_load.
+  for key, id in pairs(ids) do
+    if type(id) == "number" and minime.event_names[id] == key then
+      script.on_event(id, nil)
+      minime.event_names[id] = nil
+    end
+  end
   ids = {}
   handlers = {
     on_player_joined_game = minime_player.on_player_joined_game,

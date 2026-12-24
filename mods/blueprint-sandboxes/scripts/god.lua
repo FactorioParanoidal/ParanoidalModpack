@@ -61,7 +61,9 @@ function God.PrepareRemoval(entity, owner)
     owner = owner or inLab(entity)
     if not owner then return false end
     local interface = remote.interfaces[Factorissimo.name]
-    if not (interface and interface.prepare_sandbox_removal) then return true end
+    if not interface then return true end
+    -- Match lab reset: a partial provider cannot clear the carrier's inventories safely.
+    if not interface.prepare_sandbox_removal then return false end
     local surface, force, epoch, pos = entity.surface, entity.force, owner.orderEpoch, entity.position
     local ready = remote.call(Factorissimo.name, "prepare_sandbox_removal", surface, entity)
     if not ready or not stillOwned(entity, owner, epoch, surface, force) then return false end

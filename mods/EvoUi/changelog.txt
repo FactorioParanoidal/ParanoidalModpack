@@ -6,6 +6,7 @@ Date: 2026-10-12
     - Paranoidal: keep the pollution caption in its original format; show current Toxic Pollution protection, armor resource and intoxication only in the tooltip. Removed stale/pending display modes and the explanatory footer.
     - Paranoidal packaging: moved regression fixtures and the editable Paint.NET source to the local development workspace; game resources are unchanged.
   Bugfixes:
+    - Resolve MoWeather after mod registration and fall back to surface time if its clock is absent or not a finite number.
     - Remove stale readings when a sensor fails to refresh. Retire only rows in the mod's own display and keep the default font color on text-only remote updates.
     - Isolate player and sensor errors, dispatch checkbox changes once, and sample personal pollution status only within one display pass.
     - Keep the shared interval draft when editing a sensor, including across saves. Refuse non-finite numbers and conflicting stale edits.

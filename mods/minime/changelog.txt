@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.19
   Bugfixes:
+    - Retire old external event IDs on reconfiguration. Skip failed, invalid and conflicting optional event getters without losing unrelated handlers.
+    - Ignore malformed optional Bob Classes responses and keep valid character records in mixed lists.
     - Stop character replacement on an interrupted queue capture. Identify replayed orders for QueueToFrontLimited and stop replay when the controlled body changes.
     - Include a confirmed tail cancellation when another listener edits the queue during capture. Report interrupted or incomplete restoration without transferring jobs to an unrelated character.
     - Rebind the live character on return from full sandbox isolation even when the controller notification arrived during suspension. Do not replace the character or touch the live queue on that force change.

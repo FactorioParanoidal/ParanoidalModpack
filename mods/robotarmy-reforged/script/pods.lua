@@ -220,6 +220,8 @@ end
 
 local function open(record)
   local pod = record.entity
+  local event_id = compat.unit_control and compat.spawn_event()
+  if compat.unit_control and (not event_id or not pod.valid) then return end
   local surface, force = pod.surface, pod.force
   local fd = state.force_data(force)
   local squad = record.squad_id and storage.squads[record.squad_id]
@@ -248,7 +250,7 @@ local function open(record)
       end
       state.track_unit(droid)
       if compat.unit_control then
-        compat.unit_spawned(droid, pod)
+        compat.unit_spawned(event_id, droid, pod)
       else
         if not squad or squad.deleted then
           squad = Squad.create(fd, droid)

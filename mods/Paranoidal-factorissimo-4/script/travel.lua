@@ -153,9 +153,10 @@ end
 
 -- https://mods.factorio.com/mod/jetpack
 local function get_jetpacks()
-    local jetpack = script.active_mods.jetpack
-    if jetpack then
-        return remote.call("jetpack", "get_jetpacks", {})
+    local jetpack = script.active_mods.jetpack and remote.interfaces.jetpack
+    if jetpack and jetpack.get_jetpacks then
+        local packs = remote.call("jetpack", "get_jetpacks", {})
+        if type(packs) == "table" then return packs end
     end
     return nil
 end
@@ -178,8 +179,7 @@ local function is_airborne(jetpacks, player)
 
     if not jetpacks then return false end
     local data = jetpacks[player.character.unit_number]
-    if data == nil then return false end
-    return data.status == "flying"
+    return type(data) == "table" and data.status == "flying"
 end
 
 -- The remote view has no well-defined position; it is handled by shift clicking the factory/power monitor.

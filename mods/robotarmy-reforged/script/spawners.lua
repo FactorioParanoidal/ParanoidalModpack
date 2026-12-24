@@ -133,6 +133,8 @@ end
 local function deploy(record, unit_name, quality)
   local entity = record.entity
   if not droids.is_droid[unit_name] then return false end
+  local event_id = compat.unit_control and compat.spawn_event()
+  if compat.unit_control and (not event_id or not entity.valid) then return false end
   if not (quality and prototypes.quality[quality]) then quality = "normal" end
   local choose = record.station and station_spawn_position or assembler_spawn_position
   local position = choose(entity, unit_name)
@@ -151,7 +153,7 @@ local function deploy(record, unit_name, quality)
   end
   if compat.unit_control then
     state.track_unit(droid)
-    compat.unit_spawned(droid, entity)
+    compat.unit_spawned(event_id, droid, entity)
   else
     spawners.adopt(droid, record.station and entity or nil, false)
   end
