@@ -227,7 +227,7 @@ data:extend({
     },
     walking_sound = sounds.walking_sound,
     map_color = {r = 139, g = 115, b = 85},
-    vehicle_friction_modifier = dirt_vehicle_speed_modifer
+    vehicle_friction_modifier = 1.4 -- base dirt friction
   },
 })
 

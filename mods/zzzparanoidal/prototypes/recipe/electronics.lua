@@ -477,7 +477,7 @@ data:extend({
 		icons = {
 			{
 				icon = data.raw.item["iron-gear-wheel"].icon,
-				icon_size = data.raw.item["iron-gear-wheel"].iconsize,
+				icon_size = data.raw.item["iron-gear-wheel"].icon_size,
 			},
 			{
 				icon = "__zzzparanoidal__/graphics/smelting/iron-gear-wheel-stack.png",

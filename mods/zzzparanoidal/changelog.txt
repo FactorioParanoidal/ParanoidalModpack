@@ -1,6 +1,9 @@
 ---------------------------------------------------------------------------------------------------
 Version: 8.1.32
   Bugfixes:
+    - Require KS_Power, MilesBobsExpansion2, Teleporters, bobequipment, scattergun_turret, carbon-capture2 and extendedangels before loading the pack's energy, module and Yuoki integrations.
+    - Lock Bio fuel, solar additions, Bob's inserter overhaul, accumulators and solar panels on. Disabling them removed required recipes, machines or technologies.
+    - Use the iron gear's icon_size for the casting recipe before the final menu pass.
     - Bob's Mk 2 passive provider, active provider, buffer, requester and storage chest recipes now add the matching Angel's chest only when that item exists. Missing optional chests no longer cause ingredient errors. Each Mk 3 recipe still uses its own Mk 2 chest.
     - Stopped passing the ore powderizer technology ID to the ingredient helpers for the Mk 2 powderizer. Keep the cost set by Angel's recipe builder instead of doubling the Mk 1 input. The Mk 3 recipe still requires two Mk 2 machines.
     - Include turret ghosts in preset editing, updates and Alt-mode icons. Keep team links through clipboard copies, ghost construction and pastes across surfaces. Move preset icons above the native target strip.

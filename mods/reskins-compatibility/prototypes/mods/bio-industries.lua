@@ -3,13 +3,9 @@
 --
 -- See LICENSE in the project directory for license information.
 
--- Check to see if reskinning needs to be done.
-if not mods["Bio_Industries"] then
-	return
-end
-
--- FIXME: Handle the graphics overhaul when it lands
-if reskins.lib.version.is_same_or_newer(mods["Bio_Industries"], "1.2.0") then
+-- Only pre-overhaul Bio Industries has these recipes and dedicated boiler remnants.
+local legacy = mods["Bio_Industries"]
+if mods["Bio_Industries_2"] or not legacy or reskins.lib.version.is_same_or_newer(legacy, "1.2.0") then
 	return
 end
 

@@ -453,21 +453,29 @@ if mods["HeroTurretRedux"] then
 		"heroturrets-csv-turret-rotation-buff",
 	}) do hide_hero_setting("string-setting", name) end
 end
--- These Bob families are part of the pack's progression, not optional startup modes.
--- Keep the prototypes because Bob reads them. Hiding alone does not override a saved value.
-for name, value in pairs({
+-- These Bob and Bio Industries families supply required recipes, crane bases and power infrastructure.
+-- Keep the settings readable by their owners. Hiding alone does not override a saved value.
+local required_startup = {
     ["bobmods-assembly-electronicmachines"] = true,
     ["bobmods-assembly-furnaces"] = true,
     ["bobmods-enemies-enableartifacts"] = true,
     ["bobmods-logistics-beltoverhaul"] = true,
     ["bobmods-logistics-disableroboports"] = false, -- keep full roboports
+    ["bobmods-logistics-inserteroverhaul"] = true,
     ["bobmods-logistics-trains"] = true,
     ["bobmods-mining-miningdrills"] = true,
+    ["bobmods-power-accumulators"] = true,
     ["bobmods-power-poles"] = true,
+    ["bobmods-power-solar"] = true,
     ["bobmods-power-steam"] = true,
-}) do
+}
+if mods["Bio_Industries_2"] then
+    required_startup.BI_Bio_Fuel = true
+    required_startup.BI_Solar_Additions = true
+end
+for name, value in pairs(required_startup) do
     local setting = data.raw["bool-setting"][name]
-    assert(setting and setting.setting_type == "startup", "Missing required Bob startup setting: " .. name)
+    assert(setting and setting.setting_type == "startup", "Missing required Paranoidal startup setting: " .. name)
     setting.default_value = value
     setting.forced_value = value
     setting.hidden = true

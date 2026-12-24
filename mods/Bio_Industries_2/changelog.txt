@@ -38,7 +38,9 @@ Date: 24.02.2026
     - Paranoidal: preserve better or equal soil when using fertilizers, seed bombs or an arboretum; seed planting still runs in the combined modes.
     - Paranoidal: use the target translation diagnostics API, preserve all fertilizer fluid tints, and connect the three wooden chest sizes in every direction.
     - Paranoidal: retain ingredient constraints, remove all adjacent matching recipe rows, and correct recycling yield encoding, per-output time and malformed-row diagnostics.
+    - Skip Angel's biomass recipe adjustments when Bio fuel is disabled.
   Changes:
+    - Restore dirt-level vehicle friction (1.4) on wood floors and solar mats without changing walking speed.
     - Removed shadowed order fields in both air purification recipes. Sorting is unchanged.
     - Removed unreferenced biological shell and biofuel remnants, unused local bindings and icon paths, and obsolete sound files. Active cannon projectiles and fuel recipes are unchanged.
     - Remove migrations for saves from before the Factorio 2.1 port.

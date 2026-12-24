@@ -8,6 +8,7 @@ Date: 2026-10-24
     - Paranoidal: split machine, farm, generator and science animations into fixed frames and compact C1 motion regions.
     - Reuse producer technology sets across prerequisite passes while recalculating ancestors after each added edge.
   Bugfixes:
+    - Identify carbon-capture2 in the missing CW-air-filtering-3 diagnostic without changing the technology tree or mod load order.
     - Restore the module slots of the high-pressure pump and DNA splicer. Point the Quantum Composer and Alien Infuser outlets south.
     - Keep vanilla assembler upgrades separate from the Yuoki fabricator chain. Limit generator adjustments to Yuoki machines.
     - Use Factorio 2.1 circuit and gate fields for the Vitduo wall and working lights for the Obninsk and Rheinsberg reactors.

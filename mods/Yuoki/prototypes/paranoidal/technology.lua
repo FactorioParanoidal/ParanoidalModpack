@@ -208,7 +208,8 @@ for index, t in ipairs(tree) do
 	end
 	for _, a in ipairs(anchors) do
 		if not data.raw.technology[a] and not a:find("^yuoki%-") then
-			error("Yuoki (Paranoidal): технология " .. name .. " ссылается на отсутствующую технологию " .. a)
+			local hint = a == "CW-air-filtering-3" and " (в Paranoidal её добавляет carbon-capture2)" or ""
+			error("Yuoki (Paranoidal): технология " .. name .. " ссылается на отсутствующую технологию " .. a .. hint)
 		end
 	end
 	local ingredients = {}

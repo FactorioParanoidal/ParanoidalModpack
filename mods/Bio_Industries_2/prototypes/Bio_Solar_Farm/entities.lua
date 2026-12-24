@@ -526,7 +526,7 @@ if BI.Settings.BI_Solar_Additions then
             },
             walking_sound = sounds.walking_sound,
             map_color = { r = 93, g = 138, b = 168 },
-            vehicle_friction_modifier = dirt_vehicle_speed_modifer
+            vehicle_friction_modifier = 1.4 -- base dirt friction
         },
     })
 
