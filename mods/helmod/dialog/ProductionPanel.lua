@@ -575,7 +575,7 @@ function ProductionPanel:updateInfoBlock(model, block)
 			GuiElement.add(block_table, GuiCellPollution("block-pollution"):element(block):tooltip("tooltip.info-block"):color(GuiElement.color_button_default):color(default_color):index(3):byLimit(block.by_limit))
 		end
 		if User.getPreferenceSetting("display_building") then
-			GuiElement.add(block_table, GuiCellBuilding(self.classname, "building-constant", model.id, block_id):element(block):tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_default):color(default_color):index(4):byLimit(block.by_limit))
+			GuiElement.add(block_table, GuiCellBuilding(self.classname, "building-constant", model.id, block.id):element(block):tooltip("tooltip.smart-pipette"):color(GuiElement.color_button_default):color(default_color):index(4):byLimit(block.by_limit))
 		end
 	end
 end

@@ -146,7 +146,7 @@ default_gui["helmod_table-rule-odd"] = {
   type = "table_style",
   -- default orange with alfa
   hovered_row_color = {r=0.98, g=0.66, b=0.22, a=0.7},
-  selected_row_color = default_orange_color,
+  selected_row_color = gui_color.orange,
   cell_padding = 1,
   vertical_align = "top",
   horizontal_spacing = 10,

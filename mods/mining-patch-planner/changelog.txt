@@ -2,6 +2,7 @@
 Version: 1.7.19
 Date: 2026-06-02
   Changes:
+    - Use the pipe specification's x coordinate for filled vertical runs.
     - Removed an unreachable loop that repeated area selections. Normal selections and debug adapter controls are unchanged.
     - Removed unused shortcut and advanced settings images, old shortcut definitions and the unreferenced empty belt task layout.
     - Removed an unreachable pole connectivity toggle from the GUI builder. Saved choices and pole placement are unchanged.

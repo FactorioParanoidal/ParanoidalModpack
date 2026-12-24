@@ -330,15 +330,16 @@ function generator.recipes.generate(context)
                     end
                 end
 
-                -- Also consider the tiles on which the plantable tile can be placed on
-                for tile, _ in pairs(plantable_tiles) do
+                -- Only expand direct placement conditions; never insert keys into the set being traversed.
+                local substrates = {}  ---@type table<string, true>
+                for tile in pairs(plantable_tiles) do
                     local tile_proto = prototypes.tile[tile]
                     for _, item in pairs(tile_proto.items_to_place_this or {}) do
                         local item_proto = prototypes.item[item.name]
                         local tile_condition = item_proto.place_as_tile_result and
                             item_proto.place_as_tile_result.tile_condition or {}
                         for _, tile_cond in pairs(tile_condition) do
-                            plantable_tiles[tile_cond.name] = true
+                            substrates[tile_cond.name] = true
                         end
 
                         -- Plant can be planted on an universal tile. Restrictions should not apply
@@ -350,6 +351,7 @@ function generator.recipes.generate(context)
 
                 -- Add the plant prototype name to the list of tiles it can be planted on
                 if recipe.location_restricted then
+                    for tile in pairs(substrates) do plantable_tiles[tile] = true end
                     for tile, _ in pairs(plantable_tiles) do
                         context.tile_can_have_plant[tile] = context.tile_can_have_plant[tile] or {}
                         table.insert(context.tile_can_have_plant[tile], proto.name)

@@ -1298,7 +1298,7 @@ function common.create_pipe_building_environment(state)
 					horizontal_filled(x, y1, remainder)
 				end
 			elseif structure == "vertical" then
-				vertical_filled(x, y1, h)
+				vertical_filled(x1, y1, h)
 			elseif structure == "cap_vertical" then
 				cap_vertical(x1, y1, p.skip_up, p.skip_down)
 			elseif structure == "joiner_vertical" then

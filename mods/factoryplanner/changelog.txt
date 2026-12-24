@@ -2,6 +2,7 @@
 Version: 2.1.21
 Date: 23. 10. 2026
   Changes:
+    - Collect plantable tiles and their immediate placement substrates without adding keys during iteration.
     - Removed three unused internal calculation helpers. The active solver operations and import formats are unchanged.
     - Paranoidal: calculate productivity before cancelling returned inputs. Use temperature-specific main fluids and continuous fluid yields for productivity exclusions.
     - Keep the upper input temperature available when a recipe returns a fluid there alongside other products. Continue to exclude a temperature that would cancel the only output.

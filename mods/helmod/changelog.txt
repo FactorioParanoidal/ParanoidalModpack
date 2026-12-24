@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
   Changes:
+    - Pass the displayed block ID to the building tool, name the right recipe panel and use the standard orange selection colour.
+    - Remove the obsolete tab builder and show base recipe inputs and outputs in the explorer without an undefined machine reference.
     - Keep summary icon clicks in the summary instead of activating missing forms. Preserve tagged Alt-clicks and pass wagon names as tooltips rather than styles.
     - Exclude the MIRV silo from payload launches. Rebind old missile-only selections on recalculation only when one cargo silo fits. Respect hidden payloads, part recipe modules, productivity research and caps.
     - Removed two unused translation list builders. User cache display and translation events are unchanged.

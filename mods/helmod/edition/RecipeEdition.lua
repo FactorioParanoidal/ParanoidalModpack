@@ -640,51 +640,6 @@ function RecipeEdition:onUpdate(event)
 end
 
 -------------------------------------------------------------------------------
----Update tab menu
----@param event LuaEvent
-function RecipeEdition:updateTabMenu(event)
-    local tab_left_panel = self:getTabLeftPanel()
-    local tab_right_panel = self:getTabRightPanel()
-    local model, block, recipe = self:getParameterObjects()
-
-    local display_width, display_height, scale = Player.getDisplaySizes()
-
-    tab_left_panel.clear()
-    tab_right_panel.clear()
-
-    ---left tab
-    if display_height / scale < limit_display_height then
-        local style = "helmod_button_tab"
-        if User.getParameter("factory_tab") == true then style = "helmod_button_tab_selected" end
-
-        GuiElement.add(tab_left_panel, GuiFrameH(self.classname, "separator_factory"):style(helmod_frame_style.tab)).style.width = 5
-        GuiElement.add(tab_left_panel, GuiButton(self.classname, "edition-change-tab", model.id, block.id, recipe.id, "factory"):style(style):caption({ "helmod_common.factory" }):tooltip({ "helmod_common.factory" }))
-
-        local style = "helmod_button_tab"
-        if User.getParameter("factory_tab") == false then style = "helmod_button_tab_selected" end
-
-        GuiElement.add(tab_left_panel, GuiFrameH(self.classname, "separator_beacon"):style(helmod_frame_style.tab)).style.width = 5
-        GuiElement.add(tab_left_panel, GuiButton(self.classname, "edition-change-tab", model.id, block.id, recipe.id, "beacon"):style(style):caption({ "helmod_common.beacon" }):tooltip({ "helmod_common.beacon" }))
-
-        GuiElement.add(tab_left_panel, GuiFrameH("tab_final"):style(helmod_frame_style.tab)).style.width = 100
-    end
-    ---right tab
-    local style = "helmod_button_tab"
-    if User.getParameter("module_panel") == false then style = "helmod_button_tab_selected" end
-
-    GuiElement.add(tab_right_panel, GuiFrameH(self.classname, "separator_factory"):style(helmod_frame_style.tab)).style.width = 5
-    GuiElement.add(tab_right_panel, GuiButton(self.classname, "change-panel", model.id, block.id, recipe.id, "factory"):style(style):caption({"helmod_common.factory" }):tooltip({ "tooltip.selector-factory" }))
-
-    local style = "helmod_button_tab"
-    if User.getParameter("module_panel") == true then style = "helmod_button_tab_selected" end
-
-    GuiElement.addGuiFrameH(tab_right_panel, self.classname .. "_separator_module", helmod_frame_style.tab).style.width = 5
-    GuiElement.add(tab_right_panel, GuiButton(self.classname, "change-panel", model.id, block.id, recipe.id, "module"):style(style):caption({"helmod_common.module" }):tooltip({ "tooltip.selector-module" }))
-
-    GuiElement.add(tab_right_panel, GuiFrameH("tab_final"):style(helmod_frame_style.tab)).style.width = 100
-end
-
--------------------------------------------------------------------------------
 ---Update factory tool
 ---@param event LuaEvent
 function RecipeEdition:updateFactoryInfoTool(event)
@@ -1399,7 +1354,7 @@ function RecipeEdition:updateObjectInfo(event)
 
         local left_panel = GuiElement.add(panel, GuiFlowH("left_panel"))
 
-        local right_panel = GuiElement.add(panel, GuiFlowH(right_name))
+        local right_panel = GuiElement.add(panel, GuiFlowH("right_panel"))
         right_panel.style.horizontal_spacing = 10
         right_panel.style.horizontally_stretchable = true
         right_panel.style.horizontal_align = "right"

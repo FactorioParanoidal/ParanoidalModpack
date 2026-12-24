@@ -51,6 +51,7 @@ Date: 2026-10-29
     - Reserve cargo slots per wagon, not against the sum of mixed wagon sizes. Fully reserved wagons no longer get a phantom stack; only item types actually included in the order reserve slots. Wagon signals use the same reserve as the order.
     - Restore only the wagon filters and bars changed for loading, including on surviving wagons after a split. Release refueler slots on early depot return; a train rehomed after depot removal is not parked at its replacement until it arrives. Clear resolved analytics failures and failed-trip phases.
     - On a prototype migration, coalescing item names keep their total reserved amount. A mixed delivery that lost multiple cargo types is cancelled once, after its remaining entries and saved wagon filters have been renamed.
+    - Show the cargo icon and name in event rows beside a train or station window.
     - Handle empty player names in dispatch pause banners, acknowledgement tooltips, and player-attributed log entries.
     - Clamped exhausted GUI widths to zero when resizing the manager or increasing UI scale; prevents negative-size errors in Overview and the other table layouts without changing normal-size widths or dispatcher logic.
     - Includes upstream 2.1.3: the Space Exploration elevator connect switch works again, and an elevator window left open in a save is closed once so its frame is rebuilt
