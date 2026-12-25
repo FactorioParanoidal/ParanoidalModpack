@@ -16,6 +16,14 @@ local DOORS = {
 }
 local COLORS = { red = { 1, 0.2, 0.2 }, blue = { 0.3, 0.5, 1 }, yellow = { 1, 0.9, 0.2 } }
 
+local ORDER = { "red", "blue", "yellow" }
+local function msg(key, ...) return { "pd-hall.ship-" .. key, ... } end
+
+function KIND.brief(room)
+  local old = room and room.data and not room.data.pods and room.state ~= "waiting"
+  return { old and "pd-expedition-goal.mothership" or "pd-expedition-goal.ship-pods" }
+end
+
 local function room_center(c, r)
   return math.floor((XS[c + 1][1] + XS[c + 1][2]) / 2), math.floor((YS[r + 1][1] + YS[r + 1][2]) / 2)
 end
@@ -66,10 +74,16 @@ function KIND.layout(plan, site)
     yellow = { { 2, 0 }, { 2, 1 }, { 3, 1 } },
   }
   d.keys = {}
+  -- Each bulkhead powers a lifeboat one section behind the current terminal.
+  -- Reuse the freed terminal tile; no new collision or mandatory detour.
+  if site.parent then d.pods = { red = { x = -58.5, y = 13.5 } } end
   for color, list in pairs(spots) do
     local room = list[rng.next(1, #list)]
     local cx, cy = room_center(room[1], room[2])
-    plan:lever("terminal-" .. color, cx + rng.next(-6, 6), cy + rng.next(-6, 6))
+    local terminal = plan:lever("terminal-" .. color, cx + rng.next(-6, 6), cy + rng.next(-6, 6))
+    if terminal and d.pods and color ~= "yellow" then
+      d.pods[color == "red" and "blue" or "yellow"] = { x = terminal.x, y = terminal.y }
+    end
   end
   -- the bridge (before the wreckage, so nothing takes its place)
   plan:fill("refined-concrete", 40, -24, 54, -6)
@@ -100,32 +114,116 @@ function KIND.built(site, K)
   for _, door in ipairs(d.doors) do
     if door.color ~= "open" then
       local t = door.tiles[2]
-      K.text(site, K.abs(site, t[1] + 0.5, t[2] - 1.5), { "pd-legendary-mothership.door-" .. door.color }, COLORS[door.color], 1, nil, true)
+      local label = K.text(site, K.abs(site, t[1] + 0.5, t[2] - 1.5), { "pd-legendary-mothership.door-" .. door.color }, COLORS[door.color], 1, nil, true)
+      if site.parent then door.label = label end
     end
   end
   for color in pairs(COLORS) do
     local e = K.get(site, "terminal-" .. color)
     if e then
       K.circle(site, e.position, 1.2, { COLORS[color][1], COLORS[color][2], COLORS[color][3], 0.5 }, nil, true, true)
-      K.text(site, { e.position.x, e.position.y - 2 }, { "pd-legendary-mothership.door-" .. color }, COLORS[color], 1, nil, true)
+      local label = K.text(site, { e.position.x, e.position.y - 2 }, { "pd-legendary-mothership.door-" .. color }, COLORS[color], 1, nil, true)
+      if site.parent then
+        d.terminals = d.terminals or {}
+        d.terminals[color] = label
+      end
     end
   end
   K.text(site, K.abs(site, -61, 13), { "pd-legendary-mothership.sign" }, { 0.8, 0.9, 1 }, 1.4, nil, true)
 end
 
+local function indicate(site, color, status, K, terminal)
+  local d = site.data
+  for _, door in ipairs(d.doors) do
+    if door.color == color then
+      local t = door.tiles[2]
+      local pos = K.abs(site, t[1] + 0.5, t[2] + 0.5)
+      local caption = msg(status, { "pd-legendary-mothership.door-" .. color })
+      if door.label and door.label.valid then door.label.text = caption
+      else door.label = K.text(site, { pos.x, pos.y - 2 }, caption, COLORS[color], 1, nil, true) end
+      if terminal then K.line(site, terminal.position, pos, COLORS[color], 180, 3, 0.6) end
+      break
+    end
+  end
+  if terminal then
+    local label = d.terminals and d.terminals[color]
+    if label and label.valid then label.destroy() end
+    return
+  end
+  local pod = d.pods and d.pods[color]
+  if not pod or pod.live then return end
+  pod.live = true
+  local pos = K.abs(site, pod.x, pod.y)
+  K.circle(site, pos, 2, COLORS[color], nil, false, true)
+  pod.label = K.text(site, { pos.x, pos.y - 2 }, msg("sos-" .. color), COLORS[color], 1, nil, true)
+  K.say(site, msg("back-" .. color))
+end
+
+local function rescue_at(site, player, K)
+  local d = site.data
+  for _, color in ipairs(ORDER) do
+    local pod = d.pods and d.pods[color]
+    if pod and pod.live and not pod.saved and K.dist(player.physical_position, K.abs(site, pod.x, pod.y)) <= 2 then
+      return color, pod
+    end
+  end
+end
+
+function KIND.action(site, player, action, K)
+  local color, pod = rescue_at(site, player, K)
+  if not pod or action ~= "evacuate-" .. color or site.state ~= "dormant" then return end
+  pod.saved = true
+  site.data.saved = (site.data.saved or 0) + 1
+  if pod.label and pod.label.valid then pod.label.text = msg("safe") end
+  K.say(site, msg("rescued", site.data.saved))
+end
+
+-- Evacuation trips the emergency cut-out in the column beyond this door.
+local function isolated(d, x)
+  if not d.pods or x < -29 then return false end
+  local pod = d.pods[x < -2 and "red" or x < 26 and "blue" or "yellow"]
+  return pod and pod.saved
+end
+
+function KIND.hud(site, player, flow, K)
+  local d = site.data
+  local color = rescue_at(site, player, K)
+  if color then
+    K.station(flow, msg("sos-" .. color), "evacuate-" .. color, msg("evacuate"), msg("cut"))
+    return
+  end
+  local status = msg("bridge")
+  for _, key in ipairs(ORDER) do
+    if not d.keys[key] then status = { "pd-legendary-mothership.door-" .. key }; break end
+    if d.opening and d.opening[key] then status = msg("cycle", { "pd-legendary-mothership.door-" .. key }); break end
+  end
+  if d.pods then
+    local hint = { "", msg("cut") }
+    for _, key in ipairs(ORDER) do
+      local pod = d.pods[key]
+      if pod and pod.live and not pod.saved then hint[#hint + 1] = { "", "\n", msg("back-" .. key) } end
+    end
+    K.station(flow, msg("panel", status, d.saved or 0), nil, nil, hint)
+  else K.station(flow, status) end
+end
+
 function KIND.tick(site, ctx, K)
   local d = site.data
   if ctx.tick % 600 < 6 then
-    for _, f in ipairs(d.fires) do K.flame(site, K.abs(site, f[1] + 0.5, f[2] + 0.5)) end
+    for _, f in ipairs(d.fires) do
+      if not isolated(d, f[1]) then K.flame(site, K.abs(site, f[1] + 0.5, f[2] + 0.5)) end
+    end
   end
   if ctx.tick % 90 < C.TICK_INTERVAL then
     for _, s in ipairs(d.sparks) do
-      local x, y = s[1] + 0.5, s[2] + 0.5
-      K.effect(site, "spark-explosion", K.abs(site, x, y))
-      for _, p in ipairs(ctx.players) do
-        if (p.rx - x) ^ 2 + (p.ry - y) ^ 2 < 6 then
-          K.damage(p.char, 35, "electric")
-          K.stick(site, p.char, "electric-mini-stun")
+      if not isolated(d, s[1]) then
+        local x, y = s[1] + 0.5, s[2] + 0.5
+        K.effect(site, "spark-explosion", K.abs(site, x, y))
+        for _, p in ipairs(ctx.players) do
+          if (p.rx - x) ^ 2 + (p.ry - y) ^ 2 < 6 then
+            K.damage(p.char, 35, "electric")
+            K.stick(site, p.char, "electric-mini-stun")
+          end
         end
       end
     end
@@ -135,6 +233,7 @@ function KIND.tick(site, ctx, K)
     if ctx.tick >= at then
       d.opening[color] = nil
       K.destroy_list(site, "door-" .. color)
+      if site.parent then indicate(site, color, "open", K) end
       K.say(site, { "pd-legendary-mothership.opened-" .. color })
     end
   end
@@ -143,7 +242,15 @@ end
 function KIND.lever(site, key, player, entity, K)
   local color = key:match("^terminal%-(%a+)$")
   local d = site.data
-  if not color or d.keys[color] then return end
+  if not COLORS[color] or d.keys[color] then return end
+  if site.parent then
+    local previous = color == "yellow" and "blue" or color == "blue" and "red"
+    if previous and (not d.keys[previous] or d.opening and d.opening[previous]) then
+      K.relever(site, key, K.rel(site, entity.position))
+      return
+    end
+    indicate(site, color, "cycle", K, entity)
+  end
   d.keys[color] = true
   d.opening = d.opening or {}
   d.opening[color] = K.now(site) + 180
@@ -151,7 +258,13 @@ function KIND.lever(site, key, player, entity, K)
 end
 
 function KIND.step(site, p, K)
-  if p.rx >= 40 and p.rx < 55 and p.ry >= -24 and p.ry < -5 then K.solve(site, p.player) end
+  if p.rx < 40 or p.rx >= 55 or p.ry < -24 or p.ry >= -5 then return end
+  local d = site.data
+  if site.parent then
+    for _, color in ipairs(ORDER) do if not d.keys[color] or d.opening and d.opening[color] then return end end
+    if d.pods then site.result = msg("result", d.saved or 0) end
+  end
+  K.solve(site, p.player)
 end
 
 return KIND

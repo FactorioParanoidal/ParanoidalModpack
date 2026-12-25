@@ -336,8 +336,12 @@ end
 local function show_progress(command)
   local player = command.player_index and game.get_player(command.player_index)
   if not player then return end
-  if command.parameter and command.parameter:match("^%s*supply%s*$") then
-    return worksites.report(player)
+  if command.parameter then
+    if command.parameter:match("^%s*supply%s*$") then return worksites.report(player) end
+    local page = command.parameter:match("^%s*expeditions%s+(%d+)%s*$")
+    if page or command.parameter:match("^%s*expeditions%s*$") then
+      return legendary.panel.journal(player, tonumber(page) or 1)
+    end
   end
   local _, found = journal()
   local mine = found[player.force.index] or {}
@@ -353,6 +357,7 @@ local function show_progress(command)
   local legendary_found = legendary.found(mine, eligible)
   if legendary_found > 0 then
     player.print({ "pd-legendary.progress", legendary_found, table_size(eligible) })
+    legendary.panel.journal(player)
   else
     player.print({ "pd-legendary.progress-none" })
   end

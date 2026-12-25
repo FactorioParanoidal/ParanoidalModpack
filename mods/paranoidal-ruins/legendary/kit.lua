@@ -412,6 +412,35 @@ function K.blocked(site, rx1, ry1, rx2, ry2)
   return false
 end
 
+-- Plain material or tool prices only. Plan against live slots, then debit
+-- those exact slots synchronously. An incomplete price changes nothing, and
+-- an item of a different grade cannot be removed by a name-only operation.
+function K.debit(inv, price, any_quality, preview)
+  local missing, need, selected = 0, {}, {}
+  for _, row in ipairs(price) do
+    need[row[1]] = (need[row[1]] or 0) + row[2]
+    missing = missing + row[2]
+  end
+  for i = 1, #inv do
+    local stack = inv[i]
+    local left = stack.valid_for_read and need[stack.name]
+    if left and left > 0 and (any_quality or stack.quality.name == "normal") then
+      local count = math.min(left, stack.count)
+      if not preview then selected[#selected + 1] = { slot = i, count = count } end
+      need[stack.name], missing = left - count, missing - count
+      if missing == 0 then break end
+    end
+  end
+  if missing > 0 then return false, missing end
+  -- Descending order is safe even when clearing a slot compacts an inventory.
+  for n = #selected, 1, -1 do
+    local row = selected[n]
+    local stack = inv[row.slot]
+    if stack.count == row.count then stack.clear() else stack.count = stack.count - row.count end
+  end
+  return true, 0
+end
+
 -- Timers ---------------------------------------------------------------------------------
 
 -- Private hall clocks run only in the presence of a participant. World ruins

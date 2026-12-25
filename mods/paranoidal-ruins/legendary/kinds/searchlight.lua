@@ -2,6 +2,7 @@
 -- block their view. Caught in a beam - alarm: guards run out of the guardhouses. The third alarm
 -- locks the vault door for a while. Three breaker levers each switch off two searchlights.
 local C = require("legendary.config")
+local sight = require("legendary.sight")
 
 local KIND = { name = "searchlight", tier = "trial", size = 96, weight = 1, relic = "pd-relic-all-seeing-eye" }
 
@@ -20,6 +21,14 @@ function KIND.layout(plan, site)
   -- after the cover draws to retain the layout's seed sequence.
   for i, l in ipairs(LIGHTS) do
     plan:put("small-lamp", l[1], l[2], { force = "legend", invincible = true, locked = true, key = "light-" .. i })
+  end
+  -- Keep the controls and the approach clear of random cover in new halls.
+  if site.parent then
+    for i, b in ipairs(BREAKERS) do
+      plan:lever("breaker-" .. i, b[1], b[2])
+      plan:reserve(b[1]-1, b[2]-1, b[1]+1, b[2]+1)
+    end
+    plan:reserve(-1, 8, 0, 10)
   end
   -- crate stacks and wall stubs: cover from the searchlights
   for _ = 1, 46 do
@@ -45,7 +54,7 @@ function KIND.layout(plan, site)
   end
   d.breakers = {}
   for i, b in ipairs(BREAKERS) do
-    plan:lever("breaker-" .. i, b[1], b[2])
+    if not site.parent then plan:lever("breaker-" .. i, b[1], b[2]) end
     d.breakers[i] = b[3]
   end
   for _, g in ipairs(GUARDHOUSES) do
@@ -61,7 +70,9 @@ local function set_door(site, K, closed)
     -- The next three alarms can occur before a previous lockdown ends.
     for x = -1, 0 do
       local key = x .. ",7"
-      if not d.walls[key] and K.place(site, C.WALL, x + 0.5, 7.5,
+      local free = not site.parent or K.surface(site).can_place_entity({ name = C.WALL,
+        position = K.abs(site, x + 0.5, 7.5), force = C.FORCE })
+      if free and not d.walls[key] and K.place(site, C.WALL, x + 0.5, 7.5,
         { force = "legend", invincible = true, locked = true, list = "door" }) then
         d.walls[key] = true
       end
@@ -70,7 +81,18 @@ local function set_door(site, K, closed)
     K.destroy_list(site, "door")
     for x = -1, 0 do d.walls[x .. ",7"] = nil end
   end
-  d.door_closed = closed
+  d.door_closed = closed and (not site.parent or (d.walls["-1,7"] and d.walls["0,7"]) == true)
+  if site.parent then
+    for _, l in ipairs(d.lights) do l.horizon = nil end
+  end
+end
+
+local function illuminate(d, l)
+  l.horizon = l.horizon or sight.horizon(d.walls, l.x, l.y, RANGE)
+  local v = sight.strip(l.horizon, l.a, HALF_ANGLE)
+  l.arc.orientation = 0
+  l.arc.vertices = v
+  return v
 end
 
 function KIND.built(site, K)
@@ -79,6 +101,7 @@ function KIND.built(site, K)
   for i, l in ipairs(d.lights) do
     l.arc = K.cone(site, K.abs(site, l.x, l.y), RANGE, l.a, HALF_ANGLE)
     l.relative = true
+    if site.parent then illuminate(d, l) end
     l.glow = K.light(site, K.abs(site, l.x, l.y), 1.2, { 1, 1, 0.7 }, true)
     local lamp = K.get(site, "light-" .. i)
     if lamp then lamp.disabled_by_script = false end
@@ -115,14 +138,56 @@ local function alarm(site, ctx, K, p)
   if d.alarms % 3 == 0 then
     set_door(site, K, true)
     d.lockdown_until = ctx.tick + K.ticks(90)
-    K.say(site, { "pd-legendary-searchlight.lockdown", math.floor(K.ticks(90) / 60) })
+    K.say(site, { d.door_closed and "pd-legendary-searchlight.lockdown" or "pd-hall.beam-lock", math.floor(K.ticks(90) / 60) })
   end
+end
+
+local function exposed(site, fans, x, y, K)
+  for i, l in ipairs(site.data.lights) do
+    if l.on then
+      local dx, dy = x - l.x, y - l.y
+      if site.parent then
+        if sight.contains(fans[i], dx, dy) then return true end
+      elseif dx * dx + dy * dy < RANGE * RANGE and angle_diff(math.atan2(dy, dx), l.a) < HALF_ANGLE
+          and not K.blocked(site, l.x, l.y, x, y) then return true end
+    end
+  end
+  return false
+end
+
+-- A shared rendezvous point, not immunity. Its colour changes with the very
+-- same sweep that can catch the second player. One expiring mark per hall.
+local function clear_mark(d)
+  local m = d.mark
+  if m and m.ring.valid then m.ring.destroy() end
+  if m and m.label and m.label.valid then m.label.destroy() end
+  d.mark = nil
+end
+
+function KIND.action(site, player, action, K)
+  if action ~= "mark" or not site.parent or not K.inside(site, player.physical_position) then return end
+  local d, pos = site.data, player.physical_position
+  clear_mark(d)
+  d.mark = { pos = pos, ring = K.circle(site, pos, 1, { 1, 0.9, 0.5 }, 900, false) }
+end
+
+function KIND.hud(site, _, flow, K)
+  local d, now = site.data, K.now(site)
+  local status = { "pd-hall.beam-total", d.alarms }
+  if d.lockdown_until then status = { "pd-hall.beam-locked", K.clock(d.lockdown_until - now) }
+  elseif d.alarm_until then status = { "pd-hall.beam-alarm", K.clock(d.alarm_until - now) } end
+  K.station(flow, status, "mark", { "pd-hall.beam-mark" }, { "pd-hall.beam-tip" })
 end
 
 function KIND.tick(site, ctx, K)
   local d = site.data
-  local dt = C.TICK_INTERVAL / 60
-  for _, l in ipairs(d.lights) do
+  if d.lockdown_until and ctx.tick >= d.lockdown_until then
+    d.lockdown_until = nil
+    set_door(site, K, false)
+    K.say(site, { "pd-legendary-searchlight.unlocked" })
+  end
+  local dt, fans = C.TICK_INTERVAL / 60, site.parent and {}
+  for i, l in ipairs(d.lights) do
     if l.on then
       l.a = (l.a + l.w * dt) % TAU
       if not (l.arc and l.arc.valid) then
@@ -134,13 +199,21 @@ function KIND.tick(site, ctx, K)
         l.arc.vertices = K.cone_vertices(RANGE, HALF_ANGLE)
         l.relative = true
       end
-      l.arc.orientation = l.a / TAU
+      if site.parent then fans[i] = illuminate(d, l) else l.arc.orientation = l.a / TAU end
     end
   end
-  if d.lockdown_until and ctx.tick >= d.lockdown_until then
-    d.lockdown_until = nil
-    set_door(site, K, false)
-    K.say(site, { "pd-legendary-searchlight.unlocked" })
+  local m = d.mark
+  if m and not m.ring.valid then clear_mark(d)
+  elseif m then
+    local lit = exposed(site, fans, m.pos.x - site.x, m.pos.y - site.y, K)
+    if m.lit ~= lit then
+      m.lit = lit
+      local tint = lit and { 1, 0.3, 0.2 } or { 0.3, 1, 0.6 }
+      m.ring.color = tint
+      local text = { lit and "pd-hall.beam-lit" or "pd-hall.beam-clear" }
+      if m.label and m.label.valid then m.label.text, m.label.color = text, tint
+      else m.label = K.text(site, { m.pos.x, m.pos.y - 1.4 }, text, tint, 1, math.max(1, m.ring.time_to_live)) end
+    end
   end
   -- guards go home when the alarm ends
   if d.alarm_until and ctx.tick >= d.alarm_until then
@@ -149,19 +222,24 @@ function KIND.tick(site, ctx, K)
   end
   if d.alarm_until then return end
   for _, p in ipairs(ctx.players) do
-    if p.inside then
-      for _, l in ipairs(d.lights) do
-        if l.on then
-          local dx, dy = p.rx - l.x, p.ry - l.y
-          if dx * dx + dy * dy < RANGE * RANGE and angle_diff(math.atan2(dy, dx), l.a) < HALF_ANGLE
-            and not K.blocked(site, l.x, l.y, p.rx, p.ry) then
-            alarm(site, ctx, K, p)
-            return
-          end
-        end
-      end
+    if p.inside and exposed(site, fans, p.rx, p.ry, K) then
+      alarm(site, ctx, K, p)
+      return
     end
   end
+end
+
+function KIND.sleep(site)
+  if site.parent then clear_mark(site.data) end
+end
+
+KIND.lost = KIND.sleep
+
+function KIND.solved(site, K)
+  if not site.parent then return end
+  clear_mark(site.data)
+  if site.data.lockdown_until then set_door(site, K, false) end
+  for _, l in ipairs(site.data.lights) do l.horizon = nil end
 end
 
 function KIND.lever(site, key, player, entity, K)
@@ -182,6 +260,9 @@ end
 
 function KIND.step(site, p, K)
   if p.rx > -7 and p.rx < 7 and p.ry > -7 and p.ry < 7 then
+    -- If someone occupies the doorway, don't wall them in. The timed
+    -- interlock still applies to the vault even if either wall failed.
+    if site.parent and site.data.lockdown_until then return end
     if site.data.alarms == 0 then K.feat(site, "searchlight-ghost", p.player) end
     K.solve(site, p.player)
   end

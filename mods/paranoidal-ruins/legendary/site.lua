@@ -80,13 +80,6 @@ function S.context(player)
   end
 end
 
-function S.prepare(home, offer)
-  local surface = K.surface(home)
-  local kind = kinds.for_site(home)
-  if not (surface and not home.unavailable and S.kind_allowed(surface, kind)) then return end
-  return E.prepare(home, kind, offer, index_site)
-end
-
 -- Planning -------------------------------------------------------------------------------
 
 local function core_allows()
@@ -262,6 +255,39 @@ local function player_buildings(surface, site)
   return false
 end
 
+local function essential(entry)
+  return entry.required or entry.name == C.WALL or entry.name == "pd-legend-lever"
+end
+
+-- Save only plain construction queues, never the RNG or plan methods.
+local function layout(site, kind)
+  local plan = P.new(site.half, site.seed, footprint)
+  kind.layout(plan, site, K)
+  if site.parent then
+    E.porch(plan, site)
+    for _, entry in ipairs(plan.entities) do
+      if essential(entry) and not prototypes.entity[entry.name] then
+        plan.missing_control = entry.key or entry.name
+        break
+      end
+    end
+    if plan.missing_control then
+      log("[legendary] unavailable control " .. plan.missing_control .. " in " .. site.kind)
+      return false
+    end
+  end
+  site.build = { phase = site.parent and "tiles" or "clear", row = -site.half,
+    tiles = plan.tiles, ti = 1, entities = plan.entities, ei = 1 }
+  return true
+end
+
+function S.prepare(home, offer)
+  local surface = K.surface(home)
+  local kind = kinds.for_site(home)
+  if not (surface and not home.unavailable and S.kind_allowed(surface, kind)) then return end
+  return E.prepare(home, kind, offer, index_site, layout)
+end
+
 local function start_build(L, site, surface)
   local kind = kinds.for_site(site)
   if not S.kind_allowed(surface, kind) then
@@ -280,18 +306,8 @@ local function start_build(L, site, surface)
     S.lose(site)
     return
   end
-  local plan = P.new(site.half, site.seed, footprint)
-  kind.layout(plan, site, K)
-  if site.parent then
-    if plan.missing_control then
-      log("[legendary] no space for " .. plan.missing_control .. " in " .. site.kind)
-      S.lose(site)
-      return
-    end
-    E.porch(plan, site)
-  end
-  site.build = { phase = site.parent and "tiles" or "clear", row = -site.half,
-    tiles = plan.tiles, ti = 1, entities = plan.entities, ei = 1 }
+  -- Older waiting rooms and outdoor sites have no precomputed queues.
+  if not site.build and not layout(site, kind) then S.lose(site); return end
   site.player_tiles = nil -- old waiting-stage marks cannot license the authored floor
   site.state = "building"
   L.build_pending = true
@@ -346,7 +362,7 @@ local function build_step(site)
         site.delivery = site.delivery or { x = entry.x, y = entry.y }
       else
         local e = K.create(site, surface, entry)
-        if site.parent and not e and (entry.required or entry.name == C.WALL or entry.name == "pd-legend-lever") then
+        if site.parent and not e and essential(entry) then
           log("[legendary] missing control " .. (entry.key or entry.name) .. " in " .. site.kind)
           b.missing_control = true
         end
@@ -590,11 +606,31 @@ end
 
 -- Outcome --------------------------------------------------------------------------------
 
+-- A victorious party may leave a watched telescope or Minotaur alive.
+-- Detach just this site's subscriptions; the later engine notification is inert.
+local function retire_watches(site)
+  local L = storage.legend
+  if site.watches then
+    for reg in pairs(site.watches) do L.watch[reg] = nil end
+    site.watches = nil
+    return
+  end
+  -- Live watches in a pre-index save have no reverse link. Look up only
+  -- the two objectives that may survive a win, never all other sites.
+  local key = site.kind == "observatory" and "telescope" or site.kind == "labyrinth" and "minotaur"
+  local entity = key and K.get(site, key)
+  if entity then
+    local reg = script.register_on_object_destroyed(entity)
+    if L.watch[reg] and L.watch[reg].site == site.id then L.watch[reg] = nil end
+  end
+end
+
 function S.solve(site, player)
   if site.state ~= "dormant" or site.portal then return end
   local kind = kinds.for_site(site)
   site.state = "solved"
   site.solved = game.tick
+  retire_watches(site)
   storage.legend.awake[site.id] = nil
   K.clear_renders(site)
   if site.parent then
@@ -628,6 +664,7 @@ function S.ruin(site, reason)
   if site.state ~= "dormant" or site.portal then return end
   local kind = kinds.for_site(site)
   site.state = "ruined"
+  retire_watches(site)
   storage.legend.awake[site.id] = nil
   F.ruined(site)
   for _, vault in ipairs(K.list(site, "vault")) do vault.destroy() end
@@ -651,7 +688,13 @@ function S.lose(site)
     local home = L.sites[site.parent]
     if home and home.room == site.id then
       home.unavailable = true
-      if unbuilt then home.room, home.cargo, home.failed_build = nil, nil, true end
+      if unbuilt then
+        home.room, home.cargo, home.failed_build = nil, nil, true
+      elseif not home.cargo and site.cargo and site.cargo.pending then
+        -- A legacy room may be the only endpoint with an outstanding receipt.
+        -- Keep the same table at the entrance before removing the interior.
+        home.cargo = site.cargo
+      end
     end
   end
   if unbuilt and not site.parent and not (site.portal and site.forced) and (L.spawned[site.kind] or 0) > 0
@@ -659,7 +702,7 @@ function S.lose(site)
     L.spawned[site.kind] = L.spawned[site.kind] - 1
   end
   site.state, site.replaying = "lost", nil
-  site.build = nil
+  site.build, site.watches = nil, nil
   -- Watched entities may outlive their site when only one chunk goes away.
   for reg, watch in pairs(L.watch) do
     if watch.site == site.id then L.watch[reg] = nil end
@@ -894,6 +937,8 @@ function S.watch(site, entity, tag)
   if not (entity and entity.valid) then return end
   local reg = script.register_on_object_destroyed(entity)
   L.watch[reg] = { site = site.id, tag = tag }
+  site.watches = site.watches or {}
+  site.watches[reg] = true
 end
 
 function S.on_object_destroyed(event)
@@ -902,6 +947,7 @@ function S.on_object_destroyed(event)
   if not w then return end
   L.watch[event.registration_number] = nil
   local site = L.sites[w.site]
+  if site and site.watches then site.watches[event.registration_number] = nil end
   if not (site and site.state == "dormant") then return end
   local kind = kinds.for_site(site)
   if kind.destroyed then kind.destroyed(site, w.tag, event.useful_id, K) end
@@ -965,7 +1011,7 @@ function S.on_surface_removed(surface_index)
       if site.state ~= "lost" then S.lose(site) end
       -- A surviving room still needs its return target; a surviving monument
       -- retains its receipt, even if a different mod removed the whole room.
-      if not (site.portal and site.room) then L.sites[id] = nil end
+      if not (site.portal and (site.room or cargo.owed(site))) then L.sites[id] = nil end
       L.awake[id] = nil
     end
   end

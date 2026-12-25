@@ -32,8 +32,112 @@ local function link(a, b)
   if from and to then from.connect_to(to, true) end
 end
 
+-- Configure only the originals during construction. No player inventory,
+-- ownership changes or discovery callbacks ever commission a second batch.
+local function ready(parts, ...)
+  for i = 1, select("#", ...) do if not original(parts[select(i, ...)]) then return false end end
+  return true
+end
+
+local function accepts_filter(arm, item)
+  return arm.type == "inserter" and arm.filter_slot_count > 0 and prototypes.item[item] ~= nil
+end
+
+local function set_filter(arm, item)
+  arm.use_filters = true
+  arm.inserter_filter_mode = "whitelist"
+  arm.set_filter(1, { name = item, quality = "normal" })
+  local f = arm.get_filter(1)
+  return f and f.name == item and f.quality == "normal" and (not f.comparator or f.comparator == "=")
+end
+
+local function filters(first, item, second, other)
+  -- Check both sides before changing the first one on a partial installation.
+  if not accepts_filter(first, item) or (second and not accepts_filter(second, other)) then return false end
+  return set_filter(first, item) and (not second or set_filter(second, other))
+end
+
+local function alarm(p)
+  if not ready(p, "source", "radar", "grid", "pilot", "engine") or not prototypes.item["copper-cable"] then return end
+  local red = defines.wire_connector_id.circuit_red
+  local a, b = p.source.get_wire_connector(red, true), p.point.get_wire_connector(red, true)
+  if not (a and b and a.connect_to(b, true)) then return end
+  local control = p.point.get_or_create_control_behavior()
+  if not control then return end
+  control.circuit_condition = { first_signal = { type = "item", name = "copper-cable", quality = "normal" }, comparator = "<", constant = 5 }
+  control.circuit_enable_disable = true
+  p.pilot.always_on = true
+  return "alarm"
+end
+
+local function last_wagon(p)
+  if not (prototypes.entity["cargo-wagon"] and ready(p, "source", "unload", "cache", "rail1")) then return end
+  local surface, first = p.rail1.surface, p.rail1.position
+  for i = 1, 6 do
+    local rail = p["rail" .. i]
+    if not (original(rail) and rail.name == "straight-rail" and rail.direction == defines.direction.east
+      and rail.position.x == first.x + 2 * (i - 1) and rail.position.y == first.y) then return end
+  end
+  local at = { x = first.x + 5, y = first.y }
+  if p.unload.position.x ~= at.x + 0.5 or p.unload.position.y ~= at.y + 1.5 then return end
+  local args = { name = "cargo-wagon", direction = defines.direction.east, position = at, force = "neutral" }
+  if not surface.can_place_entity(args) then return end
+  args.raise_built, args.create_build_effect_smoke = true, false
+  local wagon = surface.create_entity(args)
+  -- A raised build callback can take or destroy any of these objects.
+  if not (original(wagon) and ready(p, "source", "unload", "cache", "rail1")) then return end
+  local src = p.source.get_inventory(defines.inventory.chest)
+  local dst = wagon.get_inventory(defines.inventory.cargo_wagon)
+  local stack = src and prototypes.item.stone and src.find_item_stack({ name = "stone", quality = "normal" })
+  local slot = dst and dst.find_empty_stack()
+  if stack and slot then
+    -- transfer_stack debits exactly what entered, including a partial move.
+    slot.transfer_stack(stack, math.min(50, stack.count))
+    if slot.valid_for_read then return wagon end
+  end
+end
+
+local BATCH = {
+  ["pd-pop-up-smelter"] = { "iron" }, ["pd-brickworks"] = { "brick" },
+  ["pd-broken-assembler"] = { "belt", BELT }, ["pd-sawmill"] = { "saw", "wooden-chest" },
+}
+
+local function commission(name, p)
+  if name == "pd-quarry" then return "wagon", last_wagon(p) end
+  if not original(p.point) then return end
+  local batch = BATCH[name]
+  if batch and ready(p, "feed", "source", "unload", "output") then
+    if batch[2] then
+      local recipe = p.point.get_recipe()
+      if not recipe or recipe.name ~= batch[2] then return end
+    end
+    return batch[1], p.point
+  elseif name == "pd-defect-yard" and ready(p, "source", "output") and filters(p.point, "pipe") then
+    return "pipe", p.point
+  elseif name == "pd-steelworks" and ready(p, "iron", "steel", "output", "south")
+    and filters(p.iron, "angels-ingot-iron", p.steel, "angels-ingot-steel") then
+    return "ingots", p.point
+  elseif name == "pd-ore-farmstead" and ready(p, "iron", "copper", "left", "right")
+    and filters(p.iron, "angels-ore1-crushed", p.copper, "angels-ore3-crushed") then
+    return "split", p.point
+  elseif name == "pd-pole-line" and ready(p, "near", "far", "engine", "pilot", "source") then
+    p.pilot.always_on, p.point.always_on = true, true
+    return "span", p.point
+  elseif name == "pd-electrolyser" and ready(p, "engine", "grid", "source", "output") then
+    return "pump", p.point
+  elseif name == "pd-boiler-house" and ready(p, "engine", "grid", "source", "pilot") then
+    p.pilot.always_on = true
+    return "steam", p.point
+  elseif name == "pd-radar-tower" then return alarm(p), p.point
+  elseif name == "pd-drowned-cart" and ready(p, "source", "cache") then return "cart", p.point end
+end
+
 function W.prepare(name, parts)
-  local work = { cache = parts.cache, survey = parts.survey }
+  local work = {}
+  if original(parts.cache) then work.cache = parts.cache end
+  if original(parts.survey) then work.survey = parts.survey end
+  local scene, point = commission(name, parts)
+  if scene and point then work.scene, work.point = scene, point end
   if original(parts.stock) then
     local inv = parts.stock.get_inventory(defines.inventory.chest)
     if inv then
@@ -115,12 +219,15 @@ end
 
 function W.discover(player, ruin, announce)
   local w, force = ruin.work, player.force
+  if valid(w.point) and (original(w.point) or w.point.force == force) then
+    label(force, w.point, msg(w.scene), -2.6)
+  end
   if valid(w.turn) then label(force, w.turn, msg("turn"), -1.6) end
   if valid(w.mill) then label(force, w.mill, msg("mill"), -2.6) end
   if valid(w.generator) then label(force, w.generator, msg("power"), 2.4) end
-  if valid(w.survey) then survey(player, w.survey, announce) end
+  if valid(w.survey) and (original(w.survey) or w.survey.force == force) then survey(player, w.survey, announce) end
   local box = w.cache
-  if not (valid(box) and box.type == "container") then return end
+  if not (valid(box) and box.type == "container" and (original(box) or box.force == force)) then return end
   -- Store only the original object, never its contents. Replacement chests
   -- cannot inherit a registration; claim, force merges and moves need no sync.
   local reg = script.register_on_object_destroyed(box)

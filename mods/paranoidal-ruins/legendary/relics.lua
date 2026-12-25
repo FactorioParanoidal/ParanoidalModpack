@@ -1,5 +1,5 @@
 -- Runtime of relic buildings (rewards of legendary ruins). Relics whose effect needs a script
--- are registered when built; the rest are plain prototypes (see prototypes/relics.lua).
+-- are registered when built; the rest are plain prototypes (see prototypes/legendary.lua).
 local F = require("legendary.feats")
 
 local R = {}
@@ -138,6 +138,7 @@ local function minelayer(r)
   r.cycles = (r.cycles or 0) + 1
   if not stock and r.cycles % 6 ~= 0 then return end
   local name, quality = stock and stock.name or "land-mine", stock and stock.quality
+  if not prototypes.entity[name] or prototypes.entity[name].type ~= "land-mine" then return end
   for _ = 1, 12 do
     local a, d = math.random() * 2 * math.pi, 5 + math.random() * 9
     local pos = { x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d }
@@ -322,12 +323,18 @@ end
 -- Star telescope: shows the owner force every legendary ruin of its surface.
 function R.telescope(entity, announce)
   local L = storage.legend
-  local count, new = 0, 0
+  local count, new, known_open, outstanding = 0, 0, 0, 0
   local force, surface = entity.force, entity.surface
   local index = surface.index
   for _, site in pairs(L.sites) do
-    if not site.parent and site.surface == index and site.state ~= "waiting" and site.state ~= "lost" then
+    if not site.parent and not site.forced and site.surface == index and site.state ~= "waiting"
+        and site.state ~= "lost" and not site.unavailable then
       count = count + 1
+      if announce and site.portal and site.found[force.index] then
+        if site.state == "dormant" then known_open = known_open + 1 end
+        local cargo = site.cargo
+        if cargo and cargo.teams[force.index] and cargo.pending and #cargo.pending > 0 then outstanding = outstanding + 1 end
+      end
       local tag = site.tags[force.index]
       local known = (tag and tag.valid) or (site.tag_wait and site.tag_wait[force.index])
       if not site.found[force.index] and not known then
@@ -341,7 +348,12 @@ function R.telescope(entity, announce)
       end
     end
   end
-  if announce or new > 0 then force.print({ "pd-legendary-relic.telescope", count }) end
+  if new > 0 then force.print({ "pd-legendary-relic.telescope", count })
+  elseif announce then
+    -- Keep the periodic sweep quiet. Installation with no new target still
+    -- gives the owner a useful reminder without charting any extra terrain.
+    force.print({ "pd-hall.scope-quiet", known_open, outstanding })
+  end
 end
 
 local HANDLERS = {
@@ -365,7 +377,12 @@ function R.on_tick(tick)
     else
       local interval = R.SCRIPTED[r.name]
       local handler = HANDLERS[r.name]
-      if handler and interval > 0 and (tick - r.born) % interval < 60 and tick ~= r.born then handler(r) end
+      -- A placement between sweeps is also in the modulo window at age
+      -- 1..59. It must not earn a free cycle (especially on repeated rebuilds).
+      if handler and interval > 0 then
+        local age = tick - r.born
+        if age >= interval and age % interval < 60 then handler(r) end
+      end
     end
   end
 end

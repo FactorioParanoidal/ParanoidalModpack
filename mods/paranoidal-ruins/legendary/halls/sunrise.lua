@@ -42,33 +42,45 @@ function S.layout(plan, site)
   plan:lever("obelisk", 0, 0)
 end
 
+local function escape_time(d, K) return K.ticks(20 + 2*d.aligned) end
+
+-- Trace the same turns before and after pickup. Planning never opens a wall,
+-- advances the checkpoints or starts the countdown.
+local function route(site, K)
+  local d = site.data
+  for _, segment in ipairs(d.preview or {}) do if segment.valid then segment.destroy() end end
+  local preview = not d.left
+  d.preview = preview and {} or nil
+  if not preview then d.gap = {} end
+  local x, y = 1.5, 0.5
+  local function line(tx, ty)
+    if x == tx and y == ty then return end
+    local segment = K.keep(site, K.line(site, K.abs(site, x, y), K.abs(site, tx, ty),
+      preview and SKY or GOLD, nil, preview and 3 or 7, preview and 0.35 or 0.65), true)
+    if preview then d.preview[#d.preview + 1] = segment end
+    x, y = tx, ty
+  end
+  for group = 1, 3 do
+    local lane = (d.lit[group] and 0 or DETOUR[group]) + 0.5
+    line(x, lane)
+    line(RINGS[group*3]+2.5, lane)
+    if not preview then
+      K.destroy_list(site, path(group, d.lit[group]))
+      d.gap[group] = lane
+      K.ground_text(site, { x, y }, ">", SKY, 1.8, true)
+      K.light(site, { x, y }, 1.8, GOLD, true)
+    end
+  end
+  line(46.5, y)
+  if not preview then K.text(site, { x = 44.5, y = y-2 }, msg("exit"), SKY, 1.4, nil, true) end
+end
+
 function S.built(site, K)
   local d = site.data
   d.gauge = K.text(site, K.abs(site, 0.5, -4), msg("altar", 0), GOLD, 1.15, nil, true)
   K.text(site, K.abs(site, 0.5, 43), msg("entry"), SKY, 1.1, nil, true)
   K.light(site, K.abs(site, 0.5, 0.5), 2, GOLD, true)
-end
-
-local function route(site, K)
-  local d = site.data
-  local x, y = 1.5, 0.5
-  local function line(tx, ty)
-    if x == tx and y == ty then return end
-    K.keep(site, K.line(site, K.abs(site, x, y), K.abs(site, tx, ty), GOLD, nil, 7, 0.65), true)
-    x, y = tx, ty
-  end
-  d.gap = {}
-  for group = 1, 3 do
-    local lane = (d.lit[group] and 0 or DETOUR[group]) + 0.5
-    K.destroy_list(site, path(group, d.lit[group]))
-    d.gap[group] = lane
-    line(x, lane)
-    line(RINGS[group*3]+2.5, lane)
-    K.ground_text(site, { x, y }, ">", SKY, 1.8, true)
-    K.light(site, { x, y }, 1.8, GOLD, true)
-  end
-  line(46.5, y)
-  K.text(site, { x = 44.5, y = y-2 }, msg("exit"), SKY, 1.4, nil, true)
+  route(site, K)
 end
 
 local function runner(site, player, K)
@@ -90,11 +102,12 @@ function S.lever(site, key, player, entity, K)
   if group and not d.lit[group] then
     d.lit[group], d.aligned = true, d.aligned + 1
     if d.gauge.valid then d.gauge.text = msg("altar", d.aligned) end
+    route(site, K)
     K.circle(site, entity.position, 1, SKY, nil, false, true)
     K.line(site, entity.position, K.abs(site, RINGS[group*3]+0.5, 0.5), GOLD, 120, 4, 0.4)
     K.say(site, msg("aligned", group, d.aligned))
   elseif key == "obelisk" then
-    d.left, d.passed = K.ticks(20 + 2*d.aligned), 0
+    d.left, d.passed = escape_time(d, K), 0
     d.checkpoint = { x = 1.5, y = 0.5 }
     runner(site, player, K)
     route(site, K)
@@ -124,6 +137,7 @@ end
 
 function S.tick(site, ctx, K)
   local d = site.data
+  if d.sun and not d.left and not d.preview then route(site, K) end -- existing pre-pickup hall
   if not (d.left and d.runner) then return end
   local carrier
   for _, p in ipairs(ctx.players) do if p.player.index == d.runner then carrier = p; break end end
@@ -158,8 +172,13 @@ end
 
 function S.hud(site, _, flow, K)
   local d = site.data
-  if not d.left then K.station(flow, msg("mirrors", d.aligned)); return end
-  K.station(flow, msg("timer", d.passed, K.clock(d.left)), not d.runner and "take", msg("take"))
+  if not d.left then
+    K.station(flow, msg("plan", d.aligned, K.clock(escape_time(d, K))), nil, nil, msg("gain", K.ticks(2)/60))
+  elseif not d.runner then
+    K.station(flow, msg("paused", d.passed, K.clock(d.left)), "take", msg("take"), msg("handoff"))
+  else
+    K.station(flow, msg("timer", d.passed, K.clock(d.left)))
+  end
 end
 
 return S

@@ -92,15 +92,26 @@ end
 
 -- Preparing a room does not move anyone. The generator is never invoked on an
 -- occupied world. One permanent room per entrance, identified by surface index.
-function E.prepare(home, kind, offer, index_site)
+function E.prepare(home, kind, offer, index_site, layout)
   local origin = K.surface(home)
   if not (origin and home.portal and home.state == "dormant" and not home.room and cargo.valid(offer)) then return end
   local L = storage.legend
   local id = L.next_id
+  -- A foreign or detached surface must neither be reused nor block the
+  -- allocator for every other entrance. Commit the new cursor only on success.
+  while L.sites[id] or game.get_surface(PREFIX .. id) do id = id + 1 end
   local name = PREFIX .. id
-  if game.get_surface(name) then return end -- never reuse a foreign surface
   local half = kind.size / 2
   local radius = math.ceil((half + 12) / 32)
+  local room = {
+    id = id, parent = home.id, kind = kind.name, x = 0, y = 0, half = half,
+    chunks = { -radius, -radius, radius - 1, radius - 1 }, planned = game.tick,
+    seed = home.seed, state = "waiting", forced = home.forced, data = {}, found = {}, tags = {},
+    crew = {}, cargo = offer, clock = 0,
+  }
+  -- Reject impossible layouts before allocating a permanent surface. The
+  -- accepted tile/entity queues are reused after chunk generation settles.
+  if not layout(room, kind) then return end
   local with_enemies = enemies.enabled(origin)
   local surface = game.create_surface(name, {
     width = radius * 64, height = radius * 64, seed = home.seed,
@@ -118,12 +129,7 @@ function E.prepare(home, kind, offer, index_site)
   surface.always_day = true
   surface.show_clouds = false
   surface.localised_name = { "pd-expedition.hall", { "pd-legendary-name." .. kind.name }, home.id }
-  local room = {
-    id = id, parent = home.id, kind = kind.name, surface = surface.index, x = 0, y = 0, half = half,
-    chunks = { -radius, -radius, radius - 1, radius - 1 }, planned = game.tick,
-    seed = home.seed, state = "waiting", forced = home.forced, data = {}, found = {}, tags = {},
-    crew = {}, cargo = offer, clock = 0,
-  }
+  room.surface = surface.index
   L.next_id, L.wait_pending = id + 1, true
   -- A single table by reference, not a second balance. A deleted interior
   -- cannot take a confirmed, undelivered manifest away from the entrance.
@@ -196,7 +202,8 @@ end
 
 function E.enter(player, home, room)
   if not foot(player) then return end
-  if not (home and home.portal and room and home.room == room.id and room.parent == home.id
+  if not (home and home.portal and home.state ~= "lost" and not home.unavailable
+      and room and home.room == room.id and room.parent == home.id
       and home.surface == player.physical_surface_index and K.inside(home, player.physical_position, 10)
       and (room.state == "dormant" or room.state == "solved" or room.state == "ruined")) then return end
   local arrival = E.arrival(room)

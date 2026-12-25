@@ -6,6 +6,7 @@ local K = require("legendary.kit")
 local cargo = require("legendary.cargo")
 local relics = require("legendary.relics")
 local kinds = require("legendary.kinds")
+local notes = require("scripts.field-notes")
 local G = {}
 local WINDOW, BAR = "pd_expedition_briefing", "pd_expedition_bar"
 local function msg(key, ...) return { "pd-expedition." .. key, ... } end
@@ -64,19 +65,56 @@ local function stack_text(stack)
     " × ", stack.count }
 end
 
+local function item_list(stacks)
+  local items = { "" }
+  for i, stack in ipairs(stacks) do
+    if i > 1 then items[#items + 1] = ", " end
+    items[#items + 1] = stack_text(stack)
+  end
+  return items
+end
+
+local function quality_name(offer)
+  local q = prototypes.quality[offer.quality]
+  return q and q.localised_name or offer.quality
+end
+
+-- Only the winning row is shown on the receipt. It is the original quote,
+-- not an extra balance; the collect button still acts on the shared pending.
+local function oil_labels(body, offer, width)
+  local rows = offer.oil
+  if rows.earned then
+    if rows.earned == 1 then label(body, { "pd-oil.base" }, width)
+    else label(body, { "pd-oil.earned", quality_name(offer), item_list(rows[rows.earned]) }, width) end
+    return
+  end
+  label(body, { "pd-oil.terms" }, width, "caption_label")
+  if #rows[2] == 0 then label(body, { "pd-oil.unavailable" }, width); return end
+  label(body, { rows.reserve and "pd-oil.reserve" or "pd-oil.supply", quality_name(offer) }, width)
+  for n = 2, 4 do label(body, { "pd-oil.tier", n, item_list(rows[n]) }, width) end
+end
+
+local function hammer_label(body, offer, width)
+  local kit = offer.hammer
+  local text
+  if kit.earned == 0 then text = { "pd-legendary-hammer.base" }
+  elseif kit.earned then
+    text = { "pd-legendary-hammer.earned", kit.earned, quality_name(offer), item_list(kit.items) }
+  elseif #kit.items == 0 then text = { "pd-legendary-hammer.unavailable" }
+  else
+    text = { kit.reserve and "pd-legendary-hammer.reserve" or "pd-legendary-hammer.supply",
+      quality_name(offer), item_list(kit.items) }
+  end
+  label(body, text, width, "caption_label")
+end
+
 -- The picker owns only this label. Changing a pair must not rebuild the window,
 -- lose the scroll position or ask the force for another offer.
 local function show_kit(el, offer)
   local kit = cargo.recall(offer)
   if not kit then el.caption = msg("recall-pick"); return end
   if offer.recall_parts and not cargo.valid(offer) then el.caption = msg("recall-unavailable"); return end
-  local items = { "" }
-  for i, stack in ipairs(kit.items) do
-    if i > 1 then items[#items + 1] = ", " end
-    items[#items + 1] = stack_text(stack)
-  end
-  local q = prototypes.quality[offer.quality]
-  el.caption = msg(kit.reserve and "recall-reserve" or "recall-kit", q and q.localised_name or offer.quality, items)
+  el.caption = msg(kit.reserve and "recall-reserve" or "recall-kit", quality_name(offer), item_list(kit.items))
 end
 
 local function kit_label(body, offer, width)
@@ -126,6 +164,8 @@ local function view(p, home, room, inside, offer)
   if home.forced then label(body, msg("showcase"), width, "caption_label") end
   if home.state == "dormant" or room and room.replaying then
     label(body, kind.brief and kind.brief(room) or { "pd-expedition-goal." .. home.kind }, width, "caption_label")
+    local lesson = not home.forced and notes.lesson(p.force, home.kind)
+    if lesson then label(body, lesson, width) end
     if kind.lever then label(body, msg("levers"), width) end
     local anchor = relics.anchor_summary(p, room and room.surface)
     if anchor then label(body, anchor, width) end
@@ -135,8 +175,10 @@ local function view(p, home, room, inside, offer)
   if receipt and receipt.cargo and receipt.cargo.paid then
     local kit = receipt.cargo.recall
     if kit then label(body, msg(kit.earned and "recall-earned" or "recall-assault"), width, "caption_label") end
+    if receipt.cargo.oil then oil_labels(body, receipt.cargo, width) end
+    if receipt.cargo.hammer then hammer_label(body, receipt.cargo, width) end
     if cargo.can_claim(receipt, p) then
-      if kit then label(body, msg("on-hand"), width) end
+      if kit or receipt.cargo.oil or receipt.cargo.hammer then label(body, msg("on-hand"), width) end
       for _, stack in ipairs(receipt.cargo.pending) do
         local q = prototypes.quality[stack.quality]
         local line = { "", stack_text(stack), " · ", q and q.localised_name or stack.quality }
@@ -153,8 +195,10 @@ local function view(p, home, room, inside, offer)
   if home.unavailable or (room and room.state == "lost") then
     label(body, msg("unavailable"), width)
   elseif room then
-    if home.state == "dormant" and room.cargo and room.cargo.recall then
-      kit_label(body, room.cargo, width)
+    if home.state == "dormant" and room.cargo then
+      if room.cargo.recall then kit_label(body, room.cargo, width) end
+      if room.cargo.oil then oil_labels(body, room.cargo, width) end
+      if room.cargo.hammer then hammer_label(body, room.cargo, width) end
     end
     if waiting then
       label(body, msg("assembling"), width)
@@ -167,16 +211,32 @@ local function view(p, home, room, inside, offer)
         local picked = {}
         for i, enabled in ipairs(room.cargo.picked) do if enabled then picked[#picked + 1] = msg(cargo.categories[i]) end end
         label(body, msg("accepted", picked[1], picked[2]), width, "caption_label")
+        -- A late entrant sees the exact sealed terms, not a fresh roll from
+        -- their own force's research. Once paid, show only the balance above.
+        if room.state == "dormant" and room.cargo.packs then
+          for i, pack in ipairs(room.cargo.packs) do
+            if room.cargo.picked[i] then
+              label(body, { "", msg(cargo.categories[i]), " · ", quality_name(room.cargo), ": ", item_list(pack) }, width)
+            end
+          end
+        end
       end
       if not inside then action = "enter" end
     end
   elseif home.state == "dormant" then
     offer = offer or cargo.preview(home, kind, p.force)
-    if prototypes.item[offer.relic] then
-      label(body, msg("relic", prototypes.item[offer.relic].localised_name, offer.relic_count), width, "caption_label")
+    local relic = cargo.relic_item(offer)
+    if relic then
+      local count = offer.relic_count or (home.kind == "gates" and 4 or 1)
+      local caption = label(body, msg("relic", relic.localised_name, count), width, "caption_label")
+      caption.tooltip = relic.localised_description or ""
+    else
+      label(body, { "pd-hall.relic-missing" }, width, "caption_label")
     end
     choices(body, offer, width)
     if offer.recall_parts then kit = kit_label(body, offer, width) end
+    if offer.oil then oil_labels(body, offer, width) end
+    if offer.hammer then hammer_label(body, offer, width) end
     label(body, msg("contract"), width)
     action = "prepare"
   end
@@ -218,10 +278,11 @@ local function refresh(p)
   local home, room, inside
   if p.character and p.character.valid then home, room, inside = S.context(p) end
   local menu = L.menus and L.menus[p.index]
+  local receipt = home and home.cargo and home or room
   if menu then
     if not home or menu.home ~= home.id or menu.inside ~= inside or menu.force ~= p.force.index or not p.gui.screen[WINDOW] then close(p)
     elseif menu.state ~= home.state or menu.room ~= (room and room.id)
-        or home.cargo and menu.revision ~= home.cargo.revision
+        or receipt and receipt.cargo and menu.revision ~= receipt.cargo.revision
         or room and menu.replaying ~= room.replaying
         or menu.waiting and room and room.state ~= "waiting" and room.state ~= "building" then
       view(p, home, room, inside)
@@ -243,7 +304,6 @@ local function refresh(p)
       station.style.vertical_align = "center"
     end
   end
-  local receipt = home and home.cargo and home or room
   local owed = receipt and cargo.can_claim(receipt, p)
   if owed and not bar.claim then
     bar.add({ type = "button", name = "claim", caption = msg("collect"), tags = { pd_expedition = "claim" } })
@@ -324,8 +384,10 @@ function G.click(event)
   elseif action == "prepare" and not room and offer and not inside and cargo.valid(offer) then
     local new_room = S.prepare(home, offer)
     if new_room then view(p, home, new_room, false) else p.print(msg("unavailable")); close(p) end
-  elseif action == "collect" and home.cargo then
-    cargo.collect(home, p)
+  elseif action == "collect" then
+    -- Older rooms may own the only receipt. Resolve it exactly as the
+    -- displayed balance and the top-bar claim do, never from menu.offer.
+    cargo.collect(home.cargo and home or room, p)
     view(p, home, room, inside)
   elseif action == "enter" and not inside and room then
     if E.enter(p, home, room) then close(p); refresh(p) end
@@ -334,11 +396,107 @@ function G.click(event)
   end
 end
 
+-- A read-only view over the same receipts as the local panel, never a remote
+-- claim. Do not copy balances into storage or add a per-tick journal scan.
+local PAGE_SIZE = 4
+local function progress(home, sites)
+  if home.state == "solved" then return "complete" end
+  if home.state == "ruined" then return "failed" end
+  local room = sites[home.room]
+  if home.unavailable or home.room and (not room or room.state == "lost") then return "unavailable" end
+  if not room then return "found" end
+  if room.state == "waiting" or room.state == "building" then return "building" end
+  return room.entered and "started" or "prepared"
+end
+
+-- A deleted entrance has no spatial index or GUI. Never chart it again or
+-- issue a second receipt. The original spot (or the team's spawn if its
+-- entire surface vanished) is the only physical recovery point.
+local function recovery(home, sites, player)
+  if not (home and home.portal and home.state == "lost") then return end
+  local receipt = home.cargo and home or sites[home.room]
+  -- Unlike a physical chest, the command can be addressed by guessing an ID.
+  -- Never extend the abandoned-force fallback to remote receipt lookup.
+  if not (cargo.owed(receipt) and receipt.cargo.teams[player.force.index]) then return end
+  local surface = K.surface(home)
+  if surface then return surface, home, receipt end
+  surface = game.get_surface("nauvis")
+  if surface then return surface, player.force.get_spawn_position(surface), receipt end
+end
+
+function G.journal(player, page)
+  local sites = storage.legend and storage.legend.sites or {}
+  local force, count, due = player.force.index, 0, 0
+  local rows = {}
+  for _, home in pairs(sites) do
+    local found = home.found and home.found[force]
+    if found and home.portal and not home.forced and not home.parent then
+      local surface, at
+      if home.state == "lost" then surface, at = recovery(home, sites, player)
+      else surface = K.surface(home) end
+      if surface and surface.valid then
+        local receipt = home.cargo and home or sites[home.room]
+        local claim = cargo.can_claim(receipt, player)
+        count = count + 1
+        if claim then due = due + 1 end
+        if page then rows[count] = { home = home, receipt = receipt, surface = surface.name, claim = claim, found = found, recovery = at } end
+      end
+    end
+  end
+  if not page then
+    if count > 0 then player.print(msg("journal-hint", count, due)) end
+    return
+  end
+  if count == 0 then player.print(msg("journal-empty")); return end
+  table.sort(rows, function(a, b)
+    if a.claim ~= b.claim then return a.claim end
+    if a.found ~= b.found then return a.found > b.found end
+    return a.home.id < b.home.id
+  end)
+  local pages = math.ceil(count / PAGE_SIZE)
+  page = math.max(1, math.min(page, pages))
+  player.print(msg("journal-page", page, pages, due))
+  for i = (page - 1) * PAGE_SIZE + 1, math.min(page * PAGE_SIZE, count) do
+    local row = rows[i]
+    local home = row.home
+    local at = row.recovery or home
+    local gps = string.format("[gps=%d,%d,%s]", math.floor(at.x), math.floor(at.y), row.surface)
+    local status = row.recovery and msg("journal-recovery", home.id) or msg("journal-" .. progress(home, sites))
+    local line = { "", S.caption(home), " ", gps, " · ", status }
+    if row.claim then
+      local total = 0
+      local pending = row.receipt.cargo.pending
+      for _, stack in ipairs(pending) do total = total + stack.count end
+      line[#line + 1] = msg("journal-due", total, #pending)
+    end
+    if home.result then line[#line + 1] = { "", "\n", home.result } end
+    local lesson = notes.lesson(player.force, home.kind)
+    if lesson and home.state == "dormant" and not home.unavailable then
+      line[#line + 1] = { "", "\n", lesson }
+    end
+    local room = sites[home.room]
+    if room and room.record then
+      line[#line + 1] = { "", "\n", msg("record", K.clock(room.record.ticks), room.record.name) }
+    end
+    player.print(line)
+  end
+end
+
 -- A fallback for players who hide the top HUD. Still checks the physical
 -- position and character; never acts on the surface of a remote camera.
 function G.command(command)
   local p = command.player_index and game.get_player(command.player_index)
   if not (p and p.character and p.character.valid) then return end
+  local id = command.parameter and command.parameter:match("^%s*recover%s+(%d+)%s*$")
+  if id then
+    local sites = storage.legend and storage.legend.sites or {}
+    local surface, at, receipt = recovery(sites[tonumber(id)], sites, p)
+    if surface and surface.index == p.physical_surface_index and K.dist(at, p.physical_position) <= 14
+        and p.controller_type == defines.controllers.character and not p.physical_vehicle then
+      cargo.collect(receipt, p)
+    else p.print(msg("recovery-denied")) end
+    return
+  end
   local room = E.room(p.physical_surface_index)
   if room and command.parameter == "exit" then E.leave(p, room)
   elseif not G.open(p) then p.print(msg("nearby")) end

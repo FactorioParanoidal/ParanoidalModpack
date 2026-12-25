@@ -11,12 +11,16 @@ local SIETCH = 12
 local THUMPERS = { { -50, 40 }, { 45, 45 }, { -55, -35 }, { 50, -40 }, { 0, 60 } }
 local VEIN = { "infinite-angels-ore1", "infinite-angels-ore3", "infinite-angels-ore5", "infinite-angels-ore6", "infinite-coal" }
 
+local function scatter(plan)
+  plan:scatter({ "big-sand-rock", "big-sand-rock", "huge-rock" }, 70, { force = "neutral" }, { -78, -78, 77, 77 })
+end
+
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
   local sand = { "sand-1", "sand-2", "sand-3", "sand-2" }
   plan:fill(function() return rng.pick(sand) end, -80, -80, 79, 79)
   for _ = 1, 26 do plan:disc("red-desert-1", rng.next(-70, 70), rng.next(-70, 70), rng.next(3, 9), 0.7) end
-  plan:scatter({ "big-sand-rock", "big-sand-rock", "huge-rock" }, 70, { force = "neutral" }, { -78, -78, 77, 77 })
+  if not site.parent then scatter(plan) end
   -- the sietch: a ring of huge rocks with one gap, a stone floor and the reward
   plan:disc("rough-stone-path", 0, 0, SIETCH + 2)
   for i = 0, 35 do
@@ -33,6 +37,11 @@ function KIND.layout(plan, site)
   for i, t in ipairs(THUMPERS) do
     plan:lever("thumper-" .. i, t[1], t[2])
     d.thumpers[i] = { x = t[1] + 0.5, y = t[2] + 0.5, used = false }
+  end
+  if site.parent then
+    plan:reserve(-9, -7, 8, 8)
+    plan:reserve(-2, 9, 1, 16)
+    scatter(plan)
   end
   -- decorations last: they take tiles
   plan:sprinkle({ "big-biter-corpse", "medium-biter-corpse", "behemoth-biter-corpse" }, 60)
@@ -134,8 +143,60 @@ function KIND.lever(site, key, player, entity, K)
   K.circle(site, pos, 4.5, { 0.9, 0.6, 0.2, 0.35 }, 120, true)
 end
 
+function KIND.hud(site, player, flow, K)
+  local d, now = site.data, K.now(site)
+  local meter = math.floor(d.meter[player.index] or 0)
+  if d.lure_until and now < d.lure_until then
+    K.station(flow, { "pd-hall.dune-lure", K.clock(d.lure_until - now), meter })
+  else K.station(flow, { "pd-hall.dune-meter", meter }) end
+end
+
+-- A 9x9 drill must not have to accept two different acids. Keep the two
+-- ore pairs on opposite sides, with the dry coal seam by the southern gap.
+local PATCHES = {
+  { x = -9, y = -7, w = 7, h = 8, names = { VEIN[1], VEIN[2] } },
+  { x = 2, y = -7, w = 7, h = 8, names = { VEIN[3], VEIN[4] } },
+  { x = -2, y = 5, w = 4, h = 4, names = { VEIN[5] } },
+}
+
+local function seams(site, surface)
+  local total = 0
+  site.data.seams = {}
+  for i, patch in ipairs(PATCHES) do
+    local names, fluid = {}, nil
+    for _, name in ipairs(patch.names) do
+      local proto = prototypes.entity[name]
+      if proto and proto.type == "resource" and proto.infinite_resource then
+        local needs = proto.mineable_properties.required_fluid
+        if #names == 0 or needs == fluid then names[#names+1], fluid = name, needs end
+      end
+    end
+    local placed = 0
+    if #names > 0 then
+      for n = 0, patch.w * patch.h - 1 do
+        local x, y = patch.x + n % patch.w, patch.y + math.floor(n / patch.w)
+        local ore = surface.create_entity({ name = names[n % #names + 1], amount = 600000,
+          position = { site.x + x + 0.5, site.y + y + 0.5 }, enable_tree_removal = false, snap_to_tile_center = true })
+        if ore and ore.valid then placed = placed + 1 end
+      end
+    end
+    if placed > 0 then
+      site.data.seams[i] = { fluid = fluid, count = placed }
+      total = total + placed
+    end
+  end
+  site.result = total > 0 and { "pd-hall.dune-freight", total } or { "pd-hall.dune-none" }
+end
+
 function KIND.step(site, p, K)
-  if p.rx > -3 and p.rx < 3 and p.ry > -3 and p.ry < 3 then K.solve(site, p.player) end
+  if p.rx > -3 and p.rx < 3 and p.ry > -3 and p.ry < 3 then
+    if site.parent and not site.data.seams then
+      local surface = K.surface(site)
+      if not surface then return end
+      seams(site, surface)
+    end
+    K.solve(site, p.player)
+  end
 end
 
 function KIND.sleep(site)
@@ -155,6 +216,19 @@ function KIND.solved(site, K)
   d.worms, d.strikes = nil, nil
   local surface = K.surface(site)
   if not surface then return end
+  if site.parent then
+    if not d.seams then seams(site, surface) end
+    for i, patch in ipairs(PATCHES) do
+      local seam = d.seams[i]
+      if seam then
+        local fluid = seam.fluid and prototypes.fluid[seam.fluid]
+        local need = fluid and fluid.localised_name or seam.fluid or { "pd-hall.dune-dry" }
+        K.text(site, K.abs(site, patch.x + patch.w / 2, patch.y - 0.8), need, { 1, 0.85, 0.4 }, 0.9, nil, true)
+      end
+    end
+    K.say(site, site.result)
+    return
+  end
   local k = 0
   for x = -8, 7 do
     for y = 4, 11 do

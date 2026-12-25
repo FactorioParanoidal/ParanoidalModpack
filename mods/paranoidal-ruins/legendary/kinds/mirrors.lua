@@ -14,7 +14,9 @@ local function reflect(kind, dx, dy)
 end
 
 -- Traces the beam; returns segments (relative points) and whether it reached the receiver.
-local function trace(d)
+local function turn(m) return m.kind == "/" and "\\" or "/" end
+
+local function trace(d, turning)
   local pts = { { G0 - 2.5, G0 + CELL * d.row + 2.5 } }
   local i, j, dx, dy = 0, d.row, 1, 0
   local steps = 0
@@ -30,12 +32,12 @@ local function trace(d)
     if d.blocks[i .. "," .. j] then
       local cx, cy = center(i, j)
       pts[#pts + 1] = { cx - dx * 2, cy - dy * 2 }
-      return pts, false
+      return pts, false, { cx, cy }
     end
     if m then
       local cx, cy = center(i, j)
       pts[#pts + 1] = { cx, cy }
-      dx, dy = reflect(m.kind, dx, dy)
+      dx, dy = reflect(m == turning and turn(m) or m.kind, dx, dy)
     end
     i, j = i + dx, j + dy
   end
@@ -160,11 +162,20 @@ local function draw_mirror(site, K, m)
     color = { 0.7, 0.9, 1, 0.9 }, width = 4, draw_on_ground = true })
 end
 
+local function clear_preview(d)
+  if not d.preview then return end
+  for _, line in ipairs(d.preview.lines) do if line.valid then line.destroy() end end
+  d.preview = nil
+end
+
 local function redraw_beam(site, K)
   local d = site.data
   for _, r in pairs(d.beam or {}) do if r.valid then r.destroy() end end
-  local pts, hit = trace(d)
+  local pts, hit, block = trace(d)
   d.beam, d.segments = {}, {}
+  if site.parent and block then
+    d.beam[1] = K.text(site, K.abs(site, block[1], block[2] - 1.6), { "pd-hall.mirror-shade" }, { 1, 0.9, 0.4 }, 1)
+  end
   for n = 1, #pts - 1 do
     local a, b = pts[n], pts[n + 1]
     d.beam[#d.beam + 1] = rendering.draw_line({ surface = site.surface, from = K.abs(site, a[1], a[2]), to = K.abs(site, b[1], b[2]),
@@ -180,21 +191,6 @@ function KIND.built(site, K)
   K.text(site, K.abs(site, 0, 30.5), { "pd-legendary-mirrors.sign" }, { 0.8, 0.9, 1 }, 1.3, nil, true)
 end
 
-function KIND.lever(site, key, player, entity, K)
-  local k = key:match("^m:(.+)$")
-  local d = site.data
-  local m = k and d.mirrors[k]
-  if not m then return end
-  m.kind = m.kind == "/" and "\\" or "/"
-  local cx, cy = center(m.i, m.j)
-  K.relever(site, key, math.floor(cx) + 0.5, math.floor(cy) + 0.5)
-  draw_mirror(site, K, m)
-  if redraw_beam(site, K) then
-    K.say(site, { "pd-legendary-mirrors.lit" })
-    K.solve(site, player)
-  end
-end
-
 local function seg_distance_squared(px, py, s)
   local ax, ay, bx, by = s[1], s[2], s[3], s[4]
   local vx, vy = bx - ax, by - ay
@@ -204,31 +200,85 @@ local function seg_distance_squared(px, py, s)
   return (px - qx) ^ 2 + (py - qy) ^ 2
 end
 
+local function danger(segments, x, y)
+  for _, s in ipairs(segments) do
+    if seg_distance_squared(x, y, s) < 0.7 ^ 2 then return true end
+  end
+  return false
+end
+
+function KIND.lever(site, key, player, entity, K)
+  local k = key:match("^m:(.+)$")
+  local d = site.data
+  local m = k and d.mirrors[k]
+  if not m then return end
+  local cx, cy = center(m.i, m.j)
+  K.relever(site, key, cx, cy)
+  if site.parent then
+    local now, preview = K.now(site), d.preview
+    local confirmed = preview and preview.k == k and preview.owner == player.index and now < preview.until_tick
+    clear_preview(d)
+    if not confirmed then
+      -- One shared preview. A different turn/player invalidates confirmation;
+      -- the red beam and its damage stay untouched until the second pull.
+      local points, _, blocker = trace(d, m)
+      local sky = { 0.25, 0.92, 1 }
+      preview = { k = k, owner = player.index, until_tick = now + 600, lines = {}, segments = {} }
+      d.preview = preview
+      for n = 1, #points - 1 do
+        local a, b = points[n], points[n + 1]
+        preview.segments[n] = { a[1], a[2], b[1], b[2] }
+        preview.lines[n] = K.line(site, K.abs(site, a[1], a[2]), K.abs(site, b[1], b[2]), sky, nil, 4, 0.6)
+      end
+      preview.lines[#preview.lines+1] = K.text(site, K.abs(site, cx, cy-1.6),
+        { "pd-hall.mirror-turn", turn(m) }, sky, 1.2)
+      if blocker then
+        preview.lines[#preview.lines+1] = K.circle(site, K.abs(site, blocker[1], blocker[2]), 1.4, sky, nil, false)
+      end
+      return
+    end
+  end
+  m.kind = turn(m)
+  draw_mirror(site, K, m)
+  if redraw_beam(site, K) then
+    K.say(site, { "pd-legendary-mirrors.lit" })
+    K.solve(site, player)
+  end
+end
+
+function KIND.hud(site, player, flow, K)
+  local p = site.data.preview
+  if not p then K.station(flow, { "pd-hall.mirror-first" }); return end
+  local exposed = danger(p.segments, K.rel(site, player.physical_position))
+  local key = exposed and "danger" or player.index == p.owner and "confirm" or "watch"
+  K.station(flow, { "pd-hall.mirror-" .. key, K.clock(p.until_tick - K.now(site)) })
+end
+
+function KIND.sleep(site) clear_preview(site.data) end
+
 function KIND.tick(site, ctx, K)
   local d = site.data
+  if d.preview and ctx.tick >= d.preview.until_tick then clear_preview(d) end
   for _, p in ipairs(ctx.players) do
-    if p.inside then
-      for _, s in ipairs(d.segments or {}) do
-        if seg_distance_squared(p.rx, p.ry, s) < 0.7 ^ 2 then
-          K.damage(p.char, 18, "laser")
-          K.stick(site, p.char, "fire-sticker")
-          break
-        end
-      end
+    if p.inside and danger(d.segments or {}, p.rx, p.ry) then
+      K.damage(p.char, 18, "laser")
+      K.stick(site, p.char, "fire-sticker")
     end
   end
 end
 
 function KIND.solved(site, K)
+  clear_preview(site.data)
   for _, r in pairs(site.data.beam or {}) do if r.valid then r.destroy() end end
   site.data.beam, site.data.segments = nil, nil
-end
-
-function KIND.lost(site)
-  KIND.solved(site)
-  for _, mirror in pairs(site.data.mirrors or {}) do
-    if mirror.render and mirror.render.valid then mirror.render.destroy() end
+  if site.parent or site.state == "lost" then
+    for _, mirror in pairs(site.data.mirrors or {}) do
+      if mirror.render and mirror.render.valid then mirror.render.destroy() end
+      mirror.render = nil
+    end
   end
 end
+
+KIND.lost = KIND.solved
 
 return KIND

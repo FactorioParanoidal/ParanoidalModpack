@@ -76,7 +76,19 @@ function KIND.built(site, K)
     -- saved before tracking was introduced retain their original code.
     if clue.tracked then
       local key = "clue-" .. hall
-      d.secret[hall] = #K.list(site, key)
+      local objects = K.list(site, key)
+      d.secret[hall] = #objects
+      if site.parent then
+        -- Mark actual witnesses, not attempted placements. The same shape in
+        -- the yard, and lookalikes of a different type, do not bear a seal.
+        for _, object in ipairs(objects) do
+          K.text(site, { x = object.position.x, y = object.position.y - 0.8 }, ROMAN[rune],
+            { 1, 0.85, 0.4 }, 0.9, nil, true)
+        end
+        local o = HALLS[clue.hall]
+        K.ground_text(site, K.abs(site, o[1] + 6, o[2] + 1.5), { "pd-hall.crypt-room", ROMAN[rune] },
+          { 1, 0.85, 0.4 }, 1.2, true)
+      end
       if site.lists then site.lists[key] = nil end
     end
     local tablet = K.get(site, "tablet-" .. rune)
@@ -103,12 +115,12 @@ function KIND.hud(site, player, flow, K)
   local d = site.data
   local i = not d.open and beside(site, player)
   K.station(flow, "I: " .. d.code[1] .. "   II: " .. d.code[2] .. "   III: " .. d.code[3] .. "   IV: " .. d.code[4],
-    i and "reverse", i and (ROMAN[i] .. "  -1"))
+    i and "reverse-" .. i, i and (ROMAN[i] .. "  -1"), { "pd-hall.crypt-turn" })
 end
 
 function KIND.action(site, player, action, K)
   local i = beside(site, player)
-  if action == "reverse" and i and not site.data.open then
+  if i and action == "reverse-" .. i and not site.data.open then
     site.data.code[i] = (site.data.code[i] + 9) % 10
     dial_label(site, K, i)
   end
@@ -116,8 +128,9 @@ end
 
 function KIND.lever(site, key, player, entity, K)
   local d = site.data
+  if site.parent and d.open then return end
   local i = tonumber(key:match("^dial%-(%d)$"))
-  if i then
+  if DIALS[i] then
     d.code[i] = (d.code[i] + 1) % 10
     K.relever(site, key, DIALS[i] + 0.5, 10.5)
     dial_label(site, K, i)

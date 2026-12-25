@@ -187,20 +187,22 @@ local function minotaur_tick(site, ctx, K)
   local mpos = unit.position
   local mrx, mry = mpos.x - site.x, mpos.y - site.y
   d.last = d.last or {}
-  local target, target_p
+  local target, target_p, best
   for _, p in ipairs(ctx.players) do
     local id = p.player.index
     if d.hunt and id == d.hunt.player then target_p = p end
     local last = d.last[id]
-    local moved = last and last.tick == ctx.tick - C.TICK_INTERVAL
-      and ((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2) > 0.04
+    local sampled = last and last.tick == ctx.tick - C.TICK_INTERVAL
+    local moved = sampled and ((p.pos.x - last.x) ^ 2 + (p.pos.y - last.y) ^ 2) > 0.04
+    p.sampled = sampled
     last = last or {}
     last.x, last.y, last.tick = p.pos.x, p.pos.y, ctx.tick
     d.last[id] = last
     p.moved = moved
-    local close = ((p.pos.x - mpos.x) ^ 2 + (p.pos.y - mpos.y) ^ 2) < 30 * 30
-    if not d.hunt and moved and close and p.inside and ctx.tick >= (d.calm_until or 0) then
-      target = p
+    local distance = (p.pos.x - mpos.x) ^ 2 + (p.pos.y - mpos.y) ^ 2
+    if not d.hunt and moved and distance < 30 * 30 and p.inside and ctx.tick >= (d.calm_until or 0)
+        and (not site.parent or not best or distance < best or distance == best and id < target.player.index) then
+      target, best = p, distance
     end
   end
   if target then
@@ -212,8 +214,11 @@ local function minotaur_tick(site, ctx, K)
     return
   end
   if d.hunt then
-    local far = not target_p or ((target_p.pos.x - mpos.x) ^ 2 + (target_p.pos.y - mpos.y) ^ 2) > 45 * 45
-    if target_p and not target_p.moved then d.hunt.still = d.hunt.still + 6 elseif target_p then d.hunt.still = 0 end
+    local far = not target_p or site.parent and not target_p.inside
+      or ((target_p.pos.x - mpos.x) ^ 2 + (target_p.pos.y - mpos.y) ^ 2) > 45 * 45
+    if target_p and (not site.parent or target_p.sampled) then
+      d.hunt.still = target_p.moved and 0 or d.hunt.still + C.TICK_INTERVAL
+    end
     if far or d.hunt.still >= 120 then
       if target_p and not far then target_p.player.print({ "pd-legendary-labyrinth.lost" }) end
       d.hunt = nil
@@ -305,8 +310,16 @@ local function swap(site, K, surface, opening, closing)
   end
   local x, y = site.x + opening.x, site.y + opening.y
   local area = { { x + 0.1, y + 0.1 }, { x + 2 * opening.dx + 0.9, y + 2 * opening.dy + 0.9 } }
+  local removed = {}
   for _, wall in pairs(surface.find_entities_filtered({ area = area, name = C.WALL, force = C.FORCE })) do
-    wall.destroy()
+    local at = wall.position
+    if wall.destroy() then removed[#removed + 1] = at
+    elseif site.parent then
+      -- Never cut the existing path if its replacement did not open.
+      for _, w in ipairs(placed) do w.destroy() end
+      for _, pos in ipairs(removed) do K.place(site, C.WALL, pos.x-site.x, pos.y-site.y, WALL) end
+      return false
+    end
   end
   site.data.open[opening.edge], site.data.open[closing.edge] = true, nil
   mark_segment(site, K, opening, nil)
@@ -364,12 +377,35 @@ function KIND.tick(site, ctx, K)
   ballista_tick(site, ctx, K)
 end
 
-function KIND.sleep(site)
+function KIND.hud(site, player, flow, K)
+  local d = site.data
+  local now, unit = K.now(site), K.get(site, "minotaur")
+  local risk
+  if d.door_open then risk = { "pd-hall.maze-door" }
+  elseif d.hunt and d.hunt.player == player.index then
+    risk = { "pd-hall.maze-still", K.clock(120 - d.hunt.still) }
+  elseif d.hunt then risk = { "pd-hall.maze-lured" }
+  elseif unit and now >= (d.calm_until or 0) and K.dist(unit.position, player.physical_position) < 30 then
+    risk = { "pd-hall.maze-near" }
+  else risk = { "pd-hall.maze-clear" } end
+  if d.next_shift then risk = { "pd-hall.maze-status", risk, K.clock(d.next_shift - now) } end
+  K.station(flow, risk)
+end
+
+function KIND.sleep(site, K)
   if not site.parent then return end
   local d = site.data
   -- A returning player must see the targeting beam and the shift warning.
   for _, b in ipairs(d.ballistas) do b.aim = nil end
   d.last, d.warned = nil, false
+  -- A departed character is not an attack target on the next visit.
+  if d.hunt then
+    local unit = site.ents and site.ents.minotaur
+    if unit and unit.valid then
+      K.go(unit, unit.position, defines.distraction.none)
+    end
+    d.hunt, d.mode, d.next_roam = nil, "roam", 0
+  end
 end
 
 function KIND.lever(site, key, player, entity, K)
@@ -384,6 +420,7 @@ function KIND.lever(site, key, player, entity, K)
   local unit = site.ents and site.ents.minotaur
   if unit and unit.valid and player and player.character then
     d.hunt = { player = player.index, still = -120 }
+    if site.parent then player.print({ "pd-hall.maze-lever" }) end
     d.mode = "hunt"
     K.attack(unit, player.character)
   end

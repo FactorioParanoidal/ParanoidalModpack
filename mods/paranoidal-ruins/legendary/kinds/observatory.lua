@@ -8,6 +8,9 @@ local KIND = { name = "observatory", tier = "citadel", size = 128, weight = 1, r
 
 local ISLAND, MOAT = 38, 50
 local ENDS = { { 0, -58 }, { 58, 0 }, { 0, 57 }, { -58, 0 } }
+local function msg(key, ...) return { "pd-hall.scope-" .. key, ... } end
+local function flank(site, wave) return ((site.seed or 0) + wave - 1) % #ENDS + 1 end
+local function side(i) return msg("side-" .. i) end
 local WAVE_UNITS = { "medium-biter", "medium-spitter", "big-biter", "big-spitter", "behemoth-biter" }
 
 KIND.allow_build = function(name, type)
@@ -34,6 +37,11 @@ function KIND.layout(plan, site)
 end
 
 function KIND.built(site, K)
+  if site.parent then
+    for i, e in ipairs(ENDS) do
+      K.ground_text(site, K.abs(site, e[1] * 0.75, e[2] * 0.75), side(i), { 1, 0.86, 0.5 }, 1.25, true)
+    end
+  end
   K.text(site, K.abs(site, 3.5, 1.8), { "pd-legendary-observatory.attune" }, { 0.7, 0.8, 1 }, 1.1, nil, true)
   K.text(site, K.abs(site, 0.5, 60), { "pd-legendary-observatory.sign" }, { 0.7, 0.8, 1 }, 1.5, nil, true)
 end
@@ -47,7 +55,7 @@ local function stop_ritual(site, K, message)
 end
 
 function KIND.lever(site, key, player, entity, K)
-  if key ~= "attune" then return end
+  if key ~= "attune" or site.data.ritual then return end
   local d = site.data
   local scope = K.get(site, "telescope")
   if not scope or not player then
@@ -94,8 +102,13 @@ function KIND.tick(site, ctx, K)
     local size = math.min(9, 2 + math.floor(r.wave * 0.6))
     local tier = math.min(#WAVE_UNITS, 1 + math.floor(r.wave / 4))
     if #K.list(site, "wave") > 120 then size = 0 end
-    for _, e in ipairs(ENDS) do
-      for _ = 1, size do
+    -- Keep the same total strength. Borrow one attacker from each other
+    -- causeway for the advertised flank, rotating it clockwise each wave.
+    local main = site.parent and flank(site, r.wave)
+    for i, e in ipairs(ENDS) do
+      local amount = size
+      if main and size > 0 then amount = size + (i == main and 3 or -1) end
+      for _ = 1, amount do
         local name = WAVE_UNITS[math.random(1, tier)]
         local u = K.spawn(site, name, K.abs(site, e[1] + math.random(-2, 2), e[2] + math.random(-2, 2)), C.boss_tier(1 + math.floor(r.wave / 3)))
         if u then
@@ -106,6 +119,17 @@ function KIND.tick(site, ctx, K)
         end
       end
     end
+  end
+end
+
+function KIND.hud(site, _, flow, K)
+  local d, now = site.data, K.now(site)
+  local r = d.ritual
+  if d.rebuild_at then K.station(flow, msg("rebuild", K.clock(d.rebuild_at - now)))
+  elseif not r then K.station(flow, msg("first", side(flank(site, 1))))
+  elseif r.next_wave >= r.ends then K.station(flow, msg("hold", K.clock(r.ends - now)))
+  else
+    K.station(flow, msg("wave", side(flank(site, r.wave + 1)), K.clock(r.next_wave - now), K.clock(r.ends - now)))
   end
 end
 

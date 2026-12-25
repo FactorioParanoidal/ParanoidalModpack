@@ -119,7 +119,7 @@ local function signal(site, i)
   local d = site.data
   local at = tank(i)
   local state = d.tanks[i] or "ready"
-  local colour = state == "saved" and SAFE or state == "lost" and HOT or COLD
+  local colour = state == "saved" and SAFE or state == "ready" and COLD or HOT
   local label = d.indicators[i]
   if label.valid then label.color, label.text = colour, msg(state, i) end
   if d.branches[i].valid then d.branches[i].color = colour end
@@ -300,16 +300,20 @@ local function settle(site, player)
     K.say(site, msg("failed"))
     return
   end
-  site.sections, site.result = sections, msg("score", n)
-  d.extra_stacks = 2*(n-1)
+  -- Keep the four verdicts visible at the entrance, even if the hall goes
+  -- away. An old shift may only know "lost"; do not infer how it happened.
+  site.sections, d.next = sections, nil
+  site.result = { "", msg("score", n), "\n", msg(d.tanks[1], 1), " · ", msg(d.tanks[2], 2),
+    "\n", msg(d.tanks[3], 3), " · ", msg(d.tanks[4], 4) }
+  if not site.cargo.oil then d.extra_stacks = 2*(n-1) end -- pre-update contracts
   if n == 4 and d.phase == "vent" then K.feat(site, "oilfield-dry", player) end
   K.say(site, site.result)
   K.solve(site, player)
 end
 
-local function lose(site, i)
+local function lose(site, i, reason)
   local d = site.data
-  d.tanks[i] = "lost"
+  d.tanks[i] = reason
   K.explode(site, tank(i), 5, 100, "massive-explosion")
   signal(site, i)
 end
@@ -334,7 +338,7 @@ function H.action(site, player, action)
   elseif d.phase == "relief" then
     local i = tonumber(action:match("^save([1-4])$"))
     if action == "dump" and linked(d) then
-      lose(site, 1)
+      lose(site, 1, "dumped")
       d.tanks[2] = "saved"
       signal(site, 2)
     elseif i and d.cut > 0 and not d.tanks[i] then
@@ -353,7 +357,7 @@ function H.tick(site, ctx)
     d.next = ctx.tick+K.ticks(12)
     if d.approaches > 0 then advance(site, ctx.tick, false) end
   elseif d.phase == "relief" then
-    if not d.tanks[d.slot] then lose(site, d.slot) end
+    if not d.tanks[d.slot] then lose(site, d.slot, "burned") end
     d.slot, d.next = d.slot+1, ctx.tick+K.ticks(6)
     settle(site, ctx.players[1] and ctx.players[1].player)
   elseif d.phase == "vent" then
@@ -365,7 +369,7 @@ end
 function H.solved(site)
   for i = 1, 4 do
     local at = tank(i)
-    K.text(site, { at.x, at.y-3 }, msg(site.sections[i] and "saved" or "lost", i), site.sections[i] and SAFE or HOT, 1, nil, true)
+    K.text(site, { at.x, at.y-3 }, msg(site.data.tanks[i], i), site.sections[i] and SAFE or HOT, 1, nil, true)
     if site.sections[i] then K.light(site, at, 2, SAFE, true) end
   end
 end
@@ -381,14 +385,23 @@ function H.hud(site, _, flow)
   elseif d.phase == "vent" then K.station(flow, msg("venting"))
   elseif d.phase == "failed" then K.station(flow, msg("lost-all"), "retry", msg("retry"))
   elseif d.phase == "relief" then
-    K.station(flow, msg("left", d.cut, d.slot, K.clock(d.next-K.now(site))), linked(d) and "dump", msg("dump"), msg("linked"))
+    -- The front still crosses isolated tanks. Count down to the next tank
+    -- actually in danger rather than asking the player to rescue a safe one.
+    local slot = d.slot
+    while d.tanks[slot] do slot = slot + 1 end
+    local deadline = d.next + (slot - d.slot) * K.ticks(6)
+    local pair = linked(d)
+    K.station(flow, msg("left", d.cut, slot, K.clock(deadline-K.now(site))),
+      pair and "dump", msg("dump"), pair and msg("linked"))
     for i = 1, 4 do
       local name = "tank" .. i
       local button = flow[name] or flow.add({ type = "button", name = name, tags = { pd_expedition = "act:save" .. i } })
       button.style.width = 46
-      button.caption = (d.tanks[i] == "saved" and "+" or d.tanks[i] == "lost" and "X" or "") .. i
-      button.enabled = not d.tanks[i] and d.cut > 0 and (i > 2 or not linked(d))
-      button.tooltip = i <= 2 and linked(d) and msg("linked") or msg("isolate", i)
+      local state = d.tanks[i]
+      button.caption = (state == "saved" and "+" or state and "X" or "") .. i
+      button.enabled = not state and d.cut > 0 and (i > 2 or not pair)
+      button.tooltip = state and msg(state, i) or i <= 2 and pair and msg("linked")
+        or d.cut == 0 and msg("empty") or msg("isolate", i)
     end
   end
 end

@@ -20,33 +20,126 @@ local function add(out, name, count, quality)
   if usable(name) then out[#out + 1] = { name = name, count = count, quality = quality } end
 end
 
--- Use complete families, not a highest suffix search: a belt without its matching
--- undergrounds is a particularly poor prize on a modded map.
-local function belts(force, rng)
-  local options = { "", "fast-", "express-", "bob-turbo-", "bob-ultimate-" }
-  local best = 1
-  for i, prefix in ipairs(options) do
-    if knows(force, prefix .. "transport-belt") then best = i end
+-- A mod can keep a recipe ID but replace its output.
+local function known_product(force, name)
+  if not knows(force, name) then return false end
+  for _, product in ipairs(force.recipes[name].products) do
+    if product.type == "item" and product.name == name then return true end
   end
-  for i = math.min(#options, best + 1), 1, -1 do
-    local prefix = options[i]
-    if usable(prefix .. "transport-belt") and usable(prefix .. "underground-belt") and usable(prefix .. "splitter") then
-      return prefix, best, rng.next(2, 4) * 8
+  return false
+end
+
+-- The actual 2.1 line starts below yellow, and uses turbo- (not bob-turbo-).
+-- Aliases are peers, not additional quality steps. Only quote one step ahead.
+local SERIES = { [0] = { "bob-basic-" }, { "" }, { "fast-" }, { "express-" },
+  { "turbo-", "bob-turbo-" }, { "bob-ultimate-" } }
+
+local function complete(prefix)
+  local belt
+  for _, suffix in ipairs({ "transport-belt", "underground-belt", "splitter" }) do
+    local name = prefix .. suffix
+    local e = usable(name) and prototypes.item[name].place_result
+    if not e or e.type ~= suffix then return false end
+    if belt and e.belt_speed ~= belt.belt_speed then return false end
+    if suffix == "transport-belt" then belt = e
+    elseif suffix == "underground-belt" and belt.related_underground_belt
+        and belt.related_underground_belt.name ~= e.name then return false end
+  end
+  return true
+end
+
+local function belts(force, rng)
+  local best = 0
+  for i = 1, #SERIES do
+    for _, prefix in ipairs(SERIES[i]) do
+      if known_product(force, prefix .. "transport-belt") then best = i end
     end
   end
-  return nil, best, 0
+  local rank = math.max(1, best)
+  for i = math.min(#SERIES, best + 1), 0, -1 do
+    for _, prefix in ipairs(SERIES[i]) do
+      if complete(prefix) then return prefix, rank, rng.next(2, 4) * 8 end
+    end
+  end
+  return nil, rank, 0
+end
+
+local function compatible(gun, ammo)
+  if not (gun and gun.type == "gun" and ammo and ammo.type == "ammo") then return false end
+  local category = ammo.ammo_category
+  local attack = gun.attack_parameters
+  if not (category and attack) then return false end
+  for _, name in ipairs(attack.ammo_categories or {}) do
+    if name == category.name then return true end
+  end
+  return false
+end
+
+local function armament(force, out, q)
+  local function pair(gun, ammo, count)
+    if not (usable(gun) and usable(ammo) and compatible(prototypes.item[gun], prototypes.item[ammo])) then return false end
+    add(out, gun, 1, q)
+    add(out, ammo, count, q)
+    return true
+  end
+  if known_product(force, "rocket-launcher") and pair("rocket-launcher", "explosive-rocket", 32) then
+    add(out, "defender-capsule", 10, q)
+  elseif pair("submachine-gun", "piercing-rounds-magazine", 80) or pair("submachine-gun", "firearm-magazine", 80) then
+    add(out, "gun-turret", 3, q)
+  end
 end
 
 local function equipment(force, out, q)
-  if knows(force, "modular-armor") and usable("solar-panel-equipment") and usable("battery-equipment") then
+  if known_product(force, "modular-armor") and usable("solar-panel-equipment") and usable("battery-equipment") then
     add(out, "solar-panel-equipment", 4, q)
     add(out, "battery-equipment", 2, q)
-    add(out, knows(force, "exoskeleton-equipment") and "exoskeleton-equipment" or "energy-shield-equipment", 1, q)
+    add(out, known_product(force, "exoskeleton-equipment") and "exoskeleton-equipment" or "energy-shield-equipment", 1, q)
   else
     add(out, usable("heavy-armor") and "heavy-armor" or "light-armor", 1, q)
     add(out, "repair-pack", 24, q)
     add(out, "car", 1, q)
   end
+end
+
+local function reserve(out, count, q)
+  local name = usable("repair-pack") and "repair-pack" or "iron-plate"
+  add(out, name, count, q)
+end
+
+-- Each row is the entire supplement for that outcome, not a series of
+-- cumulative payments. The same quote survives a failed shift and a reload.
+local function oil_supply(force, q)
+  local rows = { {}, {}, {}, {} }
+  if not known_product(force, "pipe") then
+    rows.reserve = true
+    for n = 2, 4 do reserve(rows[n], 8 * (n - 1), q) end
+    return rows
+  end
+  local underground = known_product(force, "pipe-to-ground")
+  local tank, pump = known_product(force, "storage-tank"), known_product(force, "pump")
+  for n = 2, 4 do
+    local count = 8
+    if n >= 3 and not underground then count = count + 8 end
+    if n == 4 and not (tank or pump) then count = count + 8 end
+    add(rows[n], "pipe", count, q)
+    if n >= 3 and underground then add(rows[n], "pipe-to-ground", 2, q) end
+    if n == 4 and tank then add(rows[n], "storage-tank", 1, q) end
+    if n == 4 and pump then add(rows[n], "pump", 1, q) end
+  end
+  return rows
+end
+
+-- One fortification kit per mortar disabled by its own shell. A manually
+-- spiked mortar neither adds a kit nor costs the crew a shipment.
+local function siege_supply(force, q)
+  local kit = { items = {} }
+  if known_product(force, "stone-wall") then add(kit.items, "stone-wall", 4, q) end
+  if known_product(force, "grenade") then add(kit.items, "grenade", 2, q) end
+  if #kit.items == 0 then
+    if known_product(force, "firearm-magazine") then add(kit.items, "firearm-magazine", 6, q)
+    else kit.reserve = true; reserve(kit.items, 4, q) end
+  end
+  return kit
 end
 
 local function portion(stack, count)
@@ -56,16 +149,13 @@ end
 -- Quote the Director's four options from the actual offer, not from a second
 -- technology scan. A missing part makes the *pair* use the old reserve instead.
 local function recall_parts(packs, belt_family, quality)
-  local parts = { reserve = { { name = "repair-pack", count = 16, quality = quality } } }
-  local gun, ammo, category
+  local parts = { reserve = {} }
+  reserve(parts.reserve, 16, quality)
+  -- armament() only emits a matched gun/ammo pair or a non-ammo reserve.
   for _, stack in ipairs(packs[1]) do
-    local item = prototypes.item[stack.name]
-    if item.type == "gun" then gun = item.attack_parameters end
-    if item.type == "ammo" then ammo, category = stack, item.ammo_category end
-  end
-  if gun and category then
-    for _, name in ipairs(gun.ammo_categories or {}) do
-      if name == category.name then parts[1] = { portion(ammo, math.floor(ammo.count / 4)) }; break end
+    if prototypes.item[stack.name].type == "ammo" then
+      parts[1] = { portion(stack, math.floor(stack.count / 4)) }
+      break
     end
   end
   for _, stack in ipairs(packs[2]) do
@@ -119,20 +209,11 @@ function M.preview(site, kind, force)
   local rank = math.min(limits[2], limits[1] + step - 1 + rng.next(0, 1))
   local q = C.tier(rank)
   local packs = { {}, {}, {}, {} }
-  local arms = packs[1]
-  if knows(force, "rocket-launcher") and usable("explosive-rocket") then
-    add(arms, "rocket-launcher", 1, q)
-    add(arms, "explosive-rocket", 32, q)
-    add(arms, "defender-capsule", 10, q)
-  else
-    add(arms, "submachine-gun", 1, q)
-    add(arms, usable("piercing-rounds-magazine") and "piercing-rounds-magazine" or "firearm-magazine", 80, q)
-    add(arms, "gun-turret", 3, q)
-  end
+  armament(force, packs[1], q)
   equipment(force, packs[2], q)
   for _, name in ipairs({ "speed-module", "efficiency-module", "productivity-module" }) do
     local id = name
-    for n = 2, 3 do if knows(force, name .. "-" .. n) then id = name .. "-" .. n end end
+    for n = 2, 3 do if known_product(force, name .. "-" .. n) then id = name .. "-" .. n end end
     add(packs[3], id, 2, q)
   end
   if prefix then
@@ -144,34 +225,49 @@ function M.preview(site, kind, force)
     add(packs[4], "fast-inserter", 6, q)
   end
   for _, pack in ipairs(packs) do
-    if #pack == 0 then add(pack, "repair-pack", 20, q) end
+    if #pack == 0 then reserve(pack, 20, q) end
   end
   -- Preview is side-effect free. The first team to confirm fixes the manifest
   -- for everyone. Only forces that actually join the attempt can claim it.
   return { packs = packs, force = force.index, quality = q, relic = kind.relic, teams = {},
     recall_parts = site.kind == "director" and recall_parts(packs, prefix, q) or nil,
+    oil = site.kind == "oilfield" and oil_supply(force, q) or nil,
+    hammer = site.kind == "hammer" and siege_supply(force, q) or nil,
     relic_count = site.kind == "gates" and 4 or 1, picked = { true, false, false, true } }
+end
+
+local function available(items)
+  if not items or #items == 0 then return false end
+  for _, stack in ipairs(items) do
+    if not usable(stack.name) or not prototypes.quality[stack.quality] or not stack.count or stack.count <= 0 then return false end
+  end
+  return true
+end
+
+-- A retained item ID is not a usable relic if another mod redirects its
+-- placement. Only reject a new quote; never rewrite a confirmed balance.
+function M.relic_item(offer)
+  local name = offer and offer.relic
+  local item = name and prototypes.item[name]
+  if item and not item.hidden and item.place_result and item.place_result.name == name then return item end
 end
 
 function M.valid(offer)
   if not (offer and offer.packs and offer.picked and prototypes.quality[offer.quality]
-    and offer.relic and prototypes.item[offer.relic]) then return false end
+    and M.relic_item(offer)) then return false end
   local n = 0
   for i = 1, 4 do
     if offer.picked[i] then
-      if #offer.packs[i] == 0 then return false end
-      for _, stack in ipairs(offer.packs[i]) do if not usable(stack.name) then return false end end
+      if not available(offer.packs[i]) then return false end
       n = n + 1
     end
   end
   if n ~= 2 then return false end
-  local kit = M.recall(offer)
-  if kit then
-    for _, stack in ipairs(kit.items) do
-      if not usable(stack.name) or not prototypes.quality[stack.quality] then return false end
-    end
+  if offer.oil then
+    for i = 2, 4 do if not available(offer.oil[i]) then return false end end
   end
-  return true
+  local kit = offer.hammer or M.recall(offer)
+  return not kit or available(kit.items)
 end
 
 local function queue(pending, stack, top_up)
@@ -200,12 +296,31 @@ local function transfer(pending, target)
   return moved
 end
 
+-- Shared by the Colosseum's pause display and actual settlement.
+function M.repairs(extra, bonus)
+  return usable("repair-pack") and 4 * math.max(0, (extra or 0) + (bonus or 0)) or 0
+end
+
 function M.pay(site)
   local offer = site.cargo
   if not offer or offer.paid or offer.pending then return end
+  local oil, hammer = offer.oil, offer.hammer
+  if oil or hammer then
+    -- Four final verdicts, never the number of clicks or shells. Saving no
+    -- tanks means retry; four manual disables are a valid Hammer victory.
+    local count = 0
+    for i = 1, 4 do
+      if not site.sections or site.sections[i] == nil then return end
+      if site.sections[i] then count = count + 1 end
+    end
+    if oil and count == 0 then return end
+    local terms = oil or hammer
+    terms.earned = count
+  end
   local pending = {}
   if site.data.relic ~= false and offer.relic then
-    queue(pending, { name = offer.relic, count = offer.relic_count, quality = "normal" })
+    local quantity = offer.relic_count or (site.kind == "gates" and 4 or 1)
+    queue(pending, { name = offer.relic, count = quantity, quality = "normal" })
   end
   if not site.data.relic_only then
     for i, pack in ipairs(offer.packs) do
@@ -214,16 +329,22 @@ function M.pay(site)
       end
     end
     local kit = offer.recall
-    if kit then
+    if oil then
+      for _, item in ipairs(oil[oil.earned]) do queue(pending, item, true) end
+    elseif hammer then
+      if hammer.earned > 0 then
+        for _, item in ipairs(hammer.items) do queue(pending, portion(item, item.count * hammer.earned), true) end
+      end
+    elseif kit then
       -- Neither the fourth stamp nor a dispatch animation is settlement.
       kit.earned = site.kind == "director" and site.data.stamped == 4 and site.data.recall_complete == true
       if kit.earned then
         for _, item in ipairs(kit.items) do queue(pending, item, true) end
       end
     else
-      -- Other halls and already prepared Directors retain their original terms.
-      local extra = math.max(0, (site.data.extra_stacks or 0) + (site.data.bonus or 0))
-      if extra > 0 then add(pending, "repair-pack", 4 * extra, offer.quality) end
+      -- Other halls and previously confirmed manifests retain their original terms.
+      local repairs = M.repairs(site.data.extra_stacks, site.data.bonus)
+      if repairs > 0 then add(pending, "repair-pack", repairs, offer.quality) end
     end
   end
   offer.pending, offer.paid, offer.packs = pending, true, nil
@@ -231,7 +352,7 @@ function M.pay(site)
 end
 
 function M.owed(site)
-  local p = site.cargo and site.cargo.pending
+  local p = site and site.cargo and site.cargo.pending
   return p and #p > 0
 end
 
@@ -243,7 +364,10 @@ function M.can_claim(site, player)
 end
 
 function M.collect(site, player)
-  if not M.can_claim(site, player) then return end
+  -- The panel resolves the entrance/room from the physical position at
+  -- click time. A stale button in remote view is not an inventory endpoint.
+  if not M.can_claim(site, player) or player.controller_type ~= defines.controllers.character
+      or not (player.character and player.character.valid) then return end
   local inv = player.get_main_inventory()
   if not (inv and inv.valid) then return end
   local n = transfer(site.cargo.pending, inv)

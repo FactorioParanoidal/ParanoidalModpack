@@ -119,6 +119,31 @@ local function arrival(site, plat)
   return { x = site.x + p.x + 0.5, y = site.y + p.y + 2.5 }
 end
 
+-- Land on the southern apron, outside the two jump squares. The shore
+-- has alternate anchors in case the crew is waiting on the usual spot.
+local function land(site, player, plat, K)
+  local surface, at = K.surface(site), arrival(site, plat)
+  local id, cool = player.index, site.data.cool
+  local old = cool[id]
+  for _, dx in ipairs(plat == 0 and { 0, -9, 9 } or { 0 }) do
+    local free = surface.find_non_colliding_position(player.character.name,
+      { x = at.x + dx, y = at.y }, plat == -1 and 1 or 1.5, 0.5)
+    if free then
+      cool[id] = game.tick + 45
+      if player.teleport(free) then return free end
+      cool[id] = old
+    end
+  end
+  player.print({ "pd-expedition.blocked" })
+end
+
+local function mark(pad)
+  if pad.label and pad.label.valid then
+    if pad.known then pad.label.text = pad.letter .. ">" .. (pad.dest == -1 and "★" or pad.dest)
+    else pad.label.text = pad.letter .. "?" end
+  end
+end
+
 function KIND.step(site, p, K)
   local d = site.data
   if not site.parent and p.ry < -38 and p.ry > -46 and p.rx > -6 and p.rx < 6 then
@@ -128,12 +153,16 @@ function KIND.step(site, p, K)
   if (d.cool[p.player.index] or 0) > game.tick or p.vehicle then return end
   for _, pad in ipairs(d.pads) do
     if p.rx >= pad.x and p.rx < pad.x + 3 and p.ry >= pad.y and p.ry < pad.y + 3 then
-      local dest = arrival(site, pad.dest)
-      d.cool[p.player.index] = game.tick + 45
-      -- Install the cooldown before teleporting: movement can re-enter step.
-      if not p.char.teleport(dest) then
-        d.cool[p.player.index] = nil
-        return
+      local dest
+      if site.parent then
+        dest = land(site, p.player, pad.dest, K)
+        if not dest then return end
+        pad.known = true
+        mark(pad)
+      else
+        dest = arrival(site, pad.dest)
+        d.cool[p.player.index] = game.tick + 45
+        if not p.char.teleport(dest) then d.cool[p.player.index] = nil; return end
       end
       K.effect(site, "spark-explosion", p.pos)
       K.effect(site, "spark-explosion", dest)
@@ -143,7 +172,7 @@ function KIND.step(site, p, K)
         K.solve(site, p.player)
         return
       end
-      if pad.label and pad.label.valid then pad.label.text = pad.letter .. ">" .. pad.dest end
+      if not site.parent and pad.label and pad.label.valid then pad.label.text = pad.letter .. ">" .. pad.dest end
       if pad.dest > 0 and d.platforms[pad.dest].kind == "pit" then
         p.player.print({ "pd-legendary-gates.pit" }, { color = { 1, 0.4, 0.3 } })
         K.feat(site, "gates-pit", p.player)
@@ -163,11 +192,7 @@ end
 -- stranded island always has a way back without leaving the expedition.
 function KIND.action(site, player, action, K)
   if action ~= "shore" then return end
-  local at = K.surface(site).find_non_colliding_position(player.character.name, arrival(site, 0), 2, 0.5)
-  if at then
-    site.data.cool[player.index] = game.tick + 45
-    player.teleport(at)
-  end
+  land(site, player, 0, K)
 end
 
 -- The lake gives way: a stone path from the treasury to the shore.
@@ -193,7 +218,10 @@ function KIND.tick(site, ctx, K)
       if solvable(d) then
         K.say(site, { "pd-legendary-gates.drift", pa.letter, pb.letter })
         for _, pad in ipairs({ pa, pb }) do
-          if pad.label and pad.label.valid then pad.label.text = pad.letter .. "?" end
+          -- Only the departure pad that was actually used is known. A swap
+          -- invalidates its old inscription, including labels from old saves.
+          pad.known = nil
+          mark(pad)
           K.circle(site, K.abs(site, pad.x + 1.5, pad.y + 1.5), 2, { 0.5, 0.7, 1, 0.5 }, 120, true)
         end
         return

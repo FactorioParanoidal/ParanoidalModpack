@@ -9,7 +9,8 @@ local KEEP = { -20, -78, 19, -52 }
 local MORTARS = { { -28, -60 }, { 25, -60 }, { -28, -44 }, { 25, -44 } }
 local SALVO = 7
 local MAX_LEAD = 5
-local PAD_RADIUS = 2.5
+local PAD_RADIUS, BLAST_RADIUS = 2.5, 3.5
+local function msg(key, ...) return { "pd-legendary-hammer." .. key, ... } end
 
 function KIND.layout(plan, site)
   local rng, d = plan.rng, site.data
@@ -99,19 +100,19 @@ local function spike(site, i, K, counter)
   if mortar then K.effect(site, "big-explosion", mortar.position) end
   if d.pads then
     local pad = d.pads[i]
-    if pad.label and pad.label.valid then pad.label.text = "× " .. i end
+    if pad.label and pad.label.valid then pad.label.text = msg(counter and "wreck" or "manual", i) end
     K.circle(site, K.abs(site, pad.x, pad.y), PAD_RADIUS, { 0.2, 0.9, 0.5, 0.3 }, nil, true, true)
     site.sections = site.sections or {}
     site.sections[i] = counter
   end
-  if counter then K.say(site, { "pd-legendary-hammer.counter", i }) end
-  K.say(site, { "pd-legendary-hammer.spiked", n, #MORTARS })
+  if counter then K.say(site, msg("hit", i, n, #MORTARS))
+  else K.say(site, msg("spiked", n, #MORTARS)) end
   if n >= #MORTARS then
     local hit = 0
     for _, v in pairs(site.sections or {}) do if v then hit = hit + 1 end end
     if d.pads then
       site.result = { "pd-legendary-hammer.score", hit }
-      d.extra_stacks = hit
+      if not (site.cargo and site.cargo.hammer) then d.extra_stacks = hit end
     end
     d.gate_open = true
     K.destroy_list(site, "gate")
@@ -126,7 +127,7 @@ function KIND.tick(site, ctx, K)
     local s = d.shells[i]
     if ctx.tick >= s.at then
       table.remove(d.shells, i)
-      K.explode(site, s.pos, 3.5, 180, "big-artillery-explosion")
+      K.explode(site, s.pos, BLAST_RADIUS, 180, "big-artillery-explosion")
       local pad = s.mortar and d.pads and d.pads[s.mortar]
       if pad then
         local rx, ry = K.rel(site, s.pos)
@@ -198,7 +199,7 @@ function KIND.tick(site, ctx, K)
           at = { x = lead.x + math.random(-30, 30) / 10, y = lead.y + math.random(-30, 30) / 10 }
         end
         muzzle_target = muzzle_target or lead
-        K.circle(site, at, 3.5, { 1, 0.15, 0.1, 0.35 }, flight + C.TICK_INTERVAL + 1, true)
+        K.circle(site, at, BLAST_RADIUS, { 1, 0.15, 0.1, 0.35 }, flight + C.TICK_INTERVAL + 1, true)
         d.shells = d.shells or {}
         d.shells[#d.shells + 1] = { at = ctx.tick + flight, pos = at, mortar = i }
       end
@@ -212,14 +213,21 @@ function KIND.pending(site) return #(site.data.shells or {}) > 0 end
 
 function KIND.hud(site, player, flow, K)
   local d = site.data
-  if d.gate_open then K.station(flow, { "pd-legendary-hammer.assault" }); return end
-  local x, y = K.rel(site, player.physical_position)
-  local target = in_bunker(d, x, y) and { "pd-legendary-hammer.cover" } or ""
+  -- Already airborne rounds can still land in a bunker or after the last
+  -- lever. Their real impact circles take precedence over the next salvo.
+  local at, danger = player.physical_position
+  for _, shell in ipairs(d.shells or {}) do
+    if (not danger or shell.at < danger) and K.dist(at, shell.pos) <= BLAST_RADIUS then danger = shell.at end
+  end
+  if danger then K.station(flow, msg("dodge", K.clock(danger - K.now(site)))); return end
+  if d.gate_open then K.station(flow, msg("assault")); return end
+  local x, y = K.rel(site, at)
+  local target = in_bunker(d, x, y) and msg("cover") or ""
   for i, pad in ipairs(d.pads or {}) do
-    if not d.spiked[i] and on_pad(pad, x, y) then target = { "pd-legendary-hammer.pad", i } end
+    if not d.spiked[i] and on_pad(pad, x, y) then target = msg("aim", i) end
   end
   local next_shot = d.next_salvo or K.now(site) + K.ticks(SALVO)
-  K.station(flow, { "pd-legendary-hammer.next", K.clock(next_shot - K.now(site)), target })
+  K.station(flow, msg("next", K.clock(next_shot - K.now(site)), target))
 end
 
 function KIND.lever(site, key, player, entity, K)

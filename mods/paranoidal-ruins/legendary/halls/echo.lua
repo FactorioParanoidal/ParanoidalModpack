@@ -115,7 +115,8 @@ local function draw(site)
 end
 
 function H.built(site)
-  site.data = { tapes = {}, takes = {}, gates = {}, weight = { x = TRACK[1][1], y = TRACK[1][2], segment = 1 } }
+  site.data = { tapes = {}, takes = {}, gates = {}, retakes = 0,
+    weight = { x = TRACK[1][1], y = TRACK[1][2], segment = 1 } }
   draw(site)
 end
 
@@ -134,6 +135,10 @@ local function demonstration(d, tick)
   end
 end
 
+local function crossing(a, b)
+  return a and b and a.y >= GATES[1] + 0.5 and b.y < GATES[1] + 0.5
+end
+
 -- A stationary stretch costs two points regardless of its duration. Keep the
 -- duration: this is a replay of a walk (including wrong turns), not a straight
 -- line from the entrance to a switch. Never bridge a teleport with a recording.
@@ -141,11 +146,16 @@ local function sample(take, at, now, open)
   local last = take[#take]
   local age = now - take.start
   if age > TAKE_LIMIT or (last and not near(at, last, 6)) then return false end
-  if last and last.y >= 20.5 and at.y < 20.5 then
-    if not open or math.abs(at.x - 0.5) > 3 then return false end
-    take.crossed = #take + 1
-  end
-  if last and near(at, last, 0.02) and #take > 1 and near(last, take[#take-1], 0.02) then
+  local forward = crossing(last, at)
+  if forward or crossing(at, last) then
+    -- Keep both edges of even a tiny step back and forth. crossed authorises
+    -- a B stamp; playback checks every forward crossing, including old takes.
+    if forward then
+      if not open or math.abs(at.x - 0.5) > 3 then return false end
+      take.crossed = #take + 1
+    end
+    take[#take + 1] = { x = at.x, y = at.y, t = age }
+  elseif last and near(at, last, 0.02) and #take > 1 and near(last, take[#take-1], 0.02) then
     last.t = age
   elseif not last or last.t ~= age or not near(at, last, 0.02) then
     take[#take + 1] = { x = at.x, y = at.y, t = age }
@@ -165,11 +175,15 @@ local function play(tape, now, can_pass)
   local points = tape.points
   local t = now - tape.start
   local i = tape.i
+  if tape.waiting and not can_pass then
+    tape.start = now - points[i].t
+    return false
+  end
   tape.waiting = nil
   while points[i+1] and t >= points[i+1].t do
     -- B can be recorded with a living partner on A. If that partner goes
     -- away, the projection waits at the actual gate until someone holds A.
-    if i+1 == points.crossed and not can_pass then
+    if not can_pass and crossing(points[i], points[i+1]) then
       tape.start = now - points[i].t
       move(tape.image, points[i].x, points[i].y, 0, 0)
       tape.i, tape.waiting = i, true
@@ -179,7 +193,7 @@ local function play(tape, now, can_pass)
   end
   tape.i = i
   local a, b = points[i], points[i+1]
-  if b and (i+1 ~= points.crossed or can_pass) then
+  if b and (can_pass or not crossing(a, b)) then
     local f = (t - a.t) / math.max(1, b.t - a.t)
     move(tape.image, a.x + (b.x-a.x)*f, a.y + (b.y-a.y)*f, b.x-a.x, b.y-a.y)
   else
@@ -198,57 +212,80 @@ local function unlock(site, i)
   K.say(site, msg("unlocked", i == 1 and "A" or "B"))
 end
 
+-- Explain the first unmet condition on the weight, not in repeated chat.
+local function reason(d)
+  if not d.brake then return "need-a" end
+  if d.weight.segment >= 2 and not d.points then return d.switched and "need-echo" or "need-b" end
+end
+
+local function indicate(w, key)
+  if w.indication == key then return end
+  w.indication = key
+  if w.label.valid then w.label.text = msg(key) end
+end
+
 local function push(site, ctx)
   local d, w = site.data, site.data.weight
-  if w.docked or not d.brake or w.segment >= 2 and not d.points then return end
+  local why = reason(d)
+  if why or w.docked then indicate(w, why or "pin-ready"); return end
   local driver
   for _, p in ipairs(ctx.players) do
     if not p.vehicle and near(p.pos, w, 3) then driver = p.player; break end
   end
-  if not driver then return end
+  if not driver then indicate(w, "weight"); return end
   local goal = TRACK[w.segment+1]
   local dx, dy = goal[1]-w.x, goal[2]-w.y
   local len = math.sqrt(dx*dx + dy*dy)
   if len <= 0.4 then
     w.x, w.y, w.segment = goal[1], goal[2], w.segment+1
-    if w.segment == 2 and not d.points then K.say(site, msg("stalled")) end
     if w.segment == #TRACK then w.docked = true; K.say(site, msg("docked")) end
   else
     w.x, w.y = w.x + dx*0.4/len, w.y + dy*0.4/len
   end
+  indicate(w, reason(d) or (w.docked and "pin-ready" or "moving"))
   if w.image.valid then w.image.target, w.image.orientation = { w.x, w.y }, ctx.tick%120/120 end
   if w.ring.valid then w.ring.target = { w.x, w.y } end
   if w.label.valid then w.label.target = { w.x, w.y+3.7 } end
 end
 
-function H.tick(site, ctx)
-  local d, now = site.data, ctx.tick
-  if d.demo then demonstration(d, now) end
-  local present, a, b, operators = {}, false, false, 0
-  for _, p in ipairs(ctx.players) do
-    local id = p.player.index
+-- A click between two hall ticks must not release the pin on a stale live
+-- contact. Only a tick (now supplied) may advance a tape or record movement.
+local function contacts(d, players, now)
+  local present, a, b, operators = now and {}, false, false, 0
+  for _, p in ipairs(players) do
     if not p.vehicle then
-      present[id] = true
       operators = operators + 1
       if near(p.pos, A, 2.2) then a = true end
       if near(p.pos, B, 2.2) then b = true end
-      if not d.takes[id] and near(p.pos, START, 2.5) then arm(d, p.player, now) end
-      local take = d.takes[id]
-      if take and not sample(take, p.pos, now, d.gates[1]) then
-        d.takes[id] = nil
-        p.player.print(msg("expired"))
+      if now then
+        local id = p.player.index
+        present[id] = true
+        if not d.takes[id] and near(p.pos, START, 2.5) then arm(d, p.player, now) end
+        local take = d.takes[id]
+        if take and not sample(take, p.pos, now, d.gates[1]) then
+          d.takes[id] = nil
+          p.player.print(msg("expired"))
+        end
       end
     end
   end
-  for id in pairs(d.takes) do if not present[id] then d.takes[id] = nil end end
-  -- In solo play the first *projection* opens the gate, not the walk that
-  -- records it. A crew can assign one contact, but not both, to a partner.
-  local echo_a = play(d.tapes[1], now, true)
+  if now then
+    for id in pairs(d.takes) do if not present[id] then d.takes[id] = nil end end
+    play(d.tapes[1], now, true)
+  end
+  local echo_a = d.tapes[1] and d.tapes[1].held
   d.brake = echo_a or (operators > 1 and a)
-  if d.brake then unlock(site, 1) end
-  local echo_b = play(d.tapes[2], now, d.brake)
+  if now then play(d.tapes[2], now, d.brake) end
+  local echo_b = d.tapes[2] and d.tapes[2].held
   d.switched = echo_b or (operators > 1 and b)
-  d.points = d.brake and d.switched and (echo_a or echo_b)
+  d.points = d.brake and d.switched and (echo_a or echo_b) or false
+end
+
+function H.tick(site, ctx)
+  local d = site.data
+  if d.demo then demonstration(d, ctx.tick) end
+  contacts(d, ctx.players, ctx.tick)
+  if d.brake then unlock(site, 1) end
   if d.points then unlock(site, 2) end
   push(site, ctx)
 end
@@ -292,10 +329,12 @@ end
 
 local function finish(site, player)
   local ticks = K.now(site) - site.data.start
-  if not site.record or ticks < site.record.ticks then
+  local faster = site.record and ticks < site.record.ticks
+  if not site.record or faster then
     site.record = { name = player.name ~= "" and player.name or msg("engineer"), ticks = ticks }
   end
-  K.say(site, msg("time", K.clock(ticks)))
+  local result = msg(faster and "faster" or "time", K.clock(ticks))
+  K.say(site, site.data.retakes == 0 and { "", result, " ", msg("clean") } or result)
   if site.replaying then
     K.clear_renders(site)
     H.solved(site)
@@ -317,32 +356,47 @@ function H.action(site, player, action)
     K.say(site, msg("practice"))
     return
   end
-  if action == "back" then back(site, player); return end
+  if action == "back" then
+    if back(site, player) then contacts(d, K.players(site)) end
+    return
+  end
   if action == "release" then
-    if d.start and d.weight.docked and d.points and near(at, END, 2.5) then finish(site, player) end
+    if d.start and d.weight.docked and near(at, END, 2.5) then
+      contacts(d, K.players(site))
+      if d.points then finish(site, player) else player.print(msg(reason(d))) end
+    end
     return
   end
   local i = action == "stamp-a" and 1 or action == "stamp-b" and 2
   local take = d.takes[id]
-  if not (i and take and near(at, i == 1 and A or B, 2.2) and sample(take, at, now, d.gates[1])) then return end
+  if not (i and take and near(at, i == 1 and A or B, 2.2)) then return end
+  if not sample(take, at, now, d.gates[1]) then
+    d.takes[id] = nil
+    player.print(msg("expired"))
+    return
+  end
   if i == 2 and not take.crossed then player.print(msg("through")); return end
   if not back(site, player) then return end
   local old = d.tapes[i]
+  if old and d.retakes then d.retakes = d.retakes + 1 end
   local image = old and old.image.valid and old.image or ghost(site, START, COLOURS[i])
   image.target = START
   d.tapes[i] = { points = take, image = image, start = now, i = 1 }
+  contacts(d, K.players(site))
   K.effect(site, "spark-explosion", START)
   K.say(site, msg("saved", i == 1 and "A" or "B"))
   if not site.replaying then K.fact(site, "rewind", player) end
 end
 
 local function contact(tape, held, now)
+  if tape and tape.held then return msg("echo") end
+  if held then return msg("partner") end
   if tape and tape.waiting then return msg("wait-a") end
-  if tape and not tape.held then
+  if tape then
     local points = tape.points
     return K.clock(tape.start + points[#points].t - now)
   end
-  return held and "+" or "-"
+  return "–"
 end
 
 function H.hud(site, player, flow)
@@ -357,14 +411,17 @@ function H.hud(site, player, flow)
   local hint = msg("status", contact(d.tapes[1], d.brake, now), contact(d.tapes[2], d.switched, now), K.clock(now - (d.start or now)))
   local action, caption = "back", msg("back")
   if d.weight.docked and d.points and near(at, END, 2.5) then action, caption = "release", msg("release")
-  elseif take and near(at, A, 2.2) then action, caption = "stamp-a", msg("stamp", "A")
-  elseif take and near(at, B, 2.2) then action, caption = "stamp-b", msg("stamp", "B")
-  elseif near(at, START, 2.5) then action = nil; hint = msg("recording") end
-  K.station(flow, hint, action, caption, msg("brief"))
+  elseif take and near(at, A, 2.2) then action, caption = "stamp-a", msg(d.tapes[1] and "replace" or "stamp", "A")
+  elseif take and near(at, B, 2.2) then action, caption = "stamp-b", msg(d.tapes[2] and "replace" or "stamp", "B")
+  elseif near(at, START, 2.5) then action = nil end
+  if take then hint = { "", hint, " · ", msg("record-left", K.clock(TAKE_LIMIT - (now - take.start))) } end
+  local why = reason(d) or d.weight.indication or "weight"
+  K.station(flow, hint, action, caption, { "", msg(why), "\n", msg("brief") })
 end
 
 function H.sleep(site)
   site.data.takes = {}
+  contacts(site.data, {})
 end
 
 return H

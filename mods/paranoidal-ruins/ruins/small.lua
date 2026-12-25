@@ -133,14 +133,19 @@ def("pd-shed-lab", function(b)
 end)
 
 def("pd-pop-up-smelter", function(b)
-  b:put("stone-furnace", -2, -1, { items = { wood = R(1, 8), ["iron-plate"] = R(0, 10) }, dmg = DMG(10, 60) })
-  b:put("stone-furnace", 0, -1, { items = { ["copper-plate"] = R(0, 10) }, dead = 0.3 })
-  b:put("wooden-chest", -1, 2, { items = { ["iron-ore"] = R(5, 30), ["copper-ore"] = R(5, 30) } })
+  -- Seven crushed ore per charge. The old plates never enter the output.
+  b:put("stone-furnace", -2, -1, { station = "point", dmg = DMG(10, 60) })
+  b:put("stone-furnace", 0, -1, { dead = 0.3 })
+  b:put("wooden-chest", -1, 2, { station = "source", items = { ["angels-ore1-crushed"] = R(7, 21) } })
+  b:put("burner-inserter", -1, 1, { dir = "south", station = "feed" })
+  b:put("burner-inserter", -3, 0, { dir = "east", station = "unload" })
+  b:put("wooden-chest", -4, 0, { station = "output" })
+  b:put("wooden-chest", 1, 2, { items = { wood = 8, ["iron-plate"] = R(0, 10), ["copper-plate"] = R(0, 10), ["copper-ore"] = R(5, 30) } })
 end)
 
 def("pd-mini-mine", function(b)
   b:put("burner-mining-drill", -2, -2, { dmg = DMG(20, 100) })
-  b:put("wooden-chest", 0, -2, { items = { ["iron-ore"] = R(10, 50) } })
+  b:put("wooden-chest", 0, -2, { station = "survey", items = { ["iron-ore"] = R(10, 50) } })
   b:put("burner-mining-drill", -2, 1, { dead = 0.6 })
   b:scatter(lib.ROCKS, 1)
 end)
@@ -152,13 +157,25 @@ def("pd-crusher-hut", function(b)
 end)
 
 def("pd-broken-assembler", function(b)
-  b:put("burner-assembling-machine", -2, -2, { recipe = "iron-gear-wheel", dmg = DMG(40, 160) })
-  b:put("wooden-chest", 2, -1, { items = { ["iron-gear-wheel"] = R(5, 20), ["iron-plate"] = R(0, 20) } })
+  b:put("burner-assembling-machine", -2, -2, { station = "point", recipe = "bob-basic-transport-belt", dmg = DMG(80, 160) })
+  b:put("wooden-chest", 2, -1, { station = "source", items = { ["iron-gear-wheel"] = R(5, 20), ["iron-plate"] = R(3, 17) } })
+  b:put("burner-inserter", 1, -1, { dir = "east", station = "feed" })
+  b:put("burner-inserter", -3, -1, { dir = "east", station = "unload" })
+  b:put("wooden-chest", -4, -1, { station = "output" })
+  b:put("wooden-chest", 2, 1, { items = { wood = 8, ["repair-pack"] = 1 } })
 end)
 
 def("pd-pole-line", function(b)
-  for i = -3, 3, 2 do b:put(ANY({ "small-electric-pole", "small-iron-electric-pole" }), i, i < 0 and -1 or 0, { dead = 0.4 }) end
-  b:put("wooden-chest", 0, 2, { items = { ["copper-cable"] = R(10, 30), ["bob-tinned-copper-cable"] = R(0, 10) } })
+  -- Normal quality restores the small pole's reach to 7.5. Offset the
+  -- far end by three rows: sqrt(7^2 + 3^2) > 7.5, both legs fit via (0,0).
+  b:put("bob-burner-generator", -4, -3, { station = "engine", fallback = "burner-generator", dmg = DMG(40, 90) })
+  b:put("small-electric-pole", -4, 0, { station = "near" })
+  b:put("small-electric-pole", 3, 3, { station = "far" })
+  b:put("small-lamp", -3, 0, { station = "pilot" })
+  b:put("small-lamp", 3, 2, { station = "point" })
+  b:tiles_rect("hazard-concrete-left", 0, 0, 0, 0)
+  b:put("wooden-chest", 0, 2, { station = "source", items = { wood = 4, ["small-electric-pole"] = 1,
+    ["copper-cable"] = R(10, 30), ["bob-tinned-copper-cable"] = R(0, 10) } })
 end)
 
 def("pd-fenced-pen", function(b)

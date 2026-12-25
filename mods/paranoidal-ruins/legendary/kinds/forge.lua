@@ -6,7 +6,8 @@ local C = require("legendary.config")
 local KIND = { name = "forge", tier = "trial", size = 96, weight = 1, relic = "pd-relic-hephaestus-forge" }
 
 local CELL, HX0, HY0, NI, NJ = 4, -36, -28, 18, 14      -- hall: x -36..35, y -28..27
-local PERIOD, WARN = 120, 50
+local PERIOD, WARN, COLD = 120, 50, 480
+local function msg(key, ...) return { "pd-hall.forge-" .. key, ... } end
 local STAMPS = { "A", "B", "C" }
 local BELLOWS = { { -14, -37, { 1, 0.3, 0.2 }, "red" }, { -1, -40, { 0.3, 1, 0.3 }, "green" }, { 12, -37, { 0.3, 0.5, 1 }, "blue" } }
 
@@ -81,11 +82,14 @@ function KIND.tick(site, ctx, K)
   local heat = ctx.tick - (d.phase_offset or 0)
   local t = heat % PERIOD
   local phase = math.floor(heat / PERIOD) % 8
-  local cold = site.parent and ctx.tick < 480
-  if not cold and (t < C.TICK_INTERVAL or (t >= WARN and t < WARN + C.TICK_INTERVAL)) then
-    local color = t < WARN and { 0.9, 0.5, 0.1, 0.35 } or { 1, 0.15, 0.05, 0.55 }
+  local cold = site.parent and ctx.tick < COLD
+  -- A harmless rehearsal of exactly the first hot pattern. The threshold
+  -- stays on the hall clock; re-entering never grants a second grace period.
+  local rehearsal = cold and ctx.tick >= COLD - PERIOD
+  if (not cold or rehearsal) and (t < C.TICK_INTERVAL or (t >= WARN and t < WARN + C.TICK_INTERVAL)) then
+    local color = rehearsal and { 0.3, 0.8, 1, 0.42 } or t < WARN and { 0.9, 0.5, 0.1, 0.35 } or { 1, 0.15, 0.05, 0.55 }
     local ttl = t < WARN and WARN or PERIOD - WARN
-    for _, r in ipairs(phases[phase]) do
+    for _, r in ipairs(phases[rehearsal and COLD / PERIOD or phase]) do
       rendering.draw_rectangle({ surface = site.surface, filled = true, draw_on_ground = true, color = color,
         left_top = K.abs(site, HX0 + r[1] * CELL, HY0 + r[2] * CELL),
         right_bottom = K.abs(site, HX0 + (r[3] + 1) * CELL, HY0 + (r[4] + 1) * CELL), time_to_live = ttl })
@@ -115,7 +119,7 @@ function KIND.tick(site, ctx, K)
 end
 
 function KIND.sleep(site)
-  if not site.parent or site.clock < 480 then return end
+  if not site.parent or site.clock < COLD then return end
   -- Re-announce the interrupted pattern. The old warning expires on world
   -- time; neither a fresh eight-second grace period nor invisible heat is fair.
   local d = site.data
@@ -126,14 +130,14 @@ end
 function KIND.lever(site, key, player, entity, K)
   local i = tonumber(key:match("^bellows%-(%d)$"))
   local d = site.data
-  if not i or d.striking then return end
+  if not BELLOWS[i] or d.striking then return end
   local b = BELLOWS[i]
   K.relever(site, key, b[1] + 0.5, b[2] + 0.5)
   d.input[#d.input + 1] = i
   local n = #d.input
   if d.order[n] ~= i then
     d.input = {}
-    K.say(site, { "pd-legendary-forge.wrong" })
+    K.say(site, site.parent and msg("miss", n, STAMPS[i], STAMPS[d.order[n]]) or { "pd-legendary-forge.wrong" })
     for _ = 1, 6 do K.flame(site, K.abs(site, b[1] + math.random(-3, 3), b[2] + math.random(1, 4))) end
     K.explode(site, K.abs(site, b[1] + 0.5, b[2] + 2), 3, 60, "big-explosion")
     return
@@ -153,7 +157,16 @@ function KIND.hud(site, _, flow, K)
   local marks = {}
   for i, index in ipairs(site.data.input) do marks[i] = STAMPS[index] end
   for i = #marks+1, 3 do marks[i] = "_" end
-  K.station(flow, { "pd-expedition.stamps", table.concat(marks, "  ") })
+  local d, now = site.data, K.now(site)
+  local status = { "pd-expedition.stamps", table.concat(marks, "  ") }
+  if d.striking then
+    status = msg("strike", d.struck or 0, table.concat(marks, "  "))
+  else
+    if now < COLD then status = msg("safe", K.clock(COLD - now)) end
+    local sequence = math.floor((now % 480) / 60) + 1
+    if sequence <= 3 then status = msg("show", sequence, STAMPS[d.order[sequence]], status) end
+  end
+  K.station(flow, status)
 end
 
 return KIND

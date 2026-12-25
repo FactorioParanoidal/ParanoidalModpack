@@ -1,14 +1,28 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
+    - Updated English and Russian objectives, live warnings, field lessons and relic descriptions. The Eternal Spring requests 1,200 crude oil each second; actual acceptance depends on free capacity. Its output has not been reduced.
     - Yggdrasil's hall now warns that the fifth fire mark destroys the World Tree and its entire reward. Earlier marks do not shrink the hall cargo. Existing outdoor vaults keep their own fire warnings.
-    - The Inferno Oilfield warns that the valves must isolate the depot before the fire reaches it. The four tanks and their reward still stand or fall together.
+    - The original outdoor Inferno Oilfield warns that all four tanks are at stake. The separate expedition hall explains the bypass, the two cutoffs and the fate of each tank.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
 Date: 2026-11-01
   Bugfixes:
+    - New field layouts keep combustible poles away from the sorting arm and leave a real break in the power line at standard quality. Paired filters check both arms before setup.
+    - Timed relics wait for the first full interval. Rebuilding the Hammer no longer grants an early shell.
+    - Hall preparation skips occupied surface names and rejects missing mandatory controls before allocating a surface. Expedition credit follows participating forces, not a mid-visit force change.
+    - If an entrance disappears, its outstanding manifest can be claimed in person at the recovery point listed in the expedition journal.
+    - The Forge of Hephaestus has room for both metal and slag. New industry offers check the actual belt series, speed and underground pairing. Weapon offers match gun and ammunition; existing manifests and pending quantities are not rerolled.
+    - Recheck the entire price before consuming a repair or trade stack. Release site watches at settlement. Resuming a hall no longer resumes an invisible acid volley, sand strike or mirror preview.
+    - Frozen Moment projections check every forward crossing of the first gate, even after turning back. Replacing a recording or losing a partner can no longer release the pin on stale contacts.
+    - The Oilfield countdown skips tanks already out of danger. The Colosseum offers a nearby cash-out button if the centre lever cannot be placed, and clears the old marker when the pause ends.
     - Defer early force diplomacy to initialization so the hostility setting is available.
   Major Features:
+    - Forge rehearsals, reactor gauges, rotating attacks on marked causeways and a connected safe trail in new Sapper halls. Cross the field yourself to enter the cache.
+    - The Minotaur responds to footsteps and noisy levers. Gate labels forget swapped destinations. Rune seals, root warnings, separate Dune seams, mirror previews and limited Bazaar trades show the consequences before you commit.
+    - Trace Queen healing and brood sources, evacuate lifeboats on new Motherships, locate ready showers, mark moving searchlight shadows for a partner or seal the remaining graves before the swarm.
+    - Fifteen more ordinary layouts use finite stock, filters, power, water, ore surveys or an isolated wagon siding. Four worksite lessons follow the team into the journal and briefing. Bearings use explored ground only.
+    - Late entrants can inspect the agreed shipments. Relic tooltips and the 22-entry guide distinguish base use, supplies, bonuses and records. An idle telescope reports known entrances and cargo on installation.
     - Ordinary ruins: recover real stock from a circulating belt, divert it at the Transfer Point, restart the Gear Smithy or relight the Ghost Town. These use normal machines, fuel and wiring, not a reward timer.
     - Claim marked supply chests and use /ruins supply to inspect the nearest three stocked stops on your surface. Geological finds can highlight a rich 4x4 sample of already charted finite ore.
     - New legendary discoveries are entrances, not terrain replacements. Inspect the objective and choose two shipments before opening a separate hall. Leave and return with /expedition; existing world sites keep their original reward chests.
@@ -16,6 +30,10 @@ Date: 2026-11-01
     - Survey the Inferno Oilfield before ignition, save individual tanks after a breach or retry after losing all four. At the Red Director, inspect real belt-fed ammunition and recall product 0000, or cut supplies and assault the core.
     - New Red Director expeditions preview a recall kit matched to both chosen shipments. Complete all four returns and recall 0000 for the kit instead of the flat repair bonus. Assault still earns both shipments and the relic. Previously confirmed cargo and outstanding balances are unchanged.
     - The Transfer Point and the first inspection line share a receiver sign. The tutorial now distinguishes a magazine on its way back from a return that has actually earned a stamp.
+    - Preview a pipe kit for each Oilfield outcome and fortification supplies per Hammer mortar disabled by its own fire. Recipes available to the preparing force determine the contents. New terms replace the flat repair bonus; existing halls and outstanding balances retain theirs.
+    - The Frozen Moment distinguishes echoes from live contacts, explains why the weight stops and reports faster or overwrite-free runs. The Pyramid previews the actual escape route, time and carrier handoff.
+    - Hammer warns of incoming impacts even in cover. Compare the current Colosseum cash-out with the next wave before risking the banner or extra supplies.
+    - Use /ruins expeditions [page] for discovered entrances, results and GPS links, with outstanding cargo for your team first. Collection still requires a visit.
     - Align mirrors for the Pyramid escape, turn the Hammer's salvos against its own supplies and see the cost of leaving the Colosseum early. Three field instruments in ordinary ruins give bearings through /ruins.
     - Participating teams share a single cargo manifest. Uncollected items remain available at the entrance. /time-anchor estimates free slots and reports the location of gear left behind after a partial rescue.
     - One mod instead of AbandonedRuins_updated_fork 1.5.7 (Abandoned Ruins - Updated, Paranoidal fork of the core by roland77, Keysivi, Gangsir, Bilka), AbandonedRuins-base 0.1.8 (its vanilla "base" ruin set) and AbandonedRuins-paranoidal 9.1.0 (the Paranoidal ruin set, discovery journal and legendary ruins). Ruins, item, entity, force, setting, command and locale key names are unchanged; the remote interfaces "AbandonedRuins" and "AbandonedRuins-paranoidal" keep their names for the other mods.

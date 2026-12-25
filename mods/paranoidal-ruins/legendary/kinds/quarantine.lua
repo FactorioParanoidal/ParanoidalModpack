@@ -28,6 +28,15 @@ function KIND.layout(plan, site)
     plan:lever("sample-" .. i, l[1] + 2, l[2] + 1)
   end
   for i, s in ipairs(SHOWERS) do plan:lever("shower-" .. i, s[1], s[2]) end
+  -- Spores can slow a shortcut, but a solid pod must not seal a lab.
+  if site.parent then
+    plan:reserve(-1, 9, 0, 11)
+    plan:reserve(-1, 42, 0, 44)
+    for _, l in ipairs(LABS) do
+      local y = l[2] + (l[2] < 0 and 7 or -7)
+      plan:reserve(l[1], y - 2, l[1] + 1, y + 2)
+    end
+  end
   -- spore pods
   d.pods = {}
   for _ = 1, 22 do
@@ -41,8 +50,18 @@ function KIND.layout(plan, site)
 end
 
 function KIND.built(site, K)
-  for _, s in ipairs(SHOWERS) do
-    K.text(site, K.abs(site, s[1] + 0.5, s[2] - 1.5), { "pd-legendary-quarantine.shower-label" }, { 0.5, 0.9, 1 }, 1, nil, true)
+  for i, s in ipairs(SHOWERS) do
+    local text = site.parent and { "pd-hall.wash-number", i } or { "pd-legendary-quarantine.shower-label" }
+    local pos = K.abs(site, s[1] + 0.5, s[2] - 1.5)
+    K.text(site, pos, text, { 0.5, 0.9, 1 }, 1, nil, true)
+  end
+  if site.parent then
+    for i, l in ipairs(LABS) do
+      K.text(site, K.abs(site, l[1] + 2.5, l[2] - 1), { "pd-hall.sample-number", i }, { 1, 0.8, 0.3 }, 1, nil, true)
+    end
+    for _, pod in ipairs(site.data.pods) do
+      K.circle(site, K.abs(site, pod[1], pod[2]), 6, { 0.5, 1, 0.2, 0.35 }, nil, false, true)
+    end
   end
   for _, pod in ipairs(site.data.pods) do K.light(site, K.abs(site, pod[1], pod[2]), 0.7, { 0.4, 1, 0.2 }, true) end
 end
@@ -87,6 +106,28 @@ function KIND.tick(site, ctx, K)
   end
 end
 
+-- Relever runs on the world clock; the actual switch is authoritative, even
+-- after sleeping through a cooldown or a failed attempt to recreate it.
+function KIND.hud(site, player, flow, K)
+  local d, pos = site.data, player.physical_position
+  local nearest, distance, index
+  for i = 1, #SHOWERS do
+    local e = K.get(site, "shower-" .. i)
+    if e then
+      local r = K.dist(pos, e.position)
+      if not distance or r < distance then nearest, distance, index = e.position, r, i end
+    end
+  end
+  local value = math.floor(d.meter[player.index] or 0)
+  local status = { "pd-hall.wash-wait", value, d.samples }
+  if nearest then
+    local dx, dy = nearest.x - pos.x, nearest.y - pos.y
+    local dir = (math.abs(dy) > 2 and (dy > 0 and "↓" or "↑") or "") .. (math.abs(dx) > 2 and (dx > 0 and "→" or "←") or "")
+    status = { "pd-hall.wash-next", value, d.samples, index, dir, math.ceil(distance) }
+  end
+  K.station(flow, status, nil, nil, { "pd-hall.wash-route" })
+end
+
 function KIND.sleep(site)
   if site.parent then site.data.meter = {} end
 end
@@ -94,20 +135,26 @@ end
 function KIND.lever(site, key, player, entity, K)
   local d = site.data
   local s = tonumber(key:match("^shower%-(%d)$"))
-  if s then
+  if s and SHOWERS[s] then
+    if site.parent and K.get(site, key) ~= entity then return end
     local pos = entity.position
     for _, p in ipairs(K.players(site, 0)) do
-      if (p.pos.x - pos.x) ^ 2 + (p.pos.y - pos.y) ^ 2 < 25 then
+      local dist2 = (p.pos.x - pos.x) ^ 2 + (p.pos.y - pos.y) ^ 2
+      if dist2 < 25 or (site.parent and dist2 <= 25) then
         d.meter[p.player.index] = 0
         p.player.print({ "pd-legendary-quarantine.clean" }, { color = { 0.5, 0.9, 1 } })
       end
     end
     K.effect(site, "water-splash", pos)
+    if site.parent then
+      site.ents[key] = nil
+      K.text(site, pos, { "pd-hall.wash-off" }, { 0.9, 0.7, 0.4 }, 1, K.ticks(20))
+    end
     K.relever(site, key, SHOWERS[s][1] + 0.5, SHOWERS[s][2] + 0.5, K.ticks(20))
     return
   end
   local i = tonumber(key:match("^sample%-(%d)$"))
-  if not i or d.taken[i] then return end
+  if not LABS[i] or d.taken[i] then return end
   d.taken[i] = true
   d.samples = d.samples + 1
   local l = LABS[i]

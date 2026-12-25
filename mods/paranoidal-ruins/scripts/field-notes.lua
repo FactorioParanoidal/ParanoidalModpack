@@ -4,7 +4,10 @@
 local C = require("legendary.config")
 local K = require("legendary.kit")
 local N = {}
-local ORDER = { "frozen", "oilfield", "director" }
+local ORDER = { "frozen", "oilfield", "director", "reactor", "forge", "observatory" }
+-- Passive field marks share a worksite's equipment, never the active pads,
+-- their spawn preference or a second per-tick instrument registration.
+local LINK = { pump = "oilfield", span = "reactor", iron = "forge", alarm = "observatory" }
 local FAMILIES = {
   frozen = { "pd-shed-lab", "pd-field-lab", "pd-lamp-store", "researchStation", "labChain" },
   oilfield = { "pd-oil-depot", "pd-homemade-generator", "pd-wind-relay", "oilPumpjack", "oilRefinery", "smallOilSetup" },
@@ -48,12 +51,32 @@ local function activity(L)
   end
 end
 
+function N.lesson(force, kind)
+  local L = storage.legend
+  local traces = L and L.traces and L.traces[force.index]
+  if traces and traces[kind] then return msg("link-" .. kind) end
+end
+
 function N.discover(player, ruin)
   local kind = TARGET[ruin.name:gsub("%d+$", "")]
+  local work = ruin.work
+  local link = work and LINK[work.scene]
   local L, force = storage.legend, player.force
-  if not (L and kind and C.enabled() and C.setting("current-ruin-set") == "paranoidal") then return end
+  if not (L and (kind or link) and C.enabled() and C.setting("current-ruin-set") == "paranoidal") then return end
   local surface = game.get_surface(ruin.surface)
   if not surface or surface.name ~= "nauvis" then return end
+  if link then
+    local point = work.point
+    if not (point and point.valid and point.surface_index == ruin.surface
+        and (point.force == game.forces.neutral or point.force == force)) then return end
+    L.traces = L.traces or {}
+    local traces = L.traces[force.index] or {}
+    if traces[link] then return end
+    traces[link] = { kind = link, surface = ruin.surface, a = point.position, tuned = game.tick }
+    L.traces[force.index] = traces
+    if C.setting("pd-ruins-discovery-messages") then force.print(N.lesson(force, link)) end
+    return
+  end
   L.notes = L.notes or {}
   local notes = L.notes[force.index] or {}
   if notes[kind] then return end
@@ -72,23 +95,39 @@ function N.discover(player, ruin)
   if C.setting("pd-ruins-discovery-messages") then player.print(msg("found", msg(kind), gps(note))) end
 end
 
-local function nearest(note)
-  local best, range
-  for _, home in pairs(storage.legend.sites) do
-    if home.portal and not home.forced and home.surface == note.surface and home.kind == note.kind
-      and home.state ~= "waiting" and home.state ~= "lost" and not home.unavailable then
-      local distance = K.dist(home, note.a)
-      if not best or distance < range then best, range = home, distance end
-    end
-  end
-  return best, range
+local function visible(home, force)
+  if home.found and home.found[force.index] then return true end
+  local surface = game.get_surface(home.surface)
+  return surface and force.is_chunk_charted(surface, { math.floor(home.x / 32), math.floor(home.y / 32) })
 end
 
-local function report(note)
+-- A single pass per explicit request, regardless of how many marks the team
+-- has picked up. Existence may settle an old instrument's preference, but is
+-- never a licence to report another force's uncharted entrance.
+local function bearings(requests, force)
+  local answers = {}
+  if not next(requests) then return answers end
+  for _, home in pairs(storage.legend.sites) do
+    local note = requests[home.kind]
+    if note and home.portal and not home.forced and home.surface == note.surface
+      and home.state == "dormant" and not home.unavailable then
+      local row = answers[home.kind] or {}
+      answers[home.kind] = row
+      row.exists = row.exists or home.id
+      local distance = K.dist(home, note.a)
+      if (not row.range or distance < row.range) and visible(home, force) then
+        row.home, row.range = home, distance
+      end
+    end
+  end
+  return answers
+end
+
+local function report(note, answer)
   local name = { "pd-legendary-name." .. note.kind }
   if not note.tuned then return msg("found", msg(note.kind), gps(note)) end
-  local home, range = nearest(note)
-  if not home then return msg("quiet", name, gps(note)) end
+  if not (answer and answer.home) then return msg("quiet", name, gps(note)) end
+  local home, range = answer.home, answer.range
   local dx, dy = home.x-note.a.x, home.y-note.a.y
   local dir = (math.abs(dy) < math.abs(dx)*0.4 and "" or dy < 0 and "n" or "s")
     .. (math.abs(dx) < math.abs(dy)*0.4 and "" or dx < 0 and "w" or "e")
@@ -96,19 +135,35 @@ local function report(note)
 end
 
 function N.report(player)
-  local L = storage.legend
-  local notes = L and L.notes and L.notes[player.force.index]
-  if notes then for _, kind in ipairs(ORDER) do if notes[kind] then player.print(report(notes[kind])) end end end
+  local L, force = storage.legend, player.force
+  if not L then return end
+  local notes = L.notes and L.notes[force.index] or {}
+  local traces = L.traces and L.traces[force.index] or {}
+  local requests = {}
+  for _, kind in ipairs(ORDER) do
+    local note = notes[kind]
+    requests[kind] = note and note.tuned and note or traces[kind]
+  end
+  local answers = bearings(requests, force)
+  for _, kind in ipairs(ORDER) do
+    local note = notes[kind]
+    if note and not note.tuned then player.print(report(note)) end
+    if requests[kind] then
+      local line = report(requests[kind], answers[kind])
+      local lesson = N.lesson(force, kind)
+      player.print(lesson and { "", lesson, "\n", line } or line)
+    end
+  end
 end
 
 local function accept(note, force)
   note.tuned = game.tick
-  local home = nearest(note)
-  note.answered = home and home.id
+  local answer = bearings({ [note.kind] = note }, force)[note.kind]
+  note.answered = answer and answer.exists
   clear(note)
   rendering.draw_circle({ surface = note.surface, forces = {force}, target = note.a,
     radius = 2, color = GREEN, width = 5, time_to_live = 180, filled = false })
-  if C.setting("pd-ruins-discovery-messages") then force.print(report(note)) end
+  if C.setting("pd-ruins-discovery-messages") then force.print(report(note, answer)) end
   activity(storage.legend)
 end
 
@@ -185,13 +240,22 @@ function N.answer(home)
     local note, force = notes[home.kind], game.forces[id]
     if note and note.tuned and note.surface == home.surface and not note.answered and force then
       note.answered = home.id
-      if C.setting("pd-ruins-discovery-messages") then force.print(report(note)) end
+      if C.setting("pd-ruins-discovery-messages") and visible(home, force) then
+        force.print(report(note, { home = home, range = K.dist(home, note.a) }))
+      end
     end
   end
 end
 
 function N.merge(from, force)
   local L = storage.legend
+  if L and L.traces and L.traces[from] then
+    local keep = L.traces[force.index] or {}
+    for kind, trace in pairs(L.traces[from]) do
+      if not keep[kind] or trace.tuned < keep[kind].tuned then keep[kind] = trace end
+    end
+    L.traces[from], L.traces[force.index] = nil, keep
+  end
   local old = L and L.notes and L.notes[from]
   if not old then return end
   local dest = L.notes[force.index] or {}
@@ -212,7 +276,7 @@ end
 
 function N.remove(surface, chunks)
   local L = storage.legend
-  if not (L and L.notes) then return end
+  if not (L and (L.notes or L.traces)) then return end
   local function gone(p)
     if not p then return false end
     for _, chunk in pairs(chunks) do
@@ -220,7 +284,12 @@ function N.remove(surface, chunks)
     end
     return false
   end
-  for _, notes in pairs(L.notes) do
+  for _, traces in pairs(L.traces or {}) do
+    for kind, trace in pairs(traces) do
+      if trace.surface == surface and (not chunks or gone(trace.a)) then traces[kind] = nil end
+    end
+  end
+  for _, notes in pairs(L.notes or {}) do
     for kind, note in pairs(notes) do
       if note.surface == surface and (not chunks or not note.tuned and (gone(note.a) or gone(note.b))) then
         clear(note)
