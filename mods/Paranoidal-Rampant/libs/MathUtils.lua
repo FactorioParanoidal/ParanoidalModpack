@@ -85,7 +85,7 @@ end
 function mathUtils.mahattenDistancePoints(x1, y1, x2, y2)
     local xs = x1 - x2
     local ys = y1 - y2
-    return mAbs(xs + ys)
+    return mAbs(xs) + mAbs(ys)
 end
 
 function mathUtils.distortPosition(position, size)

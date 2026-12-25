@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
   Bugfixes:
+    - Retire a replacement nest from the census immediately if a build listener removes it. A later destruction notification cannot decrement the count twice.
     - Apply the death blast chance defined for each explosive biter and spitter tier instead of always triggering the blast.
     - Restore the base worm death animation offsets for the raised idle and end-of-attack phases.
     - Count only known enemy nests on Nauvis, including early Bob variants. Stage the replacement before deleting a donor and reconcile deaths, clones and silent destruction by unit number.

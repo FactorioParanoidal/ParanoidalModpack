@@ -49,8 +49,9 @@ local function replace(state, old, target, requested_quality, initial)
   if not old.destroy() then new.destroy(); return end
   if id then M.retire(state, id) end
   track(state, new)
+  local new_id = new.unit_number
   script.raise_script_built{entity = new}
-  if not enemy(new) then M.retire(state, new.valid and new.unit_number or nil) end
+  if not enemy(new) then M.retire(state, new_id) end
   return true
 end
 function M.recount(state, initial)
