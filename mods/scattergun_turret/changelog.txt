@@ -2,6 +2,7 @@
 Version: 8.0.9
 Date: 10.01.2025
   Bugfixes:
+    - Link the modular thermal laser item to its equipment with place_as_equipment_result directly in the item prototype.
     - Expose one-way upgrade pairs at the data stage, including the pulse laser and radar. Handle multiple cannon deliveries and avoid appending duplicate technology effects. Preserve separate Space Age science pack lists.
     - Fixed the RIFF length and malformed tails of the two cannon WAV files without changing any PCM samples.
   Changes:

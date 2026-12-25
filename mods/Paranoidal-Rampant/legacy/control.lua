@@ -1629,7 +1629,8 @@ script.on_event(defines.events.on_tick,
                         universe.activeMap = map
                     end
                     if not map then
-                        if universe.mapIterator then
+                        -- next skips missing entries, but can return a stored false with its key.
+                        if map == false and universe.mapIterator then
                             universe.maps[universe.mapIterator] = nil
                             universe.mapIterator = nil
                         end

@@ -264,7 +264,6 @@ function smokeUtils.makeSmokeWithGlow(attributes)
                 start_scale = 0.5,
                 end_scale = 1,
                 duration = 300,
-                spread_delay = 120,
                 fade_away_duration = 90,
                 fade_in_duration = 60,
                 animation =
@@ -311,7 +310,6 @@ function smokeUtils.makeSmokeWithoutGlow(attributes)
                 start_scale = 0.5,
                 end_scale = 1,
                 duration = 300,
-                spread_delay = 120,
                 fade_away_duration = 90,
                 fade_in_duration = 60,
                 animation =
@@ -342,7 +340,6 @@ function smokeUtils.makeSmokeSoft(attributes)
                     start_scale = 0.5,
                     end_scale = 1.2,
                     duration = 300,
-                    spread_delay = 120,
                     fade_away_duration = 60,
             })
     })
@@ -357,7 +354,6 @@ function smokeUtils.makeSmokeAddingFuel(attributes)
                     start_scale = 0.5,
                     end_scale = 0.7,
                     duration = 300,
-                    spread_delay = 120,
                     fade_away_duration = 60,
                     fade_in_duration = 60,
                     animation =
@@ -392,7 +388,7 @@ function smokeUtils.makeSmokeBasic(attributes)
         end_scale = attributes.end_scale or 1.0,
         color = attributes.color,
         cyclic = true,
-        affected_by_wind = attributes.affected_by_wind or true,
+        affected_by_wind = attributes.affected_by_wind ~= false,
         animation = attributes.animation or
             {
                 width = 152,

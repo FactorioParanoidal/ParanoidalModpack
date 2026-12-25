@@ -777,14 +777,9 @@ local function replaceDeletedFactions(baseAlignment, map)
 	end
 end
 
--- base.baseAlignment{troll = 0.7, acid = .3}
--- upgradeType = 0 - change rates: instant changes (changing base.alignment)
---	1 - change rates, allow change lowest rated faction: instant changes 
---	2 - change lowest rated faction: lasting changes (changing base.newAlignmentAndSteps)
---	3 - new aligments (new tier, for example): lasting changes
---  4 - new rates for same factions: lasting changes
+-- Gradual changes: 2 replaces the weakest faction, 3 rerolls the alignment,
+-- 4 redistributes weights among the existing factions.
 local function upgradeBase(map, base, upgradeType)
-	local RateStep = 0.05
 	local result = false
 	local oldAlignment
 	if base.newAlignmentAndSteps then
@@ -793,35 +788,7 @@ local function upgradeBase(map, base, upgradeType)
 		oldAlignment = base.alignment
 	end
 	local baseTier = base.tier
-	if (upgradeType == 0) or (upgradeType == 1) then		-- not used since v1.3. So, mistakes possible
-		local factions = {}
-		local factionTotal = 0
-		for faction, rate in pairs(oldAlignment) do
-			factionTotal = factionTotal + 1
-			factions[factionTotal] = faction
-		end
-		if factionTotal>1 then
-			local roll = mRandom(factionTotal)
-			local roll2 = mRandom(factionTotal-1)			
-			if roll2 >= roll then roll2 = roll2+1 end
-			
-			if (oldAlignment[factions[roll]] - RateStep) < 0.005 then	-- if rate too low, then do nothing or change faction
-				if upgradeType == 1 then
-					local newFaction = findBaseMutation(map, nil, baseTier, base.geneRandomizer)
-					if not oldAlignment[newFaction] then
-						oldAlignment[newFaction] = oldAlignment[factions[roll]]
-						oldAlignment[factions[roll]] = nil
-						factions[roll] = newFaction	-- optional, but let it be
-						result = true
-					end
-				end
-			else
-				oldAlignment[factions[roll]] = oldAlignment[factions[roll]] - RateStep
-				oldAlignment[factions[roll2]] = oldAlignment[factions[roll2]] + RateStep
-				result = true
-			end				 
-		end
-	elseif upgradeType == 2 then
+	if upgradeType == 2 then
 		-- new behaviour: often a faction that resists the damage killing these nests
 		local newFaction = aiBrain.mutationBias(map, base, baseTier) or findBaseMutation(map, nil, baseTier, base.geneRandomizer)
 		if not oldAlignment[newFaction] then
