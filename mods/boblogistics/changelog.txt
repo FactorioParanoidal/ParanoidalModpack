@@ -2,6 +2,8 @@
 Version: 2.1.1
 Date: 01. 06. 2026
   Bugfixes:
+    - Respect the requested logistic chest inventory icon scale, retaining 0.7 as the default. Restored the Ukrainian express inserter technology name and description.
+    - Corrected the English descriptions of express inserters and adjustable inserter reach.
     - Preserve quality and adjusted positions on legacy long-inserter replacement. Leave a loaded hand in place, guard research and force changes and limit standalone GUI handlers to the mod's own controls.
     - Keep existing item fields and train resistances, isolate electric drain settings and respect the non-adjustable inserter marker.
   Optimizations:
@@ -9,6 +11,7 @@ Date: 01. 06. 2026
     - Refresh the standalone inserter panel for connected force members on research changes and reconcile offline players when they join.
     - Filter long inserter replacements when Bob's Adjustable Inserters handles positioning, recheck validity after position changes and clear deleted player preferences.
   Graphics:
+    - Build independent valve layers from one template and reuse the identical iron pipe images. Arrow positions, tints and frozen variants are unchanged.
     - Removed 35 unused inserter, chest, roboport, GUI and technology images. Retained the active bulk inserter layers and all robot variants.
     - Removed the unused stone and nitinol pipe graphics, old stone pipe names and unused pipe sheets. Kept the restored ceramic pipes.
     - Paranoidal: Retire eleven superseded robot textures and recompress eight retained PNGs losslessly.

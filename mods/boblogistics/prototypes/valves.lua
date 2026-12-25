@@ -7,6 +7,44 @@ local pipe_pick = {
   volume = 0.8,
 }
 
+local function valve_animations(r, g, b)
+  local pipe = "__boblogistics__/graphics/entity/pipe/"
+
+  local function direction(axis, arrow, width, height, x, y)
+    return {
+      layers = {
+        {
+          filename = pipe .. "iron/pipe-straight-" .. axis .. ".png",
+          priority = "extra-high",
+          width = 128,
+          height = 128,
+          scale = 0.5,
+        },
+        {
+          filename = pipe .. "pipe-arrow-" .. arrow .. ".png",
+          width = width,
+          height = height,
+          shift = { x, y },
+        },
+        {
+          filename = pipe .. "pipe-arrow-" .. arrow .. "-mask.png",
+          width = width,
+          height = height,
+          shift = { x, y },
+          tint = { r = r, g = g, b = b, a = 1 },
+        },
+      },
+    }
+  end
+
+  local north = direction("vertical", "up", 46, 52, 0.09375, 0.03125 + 0.0625)
+  local south = direction("vertical", "down", 61, 58, 0.421875, -0.125)
+  local west = direction("horizontal", "left", 56, 44, 0.46875, 0.21875)
+  local east = direction("horizontal", "right", 51, 56, 0.109375, -0.0625)
+
+  return { north = north, south = south, west = west, east = east }
+end
+
 data:extend({
   {
     type = "item",
@@ -68,104 +106,7 @@ data:extend({
     flow_rate = 20,
     mode = "one-way",
     impact_category = "metal",
-    animations = {
-      north = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-vertical.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-up.png",
-            width = 46,
-            height = 52,
-            shift = { 0.09375, 0.03125 + 0.0625 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-up-mask.png",
-            width = 46,
-            height = 52,
-            shift = { 0.09375, 0.03125 + 0.0625 },
-            tint = { r = 0, g = 0, b = 1, a = 1 },
-          },
-        },
-      },
-      south = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-vertical.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-down.png",
-            width = 61,
-            height = 58,
-            shift = { 0.421875, -0.125 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-down-mask.png",
-            width = 61,
-            height = 58,
-            shift = { 0.421875, -0.125 },
-            tint = { r = 0, g = 0, b = 1, a = 1 },
-          },
-        },
-      },
-      west = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-horizontal.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-left.png",
-            width = 56,
-            height = 44,
-            shift = { 0.46875, 0.21875 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-left-mask.png",
-            width = 56,
-            height = 44,
-            shift = { 0.46875, 0.21875 },
-            tint = { r = 0, g = 0, b = 1, a = 1 },
-          },
-        },
-      },
-      east = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-horizontal.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-right.png",
-            width = 51,
-            height = 56,
-            shift = { 0.109375, -0.0625 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-right-mask.png",
-            width = 51,
-            height = 56,
-            shift = { 0.109375, -0.0625 },
-            tint = { r = 0, g = 0, b = 1, a = 1 },
-          },
-        },
-      },
-    },
+    animations = valve_animations(0, 0, 1),
   },
 
   {
@@ -229,104 +170,7 @@ data:extend({
     mode = "overflow",
     threshold = 0.8,
     impact_category = "metal",
-    animations = {
-      north = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-vertical.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-up.png",
-            width = 46,
-            height = 52,
-            shift = { 0.09375, 0.03125 + 0.0625 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-up-mask.png",
-            width = 46,
-            height = 52,
-            shift = { 0.09375, 0.03125 + 0.0625 },
-            tint = { r = 1, g = 0, b = 0, a = 1 },
-          },
-        },
-      },
-      south = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-vertical.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-down.png",
-            width = 61,
-            height = 58,
-            shift = { 0.421875, -0.125 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-down-mask.png",
-            width = 61,
-            height = 58,
-            shift = { 0.421875, -0.125 },
-            tint = { r = 1, g = 0, b = 0, a = 1 },
-          },
-        },
-      },
-      west = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-horizontal.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-left.png",
-            width = 56,
-            height = 44,
-            shift = { 0.46875, 0.21875 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-left-mask.png",
-            width = 56,
-            height = 44,
-            shift = { 0.46875, 0.21875 },
-            tint = { r = 1, g = 0, b = 0, a = 1 },
-          },
-        },
-      },
-      east = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-horizontal.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-right.png",
-            width = 51,
-            height = 56,
-            shift = { 0.109375, -0.0625 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-right-mask.png",
-            width = 51,
-            height = 56,
-            shift = { 0.109375, -0.0625 },
-            tint = { r = 1, g = 0, b = 0, a = 1 },
-          },
-        },
-      },
-    },
+    animations = valve_animations(1, 0, 0),
   },
 
   {
@@ -390,104 +234,7 @@ data:extend({
     mode = "top-up",
     threshold = 0.2,
     impact_category = "metal",
-    animations = {
-      north = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-vertical.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-up.png",
-            width = 46,
-            height = 52,
-            shift = { 0.09375, 0.03125 + 0.0625 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-up-mask.png",
-            width = 46,
-            height = 52,
-            shift = { 0.09375, 0.03125 + 0.0625 },
-            tint = { r = 0, g = 1, b = 0, a = 1 },
-          },
-        },
-      },
-      south = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-vertical.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-down.png",
-            width = 61,
-            height = 58,
-            shift = { 0.421875, -0.125 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-down-mask.png",
-            width = 61,
-            height = 58,
-            shift = { 0.421875, -0.125 },
-            tint = { r = 0, g = 1, b = 0, a = 1 },
-          },
-        },
-      },
-      west = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-horizontal.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-left.png",
-            width = 56,
-            height = 44,
-            shift = { 0.46875, 0.21875 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-left-mask.png",
-            width = 56,
-            height = 44,
-            shift = { 0.46875, 0.21875 },
-            tint = { r = 0, g = 1, b = 0, a = 1 },
-          },
-        },
-      },
-      east = {
-        layers = {
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-straight-horizontal.png",
-            priority = "extra-high",
-            width = 128,
-            height = 128,
-            scale = 0.5,
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-right.png",
-            width = 51,
-            height = 56,
-            shift = { 0.109375, -0.0625 },
-          },
-          {
-            filename = "__boblogistics__/graphics/entity/pipe/pipe-arrow-right-mask.png",
-            width = 51,
-            height = 56,
-            shift = { 0.109375, -0.0625 },
-            tint = { r = 0, g = 1, b = 0, a = 1 },
-          },
-        },
-      },
-    },
+    animations = valve_animations(0, 1, 0),
   },
 })
 

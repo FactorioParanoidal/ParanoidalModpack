@@ -18,7 +18,7 @@ function bobmods.logistics.logistic_container(inputs)
     logistic_mode = inputs.logistic_mode or "passive-provider",
     max_logistic_slots = inputs.logistic_slots_count,
     icon_draw_specification = {
-      scale = 0.7 or inputs.inventory_icon_scale,
+      scale = inputs.inventory_icon_scale or 0.7,
     },
     open_sound = { filename = "__base__/sound/metallic-chest-open.ogg", volume = 0.65 },
     close_sound = { filename = "__base__/sound/metallic-chest-close.ogg", volume = 0.7 },
