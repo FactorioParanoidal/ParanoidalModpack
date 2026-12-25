@@ -37,27 +37,6 @@ local function create_member(surface, name, pos)
   end
 end
 
-function bosses.squad(surface, spawn, players, evo, first, second, third)
-  local count = math.min(10, math.max(2, math.ceil(evo*10 + math.random(math.ceil(players/2)))))
-    + (storage.difficulty_level-1)*12
-  local group, last
-  local function recruit(name)
-    local pos = surface.find_non_colliding_position(name, spawn, 100, 1)
-    if not pos then return end
-    local member = create_member(surface, name, pos)
-    if not member then return end
-    if not group or not group.valid then group = surface.create_unit_group{position=pos, force=member.force} end
-    group.add_member(member)
-    storage.other_enemies[#storage.other_enemies+1] = member
-    last = member
-  end
-  for i = 1, count do recruit(soldier(evo)) end
-  -- A squad escort is explicitly the entry-level variant, unlike a boss event.
-  if evo > 0.91 and math.random(2) == 1 then recruit(leader(0)) end
-  if group and group.valid then group_set_command(group, first, second, third) end
-  return last
-end
-
 local giants = {'biterzilla1', 'biterzilla2', 'biterzilla3', 'maf-giant-acid-spitter',
   'maf-giant-fire-spitter', 'bm-motherbiterzilla'}
 local giant_levels = {0.92, 0.94, 0.96, 0.98}
@@ -175,6 +154,7 @@ local function brood(mother, human, extra)
   local commandable = mother.commandable
   local group = commandable and commandable.parent_group
   local evo = get_evo_here(surface)
+  if human and not policy.soldiers_allowed(evo) then return end
   local list = not human and brood_units(surface, pos, force, evo)
   if list and #list == 0 then return end
   for i = 1, count do
@@ -254,6 +234,7 @@ function bosses.feasted(event)
   local surface = corpse.surface
   if policy.suppressed(surface) then return end
   local evo = get_evo_here(surface)
+  if not policy.soldiers_allowed(evo) then return end
   local rule = storage.chances.biterzilla
   local elite = rule.min_evo <= evo and math.random(100) <= rule.chance*2
   local name = elite and leader(evo) or soldier(evo)

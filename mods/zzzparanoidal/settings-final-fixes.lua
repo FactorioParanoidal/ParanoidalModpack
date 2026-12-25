@@ -76,7 +76,7 @@ if mods["Big-Monsters"] then
     set_settings_default_value("int-setting", "bm-difficulty-level", 5)
     set_settings_default_value("int-setting", "bm-invasion-chance", 0)
     set_settings_default_value("double-setting", "bm-invasion-min_evo", 0.4)
-    set_settings_default_value("double-setting", "bm-soldiers-min_evo", 0.2)
+    set_settings_default_value("double-setting", "bm-soldiers-min_evo", 0.3)
     set_settings_default_value("bool-setting", "bm-spawn_near_nests", true)
     set_settings_default_value("int-setting", "bm-spidertron-chance", 20)
     set_settings_default_value("int-setting", "bm-swarm-chance", 20)

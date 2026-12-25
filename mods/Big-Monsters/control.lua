@@ -10,6 +10,7 @@ local policy = require('scripts.policy')
 local terrain = require('scripts.terrain')
 local bosses = require('scripts.bosses')
 local events = require('scripts.events')
+local soldiers = require('scripts.soldiers.director')
 local e = defines.events
 
 local silo_names = {'rsc-silo-stage1', 'rsc-silo-stage1-serlp', 'rocket-silo'}
@@ -117,6 +118,7 @@ end
 script.on_event(e.on_entity_cloned, function(event) events.track_silo(event.destination, false) end, silo_filters)
 
 script.on_nth_tick(3600, events.minute)
+script.on_nth_tick(30, soldiers.tick)
 script.on_nth_tick(60, function(event)
   cam_on_tick(event)
   terrain.invasions()
@@ -128,6 +130,7 @@ script.on_nth_tick(180, function(event)
 end)
 
 local function destroy_all()
+  soldiers.cancel()
   storage.invasions, storage.gleba_invasions, storage.next_wave, storage.bm_wave_due = {}, {}, {}, nil
   local tracked, volcanoes, others = storage.biterzillas, storage.bm_volcano, storage.other_enemies
   storage.biterzillas, storage.bm_volcano, storage.other_enemies = {}, {}, {}

@@ -2,10 +2,11 @@ local policy = require('scripts.policy')
 local alerts = require('scripts.alerts')
 local bosses = require('scripts.bosses')
 local terrain = require('scripts.terrain')
+local soldiers = require('scripts.soldiers.director')
 local events = {}
 
 local terrain_events = {invasion=true, volcano=true, worms=true}
-local advance = {biterzilla=true, soldiers=true, gleba_invaders=true}
+local advance = {biterzilla=true, gleba_invaders=true}
 local distances = {demolisher=15, ultimate_boss=10}
 local messages = {
   spidertron='bm-txt-spidertron', flying_saucer='bm-txt-ufo', demolisher='bm-txt-demolisher',
@@ -72,9 +73,7 @@ end
 
 local function mobile_event(id, surface, force, spawn, players, evo, first, second, home, explicit)
   if not spawn then return end
-  if id == 'soldiers' then
-    alerts.entity(force, 'bm-txt-human_soldiers', 2, bosses.squad(surface, spawn, players, evo, first, second, home))
-  elseif id == 'gleba_invaders' then
+  if id == 'gleba_invaders' then
     terrain.pod(surface, spawn, force, evo)
   elseif id == 'biterzilla' or id == 'ultimate_boss' then
     local entity = bosses.giant(surface, spawn, players, evo, first, second, home, id == 'ultimate_boss', force, explicit)
@@ -130,7 +129,9 @@ local function for_surface(surface, requested, force_name, explicit)
     local force = game.forces[name]
     if force and (not force_name or name == force_name) then
       local players = count_players_on_surface(surface, force)
-      if players > 0 then
+      if players > 0 and id == 'soldiers' then
+        soldiers.request(surface,force,players,evo,explicit)
+      elseif players > 0 then
         local home = force.get_spawn_position(surface)
         local first, second, spawn = corner(surface, force, home, id)
         if id == 'swarm' then
@@ -195,6 +196,7 @@ function events.wave(tick)
 end
 
 function events.clear_surface(surface)
+  soldiers.cancel(surface)
   for i = #storage.invasions, 1, -1 do
     if storage.invasions[i].surface == surface then table.remove(storage.invasions, i) end
   end
@@ -244,7 +246,11 @@ function events.silos(requested)
             if id and policy.suppressed(surface) then id = false end
             selection[surface.index] = id or false
           end
-          if id then at_position(id, surface, force, silo.position, count, levels[surface.index]) end
+          if id == 'soldiers' then
+            soldiers.request(surface,force,count,levels[surface.index],false,silo)
+          elseif id then
+            at_position(id, surface, force, silo.position, count, levels[surface.index])
+          end
         end
       end
     end
