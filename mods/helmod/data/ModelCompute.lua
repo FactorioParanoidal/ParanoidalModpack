@@ -869,7 +869,6 @@ function ModelCompute.computeFactory(recipe)
         recipe.factory.energy = math.ceil(recipe.factory.energy + drain)
         recipe.factory.energy_total = recipe.factory.amount * recipe.factory.energy
     end
-    recipe.factory.speed = recipe.factory.speed
 
     local beacons_energy_total = 0
     if recipe.beacons ~= nil then
@@ -925,7 +924,6 @@ function ModelCompute.computeEnergyFactory(recipe)
     recipe.energy_total = recipe.factory.energy_total
     recipe.pollution_amount = recipe.factory.pollution_total * recipe_prototype:getEmissionsMultiplier()
     ---arrondi des valeurs
-    recipe.factory.speed = recipe.factory.speed
     recipe.factory.energy = math.ceil(recipe.factory.energy)
 
     if recipe.beacons then

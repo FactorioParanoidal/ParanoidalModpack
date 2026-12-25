@@ -6,6 +6,7 @@ PrototypeFiltersPanel = newclass(Form,function(base,classname)
   base.add_special_button = true
 end)
 
+local ImportReader = require("core.ImportReader")
 local modes = nil
 local filter_types = nil
 local inverts = nil
@@ -52,7 +53,7 @@ table.insert(samples, sample)
 
 sample = {name="list of modules", type="item", value={}}
 table.insert(sample.value, { mode="and", filter="type", invert="false", option="module"})
-table.insert(sample.value, { mode="and", filter="flag", invert="true", option="hidden"})
+table.insert(sample.value, { mode="and", filter="hidden", invert="true"})
 table.insert(samples, sample)
 
 sample = {name="list of power machines", type="entity", value={}}
@@ -165,19 +166,24 @@ function PrototypeFiltersPanel:getContentPanel()
   return panel
 end
 
--------------------------------------------------------------------------------
----On update
----@param event LuaEvent
-function PrototypeFiltersPanel:onUpdate(event)
-  ---prepare
+-- A saved panel may receive an event before its first redraw after loading.
+-- Only cache prototype data here. Editor rows belong to the individual user.
+local function prepareFilters()
+  if filter_types then return end
   PrototypeFilters.initialization()
   modes = PrototypeFilters.getModes()
-  filter_types = PrototypeFilters.getTypes()
   inverts = PrototypeFilters.getInverts()
   comparisons = PrototypeFilters.getComparison()
   collision_mask = PrototypeFilters.getCollisionMask()
   collision_mask_mode = PrototypeFilters.getCollisionMaskMode()
-  ---update
+  filter_types = PrototypeFilters.getTypes()
+end
+
+-------------------------------------------------------------------------------
+---On update
+---@param event LuaEvent
+function PrototypeFiltersPanel:onUpdate(event)
+  prepareFilters()
   self:updateFilter()
   self:updateResult()
 end
@@ -192,6 +198,15 @@ function PrototypeFiltersPanel:addHeaderFilter(itable)
   GuiElement.add(itable, GuiLabel("option"):caption("Параметр"))
   GuiElement.add(itable, GuiLabel("result"):caption("Строка"))
   GuiElement.add(itable, GuiLabel("action"):caption("Действие"))
+end
+
+-- A missing prototype/layer must not appear as the first valid option. Don't
+-- append obsolete values to the cached choices of other rows or players.
+local function choices(items, selected)
+  if type(selected) ~= "string" or table.contains(items, selected) then return items end
+  local copy = table.clone(items)
+  copy[#copy + 1] = selected
+  return copy
 end
 
 -------------------------------------------------------------------------------
@@ -215,41 +230,37 @@ function PrototypeFiltersPanel:addRowFilter(itable, prototype_filter, index)
   ---filter col
   local filters = PrototypeFilter:getFilters()
   prototype_filter.filter = prototype_filter.filter or filters[1]
-  GuiElement.add(itable, GuiDropDown(self.classname, "change-prototype-filter", index):items(filters, prototype_filter.filter))
+  if prototype_filter_type == "item" and prototype_filter.filter == "flag" and prototype_filter.option == "hidden" then
+    -- Older saved module samples used the removed item flag.
+    prototype_filter.filter, prototype_filter.option = "hidden", nil
+  end
+  GuiElement.add(itable, GuiDropDown(self.classname, "change-prototype-filter", index):items(choices(filters, prototype_filter.filter), prototype_filter.filter))
 
   local options = PrototypeFilter:getOptions(prototype_filter.filter)
   if options == "comparison" then
-    local comparaison_cell = GuiElement.add(itable, GuiTable("comparison"):column(2))
-    local comparison = "<"
-    local comparison_value = ""
-    if prototype_filter.option ~= nil then
-      comparison = prototype_filter.option.comparison
-      comparison_value = prototype_filter.option.value or 0
-    end
-    GuiElement.add(comparaison_cell, GuiDropDown(self.classname, "change-filter-option-comparison", index):items(comparisons, comparison))
-    GuiElement.add(comparaison_cell, GuiTextField(self.classname, "change-filter-option-value", index):text(comparison_value))
+    local comparaison_cell = GuiElement.add(itable, GuiTable("comparison", index):column(2))
+    prototype_filter.option = prototype_filter.option or {comparison = comparisons[1], value = 0}
+    local option = prototype_filter.option
+    GuiElement.add(comparaison_cell, GuiDropDown(self.classname, "change-filter-option-comparison", index):items(choices(comparisons, option.comparison), option.comparison))
+    GuiElement.add(comparaison_cell, GuiTextField(self.classname, "change-filter-option-value", index, "onchange"):text(tostring(option.value or "")))
   elseif prototype_filter.filter == "name" then
-    local name_cell = GuiElement.add(itable, GuiTable("names"):column(2))
-    local names_value = ""
-    if prototype_filter.option ~= nil then
-      names_value = prototype_filter.option or ""
-    end
-    GuiElement.add(name_cell, GuiTextField(self.classname, "change-filter-option-value", index):text(names_value))
-  elseif prototype_filter.filter == "collision-mask" then
-    local collision_mask_cell = GuiElement.add(itable, GuiTable("collision-mask"):column(2))
-    local mask = collision_mask[1]
-    local mask_mode = collision_mask_mode[1]
-    if prototype_filter.option ~= nil then
-        mask = prototype_filter.option.mask
-        mask_mode = prototype_filter.option.mask_mode
-    end
-    GuiElement.add(collision_mask_cell, GuiDropDown(self.classname, "change-filter-option-collision-mask", index):items(collision_mask, mask))
-    GuiElement.add(collision_mask_cell, GuiDropDown(self.classname, "change-filter-option-collision-mask-mode", index):items(collision_mask_mode, mask_mode))
-  elseif table.size(options) > 0 then
-    prototype_filter.option = prototype_filter.option or options[1]
-    GuiElement.add(itable, GuiDropDown(self.classname, "change-filter-option", index):items(options, prototype_filter.option))
+    local name_cell = GuiElement.add(itable, GuiTable("names", index):column(2))
+    prototype_filter.option = prototype_filter.option or ""
+    GuiElement.add(name_cell, GuiTextField(self.classname, "change-filter-option-value", index, "onchange"):text(prototype_filter.option))
+  elseif prototype_filter.filter == "collision-mask" and not (prototype_filter.option and type(prototype_filter.option.mask) == "table") then
+    local collision_mask_cell = GuiElement.add(itable, GuiTable("collision-mask", index):column(2))
+    prototype_filter.option = prototype_filter.option or {mask = collision_mask[1], mask_mode = collision_mask_mode[1]}
+    local option = prototype_filter.option
+    GuiElement.add(collision_mask_cell, GuiDropDown(self.classname, "change-filter-option-collision-mask", index):items(choices(collision_mask, option.mask), option.mask))
+    GuiElement.add(collision_mask_cell, GuiDropDown(self.classname, "change-filter-option-collision-mask-mode", index):items(choices(collision_mask_mode, option.mask_mode), option.mask_mode))
+  elseif #options > 0 then
+    -- Some built-in samples use the exported fields instead of option.
+    local key = PrototypeFilters.getOptionKey(prototype_filter.filter)
+    prototype_filter.option = prototype_filter.option or prototype_filter[key] or prototype_filter[prototype_filter.filter] or options[1]
+    GuiElement.add(itable, GuiDropDown(self.classname, "change-filter-option", index):items(choices(options, prototype_filter.option), prototype_filter.option))
   else
-    GuiElement.add(itable, GuiLabel("option-none", index):caption("Нет"))
+    -- Composite custom options are shown in the row text, not as a single layer.
+    GuiElement.add(itable, GuiLabel("option-none", index):caption(prototype_filter.option ~= nil and "…" or "Нет"))
   end
   ---result col
   local filter_value = PrototypeFiltersPanel:convertFilter(prototype_filter)
@@ -312,19 +323,19 @@ end
 ---@param prototype_filter table
 ---@return table
 function PrototypeFiltersPanel:convertFilter(prototype_filter)
-  local filter = {mode= prototype_filter.mode, invert=(prototype_filter.invert=="true"), filter=prototype_filter.filter  }
-    if prototype_filter.option ~= nil then
-      if prototype_filter.option.comparison ~= nil then
-        filter["comparison"] = prototype_filter.option.comparison
-        filter["value"] = prototype_filter.option.value
-      elseif prototype_filter.option.mask ~= nil then
-        filter["mask"] = prototype_filter.option.mask
-        filter["mask_mode"] = prototype_filter.option.mask_mode
-      else
-        filter[prototype_filter.filter] = prototype_filter.option
-      end
+  local filter = {mode = prototype_filter.mode, invert = prototype_filter.invert == "true", filter = prototype_filter.filter}
+  local option = prototype_filter.option
+  if type(option) == "table" and option.comparison ~= nil then
+    filter.comparison, filter.value = option.comparison, option.value
+    if filter.filter == "emissions-per-second" or filter.filter == "absorptions-per-second" then
+      filter.pollutant = option.pollutant or "pollution"
     end
-    return filter
+  elseif type(option) == "table" and option.mask ~= nil then
+    filter.mask, filter.mask_mode = option.mask, option.mask_mode
+  elseif option ~= nil then
+    filter[PrototypeFilters.getOptionKey(filter.filter)] = option
+  end
+  return filter
 end
 
 -------------------------------------------------------------------------------
@@ -332,9 +343,11 @@ end
 ---@param value table
 ---@return string
 function PrototypeFiltersPanel:tableToString(value)
-  local string_value = serpent.line(value)
-  string_value = string.gsub(string_value, "},", "},\n")
-  return string_value
+  -- Format only the outer list. A quoted name can itself contain "},".
+  if value[1] == nil then return serpent.line(value) end
+  local rows = {}
+  for i, row in ipairs(value) do rows[i] = serpent.line(row) end
+  return "{" .. table.concat(rows, ",\n") .. "}"
 end
 
 -------------------------------------------------------------------------------
@@ -377,23 +390,67 @@ function PrototypeFiltersPanel:updateResult()
     local prototype_filter_type = User.getParameter("prototype_filter_type") or filter_types[1]
 
     local PrototypeFilter = PrototypeFilters.getFilterType(prototype_filter_type)
-    local elements = PrototypeFilter:getElements(filters)
-    for key,element in pairs(elements) do
-      GuiElement.add(elements_table, GuiButtonSprite("nothing"):sprite(prototype_filter_type, element.name):tooltip(element.localised_name))
+    -- A saved filter can refer to a removed prototype or contain an invalid numeric value.
+    local ok, elements = pcall(PrototypeFilter.getElements, PrototypeFilter, filters)
+    if not ok then
+      GuiElement.add(elements_table, GuiSprite("filter-error"):sprite("helmod-event-error-32"):tooltip(tostring(elements)))
+      return
+    end
+    for _,element in pairs(elements) do
+      local button = GuiButtonSprite("nothing"):sprite(prototype_filter_type, element.name)
+      if button.options.sprite == "" then
+        button.options.sprite = "utility/questionmark"
+        button:tooltip({"", element.localised_name, "\n", element.name})
+      else
+        button:tooltip(element.localised_name)
+      end
+      GuiElement.add(elements_table, button)
     end
 
   end
 
 end
 
+-- Accept an editor row or its flattened convertFilter output, not a list of rows.
+local function readCustomFilter(text)
+  if type(text) ~= "string" or #text > ImportReader.max_bytes then return end
+  -- serpent.line emits a literal, whereas the data-only reader expects a dump.
+  local row = ImportReader.read("do local _=" .. text .. ";return _;end")
+  if not row then return end
+  local name, mode, invert = row.filter, row.mode, row.invert
+  if type(name) ~= "string" or name == "" then return end
+  if mode ~= nil and mode ~= "and" and mode ~= "or" then return end
+  if type(invert) == "boolean" then invert = tostring(invert) end
+  if invert ~= nil and invert ~= "true" and invert ~= "false" then return end
+
+  local option = row.option
+  if option == nil then
+    if row.comparison ~= nil then
+      option = {comparison = row.comparison, value = row.value, pollutant = row.pollutant}
+    elseif row.mask ~= nil then
+      option = {mask = row.mask, mask_mode = row.mask_mode}
+    else
+      option = row[PrototypeFilters.getOptionKey(name)] or row[name]
+    end
+  end
+  if type(option) == "table" then
+    if name == "name" then return end -- the editor has a single text field
+    if option.comparison ~= nil and (type(option.comparison) ~= "string" or type(option.value) ~= "number") then return end
+    if name == "collision-mask" and (option.mask == nil or type(option.mask_mode) ~= "string") then return end
+  elseif option ~= nil and (type(option) ~= "string" or name == "collision-mask") then
+    return
+  end
+  return {filter = name, mode = mode, invert = invert, option = option}
+end
+
 -------------------------------------------------------------------------------
 ---On event
 ---@param event LuaEvent
 function PrototypeFiltersPanel:onEvent(event)
+  prepareFilters()
   local prototype_filter = User.getParameter("prototype_filter")
   local prototype_filters = User.getParameter("prototype_filters") or {}
 
-  filter_types = PrototypeFilters.getTypes()
   local prototype_filter_type = User.getParameter("prototype_filter_type") or filter_types[1]
   local PrototypeFilter = PrototypeFilters.getFilterType(prototype_filter_type)
 
@@ -403,8 +460,9 @@ function PrototypeFiltersPanel:onEvent(event)
     local selected_index = event.element.selected_index - 1
     if selected_index > 0 and samples[selected_index] ~= nil then
       local sample = samples[selected_index]
+      if prototype_filter_type ~= sample.type then User.setParameter("prototype_filter", nil) end
       User.setParameter("prototype_filter_type", sample.type)
-      User.setParameter("prototype_filters", sample.value)
+      User.setParameter("prototype_filters", table.deepcopy(sample.value))
       self:onUpdate()
     end
     return
@@ -412,15 +470,17 @@ function PrototypeFiltersPanel:onEvent(event)
 
   if event.action == "add-prototype-filter" then
     if prototype_filter_type == "custom" then
-      local parent = event.element.parent
-      local text = parent["change-textfield"].text
-      local ok,filter = serpent.load(text)
+      local field = event.element.parent["change-textfield"]
+      local filter = readCustomFilter(field.text)
+      if not filter then
+        field.focus()
+        return
+      end
       table.insert(prototype_filters, filter)
-      User.setParameter("prototype_filters", prototype_filters)
     else
       table.insert(prototype_filters, table.deepcopy(prototype_filter))
-      User.setParameter("prototype_filters", prototype_filters)
     end
+    User.setParameter("prototype_filters", prototype_filters)
     self:onUpdate()
     return
   end
@@ -439,47 +499,32 @@ function PrototypeFiltersPanel:onEvent(event)
   if index > 0 then
     prototype_filter = prototype_filters[index]
   end
+  -- A saved GUI may still have the previous version's ordering. Read the
+  -- displayed string, not the same index in a newly generated list.
+  local selected
+  if event.element and event.element.type == "drop-down" then
+    selected = GuiElement.getDropdownSelection(event.element)
+    if type(selected) ~= "string" then return end
+  end
   if event.action == "change-prototype-filter-type" then
-    local selected_index = event.element.selected_index
-    prototype_filter_type = filter_types[selected_index]
-    User.setParameter("prototype_filter_type", prototype_filter_type)
-
-    PrototypeFilter = PrototypeFilters.getFilterType(prototype_filter_type)
-    local filters = PrototypeFilter:getFilters()
-    prototype_filter.filter = filters[1]
-    local options = PrototypeFilter:getOptions(prototype_filter.filter)
-    prototype_filter.option = options[1] or nil
-
+    PrototypeFilter = PrototypeFilters.getFilterType(selected)
+    if not PrototypeFilter then return end
+    User.setParameter("prototype_filter_type", selected)
+    prototype_filter.filter = PrototypeFilter:getFilters()[1]
+    prototype_filter.option = PrototypeFilter:getOptions(prototype_filter.filter)[1]
     User.setParameter("prototype_filters", {})
-
-  end
-
-  if event.action == "change-prototype-filter" then
-    local selected_index = event.element.selected_index
-    prototype_filter.filter = PrototypeFilter:getFilters()[selected_index]
-    prototype_filter.option = PrototypeFilter:getOptions(prototype_filter.filter)[1] or nil
-  end
-
-  if event.action == "change-filter-option" then
-    local selected_index = event.element.selected_index
-    local options = PrototypeFilter:getOptions(prototype_filter.filter)
-    prototype_filter.option = options[selected_index] or nil
-  end
-
-  if event.action == "change-filter-invert" then
-    local selected_index = event.element.selected_index
-    prototype_filter.invert = inverts[selected_index]
-  end
-
-  if event.action == "change-filter-mode" then
-    local selected_index = event.element.selected_index
-    prototype_filter.mode = modes[selected_index]
-  end
-
-  if event.action == "change-filter-option-comparison" then
-    local selected_index = event.element.selected_index
+  elseif event.action == "change-prototype-filter" then
+    prototype_filter.filter = selected
+    prototype_filter.option = PrototypeFilter:getOptions(selected)[1]
+  elseif event.action == "change-filter-option" then
+    prototype_filter.option = selected
+  elseif event.action == "change-filter-invert" then
+    prototype_filter.invert = selected
+  elseif event.action == "change-filter-mode" then
+    prototype_filter.mode = selected
+  elseif event.action == "change-filter-option-comparison" then
     if prototype_filter.option == nil then prototype_filter.option = {value=0} end
-    prototype_filter.option.comparison = comparisons[selected_index]
+    prototype_filter.option.comparison = selected
   end
 
   if event.action == "change-filter-option-value" then
@@ -491,18 +536,20 @@ function PrototypeFiltersPanel:onEvent(event)
       if prototype_filter.option == nil then prototype_filter.option = {comparison="<"} end
       prototype_filter.option.value = value
     end
+    if event.name == defines.events.on_gui_text_changed then
+      -- Keep the edited row for '+' without requiring Enter. Do not rebuild the focused field.
+      local preview = event.element.parent.parent[index == 0 and "change-textfield" or "change-textfield=" .. index]
+      if preview then preview.text = self:tableToString(self:convertFilter(prototype_filter)) end
+      return
+    end
   end
 
   if event.action == "change-filter-option-collision-mask" then
-    local selected_index = event.element.selected_index
-    if prototype_filter.option == nil then prototype_filter.option = {mask_mode =collision_mask_mode[1]} end
-    prototype_filter.option.mask = collision_mask[selected_index]
-  end
-
-  if event.action == "change-filter-option-collision-mask-mode" then
-    local selected_index = event.element.selected_index
-    if prototype_filter.option == nil then prototype_filter.option = {mask=collision_mask[1]} end
-    prototype_filter.option.mask_mode = collision_mask_mode[selected_index]
+    if prototype_filter.option == nil then prototype_filter.option = {mask_mode = collision_mask_mode[1]} end
+    prototype_filter.option.mask = selected
+  elseif event.action == "change-filter-option-collision-mask-mode" then
+    if prototype_filter.option == nil then prototype_filter.option = {mask = collision_mask[1]} end
+    prototype_filter.option.mask_mode = selected
   end
 
   if prototype_filters ~= nil and index > 0 then

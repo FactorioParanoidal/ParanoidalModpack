@@ -7,6 +7,38 @@ local PrototypeFilters = {
 }
 
 local prototype_filters = {}
+
+-- Use the engine's parameter name in both the exported row and the query.
+-- In particular, setting-type and type share a parameter, not a filter.
+local option_keys = {
+  ["crafting-category"] = "crafting_category",
+  ["setting-type"] = "type",
+  ["research-unit-ingredient"] = "ingredient",
+  ["unlocks-recipe"] = "recipe",
+  -- Nested filters are optional, but dropping them broadens a pasted query.
+  ["burnt-result"] = "elem_filters",
+  ["place-as-tile"] = "elem_filters",
+  ["place-result"] = "elem_filters",
+  ["placed-as-equipment-result"] = "elem_filters",
+  ["plant-result"] = "elem_filters",
+  ["spoil-result"] = "elem_filters",
+  ["has-ingredient-fluid"] = "elem_filters",
+  ["has-ingredient-item"] = "elem_filters",
+  ["has-product-fluid"] = "elem_filters",
+  ["has-product-item"] = "elem_filters"
+}
+function PrototypeFilters.getOptionKey(filter)
+  return option_keys[filter] or filter
+end
+
+local function prototypeValues(collection, key)
+  local values = {}
+  for _, prototype in pairs(collection) do
+    values[prototype[key]] = true
+  end
+  return values
+end
+
 -------------------------------------------------------------------------------
 ---Get types
 ---@return table
@@ -64,25 +96,10 @@ end
 ---@return table
 function PrototypeFilters.getCollisionMask()
   local collision_mask = {}
-  table.insert(collision_mask, "ground-tile")
-  table.insert(collision_mask, "water-tile")
-  table.insert(collision_mask, "resource-layer")
-  table.insert(collision_mask, "doodad-layer")
-  table.insert(collision_mask, "floor-layer")
-  table.insert(collision_mask, "item-layer")
-  table.insert(collision_mask, "ghost-layer")
-  table.insert(collision_mask, "object-layer")
-  table.insert(collision_mask, "player-layer")
-  table.insert(collision_mask, "train-layer")
-  table.insert(collision_mask, "layer-11")
-  table.insert(collision_mask, "layer-12")
-  table.insert(collision_mask, "layer-13")
-  table.insert(collision_mask, "layer-14")
-  table.insert(collision_mask, "layer-15")
-  table.insert(collision_mask, "not-setup")
-  table.insert(collision_mask, "not-colliding-with-itself")
-  table.insert(collision_mask, "consider-tile-transitions")
-  table.insert(collision_mask, "colliding-with-tiles-only")
+  for layer in pairs(prototypes.collision_layer) do
+    table.insert(collision_mask, layer)
+  end
+  table.sort(collision_mask)
   return collision_mask
 end
 
@@ -101,20 +118,17 @@ end
 function PrototypeFilters.initialization()
 
   local PrototypeFiltercustom = PrototypeFilters.addFilterType("custom")
-  PrototypeFiltercustom:addMapping(nil)
   PrototypeFiltercustom:addFilter("custom")
  
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterEntity = PrototypeFilters.addFilterType("entity")
-  PrototypeFilterEntity:addMapping({["crafting-category"]="crafting_category"})
 
   PrototypeFilterEntity:addFilter("type", Player.getEntityPrototypeTypes())
   PrototypeFilterEntity:addFilter("name")
   PrototypeFilterEntity:addFilter("flying-robot")
   PrototypeFilterEntity:addFilter("robot-with-logistics-interface")
   PrototypeFilterEntity:addFilter("rail")
-  PrototypeFilterEntity:addFilter("particle")
   PrototypeFilterEntity:addFilter("ghost")
   PrototypeFilterEntity:addFilter("explosion")
   PrototypeFilterEntity:addFilter("vehicle")
@@ -148,16 +162,13 @@ function PrototypeFilters.initialization()
   entity_flag["player-creation"]=true
   entity_flag["building-direction-8-way"]=true
   entity_flag["filter-directions"]=true
-  entity_flag["fast-replaceable-no-build-while-moving"]=true
   entity_flag["breaths-air"]=true
   entity_flag["not-repairable"]=true
   entity_flag["not-on-map"]=true
   entity_flag["not-deconstructable"]=true
   entity_flag["not-blueprintable"]=true
-  entity_flag["hide-from-bonus-gui"]=true
+  entity_flag["not-in-bonus-gui"]=true
   entity_flag["hide-alt-info"]=true
-  entity_flag["fast-replaceable-no-cross-type-while-moving"]=true
-  entity_flag["no-gap-fill-while-building"]=true
   entity_flag["not-flammable"]=true
   entity_flag["no-automated-item-removal"]=true
   entity_flag["no-automated-item-insertion"]=true
@@ -167,13 +178,12 @@ function PrototypeFilters.initialization()
   PrototypeFilterEntity:addFilter("flag", entity_flag)
   -- Factorio 2.1: the "build-base-evolution-requirement" filter was removed with the prototype property.
   PrototypeFilterEntity:addFilter("selection-priority", "comparison")
-  PrototypeFilterEntity:addFilter("emissions", "comparison")
+  PrototypeFilterEntity:addFilter("emissions-per-second", "comparison")
   PrototypeFilterEntity:addFilter("crafting-category", prototypes.recipe_category)
 
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterItem = PrototypeFilters.addFilterType("item")
-  PrototypeFilterItem:addMapping(nil)
   PrototypeFilterItem:addFilter("type", Player.getItemPrototypeTypes())
   PrototypeFilterItem:addFilter("name")
   PrototypeFilterItem:addFilter("tool")
@@ -192,21 +202,11 @@ function PrototypeFilters.initialization()
   PrototypeFilterItem:addFilter("placed-as-equipment-result")
   PrototypeFilterItem:addFilter("plant-result")
   PrototypeFilterItem:addFilter("spoil-result")
-  PrototypeFilterItem:addFilter("flag")
-  PrototypeFilterItem:addFilter("subgroup")
-  PrototypeFilterItem:addFilter("fuel-category")
-  PrototypeFilterItem:addFilter("stack-size")
-  PrototypeFilterItem:addFilter("fuel-value")
-  PrototypeFilterItem:addFilter("fuel-acceleration-multiplier")
-  PrototypeFilterItem:addFilter("fuel-top-speed-multiplier")
-  PrototypeFilterItem:addFilter("fuel-emissions-multiplier")
 
   local item_flag = {}
-  item_flag["hidden"] = true
   item_flag["hide-from-bonus-gui"] = true
   item_flag["hide-from-fuel-tooltip"] = true
   item_flag["not-stackable"] = true
-  item_flag["can-extend-inventory"] = true
   item_flag["primary-place-result"] = true
   item_flag["mod-openable"] = true
   item_flag["only-in-cursor"] = true
@@ -214,8 +214,6 @@ function PrototypeFilters.initialization()
   PrototypeFilterItem:addFilter("subgroup", prototypes.item_subgroup)
   PrototypeFilterItem:addFilter("fuel-category", prototypes.fuel_category)
   PrototypeFilterItem:addFilter("stack-size", "comparison")
-  PrototypeFilterItem:addFilter("default-request-amount", "comparison")
-  PrototypeFilterItem:addFilter("wire-count", "comparison")
   PrototypeFilterItem:addFilter("fuel-value", "comparison")
   PrototypeFilterItem:addFilter("fuel-acceleration-multiplier", "comparison")
   PrototypeFilterItem:addFilter("fuel-top-speed-multiplier", "comparison")
@@ -224,16 +222,14 @@ function PrototypeFilters.initialization()
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterEquipement = PrototypeFilters.addFilterType("equipment")
-  PrototypeFilterEquipement:addMapping(nil)
-  PrototypeFilterEquipement:addFilter("type")
+  PrototypeFilterEquipement:addFilter("type", prototypeValues(prototypes.equipment, "type"))
   PrototypeFilterEquipement:addFilter("item-to-place")
 
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterModSetting = PrototypeFilters.addFilterType("mod")
-  PrototypeFilterModSetting:addMapping({["setting-type"]="type"})
-  PrototypeFilterModSetting:addFilter("type")
-  PrototypeFilterModSetting:addFilter("mod")
+  PrototypeFilterModSetting:addFilter("type", prototypeValues(prototypes.mod_setting, "type"))
+  PrototypeFilterModSetting:addFilter("mod", prototypeValues(prototypes.mod_setting, "mod"))
   local setting_type = {}
   setting_type["startup"] = true
   setting_type["runtime-global"] = true
@@ -243,14 +239,12 @@ function PrototypeFilters.initialization()
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterAchievement = PrototypeFilters.addFilterType("achievement")
-  PrototypeFilterAchievement:addMapping(nil)
-  PrototypeFilterAchievement:addFilter("type")
+  PrototypeFilterAchievement:addFilter("type", prototypeValues(prototypes.achievement, "type"))
   PrototypeFilterAchievement:addFilter("allowed-without-fight")
 
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterTile = PrototypeFilters.addFilterType("tile")
-  PrototypeFilterTile:addMapping(nil)
   PrototypeFilterTile:addFilter("minable")
   PrototypeFilterTile:addFilter("autoplace")
   PrototypeFilterTile:addFilter("blueprintable")
@@ -259,12 +253,11 @@ function PrototypeFilters.initialization()
   PrototypeFilterTile:addFilter("walking-speed-modifier", "comparison")
   PrototypeFilterTile:addFilter("vehicle-friction-modifier", "comparison")
   PrototypeFilterTile:addFilter("decorative-removal-probability", "comparison")
-  PrototypeFilterTile:addFilter("emissions", "comparison")
+  PrototypeFilterTile:addFilter("absorptions-per-second", "comparison")
 
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterDecorative = PrototypeFilters.addFilterType("decorative")
-  PrototypeFilterDecorative:addMapping(nil)
   PrototypeFilterDecorative:addFilter("decal")
   PrototypeFilterDecorative:addFilter("autoplace")
   PrototypeFilterDecorative:addFilter("collision-mask")
@@ -272,7 +265,6 @@ function PrototypeFilters.initialization()
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterFluid = PrototypeFilters.addFilterType("fluid")
-  PrototypeFilterFluid:addMapping(nil)
   PrototypeFilterFluid:addFilter("name")
   PrototypeFilterFluid:addFilter("hidden")
   PrototypeFilterFluid:addFilter("subgroup", Player.getFluidPrototypeSubgroups())
@@ -286,8 +278,6 @@ function PrototypeFilters.initialization()
   -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterRecipe = PrototypeFilters.addFilterType("recipe")
-  PrototypeFilterRecipe:addMapping(nil)
-  PrototypeFilterRecipe:addFilter("name")
   PrototypeFilterRecipe:addFilter("enabled")
   PrototypeFilterRecipe:addFilter("hidden")
   PrototypeFilterRecipe:addFilter("hidden-from-flow-stats")
@@ -296,8 +286,6 @@ function PrototypeFilters.initialization()
   PrototypeFilterRecipe:addFilter("allow-intermediates")
   PrototypeFilterRecipe:addFilter("allow-decomposition")
   PrototypeFilterRecipe:addFilter("always-show-made-in")
-  PrototypeFilterRecipe:addFilter("always-show-products")
-  PrototypeFilterRecipe:addFilter("show-amount-in-title")
   PrototypeFilterRecipe:addFilter("has-ingredients")
   PrototypeFilterRecipe:addFilter("has-products")
   PrototypeFilterRecipe:addFilter("subgroup", prototypes.item_subgroup)
@@ -310,7 +298,6 @@ function PrototypeFilters.initialization()
     -------------------------------------------------------------------------------
   -------------------------------------------------------------------------------
   local PrototypeFilterTechnology = PrototypeFilters.addFilterType("technology")
-  PrototypeFilterTechnology:addMapping({["research-unit-ingredient"]="ingredient"})
   PrototypeFilterTechnology:addFilter("enabled")
   PrototypeFilterTechnology:addFilter("hidden")
   PrototypeFilterTechnology:addFilter("upgrade")

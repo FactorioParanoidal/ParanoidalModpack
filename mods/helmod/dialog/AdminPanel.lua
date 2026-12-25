@@ -555,6 +555,7 @@ end
 -------------------------------------------------------------------------------
 ---Create Tree
 ---@param parent LuaGuiElement
+---@param title string
 ---@param list table
 ---@param expand boolean
 function AdminPanel:createTree(parent, title, list, expand)
@@ -611,15 +612,15 @@ function AdminPanel:onEvent(event)
     local element = event.element
     local content = element.parent.parent
     local parent_next = content.next
+    if not (parent_next and parent_next.valid) then return end
     if #parent_next.children > 0 then
-      for _,child in pairs(parent_next.children) do
-          child.destroy()
-      end
+      parent_next.clear()
       parent_next.visible = false
     else
       local list = element.tags.value
+      if type(list) ~= "table" then return end
       parent_next.visible = true
-      self:createTree(parent_next, list)
+      self:createTree(parent_next, "content", list, true)
     end
   end
 

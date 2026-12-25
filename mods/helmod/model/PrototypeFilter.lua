@@ -58,13 +58,6 @@ function PrototypeFilter:getOptions(filter)
 end
 
 -------------------------------------------------------------------------------
----Add mapping
----@param mapping table
-function PrototypeFilter:addMapping(mapping)
-  self.mapping = mapping
-end
-
--------------------------------------------------------------------------------
 ---Set Game Function
 ---@param game_function function
 function PrototypeFilter:setGameFunction(game_function)
@@ -76,14 +69,6 @@ end
 ---@param filters table
 ---@return table
 function PrototypeFilter:getElements(filters)
-  if self.mapping ~= nil then
-    for key,filter in pairs(filters) do
-      for key, name in pairs(self.mapping) do
-        filter[name] = filter[key]
-        filter[key] = nil
-      end
-    end
-  end
   if self.type == "entity" then
     return prototypes.get_entity_filtered(filters)
   elseif self.type == "item" then

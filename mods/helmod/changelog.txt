@@ -1,6 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.2.14
   Bugfixes:
+    - Use Factorio 2.1 prototype filters, collision layers and comparison parameters. Preserve setting types and export the same parameter names used by the query.
+    - Restore filter controls on the first input after loading. Use the displayed selection even if prototype lists changed, and keep obsolete choices visible for correction.
+    - Read pasted filter rows with the bounded data-only importer. Keep typed values when adding a row without Enter and show query errors and results without icons in the editor.
+    - Preserve nested item and recipe filters, recipe unlocks and quoted names when copying custom rows. Do not display a full collision mask as its first available layer.
+    - Keep invalid input editable. Import inversion and option fields from exported filter rows, and give repeated filter controls distinct names.
+    - Copy filter samples per selection so editing a list cannot change another player's sample. Keep the sample's specified types and flags.
+    - Supply the missing data source to the legacy admin tree action. Removed two redundant factory speed assignments.
     - Pass the controller as the method receiver when building and listing views.
     - Preserve the original error when the solver has no event trace or no current player. Report the failed property without reading more fields of the object.
   Changes:
