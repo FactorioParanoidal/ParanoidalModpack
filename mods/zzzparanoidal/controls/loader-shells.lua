@@ -816,9 +816,13 @@ on(defines.events.on_forces_merging, function(e)
         if pending.force == e.source then pending.force = e.destination end
     end
 end)
-for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity, defines.events.on_space_platform_built_entity,
-    defines.events.script_raised_built, defines.events.script_raised_revive }) do on(event, built) end
-on(defines.events.on_entity_cloned, cloned)
+local entities = require("controls.entity-events")
+local loader_filters = {}
+for _, names in ipairs({shell_names, machine_names}) do
+    for _, name in ipairs(names) do loader_filters[#loader_filters + 1] = {filter = "name", name = name} end
+end
+entities.built(built) -- Any new neighbour can bring a circuit wire to a shell.
+entities.on(defines.events.on_entity_cloned, cloned, loader_filters)
 -- A hand fast-replace announces itself with on_pre_build at the replaced position.
 on(defines.events.on_pre_build, function(e)
     local s = state()
@@ -827,7 +831,7 @@ on(defines.events.on_pre_build, function(e)
     local player = game.get_player(e.player_index)
     s.pre_build[e.player_index] = player and { tick = e.tick, position = e.position, surface = player.surface_index } or nil
 end)
-on(defines.events.on_player_mined_entity, function(e)
+entities.on(defines.events.on_player_mined_entity, function(e)
     local r = record(e.entity)
     if not r then return end
     local s = state()
@@ -842,7 +846,7 @@ on(defines.events.on_player_mined_entity, function(e)
         }
     end
     remove(r, e.buffer, replacing and {actor = e.player_index})
-end)
+end, loader_filters)
 local function mined_automatically(e)
     local r = record(e.entity)
     if not r then return end
@@ -855,8 +859,8 @@ local function mined_automatically(e)
     end
     remove(r, e.buffer, replacement)
 end
-on(defines.events.on_robot_mined_entity, mined_automatically)
-on(defines.events.on_space_platform_mined_entity, mined_automatically)
+entities.on(defines.events.on_robot_mined_entity, mined_automatically, loader_filters)
+entities.on(defines.events.on_space_platform_mined_entity, mined_automatically, loader_filters)
 on(defines.events.on_undo_applied, undo_applied)
 -- The engine leaves a ghost of the dying shell. Drop the internal script link first,
 -- otherwise the ghost keeps dangling red/green connections to the destroyed loader.

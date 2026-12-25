@@ -149,17 +149,20 @@ function M.install()
 		end)
 		on(defines.events.on_tick, sync_labs)
 	end
-	for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_space_platform_built_entity}) do
-		on(event, function(e) attach(e.entity) end)
+	local entities = require("controls.entity-events")
+	local supports = {{filter = "type", type = "rail-support"}}
+	entities.built(function(e) attach(e.entity) end, supports)
+	local clones = {supports[1]}
+	for _, name in ipairs(POLE_NAMES) do
+		if prototypes.entity[name] then clones[#clones + 1] = {filter = "name", name = name} end
 	end
-	on(defines.events.on_entity_cloned, function(e)
+	entities.on(defines.events.on_entity_cloned, function(e)
 		local copy = e.destination
 		if not (copy and copy.valid) then return end
 		-- A cloned support gets its own managed pole. Its source's helper can
 		-- also be cloned by the engine, in either order; never keep that copy.
 		if IS_POLE[copy.name] then copy.destroy() else attach(copy) end
-	end)
+	end, clones)
 	on(defines.events.script_raised_teleported, function(e) attach(e.entity) end)
 	on(defines.events.on_forces_merged, function(e) sync_force(e.destination) end)
 	on(defines.events.on_object_destroyed, function(e)

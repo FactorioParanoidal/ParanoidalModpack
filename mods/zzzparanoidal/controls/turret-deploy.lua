@@ -230,27 +230,20 @@ function M.sync()
 	end
 end
 
--- Сохранить ранее зарегистрированные обработчики zzz, как в соседних модулях.
-local function on(event, callback)
-	local previous = script.get_event_handler(event)
-	script.on_event(event, function(e)
-		if previous then previous(e) end
-		callback(e)
-	end)
-end
-
 function M.install()
 	remote.add_interface("paranoidal_turret_deploy", {
 		skip_next = function(name, unit)
 			if unit then skip_units[unit] = name else skip_name, skip_tick = name, game.tick end
 		end,
 	})
-	on(defines.events.on_built_entity, on_built)
-	on(defines.events.on_robot_built_entity, on_built)
-	on(defines.events.on_space_platform_built_entity, on_built)
-	on(defines.events.script_raised_built, on_script_built)
-	on(defines.events.script_raised_revive, on_script_built)
-	on(defines.events.on_entity_cloned, on_cloned)
+	local entities = require("controls.entity-events")
+	local filters = entities.types(TYPES)
+	entities.on(defines.events.on_built_entity, on_built, filters)
+	entities.on(defines.events.on_robot_built_entity, on_built, filters)
+	entities.on(defines.events.on_space_platform_built_entity, on_built, filters)
+	entities.on(defines.events.script_raised_built, on_script_built, filters)
+	entities.on(defines.events.script_raised_revive, on_script_built, filters)
+	entities.on(defines.events.on_entity_cloned, on_cloned, filters)
 	script.on_nth_tick(STEP, on_step)
 end
 

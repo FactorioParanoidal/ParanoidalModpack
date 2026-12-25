@@ -325,11 +325,10 @@ end
 
 function M.install()
     prepare() -- local prototype caches are reconstructed on load; no storage writes
-    for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-        defines.events.script_raised_built, defines.events.script_raised_revive, defines.events.on_space_platform_built_entity}) do
-        on(event, function(e) add(e.entity) end)
-    end
-    on(defines.events.on_entity_cloned, function(e) add(e.destination, e.source) end)
+    local entities = require("controls.entity-events")
+    local drills = {{filter = "type", type = "mining-drill"}}
+    entities.built(function(e) add(e.entity) end, drills)
+    entities.on(defines.events.on_entity_cloned, function(e) add(e.destination, e.source) end, drills)
     for _, event in ipairs({defines.events.on_entity_settings_pasted, defines.events.on_blueprint_settings_pasted,
         defines.events.script_raised_teleported, defines.events.on_player_rotated_entity, defines.events.on_player_flushed_fluid}) do
         on(event, function(e) add(e.destination or e.entity) end)

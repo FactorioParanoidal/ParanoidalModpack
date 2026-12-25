@@ -301,11 +301,12 @@ function M.register_dolly()
 end
 
 function M.install()
-	for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.on_space_platform_built_entity, defines.events.script_raised_built,
-		defines.events.script_raised_revive, defines.events.on_entity_cloned }) do
-		on(event, function(e) add(e.destination or e.entity) end)
-	end
+	local entities = require("controls.entity-events")
+	local filters = {}
+	for _, kind in ipairs(CRAFTER_TYPES) do filters[#filters + 1] = {filter = "type", type = kind} end
+	local function built(e) add(e.destination or e.entity) end
+	entities.built(built, filters)
+	entities.on(defines.events.on_entity_cloned, built, filters)
 	on(defines.events.script_raised_teleported, moved)
 	script.on_nth_tick(STEP, step)
 	-- Read-only numbers for tests and diagnostics.

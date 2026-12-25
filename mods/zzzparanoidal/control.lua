@@ -174,7 +174,9 @@ require("controls.milestones-preset").install()
 -- Цветные пинги: кольцо и ник цветом игрока у GPS-ссылки в чате.
 require("controls.ping-color").install()
 
--- These modules chain the previously installed handlers.
+-- Bind the shared entity events only after the last consumer supplies its filters.
+local entity_events = require("controls.entity-events")
 automatic_cursed_fmd.install()
-gas_reservoir.install()
+gas_reservoir.install(entity_events.on)
 lab_productivity.install()
+entity_events.install()

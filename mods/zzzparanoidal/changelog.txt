@@ -3,6 +3,7 @@ Version: 8.1.32
   Changes:
     - Set the default minimum evolution for Big Monsters saboteur operations to 30% without rewriting saved settings.
   Bugfixes:
+    - Register shared build, clone and mining events once. Combine the entity filters without hiding new circuit neighbours from loaders or changing callback order.
     - Require KS_Power, MilesBobsExpansion2, Teleporters, bobequipment, scattergun_turret, carbon-capture2 and extendedangels before loading the pack's energy, module and Yuoki integrations.
     - Lock Bio fuel, solar additions, Bob's inserter overhaul, accumulators and solar panels on. Disabling them removed required recipes, machines or technologies.
     - Use the iron gear's icon_size for the casting recipe before the final menu pass.

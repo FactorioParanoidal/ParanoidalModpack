@@ -479,13 +479,15 @@ end
 function M.install(on, api)
 	panel = api
 	remote.add_interface("paranoidal_turret_presets", {replace_ghost = replace_ghost})
+	local entities = require("controls.entity-events")
+	local with_ghosts = entities.types(panel.types, true)
 	on(defines.events.on_entity_settings_pasted, paste)
-	on(defines.events.on_entity_cloned, paste)
+	entities.on(defines.events.on_entity_cloned, paste, with_ghosts)
 	on_blueprint(on, blueprint)
 	on(defines.events.on_post_entity_died, died)
-	on(defines.events.script_raised_built, function(e)
+	entities.on(defines.events.script_raised_built, function(e)
 		if e.entity.valid and e.entity.type == "entity-ghost" then built(e) end
-	end)
+	end, with_ghosts)
 	on(defines.events.on_forces_merged, merge)
 	on(defines.events.on_object_destroyed, function(e)
 		if e.type == defines.target_type.entity then unlink(e.useful_id) end
@@ -495,11 +497,14 @@ function M.install(on, api)
 		if not (s and next(s.air) or presets and next(presets.links)) then return end
 		pre_build = {tick = e.tick, player = e.player_index, x = e.position.x, y = e.position.y}
 	end)
+	local mine_filters = entities.types(panel.types)
 	for _, event in ipairs({defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity,
-		defines.events.on_space_platform_mined_entity}) do on(event, mined) end
+		defines.events.on_space_platform_mined_entity}) do entities.on(event, mined, mine_filters) end
 	for _, event in ipairs({defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.on_space_platform_built_entity, defines.events.script_raised_revive,
-		defines.events.on_blueprint_settings_pasted}) do on(event, built) end
+		defines.events.on_space_platform_built_entity, defines.events.script_raised_revive}) do
+		entities.on(event, built, with_ghosts)
+	end
+	on(defines.events.on_blueprint_settings_pasted, built)
 end
 
 return M

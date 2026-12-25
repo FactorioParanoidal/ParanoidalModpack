@@ -223,7 +223,8 @@ local function on(event, handler, filters)
 	end
 end
 
-function M.install()
+function M.install(on_entity)
+	on_entity = on_entity or on -- standalone installation without the pack dispatcher
 	local filters = {}
 	for _, name in ipairs(tank_names) do
 		filters[#filters + 1] = {filter = "name", name = name}
@@ -231,9 +232,9 @@ function M.install()
 	end
 	for _, event in ipairs({events.on_built_entity, events.on_robot_built_entity, events.on_space_platform_built_entity,
 		events.script_raised_built, events.script_raised_revive}) do
-		on(event, M.on_built, filters)
+		on_entity(event, M.on_built, filters)
 	end
-	on(events.on_entity_cloned, function(e)
+	on_entity(events.on_entity_cloned, function(e)
 		if not tank(e.destination) then return end
 		if tank(e.source) then
 			local gas = configured_gas(e.source)
