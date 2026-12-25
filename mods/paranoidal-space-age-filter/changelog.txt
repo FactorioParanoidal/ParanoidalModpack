@@ -1,6 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
 Date: 2026-11-07
+  Bugfixes:
+    - Restoring base technologies no longer restores unlocks for recipes that Space Age intentionally removes, including the satellite.
   Changes:
     - The tile rules Space Age gives base items for its planets come back after the restore of the base items: landfill fills Gleba's wetlands and deep lake, stone bricks are not placed on Aquilo's ice. Only planet tiles take part, nothing changes before the rocket. Droid M-O's dock needs no heat, like Space Age's containers: it stands on Aquilo's ice.
     - Fluid Must Flow's ducts technology (after Maraxsis' discovery) keeps the duct intake and exhaust although they cost the planets' tungsten plate (before, they moved to the tungsten steel technology).

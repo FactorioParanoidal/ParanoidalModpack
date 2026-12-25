@@ -295,6 +295,16 @@ local function finish(where)
 					for _, field in ipairs(carried_item_fields) do carried[field] = current[field] end
 				end
 				restore(entry.ref, entry.copy)
+				-- A restored technology must not unlock a recipe intentionally left removed.
+				if kind == "technology" and entry.ref.effects then
+					local effects = entry.ref.effects
+					for i = #effects, 1, -1 do
+						local effect = effects[i]
+						if effect.type == "unlock-recipe" and keep_removed.recipe[effect.recipe] then
+							table.remove(effects, i)
+						end
+					end
+				end
 				for field, value in pairs(carried) do entry.ref[field] = value end
 				if not all then
 					all = {}
