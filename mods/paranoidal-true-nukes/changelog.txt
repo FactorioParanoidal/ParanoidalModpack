@@ -32,6 +32,9 @@ Date: 2026-11-15
     - Fireball, crater and fires of a normal detonation run over several ticks with a budget (deaths, crater tiles and fires per tick, nearest chunks first); fireballs below radius 15 stay instant. The crater keeps True Nukes' rules and order of tile changes.
     - Lighter engine effects: no area damage of 0.1-2 points over radius up to 500 (it only raised on_entity_damaged for every entity in range), at most 2500 smoke particles (was 10000), 40% of the fallout clouds (created by script, from mod-data paranoidal-true-nukes-fallout), a quarter of True Nukes' fires on the crater and in the thermobaric wave, at most 4000 scattered fires.
   Bugfixes:
+    - Do not disable achievements for the whole save when Blueprint Sandboxes temporarily enables cheat mode. Keep genuine cheat checks and existing lockouts.
+    - Exclude sandbox actions from achievements. Report tests outside labs separately to Paranoidal Achievements without changing the research count or discarding earlier tests.
+    - Keep one slow flood timer per surface and chunk, including existing saves. Overlapping blasts preserve the oldest timer instead of rolling extra chances to flood. This changes flooding speed and random draws where blasts overlap.
     - Queue newly flooded crater rows and columns outside the active iteration. Merge repeated border updates at the maximum water level.
     - Name the generated 0.1 t to 15 kt fission tests in English, Russian and German, distinguishing standard, compact and very compact warheads.
     - Credit stopping a running 1 Gt test by mining only when the same player actually mines the site, not on an unsuccessful attempt.

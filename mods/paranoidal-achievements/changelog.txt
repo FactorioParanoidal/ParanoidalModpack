@@ -14,6 +14,7 @@ Date: 2026-11-01
     - Advance repeated goals by configured row, compact pending lists in one pass and share historical samples across thresholds. Keep inactive chains while their preset revision is unchanged.
     - Cache Atlas catalogues, translate names for active searches, and refresh only open views. Invalidate merged-force snapshots and distinguish consumption and exact quality in the chronicle.
   Bugfixes:
+    - Count only non-lab tests for Tsar Bomba, even when Blueprint Sandboxes shares the main force.
     - Rebind custom trackers once after configuration changes. Isolate invalid owner event IDs, preserve static handlers and ignore malformed deletion counts.
     - Leave early force, player and surface changes to the initial Milestones sweep until its preset is ready.
     - Track the uninterrupted turbine observation window separately for each force. Restart unowned legacy windows and merged-force streaks.

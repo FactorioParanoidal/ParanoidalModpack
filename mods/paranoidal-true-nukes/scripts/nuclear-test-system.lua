@@ -10,6 +10,16 @@ local function counts(force)
   return storage.nuclearTests[force.index]
 end
 
+local function merge_counts(history, source_index, destination_index)
+  local source = history and history[source_index]
+  if not source then return end
+  local destination = history[destination_index] or {}
+  for detonation, n in pairs(source) do
+    destination[detonation] = (destination[detonation] or 0) + n
+  end
+  history[destination_index], history[source_index] = destination, nil
+end
+
 local function reevaluate(force)
   local done = counts(force)
   for tech_name, detonations in pairs(tests) do
@@ -31,15 +41,28 @@ local function reevaluate(force)
   end
 end
 
-local function testDetonation(force, detonation_name)
+local function testDetonation(force, detonation_name, lab)
   local done = counts(force)
   done[detonation_name] = (done[detonation_name] or 0) + 1
+  -- No isolation shares research, not achievement credit. Record the subset before
+  -- firing any research events. Older totals have no location and stay intact.
+  if lab then
+    storage.nuclearLabTests = storage.nuclearLabTests or {}
+    local excluded = storage.nuclearLabTests[force.index] or {}
+    storage.nuclearLabTests[force.index] = excluded
+    excluded[detonation_name] = (excluded[detonation_name] or 0) + 1
+  end
   reevaluate(force)
 end
 
 local function count(force_index, detonation_name)
   local f = storage.nuclearTests and storage.nuclearTests[force_index]
   return f and f[detonation_name] or 0
+end
+
+local function achievement_count(force_index, detonation_name)
+  local excluded = storage.nuclearLabTests and storage.nuclearLabTests[force_index]
+  return count(force_index, detonation_name) - (excluded and excluded[detonation_name] or 0)
 end
 
 script.on_event(defines.events.on_research_finished, function(event)
@@ -58,13 +81,8 @@ script.on_event(defines.events.on_forces_merging, function(event)
   for _, job in pairs(storage.detonationJobs or {}) do transfer(job) end
   for _, job in pairs(storage.chunkJobs or {}) do transfer(job.data) end
   for _, lazy in pairs(storage.optimisedNukes or {}) do transfer(lazy) end
-  local source = storage.nuclearTests and storage.nuclearTests[index]
-  if not source then return end
-  local destination = counts(event.destination)
-  for detonation, n in pairs(source) do
-    destination[detonation] = (destination[detonation] or 0) + n
-  end
-  storage.nuclearTests[index] = nil
+  merge_counts(storage.nuclearTests, index, event.destination.index)
+  merge_counts(storage.nuclearLabTests, index, event.destination.index)
 end)
 
 script.on_event(defines.events.on_forces_merged, function(event)
@@ -72,4 +90,4 @@ script.on_event(defines.events.on_forces_merged, function(event)
   reevaluate(event.destination)
 end)
 
-return {testDetonation = testDetonation, reevaluate = reevaluate, count = count}
+return {testDetonation = testDetonation, reevaluate = reevaluate, count = count, achievement_count = achievement_count}

@@ -4,17 +4,22 @@ local function allowed()
   return storage.allowAchievements ~= false
 end
 
+local BPSB = "blueprint-sandboxes"
+local function sandbox_check(method, ...)
+  local api = script.active_mods[BPSB] and remote.interfaces[BPSB]
+  return api and api[method] and remote.call(BPSB, method, ...) == true or false
+end
 
-
-
-
-
+local function in_lab(surface, position)
+  return sandbox_check("is_lab_surface", surface.index, position)
+end
 
 local function checkAllowAchievements()
-  if(allowed())then
-    for _,player in pairs(game.players) do
-      if(player.cheat_mode) then
-        storage.allowAchievements = false;
+  if allowed() then
+    for _, player in pairs(game.players) do
+      -- An actual cheat, including one already active on entry, still locks the save.
+      if player.cheat_mode and not sandbox_check("has_temporary_cheat_mode", player.index) then
+        storage.allowAchievements = false
         game.print("Включён режим читов: достижения True Nukes для этого сохранения отключены.")
         return
       end
@@ -26,7 +31,7 @@ script.on_event(defines.events.on_console_command, checkAllowAchievements)
 
 local function buildingDamaged(e)
   checkAllowAchievements();
-  if(e.force and e.force.valid and allowed()) then
+  if e.force and e.force.valid and allowed() and e.entity.valid and not in_lab(e.entity.surface, e.entity.position) then
     for _,player in pairs(e.force.players) do
       player.unlock_achievement("shoot-fusion")
     end
@@ -44,7 +49,7 @@ end
 local function buildingDied(e)
   checkAllowAchievements();
   if e.cause and e.cause.valid and e.cause.type == "character" and e.cause.player and
-    allowed() and stopped_gigaton(e.entity) then
+    allowed() and stopped_gigaton(e.entity) and not in_lab(e.entity.surface, e.entity.position) then
     e.cause.player.unlock_achievement("stop-1Gt")
   end
 end
@@ -58,7 +63,8 @@ local function beforeMining(e)
   checkAllowAchievements()
   if mining_tick ~= e.tick then mining_tick, mining = e.tick, {} end
   if not e.entity.valid then return end
-  mining[e.entity.unit_number] = allowed() and stopped_gigaton(e.entity) and e.player_index or nil
+  mining[e.entity.unit_number] = allowed() and stopped_gigaton(e.entity)
+    and not in_lab(e.entity.surface, e.entity.position) and e.player_index or nil
 end
 
 local function buildingMined(e)
@@ -74,9 +80,9 @@ local site_filter = {{filter="name",name="fusion-test-site"}}
 script.on_event(defines.events.on_pre_player_mined_item, beforeMining, site_filter)
 script.on_event(defines.events.on_player_mined_entity, buildingMined, site_filter)
 
-local function building_detonated(building, warhead)
-  checkAllowAchievements();
-  if(building.force and allowed()) then
+local function building_detonated(building, warhead, lab)
+  checkAllowAchievements()
+  if building.force and allowed() and not lab then
     local name = warhead.name
     local achievements = {}
     if(name == "-atomic-15kt") then
@@ -98,9 +104,9 @@ local function building_detonated(building, warhead)
   end
 end
 
-local function nukedEverything(force)
-  checkAllowAchievements();
-  if(allowed()) then
+local function nukedEverything(force, surface, position)
+  checkAllowAchievements()
+  if allowed() and not in_lab(surface, position) then
     for _,p in pairs(force.players) do
       p.unlock_achievement("destroy-everything")
     end
@@ -112,14 +118,14 @@ local function checkInvForNukes(event)
   checkAllowAchievements()
   if not allowed() then return end
   local player = game.players[event.player_index]
-  if(player.get_main_inventory()) then
-  for _,stack in pairs(player.get_main_inventory().get_contents()) do
-    local name = stack.name -- 2.x get_contents() is an array of {name, count, quality}
-    if(name:match("^TN%-warhead") or name:find("%-atomic%-")) then
+  local inventory = player.get_main_inventory()
+  if not inventory or in_lab(player.physical_surface, player.physical_position) then return end
+  for _, stack in pairs(inventory.get_contents()) do
+    local name = stack.name
+    if name:match("^TN%-warhead") or name:find("%-atomic%-") then
       player.unlock_achievement("lose-nuke")
-      return;
+      return
     end
-  end
   end
 end
 script.on_event(defines.events.on_pre_player_died, checkInvForNukes)
@@ -127,6 +133,7 @@ script.on_event(defines.events.on_pre_player_died, checkInvForNukes)
 
 
 return {
+  in_lab = in_lab,
   building_detonated = building_detonated,
   checkAllowAchievements = checkAllowAchievements,
   nukedEverything = nukedEverything

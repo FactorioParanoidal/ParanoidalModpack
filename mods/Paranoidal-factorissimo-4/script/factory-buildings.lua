@@ -1227,51 +1227,52 @@ end)
 
 -- SURFACE CLEARING AND DELETION --
 
--- Blueprint Sandboxes labs are surfaces named "bpsb-lab-..."; the factory floors of factories built
--- there are named after the lab, so they carry the same prefix.
-local SANDBOX_PREFIX = "bpsb-lab-"
-local sandboxes_active = script.active_mods["blueprint-sandboxes"] ~= nil
+local BPSB = "blueprint-sandboxes"
+local sandboxes_active = script.active_mods[BPSB] ~= nil
 
-local function is_sandbox_surface(surface)
-    return sandboxes_active and surface.name:sub(1, #SANDBOX_PREFIX) == SANDBOX_PREFIX
-end
-
--- A statistics pass may visit many descendants of one standing parent. Only a
--- completed path has a reusable answer: cycle results depend on the starting path.
-local function resolved_placement(batch, seen, lab)
-    if batch and seen then
-        local placements = batch.placements or {}
-        batch.placements = placements
-        for parent in pairs(seen) do placements[parent] = lab end
-    end
+-- Only the owner can identify a renamed lab. Never authorize a floor or lookalike by name.
+-- The statistics pass already invalidates placements at synchronous callbacks. Numeric keys
+-- cache root surface answers there; room tables key the completed parent paths.
+local function is_sandbox_surface(surface, placements)
+    local index = surface.index
+    if not sandboxes_active or storage.surface_factories[index] then return false end
+    if placements and placements[index] ~= nil then return placements[index] end
+    local api = remote.interfaces[BPSB]
+    local lab = api and api.is_lab_surface and remote.call(BPSB, "is_lab_surface", index) == true or false
+    if placements then placements[index] = lab end
     return lab
 end
 
 --- Whether the position is in a sandbox, also through factories built inside factories.
 function is_inside_sandbox(surface, position, follow_placement, batch)
     if not sandboxes_active then return false end
-    local seen, saw_lab
-    local placements = follow_placement and batch and batch.placements
-    while true do
-        local lab = is_sandbox_surface(surface)
-        -- Cleanup includes lab-named floors. Records follow the standing parent instead:
-        -- the floor name does not change when a parent moves out of a lab.
-        if lab and not follow_placement then return true end
-        if not position then return lab end
-        local factory = find_surrounding_factory(surface, position)
-        if placements and placements[factory] ~= nil then
-            return resolved_placement(batch, seen, placements[factory])
-        end
-        local building = follow_placement and factory and factory.building
-        local live = building and building.valid
-        local outside_surface = factory and factory.built and (live and building.surface or factory.outside_surface)
-        if not (outside_surface and outside_surface.valid) then return resolved_placement(batch, seen, lab) end
-        if not seen then seen = {} end
-        saw_lab = saw_lab or lab
-        if seen[factory] then return saw_lab end
-        seen[factory] = true
-        surface, position = outside_surface, live and building.position or {x = factory.outside_x, y = factory.outside_y}
+    local seen, placements, lab
+    if follow_placement and batch then
+        placements = batch.placements or {}
+        batch.placements = placements
     end
+    -- Floors may be shared or named after a former placement. Follow this room only.
+    while storage.surface_factories[surface.index] do
+        local factory = position and find_surrounding_factory(surface, position)
+        if not (factory and factory.built) then return false end
+        if placements and placements[factory] ~= nil then
+            lab = placements[factory]
+            break
+        end
+        seen = seen or {}
+        if seen[factory] then return false end
+        seen[factory] = true
+        local building = follow_placement and factory.building
+        local live = building and building.valid
+        surface = live and building.surface or factory.outside_surface
+        if not (surface and surface.valid) then return false end
+        position = live and building.position or {x = factory.outside_x, y = factory.outside_y}
+    end
+    if lab == nil then lab = is_sandbox_surface(surface, placements) end
+    if placements and seen then
+        for parent in pairs(seen) do placements[parent] = lab end
+    end
+    return lab
 end
 factorissimo.is_inside_sandbox = is_inside_sandbox
 
@@ -1425,7 +1426,7 @@ end
 -- of this lab and live, locally bound packed tokens participate. A room on the
 -- same floor or a packed room whose old hull stood here is not evidence.
 local function lab_roots(surface, scan)
-    if not (surface and surface.valid and is_sandbox_surface(surface) and not storage.surface_factories[surface.index]) then return end
+    if not (surface and surface.valid and is_sandbox_surface(surface)) then return end
     local roots = {}
     for _, hull in pairs(surface.find_entities_filtered {type = BUILDING_TYPE}) do
         if has_layout(hull.name) then

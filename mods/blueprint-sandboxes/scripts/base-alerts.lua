@@ -293,14 +293,29 @@ function Alerts.OnChecked(e)
     return true
 end
 
--- Optional, called only at a producer's original delivery point. A location may be omitted
--- (e.g. a warning that intentionally does not reveal the location of an unseen enemy).
 remote.add_interface("blueprint-sandboxes", {
-    -- The surface can be renamed; callers cannot reconstruct ownership from its name.
-    is_lab_surface = function(index)
+    -- A surface alone identifies a registered lab, never a shared factory floor.
+    -- With a position, follow the containing room out to its registered lab.
+    is_lab_surface = function(index, position)
         local surface = game.get_surface(index)
-        return surface ~= nil and storage.labSurfaces ~= nil and storage.labSurfaces[surface.name] ~= nil
+        local labs = storage.labSurfaces
+        if not (surface and labs) then return false end
+        if labs[surface.name] then return true end
+        if not position then return false end
+        local outside = Factorissimo.GetOutsideSurfaceForFactory(surface, position)
+        return outside ~= nil and labs[outside.name] ~= nil
     end,
+    has_temporary_cheat_mode = function(index)
+        local data = storage.players and storage.players[index]
+        if not (data and Isolation.IsFull() and data.preSandboxCheatMode == false)
+            or data.entryPending or data.pendingControllerReturn then return false end
+        local player = game.get_player(index)
+        if not (player and player.cheat_mode) then return false end
+        -- FinishReturn clears insideSandbox and restores the force before it resets cheat mode.
+        if not data.insideSandbox then return Sandbox.IsRestoringInventory(index) end
+        return player.force.name == data.sandboxForceName
+    end,
+    -- Called only at a producer's original delivery point. A location may be omitted.
     relay_base_alert = function(force_index, message, surface_index, position, urgent, sound)
         local s = storage.bpsb_base_alerts
         local team = s and s.forces[force_index]

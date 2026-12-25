@@ -192,7 +192,7 @@ function M.run(job, corpseMap, budget)
       local force = job.force
       if type(force) ~= "string" and force.valid and job.building_count >= 200
         and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}, limit = 20} < 20 then
-        achievement_system.nukedEverything(force)
+        achievement_system.nukedEverything(force, surface, position)
       end
       return budget, true
     end

@@ -234,22 +234,20 @@ local function finalize(position, surface_index, fireball_r, retired)
       end
     end
   end
-  if(not storage.cratersSlow)then
-    storage.cratersSlow = {}
-  end
-  -- slow filling - no checks required, all the chunks get this anyway
+  -- Slow filling uses full chunks, independently of the 8-tile fast cells.
   for xChunkPos = math.floor((position.x-fireball_r*1.1)/32-1),math.floor((position.x+fireball_r*1.1)/32+1) do
     for yChunkPos = math.floor((position.y-fireball_r*1.1)/32-1),math.floor((position.y+fireball_r*1.1)/32+1) do
       if not retired_at(retired, xChunkPos*32, yChunkPos*32) and
         (not (game.surfaces[surface_index].count_tiles_filtered{area={{xChunkPos*32, yChunkPos*32}, {xChunkPos*32+32, yChunkPos*32+32}}, name = water.craterTypes0, limit = 1} == 0)) then
-        table.insert(storage.cratersSlow, {t = 0, x = xChunkPos, y = yChunkPos, surface = surface_index});
+        water.queue_slow(surface_index, xChunkPos, yChunkPos)
       end
     end
   end
 end
 
 
-local function nukeTileChangesHeightAwareHuge(position, check_craters, surface_index, crater_internal_r, crater_external_r, fireball_r, retired)
+-- Legacy positional argument; the caller checks actually-generate-crater.
+local function nukeTileChangesHeightAwareHuge(position, _check_craters, surface_index, crater_internal_r, crater_external_r, fireball_r, retired)
   local surface = game.surfaces[surface_index]
   local tileTable = {}
   local function flush()
