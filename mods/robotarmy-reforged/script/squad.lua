@@ -360,6 +360,7 @@ function Squad.find_near(fd, surface_index, position, range, exclude, mobile_onl
       if group and group.valid and group.surface == squad.surface and group.force == fd.force then
         local d2 = distance2(group.position, position)
         if d2 < best_d2 then
+          if d2 == 0 then return squad end -- No closer group is possible; the first tie wins.
           best, best_d2 = squad, d2
         end
       end

@@ -836,10 +836,9 @@ local function tick_dispatch(map_data, mod_settings)
 		local best_p_prior = -INF
 		local best_surface_connections = {}
 		local best_dist = INF
-		-- The base schedule belongs to the train, not the provider. Keep successes for this selection only;
-		-- masks, distance, route, interrupts and capacity still belong to each candidate pair.
+		-- The base schedule belongs to the train, not the provider. Keep successes for this selection only.
 		local valid_schedules = trains and #p_stops > 1 and {} or nil
-		--if no available trains in the network, skip search
+		local last_mask, last_surface, last_threshold, last_reserve
 		---@type uint
 		local j = 1
 		while j <= #p_stops do
@@ -891,6 +890,7 @@ local function tick_dispatch(map_data, mod_settings)
 				--this p station should have serviced the current r station, lock it so it can't serve any others
 				--this will lock stations even when the r station manages to find a p station, this not a problem because all stations will be unlocked before it could be an issue
 				table_remove(p_stops, j)
+				last_mask = nil
 				if band(p_station.display_state, 4) == 0 then
 					p_station.display_state = p_station.display_state + 4
 					update_display(map_data, p_station)
@@ -925,6 +925,14 @@ local function tick_dispatch(map_data, mod_settings)
 				slot_threshold = ceil(effective_threshold / get_stack_size(map_data, item_name))
 			end
 
+			-- At 3 no train has passed this requester's layout check, so the provider's layout
+			-- and distance cannot matter yet. An identical scan also leaves the same train counters.
+			if correctness == 3 and last_mask == netand and last_surface == p_surface_id
+				and last_threshold == slot_threshold and last_reserve == wagon_reserve then
+				goto p_continue
+			end
+			last_mask, last_surface, last_threshold, last_reserve = netand, p_surface_id, slot_threshold, wagon_reserve
+
 			if correctness < 1 then
 				correctness = 1
 				closest_to_correct_p_station = p_station
@@ -946,6 +954,7 @@ local function tick_dispatch(map_data, mod_settings)
 					local train = map_data.trains[train_id]
 					if not train then
 						-- removed train needs cleanup in available_trains
+						last_mask = nil
 						trains[train_id] = nil
 						stats.available_changed(network_name, -1)
 						if next(trains) == nil then map_data.available_trains[network_name] = nil end
@@ -978,7 +987,8 @@ local function tick_dispatch(map_data, mod_settings)
 					end
 					if not valid_schedules or valid_schedules[train_id] ~= train.entity then
 						if not validate_train_base_schedule(map_data, train_id, train) then
-							-- Removal raises synchronous public events: a listener could have changed another schedule.
+							-- A synchronous removal listener can change other trains or their schedules.
+							last_mask = nil
 							if valid_schedules then valid_schedules = {} end
 							if d then diag_rej[REJ_T_MANUAL] = diag_rej[REJ_T_MANUAL] + 1 end
 							goto train_continue
