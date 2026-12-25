@@ -4,6 +4,7 @@
 -- and the treasury at the entrance opens; stay inside and the pyramid lets you out by a secret
 -- passage, but the treasury is sealed forever.
 local C = require("legendary.config")
+local sun = require("legendary.halls.sunrise")
 
 local KIND = { name = "pyramid", tier = "trial", size = 96, weight = 1, relic = "pd-relic-sun-obelisk" }
 
@@ -20,7 +21,7 @@ function KIND.layout(plan, site)
     local south = (k % 2 == 1)
     local doors = {}
     for x = -1, 1 do doors[#doors + 1] = { x, south and r or -r } end
-    plan:wall_ring(-r, -r, r, r, doors)
+    if site.parent then sun.ring(plan, r, doors) else plan:wall_ring(-r, -r, r, r, doors) end
     if k == 1 then d.entrance = { { -1, r }, { 0, r }, { 1, r } } end
     -- plates in the corridor inside this ring (between r and the next ring)
     local inner = RINGS[k + 1]
@@ -41,21 +42,29 @@ function KIND.layout(plan, site)
   -- burial chamber
   plan:fill("lab-dark-1", -7, -7, 7, 7)
   plan:fill("yellow-refined-concrete", -1, -1, 0, 0)
-  plan:put("crash-site-chest-1", -1, -1, { force = "neutral", key = "altar", invincible = true, locked = true })
-  d.sarcophagi = {}
-  for _, s in ipairs({ { -5, -5 }, { 4, -5 }, { -5, 4 }, { 4, 4 }, { -22, 0 }, { 21, 0 }, { 0, -30 }, { 0, 29 } }) do
-    d.sarcophagi[#d.sarcophagi + 1] = s
-    plan:put("big-rock", s[1], s[2], { force = "neutral", invincible = true, locked = true, loose = true })
+  if site.parent then
+    sun.layout(plan, site)
+  else
+    plan:put("crash-site-chest-1", -1, -1, { force = "neutral", key = "altar", invincible = true, locked = true })
+    d.relic = false -- only the old physical altar contains a real relic
+    d.sarcophagi = {}
+    for _, s in ipairs({ { -5, -5 }, { 4, -5 }, { -5, 4 }, { 4, 4 }, { -22, 0 }, { 21, 0 }, { 0, -30 }, { 0, 29 } }) do
+      d.sarcophagi[#d.sarcophagi + 1] = s
+      plan:put("big-rock", s[1], s[2], { force = "neutral", invincible = true, locked = true, loose = true })
+    end
   end
   -- treasury in front of the entrance
   plan:fill("refined-concrete", -6, 42, 5, 46)
   plan:vault(-3, 44)
   plan:vault(2, 44)
-  d.relic = false   -- the relic is the idol, not part of the treasury
   d.queue = {}
 end
 
+KIND.brief, KIND.lever, KIND.action = sun.brief, sun.lever, sun.action
+KIND.hud, KIND.sleep = sun.hud, sun.sleep
+
 function KIND.built(site, K)
+  if site.parent then return sun.built(site, K) end
   local altar = K.get(site, "altar")
   if altar then
     altar.insert({ name = KIND.relic, count = 1 })
@@ -107,7 +116,8 @@ function KIND.step(site, p, K)
   local d = site.data
   local key = math.floor(p.rx) .. "," .. math.floor(p.ry)
   local plate = d.plates[key]
-  if plate then trigger(site, K, plate, p, game.tick) end
+  if plate and not d.left then trigger(site, K, plate, p, K.now(site)) end
+  if site.parent then return sun.step(site, p, K) end
   if d.collapse and not d.done and game.tick < d.deadline then
     local outside = math.abs(p.rx) > 41.5 or math.abs(p.ry) > 41.5
     if outside and p.char.get_item_count(KIND.relic) > 0 then
@@ -123,6 +133,7 @@ end
 
 local function rockfall(site, K, x, y)
   K.explode(site, K.abs(site, x + 0.5, y + 0.5), 2.5, 90, "big-explosion")
+  if site.parent then return end -- never obstruct a checked escape lane
   local surface = K.surface(site)
   local pos = K.abs(site, x, y)
   if surface.can_place_entity({ name = "big-rock", position = pos }) then
@@ -159,6 +170,7 @@ function KIND.tick(site, ctx, K)
       end
     end
   end
+  if site.parent then return sun.tick(site, ctx, K) end
   local altar = not d.collapse and K.get(site, "altar")
   if altar and altar.get_item_count(KIND.relic) == 0 then
     d.collapse = ctx.tick

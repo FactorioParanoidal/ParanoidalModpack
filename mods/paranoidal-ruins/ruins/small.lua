@@ -120,7 +120,7 @@ def("pd-drop-pod", function(b)
 end):weight(0.6)
 
 def("pd-geologist-box", function(b)
-  b:put("wooden-chest", 0, 0, { items = {
+  b:put("wooden-chest", 0, 0, { station = "survey", items = {
     ["angels-ore1"] = R(1, 8), ["angels-ore3"] = R(1, 8), ["angels-ore5"] = R(0, 5), ["angels-ore6"] = R(0, 5),
     ["bob-tin-ore"] = R(0, 6), ["bob-lead-ore"] = R(0, 6), ["mining-drill-bit-mk0"] = R(0, 2) } })
   b:scatter(lib.ROCKS, 3)
@@ -193,7 +193,9 @@ def("pd-lamp-store", function(b)
 end)
 
 def("pd-repair-kit", function(b)
-  b:put("iron-chest", 0, 0, { items = { ["repair-pack"] = R(3, 12), ["bob-repair-pack-2"] = R(0, 3), ["iron-gear-wheel"] = R(2, 10) } })
+  b:tiles_rect("stone-path", -1, 0, 1, 0)
+  b:tiles_rect("stone-path", 0, -1, 0, 1)
+  b:put("iron-chest", 0, 0, { station = "cache", items = { ["repair-pack"] = R(3, 12), ["bob-repair-pack-2"] = R(0, 3), ["iron-gear-wheel"] = R(2, 10) } })
   b:scatter_deco(lib.SCORCH, 2)
 end)
 
@@ -312,9 +314,10 @@ end)
 
 def("pd-homemade-generator", function(b)
   -- KS Power's 3x2 generator fits inside the reserved Bob 3x3 footprint.
-  b:put("bob-burner-generator", -2, -2, { fallback = "burner-generator", dmg = DMG(30, 120) })
+  b:put("bob-burner-generator", -2, -2, { station = "generator", fallback = "burner-generator", dmg = DMG(30, 120) })
   b:put("wooden-chest", 2, -2, { items = { wood = R(10, 30), ["small-electric-pole"] = R(1, 3) } })
-  b:put("small-electric-pole", 2, 1, { dead = 0.3 })
+  b:put("small-electric-pole", 1, 0, { station = "grid" })
+  b:put("small-lamp", 2, 0, { station = "lamp1" })
 end)
 
 def("pd-torch-circle", function(b)
@@ -492,8 +495,9 @@ def("pd-nightwatch", function(b)
 end)
 
 def("pd-belt-coil", function(b)
-  b:put("wooden-chest", -1, -1, { items = { ["bob-basic-transport-belt"] = R(10, 40), ["bob-basic-underground-belt"] = R(0, 4), ["bob-basic-splitter"] = R(0, 2) } })
-  for x = -4, 3 do b:try_put("bob-basic-transport-belt", x, 2, { dir = "east", dead = 0.5 }) end
+  -- Eight intact tiles instead of four survivors on average; debit the crate.
+  b:put("wooden-chest", 0, 0, { station = "stock", items = { ["bob-basic-transport-belt"] = R(6, 36), ["bob-basic-underground-belt"] = R(0, 4), ["bob-basic-splitter"] = R(0, 2) } })
+  b:carousel(1, 1)
 end)
 
 def("pd-inserter-bin", function(b)

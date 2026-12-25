@@ -155,7 +155,7 @@ local function spawn_minotaur(site, K)
   local d = site.data
   local cx, cy = cell_center(d.minotaur_cell[1], d.minotaur_cell[2])
   local unit = K.spawn(site, "big-biter", K.abs(site, cx, cy), C.boss_tier(12))
-  if not unit then d.retry_spawn = game.tick + 60; return end
+  if not unit then d.retry_spawn = K.now(site) + 60; return end
   d.retry_spawn = nil
   site.ents = site.ents or {}
   site.ents.minotaur = unit
@@ -362,6 +362,14 @@ function KIND.tick(site, ctx, K)
   end
   minotaur_tick(site, ctx, K)
   ballista_tick(site, ctx, K)
+end
+
+function KIND.sleep(site)
+  if not site.parent then return end
+  local d = site.data
+  -- A returning player must see the targeting beam and the shift warning.
+  for _, b in ipairs(d.ballistas) do b.aim = nil end
+  d.last, d.warned = nil, false
 end
 
 function KIND.lever(site, key, player, entity, K)

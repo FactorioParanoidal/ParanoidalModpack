@@ -149,6 +149,24 @@ local function keep(site, object, persistent)
   return object
 end
 
+K.keep = keep
+
+-- A scene owns the contents of one small HUD strip. Reuse its controls instead
+-- of rebuilding the player's frame or stealing focus at every phase change.
+function K.station(flow, status, action, caption, tooltip)
+  local hint = flow.hint or flow.add({ type = "label", name = "hint", style = "caption_label" })
+  hint.caption = status or ""
+  hint.visible = status ~= nil
+  hint.tooltip = tooltip or ""
+  local key = flow.key
+  if action then
+    key = key or flow.add({ type = "button", name = "key" })
+    key.caption, key.tags = caption, { pd_expedition = "act:" .. action }
+    key.tooltip = tooltip or ""
+  end
+  if key then key.visible = not not action end
+end
+
 function K.line(site, from, to, color, ttl, width, dash)
   return rendering.draw_line({
     surface = site.surface, from = from, to = to, color = color or { 1, 0.1, 0.1, 0.7 },
@@ -246,7 +264,7 @@ function K.create(site, surface, entry)
     name = entry.name, position = { site.x + entry.x, site.y + entry.y },
     direction = entry.dir and defines.direction[entry.dir] or nil,
     force = K.force_name(entry), quality = quality, raise_built = false,
-    create_build_effect_smoke = false, move_stuck_players = true,
+    create_build_effect_smoke = false, move_stuck_players = not site.parent,
   }
   if entry.recipe then params.recipe = entry.recipe end
   if entry.amount then params.amount = entry.amount end
@@ -395,6 +413,11 @@ function K.blocked(site, rx1, ry1, rx2, ry2)
 end
 
 -- Timers ---------------------------------------------------------------------------------
+
+-- Private hall clocks run only in the presence of a participant. World ruins
+-- and old save data continue to use absolute deadlines. GUI, respawns and
+-- entity lifetimes belong to the simulation, not the puzzle clock.
+function K.now(site) return site.clock or game.tick end
 
 ---Ticks scaled by the ferocity (harsh/truce give more time).
 function K.ticks(seconds) return math.floor(seconds * 60 * C.ferocity().time) end

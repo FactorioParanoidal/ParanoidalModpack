@@ -26,7 +26,7 @@ function KIND.layout(plan, site)
     return rng.chance(0.3) and "dirt-3" or "dirt-2"
   end, -64, -64, 63, 63)
   plan:fill("refined-concrete", -6, -6, 5, 5)
-  plan:put("radar", -2, -2, { force = "neutral", key = "telescope", invincible = true, locked = true, sealed = true, quality = C.boss_tier(8) })
+  plan:put("radar", -2, -2, { force = "neutral", key = "telescope", invincible = true, locked = true, sealed = true, required = true, quality = C.boss_tier(8) })
   plan:lever("attune", 3, 3)
   plan:vault(-5, 3)
   plan:vault(-3, 3)
@@ -58,7 +58,8 @@ function KIND.lever(site, key, player, entity, K)
   scope.destructible = true
   scope.minable_flag = false
   K.watch(site, scope, "telescope")
-  d.ritual = { start = game.tick, ends = game.tick + K.ticks(180), wave = 0, next_wave = game.tick + 300 }
+  local now = K.now(site)
+  d.ritual = { start = now, ends = now + K.ticks(180), wave = 0, next_wave = now + 300 }
   K.say(site, { "pd-legendary-observatory.start", math.floor(K.ticks(180) / 60) })
 end
 
@@ -111,7 +112,7 @@ end
 function KIND.destroyed(site, tag, _, K)
   if tag ~= "telescope" then return end
   stop_ritual(site, K, { "pd-legendary-observatory.fallen" })
-  site.data.rebuild_at = game.tick + K.ticks(60)
+  site.data.rebuild_at = K.now(site) + K.ticks(60)
 end
 
 function KIND.sleep(site, K)

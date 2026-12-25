@@ -44,7 +44,7 @@ function KIND.built(site, K)
   if not queen then
     local at = d.queen_site or { 0, 0 }
     queen = K.place(site, "biter-spawner", at[1], at[2], { force = "legend", key = "queen", quality = C.boss_tier(16) })
-    if not queen then d.retry_queen = game.tick + 60; return end
+    if not queen then d.retry_queen = K.now(site) + 60; return end
   end
   d.retry_queen, d.queen_site = nil, nil
   K.watch(site, queen, "queen")
@@ -130,6 +130,11 @@ function KIND.tick(site, ctx, K)
       K.hurt(site, a.pos, 3, 70, "acid")
     end
   end
+end
+
+function KIND.sleep(site)
+  -- The acid warning expires on world time even while the hall clock is paused.
+  if site.parent then site.data.acid = nil end
 end
 
 function KIND.destroyed(site, tag, _, K)

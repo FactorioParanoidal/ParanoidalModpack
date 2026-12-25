@@ -160,7 +160,8 @@ function KIND.tick(site, ctx, K)
     end
     d.next_wave = ctx.tick + K.ticks(20)
     K.place(site, "pd-legend-lever", 0.5, 0.5, { force = "neutral", key = "cashout", invincible = true })
-    K.text(site, K.abs(site, 0.5, -1.2), { "pd-legendary-colosseum.cashout-label" }, { 1, 0.85, 0.4 }, 1.2, K.ticks(20))
+    local label = d.wave < 5 and "pd-expedition.no-banner" or "pd-legendary-colosseum.cashout-label"
+    K.text(site, K.abs(site, 0.5, -1.2), { label }, { 1, 0.85, 0.4 }, 1.2, K.ticks(20))
     K.say(site, { "pd-legendary-colosseum.cleared", d.wave, math.floor(K.ticks(20) / 60) })
   end
   -- gladiators keep hunting
@@ -176,6 +177,7 @@ end
 function KIND.lever(site, key, player, entity, K)
   if key ~= "cashout" then return end
   local d = site.data
+  if site.parent and not (d.fight and d.wave > 0 and d.next_wave and K.now(site) < d.next_wave) then return end
   d.bonus = math.floor(d.wave / 3)
   d.extra_stacks = math.max(0, d.wave - 4)
   if d.wave < 5 then
@@ -186,6 +188,12 @@ function KIND.lever(site, key, player, entity, K)
   K.say(site, name and name ~= "" and { "pd-legendary-colosseum.cashout", name, d.wave }
     or { "pd-legendary-colosseum.cashout-anonymous", d.wave })
   K.solve(site, player)
+end
+
+function KIND.hud(site, _, flow, K)
+  local d = site.data
+  local timer = d.next_wave and K.clock(d.next_wave-K.now(site)) or ""
+  K.station(flow, { "pd-expedition.waves", d.wave, #WAVES, timer })
 end
 
 function KIND.solved(site, K)

@@ -128,7 +128,7 @@ end
 function KIND.step(site, p, K)
   local d = site.data
   if p.ry < -41 then
-    if d.gate_open then
+    if d.gate_open and p.ry >= -47 and p.rx >= F0 and p.rx < F0 + N * CELL then
       if not next(d.boom) then K.feat(site, "minesweeper-flawless", p.player) end
       K.solve(site, p.player)
     end
@@ -178,7 +178,7 @@ function KIND.lever(site, key, player, entity, K)
     shown = shown + 1
   end
   K.say(site, { "pd-legendary-minesweeper.magnet", shown })
-  d.magnet_ready = game.tick + K.ticks(120)
+  d.magnet_ready = K.now(site) + K.ticks(120)
 end
 
 function KIND.tick(site, ctx, K)

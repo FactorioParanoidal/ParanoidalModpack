@@ -5,6 +5,7 @@ local util = require("__core__/lualib/util")
 local expressions = require("scripts.expressions")
 local infected_ship = require("scripts.infected-ship")
 local enemy_mode = require("scripts.enemy-mode")
+local worksites = require("scripts.worksites")
 
 local M = {}
 
@@ -31,7 +32,7 @@ local DEFAULT_EXCLUDED = {
 M.set = { small = {}, medium = {}, large = {} }
 
 ---Called after a ruin has spawned, with the data of the "ruin spawned" event (journal).
----@type fun(data: table)?
+---@type fun(data: table, work: table?)?
 M.on_spawned = nil
 
 M.force_changed_event = script.generate_event_name()
@@ -214,6 +215,7 @@ local function spawn_entity(expression, offset, center, surface, opts, vars, wit
   if not entity.valid then return end
   if opts.fluids then insert_fluids(entity, opts.fluids, vars) end
   if opts.items and entity.valid then insert_items(entity, opts.items, vars) end
+  return entity
 end
 
 local function spawn_tiles(ruin_tiles, center, surface)
@@ -263,21 +265,27 @@ local function build(ruin, half, center, surface)
   if not clear_area(half, center, surface) then return false end
   local vars = (ruin.variables and next(ruin.variables)) and expressions.variables(ruin.variables, names_by_type) or {}
   local with_fauna = enemy_mode.enabled(surface)
+  local parts
   for _, info in pairs(ruin.entities or {}) do
-    spawn_entity(info[1], info[2], center, surface, info[3] or NO_OPTIONS, vars, with_fauna, names_by_type)
+    local opts = info[3] or NO_OPTIONS
+    local entity = spawn_entity(info[1], info[2], center, surface, opts, vars, with_fauna, names_by_type)
+    if opts.station and entity and entity.valid then
+      parts = parts or {}
+      parts[opts.station] = entity
+    end
   end
   if ruin.tiles and next(ruin.tiles) then spawn_tiles(ruin.tiles, center, surface) end
   for _, corpse in pairs(surface.find_entities_filtered({ area = area_of(half, center), type = { "corpse", "rail-remnants" } })) do
     if corpse.valid then corpse.corpse_expires = false end
   end
-  return true
+  return true, parts and worksites.prepare(ruin.name, parts)
 end
 
 local function ruin_name(ruin)
   return (type(ruin.name) == "string" and ruin.name ~= "") and ruin.name or "unknown"
 end
 
-local function spawned(ruin, size, center, surface)
+local function spawned(ruin, size, center, surface, work)
   local data = {
     surface = surface,
     center = { x = center.x, y = center.y },
@@ -286,7 +294,8 @@ local function spawned(ruin, size, center, surface)
     ruin_set = M.SET_NAME,
     ruin_name = ruin_name(ruin),
   }
-  if M.on_spawned then M.on_spawned(data) end
+  -- Entity references are private to the discovery journal, not remote data.
+  if M.on_spawned then M.on_spawned(data, work) end
   script.raise_event(M.ruin_spawned_event, data)
 end
 
@@ -386,8 +395,9 @@ on_spawn_tick = function()
       local surface = item.surface
       if M.surface_allowed(surface) and surface.is_chunk_generated({ math.floor(item.center.x / 32), math.floor(item.center.y / 32) }) then
         local ruin = choose(item.size, surface, item.center)
-        if ruin and build(ruin, M.HALF[item.size], item.center, surface) then
-          spawned(ruin, item.size, item.center, surface)
+        if ruin then
+          local built, work = build(ruin, M.HALF[item.size], item.center, surface)
+          if built then spawned(ruin, item.size, item.center, surface, work) end
         end
       end
     end
@@ -479,8 +489,9 @@ function M.spawn_now(ruin, size, center, surface)
   if not safe_here(ruin, surface, center) then return false end
   if ruin.spawn_on_surfaces ~= nil and not ruin.spawn_on_surfaces[surface.name] then return false end
   if ruin.no_spawning and ruin.no_spawning[surface.name] then return false end
-  if not build(ruin, M.HALF[size], center, surface) then return false end
-  spawned(ruin, size, center, surface)
+  local built, work = build(ruin, M.HALF[size], center, surface)
+  if not built then return false end
+  spawned(ruin, size, center, surface, work)
   return true
 end
 

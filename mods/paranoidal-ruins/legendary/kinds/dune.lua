@@ -126,16 +126,25 @@ function KIND.lever(site, key, player, entity, K)
   local t = i and d.thumpers[i]
   if not t or t.used then return end
   t.used = true
-  d.lure_until = game.tick + K.ticks(30)
+  d.lure_until = K.now(site) + K.ticks(30)
   K.say(site, { "pd-legendary-dune.thumper", math.floor(K.ticks(30) / 60) })
   local pos = K.abs(site, t.x, t.y + 3)
   d.strikes = d.strikes or {}
-  table.insert(d.strikes, { at = game.tick + 120, pos = pos })
+  table.insert(d.strikes, { at = K.now(site) + 120, pos = pos })
   K.circle(site, pos, 4.5, { 0.9, 0.6, 0.2, 0.35 }, 120, true)
 end
 
 function KIND.step(site, p, K)
   if p.rx > -3 and p.rx < 3 and p.ry > -3 and p.ry < 3 then K.solve(site, p.player) end
+end
+
+function KIND.sleep(site)
+  if not site.parent then return end
+  -- A visual warning has a world TTL. Don't resume an invisible eruption.
+  local d = site.data
+  d.strikes, d.last, d.meter = nil, {}, {}
+  for _, row in ipairs(d.worms or {}) do if row.entity.valid then row.entity.destroy() end end
+  d.worms = nil
 end
 
 -- After the victory the sietch floor becomes an endless vein; the sanctuary rules are gone, so an

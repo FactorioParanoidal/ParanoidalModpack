@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
   Locale:
+    - Yggdrasil's hall now warns that the fifth fire mark destroys the World Tree and its entire reward. Earlier marks do not shrink the hall cargo. Existing outdoor vaults keep their own fire warnings.
     - The Inferno Oilfield warns that the valves must isolate the depot before the fire reaches it. The four tanks and their reward still stand or fall together.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
     - Russian hardcoded player-facing text: 15 UI, chat, command-help and error-message literals; technical identifiers, format parameters and gameplay logic are unchanged.
@@ -8,6 +9,15 @@ Date: 2026-11-01
   Bugfixes:
     - Defer early force diplomacy to initialization so the hostility setting is available.
   Major Features:
+    - Ordinary ruins: recover real stock from a circulating belt, divert it at the Transfer Point, restart the Gear Smithy or relight the Ghost Town. These use normal machines, fuel and wiring, not a reward timer.
+    - Claim marked supply chests and use /ruins supply to inspect the nearest three stocked stops on your surface. Geological finds can highlight a rich 4x4 sample of already charted finite ore.
+    - New legendary discoveries are entrances, not terrain replacements. Inspect the objective and choose two shipments before opening a separate hall. Leave and return with /expedition; existing world sites keep their original reward chests.
+    - The Frozen Moment records two walks. Use your echoes to hold the contacts and guide the clock weight. Replay the course for a better time without receiving the cargo twice.
+    - Survey the Inferno Oilfield before ignition, save individual tanks after a breach or retry after losing all four. At the Red Director, inspect real belt-fed ammunition and recall product 0000, or cut supplies and assault the core.
+    - New Red Director expeditions preview a recall kit matched to both chosen shipments. Complete all four returns and recall 0000 for the kit instead of the flat repair bonus. Assault still earns both shipments and the relic. Previously confirmed cargo and outstanding balances are unchanged.
+    - The Transfer Point and the first inspection line share a receiver sign. The tutorial now distinguishes a magazine on its way back from a return that has actually earned a stamp.
+    - Align mirrors for the Pyramid escape, turn the Hammer's salvos against its own supplies and see the cost of leaving the Colosseum early. Three field instruments in ordinary ruins give bearings through /ruins.
+    - Participating teams share a single cargo manifest. Uncollected items remain available at the entrance. /time-anchor estimates free slots and reports the location of gear left behind after a partial rescue.
     - One mod instead of AbandonedRuins_updated_fork 1.5.7 (Abandoned Ruins - Updated, Paranoidal fork of the core by roland77, Keysivi, Gangsir, Bilka), AbandonedRuins-base 0.1.8 (its vanilla "base" ruin set) and AbandonedRuins-paranoidal 9.1.0 (the Paranoidal ruin set, discovery journal and legendary ruins). Ruins, item, entity, force, setting, command and locale key names are unchanged; the remote interfaces "AbandonedRuins" and "AbandonedRuins-paranoidal" keep their names for the other mods.
   Optimizations:
     - Remove queued ruins from a single deleted chunk without building a coordinate index, and skip coordinate checks for jobs on other surfaces. Queue order and spawn timing are unchanged.

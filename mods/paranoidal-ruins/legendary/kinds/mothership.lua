@@ -105,7 +105,10 @@ function KIND.built(site, K)
   end
   for color in pairs(COLORS) do
     local e = K.get(site, "terminal-" .. color)
-    if e then K.circle(site, e.position, 1.2, { COLORS[color][1], COLORS[color][2], COLORS[color][3], 0.5 }, nil, true, true) end
+    if e then
+      K.circle(site, e.position, 1.2, { COLORS[color][1], COLORS[color][2], COLORS[color][3], 0.5 }, nil, true, true)
+      K.text(site, { e.position.x, e.position.y - 2 }, { "pd-legendary-mothership.door-" .. color }, COLORS[color], 1, nil, true)
+    end
   end
   K.text(site, K.abs(site, -61, 13), { "pd-legendary-mothership.sign" }, { 0.8, 0.9, 1 }, 1.4, nil, true)
 end
@@ -143,7 +146,7 @@ function KIND.lever(site, key, player, entity, K)
   if not color or d.keys[color] then return end
   d.keys[color] = true
   d.opening = d.opening or {}
-  d.opening[color] = game.tick + 180
+  d.opening[color] = K.now(site) + 180
   K.say(site, { "pd-legendary-mothership.code-" .. color })
 end
 

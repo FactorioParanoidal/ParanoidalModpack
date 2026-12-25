@@ -1,13 +1,14 @@
 -- Yggdrasil: a living maze of hedges around the World Tree. Hedges can be cut, but they grow back
 -- within half a minute; strangling roots slow and hurt; spores drift through the corridors and
--- spitters lurk in the dead ends. Fire is forbidden: every flame near the World Tree burns away the
--- reward, and a great fire destroys it.
+-- spitters lurk in the dead ends. Fire thins the old vaults, but a hall loses its
+-- fixed manifest only when the World Tree itself is destroyed.
 local C = require("legendary.config")
 local MZ = require("legendary.maze")
 
 local KIND = { name = "yggdrasil", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-yggdrasil-sprout" }
 
 local N, CELL, X0 = 12, 9, -54
+local FIRE_LIMIT = 5
 local TREES = { "tree-01", "tree-02", "tree-03", "tree-04", "tree-05", "tree-06" }
 local HEART = { 5, 6 }
 local GRASS = { "grass-1", "grass-2", "grass-1", "grass-3" }
@@ -142,10 +143,15 @@ function KIND.tick(site, ctx, K)
     if fires > 0 then
       d.burn = d.burn + 1
       d.extra_stacks = (d.extra_stacks or 0) - 1
-      K.say(site, { "pd-legendary-yggdrasil.fire", d.burn, 5 })
-      if d.burn >= 5 then
+      if not site.parent then
+        K.say(site, { "pd-legendary-yggdrasil.fire", d.burn, FIRE_LIMIT })
+      elseif d.burn < FIRE_LIMIT then
+        K.say(site, { "pd-expedition.root-fire", d.burn, FIRE_LIMIT })
+      end
+      if d.burn >= FIRE_LIMIT then
         K.feat(site, "yggdrasil-arson", nil)
-        K.ruin(site, { "pd-legendary-yggdrasil.burnt" })
+        K.ruin(site, site.parent and { "pd-expedition.root-lost", d.burn, FIRE_LIMIT }
+          or { "pd-legendary-yggdrasil.burnt" })
       end
     end
   end

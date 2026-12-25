@@ -56,8 +56,10 @@ function KIND.tick(site, ctx, K)
       K.cloud(site, K.abs(site, pod[1] + math.random(-3, 3), pod[2] + math.random(-3, 3)))
     end
   end
+  local present = {}
   for _, p in ipairs(ctx.players) do
     local id = p.player.index
+    present[id] = true
     local m = d.meter[id] or 0
     if p.inside then
       local gain = 0.15
@@ -80,6 +82,13 @@ function KIND.tick(site, ctx, K)
         color = m >= 100 and { 1, 0.2, 0.2 } or { 0.5, 1, 0.3 }, scale = 1.1, alignment = "center", time_to_live = 7 })
     end
   end
+  if site.parent then
+    for id in pairs(d.meter) do if not present[id] then d.meter[id] = nil end end
+  end
+end
+
+function KIND.sleep(site)
+  if site.parent then site.data.meter = {} end
 end
 
 function KIND.lever(site, key, player, entity, K)

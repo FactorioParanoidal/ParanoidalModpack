@@ -19,7 +19,7 @@ function KIND.layout(plan, site)
   for i, p in ipairs(PUMPS) do
     plan:fill("hazard-concrete-left", p[1] - 3, p[2] - 3, p[1] + 3, p[2] + 3)
     plan:put("storage-tank", p[1] - 1, p[2] - 1, { force = "legend", invincible = true, locked = true, sealed = true })
-    plan:put("steel-chest", p[1] + 2, p[2] + 2, { force = "neutral", key = "hatch-" .. i, invincible = true, locked = true })
+    plan:put("steel-chest", p[1] + 2, p[2] + 2, { force = "neutral", key = "hatch-" .. i, invincible = true, locked = true, required = true })
     plan:lever("pump-" .. i, p[1] - 3, p[2] + 2)
     d.pumps[i] = false
   end
@@ -115,7 +115,7 @@ end
 function KIND.lever(site, key, player, entity, K)
   local i = tonumber(key:match("^pump%-(%d)$"))
   local d = site.data
-  if not i or d.pumps[i] or (d.deadline and game.tick >= d.deadline) then return end
+  if not i or d.pumps[i] or (d.deadline and K.now(site) >= d.deadline) then return end
   local hatch = K.get(site, "hatch-" .. i)
   local inv = hatch and hatch.get_inventory(defines.inventory.chest)
   if not inv or not pay(inv) then
@@ -130,9 +130,17 @@ function KIND.lever(site, key, player, entity, K)
   K.line(site, K.abs(site, PUMPS[i][1] + 0.5, PUMPS[i][2] + 0.5), K.abs(site, 0, 0), { 0.3, 0.6, 1, 0.8 }, 600, 6)
   if running >= #PUMPS then
     K.say(site, { "pd-legendary-reactor.stable" })
-    if d.deadline and d.deadline - game.tick < 3600 then K.feat(site, "reactor-photo-finish", player) end
+    if d.deadline and d.deadline - K.now(site) < 3600 then K.feat(site, "reactor-photo-finish", player) end
     K.solve(site, player)
   end
+end
+
+function KIND.hud(site, _, flow, K)
+  local d = site.data
+  local n = 0
+  for _, running in ipairs(d.pumps) do if running then n = n + 1 end end
+  local left = d.deadline and K.clock(d.deadline - K.now(site)) or K.clock(K.ticks(600))
+  K.station(flow, { "pd-expedition.coolant", n, #PUMPS, left })
 end
 
 return KIND
