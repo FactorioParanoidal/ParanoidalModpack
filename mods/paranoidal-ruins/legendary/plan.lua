@@ -136,7 +136,10 @@ function Plan:put(name, x, y, opts)
   opts = opts or {}
   local w, h = self:size(name, opts)
   if not opts.loose then
-    if not self:free(x, y, w, h) then return nil end
+    if not self:free(x, y, w, h) then
+      if opts.required then self.missing_control = opts.key or name end
+      return nil
+    end
     self:mark(x, y, w, h)
   end
   local entry = { name = name, x = x + w / 2, y = y + h / 2 }
@@ -240,12 +243,14 @@ end
 
 ---Lever: mined by hand to trigger something (the kind's lever handler gets `key`).
 function Plan:lever(key_name, x, y, label)
-  return self:put_near("pd-legend-lever", x, y, { force = "neutral", key = key_name, invincible = true, label = label })
+  local lever = self:put_near("pd-legend-lever", x, y, { force = "neutral", key = key_name, invincible = true, label = label })
+  if not lever then self.missing_control = key_name end
+  return lever
 end
 
 ---Tablet: a lever that cannot be mined (text is drawn by the kind).
 function Plan:tablet(key_name, x, y)
-  return self:put("pd-legend-lever", x, y, { force = "neutral", key = key_name, invincible = true, locked = true })
+  return self:put("pd-legend-lever", x, y, { force = "neutral", key = key_name, invincible = true, locked = true, required = true })
 end
 
 ---Random placements in an inclusive area.

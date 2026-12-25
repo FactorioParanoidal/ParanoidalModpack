@@ -3,6 +3,7 @@ local catalog = {}
 
 local function available(variant)
     if variant == sites.main then return true end
+    if variant == sites.helion then return false end -- supplied later by Nuclear
     local setting = settings.startup[variant.setting]
     if not (mods['space-exploration'] and setting and setting.value) then return false end
     local raw, name = data.raw, variant.final

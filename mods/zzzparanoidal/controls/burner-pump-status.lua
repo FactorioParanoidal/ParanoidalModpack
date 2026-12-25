@@ -27,18 +27,10 @@ local function built(event)
 	end
 end
 
--- Required before loader-shells: its dispatcher preserves these earlier handlers.
--- Each filtered event is registered separately, as required by the runtime API.
-for _, event in ipairs({
-	defines.events.on_built_entity,
-	defines.events.on_robot_built_entity,
-	defines.events.on_space_platform_built_entity,
-	defines.events.script_raised_built,
-	defines.events.script_raised_revive,
-	defines.events.on_entity_cloned,
-}) do
-	script.on_event(event, built, { { filter = "name", name = NAME } })
-end
+local entities = require("controls.entity-events")
+local filters = {{filter = "name", name = NAME}}
+entities.built(built, filters)
+entities.on(defines.events.on_entity_cloned, built, filters)
 
 script.on_nth_tick(60, function()
 	local pumps = tracked()

@@ -266,19 +266,28 @@ local shared = {
 local raw = data.raw
 local subgroups = raw["item-subgroup"]
 
+-- Product identities do not change during this pass. Keep the original kind
+-- precedence and cache misses too, without conflating items and fluids.
+local products = {}
 local function find_product(result)
-	if result.type == "fluid" then return raw.fluid[result.name] end
-	for kind in pairs(defines.prototypes.item) do
-		local prototype = raw[kind] and raw[kind][result.name]
-		if prototype then return prototype end
+	local name = result.name or result[1]
+	if not name then return end
+	if result.type == "fluid" then return raw.fluid[name] end
+	if products[name] == nil then
+		products[name] = false
+		for kind in pairs(defines.prototypes.item) do
+			local prototype = raw[kind] and raw[kind][name]
+			if prototype then products[name] = prototype break end
+		end
 	end
+	return products[name] or nil
 end
 
 local function main_product(recipe)
 	if recipe.main_product == "" then return end
 	local results = recipe.results or {}
 	for _, result in ipairs(results) do
-		if result.name == recipe.main_product or (not recipe.main_product and #results == 1) then
+		if (result.name or result[1]) == recipe.main_product or (not recipe.main_product and #results == 1) then
 			return find_product(result)
 		end
 	end
@@ -310,16 +319,20 @@ for kind, prototypes in pairs(raw) do
 	end
 end
 
+local function collect(list, kinds, name)
+	if not name then return end
+	for kind in pairs(kinds) do
+		local prototype = raw[kind] and raw[kind][name]
+		if prototype then list[#list + 1] = prototype end
+	end
+end
+
+local no_links = {}
 local function linked(item)
+	if not (item.place_result or item.place_as_equipment_result) then return no_links end
 	local list = {}
-	for kind in pairs(defines.prototypes.entity) do
-		local entity = raw[kind] and item.place_result and raw[kind][item.place_result]
-		if entity then list[#list + 1] = entity end
-	end
-	for kind in pairs(defines.prototypes.equipment) do
-		local equipment = raw[kind] and item.place_as_equipment_result and raw[kind][item.place_as_equipment_result]
-		if equipment then list[#list + 1] = equipment end
-	end
+	collect(list, defines.prototypes.entity, item.place_result)
+	collect(list, defines.prototypes.equipment, item.place_as_equipment_result)
 	return list
 end
 

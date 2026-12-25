@@ -7,6 +7,7 @@ local crater_system = require("scripts.crater-system")
 local fireball_system = require("scripts.fireball-system")
 local detonation_jobs = require("scripts.detonation-jobs")
 local building_system = require("scripts.building-system")
+local nuclear_tests = require("scripts.nuclear-test-system")
 local achievement_system = require("scripts.achievement-system")
 
 local createBlastSoundsAndFlash = mushroomFunctions[1]
@@ -21,16 +22,16 @@ local function init_storage()
 
   storage.nukeBuildings = storage.nukeBuildings or {} 				-- array of the LuaEntities for any nukeBuildings
   storage.optimisedNukes = storage.optimisedNukes or {} 				-- has keys:
-  --position, surface_index, crater_internal_r, crater_external_r, fireball_r, fire_outer_r, blast_max_r, tree_fire_max_r, thermal_max_r, check_craters
+  --position, surface_index, crater_internal_r, crater_external_r, fireball_r, blast_max_r, thermal_max_r, ...
   --used for doing chunk-by-chunk loading of detonation results
 
-  storage.cratersFast = storage.cratersFast or {} 				-- map: cratersFast[surface index][xposition][yposition] = the highest water height in that area (x, y in units of 10)
+  storage.cratersFast = storage.cratersFast or {} 				-- map: cratersFast[surface index][xposition][yposition] = the highest water height in that area (x, y in units of 8)
   storage.cratersFastData = storage.cratersFastData or {}				-- map: cratersFastData[surface index] =
   -- {synch =  1-4 making deep water travel slower, xCount = number of x chunks on this surface, xCountSoFar = number of x chunks done so far this round, xDone = all x values done so far this round}
   storage.cratersFastItterationCount = storage.cratersFastItterationCount or 0	-- the counter of ticks for circling x chunks - counts up to 53
 
 
-  storage.cratersSlow = storage.cratersSlow or {} 				-- array of {t = time waiting - 20s units, x = xin units of 32, y = y in units of 32, surface = the surface index}
+  water.slow_queue() -- initialize or merge old slow clocks, including restored snapshots
   storage.chunkJobs = storage.chunkJobs or {}         -- queued chunk work of large detonations (9.0.0)
   storage.TN_lightEffects = storage.TN_lightEffects or {}
 end
@@ -177,7 +178,7 @@ local function run_chunk_jobs()
     local force, surface = job.data.force, game.surfaces[job.data.surface_index]
     if surface and force and type(force) ~= "string" and force.valid and (job.building_count or 0) >= 1000
       and surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}, limit = 20} < 20 then
-      achievement_system.nukedEverything(force)
+      achievement_system.nukedEverything(force, surface, job.data.position)
     end
   end
 end
@@ -393,7 +394,8 @@ local function count_factories(surface, force)
   return surface.count_entities_filtered{force = force, type = {"furnace", "assembling-machine"}, limit = 1000}
 end
 
-local function atomic_weapon_hit_optimised(surface_index, source, position, crater_internal_r, crater_external_r, fireball_r, fire_outer_r, blast_max_r, small_fire_max_r, thermal_max_r, load_r, visable_r, polution, flame_proportion, create_small_fires, check_craters, boost)
+-- Both hit handlers retain the unused check_craters slot before boost for positional callers.
+local function atomic_weapon_hit_optimised(surface_index, source, position, crater_internal_r, crater_external_r, fireball_r, fire_outer_r, blast_max_r, small_fire_max_r, thermal_max_r, load_r, visable_r, polution, flame_proportion, create_small_fires, _check_craters, boost)
   boost = boost or NO_BOOST
   local surface = game.surfaces[surface_index]
   if(settings.global["nukes-cause-pollution"].value) then
@@ -436,7 +438,7 @@ local function atomic_weapon_hit_optimised(surface_index, source, position, crat
 end
 
 
-local function atomic_weapon_hit(surface_index, source, position, crater_internal_r, crater_external_r, fireball_r, fire_outer_r, blast_max_r, small_fire_max_r, thermal_max_r, load_r, visable_r, polution, flame_proportion, create_small_fires, check_craters, boost)
+local function atomic_weapon_hit(surface_index, source, position, crater_internal_r, crater_external_r, fireball_r, fire_outer_r, blast_max_r, small_fire_max_r, thermal_max_r, load_r, visable_r, polution, flame_proportion, create_small_fires, _check_craters, boost)
   boost = boost or NO_BOOST
   local surface = game.surfaces[surface_index]
   if(settings.global["nukes-cause-pollution"].value) then
@@ -671,13 +673,9 @@ local function setGlobal(newglobal)
   -- A snapshot from before chunk jobs lacks tables read on the next tick.
   init_storage()
 end
--- count of a detonation (item name) set off in test sites by a force; used by paranoidal-achievements
-local function getDetonationCount(force_index, detonation_name)
-  local f = storage.nuclearTests and storage.nuclearTests[force_index]
-  return f and f[detonation_name] or 0
-end
 remote.add_interface("True-Nukes Scripts", {
-  getDetonationCount = getDetonationCount,
+  getDetonationCount = nuclear_tests.count,
+  getAchievementDetonationCount = nuclear_tests.achievement_count,
   thermobaricWeaponHit = thermobaric_weapon_hit,
   atomicWeaponHit = atomic_weapon_hit,
   createBlastSoundsAndFlash = createBlastSoundsAndFlash,

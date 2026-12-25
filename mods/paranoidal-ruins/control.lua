@@ -7,6 +7,10 @@
 local spawner = require("scripts.spawner")
 local balance_base = require("ruins.base-balance")
 local legendary = require("legendary.init")
+local notes = require("scripts.field-notes")
+local worksites = require("scripts.worksites")
+local postcard = require("scripts.postcards")
+local city_audio = require("scripts.city-audio")
 local infected_ship = require("scripts.infected-ship")
 local enemy_mode = require("scripts.enemy-mode")
 
@@ -113,13 +117,13 @@ local function ruin_caption(size, name)
 end
 
 ---A ruin of the set was spawned (spawner.on_spawned).
-local function on_ruin_spawned(data)
+local function on_ruin_spawned(data, work)
   local pending = journal()
   local key = chunk_key(data.surface.index, data.center.x, data.center.y)
   pending[key] = pending[key] or {}
   table.insert(pending[key], {
     name = data.ruin_name, size = data.size, x = data.center.x, y = data.center.y,
-    half = data.half_size or 8, surface = data.surface.index,
+    half = data.half_size or 8, surface = data.surface.index, work = work,
   })
 end
 spawner.on_spawned = on_ruin_spawned
@@ -271,15 +275,20 @@ local function discover(player, ruin)
   -- tick of the first ruin this force found (journal statistics for other mods)
   storage.first_found = storage.first_found or {}
   storage.first_found[force.index] = storage.first_found[force.index] or game.tick
+  if ruin.work then worksites.discover(player, ruin, setting("pd-ruins-discovery-messages")) end
+  if tags[key] ~= "danger" then notes.discover(player, ruin) end
 
   if setting("pd-ruins-discovery-messages") then
+    postcard(ruin, force)
     local caption = ruin_caption(ruin.size, ruin.name)
     if first then
       local types, without_enemy_bases = collection()
       local count, total = count_found(found[force.index], without_enemy_bases), total_types(types)
       local name = player.name
+      local voiced = city_audio.discover(ruin, force, DISCOVERY_MARGIN)
       force.print(name ~= "" and { "pd-ruins.discovered-new", name, caption, count, total }
-        or { "pd-ruins.discovered-new-anonymous", caption, count, total })
+        or { "pd-ruins.discovered-new-anonymous", caption, count, total },
+        { sound = voiced and defines.print_sound.never or nil })
     else
       player.print({ "pd-ruins.discovered-again", caption })
     end
@@ -332,6 +341,13 @@ end
 local function show_progress(command)
   local player = command.player_index and game.get_player(command.player_index)
   if not player then return end
+  if command.parameter then
+    if command.parameter:match("^%s*supply%s*$") then return worksites.report(player) end
+    local page = command.parameter:match("^%s*expeditions%s+(%d+)%s*$")
+    if page or command.parameter:match("^%s*expeditions%s*$") then
+      return legendary.panel.journal(player, tonumber(page) or 1)
+    end
+  end
   local _, found = journal()
   local mine = found[player.force.index] or {}
   local types, without_enemy_bases = collection()
@@ -339,11 +355,14 @@ local function show_progress(command)
   player.print({ "pd-ruins.progress", count, total_types(types),
     sizes.small.found, sizes.small.total, sizes.medium.found, sizes.medium.total,
     sizes.large.found, sizes.large.total })
+  notes.report(player)
+  if storage.ruin_caches and next(storage.ruin_caches) then worksites.nearest(player) end
   -- no spoilers: the legendary ruins are counted only after the first one is found
   local eligible = legendary.collection()
   local legendary_found = legendary.found(mine, eligible)
   if legendary_found > 0 then
     player.print({ "pd-legendary.progress", legendary_found, table_size(eligible) })
+    legendary.panel.journal(player)
   else
     player.print({ "pd-legendary.progress-none" })
   end
@@ -372,8 +391,10 @@ local function spawn_legendary_command(command)
     legendary.spawned_by_command(player)
     player.print({ "pd-legendary.spawned", { "pd-legendary-name." .. name },
       string.format("[gps=%d,%d,%s]", site.x, site.y, player.surface.name) })
-  else
+  elseif not legendary.site.kind_allowed(player.surface, kind) then
     player.print({ "pd-legendary.requires-fauna", { "pd-legendary-name." .. name } })
+  else
+    player.print({ "pd-expedition.occupied" })
   end
 end
 
@@ -475,6 +496,15 @@ script.on_nth_tick(CHECK_INTERVAL, check_players)
 
 -- Legendary ruins (legendary/init.lua) ------------------------------------------------------
 script.on_event(defines.events.on_tick, legendary.on_tick)
+script.on_event(defines.events.on_gui_click, legendary.panel.click)
+script.on_event(defines.events.on_gui_closed, legendary.panel.closed)
+script.on_event({ defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed }, legendary.panel.resized)
+script.on_event({ defines.events.on_player_changed_surface, defines.events.on_player_changed_force,
+  defines.events.on_player_joined_game, defines.events.on_player_left_game, defines.events.on_player_died }, legendary.panel.changed)
+script.on_event(defines.events.on_player_removed, function(event)
+  if storage.city_audio_until then storage.city_audio_until[event.player_index] = nil end
+  legendary.panel.removed(event)
+end)
 script.on_event(defines.events.on_built_entity, legendary.on_built)
 script.on_event(defines.events.on_robot_built_entity, legendary.on_built)
 script.on_event(defines.events.script_raised_built, legendary.on_built)
@@ -487,6 +517,7 @@ script.on_event(defines.events.on_player_mined_entity, legendary.on_mined, lever
 script.on_event(defines.events.on_robot_mined_entity, legendary.on_mined, lever_filter)
 script.on_event(defines.events.on_marked_for_deconstruction, legendary.on_marked_for_deconstruction, lever_filter)
 script.on_event(defines.events.on_object_destroyed, function(event)
+  if storage.ruin_caches then storage.ruin_caches[event.registration_number] = nil end
   infected_ship.on_object_destroyed(event)
   legendary.on_object_destroyed(event)
 end)
@@ -618,7 +649,7 @@ remote.add_interface("AbandonedRuins-paranoidal", {
     local solved, first_legend, first_won = 0, nil, nil
     if legendary_found > 0 and storage.legend then
       for _, site in pairs(storage.legend.sites or {}) do
-        local t = site.found and site.found[force_index]
+        local t = not site.parent and not (site.portal and site.forced) and site.found and site.found[force_index]
         if type(t) == "number" and (not first_legend or t < first_legend) then first_legend = t end
         if site.state == "solved" and t then
           if eligible[site.kind] then solved = solved + 1 end
@@ -666,3 +697,5 @@ remote.add_interface("AbandonedRuins-paranoidal", {
 
 commands.add_command("ruins", { "pd-ruins.command-help" }, show_progress)
 commands.add_command("legendary-spawn", { "pd-legendary.spawn-command-help" }, spawn_legendary_command)
+commands.add_command("expedition", { "pd-expedition.help" }, legendary.panel.command)
+commands.add_command("time-anchor", { "pd-anchor.help" }, legendary.anchor_command)

@@ -232,6 +232,22 @@ function Builder:scatter_deco(names, count, opts, area)
   return self
 end
 
+---Clockwise salvage loop centred on the origin. Mark four straight sections
+---for the initial load, never the corners whose shape depends on neighbours.
+function Builder:carousel(rx, ry)
+  local function belt(x, y, dir, sample)
+    self:put("bob-basic-transport-belt", x, y, { dir = dir, station = sample })
+  end
+  for x = -rx, rx do
+    belt(x, -ry, x == rx and "south" or "east", x == 0 and "top" or nil)
+    belt(x, ry, x == -rx and "north" or "west", x == 0 and "bottom" or nil)
+  end
+  for y = 1-ry, ry-1 do
+    belt(rx, y, "south", y == 0 and "right" or nil)
+    belt(-rx, y, "north", y == 0 and "left" or nil)
+  end
+end
+
 ---Walls/fences on the border of a tile rectangle [x1, x2] x [y1, y2] (inclusive).
 ---opts.gap: chance to leave a hole; opts.door: list of {x, y} tiles left open; other keys go to the core.
 function Builder:ring(name, x1, y1, x2, y2, opts)

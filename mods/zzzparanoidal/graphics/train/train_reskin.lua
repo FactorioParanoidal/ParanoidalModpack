@@ -164,8 +164,10 @@ if settings.startup["res_loc_3"].value then
 end
 --###############################################################################################
 --электричка
+local electric = data.raw.locomotive["bet-locomotive"]
+if not electric then return end
 if settings.startup["res_loc_e"].value then
-	data.raw.locomotive["bet-locomotive"].pictures = {
+	electric.pictures = {
 		rotated = {
 			priority = "very-low",
 			width = 256,
@@ -181,7 +183,7 @@ if settings.startup["res_loc_e"].value then
 		},
 	}
 	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bet-locomotive"].wheels = {
+	electric.wheels = {
 		rotated = {
 			priority = "very-low",
 			width = 1,
@@ -193,19 +195,18 @@ if settings.startup["res_loc_e"].value then
 		},
 	}
 	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bet-locomotive"].water_reflection = nil
+	electric.water_reflection = nil
 	-------------------------------------------------------------------------------------------------
-	data.raw.locomotive["bet-locomotive"].allow_manual_color = false
+	electric.allow_manual_color = false
 end
 -------------------------------------------------------------------------------------------------
 --поправка громкости звука двигателя
-data.raw.locomotive["bet-locomotive"].working_sound.sound =
-	{ filename = "__BatteryElectricTrain__/sounds/bet-locomotive.ogg", volume = 0.8 }
-data.raw.locomotive["bet-locomotive"].working_sound.deactivate_sound =
-	{ filename = "__BatteryElectricTrain__/sounds/bet-locomotive-deactivate.ogg", volume = 0.8 }
+electric.working_sound = table.deepcopy(electric.working_sound or {})
+electric.working_sound.sound = { filename = "__BatteryElectricTrain__/sounds/bet-locomotive.ogg", volume = 0.8 }
+electric.working_sound.deactivate_sound = { filename = "__BatteryElectricTrain__/sounds/bet-locomotive-deactivate.ogg", volume = 0.8 }
 -------------------------------------------------------------------------------------------------
 --убираем "тормозной пар" но оставляем звук
-data.raw.locomotive["bet-locomotive"].stop_trigger = {
+electric.stop_trigger = {
 	{
 		type = "play-sound",
 		sound = { filename = "__base__/sound/train-breaks.ogg", volume = 0.3 },

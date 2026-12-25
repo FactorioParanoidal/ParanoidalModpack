@@ -1133,17 +1133,22 @@ trackers["produced-sum"] = {
   },
 }
 
--- Detonations set off in a paranoidal-true-nukes test site, counted by that mod (remote getDetonationCount).
--- The remote is checked at each poll: paranoidal-true-nukes registers it after this mod's control.lua loads.
+-- With shared research only the test site knows whether the launch happened in a lab.
+-- Check at poll time: True Nukes registers its remote after this mod loads.
 trackers["test-detonation"] = {
   poll = {every = MINUTE, run = function(entries, core)
-    if not has_remote("True-Nukes Scripts", "getDetonationCount") then return end
+    local method = "getAchievementDetonationCount"
+    if not has_remote("True-Nukes Scripts", method) then
+      if script.active_mods["blueprint-sandboxes"] then return end
+      method = "getDetonationCount"
+      if not has_remote("True-Nukes Scripts", method) then return end
+    end
     for _, force in ipairs(core.player_forces()) do
       for _, entry in ipairs(entries) do
         if not core.is_done(force, entry, #entry.amounts) then
           local total = 0
           for _, name in ipairs(entry.params.detonations) do
-            local ok, n = pcall(remote.call, "True-Nukes Scripts", "getDetonationCount", force.index, name)
+            local ok, n = pcall(remote.call, "True-Nukes Scripts", method, force.index, name)
             if ok and type(n) == "number" then total = total + n end
           end
           core.progress(force, entry, total)

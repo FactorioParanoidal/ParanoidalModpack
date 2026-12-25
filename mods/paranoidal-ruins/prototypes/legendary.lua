@@ -343,6 +343,52 @@ do
   add(e, "v")
 end
 
+-- 23–32. The city at 25:00. All ten rewards use the engine's own machines:
+-- no background polling, free inventories, hidden receivers or custom recipes.
+local function heirloom(kind, donor, id, order, tint, tune)
+  local e = copy(kind, donor)
+  if not e then return end
+  finish(e, "pd-relic-" .. id, tint, item_of(donor))
+  tune(e)
+  add(e, "w-" .. order)
+end
+heirloom("solar-panel", "solar-panel", "daybreak", "a", {1, 0.76, 0.24}, function(e)
+  e.production = "2.4MW"
+end)
+heirloom("inserter", "long-handed-inserter", "shuttle", "b", {1, 0.43, 0.78}, function(e)
+  e.energy_source = table.deepcopy(VOID)
+  e.rotation_speed, e.extension_speed = 0.1, 0.24
+end)
+heirloom("logistic-container", "passive-provider-chest", "letterbox", "c", {0.45, 0.95, 1}, function(e)
+  e.inventory_size = 200
+end)
+heirloom("storage-tank", "storage-tank", "trench", "d", {0.28, 0.72, 1}, function(e)
+  e.fluid_box.volume = 250000
+end)
+heirloom("electric-pole", "substation", "roost", "e", {0.66, 1, 0.7}, function(e)
+  e.supply_area_distance, e.maximum_wire_distance = 18, 36
+end)
+heirloom("accumulator", "accumulator", "leyden", "f", {0.74, 0.5, 1}, function(e)
+  e.energy_source.buffer_capacity = "240MJ"
+  e.energy_source.input_flow_limit, e.energy_source.output_flow_limit = "12MW", "12MW"
+end)
+heirloom("pump", "pump", "northwind", "g", {0.55, 1, 0.91}, function(e)
+  e.energy_source = table.deepcopy(VOID)
+  e.pumping_speed = 200
+end)
+heirloom("beacon", "beacon", "nightshift", "h", {1, 0.6, 0.36}, function(e)
+  e.energy_source = table.deepcopy(VOID)
+  e.supply_area_distance = 6
+end)
+heirloom("assembling-machine", "chemical-plant", "crucible", "i", {1, 0.47, 0.24}, function(e)
+  e.energy_source = table.deepcopy(VOID)
+  e.crafting_speed = 3
+end)
+heirloom("ammo-turret", "gun-turret", "knuckle", "j", {0.88, 0.38, 0.27}, function(e)
+  e.max_health = 5000
+  e.attack_parameters.range = 32
+end)
+
 data:extend({ { type = "item-subgroup", name = "pd-legendary-relics", group = "production", order = "zz-relics" } })
 data:extend(relics)
 data:extend(items)

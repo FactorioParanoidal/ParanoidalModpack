@@ -81,7 +81,7 @@ function W.read(b,zone)
   if not q then
     -- Preserve the start/reset edge memory across a broken cable. A held
     -- command isn't a new pulse simply because someone reconnected the pole.
-    b.wireStop=nil;b.wireError=nil;b.inputs=nil;return
+    b.wireStop=nil;b.wireError=nil;b.inputs=nil;b.beforeReject=nil;return
   end
   local old=b.inputs or {};b.inputs=q
   local start,reset=positive(q.start),positive(q.reset)
@@ -94,7 +94,13 @@ function W.read(b,zone)
   for i=1,18 do
     local k=keys[i]
     if q[k]~=old[k] then
-      b.wireError=not controls(b,q,old,zone.apply) or nil
+      -- The sample is atomic. If one Helion letter was rejected, retry all
+      -- pending changes against the last accepted settings, not the bad sample.
+      -- Still use the last *observed* inputs for edges and held-signal dedup.
+      local baseline=old
+      if s and b.wireError then baseline=b.beforeReject or {} end
+      b.wireError=not controls(b,q,baseline,zone.apply) or nil
+      b.beforeReject=s and b.wireError and baseline or nil
       break
     end
   end

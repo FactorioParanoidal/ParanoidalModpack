@@ -30,24 +30,14 @@ local function return_battery(event)
 	recipient.print({"bet-notice." .. issue})
 end
 
--- Сохраняем возможные ранние обработчики zzz, как остальные модули controls/.
-local function on(event, callback)
-	local previous = script.get_event_handler(event)
-	script.on_event(event, function(e)
-		if previous then previous(e) end
-		callback(e)
-	end)
-	if not previous then
-		script.set_event_filter(event, { { filter = "type", type = "locomotive" } })
-	end
-end
-
 function M.install()
 	if not script.active_mods["BatteryElectricTrain"] then return end
 	recover = require("__BatteryElectricTrain__.battery-return")
-	on(defines.events.on_player_mined_entity, return_battery)
-	on(defines.events.on_robot_mined_entity, return_battery)
-	on(defines.events.on_space_platform_mined_entity, return_battery)
+	local on = require("controls.entity-events").on
+	local filters = {{filter = "type", type = "locomotive"}}
+	on(defines.events.on_player_mined_entity, return_battery, filters)
+	on(defines.events.on_robot_mined_entity, return_battery, filters)
+	on(defines.events.on_space_platform_mined_entity, return_battery, filters)
 end
 
 return M

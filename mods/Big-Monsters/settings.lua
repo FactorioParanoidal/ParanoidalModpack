@@ -12,7 +12,7 @@ local function threshold(name, order, default, max)
   setting('double', 'bm-' .. name .. '-min_evo', order, default, 0, max or 0.9)
 end
 threshold('invasion', 'b2', 0.1)
-threshold('soldiers', 'b3', 0.05)
+threshold('soldiers', 'b3', 0.30)
 threshold('gleba-invaders', 'b4', 0.15, 0.8)
 threshold('worms', 'b5', 0.7)
 threshold('biterzilla', 'b6', 0.3)

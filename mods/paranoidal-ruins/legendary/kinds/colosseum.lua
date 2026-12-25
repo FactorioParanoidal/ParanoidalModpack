@@ -3,6 +3,8 @@
 -- better one (more stacks, higher quality, the champion's banner from the fifth wave on).
 -- Turrets and walls may be built on the sand. Die or leave the arena and the games start over.
 local C = require("legendary.config")
+local cargo = require("legendary.cargo")
+local function msg(key, ...) return { "pd-legendary-colosseum." .. key, ... } end
 
 local KIND = { name = "colosseum", tier = "citadel", size = 96, weight = 1, relic = "pd-relic-champion-banner", requires_enemy_bases = true }
 
@@ -110,12 +112,48 @@ local function spawn_wave(site, ctx, K)
   K.sound(site, "utility/alert_destroyed", K.abs(site, 0, -R))
 end
 
+-- A preview, an early departure and wave ten use the same thresholds. Old
+-- physical vaults still interpret these as quality steps and extra stacks.
+local function terms(wave)
+  return math.floor(wave / 3), math.max(0, wave - 4), wave >= 5
+end
+
+local function prize(wave)
+  local bonus, stacks, banner = terms(wave)
+  local count = cargo.repairs(stacks, bonus)
+  local flag = msg(banner and "banner" or "no-flag")
+  if count == 0 then return flag end
+  return { "", flag, " +", count, " [item=repair-pack]" }
+end
+
+local function award(site)
+  local d = site.data
+  local banner
+  d.bonus, d.extra_stacks, banner = terms(d.wave)
+  if not banner then d.relic = false end
+  if site.parent then site.result = msg("result", d.wave, prize(d.wave)) end
+  return banner
+end
+
+local function window(site, K)
+  local d = site.data
+  return site.state == "dormant" and d.fight and d.wave > 0 and d.wave < #WAVES
+    and d.next_wave and K.now(site) < d.next_wave
+end
+
+local function clear_offer(site, K)
+  local lever = K.get(site, "cashout")
+  if lever then lever.destroy() end
+  local label = site.data.cashout_label
+  if label and label.valid then label.destroy() end
+  site.data.cashout_label = nil
+end
+
 local function reset(site, K, reason)
   local d = site.data
   for _, u in ipairs(K.list(site, "wave")) do u.destroy() end
-  site.lists.wave = nil
-  local lever = K.get(site, "cashout")
-  if lever then lever.destroy() end
+  if site.lists then site.lists.wave = nil end
+  clear_offer(site, K)
   d.wave, d.fight, d.pause_until, d.next_wave, d.empty = 0, false, nil, nil, 0
   set_gate(site, K, false)
   K.say(site, reason)
@@ -143,8 +181,7 @@ function KIND.tick(site, ctx, K)
   d.empty = 0
   if d.next_wave and ctx.tick >= d.next_wave then
     d.next_wave = nil
-    local lever = K.get(site, "cashout")
-    if lever then lever.destroy() end
+    clear_offer(site, K)
     d.wave = d.wave + 1
     spawn_wave(site, ctx, K)
     return
@@ -152,16 +189,23 @@ function KIND.tick(site, ctx, K)
   local wave = not d.next_wave and K.list(site, "wave")
   if wave and #wave == 0 and d.wave > 0 then
     if d.wave >= #WAVES then
-      d.bonus, d.extra_stacks = 3, 6
+      award(site)
       K.say(site, { "pd-legendary-colosseum.victory" })
       K.feat(site, "colosseum-bread", inside[1].player)
       K.solve(site, inside[1].player)
       return
     end
     d.next_wave = ctx.tick + K.ticks(20)
-    K.place(site, "pd-legend-lever", 0.5, 0.5, { force = "neutral", key = "cashout", invincible = true })
-    K.text(site, K.abs(site, 0.5, -1.2), { "pd-legendary-colosseum.cashout-label" }, { 1, 0.85, 0.4 }, 1.2, K.ticks(20))
-    K.say(site, { "pd-legendary-colosseum.cleared", d.wave, math.floor(K.ticks(20) / 60) })
+    -- Player defences may occupy the centre. Do not layer a lever over them.
+    local free = not site.parent or ctx.surface.can_place_entity({ name = "pd-legend-lever",
+      position = K.abs(site, 0.5, 0.5), force = "neutral" })
+    local lever = free and K.place(site, "pd-legend-lever", 0.5, 0.5,
+      { force = "neutral", key = "cashout", invincible = true })
+    local _, _, banner = terms(d.wave)
+    local fallback = site.parent and not lever
+    local label = fallback and msg("console") or banner and msg("cashout-label") or { "pd-expedition.no-banner" }
+    d.cashout_label = K.text(site, K.abs(site, 0.5, -1.2), label, { 1, 0.85, 0.4 }, 1.2, K.ticks(20))
+    K.say(site, msg(fallback and "blocked" or "cleared", d.wave, math.floor(K.ticks(20) / 60)))
   end
   -- gladiators keep hunting
   if ctx.tick % 120 < 6 then
@@ -176,16 +220,41 @@ end
 function KIND.lever(site, key, player, entity, K)
   if key ~= "cashout" then return end
   local d = site.data
-  d.bonus = math.floor(d.wave / 3)
-  d.extra_stacks = math.max(0, d.wave - 4)
-  if d.wave < 5 then
-    d.relic = false
-    K.feat(site, "colosseum-coward", player)
-  end
+  if site.parent and not window(site, K) then return end
+  if not award(site) then K.feat(site, "colosseum-coward", player) end
+  if d.cashout_label and d.cashout_label.valid then d.cashout_label.destroy() end
+  d.cashout_label = nil
   local name = player and player.valid and player.name
-  K.say(site, name and name ~= "" and { "pd-legendary-colosseum.cashout", name, d.wave }
-    or { "pd-legendary-colosseum.cashout-anonymous", d.wave })
+  K.say(site, site.result or name and name ~= "" and msg("cashout", name, d.wave) or msg("cashout-anonymous", d.wave))
   K.solve(site, player)
+end
+
+-- Only replace an absent lever. Range, wave and the deadline are checked
+-- again on click so an old button cannot cash out a different pause.
+local function fallback_action(site, player, K)
+  if site.parent and not K.get(site, "cashout") and window(site, K)
+      and K.dist(player.physical_position, K.abs(site, 0.5, 0.5)) <= 5 then
+    return "cashout-" .. site.data.wave .. "-" .. site.data.next_wave
+  end
+end
+
+function KIND.action(site, player, action, K)
+  if action and action == fallback_action(site, player, K) then
+    KIND.lever(site, "cashout", player, nil, K)
+  end
+end
+
+function KIND.hud(site, player, flow, K)
+  local d = site.data
+  local timer = d.next_wave and K.clock(d.next_wave-K.now(site)) or ""
+  if site.parent and window(site, K) then
+    local next_wave, enemies = d.wave + 1, 0
+    for _, group in ipairs(WAVES[next_wave]) do enemies = enemies + group[2] end
+    local offer = msg("choice", d.wave, prize(d.wave), next_wave, prize(next_wave), timer)
+    K.station(flow, offer, fallback_action(site, player, K), msg("stop", d.wave), msg("risk", next_wave, enemies))
+  else
+    K.station(flow, { "pd-expedition.waves", d.wave, #WAVES, timer })
+  end
 end
 
 function KIND.solved(site, K)

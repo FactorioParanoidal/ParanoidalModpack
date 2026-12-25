@@ -208,20 +208,18 @@ R.start(function()
     lane.train.speed = lane.speed
   end
   for _, lane in ipairs(lanes) do
-    build(lane)
-    lane.label = R.text({-24, lane.y - 3.7}, "", {align = "left"})
-    lane.count = R.text({24, lane.y - 3.7}, "", {align = "right"})
-    lane.rails = 0
-    for _ in pairs(surface.find_entities_filtered{name = "straight-scrap-rail", area = {{-58, lane.y - 1}, {58, lane.y + 1}}}) do
-      lane.rails = lane.rails + 1
-    end
+    lane.label = R.text({-24, lane.y - 3.7}, {"zzz-tips-sim.rail-wood-speed", math.floor(lane.speed * 216 + 0.5)}, {align = "left"})
+    lane.count = R.text({24, lane.y - 3.7}, {"zzz-tips-sim.rail-wood-broken", lane.broken}, {align = "right"})
     launch(lane)
   end
   script.on_event(defines.events.on_entity_died, function(event)
     local entity = event.entity
     if entity and entity.name == "straight-scrap-rail" then
       for _, lane in ipairs(lanes) do
-        if math.abs(entity.position.y - lane.y) < 1 then lane.broken = lane.broken + 1 end
+        if math.abs(entity.position.y - lane.y) < 1 then
+          lane.broken = lane.broken + 1
+          lane.count.text = {"zzz-tips-sim.rail-wood-broken", lane.broken}
+        end
       end
     end
   end)
@@ -242,8 +240,6 @@ R.start(function()
       elseif train.speed < lane.speed then
         train.speed = lane.speed
       end
-      lane.label.text = {"zzz-tips-sim.rail-wood-speed", math.floor(lane.speed * 216 + 0.5)}
-      lane.count.text = {"zzz-tips-sim.rail-wood-broken", lane.broken}
     end
   end)
 end)

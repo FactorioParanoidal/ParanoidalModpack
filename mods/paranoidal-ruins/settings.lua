@@ -88,6 +88,14 @@ data:extend({
     setting_type = "runtime-global",
     default_value = true,
     order = "pd-c"
+  }, {
+    type = "int-setting",
+    name = "pd-ruins-city-volume",
+    setting_type = "runtime-per-user",
+    default_value = 65,
+    minimum_value = 0,
+    maximum_value = 100,
+    order = "pd-d"
   },
   -- Legendary ruins
   {

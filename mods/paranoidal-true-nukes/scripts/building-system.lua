@@ -31,9 +31,10 @@ local function launch(building, inventory)
   }
   if not projectile then return end
   stack.clear()
-  achievements.building_detonated(building, w)
+  local lab = achievements.in_lab(building.surface, building.position)
+  achievements.building_detonated(building, w, lab)
   -- A scripted research completion can synchronously remove the site.
-  if force.valid then tests.testDetonation(force, item) end
+  if force.valid then tests.testDetonation(force, item, lab) end
 end
 
 local function request_chunks(building, name)

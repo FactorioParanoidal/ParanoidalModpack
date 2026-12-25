@@ -37,10 +37,19 @@ local daedalus = get("assembling-machine", "pd-relic-daedalus-workshop")
 local am2 = get("assembling-machine", "assembling-machine-2")
 if daedalus and am2 then daedalus.crafting_categories = union(am2.crafting_categories or daedalus.crafting_categories) end
 
+local crucible, chemical = get("assembling-machine", "pd-relic-crucible"), get("assembling-machine", "chemical-plant")
+if crucible and chemical then
+  crucible.crafting_categories = union(chemical.crafting_categories or crucible.crafting_categories)
+end
+
 local forge = get("furnace", "pd-relic-hephaestus-forge")
 if forge then
   local stone, steel = get("furnace", "stone-furnace"), get("furnace", "steel-furnace")
   forge.crafting_categories = union(stone and stone.crafting_categories, steel and steel.crafting_categories, forge.crafting_categories)
+  -- The donor was copied before the final slag recipes were installed. A
+  -- plate and its slag must fit at the same time. Never shrink an old forge.
+  forge.result_inventory_size = math.max(2, forge.result_inventory_size or 0,
+    stone and stone.result_inventory_size or 0, steel and steel.result_inventory_size or 0)
 end
 
 local archive, lab = get("lab", "pd-relic-archive"), get("lab", "lab")

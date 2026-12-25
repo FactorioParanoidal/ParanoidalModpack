@@ -139,14 +139,31 @@ for name, stats in pairs(artillery) do
 end
 
 -- Дополнительные эффекты ракет и дроби из Bob 1.1.
-local function visit_attack(node, visitor)
-	if type(node) ~= "table" then
-		return
-	end
-	visitor(node)
+local function visit_attack(node, visitor, context)
+	if type(node) ~= "table" then return end
+	local child_context = visitor(node, context)
 	for _, value in pairs(node) do
-		visit_attack(value, visitor)
+		if type(value) == "table" then visit_attack(value, visitor, child_context) end
 	end
+end
+
+-- A delivery can declare a single effect directly or an array of effects.
+local function remove_effects(delivery, field, matches)
+	local effects = delivery[field]
+	if type(effects) ~= "table" then return end
+	if effects.type then
+		if matches(effects) then delivery[field] = nil end
+	else
+		for i = #effects, 1, -1 do
+			if matches(effects[i]) then table.remove(effects, i) end
+		end
+	end
+end
+local function unwanted_sticker(effect)
+	return effect.type == "create-sticker" and (effect.sticker == "slowdown-sticker" or effect.sticker == "stun-sticker")
+end
+local function unwanted_cliff_effect(effect)
+	return effect.type == "destroy-cliffs" and effect.radius == 18
 end
 
 for _, name in ipairs({ "bob-acid-rocket", "bob-electric-rocket" }) do
@@ -154,12 +171,8 @@ for _, name in ipairs({ "bob-acid-rocket", "bob-electric-rocket" }) do
 	if projectile and projectile.action then
 		projectile.action = table.deepcopy(projectile.action)
 		visit_attack(projectile.action, function(node)
-			for index = #node, 1, -1 do
-				local effect = node[index]
-				if type(effect) == "table" and effect.type == "create-sticker" and (effect.sticker == "slowdown-sticker" or effect.sticker == "stun-sticker") then
-					table.remove(node, index)
-				end
-			end
+			remove_effects(node, "target_effects", unwanted_sticker)
+			remove_effects(node, "source_effects", unwanted_sticker)
 		end)
 	end
 end
@@ -328,26 +341,21 @@ local thermonuclear_effects
 for _, spec in ipairs(nuclear_attacks) do
 	local prototype = data.raw[spec[1]][spec[2]]
 	if prototype then
-		visit_attack(prototype.action, function(node)
-			if node.type == "damage" and node.damage and node.damage.type == "bob-plasma" then
-				node.damage = { amount = spec[3], type = "explosion" }
+		visit_attack(prototype.action, function(node, inner_area)
+			if node.type == "damage" and node.damage then
+				-- As before, plasma conversion takes precedence inside the radius-4 blast.
+				if node.damage.type == "bob-plasma" then
+					node.damage = { amount = spec[3], type = "explosion" }
+				elseif inner_area then node.damage.amount = 500 end
 			elseif node.type == "area" and spec[4] and node.action_delivery
 				and node.action_delivery.projectile == "atomic-bomb-ground-zero-projectile" then
 				node.repeat_count = spec[4]
 			elseif node.type == "area" and spec[2] == "artillery-projectile-nuclear" and node.radius == 4 then
-				visit_attack(node, function(effect)
-					if effect.type == "damage" then
-						effect.damage.amount = 500
-					end
-				end)
+				inner_area = true
 			end
 			if spec[5] then
-				for index = #node, 1, -1 do
-					local effect = node[index]
-					if type(effect) == "table" and effect.type == "destroy-cliffs" and effect.radius == 18 then
-						table.remove(node, index)
-					end
-				end
+				remove_effects(node, "target_effects", unwanted_cliff_effect)
+				remove_effects(node, "source_effects", unwanted_cliff_effect)
 				if node.type == "create-entity" and node.entity_name == "nuke-effects-nauvis" then
 					if not thermonuclear_effects and data.raw.explosion["nuke-effects-nauvis"] then
 						thermonuclear_effects = table.deepcopy(data.raw.explosion["nuke-effects-nauvis"])
@@ -364,6 +372,7 @@ for _, spec in ipairs(nuclear_attacks) do
 					end
 				end
 			end
+			return inner_area
 		end)
 	end
 end
@@ -381,7 +390,21 @@ end
 
 -- MIRV 1.1: 13 вариантов по 154 снаряда; совместимые графика и скрипты MIRV2 сохраняются.
 local mirv = data.raw["artillery-projectile"]["mirv-projectile"]
-if mirv and data.raw["artillery-projectile"]["mirv-nuke-projectile1"] and data.raw.fire["nuke-fire1"] then
+local function mirv_templates_ready()
+	local delivery = mirv and mirv.action and mirv.action.action_delivery
+	if not (delivery and delivery.target_effects) then return false end
+	-- All later variants clone one of these four families. Do not start a
+	-- partial conversion if an integration has removed one of the donors.
+	for i = 1, 4 do
+		if not (data.raw["artillery-projectile"]["mirv-nuke-projectile" .. i] and data.raw.fire["nuke-fire" .. i]
+			and data.raw.corpse["nuke-scorchmark" .. i .. "1"] and data.raw.corpse["nuke-scorchmark" .. i .. "2"]) then
+			log("zzzparanoidal: incomplete MIRV template family " .. i .. "; retaining original variants")
+			return false
+		end
+	end
+	return true
+end
+if mirv_templates_ready() then
 	local variants = {
 		{ 300, 11, 15120, 9468 },
 		{ 1140, 17, 9072, 11700 },

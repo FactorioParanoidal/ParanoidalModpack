@@ -1,6 +1,7 @@
 -- Shared runtime helpers of legendary ruins: positions, players, effects, entities, messages.
 local C = require("legendary.config")
 local enemy_mode = require("scripts.enemy-mode")
+local city_audio = require("scripts.city-audio")
 
 local K = {}
 
@@ -58,7 +59,8 @@ function K.players(site, margin)
 end
 
 function K.say(site, message, margin)
-  for _, p in ipairs(K.players(site, margin or (C.AWAKE_MARGIN + 64))) do p.player.print(message) end
+  local options = city_audio.notice(site)
+  for _, p in ipairs(K.players(site, margin or (C.AWAKE_MARGIN + 64))) do p.player.print(message, options) end
 end
 
 function K.float(site, pos, text, color)
@@ -147,6 +149,24 @@ local function keep(site, object, persistent)
     site.renders[#site.renders + 1] = object
   end
   return object
+end
+
+K.keep = keep
+
+-- A scene owns the contents of one small HUD strip. Reuse its controls instead
+-- of rebuilding the player's frame or stealing focus at every phase change.
+function K.station(flow, status, action, caption, tooltip)
+  local hint = flow.hint or flow.add({ type = "label", name = "hint", style = "caption_label" })
+  hint.caption = status or ""
+  hint.visible = status ~= nil
+  hint.tooltip = tooltip or ""
+  local key = flow.key
+  if action then
+    key = key or flow.add({ type = "button", name = "key" })
+    key.caption, key.tags = caption, { pd_expedition = "act:" .. action }
+    key.tooltip = tooltip or ""
+  end
+  if key then key.visible = not not action end
 end
 
 function K.line(site, from, to, color, ttl, width, dash)
@@ -246,7 +266,7 @@ function K.create(site, surface, entry)
     name = entry.name, position = { site.x + entry.x, site.y + entry.y },
     direction = entry.dir and defines.direction[entry.dir] or nil,
     force = K.force_name(entry), quality = quality, raise_built = false,
-    create_build_effect_smoke = false, move_stuck_players = true,
+    create_build_effect_smoke = false, move_stuck_players = not site.parent,
   }
   if entry.recipe then params.recipe = entry.recipe end
   if entry.amount then params.amount = entry.amount end
@@ -394,7 +414,41 @@ function K.blocked(site, rx1, ry1, rx2, ry2)
   return false
 end
 
+-- Plain material or tool prices only. Plan against live slots, then debit
+-- those exact slots synchronously. An incomplete price changes nothing, and
+-- an item of a different grade cannot be removed by a name-only operation.
+function K.debit(inv, price, any_quality, preview)
+  local missing, need, selected = 0, {}, {}
+  for _, row in ipairs(price) do
+    need[row[1]] = (need[row[1]] or 0) + row[2]
+    missing = missing + row[2]
+  end
+  for i = 1, #inv do
+    local stack = inv[i]
+    local left = stack.valid_for_read and need[stack.name]
+    if left and left > 0 and (any_quality or stack.quality.name == "normal") then
+      local count = math.min(left, stack.count)
+      if not preview then selected[#selected + 1] = { slot = i, count = count } end
+      need[stack.name], missing = left - count, missing - count
+      if missing == 0 then break end
+    end
+  end
+  if missing > 0 then return false, missing end
+  -- Descending order is safe even when clearing a slot compacts an inventory.
+  for n = #selected, 1, -1 do
+    local row = selected[n]
+    local stack = inv[row.slot]
+    if stack.count == row.count then stack.clear() else stack.count = stack.count - row.count end
+  end
+  return true, 0
+end
+
 -- Timers ---------------------------------------------------------------------------------
+
+-- Private hall clocks run only in the presence of a participant. World ruins
+-- and old save data continue to use absolute deadlines. GUI, respawns and
+-- entity lifetimes belong to the simulation, not the puzzle clock.
+function K.now(site) return site.clock or game.tick end
 
 ---Ticks scaled by the ferocity (harsh/truce give more time).
 function K.ticks(seconds) return math.floor(seconds * 60 * C.ferocity().time) end

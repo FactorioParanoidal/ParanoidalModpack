@@ -1,3 +1,8 @@
+local function required_setting(kind, name)
+    local bucket = data.raw[kind]
+    return assert(bucket and bucket[name], "Настройка мода data.raw['" .. kind .. "']['" .. name .. "'] не существует!")
+end
+
 local function set_settings_default_value(settings_type, settings_name, settings_default_value)
     if not settings_type or type(settings_type) ~= "string" or not settings_name or type(settings_name) ~= "string" then
         error(
@@ -16,10 +21,7 @@ local function set_settings_default_value(settings_type, settings_name, settings
     then
         error("Значение по умолчанию должно иметь примитивный тип, например boolean, string или number")
     end
-    if not data.raw[settings_type][settings_name] then
-        error("Настройка мода data.raw['" .. settings_type .. "']['" .. settings_name .. "'] не существует!")
-    end
-    data.raw[settings_type][settings_name].default_value = settings_default_value
+    required_setting(settings_type, settings_name).default_value = settings_default_value
     log(
         "setting data.raw['"
         .. settings_type
@@ -67,14 +69,14 @@ end
 if mods["Big-Monsters"] then
     -- 1.1: event-days=100, tree-events-chance=0, max=365. В 2.0 автор сменил дефолты (6 / 1.0) и срезал потолок до 20.
     -- maximum_value правим первым: иначе значение/дефолт 100 нелегальны при max=20.
-    data.raw["int-setting"]["bm-event-days"].maximum_value = 365
+    required_setting("int-setting", "bm-event-days").maximum_value = 365
     set_settings_default_value("int-setting", "bm-event-days", 100)
     set_settings_default_value("double-setting", "bm-tree-events-chance", 0)
     set_settings_default_value("double-setting", "bm-biterzilla-min_evo", 0.4)
     set_settings_default_value("int-setting", "bm-difficulty-level", 5)
     set_settings_default_value("int-setting", "bm-invasion-chance", 0)
     set_settings_default_value("double-setting", "bm-invasion-min_evo", 0.4)
-    set_settings_default_value("double-setting", "bm-soldiers-min_evo", 0.2)
+    set_settings_default_value("double-setting", "bm-soldiers-min_evo", 0.3)
     set_settings_default_value("bool-setting", "bm-spawn_near_nests", true)
     set_settings_default_value("int-setting", "bm-spidertron-chance", 20)
     set_settings_default_value("int-setting", "bm-swarm-chance", 20)

@@ -8,6 +8,7 @@ local KIND = { name = "reactor", tier = "citadel", size = 96, weight = 1, relic 
 
 local PUMPS = { { -36, -36 }, { 35, -36 }, { -1, 38 } }
 local NEED = 20
+local function msg(key, ...) return { "pd-hall.reactor-" .. key, ... } end
 
 function KIND.layout(plan, site)
   local d = site.data
@@ -19,7 +20,7 @@ function KIND.layout(plan, site)
   for i, p in ipairs(PUMPS) do
     plan:fill("hazard-concrete-left", p[1] - 3, p[2] - 3, p[1] + 3, p[2] + 3)
     plan:put("storage-tank", p[1] - 1, p[2] - 1, { force = "legend", invincible = true, locked = true, sealed = true })
-    plan:put("steel-chest", p[1] + 2, p[2] + 2, { force = "neutral", key = "hatch-" .. i, invincible = true, locked = true })
+    plan:put("steel-chest", p[1] + 2, p[2] + 2, { force = "neutral", key = "hatch-" .. i, invincible = true, locked = true, required = true })
     plan:lever("pump-" .. i, p[1] - 3, p[2] + 2)
     d.pumps[i] = false
   end
@@ -36,27 +37,19 @@ function KIND.built(site, K)
   for i, p in ipairs(PUMPS) do
     K.text(site, K.abs(site, p[1] + 0.5, p[2] - 3.5), { "pd-legendary-reactor.pump", i, NEED }, { 0.6, 0.9, 1 }, 1.1, nil, true)
   end
+  if site.parent then
+    -- E.arrival is outside K.inside. Mark the actual inclusive start line,
+    -- not the door a few steps farther north.
+    K.keep(site, K.line(site, K.abs(site, -5, site.half), K.abs(site, 6, site.half), {1, 0.45, 0.1}, nil, 6), true)
+    K.text(site, K.abs(site, 0.5, site.half + 1.5), msg("line", NEED * #PUMPS, K.clock(K.ticks(600))),
+      {1, 0.8, 0.4}, 1, nil, true)
+  end
   K.light(site, K.abs(site, 0, 0), 4, { 0.3, 1, 0.3 }, true)
 end
 
--- Plan the exact debit before changing any stack. Repair packs of all
--- qualities are accepted, including partly used tools in the hatch.
-local function pay(inv)
-  local left, payment = NEED, {}
-  for _, c in ipairs(inv.get_contents()) do
-    if c.name == "repair-pack" then
-      local n = math.min(left, c.count)
-      payment[#payment + 1] = { name = c.name, quality = c.quality, count = n }
-      left = left - n
-      if left == 0 then break end
-    end
-  end
-  if left ~= 0 then return false end
-  for _, stack in ipairs(payment) do
-    if inv.remove(stack) ~= stack.count then return false end
-  end
-  return true
-end
+-- All grades count, including partly used tools. The display and switch
+-- use exactly the same price and acceptance predicate.
+local PRICE = { { "repair-pack", NEED } }
 
 function KIND.tick(site, ctx, K)
   local d = site.data
@@ -115,24 +108,54 @@ end
 function KIND.lever(site, key, player, entity, K)
   local i = tonumber(key:match("^pump%-(%d)$"))
   local d = site.data
-  if not i or d.pumps[i] or (d.deadline and game.tick >= d.deadline) then return end
-  local hatch = K.get(site, "hatch-" .. i)
-  local inv = hatch and hatch.get_inventory(defines.inventory.chest)
-  if not inv or not pay(inv) then
-    if player then player.print({ "pd-legendary-reactor.need", NEED }) end
+  if not PUMPS[i] or d.pumps[i] or (d.deadline and K.now(site) >= d.deadline) then return end
+  if site.parent and not d.deadline then
     K.relever(site, key, PUMPS[i][1] - 2.5, PUMPS[i][2] + 2.5)
     return
   end
-  d.pumps[i] = true
+  local hatch = K.get(site, "hatch-" .. i)
+  local inv = hatch and hatch.get_inventory(defines.inventory.chest)
+  local paid, left
+  if inv then paid, left = K.debit(inv, PRICE, true) end
+  if not paid then
+    if player then player.print(site.parent and left and msg("missing", i, left) or { "pd-legendary-reactor.need", NEED }) end
+    K.relever(site, key, PUMPS[i][1] - 2.5, PUMPS[i][2] + 2.5)
+    return
+  end
+  d.pumps[i], d.gauge_at = true, nil
   local running = 0
   for _, v in ipairs(d.pumps) do if v then running = running + 1 end end
   K.say(site, { "pd-legendary-reactor.pump-on", running, #PUMPS })
   K.line(site, K.abs(site, PUMPS[i][1] + 0.5, PUMPS[i][2] + 0.5), K.abs(site, 0, 0), { 0.3, 0.6, 1, 0.8 }, 600, 6)
   if running >= #PUMPS then
     K.say(site, { "pd-legendary-reactor.stable" })
-    if d.deadline and d.deadline - game.tick < 3600 then K.feat(site, "reactor-photo-finish", player) end
+    if d.deadline and d.deadline - K.now(site) < 3600 then K.feat(site, "reactor-photo-finish", player) end
     K.solve(site, player)
   end
+end
+
+function KIND.hud(site, _, flow, K)
+  local d = site.data
+  if not d.deadline then
+    K.station(flow, msg("line", NEED * #PUMPS, K.clock(K.ticks(600))))
+    return
+  end
+  -- Sample once per room per HUD update, not once per viewer and panel.
+  local now = K.now(site)
+  if d.gauge_at ~= now then
+    d.gauge_at, d.gauges = now, {}
+    for i = 1, #PUMPS do
+      local hatch = not d.pumps[i] and K.get(site, "hatch-" .. i)
+      local inv = hatch and hatch.get_inventory(defines.inventory.chest)
+      local left = NEED
+      if inv then
+        local _, missing = K.debit(inv, PRICE, true, true)
+        left = missing
+      end
+      d.gauges[i] = d.pumps[i] and msg("on") or left == 0 and msg("pull") or ((NEED-left) .. "/" .. NEED)
+    end
+  end
+  K.station(flow, msg("gauges", d.gauges[1], d.gauges[2], d.gauges[3], K.clock(d.deadline - now)))
 end
 
 return KIND

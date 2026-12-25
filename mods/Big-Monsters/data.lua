@@ -35,3 +35,12 @@ require ("util")
 require "prototypes.explosion" --electric blast
 require "prototypes.turrets"
 require "prototypes.entities"
+
+-- Half-second packets: a destroyed transmitter must not finish its message.
+for prefix, count in pairs(require('frequency')) do
+  for i = 1, count do
+    local id = prefix .. (count > 1 and '-' .. i or '')
+    data:extend{{type='sound', name='bm-frequency-' .. id,
+      filename='__Big-Monsters__/sounds/frequency/' .. id .. '.wav', volume=0.65}}
+  end
+end

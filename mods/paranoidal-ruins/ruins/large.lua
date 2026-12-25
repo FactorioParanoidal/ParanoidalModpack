@@ -13,8 +13,12 @@ def("pd-steelworks", function(b)
   b:put("angels-induction-furnace", -2, -14, { dmg = DMG(100, 400) })
   b:put("angels-casting-machine", 4, -14, { dead = 0.3 })
   b:put("angels-casting-machine", 8, -14, { dmg = DMG(50, 200) })
-  b:put("iron-chest", -14, -7, { items = { ["angels-ingot-iron"] = R(40, 120), ["angels-ingot-steel"] = R(10, 40) } })
-  b:put("iron-chest", -13, -7, { items = { ["steel-plate"] = R(10, 50), ["angels-solid-coke"] = R(20, 60) } })
+  b:put("iron-chest", -14, -7, { station = "point", items = { ["angels-ingot-iron"] = R(40, 120), ["angels-ingot-steel"] = R(10, 40) } })
+  b:put("burner-inserter", -14, -8, { station = "iron", dir = "south" })
+  b:put("wooden-chest", -14, -9, { station = "output" })
+  b:put("burner-inserter", -14, -6, { station = "steel", dir = "north" })
+  b:put("wooden-chest", -14, -5, { station = "south" })
+  b:put("iron-chest", -13, -7, { items = { wood = 6, ["steel-plate"] = R(10, 50), ["angels-solid-coke"] = R(20, 60) } })
   b:scatter("wooden-chest", 10, { items = { ["angels-slag"] = R(40, 150) }, dmg = DMG(10, 60) }, { -16, 2, 16, 16 })
   b:scatter("huge-rock", 3, nil, { -16, 2, 16, 16 })
   b:ring("stone-wall", -16, -16, 15, 15, { gap = 0.45, dead = 0.4 })
@@ -111,7 +115,7 @@ def("pd-mining-camp", function(b)
   b:put("bob-mining-drill-1", -10, -14, { dead = 0.4 })
   b:put("burner-mining-drill", -6, -14, { dmg = DMG(20, 100) })
   b:put("burner-mining-drill", -3, -14, { dead = 0.4 })
-  b:put("bi-wooden-chest-large", -14, -9, { items = { ["iron-ore"] = R(40, 150), ["copper-ore"] = R(30, 100) } })
+  b:put("bi-wooden-chest-large", -14, -9, { station = "survey", items = { ["iron-ore"] = R(40, 150), ["copper-ore"] = R(30, 100) } })
   b:put("bi-wooden-chest-large", -11, -9, { items = { ["bob-tin-ore"] = R(20, 60), ["bob-lead-ore"] = R(20, 60), coal = R(20, 80) } })
   b:put("straight-rail", 2, -16, { dead = 0.3 })
   b:put("straight-rail", 2, -14, { dead = 0.3 })
@@ -119,7 +123,7 @@ def("pd-mining-camp", function(b)
   b:ring("bi-wooden-fence", 4, -4, 14, 8, { gap = 0.3, door = { { 9, -4 } } })
   b:put("torch", 6, -2)
   b:put("torch", 12, -2)
-  b:put("wooden-chest", 9, 2, { items = { ["mining-drill-bit-mk1"] = R(1, 4), ["raw-fish"] = R(2, 8), respirator = R(0, 2) } })
+  b:put("wooden-chest", 9, 2, { station = "cache", items = { ["mining-drill-bit-mk1"] = R(1, 4), ["raw-fish"] = R(2, 8), respirator = R(0, 2) } })
   b:scatter(lib.ROCKS, 6, nil, { -16, 0, 4, 16 })
 end)
 
@@ -218,6 +222,9 @@ end):weight(0.2):chance(0.25):safe_distance(2200):tag("danger"):requires_enemy_b
 
 def("pd-ghost-town", function(b)
   local houses = { { -15, -15 }, { -5, -15 }, { 5, -15 }, { -15, -3 }, { 5, -3 }, { -15, 8 }, { -5, 8 }, { 5, 8 } }
+  -- A dead microgrid, not a scripted light show. Eight windows look onto
+  -- the square; the lamp housings are inside, the poles along the streets.
+  local windows = { {-10,-10}, {-2,-10}, {6,-10}, {-9,1}, {6,1}, {-10,9}, {-2,9}, {6,9} }
   for i, h in ipairs(houses) do
     local x, y = h[1], h[2]
     b:ring("stone-wall", x, y, x + 7, y + 6, { gap = 0.25, dead = 0.3, door = { { x + 3, y + 6 } } })
@@ -225,10 +232,14 @@ def("pd-ghost-town", function(b)
     b:put(i % 2 == 0 and "iron-chest" or "wooden-chest", x + 2, y + 2, { items = {
       ["raw-fish"] = R(0, 3), wood = R(0, 10), ["iron-gear-wheel"] = R(0, 6), ["copper-cable"] = R(0, 10),
       ["repair-pack"] = R(0, 2), respirator = R(0, 1) } })
-    b:put("small-lamp", x + 5, y + 2, { dead = 0.4 })
+    b:put("small-lamp", windows[i][1], windows[i][2], { station = "lamp" .. i })
   end
+  for i, p in ipairs({ {-2,-8}, {-2,-3}, {-2,1}, {-2,7}, {-8,-8}, {4,-8}, {-7,1}, {4,1}, {-8,7}, {4,7} }) do
+    b:put("small-electric-pole", p[1], p[2], { station = "pole" .. i })
+  end
+  b:put("bob-burner-generator", -1, 2, { station = "generator", fallback = "burner-generator", dmg = DMG(40, 90) })
   b:put("deadlock-large-lamp", -2, -1)
-  b:put("wooden-chest", 1, 0, { items = { torch = R(1, 4), pistol = R(0, 1), ["firearm-magazine"] = R(0, 10) } })
+  b:put("wooden-chest", 1, 0, { station = "cache", items = { wood = 8, torch = R(1, 4), pistol = R(0, 1), ["firearm-magazine"] = R(0, 10) } })
 end)
 
 def("pd-vehicle-graveyard", function(b)
@@ -329,7 +340,14 @@ end)
 def("pd-quarry", function(b)
   b:tiles_blob("dirt-4", 0, 0, 15, 0.8)
   b:put("angels-burner-ore-crusher", -2, -2, { dmg = DMG(50, 200) })
-  b:put("bi-wooden-chest-large", -2, 3, { items = { stone = R(50, 200), ["angels-stone-crushed"] = R(50, 150), ["stone-brick"] = R(10, 40) } })
+  b:put("bi-wooden-chest-large", -2, 3, { station = "source", items = { wood = 5, stone = R(50, 200), ["angels-stone-crushed"] = R(50, 150), ["stone-brick"] = R(10, 40) } })
+  -- Short isolated siding. Only try the wagon after the whole line exists;
+  -- its load comes from the actual quarry stock, not a second loot roll.
+  for i = 1, 6 do b:put("straight-rail", -8 + 2*i, 8, { dir = "east", station = "rail" .. i }) end
+  b:put("burner-inserter", 0, 10, { dir = "north", station = "unload" })
+  b:put("iron-chest", 0, 11, { station = "cache" })
+  b:reserve(-3, 6, 2, 7)
+  b:reserve(-2, 12, 2, 12)
   b:scatter("huge-rock", 8)
   b:scatter(lib.ROCKS, 14)
 end)
@@ -371,4 +389,5 @@ def("pd-landfill-earthworks", function(b)
   b:scatter("wooden-chest", 3, { dead = 1 })
 end)
 
+require("ruins.city").large(def)
 return list

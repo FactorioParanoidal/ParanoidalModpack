@@ -600,7 +600,7 @@ data:extend({{
     icon_size = 64,
     subgroup = "modular-turrets",
     order = "h[modular-turrets]-j[w93-modular-gun-tlaser]",
-    placed_as_equipment_result = "w93-modular-gun-tlaser",
+    place_as_equipment_result = "w93-modular-gun-tlaser",
     inventory_move_sound = item_sounds.electric_small_inventory_move,
 
     pick_sound = item_sounds.electric_small_inventory_pickup,

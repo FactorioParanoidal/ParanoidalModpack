@@ -1,4 +1,4 @@
-local zone=require('controls.zone')
+local zone=require('__Paranoidal-Nuclear__.controls.zone')
 local bridge=require('controls.bridge')
 local panel=require('controls.zone-ui')
 local events=defines.events
@@ -16,7 +16,7 @@ local function bootstrap()
     end
   end
   storage.pnuc_helion_known=prototypes.entity[zone.helion]~=nil
-  storage.pnuc_instruments=2
+  storage.pnuc_instruments=3
   for _,cfg in pairs(storage.pnuc_helion_prefs or {}) do cfg.muted=nil;cfg.page=nil end
 end
 script.on_init(bootstrap)
@@ -42,7 +42,7 @@ script.on_event(events.on_player_repaired_entity,bridge.repair)
 script.on_event(events.on_marked_for_deconstruction,function(e)
   local entity=e.entity
   local b=entity.valid and zone.get(entity.unit_number)
-  if b and (bridge.occupied(entity.unit_number) or b.fusion and b.fusion.breach) then entity.cancel_deconstruction(entity.force) end
+  if b and (b.fusion or bridge.occupied(entity.unit_number)) then entity.cancel_deconstruction(entity.force) end
 end,filters)
 script.on_nth_tick(zone.period,function(e) zone.tick(e.tick);panel.tick() end)
 script.on_nth_tick(30,function()
@@ -51,7 +51,7 @@ end)
 script.on_event(events.on_tick,function(e)
   -- Local working copies may change without a version bump. Rebind old plots
   -- before running their first frame, even when configuration_changed is absent.
-  if storage.pnuc_instruments~=2 then bootstrap() end
+  if storage.pnuc_instruments~=3 then bootstrap() end
   bridge.fast(e.tick)
 end)
 local function open(event)
@@ -61,7 +61,11 @@ local function open(event)
   local entity=p.selected
   if entity and entity.valid and zone.tiers[entity.name] then
     panel.open(p,zone.get(entity.unit_number) or bridge.bind(entity))
-  else p.print({'pnuc-zone.point'}) end
+  else
+    local sites=remote.interfaces.RocketSiloCon
+    if sites and sites.open_helion_site and remote.call('RocketSiloCon','open_helion_site',p.index) then return end
+    p.print({'pnuc-zone.point'})
+  end
 end
 script.on_event('pnuc-gallery-interact',panel.click)
 script.on_event('pnuc-pool-remove',panel.click)

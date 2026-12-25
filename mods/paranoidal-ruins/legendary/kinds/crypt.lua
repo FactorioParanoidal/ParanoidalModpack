@@ -25,6 +25,7 @@ function KIND.layout(plan, site)
   plan:vault(-3, -3)
   plan:vault(2, -3)
   -- halls: 12 x 12 rooms with a door towards the centre
+  local objects = { OBJECTS[1], OBJECTS[2], OBJECTS[3], prototypes.entity.torch and "torch" or "iron-chest" }
   local types = rng.shuffle({ 1, 2, 3, 4 })
   d.code, d.secret, d.clues = { 0, 0, 0, 0 }, {}, {}
   for h, name in ipairs(HALL_ORDER) do
@@ -34,12 +35,12 @@ function KIND.layout(plan, site)
     plan:fill("refined-concrete", x1 + 1, y1 + 1, x1 + 10, y1 + 10)
     plan:wall_ring(x1, y1, x1 + 11, y1 + 11, { { door_x, y1 + 5 }, { door_x, y1 + 6 } })
     local count = rng.next(1, 9)
-    local obj = OBJECTS[types[h]]
-    local placed = plan:scatter(obj, count, { force = "neutral", invincible = true, locked = true, list = "clue-" .. h },
+    local obj = objects[types[h]]
+    local placed = plan:scatter(obj, count, { force = "neutral", invincible = true, locked = true, sealed = true, list = "clue-" .. h },
       { x1 + 2, y1 + 2, x1 + 9, y1 + 9 })
     -- a decoy of another kind in the same hall
-    local decoy = OBJECTS[types[h % 4 + 1]]
-    plan:scatter(decoy, rng.next(1, 6), { force = "neutral", invincible = true, locked = true }, { x1 + 2, y1 + 2, x1 + 9, y1 + 9 })
+    local decoy = objects[types[h % 4 + 1]]
+    plan:scatter(decoy, rng.next(1, 6), { force = "neutral", invincible = true, locked = true, sealed = true }, { x1 + 2, y1 + 2, x1 + 9, y1 + 9 })
     d.secret[h] = placed
     d.clues[h] = { obj = obj, hall = name, tracked = true }
   end
@@ -52,7 +53,7 @@ function KIND.layout(plan, site)
   plan:lever("seal", -1, 13)
   -- decoys in the yard (not inside the crypt, not on the porch)
   plan:reserve(-8, -8, 7, 15)
-  for _, obj in ipairs(OBJECTS) do
+  for _, obj in ipairs(objects) do
     plan:scatter(obj, rng.next(2, 5), { force = "neutral", invincible = true, locked = true }, { -30, -12, 29, 12 })
   end
 end
@@ -75,13 +76,27 @@ function KIND.built(site, K)
     -- saved before tracking was introduced retain their original code.
     if clue.tracked then
       local key = "clue-" .. hall
-      d.secret[hall] = #K.list(site, key)
+      local objects = K.list(site, key)
+      d.secret[hall] = #objects
+      if site.parent then
+        -- Mark actual witnesses, not attempted placements. The same shape in
+        -- the yard, and lookalikes of a different type, do not bear a seal.
+        for _, object in ipairs(objects) do
+          K.text(site, { x = object.position.x, y = object.position.y - 0.8 }, ROMAN[rune],
+            { 1, 0.85, 0.4 }, 0.9, nil, true)
+        end
+        local o = HALLS[clue.hall]
+        K.ground_text(site, K.abs(site, o[1] + 6, o[2] + 1.5), { "pd-hall.crypt-room", ROMAN[rune] },
+          { 1, 0.85, 0.4 }, 1.2, true)
+      end
       if site.lists then site.lists[key] = nil end
     end
     local tablet = K.get(site, "tablet-" .. rune)
     if tablet then
+      local symbol = prototypes.entity[clue.obj] and ("[entity=" .. clue.obj .. "] ") or ""
       K.text(site, { x = tablet.position.x, y = tablet.position.y - 2 },
-        { "pd-legendary-crypt.tablet", ROMAN[rune], { "pd-legendary-crypt.obj-" .. clue.obj }, { "pd-legendary-crypt.hall-" .. clue.hall } },
+        { "pd-legendary-crypt.tablet", ROMAN[rune], { "", symbol, { "pd-legendary-crypt.obj-" .. clue.obj } },
+          { "pd-legendary-crypt.hall-" .. clue.hall } },
         { 0.85, 0.85, 1 }, 1.1, nil, true)
     end
   end
@@ -89,10 +104,33 @@ function KIND.built(site, K)
   K.text(site, K.abs(site, -0.5, 14.6), { "pd-legendary-crypt.seal" }, { 1, 0.5, 0.3 }, 1.2, nil, true)
 end
 
+local function beside(site, player)
+  local at = player.physical_position
+  for i, x in ipairs(DIALS) do
+    if (at.x-site.x-x-0.5)^2 + (at.y-site.y-10.5)^2 < 2.25 then return i end
+  end
+end
+
+function KIND.hud(site, player, flow, K)
+  local d = site.data
+  local i = not d.open and beside(site, player)
+  K.station(flow, "I: " .. d.code[1] .. "   II: " .. d.code[2] .. "   III: " .. d.code[3] .. "   IV: " .. d.code[4],
+    i and "reverse-" .. i, i and (ROMAN[i] .. "  -1"), { "pd-hall.crypt-turn" })
+end
+
+function KIND.action(site, player, action, K)
+  local i = beside(site, player)
+  if i and action == "reverse-" .. i and not site.data.open then
+    site.data.code[i] = (site.data.code[i] + 9) % 10
+    dial_label(site, K, i)
+  end
+end
+
 function KIND.lever(site, key, player, entity, K)
   local d = site.data
+  if site.parent and d.open then return end
   local i = tonumber(key:match("^dial%-(%d)$"))
-  if i then
+  if DIALS[i] then
     d.code[i] = (d.code[i] + 1) % 10
     K.relever(site, key, DIALS[i] + 0.5, 10.5)
     dial_label(site, K, i)

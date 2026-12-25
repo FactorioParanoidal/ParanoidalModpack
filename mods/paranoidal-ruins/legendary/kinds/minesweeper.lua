@@ -1,7 +1,7 @@
 -- The Sapper's Field: literally minesweeper. Every stepped-on cell shows the number of mines among
 -- its eight neighbours; a zero opens its neighbours. A mine explodes under the careless. Reach the
--- far row and the gate of the sapper's cache opens. A magnetometer at the entrance shows three safe
--- cells every two minutes.
+-- far row in a world site. In a new hall, uncover a connected safe trail and cross the field;
+-- the magnetometer can progressively reveal a route even when the numbers are ambiguous.
 local C = require("legendary.config")
 
 local KIND = { name = "minesweeper", tier = "trial", size = 96, weight = 1, relic = "pd-relic-minelayer" }
@@ -14,6 +14,12 @@ local COLORS = {
 }
 
 local function idx(i, j) return j * N + i end
+local function msg(key, ...) return { "pd-hall.mine-" .. key, ... } end
+
+function KIND.brief(room)
+  local old = room and room.data and not room.data.trail and room.state ~= "waiting"
+  return { old and "pd-expedition-goal.minesweeper" or "pd-expedition-goal.mine-trail" }
+end
 
 -- Grid topology is common to all fields. Preserve the old di/dj order and
 -- use the same zero-based keys as the saved mine and reveal maps.
@@ -58,10 +64,23 @@ function KIND.layout(plan, site)
   plan:lever("magnetometer", 6, 43)
   -- mines: none in the bottom row, which starts revealed
   d.mines, d.revealed, d.boom = {}, {}, {}
+  -- New halls always have at least one walkable four-connected route. It is
+  -- not an answer key: the player may uncover any safe path to either door.
+  local reserved = {}
+  if site.parent then
+    d.trail, d.crossing = true, {}
+    local i = N/2
+    for j = 0, N-2 do
+      reserved[idx(i, j)] = true
+      local next_i = math.max(0, math.min(N-1, i + rng.next(-1, 1)))
+      reserved[idx(next_i, j)] = true
+      i = next_i
+    end
+  end
   local placed = 0
   while placed < MINES do
     local i, j = rng.next(0, N - 1), rng.next(0, N - 2)
-    if not d.mines[idx(i, j)] then
+    if not reserved[idx(i, j)] and not d.mines[idx(i, j)] then
       d.mines[idx(i, j)] = true
       placed = placed + 1
     end
@@ -125,18 +144,72 @@ local function cell_at(rx, ry)
   return i, j
 end
 
-function KIND.step(site, p, K)
+-- A route search is bounded by the 400 cells and runs only on a scan or
+-- a new reveal, never in the tick handler. A blasted X is still a mine.
+local function route(d, revealed_only)
+  local queue, prev = {}, {}
+  for i = 0, N-1 do
+    local start = idx(i, N-1)
+    queue[#queue+1], prev[start] = start, false
+  end
+  local head = 1
+  while head <= #queue do
+    local k = queue[head]
+    head = head + 1
+    if k == N/2 or k == N/2-1 then
+      local path = {}
+      while k do path[#path+1], k = k, prev[k] end
+      return path
+    end
+    for _, nb in ipairs(around(k)) do
+      if (nb % N == k % N or math.floor(nb / N) == math.floor(k / N)) and prev[nb] == nil
+        and not d.mines[nb] and (not revealed_only or d.revealed[nb]) then
+        prev[nb], queue[#queue+1] = k, nb
+      end
+    end
+  end
+end
+
+local function guide(site, K, path)
+  local last
+  for _, k in ipairs(path) do
+    local at = cell_center(site, k % N, math.floor(k / N))
+    if last then K.keep(site, K.line(site, last, at, {0.25, 1, 0.6}, nil, 4, 0.7), true) end
+    last = at
+  end
+end
+
+local function mark_path(site, K)
   local d = site.data
+  if d.connected or not (d.revealed[N/2] or d.revealed[N/2-1]) then return end
+  local path = route(d, true)
+  if path then d.connected = true; guide(site, K, path) end
+end
+
+-- The map is shared, but a person entering the cache must have crossed the
+-- field from the south. Stepping round the edge or teleporting straight into
+-- the cache after a partner opened the gate is not a crossing.
+function KIND.step(site, p, K)
+  local d, id = site.data, p.player.index
   if p.ry < -41 then
-    if d.gate_open then
+    if d.crossing and d.crossing[id] ~= -1 then return end
+    if d.gate_open and p.ry >= -47 and p.rx >= F0 and p.rx < F0 + N * CELL then
       if not next(d.boom) then K.feat(site, "minesweeper-flawless", p.player) end
       K.solve(site, p.player)
     end
     return
   end
   local i, j = cell_at(p.rx, p.ry)
-  if not i then return end
+  if not i then
+    if d.crossing and (p.ry >= F0 or p.rx < -2 or p.rx >= 2) then d.crossing[id] = nil end
+    return
+  end
   local k = idx(i, j)
+  if d.crossing then
+    local last = d.crossing[id]
+    local near = last and last >= 0 and math.abs(i - last % N) <= 1 and math.abs(j - math.floor(last / N)) <= 1
+    d.crossing[id] = (j == N-1 or near or last == -1 and j == 0) and k or nil
+  end
   if d.mines[k] and not d.boom[k] then
     d.boom[k] = true
     d.revealed[k] = true
@@ -147,6 +220,15 @@ function KIND.step(site, p, K)
     p.player.print({ "pd-legendary-minesweeper.boom" }, { color = { 1, 0.3, 0.2 } })
   elseif not d.revealed[k] then
     open(site, K, { k })
+    if d.trail then mark_path(site, K); d.checked = true end
+  end
+  if d.trail then
+    if not d.checked then mark_path(site, K); d.checked = true end
+    if not d.connected or d.mines[k] or j ~= 0 or (i ~= N/2 and i ~= N/2-1) then return end
+    if d.crossing then
+      if not d.crossing[id] then return end
+      d.crossing[id] = -1
+    end
   end
   if j == 0 and not d.gate_open then
     d.gate_open = true
@@ -159,6 +241,26 @@ end
 function KIND.lever(site, key, player, entity, K)
   if key ~= "magnetometer" then return end
   local d = site.data
+  if d.trail then
+    -- Reading the instrument is the deterministic alternative to guessing.
+    -- Reveal three more cells *with their numbers*, not a transient hint.
+    if d.magnet_ready then return end
+    local path, shown = route(d, false), 0
+    if path then
+      for n = #path, 1, -1 do
+        local k = path[n]
+        if not d.revealed[k] and shown < 3 then
+          open(site, K, { k })
+          K.circle(site, cell_center(site, k % N, math.floor(k/N)), 1.6, {0.2, 1, 0.3, 0.45}, 60*40, true)
+          shown = shown + 1
+        end
+      end
+    end
+    mark_path(site, K)
+    d.magnet_ready = K.now(site) + K.ticks(120)
+    K.say(site, msg("scan", shown, K.clock(K.ticks(120))))
+    return
+  end
   -- three hidden safe cells next to the revealed area
   local frontier = {}
   for i = 0, N - 1 do
@@ -178,7 +280,22 @@ function KIND.lever(site, key, player, entity, K)
     shown = shown + 1
   end
   K.say(site, { "pd-legendary-minesweeper.magnet", shown })
-  d.magnet_ready = game.tick + K.ticks(120)
+  d.magnet_ready = K.now(site) + K.ticks(120)
+end
+
+function KIND.hud(site, _, flow, K)
+  local d = site.data
+  if d.gate_open then K.station(flow, msg("open"))
+  elseif not d.trail then K.station(flow, { "pd-legendary-minesweeper.sign" })
+  elseif d.connected then K.station(flow, msg("trail"))
+  else
+    local wait = d.magnet_ready and K.clock(d.magnet_ready - K.now(site)) or msg("ready")
+    K.station(flow, msg("goal", wait), nil, nil, msg("logic"))
+  end
+end
+
+function KIND.sleep(site)
+  if site.data.crossing then site.data.crossing = {} end
 end
 
 function KIND.tick(site, ctx, K)

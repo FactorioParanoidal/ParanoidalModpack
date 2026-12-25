@@ -137,32 +137,20 @@ paralib.bobmods.lib.tech.remove_prerequisite("artillery", "radar")
 --удалены зеленые катализаторы из дублирующего исследования (теперь он в шлаке где и должен быть)
 paralib.bobmods.lib.tech.remove_recipe_unlock("angels-geode-processing-2", "angels-catalysator-green")
 
---Перенос Каркаса 1 в Металлургию 1 (AKMF)
-paralib.bobmods.lib.tech.remove_recipe_unlock("steel-processing", "basic-structure-components")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-1", "basic-structure-components")
-
--- Каркас 2 и инвар — в Металлургию 2; электролиз цинка/никеля — раньше, к электролизёру I.
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-zinc-smelting-1", "bob-zinc-electrolysis-x")
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-nickel-smelting-1", "bob-nickel-electrolysis-x")
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-invar-smelting-1", "bob-invar-alloy-x")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-basic-chemistry-2", "bob-zinc-electrolysis-x")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-basic-chemistry-2", "bob-nickel-electrolysis-x")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-2", "bob-invar-alloy-x")
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-invar-smelting-1", "intermediate-structure-components")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-2", "intermediate-structure-components")
--- Газовый резервуар требует Каркас 2 — открываем его вместе с каркасом, а не в Переработке газа.
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-gas-processing", "angels-storage-tank-1")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-2", "angels-storage-tank-1")
-
---Перенос Каркаса 3, примитивного Титана и Кобальта в Металлургию 3 (AKMF https://discord.com/channels/569536773701500928/1196117081691795496)
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-cobalt-smelting-1", "cobalat-electrolysis-x")
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-cobalt-steel-smelting-1", "bob-cobalt-steel-alloy-x")
-paralib.bobmods.lib.tech.remove_recipe_unlock("angels-titanium-smelting-1", "bob-titanium-electrolysis-x")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-3", "cobalat-electrolysis-x")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-3", "bob-cobalt-steel-alloy-x")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-3", "bob-titanium-electrolysis-x")
-paralib.bobmods.lib.tech.remove_recipe_unlock("bob-titanium-processing", "advanced-structure-components")
-paralib.bobmods.lib.tech.add_recipe_unlock("angels-metallurgy-3", "advanced-structure-components")
+-- Не забираем открытие у донора, если принимающая технология недоступна.
+-- Каркасы 1–3 идут в металлургию; газовый резервуар требует Каркас 2.
+-- Электролиз цинка/никеля доступен раньше, с электролизёром I.
+local redirect = bobmods.lib.tech.redirect_recipe_unlocks
+redirect("steel-processing", "angels-metallurgy-1", {"basic-structure-components"})
+redirect("angels-zinc-smelting-1", "angels-basic-chemistry-2", {"bob-zinc-electrolysis-x"})
+redirect("angels-nickel-smelting-1", "angels-basic-chemistry-2", {"bob-nickel-electrolysis-x"})
+redirect("angels-invar-smelting-1", "angels-metallurgy-2", {"bob-invar-alloy-x"})
+redirect("angels-invar-smelting-1", "angels-metallurgy-2", {"intermediate-structure-components"})
+redirect("angels-gas-processing", "angels-metallurgy-2", {"angels-storage-tank-1"})
+redirect("angels-cobalt-smelting-1", "angels-metallurgy-3", {"cobalat-electrolysis-x"})
+redirect("angels-cobalt-steel-smelting-1", "angels-metallurgy-3", {"bob-cobalt-steel-alloy-x"})
+redirect("angels-titanium-smelting-1", "angels-metallurgy-3", {"bob-titanium-electrolysis-x"})
+redirect("bob-titanium-processing", "angels-metallurgy-3", {"advanced-structure-components"})
 
 --фикс технологий: Продвинутое исследование после турбо пакетников (AKMF)
 paralib.bobmods.lib.tech.add_prerequisite("bob-advanced-research", "bob-bulk-inserter-3")

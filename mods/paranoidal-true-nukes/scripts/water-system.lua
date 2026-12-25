@@ -80,6 +80,38 @@ depthsForCraterWater[-1][-1] = "nuclear-shallow"
 depthsForCraterWater[-1][0] = "water-mud"
 
 
+-- One slow clock per 32-tile chunk. The queue is its own index, so removal
+-- cannot leave a stale key that would block work on regenerated terrain.
+local function slow_key(surface, x, y)
+  return string.format("%d:%d:%d", surface, x, y)
+end
+
+local function slow_queue()
+  local queue = storage.cratersSlow
+  if not queue then
+    queue = {}
+    storage.cratersSlow = queue
+  elseif type(next(queue)) == "number" then
+    -- Older saves and setGlobal snapshots have only numeric keys, possibly sparse.
+    -- Convert on first use even without a configuration change. Keep the oldest age.
+    local merged = {}
+    for _, chunk in pairs(queue) do
+      local key = slow_key(chunk.surface, chunk.x, chunk.y)
+      local previous = merged[key]
+      if not previous or chunk.t > previous.t then merged[key] = chunk end
+    end
+    storage.cratersSlow = merged
+    return merged
+  end
+  return queue
+end
+
+local function queue_slow(surface, x, y)
+  local queue = slow_queue()
+  local key = slow_key(surface, x, y)
+  if not queue[key] then queue[key] = {t = 0, x = x, y = y, surface = surface} end
+end
+
 local function retire_surface(surface_index)
   if storage.cratersFast then storage.cratersFast[surface_index] = nil end
   if storage.cratersFastData then storage.cratersFastData[surface_index] = nil end
@@ -92,12 +124,10 @@ end
 -- Drop both clocks before a regenerated chunk receives fresh crater work.
 local function retire_chunks(surface_index, positions)
   local fast = storage.cratersFast and storage.cratersFast[surface_index]
-  local slow = storage.cratersSlow
-  if not fast and not (slow and next(slow)) then return end
-  local deleted = {}
+  local slow = slow_queue()
+  if not fast and not next(slow) then return end
   for _, p in ipairs(positions) do
-    deleted[p.x] = deleted[p.x] or {}
-    deleted[p.x][p.y] = true
+    slow[slow_key(surface_index, p.x, p.y)] = nil
     if fast then
       local data = storage.cratersFastData[surface_index]
       for x = p.x*4, p.x*4+3 do
@@ -115,9 +145,6 @@ local function retire_chunks(surface_index, positions)
         end
       end
     end
-  end
-  for id, c in pairs(slow or {}) do
-    if c.surface == surface_index and deleted[c.x] and deleted[c.x][c.y] then slow[id] = nil end
   end
   if fast and not next(fast) then
     storage.cratersFast[surface_index], storage.cratersFastData[surface_index] = nil, nil
@@ -310,16 +337,13 @@ local function fastFill(event)
   end
 end
 local function slowFill(event)
-  -- slow crater filling
-  if(storage.cratersSlow == nil) then
-    storage.cratersSlow = {}
-  end
-  for index,chunk in pairs(storage.cratersSlow) do
+  local slow = slow_queue()
+  for index,chunk in pairs(slow) do
     chunk.t = chunk.t+1;
     if(chunk.t>30) then
       local target = nil
       if not game.surfaces[chunk.surface] then
-        storage.cratersSlow[index] = nil
+        slow[index] = nil
       elseif (not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = craterTypes2, limit = 1} == 0)) then
         local prob = 128;
         if(not (game.surfaces[chunk.surface].count_tiles_filtered{area={{chunk.x*32, chunk.y*32}, {chunk.x*32+32, chunk.y*32+32}}, name = waterInCraterGoingOutDepth0Only, limit = 1} == 0)) then
@@ -363,7 +387,7 @@ local function slowFill(event)
           target = targets[math.random(1, #targets)]
         end
       else
-        storage.cratersSlow[index] = nil
+        slow[index] = nil
       end
       if not (target==nil) then
         local h = waterInCraterGoingInDepths[target.name]+1
@@ -402,7 +426,7 @@ local function check_fill(surface_index, chunkPosAndArea, x, y)
   if (not (game.surfaces[surface_index].count_tiles_filtered{
     area={{x=chunkPosAndArea.area.left_top.x+1, y=chunkPosAndArea.area.left_top.y+1},{x=chunkPosAndArea.area.right_bottom.x-1, y=chunkPosAndArea.area.right_bottom.y-1}}, name = craterTypes0, limit = 1
   } == 0)) then
-    table.insert(storage.cratersSlow, {t = 0, x = chunkPosAndArea.x, y = chunkPosAndArea.y, surface = surface_index});
+    queue_slow(surface_index, chunkPosAndArea.x, chunkPosAndArea.y)
     for xChunkPos = 0,3 do -- the four 8-tile blocks of the chunk (0,4 reached into the next chunk)
       for yChunkPos = 0,3 do
         if (not (game.surfaces[surface_index].count_tiles_filtered{area={{x+xChunkPos*8, y+yChunkPos*8}, {x+xChunkPos*8+8, y+yChunkPos*8+8}}, name = waterTypes, limit = 1} == 0)) and
@@ -442,6 +466,8 @@ return {
   depthsForCraterWater = depthsForCraterWater,
   fastFill = fastFill,
   slowFill = slowFill,
+  queue_slow = queue_slow,
+  slow_queue = slow_queue,
   check_fill = check_fill,
   retire_surface = retire_surface,
   retire_chunks = retire_chunks

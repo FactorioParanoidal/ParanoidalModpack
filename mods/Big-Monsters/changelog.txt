@@ -10,6 +10,10 @@ Version: 2.1.2
     - Paranoidal: build giant variants and their remains from the same family definitions. Keep level markers, distinct attacks and the event-only placement of worms. Prepare optional armoured units before assembling the boss spawn table.
     - Allow the first enemy Spidertron launcher to take the configured small nuclear rockets without changing player weapons. Apply the damage setting to the electric pulse.
   Features:
+    - Paranoidal: replace instant soldier attacks with radio intercepts, reconnaissance, sabotage, assaults and temporary field batteries. Track a single operation through deployment, withdrawal and salvage.
+    - The first patrol scouts the perimeter. Intercept its scout or destroy its communications to deny a follow-up raid informed by its report.
+    - Field teams have a finite roster, specialists, a powered radio and a physical ammunition line. Packetised radio chatter, timed map markers and GPS messages announce their movements.
+    - Enforce at least 30% local evolution and a 256-tile staging exclusion zone for expeditions, including scripted and silo operations. Preserve higher saved thresholds.
     - Paranoidal: mirror enabled team event warnings into fully isolated Blueprint Sandboxes without changing event selection or when monsters spawn.
   Locale:
     - Removed obsolete Polish brutal biter setting labels and Brazilian Portuguese labels for retired event switches.

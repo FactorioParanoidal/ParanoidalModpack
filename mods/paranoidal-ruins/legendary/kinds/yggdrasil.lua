@@ -1,13 +1,14 @@
 -- Yggdrasil: a living maze of hedges around the World Tree. Hedges can be cut, but they grow back
 -- within half a minute; strangling roots slow and hurt; spores drift through the corridors and
--- spitters lurk in the dead ends. Fire is forbidden: every flame near the World Tree burns away the
--- reward, and a great fire destroys it.
+-- spitters lurk in the dead ends. Fire thins the old vaults, but a hall loses its
+-- fixed manifest only when the World Tree itself is destroyed.
 local C = require("legendary.config")
 local MZ = require("legendary.maze")
 
 local KIND = { name = "yggdrasil", tier = "citadel", size = 128, weight = 1, relic = "pd-relic-yggdrasil-sprout" }
 
 local N, CELL, X0 = 12, 9, -54
+local FIRE_LIMIT = 5
 local TREES = { "tree-01", "tree-02", "tree-03", "tree-04", "tree-05", "tree-06" }
 local HEART = { 5, 6 }
 local GRASS = { "grass-1", "grass-2", "grass-1", "grass-3" }
@@ -103,6 +104,39 @@ function KIND.built(site, K)
   K.text(site, K.abs(site, X0 + CELL * 5 + 4.5, 57), { "pd-legendary-yggdrasil.sign" }, { 0.6, 1, 0.5 }, 1.5, nil, true)
 end
 
+-- Reuse the bounded regrowth sweep. Keep only the nearest deadline per
+-- player, not a render object or a periodic timer for every felled tree.
+local function root_warning(site, ctx, K, i, pos, due)
+  local d = site.data
+  for _, p in ipairs(ctx.players) do
+    if math.abs(p.pos.x - pos.x) <= 7 and math.abs(p.pos.y - pos.y) <= 7 then
+      local id = p.player.index
+      d.alerts = d.alerts or {}
+      local current = d.alerts[id]
+      if not current or current.due > due or not d.missing[current.i] or current.expires <= ctx.tick then
+        local ttl = math.ceil(#d.hedge / 40) * 6 + 12
+        d.alerts[id] = { i = i, due = due, expires = ctx.tick + ttl }
+        K.circle(site, pos, 0.65, { 0.7, 1, 0.2 }, ttl, false)
+      elseif current.i == i then
+        current.expires = ctx.tick + math.ceil(#d.hedge / 40) * 6 + 12
+        K.circle(site, pos, 0.65, { 0.7, 1, 0.2 }, current.expires - ctx.tick, false)
+      end
+    end
+  end
+end
+
+function KIND.hud(site, player, flow, K)
+  local d, now = site.data, K.now(site)
+  local a = d.alerts and d.alerts[player.index]
+  local h = a and d.hedge[a.i]
+  if h and d.missing[a.i] and now < a.expires and K.dist(player.physical_position, K.abs(site, h[2], h[3])) <= 10 then
+    local time = now < a.due and K.clock(a.due - now) or { "pd-hall.root-ready" }
+    K.station(flow, { "pd-hall.root-watch", time, d.burn, FIRE_LIMIT })
+  else K.station(flow, { "pd-hall.root-fire", d.burn, FIRE_LIMIT }) end
+end
+
+function KIND.sleep(site) site.data.alerts = nil end
+
 function KIND.tick(site, ctx, K)
   local d = site.data
   local surface = ctx.surface
@@ -122,6 +156,7 @@ function KIND.tick(site, ctx, K)
       and surface.count_entities_filtered({ position = pos, radius = 0.7, type = { "character", "car", "unit" }, limit = 1 }) == 0 then
       if surface.create_entity({ name = h[1], position = pos }) then d.missing[i] = nil end
     end
+    if site.parent and d.missing[i] then root_warning(site, ctx, K, i, pos, d.missing[i] + regrow) end
   end
   -- roots and spores
   for _, p in ipairs(ctx.players) do
@@ -142,10 +177,15 @@ function KIND.tick(site, ctx, K)
     if fires > 0 then
       d.burn = d.burn + 1
       d.extra_stacks = (d.extra_stacks or 0) - 1
-      K.say(site, { "pd-legendary-yggdrasil.fire", d.burn, 5 })
-      if d.burn >= 5 then
+      if not site.parent then
+        K.say(site, { "pd-legendary-yggdrasil.fire", d.burn, FIRE_LIMIT })
+      elseif d.burn < FIRE_LIMIT then
+        K.say(site, { "pd-expedition.root-fire", d.burn, FIRE_LIMIT })
+      end
+      if d.burn >= FIRE_LIMIT then
         K.feat(site, "yggdrasil-arson", nil)
-        K.ruin(site, { "pd-legendary-yggdrasil.burnt" })
+        K.ruin(site, site.parent and { "pd-expedition.root-lost", d.burn, FIRE_LIMIT }
+          or { "pd-legendary-yggdrasil.burnt" })
       end
     end
   end

@@ -4,6 +4,10 @@ Build the excavation kit and connect power. Extract the material from stages 1 a
 
 `/rsc-totalcost` quotes a **new** build on the viewed surface, not the outstanding cost of a repair. Point at a site, ghost or silo to select its variant. Without a selection the standard silo is used; RCON and the server use the standard ground route. The initial kit, energy and optional paving are outside the estimate. The two optional Space Exploration variants share most recipes, but stages 5 and 6 of the probe silo use their own lists.
 
+With Paranoidal-Nuclear, the Helion recipe supplies a 9×10 site. Leave the north and south doors clear. The first four stages use the standard recipes; stages 5 and 6 each take one complete assembly. Material work scales their duration, not their component counts. A stage-five silo skip does not skip the vessel. The finished reactor cannot be dismantled, regardless of silo settings. Blueprint copies start with a new kit, not the original's paid work.
+
+Use Nuclear's active-zone shortcut (Ctrl+Shift+N by default) on your Helion site for a snapshot of outstanding deliveries. The current stage uses the saved quota. It excludes completed cycles, the recipe already in progress, and matching input stacks and fluid. Later stages are quoted separately: surplus from a finished stage is not automatically transferred. Reopen to update. On a ghost, the shortcut shows the initial kit separately from the six-stage estimate. `/rsc-totalcost` still gives the full new-build estimate.
+
 ## Integration
 
 `RocketSiloCon` retains the original remote names. Create the first stage with `raise_built = true`. `get_on_silo_stage_finished()` returns the event ID; subscribe on init and load. A completed transition reports `created_entity` if it is still valid. Initial skips and explicit creation are not stage completions. A build subscriber may refuse a successor. RSC does not recreate a removed entity after a public event that may already have returned payment.

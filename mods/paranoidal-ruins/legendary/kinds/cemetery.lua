@@ -35,6 +35,7 @@ function KIND.layout(plan, site)
         plan:fill("dirt-6", gx - 1, gy + 1, gx + 1, gy + 3)
         local index = #d.graves + 1
         if plan:lever("grave-" .. index, gx, gy) then
+          if site.parent then plan:reserve(gx - 1, gy + 1, gx + 1, gy + 3) end
           d.graves[index] = { x = gx, y = gy, fate = fate }
         end
       end
@@ -42,11 +43,51 @@ function KIND.layout(plan, site)
   end
   plan:sprinkle({ "dead-grey-trunk", "dead-tree-desert", "dry-tree" }, 40, { force = "neutral" })
   d.wrath = 0
+  if site.parent then d.finds = 0 end
 end
 
 function KIND.built(site, K)
   K.text(site, K.abs(site, 0.5, 58), { "pd-legendary-cemetery.sign" }, { 0.8, 0.8, 0.9 }, 1.5, nil, true)
   K.light(site, K.abs(site, 0, -4), 2, { 0.5, 0.6, 1 }, true)
+  if site.parent then
+    K.text(site, K.abs(site, 0, 12), { "pd-hall.grave-stop-sign" }, { 0.6, 0.9, 1 }, 1, nil, true)
+    K.text(site, K.abs(site, -0.5, -5.5), { "pd-hall.grave-wake" }, { 1, 0.5, 0.4 }, 1, nil, true)
+  end
+end
+
+local function seal(site, K)
+  local d = site.data
+  for n, grave in ipairs(d.graves) do
+    local lever = K.get(site, "grave-" .. n)
+    if lever then lever.minable_flag = false end
+    grave.dug = true
+  end
+end
+
+-- A voluntary stop is not a victory. The party keeps only what it physically
+-- recovered. The separate crypt is still available for an explicit boss fight.
+local function can_stop(site, player, K)
+  local d = site.data
+  return site.parent and site.state == "dormant" and d.wrath > 0 and not (d.swarm or d.stopped or d.founder)
+    and K.dist(player.physical_position, K.abs(site, 0, 12)) <= 4
+end
+
+function KIND.action(site, player, action, K)
+  if action ~= "stop-dig" or not can_stop(site, player, K) then return end
+  site.data.stopped = true
+  seal(site, K)
+  K.say(site, { "pd-hall.grave-stopped" })
+end
+
+function KIND.hud(site, player, flow, K)
+  local d = site.data
+  if d.founder then K.station(flow, { "pd-hall.grave-fight" }); return end
+  if d.swarm then K.station(flow, { "pd-hall.grave-retry" }); return end
+  if d.stopped then K.station(flow, { "pd-hall.grave-stopped" }); return end
+  local stop = can_stop(site, player, K)
+  local warning = d.wrath >= WRATH_MAX - 2 and "grave-danger" or "grave-risk"
+  K.station(flow, { "pd-hall." .. warning, d.wrath, WRATH_MAX }, stop and "stop-dig", { "pd-hall.grave-stop" },
+    { "pd-hall.grave-consequence" })
 end
 
 local function rise(site, K, pos, count, target, tier)
@@ -68,6 +109,7 @@ local function wake_founder(site, K, player)
   local boss = K.spawn(site, KIND.fauna_free_guardian, K.abs(site, 0, -2), C.boss_tier(8))
     or K.spawn(site, "behemoth-biter", K.abs(site, 0, -2), C.boss_tier(1))
   if not boss then
+    if site.parent then K.say(site, { "pd-hall.grave-retry" }) end
     K.relever(site, "founder", -1, -4)
     return
   end
@@ -91,7 +133,7 @@ function KIND.lever(site, key, player, entity, K)
   end
   local i = tonumber(key:match("^grave%-(%d+)$"))
   local g = i and d.graves[i]
-  if not g or g.dug then return end
+  if not g or g.dug or d.stopped then return end
   g.dug = true
   local pos = K.abs(site, g.x + 0.5, g.y + 0.5)
   d.wrath = d.wrath + (g.fate == "dead" and 2 or 1)
@@ -103,6 +145,9 @@ function KIND.lever(site, key, player, entity, K)
       K.relever(site, key, g.x + 0.5, g.y + 0.5)
       return
     end
+    -- Count successful finds, not item withdrawals. These chests are never
+    -- part of cargo.pay, even if they are emptied before the boss dies.
+    if d.finds then d.finds = d.finds + 1 end
     local pool = loot.pools.citadel
     for _ = 1, 2 do
       local e = pool[math.random(#pool)]
@@ -125,17 +170,19 @@ function KIND.lever(site, key, player, entity, K)
     K.feat(site, "cemetery-gravedigger", player)
     local origin = player and player.physical_surface_index == site.surface and player.physical_position or pos
     rise(site, K, origin, 16, player and player.character, 6)
-    for n, grave in ipairs(d.graves) do
-      local lever = K.get(site, "grave-" .. n)
-      if lever then lever.minable_flag = false end
-      grave.dug = true
-    end
+    seal(site, K)
     wake_founder(site, K, player)
   end
 end
 
 function KIND.destroyed(site, tag, _, K)
   if tag == "founder" then
+    if site.parent then
+      local route = site.data.swarm and "swarm" or site.data.stopped and "sealed" or "direct"
+      site.result = { "pd-hall.grave-" .. route, site.data.wrath }
+      if site.data.finds then site.result = { "pd-hall.grave-finds", site.result, site.data.finds } end
+      if not (site.data.stopped or site.data.swarm) then seal(site, K) end
+    end
     K.say(site, { "pd-legendary-cemetery.founder-dead" })
     K.solve(site, nil)
   end

@@ -41,8 +41,8 @@ end
 
 local function changed(group, turret, list)
 	if group.ignore ~= turret.ignore_unprioritised_targets or #group.targets ~= #list then return true end
-	for i, prototype in ipairs(list) do
-		if prototype.name ~= group.targets[i] then return true end
+	for i, name in ipairs(list) do
+		if name ~= group.targets[i] then return true end
 	end
 	return false
 end
@@ -77,37 +77,22 @@ function M.update(body, turret, width, list)
 	publish.sprite = dirty and "utility/check_mark_green" or "utility/check_mark"
 end
 
--- Lua string.lower handles ASCII only.
-local function fold(s)
-	return (s:lower():gsub("\208[\128-\191]", function(c)
-		local b = c:byte(2)
-		if b == 129 then return "ё" end
-		if b >= 144 and b < 160 then return string.char(208, b + 32) end
-		if b >= 160 and b < 176 then return string.char(209, b - 32) end
-		return c
-	end))
-end
-
 local function entries(picker, turret, query)
 	local list = picker[P .. "list"]
 	list.clear()
 	local w, active = picker.tags.width - 20, presets.current(turret)
-	local search = fold(query)
-	local count = 0
-	for _, group in ipairs(presets.list(turret)) do
-		if fold(group.name):find(search, 1, true) then
-			local r = row(list)
-			local tags = reference(group)
-			local pick = button(r, "select", title(group), w - 64, nil, tags)
-			pick.style.horizontal_align = "left"
-			pick.toggled = group == active
-			pick.tooltip = {L .. "select", title(group), table_size(group.members), #group.targets}
-			tool(r, "edit", "rename_icon", tags)
-			tool(r, "remove", "trash", tags)
-			count = count + 1
-		end
+	local matches = presets.list(turret, query)
+	for _, group in ipairs(matches) do
+		local r = row(list)
+		local tags = reference(group)
+		local pick = button(r, "select", title(group), w - 64, nil, tags)
+		pick.style.horizontal_align = "left"
+		pick.toggled = group == active
+		pick.tooltip = {L .. "select", title(group), table_size(group.members), #group.targets}
+		tool(r, "edit", "rename_icon", tags)
+		tool(r, "remove", "trash", tags)
 	end
-	if count == 0 then text(list, {L .. (query == "" and "empty" or "no-match")}, w) end
+	if #matches == 0 then text(list, {L .. (query == "" and "empty" or "no-match")}, w) end
 end
 
 local function view(picker, turret, action, group)
@@ -148,7 +133,8 @@ local function view(picker, turret, action, group)
 		field.focus()
 		field.select_all()
 	else
-		text(picker, {L .. action .. "-hint", title(group), table_size(group.members)}, w)
+		tags.members = table_size(group.members)
+		text(picker, {L .. action .. "-hint", title(group), tags.members}, w)
 	end
 	local actions = row(picker)
 	button(actions, "back", {L .. "cancel"}, (w - 4) / 2)
@@ -160,14 +146,11 @@ local function save(picker, turret, group)
 	local r = picker[P .. "editor"]
 	local name = r[P .. "name"].text:match("^%s*(.-)%s*$")
 	local item = r[P .. "item"].elem_value
-	local _, length = name:gsub("[^\128-\191]", "")
 	local reason
-	if not item or length == 0 or length > 40 or name:find("[%[%]%c]") then
+	if not item or not presets.valid_name(name) then
 		reason = "invalid"
-	else
-		for _, other in ipairs(presets.list(turret)) do
-			if other ~= group and fold(other.name) == fold(name) then reason = "duplicate" break end
-		end
+	elseif presets.name_taken(turret, name, group) then
+		reason = "duplicate"
 	end
 	if reason then
 		local warning = picker[P .. "error"]
@@ -178,7 +161,7 @@ local function save(picker, turret, group)
 	return true
 end
 
-function M.install(on, opened, frame_of, refresh)
+function M.install(on, opened, frame_of, refresh, confirm_order)
 	local function handle(e)
 		local el = e.element
 		if not (el and el.valid and el.name:sub(1, #P) == P) then return end
@@ -199,13 +182,25 @@ function M.install(on, opened, frame_of, refresh)
 		if tags.id and (not group or group.version ~= tags.version) then refresh(player) return end
 		if action == "open" or action == "publish" then
 			if not body.visible then return end
-			if action == "publish" and (not group or presets.current(turret) ~= group) then refresh(player) return end
+			if action == "publish" and (not group or presets.current(turret) ~= group or not confirm_order(player, turret, true)) then
+				refresh(player)
+				return
+			end
 			picker.tags = {unit = turret.unit_number, width = body[P .. "bar"][P .. "open"].tags.width}
 			body.visible, picker.visible = false, true
 			view(picker, turret, action, group)
 			return
 		end
 		if not picker.visible or picker.tags.unit ~= turret.unit_number then return end
+		-- The confirmation is for the shown population and the source order
+		-- observed when it was opened, not subsequent edits by another player.
+		if action == "do_publish" or action == "do_remove" then
+			if not group or tags.members ~= table_size(group.members)
+				or (action == "do_publish" and not confirm_order(player, turret)) then
+				refresh(player)
+				return
+			end
+		end
 		if action == "new" or action == "edit" or action == "remove" then
 			view(picker, turret, action, group)
 			return

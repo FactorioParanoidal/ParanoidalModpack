@@ -28,6 +28,8 @@ function M.progress(row, automated, finished)
         }
     end
     if not valid(row.bar_back) then row.bar_back = draw(10, -33/32, 33/32, {r = 1, g = 1, b = 1}) end
+    -- A single long assembly otherwise displays zero until it disappears.
+    if row.work_value == 1 and finished == 0 then finished = entity.crafting_progress end
     local x = 2 * math.max(0, math.min(1, finished / row.work_value)) - 1
     if not valid(row.progress_bar) then
         row.progress_bar = draw(8, -1, x, {r = 0, g = 1, b = 0})

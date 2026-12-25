@@ -10,8 +10,10 @@ local BANNED_TYPES = {
     "cargo-landing-pad",
 }
 
--- Rocket Silo Construction: the construction site turns into a rocket silo by script.
+-- RSC builds both silos and Helion. Also reject pre-construction blueprints
+-- of the finished reactor; do not touch hosts already bound to their rooms.
 local banned_names = {}
+if prototypes.entity["pnuc-helion"] then banned_names[1] = "pnuc-helion" end
 for name in pairs(prototypes.get_entity_filtered {{filter = "type", type = "assembling-machine"}}) do
     if name:find("^rsc%-silo%-stage") then banned_names[#banned_names + 1] = name end
 end

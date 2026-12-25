@@ -29,7 +29,12 @@ local function price_text(list)
   return table.concat(parts)
 end
 
+local function msg(key, ...) return { "pd-hall.market-" .. key, ... } end
+
 local function available(offer)
+  for _, p in ipairs(offer.price) do
+    if not prototypes.item[p[1]] then return false end
+  end
   for _, g in ipairs(offer.goods) do
     if not prototypes.item[g[1]] then return false end
   end
@@ -60,43 +65,65 @@ function KIND.layout(plan, site)
   plan:put("crash-site-spaceship", -6, 2, { force = "neutral", invincible = true, locked = true, sealed = true, loose = true })
 end
 
+local function offer_text(stall, offer)
+  if stall.uses == 0 then return msg("sold") end
+  if not available(offer) then return msg("unavailable") end
+  local goods = { "" }
+  for _, g in ipairs(offer.goods) do
+    local quality = prototypes.quality[C.tier(g[3])]
+    goods[#goods+1] = { "", "[item=" .. g[1] .. "]×", g[2], " (", quality.localised_name, ") " }
+  end
+  return msg("offer", price_text(offer.price), goods, stall.uses)
+end
+
 function KIND.built(site, K)
   local d = site.data
   for i, s in ipairs(STALLS) do
-    local offer = OFFERS[d.stalls[i].offer]
-    K.text(site, K.abs(site, s[1] + 0.5, s[2] - 3), { "pd-legendary-bazaar.offer", price_text(offer.price), price_text(offer.goods) },
-      { 1, 0.9, 0.6 }, 1, nil, true)
+    local stall = d.stalls[i]
+    local offer = OFFERS[stall.offer]
+    local text = site.parent and offer_text(stall, offer)
+      or { "pd-legendary-bazaar.offer", price_text(offer.price), price_text(offer.goods) }
+    local label = K.text(site, K.abs(site, s[1] + 0.5, s[2] - 3), text, { 1, 0.9, 0.6 }, 1, nil, true)
+    if site.parent then stall.label = label end
   end
   K.text(site, K.abs(site, -3.5, -15.5), { "pd-legendary-bazaar.tribute", price_text(TRIBUTE) }, { 1, 0.8, 0.3 }, 1, nil, true)
-  K.text(site, K.abs(site, 3.5, -15.5), { "pd-legendary-bazaar.lock" }, { 1, 0.4, 0.3 }, 1, nil, true)
+  K.text(site, K.abs(site, 3.5, site.parent and -13.6 or -15.5), site.parent and msg("break") or { "pd-legendary-bazaar.lock" }, { 1, 0.4, 0.3 }, 1, nil, true)
 end
 
-local function has_all(inv, list)
-  for _, p in ipairs(list) do
-    if not prototypes.item[p[1]] or inv.get_item_count({ name = p[1], quality = "normal" }) < p[2] then return false end
+local function result(site, route)
+  local trades = 0
+  for _, stall in ipairs(site.data.stalls) do trades = trades + 3 - stall.uses end
+  site.result = msg(route, trades)
+end
+
+function KIND.hud(site, player, flow, K)
+  local d = site.data
+  if d.robbed then K.station(flow, msg("closed")); return end
+  for i, stall in ipairs(d.stalls) do
+    local box = K.get(site, "stall-" .. i)
+    if box and K.dist(player.physical_position, box.position) <= 5 then
+      K.station(flow, msg("left", stall.uses), nil, nil, offer_text(stall, OFFERS[stall.offer]))
+      return
+    end
   end
-  return true
-end
-
-local function take(inv, list)
-  for _, p in ipairs(list) do inv.remove({ name = p[1], count = p[2], quality = "normal" }) end
+  K.station(flow, msg("choice"), nil, nil, msg("rules"))
 end
 
 function KIND.tick(site, ctx, K)
   local d = site.data
-  if ctx.tick % 300 >= 6 then return end
+  if ctx.tick % 300 >= C.TICK_INTERVAL or site.state ~= "dormant" then return end
   if not d.robbed then
     for i, stall in ipairs(d.stalls) do
       local chest = K.get(site, "stall-" .. i)
       local offer = OFFERS[stall.offer]
       if chest and stall.uses > 0 then
         local inv = chest.get_inventory(defines.inventory.chest)
-        if has_all(inv, offer.price) and available(offer) then
-          take(inv, offer.price)
+        if inv and available(offer) and K.debit(inv, offer.price) then
           for _, g in ipairs(offer.goods) do
             loot.deliver(chest, g[1], g[2], C.tier(g[3]))
           end
           stall.uses = stall.uses - 1
+          if stall.label and stall.label.valid then stall.label.text = offer_text(stall, offer) end
           K.float(site, chest.position, { "pd-legendary-bazaar.deal", stall.uses }, { 1, 0.9, 0.4 })
         end
       end
@@ -104,10 +131,10 @@ function KIND.tick(site, ctx, K)
     local tribute = K.get(site, "tribute")
     if tribute then
       local inv = tribute.get_inventory(defines.inventory.chest)
-      if has_all(inv, TRIBUTE) then
-        take(inv, TRIBUTE)
+      if inv and K.debit(inv, TRIBUTE) then
         K.destroy_list(site, "door")
         K.say(site, { "pd-legendary-bazaar.paid" })
+        if site.parent then result(site, "paid") end
         K.feat(site, "bazaar-taxpayer", nil)
         local p = ctx.players[1]
         K.solve(site, p and p.player)
@@ -117,7 +144,7 @@ function KIND.tick(site, ctx, K)
 end
 
 function KIND.lever(site, key, player, entity, K)
-  if key ~= "lock" or site.data.robbed then return end
+  if key ~= "lock" or site.data.robbed or site.state ~= "dormant" then return end
   local d = site.data
   local guardian = K.spawn(site, "bm_fake_human_melee_5", K.abs(site, 0, -24), C.boss_tier(8))
     or K.spawn(site, "big-biter", K.abs(site, 0, -24), C.boss_tier(10))
@@ -144,14 +171,18 @@ function KIND.lever(site, key, player, entity, K)
       if player and player.character then K.attack(guard, player.character) end
     end
   end
-  for i in ipairs(d.stalls) do
+  for i, stall in ipairs(d.stalls) do
     local chest = K.get(site, "stall-" .. i)
-    if chest then chest.operable = false end
+    -- d.robbed already stops all exchanges. Leave player deposits and paid
+    -- goods retrievable; they are never copied to the expedition manifest.
+    if chest and not site.parent then chest.operable = false end
+    if stall.label and stall.label.valid then stall.label.text = msg("closed") end
   end
 end
 
 function KIND.destroyed(site, tag, _, K)
   if tag == "guardian" then
+    if site.parent then result(site, "robbed") end
     K.say(site, { "pd-legendary-bazaar.guardian-dead" })
     K.solve(site, nil)
   end

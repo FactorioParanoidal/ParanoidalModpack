@@ -44,7 +44,7 @@ function KIND.built(site, K)
   if not queen then
     local at = d.queen_site or { 0, 0 }
     queen = K.place(site, "biter-spawner", at[1], at[2], { force = "legend", key = "queen", quality = C.boss_tier(16) })
-    if not queen then d.retry_queen = game.tick + 60; return end
+    if not queen then d.retry_queen = K.now(site) + 60; return end
   end
   d.retry_queen, d.queen_site = nil, nil
   K.watch(site, queen, "queen")
@@ -82,7 +82,13 @@ function KIND.tick(site, ctx, K)
   local healing = ctx.tick % 60 < C.TICK_INTERVAL
   local hatching = ctx.tick >= (d.next_brood or 0)
   local eggs = (healing or hatching) and K.list(site, "egg")
-  -- the clutches feed the Queen
+  -- Use the same live list for the pulse, healing and the next brood.
+  if healing and site.parent then
+    if d.feeding and d.feeding > #eggs then
+      K.float(site, queen.position, { "pd-hall.hive-cut", #eggs }, { 1, 0.8, 0.3 })
+    end
+    d.feeding = #eggs
+  end
   if healing and #eggs > 0 then
     queen.health = math.min(queen.max_health, queen.health + queen.max_health * 0.015 * #eggs)
     for _, egg in ipairs(eggs) do
@@ -97,12 +103,17 @@ function KIND.tick(site, ctx, K)
       if #brood >= 40 then break end
       local target = nearest(ctx, egg.position, 70)
       if target then
+        local before = #brood
         for _ = 1, math.min(2, 40 - #brood) do
           local unit = K.spawn(site, BROOD[math.random(#BROOD)], egg.position, C.boss_tier(2))
           if unit then
             K.attack(unit, target.char)
             brood[#brood + 1] = unit
           end
+        end
+        if site.parent and #brood > before then
+          K.circle(site, egg.position, 4, { 1, 0.6, 0.2 }, 75, false)
+          K.float(site, egg.position, { "pd-hall.hive-born", #brood - before }, { 1, 0.6, 0.2 })
         end
       end
     end
@@ -130,6 +141,17 @@ function KIND.tick(site, ctx, K)
       K.hurt(site, a.pos, 3, 70, "acid")
     end
   end
+end
+
+function KIND.hud(site, _, flow, K)
+  local n = #K.list(site, "egg")
+  if n == 0 then K.station(flow, { "pd-hall.hive-queen" }); return end
+  K.station(flow, { "pd-hall.hive-pulse", n, K.clock((site.data.next_brood or 0) - K.now(site)) })
+end
+
+function KIND.sleep(site)
+  -- The acid warning expires on world time even while the hall clock is paused.
+  if site.parent then site.data.acid = nil end
 end
 
 function KIND.destroyed(site, tag, _, K)

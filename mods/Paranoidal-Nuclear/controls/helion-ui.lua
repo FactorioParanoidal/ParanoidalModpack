@@ -55,6 +55,7 @@ local function telemetry(b)
     return L('fault-log',L(key),percent(rec.value),mw(rec.age),mw(rec.heat)),red,L('fault-log-tip')
   end
   if b.wireStop then return L('inhibit'),amber,L('hint-external') end
+  if b.wireError then return L('rejected'),amber,L('rejected-tip') end
   if not s.on or b.block then return end
   if b.atLimit or b.entity.temperature>=b.entity.prototype.heat_buffer_prototype.max_temperature-.01 then
     return L('waste'),amber,L('trend-tip')
@@ -153,7 +154,12 @@ function U.refresh(p,f,v,b)
   local stage=update(f,b)
   f.switches.fire.visible=not s.on and not s.trip;f.switches.fire.enabled=not b.wireStop
   f.switches.halt.visible=s.on;f.switches.halt.enabled=not s.breach
-  f.switches.resetTrip.visible=s.trip~=nil;f.switches.resetTrip.enabled=F.can_reset(s)
+  local reset=f.switches.resetTrip
+  reset.visible=s.trip~=nil;reset.enabled=F.can_reset(s)
+  if s.trip then
+    local delay=F.reset_delay(s)
+    reset.caption=delay>0 and L('reset-delay',delay) or L('reset')
+  end
   f.viewport.enabled=not s.breach;f.stores.enabled=not s.breach
   if v.note and v.untilTick and game.tick>v.untilTick then v.note=nil;v.confirm=nil end
   f.hint.caption=(not s.breach and not s.rupture and v.note) or L('hint-'..tip(s,s.actual or b.settings,stage))

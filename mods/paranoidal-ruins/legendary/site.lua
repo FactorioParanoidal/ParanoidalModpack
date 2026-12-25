@@ -4,9 +4,13 @@ local C = require("legendary.config")
 local K = require("legendary.kit")
 local P = require("legendary.plan")
 local loot = require("legendary.loot")
+local E = require("legendary.expedition")
+local cargo = require("legendary.cargo")
 local kinds = require("legendary.kinds")
 local F = require("legendary.feats")
 local enemy_mode = require("scripts.enemy-mode")
+local notes = require("scripts.field-notes")
+local city_audio = require("scripts.city-audio")
 
 local S = {}
 
@@ -58,7 +62,23 @@ function S.site_at(surface_index, pos, margin)
 end
 
 function S.protected(site)
-  return site ~= nil and LIVE[site.state] == true
+  return site ~= nil and not site.portal and site.state ~= "lost" and
+    (LIVE[site.state] == true or site.echo_chamber == true or site.parent and site.state == "waiting") == true
+end
+
+local function playing(site)
+  return site and not site.portal and (not site.parent or site.entered) and (TICKING[site.state] or site.replaying)
+end
+
+-- Use the physical world's coordinates even if the player is viewing the map.
+function S.context(player)
+  local index = player.physical_surface_index
+  local room = E.room(index)
+  if room then return E.home(room), room, true end
+  local home = S.site_at(index, player.physical_position, 10)
+  if home and home.portal and home.state ~= "waiting" and home.state ~= "lost" then
+    return home, home.room and storage.legend.sites[home.room], false
+  end
 end
 
 -- Planning -------------------------------------------------------------------------------
@@ -98,6 +118,14 @@ local function choose_kind(L, surface)
     end
   end
   if #candidates == 0 then return nil end
+  -- A new world gets a hands-on introduction that needs no expedition stock.
+  -- A tuned field instrument may then guide the next eligible discovery.
+  if not next(L.spawned) then
+    local intro = { "frozen", "forge", "crypt", "mirrors", "orrery", "loom" }
+    return kinds.by_name[intro[math.random(#intro)]]
+  end
+  local target = notes.preferred(L, candidates)
+  if target then return target end
   local roll = math.random() * total
   for _, kind in ipairs(candidates) do
     roll = roll - (kind.weight or 1)
@@ -111,7 +139,7 @@ local function far_enough(L, surface, x, y, half)
   for _, other in pairs(L.sites) do
     if other.surface == surface.index and other.state ~= "lost" then
       local d = math.sqrt((other.x - x) ^ 2 + (other.y - y) ^ 2)
-      if d < spacing + half + other.half then return false end
+      if d < spacing + half + (other.span or other.half) then return false end
     end
   end
   local spawn = game.forces.player.get_spawn_position(surface)
@@ -121,27 +149,32 @@ end
 
 ---Plans a site of `kind` around the chunk; returns the site or nil.
 function S.plan(surface, chunk, kind, forced)
-  if not S.kind_allowed(surface, kind) then return nil end
+  if E.internal(surface) or not S.kind_allowed(surface, kind) then return nil end
   local L = S.state()
-  local n = math.floor(kind.size / 32)
-  local tlx, tly = chunk.x - math.floor(n / 2), chunk.y - math.floor(n / 2)
-  local half = n * 16
-  local x, y = tlx * 32 + half, tly * 32 + half
-  if not forced and not far_enough(L, surface, x, y, half) then return nil end
+  local x, y = chunk.x * 32 + 16, chunk.y * 32 + 16
+  if not forced and not far_enough(L, surface, x, y, kind.size / 2) then return nil end
+  -- A forced display must not overwrite an existing chunk index either.
+  if forced and L.index[surface.index] then
+    for dx = -INDEX_MARGIN, INDEX_MARGIN do
+      for dy = -INDEX_MARGIN, INDEX_MARGIN do
+        if L.index[surface.index][chunk_key(chunk.x + dx, chunk.y + dy)] then return nil end
+      end
+    end
+  end
   local id = L.next_id
   L.next_id = id + 1
   local site = {
-    id = id, kind = kind.name, surface = surface.index, x = x, y = y, half = half,
-    chunks = { tlx, tly, tlx + n - 1, tly + n - 1 },
+    id = id, kind = kind.name, surface = surface.index, x = x, y = y, half = 4, span = kind.size / 2,
+    chunks = { chunk.x, chunk.y, chunk.x, chunk.y }, portal = true,
     state = "waiting", seed = math.random(1, 2147483646), planned = game.tick,
     data = {}, found = {}, tags = {}, forced = forced or nil,
   }
   site.reserve_epoch = L.reserve_epoch and L.reserve_epoch[kind.name] or 0
   L.sites[id] = site
   L.wait_pending = true
-  L.spawned[kind.name] = (L.spawned[kind.name] or 0) + 1
+  if not forced then L.spawned[kind.name] = (L.spawned[kind.name] or 0) + 1 end
   index_site(L, site, true)
-  surface.request_to_generate_chunks({ x = x, y = y }, math.ceil(n / 2) + 1)
+  if not surface.is_chunk_generated(chunk) then surface.request_to_generate_chunks({ x = x, y = y }, 0) end
   log(string.format("[legendary] planned %s #%d at %d,%d (%dx%d)", kind.name, id, x, y, kind.size, kind.size))
   return site
 end
@@ -223,21 +256,59 @@ local function player_buildings(surface, site)
   return false
 end
 
+local function essential(entry)
+  return entry.required or entry.name == C.WALL or entry.name == "pd-legend-lever"
+end
+
+-- Save only plain construction queues, never the RNG or plan methods.
+local function layout(site, kind)
+  local plan = P.new(site.half, site.seed, footprint)
+  kind.layout(plan, site, K)
+  if site.parent then
+    E.porch(plan, site)
+    for _, entry in ipairs(plan.entities) do
+      if essential(entry) and not prototypes.entity[entry.name] then
+        plan.missing_control = entry.key or entry.name
+        break
+      end
+    end
+    if plan.missing_control then
+      log("[legendary] unavailable control " .. plan.missing_control .. " in " .. site.kind)
+      return false
+    end
+  end
+  site.build = { phase = site.parent and "tiles" or "clear", row = -site.half,
+    tiles = plan.tiles, ti = 1, entities = plan.entities, ei = 1 }
+  return true
+end
+
+function S.prepare(home, offer)
+  local surface = K.surface(home)
+  local kind = kinds.for_site(home)
+  if not (surface and not home.unavailable and S.kind_allowed(surface, kind)) then return end
+  return E.prepare(home, kind, offer, index_site, layout)
+end
+
 local function start_build(L, site, surface)
-  local kind = kinds.by_name[site.kind]
+  local kind = kinds.for_site(site)
   if not S.kind_allowed(surface, kind) then
     S.lose(site)
     return
   end
-  -- A natural site never covers somebody's outpost: it is given up and may appear elsewhere.
-  if not site.forced and player_buildings(surface, site) then
+  if site.portal then
+    if E.establish(site, kind, surface) then notes.answer(site) else S.lose(site) end
+    return
+  end
+  -- Existing saves can still have an old in-world build queued. Do not start
+  -- terrain work around a character. A confirmed hall contains no visitors yet.
+  if #K.players(site, 32) > 0 then return end
+  if player_buildings(surface, site) then
     log(string.format("[legendary] %s #%d given up: player buildings in the area", site.kind, site.id))
     S.lose(site)
     return
   end
-  local plan = P.new(site.half, site.seed, footprint)
-  kind.layout(plan, site, K)
-  site.build = { phase = "clear", row = -site.half, tiles = plan.tiles, ti = 1, entities = plan.entities, ei = 1 }
+  -- Older waiting rooms and outdoor sites have no precomputed queues.
+  if not site.build and not layout(site, kind) then S.lose(site); return end
   site.player_tiles = nil -- old waiting-stage marks cannot license the authored floor
   site.state = "building"
   L.build_pending = true
@@ -250,6 +321,7 @@ local function build_step(site)
     return
   end
   local b = site.build
+  if (b.phase == "clear" or b.phase == "tiles") and #K.players(site, 32) > 0 then return end
   -- A plan from an old build may already be queued. Stop before placing a disabled encounter;
   -- do not delete entities of a site that has already begun placing them.
   if (b.phase == "clear" or b.phase == "tiles" or (b.phase == "entities" and b.ei == 1))
@@ -279,25 +351,39 @@ local function build_step(site)
         batch[#batch + 1] = { name = t[1], position = { site.x + t[2], site.y + t[3] } }
       end
     end
-    if #batch > 0 then surface.set_tiles(batch, true, true, true, false) end
+    if #batch > 0 then surface.set_tiles(batch, true, false, true, false) end
     b.ti = last + 1
     if b.ti > #b.tiles then b.phase = "entities" end
   elseif b.phase == "entities" then
     local last = math.min(#b.entities, b.ei + C.ENTITY_BUDGET - 1)
-    for i = b.ei, last do K.create(site, surface, b.entities[i]) end
+    for i = b.ei, last do
+      local entry = b.entities[i]
+      if site.parent and entry.list == "vault" then
+        -- A shipping mark, never a second inventory or another right to loot.
+        site.delivery = site.delivery or { x = entry.x, y = entry.y }
+      else
+        local e = K.create(site, surface, entry)
+        if site.parent and not e and essential(entry) then
+          log("[legendary] missing control " .. (entry.key or entry.name) .. " in " .. site.kind)
+          b.missing_control = true
+        end
+      end
+    end
     b.ei = last + 1
     if b.ei > #b.entities then b.phase = "finish" end
   elseif b.phase == "finish" then
+    if b.missing_control then S.lose(site); return end
     site.build = nil
     site.player_tiles = nil
     site.state = "dormant"
-    local kind = kinds.by_name[site.kind]
+    local kind = kinds.for_site(site)
     for _, vault in ipairs(K.list(site, "vault")) do
       vault.operable = false
       vault.minable_flag = false
       vault.destructible = false
     end
     if kind.built then kind.built(site, K) end
+    if site.parent then E.ready(site) end
     log(string.format("[legendary] built %s #%d", site.kind, site.id))
   end
 end
@@ -358,8 +444,14 @@ local function tag_for(site, force, icon)
 end
 
 function S.merge_discovery(a, force)
+  notes.merge(a, force)
   local b = force.index
   for _, site in pairs(storage.legend and storage.legend.sites or {}) do
+    if site.cargo then
+      if site.cargo.force == a then site.cargo.force = b end
+      local teams = site.cargo.teams
+      if teams[a] then teams[b], teams[a] = true, nil end
+    end
     local found, tags, wait = site.found or {}, site.tags or {}, site.tag_wait or {}
     if found[a] then found[b], found[a] = math.min(found[a], found[b] or found[a]), nil end
     if tags[a] or wait[a] then
@@ -405,23 +497,30 @@ local function discover(site, player)
   local force = player.force
   if site.found[force.index] then return end
   site.found[force.index] = game.tick
+  if site.portal and not site.finder then site.finder = player.name end
   local kind = kinds.by_name[site.kind]
   local name, caption, tier = player.name, S.caption(site), { "pd-legendary-tier." .. kind.tier }
   local message = name ~= "" and { "pd-legendary.discovered", name, caption, tier }
     or { "pd-legendary.discovered-anonymous", caption, tier }
-  game.print(message, { color = { 1, 0.75, 0.2 } })
-  force.print({ "pd-legendary-lore." .. site.kind })
-  force.print({ "pd-legendary-hint." .. site.kind }, { color = { 0.6, 0.9, 1 } })
-  if C.ferocity().truce then force.print({ "pd-legendary.truce-note" }) end
-  K.sound(site, "utility/new_objective", { x = site.x, y = site.y })
-  tag_for(site, force, site.state == "dormant" and "signal-lock" or "signal-unlock")
-  -- journal: one entry per legendary type
+  game.print(message, city_audio.notice(site, { 1, 0.75, 0.2 }))
+  force.print({ "pd-legendary-lore." .. site.kind }, city_audio.notice(site))
+  force.print(site.portal and { "pd-expedition.discover" } or { "pd-legendary-hint." .. site.kind },
+    city_audio.notice(site, { 0.6, 0.9, 1 }))
+  if C.ferocity().truce then force.print({ "pd-legendary.truce-note" }, city_audio.notice(site)) end
+  if not city_audio.discover(site, force, C.DISCOVERY_MARGIN) then
+    K.sound(site, "utility/new_objective", { x = site.x, y = site.y })
+  end
+  tag_for(site, force, site.state == "ruined" and "signal-skull" or site.state == "dormant" and "signal-lock" or "signal-unlock")
+  -- Display sites and reconstructions never consume a journal entry.
+  if site.portal and site.forced then return end
   storage.found = storage.found or {}
   storage.found[force.index] = storage.found[force.index] or {}
   local key = "legendary/" .. site.kind
   storage.found[force.index][key] = (storage.found[force.index][key] or 0) + 1
   F.found(site, player)
 end
+
+S.discover = discover
 
 local function scan(L)
   for _, player in pairs(game.connected_players) do
@@ -437,11 +536,11 @@ local function scan(L)
           if id and not seen[id] then
             seen[id] = true
             local site = L.sites[id]
-            if site and (site.state == "dormant" or site.state == "solved") then
-              if TICKING[site.state] and K.inside(site, pos, C.AWAKE_MARGIN) then
+            if site and (site.state == "dormant" or site.state == "solved" or site.portal and site.state == "ruined") then
+              if playing(site) and K.inside(site, pos, C.AWAKE_MARGIN) then
                 L.awake[id] = game.tick + C.AWAKE_TICKS
               end
-              if K.inside(site, pos, C.DISCOVERY_MARGIN) then discover(site, player) end
+              if not site.parent and K.inside(site, pos, C.DISCOVERY_MARGIN) then discover(site, player) end
             end
           end
         end
@@ -482,9 +581,18 @@ local function push_out(site, p)
 end
 
 local function tick_site(L, site)
-  local kind = kinds.by_name[site.kind]
+  local kind = kinds.for_site(site)
   local ctx = { tick = game.tick, players = K.players(site), surface = K.surface(site) }
   if not ctx.surface then return end
+  if site.parent then
+    if #ctx.players == 0 and not (kind.pending and kind.pending(site)) then
+      L.awake[site.id] = nil
+      if kind.sleep then kind.sleep(site, K) end
+      return
+    end
+    ctx.tick = site.clock
+    site.clock = site.clock + C.TICK_INTERVAL
+  end
   local moved
   for _, p in ipairs(ctx.players) do
     local id = p.vehicle and p.vehicle.valid and p.vehicle.unit_number
@@ -501,36 +609,67 @@ end
 
 -- Outcome --------------------------------------------------------------------------------
 
+-- A victorious party may leave a watched telescope or Minotaur alive.
+-- Detach just this site's subscriptions; the later engine notification is inert.
+local function retire_watches(site)
+  local L = storage.legend
+  if site.watches then
+    for reg in pairs(site.watches) do L.watch[reg] = nil end
+    site.watches = nil
+    return
+  end
+  -- Live watches in a pre-index save have no reverse link. Look up only
+  -- the two objectives that may survive a win, never all other sites.
+  local key = site.kind == "observatory" and "telescope" or site.kind == "labyrinth" and "minotaur"
+  local entity = key and K.get(site, key)
+  if entity then
+    local reg = script.register_on_object_destroyed(entity)
+    if L.watch[reg] and L.watch[reg].site == site.id then L.watch[reg] = nil end
+  end
+end
+
 function S.solve(site, player)
-  if site.state ~= "dormant" then return end
-  local kind = kinds.by_name[site.kind]
+  if site.state ~= "dormant" or site.portal then return end
+  local kind = kinds.for_site(site)
   site.state = "solved"
   site.solved = game.tick
-  F.solved(site, player)
+  retire_watches(site)
   storage.legend.awake[site.id] = nil
-  for _, vault in ipairs(K.list(site, "vault")) do
-    loot.fill(site, kind, vault)
-    vault.operable = true
-  end
   K.clear_renders(site)
+  if site.parent then
+    cargo.pay(site)
+    E.outcome(site, kind, player)
+    K.say(site, { "pd-expedition.dispatch" })
+  else
+    for _, vault in ipairs(K.list(site, "vault")) do
+      loot.fill(site, kind, vault)
+      vault.operable = true
+    end
+  end
+  -- A listener must already see a settled monument, not an unpaid win.
+  F.solved(site, player)
   if kind.solved then kind.solved(site, K) end
   for _, unit in ipairs(K.list(site, "guardian")) do if unit.valid then unit.die() end end
   local who = player and player.valid and player.name
   local caption = S.caption(site)
   local message = who and who ~= "" and { "pd-legendary.solved", who, caption }
     or { "pd-legendary.solved-anonymous", caption }
-  game.print(message, { color = { 0.4, 1, 0.4 } })
-  K.sound(site, "utility/research_completed", { x = site.x, y = site.y })
-  for force_index in pairs(site.found) do
+  game.print(message, city_audio.notice(site, { 0.4, 1, 0.4 }))
+  if not city_audio.finale(site, K) then
+    K.sound(site, "utility/research_completed", { x = site.x, y = site.y })
+  end
+  local home = E.home(site)
+  for force_index in pairs(home and home.found or {}) do
     local force = game.forces[force_index]
-    if force then tag_for(site, force, "signal-unlock") end
+    if force and home.state ~= "lost" then tag_for(home, force, "signal-unlock") end
   end
 end
 
 function S.ruin(site, reason)
-  if site.state ~= "dormant" then return end
-  local kind = kinds.by_name[site.kind]
+  if site.state ~= "dormant" or site.portal then return end
+  local kind = kinds.for_site(site)
   site.state = "ruined"
+  retire_watches(site)
   storage.legend.awake[site.id] = nil
   F.ruined(site)
   for _, vault in ipairs(K.list(site, "vault")) do vault.destroy() end
@@ -538,21 +677,37 @@ function S.ruin(site, reason)
   if kind.ruined then kind.ruined(site, K) end
   game.print({ "pd-legendary.ruined", S.caption(site), reason or { "pd-legendary.reason-default" } },
     { color = { 1, 0.4, 0.3 } })
-  for force_index in pairs(site.found) do
+  if site.parent then E.outcome(site, kind) end
+  local home = E.home(site)
+  for force_index in pairs(home and home.found or {}) do
     local force = game.forces[force_index]
-    if force then tag_for(site, force, "signal-skull") end
+    if force and home.state ~= "lost" then tag_for(home, force, "signal-skull") end
   end
 end
 
 function S.lose(site)
   local L = S.state()
   -- a site that never stood may appear again elsewhere
-  if (site.state == "waiting" or site.state == "building") and (L.spawned[site.kind] or 0) > 0
+  local unbuilt = site.state == "waiting" or site.state == "building"
+  if site.parent then
+    local home = L.sites[site.parent]
+    if home and home.room == site.id then
+      home.unavailable = true
+      if unbuilt then
+        home.room, home.cargo, home.failed_build = nil, nil, true
+      elseif not home.cargo and site.cargo and site.cargo.pending then
+        -- A legacy room may be the only endpoint with an outstanding receipt.
+        -- Keep the same table at the entrance before removing the interior.
+        home.cargo = site.cargo
+      end
+    end
+  end
+  if unbuilt and not site.parent and not (site.portal and site.forced) and (L.spawned[site.kind] or 0) > 0
     and (site.reserve_epoch or 0) == (L.reserve_epoch and L.reserve_epoch[site.kind] or 0) then
     L.spawned[site.kind] = L.spawned[site.kind] - 1
   end
-  site.state = "lost"
-  site.build = nil
+  site.state, site.replaying = "lost", nil
+  site.build, site.watches = nil, nil
   -- Watched entities may outlive their site when only one chunk goes away.
   for reg, watch in pairs(L.watch) do
     if watch.site == site.id then L.watch[reg] = nil end
@@ -560,8 +715,8 @@ function S.lose(site)
   L.awake[site.id] = nil
   K.clear_renders(site)
   clear_tags(site)
-  local kind = kinds.by_name[site.kind]
-  if kind and kind.lost and site.data then kind.lost(site, K) end
+  local kind = kinds.for_site(site)
+  if not site.portal and kind and kind.lost and site.data then kind.lost(site, K) end
   index_site(L, site, false)
   -- Discovery times and identity remain available to the journal. Nothing
   -- ticks a lost encounter again, so release its layout and entity references.
@@ -585,6 +740,7 @@ function S.on_tick(event)
     end
   end
   K.process_relevers(L, tick)
+  if L.instruments then notes.tick(tick) end
   if tick % C.WAIT_INTERVAL == 0 then check_waiting(L) end
   if tick % C.SCAN_INTERVAL == 0 then
     scan(L)
@@ -593,11 +749,11 @@ function S.on_tick(event)
   if tick % C.TICK_INTERVAL == 0 then
     for id, until_tick in pairs(L.awake) do
       local site = L.sites[id]
-      if not (site and TICKING[site.state]) then
+      if not playing(site) then
         L.awake[id] = nil
       elseif tick > until_tick then
         L.awake[id] = nil
-        local kind = kinds.by_name[site.kind]
+        local kind = kinds.for_site(site)
         if kind.sleep then kind.sleep(site, K) end
       else
         tick_site(L, site)
@@ -608,7 +764,7 @@ end
 
 -- Building inside a sanctuary is undone. Ghosts are removed so robots never come.
 local function allowed(site, entity)
-  local kind = kinds.by_name[site.kind]
+  local kind = kinds.for_site(site)
   if not kind.allow_build then return false end
   local name, type = entity.name, entity.type
   if type == "entity-ghost" then
@@ -620,19 +776,19 @@ end
 function S.on_built(event)
   local entity = event.entity
   if not (entity and entity.valid) then return false end
-  local site = S.site_at(entity.surface_index, entity.position, 0)
-  if not S.protected(site) or allowed(site, entity) then return true end
+  local site = E.room(entity.surface_index) or S.site_at(entity.surface_index, entity.position, 0)
+  if not S.protected(site) or (site.state == "dormant" and allowed(site, entity)) then return true end
   local player = event.player_index and game.get_player(event.player_index)
   if entity.type == "entity-ghost" or entity.type == "tile-ghost" then
     entity.destroy()
   elseif player and player.valid then
-    if not player.mine_entity(entity, true) and entity.valid then entity.destroy() end
+    if not player.mine_entity(entity, true) and entity.valid then entity.order_deconstruction(player.force) end
   else
     entity.order_deconstruction(entity.force)
   end
   if player and player.valid then
     player.create_local_flying_text({ text = { "pd-legendary.no-build" }, position = event.entity.valid and entity.position or player.position, color = { 1, 0.4, 0.3 } })
-    F.player(player, "refused-build")
+    if not site.replaying and not site.forced then F.player(player, "refused-build") end
   end
   return false
 end
@@ -644,9 +800,9 @@ function S.on_built_tile(event)
   for _, t in pairs(event.tiles) do
     local pos = { x = t.position.x + 0.5, y = t.position.y + 0.5 }
     local site = S.site_at(event.surface_index, pos, 0)
-    if S.protected(site) then
+    if S.protected(site or E.room(event.surface_index)) then
       revert[#revert + 1] = { name = t.old_tile.name, position = t.position }
-    elseif site and (site.state == "solved" or site.state == "ruined") then
+    elseif site and not site.portal and (site.state == "solved" or site.state == "ruined") then
       site.player_tiles = site.player_tiles or {}
       local key = t.position.x .. "," .. t.position.y
       local old = site.player_tiles[key]
@@ -669,7 +825,7 @@ function S.on_built_tile(event)
     end
   end
   if #revert == 0 then return end
-  surface.set_tiles(revert, true, true, true, false)
+  surface.set_tiles(revert, true, false, true, false)
   local player = event.player_index and game.get_player(event.player_index)
   if not event.item then return end
   local stack = { name = event.item.name, count = #revert, quality = event.quality and event.quality.name }
@@ -713,7 +869,7 @@ function S.on_mined_tile(event)
   for _, t in pairs(event.tiles) do
     local pos = { x = t.position.x + 0.5, y = t.position.y + 0.5 }
     local site = S.site_at(event.surface_index, pos, 0)
-    if site and site.state ~= "lost" and site.state ~= "waiting" then
+    if site and not site.portal and site.state ~= "lost" and site.state ~= "waiting" then
       local key = t.position.x .. "," .. t.position.y
       local owned = site.player_tiles and site.player_tiles[key]
       if (site.state == "solved" or site.state == "ruined") and
@@ -736,7 +892,8 @@ function S.on_mined_tile(event)
   if player and player.valid then
     inventory = player.get_main_inventory()
     player.create_local_flying_text({ text = { "pd-legendary.no-mine-tiles" }, position = player.position, color = { 1, 0.4, 0.3 } })
-    F.player(player, "floor")
+    local room = E.room(event.surface_index)
+    if not (room and (room.replaying or room.forced)) then F.player(player, "floor") end
   elseif event.robot and event.robot.valid then
     inventory = event.robot.get_inventory(defines.inventory.robot_cargo)
   end
@@ -759,14 +916,24 @@ function S.on_mined(event)
   local entity = event.entity
   if not (entity and entity.valid and entity.name == "pd-legend-lever") then return end
   local site = S.site_at(entity.surface_index, entity.position, 0)
-  if not (site and site.state == "dormant") then return end
-  local kind = kinds.by_name[site.kind]
+  if not playing(site) then return end
+  local kind = kinds.for_site(site)
   local key
   for k, e in pairs(site.ents or {}) do
     if e.valid and e == entity then key = k break end
   end
+  if not (key and kind.lever) then return end
   local player = event.player_index and game.get_player(event.player_index)
-  if key and kind.lever then kind.lever(site, key, player, entity, K) end
+  -- Reach bonuses, robots and remote view must not operate a switch across a
+  -- locked bulkhead or let a player ignore the entire approach to a mortar.
+  if site.parent and not (player and player.character and player.character.valid
+      and player.controller_type == defines.controllers.character and not player.physical_vehicle
+      and player.physical_surface_index == site.surface and K.dist(player.physical_position, entity.position) <= 5) then
+    K.relever(site, key, K.rel(site, entity.position))
+    if player then player.print({ "pd-expedition.closer" }) end
+    return
+  end
+  kind.lever(site, key, player, entity, K)
 end
 
 ---Register an entity of a site: kind.destroyed(site, tag, unit_number) runs when it is gone.
@@ -775,6 +942,8 @@ function S.watch(site, entity, tag)
   if not (entity and entity.valid) then return end
   local reg = script.register_on_object_destroyed(entity)
   L.watch[reg] = { site = site.id, tag = tag }
+  site.watches = site.watches or {}
+  site.watches[reg] = true
 end
 
 function S.on_object_destroyed(event)
@@ -783,8 +952,9 @@ function S.on_object_destroyed(event)
   if not w then return end
   L.watch[event.registration_number] = nil
   local site = L.sites[w.site]
+  if site and site.watches then site.watches[event.registration_number] = nil end
   if not (site and site.state == "dormant") then return end
-  local kind = kinds.by_name[site.kind]
+  local kind = kinds.for_site(site)
   if kind.destroyed then kind.destroyed(site, w.tag, event.useful_id, K) end
 end
 
@@ -796,8 +966,8 @@ function S.on_player_changed_position(event, player)
   if not (char and char.valid and L.index[char.surface_index]) then return end
   local pos = char.position
   local site = S.site_at(char.surface_index, pos, 2)
-  if not (site and site.state == "dormant") then return end
-  local kind = kinds.by_name[site.kind]
+  if not playing(site) then return end
+  local kind = kinds.for_site(site)
   if kind.step then
     kind.step(site, {
       player = player, char = char, pos = pos, rx = pos.x - site.x, ry = pos.y - site.y,
@@ -807,6 +977,7 @@ function S.on_player_changed_position(event, player)
 end
 
 function S.on_chunk_deleted(event)
+  notes.remove(event.surface_index, event.positions)
   local L = storage.legend
   if not L then return end
   for _, site in pairs(L.sites) do
@@ -837,16 +1008,20 @@ function S.chunk_rects(surface_index)
 end
 
 function S.on_surface_removed(surface_index)
+  notes.remove(surface_index)
   local L = storage.legend
   if not L then return end
   for id, site in pairs(L.sites) do
     if site.surface == surface_index then
       if site.state ~= "lost" then S.lose(site) end
-      L.sites[id] = nil
+      -- A surviving room still needs its return target; a surviving monument
+      -- retains its receipt, even if a different mod removed the whole room.
+      if not (site.portal and (site.room or cargo.owed(site))) then L.sites[id] = nil end
       L.awake[id] = nil
     end
   end
   L.index[surface_index] = nil
+  if L.rooms then L.rooms[surface_index] = nil end
 end
 
 -- Forces ---------------------------------------------------------------------------------

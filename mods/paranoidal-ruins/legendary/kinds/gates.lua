@@ -82,14 +82,14 @@ function KIND.layout(plan, site)
       else pad.dest = rng.pick(normal) end
     end
   end
-  -- wire the chain through the first pad of each chain platform
+  -- Keep a solution, but not the same 'always take the left pad' answer.
   for c = 1, #chain do
+    local options = {}
     for _, pad in ipairs(d.pads) do
-      if pad.from == chain[c] then
-        pad.dest = chain[c + 1] or -1
-        break
-      end
+      if pad.from == chain[c] then options[#options+1] = pad end
     end
+    local pad = rng.pick(options)
+    pad.dest = chain[c + 1] or -1
   end
   -- worms in the pits
   for _, i in ipairs(pits) do
@@ -103,7 +103,11 @@ end
 function KIND.built(site, K)
   local d = site.data
   for _, pad in ipairs(d.pads) do
-    K.ground_text(site, K.abs(site, pad.x + 1.5, pad.y + 1.5), pad.letter, { 1, 1, 1 }, 3, true)
+    pad.label = K.ground_text(site, K.abs(site, pad.x + 1.5, pad.y + 1.5), pad.letter, { 1, 1, 1 }, 2, true)
+  end
+  for i = 1, 9 do
+    local p = d.platforms[i]
+    K.ground_text(site, K.abs(site, p.x, p.y + 3.5), tostring(i), { 1, 0.9, 0.35 }, 1.6, true)
   end
   K.text(site, K.abs(site, 0, 46), { "pd-legendary-gates.sign" }, { 0.7, 0.9, 1 }, 1.4, nil, true)
 end
@@ -115,24 +119,60 @@ local function arrival(site, plat)
   return { x = site.x + p.x + 0.5, y = site.y + p.y + 2.5 }
 end
 
+-- Land on the southern apron, outside the two jump squares. The shore
+-- has alternate anchors in case the crew is waiting on the usual spot.
+local function land(site, player, plat, K)
+  local surface, at = K.surface(site), arrival(site, plat)
+  local id, cool = player.index, site.data.cool
+  local old = cool[id]
+  for _, dx in ipairs(plat == 0 and { 0, -9, 9 } or { 0 }) do
+    local free = surface.find_non_colliding_position(player.character.name,
+      { x = at.x + dx, y = at.y }, plat == -1 and 1 or 1.5, 0.5)
+    if free then
+      cool[id] = game.tick + 45
+      if player.teleport(free) then return free end
+      cool[id] = old
+    end
+  end
+  player.print({ "pd-expedition.blocked" })
+end
+
+local function mark(pad)
+  if pad.label and pad.label.valid then
+    if pad.known then pad.label.text = pad.letter .. ">" .. (pad.dest == -1 and "★" or pad.dest)
+    else pad.label.text = pad.letter .. "?" end
+  end
+end
+
 function KIND.step(site, p, K)
   local d = site.data
-  if p.ry < -38 and p.ry > -46 and p.rx > -6 and p.rx < 6 then
+  if not site.parent and p.ry < -38 and p.ry > -46 and p.rx > -6 and p.rx < 6 then
     K.solve(site, p.player)
     return
   end
   if (d.cool[p.player.index] or 0) > game.tick or p.vehicle then return end
   for _, pad in ipairs(d.pads) do
     if p.rx >= pad.x and p.rx < pad.x + 3 and p.ry >= pad.y and p.ry < pad.y + 3 then
-      local dest = arrival(site, pad.dest)
-      d.cool[p.player.index] = game.tick + 45
-      -- Install the cooldown before teleporting: movement can re-enter step.
-      if not p.char.teleport(dest) then
-        d.cool[p.player.index] = nil
-        return
+      local dest
+      if site.parent then
+        dest = land(site, p.player, pad.dest, K)
+        if not dest then return end
+        pad.known = true
+        mark(pad)
+      else
+        dest = arrival(site, pad.dest)
+        d.cool[p.player.index] = game.tick + 45
+        if not p.char.teleport(dest) then d.cool[p.player.index] = nil; return end
       end
       K.effect(site, "spark-explosion", p.pos)
       K.effect(site, "spark-explosion", dest)
+      if pad.dest == -1 then
+        -- Require the actual jump. Merely approaching the treasury from
+        -- outside the perimeter is not proof of a journey through the lake.
+        K.solve(site, p.player)
+        return
+      end
+      if not site.parent and pad.label and pad.label.valid then pad.label.text = pad.letter .. ">" .. pad.dest end
       if pad.dest > 0 and d.platforms[pad.dest].kind == "pit" then
         p.player.print({ "pd-legendary-gates.pit" }, { color = { 1, 0.4, 0.3 } })
         K.feat(site, "gates-pit", p.player)
@@ -142,13 +182,26 @@ function KIND.step(site, p, K)
   end
 end
 
+function KIND.hud(site, p, flow, K)
+  local drift = site.data.next_drift
+  local remaining = drift and K.clock(drift-K.now(site)) or K.clock(K.ticks(180))
+  K.station(flow, { "pd-expedition.drift", remaining }, "shore", { "pd-expedition.shore" })
+end
+
+-- A swap need only leave the shore solvable. Even the last visitor on a
+-- stranded island always has a way back without leaving the expedition.
+function KIND.action(site, player, action, K)
+  if action ~= "shore" then return end
+  land(site, player, 0, K)
+end
+
 -- The lake gives way: a stone path from the treasury to the shore.
 function KIND.solved(site, K)
   local tiles = {}
   for y = -38, 38 do
     for x = -1, 1 do tiles[#tiles + 1] = { name = "stone-path", position = { site.x + x, site.y + y } } end
   end
-  K.surface(site).set_tiles(tiles, true, true, true, false)
+  K.surface(site).set_tiles(tiles, true, false, true, false)
   K.say(site, { "pd-legendary-gates.bridge" })
 end
 
@@ -160,11 +213,15 @@ function KIND.tick(site, ctx, K)
   for _ = 1, 10 do
     local a, b = math.random(#d.pads), math.random(#d.pads)
     local pa, pb = d.pads[a], d.pads[b]
-    if a ~= b and d.platforms[pa.from].kind ~= "pit" and d.platforms[pb.from].kind ~= "pit" then
+    if a ~= b and pa.dest ~= pb.dest and d.platforms[pa.from].kind ~= "pit" and d.platforms[pb.from].kind ~= "pit" then
       pa.dest, pb.dest = pb.dest, pa.dest
       if solvable(d) then
         K.say(site, { "pd-legendary-gates.drift", pa.letter, pb.letter })
         for _, pad in ipairs({ pa, pb }) do
+          -- Only the departure pad that was actually used is known. A swap
+          -- invalidates its old inscription, including labels from old saves.
+          pad.known = nil
+          mark(pad)
           K.circle(site, K.abs(site, pad.x + 1.5, pad.y + 1.5), 2, { 0.5, 0.7, 1, 0.5 }, 120, true)
         end
         return

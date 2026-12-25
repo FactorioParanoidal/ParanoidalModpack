@@ -203,6 +203,7 @@ end
 -- Recyclers (user decision 2026-11-02): every machine whose crafting categories are all recycling categories.
 M.no_mode_patterns = {
     "^rsc%-silo%-stage%d+$",
+    "^rsc%-silo%-stage%d+%-helion$",
     "^CW%-air%-filter%-machine%-%d+$",
     "^ground%-telescope$",
     "^space%-telescope%-uplink%-station$",

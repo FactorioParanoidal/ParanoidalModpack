@@ -41,7 +41,9 @@ local function vector_reach(v)
 end
 local reach = 0
 for _, proto in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "inserter" } })) do
-	local r = math.max(vector_reach(proto.inserter_pickup_position), vector_reach(proto.inserter_drop_position))
+	-- Only the drop target can be this machine. A distant pickup on the
+	-- opposite end must not inflate every starved machine's search area.
+	local r = vector_reach(proto.inserter_drop_position)
 	if proto.allow_custom_vectors then r = math.max(r, 3.5) end
 	r = r + math.max(proto.tile_width or 1, proto.tile_height or 1) / 2 + 0.5
 	if r > reach then reach = r end
@@ -299,11 +301,12 @@ function M.register_dolly()
 end
 
 function M.install()
-	for _, event in ipairs({ defines.events.on_built_entity, defines.events.on_robot_built_entity,
-		defines.events.on_space_platform_built_entity, defines.events.script_raised_built,
-		defines.events.script_raised_revive, defines.events.on_entity_cloned }) do
-		on(event, function(e) add(e.destination or e.entity) end)
-	end
+	local entities = require("controls.entity-events")
+	local filters = {}
+	for _, kind in ipairs(CRAFTER_TYPES) do filters[#filters + 1] = {filter = "type", type = kind} end
+	local function built(e) add(e.destination or e.entity) end
+	entities.built(built, filters)
+	entities.on(defines.events.on_entity_cloned, built, filters)
 	on(defines.events.script_raised_teleported, moved)
 	script.on_nth_tick(STEP, step)
 	-- Read-only numbers for tests and diagnostics.

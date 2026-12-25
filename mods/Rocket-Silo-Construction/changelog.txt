@@ -2,6 +2,8 @@
 Version: 2.0.7
 Date: 26. 09. 2025
   Changes:
+    - Paranoidal: add the Helion project. Track single-assembly work, progress and estimates separately from silo quotas. Carry quality, circuit wires and blueprint tuning through construction; restart newly placed later stages at excavation.
+    - Show remaining Helion deliveries on demand. Deduct finished and running cycles and matching inputs from the current stage only. Distinguish output, request and wiring stalls. Do not retire a paid site for a misplaced successor or restart an already registered reactor.
     - Drop the obsolete generic impact sound lookup from construction stages.
     - Removed two unused lookups from the window close handler.
     - Keep the original unlock if the site kit no longer supplies its first stage. Respect disabled area drills and separate the fixed excavation costs from the quartered donor bill.

@@ -46,7 +46,8 @@ local function rotate(entity, reverse)
 	local target = (entity.direction + (reverse and -step or step)) % 16
 	entity.direction = target
 	if entity.direction == target then return entity end
-	if not remote.interfaces["HeroTurretRedux"] then return nil end
+	local hero = remote.interfaces.HeroTurretRedux
+	if not (hero and hero.turn) then return nil end
 	-- Hero restores health and charge before publishing the replacement.
 	-- Do not overwrite damage or power changes made by build listeners.
 	return deploy.turn(entity, target, function(source, direction)

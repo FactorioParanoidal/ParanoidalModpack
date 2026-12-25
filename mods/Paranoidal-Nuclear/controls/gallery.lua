@@ -180,12 +180,22 @@ function G.refit(r,b)
     end
   end end
   local area={{r.x-18,r.y-14},{r.x+20,r.y+14}}
+  local moved={}
   for _,body in pairs(r.surface.find_entities_filtered{area=area,type='character'}) do
     local pos=body.position;local x,y=pos.x-r.x,pos.y-r.y
     local retired=math.abs(y)>11.5 and x>=-2.5 and x<1.5
     if retired or Hall.tile(math.floor(x),math.floor(y))==Hall.bed then
       local dest=r.surface.find_non_colliding_position(body.name,point(r,Hall.axis,y<0 and -10.5 or 10.5),1,.25,false)
-      if not dest or not body.teleport(dest) then return end
+      if not dest or not body.teleport(dest) then
+        -- No tiles changed. Undo earlier relocations in reverse order so a
+        -- later obstructed landing cannot strand the rest of the visitors.
+        for i=#moved,1,-1 do
+          local old=moved[i]
+          if old.body.valid and not old.body.teleport(old.position) then log('Helion: could not restore a visitor after a blocked refit') end
+        end
+        return
+      end
+      moved[#moved+1]={body=body,position=pos}
     end
   end
   G.sleep(r);r.surface.set_tiles(patch,false,false,false)

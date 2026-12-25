@@ -61,11 +61,11 @@ recipe.ingredients = {
     {type = "item", name = previous, amount = 2},
 }
 recipe.results = {{type = "item", name = name, amount = 1}}
+if recipe.main_product == previous then recipe.main_product = name end
 recipe.order = "03"
 recipe.icon, recipe.icon_size = nil, nil
 recipe.icons = table.deepcopy(entity.icons)
 
 data:extend({entity, item, recipe})
 source.next_upgrade = name
-technology.effects = technology.effects or {}
-table.insert(technology.effects, {type = "unlock-recipe", recipe = name})
+bobmods.lib.tech.add_recipe_unlock(technology.name, name)

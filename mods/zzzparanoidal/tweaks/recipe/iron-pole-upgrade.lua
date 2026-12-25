@@ -53,7 +53,7 @@ local function add_upgrade(name, source_name, target_name, order, extra_ingredie
         name = name,
         localised_name = {"recipe-name." .. name},
         categories = {"crafting"},
-        enabled = ordinary.enabled == true,
+        enabled = ordinary.enabled ~= false,
         energy_required = ordinary.energy_required or 0.5,
         allow_productivity = false,
         allow_intermediates = false, -- Require a ready source pole without affecting its ordinary consumers.
@@ -65,7 +65,7 @@ local function add_upgrade(name, source_name, target_name, order, extra_ingredie
         results = {{type = "item", name = target_name, amount = 1}},
     }})
 
-    local upgrade = {name = name, owners = {}}
+    local upgrade = {name = name}
     upgrades[#upgrades + 1] = upgrade
     by_recipe[ordinary.name] = upgrade
 end
@@ -83,20 +83,28 @@ add_upgrade("lighted-small-iron-electric-pole-to-lighted-medium-electric-pole",
 -- Discover both targets at this exact phase. Append once per technology, in
 -- upgrade order (not effect order), even when several owners share a list.
 if #upgrades == 0 then return end
+local private = require("__boblibrary__/private-list")
+local by_upgrade = {}
+for _, upgrade in ipairs(upgrades) do by_upgrade[upgrade.name] = upgrade end
 for _, technology in pairs(data.raw.technology) do
     local effects = technology.effects
     if effects then
+        local wanted
         for _, effect in ipairs(effects) do
-            local upgrade = effect.type == "unlock-recipe" and by_recipe[effect.recipe]
-            if upgrade and upgrade.last ~= technology then
-                upgrade.owners[#upgrade.owners + 1] = effects
-                upgrade.last = technology
+            if effect.type == "unlock-recipe" then
+                local upgrade = by_recipe[effect.recipe]
+                if upgrade then upgrade.owner, wanted = technology, true end
+                local existing = by_upgrade[effect.recipe]
+                if existing then existing.already = technology end
             end
         end
-    end
-end
-for _, upgrade in ipairs(upgrades) do
-    for _, effects in ipairs(upgrade.owners) do
-        effects[#effects + 1] = {type = "unlock-recipe", recipe = upgrade.name}
+        if wanted then
+            for _, upgrade in ipairs(upgrades) do
+                if upgrade.owner == technology and upgrade.already ~= technology then
+                    if technology.effects == effects then technology.effects = private(effects) end
+                    table.insert(technology.effects, {type = "unlock-recipe", recipe = upgrade.name})
+                end
+            end
+        end
     end
 end

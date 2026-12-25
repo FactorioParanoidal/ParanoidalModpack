@@ -70,10 +70,10 @@ data:extend({{
 }})
 
 -- Турели, предметы, рецепты --------------------------------------------------------------------------------
-local SNIPER_PATTERN = "^bob%-sniper%-turret%-(%d+)$"
+local copies = {}
+for tier = 1, TIERS do copies[SNIPER .. tier] = NAME .. tier end
 local function rename(name)
-	local tier = type(name) == "string" and name:match(SNIPER_PATTERN)
-	return tier and NAME .. tier or name
+	return copies[name] or name
 end
 
 for tier = 1, TIERS do
@@ -141,18 +141,23 @@ local unlocks, bonuses = 0, 0
 for _, tech in pairs(data.raw.technology) do
 	local effects = tech.effects
 	if effects then
-		for i = #effects, 1, -1 do
-			local effect = effects[i]
-			if effect.type == "unlock-recipe" and rename(effect.recipe) ~= effect.recipe then
-				table.insert(effects, i + 1, {type = "unlock-recipe", recipe = rename(effect.recipe)})
-				unlocks = unlocks + 1
-			elseif effect.type == "turret-attack" and rename(effect.turret_id) ~= effect.turret_id then
+		local expanded
+		for i, effect in ipairs(effects) do
+			local field = effect.type == "unlock-recipe" and "recipe" or effect.type == "turret-attack" and "turret_id"
+			local target = field and copies[effect[field]]
+			if target and not expanded then
+				expanded = {}
+				for j = 1, i - 1 do expanded[j] = effects[j] end
+			end
+			if expanded then expanded[#expanded + 1] = effect end
+			if target then
 				local copy = table.deepcopy(effect)
-				copy.turret_id = rename(effect.turret_id)
-				table.insert(effects, i + 1, copy)
-				bonuses = bonuses + 1
+				copy[field] = target
+				expanded[#expanded + 1] = copy
+				if field == "recipe" then unlocks = unlocks + 1 else bonuses = bonuses + 1 end
 			end
 		end
+		if expanded then tech.effects = expanded end
 	end
 end
 log("anti-air-turret: открытий рецептов " .. unlocks .. ", бонусов урона турели " .. bonuses)

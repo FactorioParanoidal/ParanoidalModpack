@@ -1,5 +1,5 @@
 -- Runtime of relic buildings (rewards of legendary ruins). Relics whose effect needs a script
--- are registered when built; the rest are plain prototypes (see prototypes/relics.lua).
+-- are registered when built; the rest are plain prototypes (see prototypes/legendary.lua).
 local F = require("legendary.feats")
 
 local R = {}
@@ -138,6 +138,7 @@ local function minelayer(r)
   r.cycles = (r.cycles or 0) + 1
   if not stock and r.cycles % 6 ~= 0 then return end
   local name, quality = stock and stock.name or "land-mine", stock and stock.quality
+  if not prototypes.entity[name] or prototypes.entity[name].type ~= "land-mine" then return end
   for _ = 1, 12 do
     local a, d = math.random() * 2 * math.pi, 5 + math.random() * 9
     local pos = { x = e.position.x + math.cos(a) * d, y = e.position.y + math.sin(a) * d }
@@ -322,12 +323,18 @@ end
 -- Star telescope: shows the owner force every legendary ruin of its surface.
 function R.telescope(entity, announce)
   local L = storage.legend
-  local count, new = 0, 0
+  local count, new, known_open, outstanding = 0, 0, 0, 0
   local force, surface = entity.force, entity.surface
   local index = surface.index
   for _, site in pairs(L.sites) do
-    if site.surface == index and site.state ~= "waiting" and site.state ~= "lost" then
+    if not site.parent and not site.forced and site.surface == index and site.state ~= "waiting"
+        and site.state ~= "lost" and not site.unavailable then
       count = count + 1
+      if announce and site.portal and site.found[force.index] then
+        if site.state == "dormant" then known_open = known_open + 1 end
+        local cargo = site.cargo
+        if cargo and cargo.teams[force.index] and cargo.pending and #cargo.pending > 0 then outstanding = outstanding + 1 end
+      end
       local tag = site.tags[force.index]
       local known = (tag and tag.valid) or (site.tag_wait and site.tag_wait[force.index])
       if not site.found[force.index] and not known then
@@ -341,7 +348,12 @@ function R.telescope(entity, announce)
       end
     end
   end
-  if announce or new > 0 then force.print({ "pd-legendary-relic.telescope", count }) end
+  if new > 0 then force.print({ "pd-legendary-relic.telescope", count })
+  elseif announce then
+    -- Keep the periodic sweep quiet. Installation with no new target still
+    -- gives the owner a useful reminder without charting any extra terrain.
+    force.print({ "pd-hall.scope-quiet", known_open, outstanding })
+  end
 end
 
 local HANDLERS = {
@@ -365,7 +377,12 @@ function R.on_tick(tick)
     else
       local interval = R.SCRIPTED[r.name]
       local handler = HANDLERS[r.name]
-      if handler and interval > 0 and (tick - r.born) % interval < 60 and tick ~= r.born then handler(r) end
+      -- A placement between sweeps is also in the modulo window at age
+      -- 1..59. It must not earn a free cycle (especially on repeated rebuilds).
+      if handler and interval > 0 then
+        local age = tick - r.born
+        if age >= interval and age % interval < 60 then handler(r) end
+      end
     end
   end
 end
@@ -441,22 +458,67 @@ end
 
 -- Time anchor: on death the character's belongings are pulled into the force's anchor.
 local CHARACTER_INVENTORIES = { "character_main", "character_guns", "character_ammo", "character_armor", "character_trash" }
+local function selected_anchor(player, surface_index)
+  local L = storage.legend
+  if not (L and L.relics) then return end
+  local anchors = of_force("pd-relic-time-anchor", player.force.index, nil)
+  local anchor = anchors[1]
+  for _, a in ipairs(anchors) do
+    if a.surface_index == surface_index then anchor = a; break end
+  end
+  return anchor, L.anchor_ready and L.anchor_ready[player.force.index] or 0
+end
+
+local function carried(char, free)
+  local stacks, first = 0, nil
+  for _, key in ipairs(CHARACTER_INVENTORIES) do
+    local inv = char.get_inventory(defines.inventory[key])
+    if inv then
+      for i = 1, #inv do
+        local item = inv[i]
+        if item.valid_for_read then
+          stacks = stacks + 1
+          if free and stacks > free and not first then
+            first = { "", "[item=" .. item.name .. "] ", item.prototype.localised_name, " × ", item.count,
+              " · ", item.quality.localised_name }
+          end
+        end
+      end
+    end
+  end
+  return stacks, first
+end
+
+-- Conservative, on demand only. No cloned blueprints/equipment, simulated
+-- transfers or reservations. Merging and matching filters can help at death.
+function R.anchor_summary(player, surface_index)
+  local char = player.character
+  if not (char and char.valid) then return end
+  local anchor, ready = selected_anchor(player, surface_index)
+  if not anchor then return end
+  if game.tick < ready then return { "pd-legendary-relic.anchor-charging", math.ceil((ready-game.tick)/3600) } end
+  local inv = anchor.get_inventory(defines.inventory.chest)
+  local free = inv.count_empty_stacks(false, false)
+  local n, first = carried(char, free)
+  local gps = string.format("[gps=%d,%d,%s]", math.floor(anchor.position.x), math.floor(anchor.position.y), anchor.surface.name)
+  return { "", { "pd-anchor.preview", gps, free, n }, first and { "pd-anchor.risk", first } or "" }
+end
+
+function R.anchor_command(command)
+  local p = command.player_index and game.get_player(command.player_index)
+  if p then p.print(R.anchor_summary(p, p.physical_surface_index) or { "pd-anchor.absent" }) end
+end
+
 function R.on_pre_player_died(player)
   local char = player.character
   if not (char and char.valid) then return end
   local L = storage.legend
-  if not (L and L.relics) then return end
-  local anchors = of_force("pd-relic-time-anchor", player.force.index, nil)
-  if #anchors == 0 then return end
+  local anchor, ready = selected_anchor(player, char.surface_index)
+  if not anchor then return end
   L.anchor_ready = L.anchor_ready or {}
-  local ready = L.anchor_ready[player.force.index] or 0
   if game.tick < ready then
     player.print({ "pd-legendary-relic.anchor-charging", math.ceil((ready - game.tick) / 3600) })
     return
-  end
-  local anchor = anchors[1]
-  for _, a in ipairs(anchors) do
-    if a.surface_index == char.surface_index then anchor = a break end
   end
   local store = anchor.get_inventory(defines.inventory.chest)
   local moved = 0
@@ -473,6 +535,11 @@ function R.on_pre_player_died(player)
       end
     end
   end
+  local remaining = carried(char)
+  if remaining > 0 then
+    L.anchor_left = L.anchor_left or {}
+    L.anchor_left[player.index] = { stacks = remaining, surface = char.surface_index, position = char.position }
+  end
   if moved > 0 then
     L.anchor_ready[player.force.index] = game.tick + 60 * 60 * 20
     F.player(player, "anchor", { member = "pd-relic-time-anchor" })
@@ -487,6 +554,16 @@ end
 function R.on_player_respawned(player)
   local char = player.character
   if not (char and char.valid) then return end
+  local L = storage.legend
+  local left = L and L.anchor_left and L.anchor_left[player.index]
+  if left then
+    L.anchor_left[player.index] = nil
+    local where = game.get_surface(left.surface)
+    if where then
+      local gps = string.format("[gps=%d,%d,%s]", math.floor(left.position.x), math.floor(left.position.y), where.name)
+      player.print({ "pd-anchor.left", left.stacks, gps })
+    end
+  end
   local bell = of_force("pd-relic-funeral-bell", player.force.index, char.surface_index)[1]
   if not bell then return end
   local dest = bell.surface.find_non_colliding_position(char.name, { x = bell.position.x, y = bell.position.y + 2 }, 8, 0.5)

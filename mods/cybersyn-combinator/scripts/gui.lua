@@ -3519,9 +3519,10 @@ end
 
 function cc_gui:register()
   flib_gui.add_handlers(handlers)
-  flib_gui.handle_events()
   script.on_event(defines.events.on_gui_opened, function(event) self:on_gui_opened(event) end)
   script.on_event(defines.events.on_gui_closed, function(event) self:on_gui_closed(event) end)
+  -- flib fills only unclaimed slots. Open/close belong to the window, not its tagged controls.
+  flib_gui.handle_events()
   script.on_event(constants.MOD_NAME .. "-toggle-menu",
     function(event) self:on_input_close(event --[[@as EventData.CustomInputEvent]]) end)
   script.on_event(constants.MOD_NAME .. "-confirm-gui",

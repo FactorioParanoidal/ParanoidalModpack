@@ -6,6 +6,7 @@ local S = require("legendary.site")
 local R = require("legendary.relics")
 local kinds = require("legendary.kinds")
 local F = require("legendary.feats")
+local G = require("legendary.panel")
 
 -- Late-bound site functions for the kinds (site.lua requires the kinds, so they cannot require it).
 K.solve = S.solve
@@ -17,6 +18,8 @@ K.fact = F.site
 local M = {}
 
 M.kinds = kinds
+M.panel = G
+M.anchor_command = R.anchor_command
 
 function M.on_init()
   S.state()
@@ -24,13 +27,23 @@ function M.on_init()
 end
 
 function M.on_configuration_changed()
-  S.state()
+  local L = S.state()
+  C.reset_cache()
   S.setup_force()
+  -- Never accept a stale item preview after a prototype change. An already
+  -- accepted cargo manifest or a player's completed run is not rerolled.
+  for _, site in pairs(L.sites) do
+    if site.failed_build then site.failed_build, site.unavailable = nil, nil end
+  end
+  if L.menus then
+    for id in pairs(L.menus) do G.changed({ player_index = id }) end
+  end
 end
 
 function M.on_tick(event)
   S.on_tick(event)
   R.on_tick(event.tick)
+  G.update(event.tick)
 end
 
 function M.on_chunk_generated(event, deleted_before) S.on_chunk_generated(event, deleted_before) end
@@ -81,12 +94,30 @@ end
 
 function M.on_pre_player_died(event)
   local player = game.get_player(event.player_index)
-  if player then R.on_pre_player_died(player) end
+  if not player then return end
+  local L = storage.legend
+  local home, _, inside = S.context(player)
+  if home and inside then
+    L.last_hall = L.last_hall or {}
+    L.last_hall[player.index] = home.id
+  end
+  R.on_pre_player_died(player)
 end
 
 function M.on_player_respawned(event)
   local player = game.get_player(event.player_index)
-  if player then R.on_player_respawned(player) end
+  if not player then return end
+  R.on_player_respawned(player)
+  local L = storage.legend
+  local id = L and L.last_hall and L.last_hall[player.index]
+  if not id then return end
+  L.last_hall[player.index] = nil
+  local home = L.sites[id]
+  local surface = home and home.state ~= "lost" and K.surface(home)
+  if surface then
+    local gps = string.format("[gps=%d,%d,%s]", math.floor(home.x), math.floor(home.y), surface.name)
+    player.print({ "pd-anchor.return", S.caption(home), gps })
+  end
 end
 
 function M.on_chunk_deleted(event) S.on_chunk_deleted(event) end

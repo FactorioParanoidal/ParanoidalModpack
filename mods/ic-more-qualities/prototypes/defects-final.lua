@@ -64,7 +64,8 @@ M.exempt_groups = {
         "bob-pollution-clean-processor", "bob-pollution-create-processor", "module-combining-case", "bob-module-case",
         "bob-module-circuit-board"}},
     {name = "equipment", equipment = true},
-    {name = "reactors", entity_types = {"reactor"}},
+    -- The Helion kit now places an RSC machine, but still builds a reactor.
+    {name = "reactors", entity_types = {"reactor"}, items = {"pnuc-helion"}},
     {name = "wind turbines", items = {"texugo-wind-turbine", "texugo-wind-turbine2", "texugo-wind-turbine3"}},
     {name = "vehicles", entity_types = {"car", "locomotive", "spider-vehicle"}},
     {name = "roboports", entity_types = {"roboport"}},

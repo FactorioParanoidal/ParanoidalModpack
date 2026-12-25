@@ -1,5 +1,6 @@
 local sites = require('sites')
 local path = require('construction-path')
+local records = require('site-copies')
 local format_number = require('util').format_number
 local frame_name = 'rsc_material_cost'
 
@@ -12,11 +13,26 @@ local function selected_variant(player)
     return sites.main
 end
 
--- A new build on the selected surface, not a quote for a partially paid repair.
--- Console/RCON have no cursor or surface and request the standard ground route.
-local function report(player)
-    local variant = selected_variant(player)
-    local surface = player and player.surface
+-- Only count the input actually held by this machine, at the recipe quality.
+-- A running craft has already removed its ingredients from those inventories.
+local function balance(entity, work, finished, expected)
+    local recipe, quality = entity.get_recipe()
+    if not recipe or recipe.name ~= expected then return end
+    local cycles = math.max(0, work - finished - (entity.is_crafting() and 1 or 0))
+    local input = entity.get_inventory(defines.inventory.crafter_input)
+    return function(ingredient)
+        local held = 0
+        if ingredient.type == 'fluid' then held = entity.get_fluid_count(ingredient.name)
+        elseif input then held = input.get_item_count{name = ingredient.name, quality = quality} end
+        return math.max(0, math.ceil(ingredient.amount * cycles - held))
+    end
+end
+
+-- The original command and RCON always quote a fresh build. The Nuclear
+-- shortcut opts into a snapshot of one real site, or a fresh ghost's plan.
+local function report(player, site, row)
+    local variant = site and sites.helion or selected_variant(player)
+    local surface = site and site.surface or player and player.surface
     local final = prototypes.entity[variant.final]
     if not final or not prototypes.entity[variant.machines[1]] or not prototypes.recipe[variant.recipe] then
         -- A disabled cargo/probe variant is not a request for a normal silo.
@@ -29,32 +45,51 @@ local function report(player)
             label = {'', icon, prototypes[kind][name].localised_name}}
     end
     local function heading(label) rows[#rows + 1] = {label = label} end
-    heading({'rsc-cost.building', final.localised_name})
+    heading({row and 'rsc-cost.delivery' or 'rsc-cost.building', final.localised_name})
     if surface then heading({'rsc-cost.surface', surface.name}) end
-    local stage = path.next_stage(surface, 1)
+    if site and not row then
+        heading({'rsc-cost.kit'})
+        add_material('item', variant.kit, 1)
+    end
+    local stage = row and row.stage or path.next_stage(surface, 1, variant)
     while stage <= 6 do
+        local current = row and stage == row.stage
         local recipe = prototypes.recipe[variant.recipes[stage]]
-        local work = path.work(stage)
+        local work = current and row.work_value or path.work(stage, variant)
         if not recipe or not prototypes.entity[variant.machines[stage]] or not work or work <= 0 then
             return {{label = {'rsc-cost.unavailable', stage}}}
         end
-        local ingredients = recipe.ingredients
-        heading({'rsc-cost.stage-work', stage, player and format_number(work) or tostring(work)})
-        if #ingredients == 0 then
-            rows[#rows + 1] = {label = {'rsc-cost.no-input'}, amount = '—'}
+        local ingredients, needed = recipe.ingredients
+        if current then
+            local done = math.min(work, site.products_finished)
+            needed = balance(site, work, done, variant.recipes[stage])
+            if not needed then return {{label = {'rsc-cost.unavailable', stage}}} end
+            local progress = math.min(100, math.floor(100 * (done + site.crafting_progress) / work))
+            heading({'rsc-cost.progress', stage, format_number(done), format_number(work), progress})
+            local output = site.get_output_inventory()
+            if output and not output.is_empty() then heading({'rsc-status.empty-output'})
+            elseif row.stalled then heading({type(row.stalled) == 'string' and row.stalled or 'rsc-status.waiting'}) end
         else
-            for _, ingredient in ipairs(ingredients) do
-                local kind, name = ingredient.type, ingredient.name
-                local amount = ingredient.amount * work
+            heading({'rsc-cost.stage-work', stage, player and format_number(work) or tostring(work)})
+        end
+        local before = #rows
+        for _, ingredient in ipairs(ingredients) do
+            local kind, name = ingredient.type, ingredient.name
+            local amount = needed and needed(ingredient) or ingredient.amount * work
+            if amount > 0 then
                 add_material(kind, name, amount)
                 local key = kind .. '/' .. name
                 if not totals[key] then order[#order + 1] = {kind, name, key} end
                 totals[key] = (totals[key] or 0) + amount
             end
         end
-        stage = path.next_stage(surface, stage + 1)
+        if #rows == before then
+            rows[#rows + 1] = {label = {#ingredients == 0 and 'rsc-cost.no-input' or 'rsc-cost.stocked'}, amount = '—'}
+        end
+        stage = path.next_stage(surface, stage + 1, variant)
     end
-    heading({'rsc-cost.total'})
+    if row and #order == 0 then heading({'rsc-cost.supplied'})
+    else heading({row and 'rsc-cost.remaining' or 'rsc-cost.total'}) end
     for _, item in ipairs(order) do add_material(item[1], item[2], totals[item[3]]) end
     return rows
 end
@@ -103,6 +138,25 @@ local function show(player, rows)
     player.opened = frame
 end
 
+local function open_helion_site(index)
+    local player = game.get_player(index)
+    if not (player and player.valid) then return false end
+    local entity = player.selected
+    if not entity and player.opened_gui_type == defines.gui_type.entity then entity = player.opened end
+    if not (entity and entity.valid and entity.force == player.force) then return false end
+    local ghost = entity.type == 'entity-ghost'
+    local name = ghost and entity.ghost_name or entity.name
+    if sites.lookup(name) ~= sites.helion and not (ghost and name == sites.helion.final) then return false end
+    local row = not ghost and records.record(entity)
+    if not ghost and (not row or row.entry or row.unpaid or row.transfer or row.busy) then
+        local reason = row and (row.transfer and 'rsc-copy.reserved' or row.unpaid and 'rsc-copy.pending')
+        player.print({reason or 'rsc-status.waiting'})
+    else
+        show(player, report(player, entity, row))
+    end
+    return true
+end
+
 commands.add_command('rsc-totalcost', {'rsc-cost.help'}, function(event)
     local player = event.player_index and game.get_player(event.player_index)
     if event.player_index and not player then return end
@@ -144,3 +198,5 @@ script.on_event({defines.events.on_player_display_resolution_changed, defines.ev
     local frame = player.gui.screen[frame_name]
     if frame then adjust(player, frame); frame.force_auto_center() end
 end)
+
+return {open_helion_site = open_helion_site}

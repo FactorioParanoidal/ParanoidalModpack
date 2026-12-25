@@ -2,6 +2,7 @@
 Version: 2.8.3
 Date: 2026-06-28
   Changes:
+    - Register the editor's open and close handlers before flib fills the other GUI events, avoiding two overwritten registrations.
     - Isolate machine paste lists, donor artwork and research unlocks. Inherit the active fast replacement group and use typed Nullius ingredients and categories.
     - Paranoidal: selecting a new output opens a local draft; only confirmation writes its value. Use the last edited field, distinguish an incomplete expression from zero and keep refused edits open. Reject stale section, count, mask and description edits.
     - Stage recipe requests before removing the old item sections. An empty machine or a ghost without a live crafting speed is not an instruction to erase requests.

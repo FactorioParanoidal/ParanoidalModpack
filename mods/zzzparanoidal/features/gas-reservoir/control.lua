@@ -1,4 +1,5 @@
 local config = require("features.gas-reservoir.shared")
+local on_blueprint = require("controls.blueprint-tags")
 local M = {}
 local events = defines.events
 local locale = "paranoidal-gas-reservoir."
@@ -198,17 +199,10 @@ function M.on_built(event)
 	if gas ~= nil then configure_from_event(entity, gas, event.player_index) end
 end
 
-function M.on_blueprint(event)
-	local blueprint = event.stack
-	if not (blueprint and blueprint.valid and blueprint.valid_for_read and blueprint.is_blueprint) then
-		blueprint = event.record
-	end
-	if not (blueprint and blueprint.valid) then return end
-	for index, entity in pairs(event.mapping.get()) do
-		if tank(entity) then
-			local gas = configured_gas(entity)
-			blueprint.set_blueprint_entity_tag(index, config.tag, gas)
-		end
+local function write_blueprint(blueprint, index, entity)
+	if tank(entity) then
+		local gas = configured_gas(entity)
+		blueprint.set_blueprint_entity_tag(index, config.tag, gas)
 	end
 end
 
@@ -229,7 +223,8 @@ local function on(event, handler, filters)
 	end
 end
 
-function M.install()
+function M.install(on_entity)
+	on_entity = on_entity or on -- standalone installation without the pack dispatcher
 	local filters = {}
 	for _, name in ipairs(tank_names) do
 		filters[#filters + 1] = {filter = "name", name = name}
@@ -237,9 +232,9 @@ function M.install()
 	end
 	for _, event in ipairs({events.on_built_entity, events.on_robot_built_entity, events.on_space_platform_built_entity,
 		events.script_raised_built, events.script_raised_revive}) do
-		on(event, M.on_built, filters)
+		on_entity(event, M.on_built, filters)
 	end
-	on(events.on_entity_cloned, function(e)
+	on_entity(events.on_entity_cloned, function(e)
 		if not tank(e.destination) then return end
 		if tank(e.source) then
 			local gas = configured_gas(e.source)
@@ -259,7 +254,7 @@ function M.install()
 	end)
 	on(events.on_gui_elem_changed, M.on_pick)
 	on(events.on_player_flushed_fluid, on_flushed)
-	on(events.on_player_setup_blueprint, M.on_blueprint)
+	on_blueprint(on, write_blueprint)
 	on(events.on_blueprint_settings_pasted, function(e)
 		local entity = e.entity
 		if not tank(entity) then return end

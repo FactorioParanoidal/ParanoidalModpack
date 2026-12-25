@@ -46,8 +46,12 @@ end
 -- site, else the forces that found it.
 local function site_forces(site, player)
   local out, seen = {}, {}
+  -- Changing force in the room is not an entry. Use the same participants
+  -- as the manifest; the fallback below also covers a delayed kill or strike.
+  local teams = site.parent and site.cargo and site.cargo.teams
+  if teams and not next(teams) then teams = nil end
   local function add(force)
-    if playable(force) and not seen[force.index] then
+    if playable(force) and (not teams or teams[force.index]) and not seen[force.index] then
       seen[force.index] = true
       out[#out + 1] = force
     end
@@ -57,7 +61,7 @@ local function site_forces(site, player)
     for _, p in ipairs(K.players(site, C.AWAKE_MARGIN)) do add(p.player.force) end
   end
   if #out == 0 then
-    for force_index in pairs(site.found or {}) do add(game.forces[force_index]) end
+    for force_index in pairs(teams or site.found or {}) do add(game.forces[force_index]) end
   end
   return out
 end

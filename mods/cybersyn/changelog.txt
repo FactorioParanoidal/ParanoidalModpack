@@ -2,6 +2,7 @@
 Version: 2.2.2
 Date: 2026-10-29
   Changes:
+    - Skip repeated train scans for equivalent providers when no train passes the requester's layout check. Keep dispatch order and rejection counts unchanged.
     - Compute the train status locale key once per item row for the caption and tooltip.
     - Removed an unused station scan helper, unused local bindings in the planner, layout, manager and GUI styles, and the superseded LTN Manager shortcut assets and helper.
     - Removed unused network, item-order and array helpers and unused signal and rejection constants. Kept the custom train status range, diagnostic codes and remote APIs.

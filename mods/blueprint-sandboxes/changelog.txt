@@ -7,6 +7,7 @@ Date: 2025-11-25
   Optimizations:
     - Clear an empty inventory snapshot in one operation; nonempty inventories still copy the actual stacks.
   Compatibility:
+    - Tell True Nukes when full isolation temporarily enabled cheat mode. Resolve lab actions inside nested Factorissimo rooms by position.
     - Paranoidal: the optional dependency and the Factorissimo tip check follow the rename of factorissimo-2-notnotmelon to Paranoidal-factorissimo-4.
   Changes:
     - Removed the unused stack debug module and the obsolete lab force transfer helper. Keep the character controller check for restoring the player.

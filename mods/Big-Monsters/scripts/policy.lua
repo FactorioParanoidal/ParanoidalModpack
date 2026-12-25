@@ -58,13 +58,20 @@ local function roll(chance)
   return math.random(100) <= chance
 end
 
+-- A saved 0.20 is legal but cannot opt an old map out of the safety floor.
+-- Check the actual surface evolution, not a planetary difficulty bonus.
+function policy.soldiers_allowed(evo)
+  return evo >= math.max(0.30, storage.chances.soldiers.min_evo)
+end
+
 function policy.pick(surface, exclude)
   local base = get_evo_here(surface)
   local planet = surface.planet
   local extra = planet and planet.name ~= 'nauvis' and in_list(storage.allowed_planets, planet.name)
   for _, event in ipairs(events) do
     local id = event.id
-    if supported[id] and not (exclude and exclude[id]) then
+    if supported[id] and not (exclude and exclude[id])
+        and (id ~= 'soldiers' or (not storage.bm_operation and policy.soldiers_allowed(base))) then
       local rule = storage.chances[id]
       local evo = base + (extra and rule.evo_adjust_in_planet or 0)
       -- Roll before the upper bound as in the original event sequence.
