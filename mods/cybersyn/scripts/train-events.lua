@@ -5,6 +5,7 @@ local analytics = require("scripts.analytics")
 local stats = require("scripts.stats")
 local cleanup = require("scripts.train-cleanup")
 local orders = require("scripts.delivery-orders")
+local remove_and_lock_train = require("scripts.layout").remove_and_lock_train
 local diag = require("scripts.diag")
 
 local NO_FLUIDS = {}
@@ -139,6 +140,7 @@ function on_failed_delivery(map_data, train_id, train, cause)
 	train.r_station_id = nil
 	train.p_station_id = nil
 	train.manifest = nil
+	train.at_delivery_stop, train.stuck_departure = nil, nil
 	interface_raise_train_failed_delivery(train_id, is_p_in_progress, p_station_id, is_r_in_progress, r_station_id,
 		manifest)
 end
@@ -205,7 +207,7 @@ function add_available_train_to_depot(map_data, mod_settings, train_id, train, d
 		if replacement and replacement ~= previous_id and replacement ~= train_id then return end
 	end
 	if train.is_available or train.depot_id then remove_available_train(map_data, train_id, train) end
-	train.skip_path_checks_until, train.stuck_departure = nil, nil
+	train.skip_path_checks_until, train.stuck_departure, train.at_delivery_stop = nil, nil, nil
 	local comb = depot.entity_comb
 	if comb.valid then
 		stats.train_networks_changed(train, -1)
@@ -458,6 +460,19 @@ end
 ---@param train_id uint
 ---@param train Train
 local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
+	-- The rail order arms the outputs, but only the named visit can finish the leg.
+	-- A silent removal can invalidate the stop before on_object_destroyed runs.
+	if train.at_delivery_stop == false then return end
+	train.at_delivery_stop, train.stuck_departure = nil, nil
+	local status = train.status
+	if status == STATUS_P or status == STATUS_R then
+		local id = status == STATUS_P and train.p_station_id or train.r_station_id
+		local station = map_data.stations[id]
+		if station and not station.entity_stop.valid then return on_station_broken(map_data, id, station) end
+	elseif status == STATUS_F then
+		local refueler = map_data.refuelers[train.refueler_id]
+		if refueler and not refueler.entity_stop.valid then return on_refueler_broken(map_data, train.refueler_id, refueler) end
+	end
 	if train.status == STATUS_P then
 		train.status = STATUS_TO_R
 		local p_station = map_data.stations[train.p_station_id]
@@ -471,13 +486,9 @@ local function on_train_leaves_stop(map_data, mod_settings, train_id, train)
 		cleanup.restore_wagons(train)
 		train.provider_fluid_reserve, train.provider_locked_slots = nil, nil
 		local r_station = map_data.stations[train.r_station_id]
-		if not r_station then
+		if not r_station or not r_station.entity_stop.valid then
 			-- Requester station removed, delivery cannot continue
-			remove_train(map_data, train_id, train)
-			if map_data.trains[train_id] or not train.entity.valid then return end
-			lock_train(train.entity)
-			if train.entity.valid then send_alert_station_of_train_broken(map_data, train.entity) end
-			return
+			return remove_and_lock_train(map_data, train_id, train, send_alert_station_of_train_broken)
 		end
 		color_train_by_stop(train.entity, r_station.entity_stop)
 		-- Record phase: left provider (loading complete)
@@ -586,16 +597,26 @@ end
 ---exactly from the insert event to the removal event, while `current` still points at the record being left when the
 ---insert event fires, so the current record alone would read false for the whole interrupt (measured on 2.1.23).
 ---@param entity LuaTrain
----@return boolean
-function train_in_interrupt(entity)
+---@return boolean in_interrupt
+---@return boolean empty
+local function schedule_flags(entity)
 	local schedule = entity.get_schedule()
 	local count = schedule.get_record_count()
-	if count == 0 then return false end
 	for i = 1, count do
 		local record = schedule.get_record({ schedule_index = i })
-		if record and record.created_by_interrupt then return true end
+		if record and record.created_by_interrupt then return true, false end
 	end
-	return false
+	return false, count == 0
+end
+
+function train_in_interrupt(entity)
+	return (schedule_flags(entity))
+end
+
+local function lost_route(entity, train)
+	return (train.manifest or train.refueler_id)
+		and (entity.state == defines.train_state.no_schedule or entity.manual_mode)
+		and entity.get_schedule().get_record_count() == 0
 end
 
 ---Schedule changes made while the mod was not loaded raised no event, so every cached flag is recomputed.
@@ -616,7 +637,16 @@ function on_train_schedule_changed(event)
 	if not (train_e and train_e.valid) then return end
 	local train = storage.trains[train_e.id]
 	if train then
-		train.in_interrupt = train_in_interrupt(train_e)
+		local interrupted, empty = schedule_flags(train_e)
+		train.in_interrupt = interrupted
+		-- Clearing an already manual train need not change its state. A route
+		-- replacement can also be briefly empty, so wait for the settled train.
+		if empty and (train.manifest or train.refueler_id) and not train.removing
+			and not train.dispatching and not train.se_is_being_teleported then
+			local pending = storage.pending_depot_arrivals or {}
+			storage.pending_depot_arrivals = pending
+			pending[train_e.id] = { entity = train_e, tick = game.tick, owner = train }
+		end
 		-- Script writes (Cybersyn's own, interrupts) carry no player; only a player's edit goes to the log.
 		local player_index = event.player_index
 		if player_index then
@@ -655,11 +685,18 @@ function flush_pending_depot_arrivals()
 	if not pending then return end
 	storage.pending_depot_arrivals = nil
 	for id, entry in pairs(pending) do
-		local entity = entry.entity
-		if not storage.trains[id] and entity.valid and entity.id == id then
+		-- A depot candidate has no owner. An empty-route check belongs only
+		-- to the exact registration that received the edit, never its successor.
+		local entity, owner = entry.entity, entry.owner
+		if storage.trains[id] == owner and entity.valid and entity.id == id then
 			if entry.tick >= game.tick then
 				storage.pending_depot_arrivals = storage.pending_depot_arrivals or {}
 				storage.pending_depot_arrivals[id] = entry
+			elseif owner then
+				if owner.entity == entity and not owner.removing and not owner.dispatching
+					and not owner.se_is_being_teleported and lost_route(entity, owner) then
+					validate_train_base_schedule(storage, id, owner)
+				end
 			elseif not entity.manual_mode and entity.state == defines.train_state.wait_station then
 				local stop, stock = entity.station, get_any_train_entity(entity)
 				local depot = stop and stop.valid and storage.depots[stop.unit_number]
@@ -669,6 +706,48 @@ function flush_pending_depot_arrivals()
 				end
 			end
 		end
+	end
+end
+
+-- A rail waypoint normally arms the combinators before the named visit.
+-- An ID-tagged trip can also arrive without that waypoint. Never count an
+-- arrival at a namesake as the reserved stop, or consume an interrupt.
+local function delivery_arrival(map_data, train_id, train, stop)
+	local status = train.status
+	local id, phase
+	if status == STATUS_TO_P or status == STATUS_P then id, phase = train.p_station_id, STATUS_P
+	elseif status == STATUS_TO_R or status == STATUS_R then id, phase = train.r_station_id, STATUS_R
+	elseif status == STATUS_TO_F or status == STATUS_F then id, phase = train.refueler_id, STATUS_F
+	else return end
+	if status == phase then train.at_delivery_stop = false end
+	local target = (phase == STATUS_F and map_data.refuelers or map_data.stations)[id]
+	if not target or target.removing or not target.entity_stop.valid then return end
+	local entity = train.entity
+	local schedule = entity.get_schedule()
+	if schedule.get_record_count() == 0 then return end
+	local record = schedule.get_record({ schedule_index = schedule.current })
+	if not record or record.created_by_interrupt or not record.temporary or record.station ~= stop.backer_name then return end
+	local marker = find_next_cybersyn_stop({record}, {})
+	if marker and (marker.stop_type ~= phase or marker.stop_id ~= id) then return end
+	if not marker and (status ~= phase or record.station ~= target.entity_stop.backer_name) then return end
+	if stop ~= target.entity_stop then
+		if mod_settings.react_to_train_at_incorrect_station then
+			remove_and_lock_train(map_data, train_id, train, send_alert_train_at_incorrect_station)
+		end
+		return true
+	end
+	local stock = get_any_train_entity(entity)
+	if not stock or stock.force ~= stop.force then return true end
+	if status == phase then
+		train.at_delivery_stop = true
+	elseif phase == STATUS_F then
+		if target.entity_comb.valid then
+			train.at_delivery_stop = true
+			on_train_arrives_refueler(map_data, target, train_id, train)
+		end
+	elseif target.entity_comb1.valid and (not target.entity_comb2 or target.entity_comb2.valid) then
+		train.at_delivery_stop = true
+		on_train_arrives_station(map_data, target, train_id, train)
 	end
 end
 
@@ -700,11 +779,25 @@ function on_train_changed(event)
 	process_active_alerts(map_data, train_id)
 	if not train_e.valid then return end
 
+	-- An empty route cannot carry a booking to the next stop. Only a departure
+	-- from the actual requester completes a delivery; a rail waypoint never does.
+	if cybersyn_train and lost_route(train_e, cybersyn_train) then
+		if cybersyn_train.status == STATUS_R and cybersyn_train.at_delivery_stop ~= false
+			and (event.old_state == defines.train_state.wait_station or cybersyn_train.stuck_departure) then
+			on_train_leaves_stop(map_data, mod_settings, train_id, cybersyn_train)
+		else
+			validate_train_base_schedule(map_data, train_id, cybersyn_train)
+		end
+		return
+	end
+
 	if train_e.state == defines.train_state.wait_station then
 		local stop = train_e.station
 		if stop and stop.valid and stop.type == "train-stop" then
-			-- Any named stop may divert a train by priority. Only a registered
-			-- depot below can take ownership of the arriving train.
+			local current = map_data.trains[train_id]
+			if current and current == cybersyn_train and delivery_arrival(map_data, train_id, current, stop) then return end
+			if not train_e.valid or not stop.valid then return end
+			-- Only a registered depot can take ownership of the arriving train.
 			local id = stop.unit_number --[[@as uint]]
 			local depot = map_data.depots[id]
 			if depot then
@@ -757,14 +850,15 @@ function on_train_changed(event)
 							is_station = false
 						end
 						local stock = get_any_train_entity(train_e)
-						if id and station and station.entity_stop.valid and station.entity_stop.connected_rail == rail
-							and stock and station.entity_stop.force == stock.force
-							and station.entity_stop.connected_rail_direction == record.rail_direction then
+						if id and station and orders.points_at(record, station.entity_stop)
+							and stock and station.entity_stop.force == stock.force then
 							if is_station then
 								if station.entity_comb1.valid and (not station.entity_comb2 or station.entity_comb2.valid) then
+									train.at_delivery_stop = false
 									on_train_arrives_station(map_data, station, train_id, train)
 								end
 							elseif station.entity_comb.valid then
+								train.at_delivery_stop = false
 								on_train_arrives_refueler(map_data, station, train_id, train)
 							end
 						elseif is_station ~= nil then -- STATUS_TO_(P|R|F) but station is gone
@@ -775,15 +869,8 @@ function on_train_changed(event)
 								-- If the train waits here too long, the standard 'stuck train' timeout will still trigger.
 								return
 							end
-							remove_train(map_data, train_id, train)
-							if not train_e.valid or map_data.trains[train_id] then return end
-							lock_train(train_e)
-							if not train_e.valid then return end
-							if is_station then
-								send_alert_station_of_train_broken(map_data, train_e)
-							else
-								send_alert_refueler_of_train_broken(map_data, train_e)
-							end
+							local alert = is_station and send_alert_station_of_train_broken or send_alert_refueler_of_train_broken
+							remove_and_lock_train(map_data, train_id, train, alert)
 						end
 					end
 				end
@@ -791,9 +878,10 @@ function on_train_changed(event)
 		end
 	elseif event.old_state == defines.train_state.wait_station then
 		local train = map_data.trains[train_id]
-		if train then
+		if train and train.at_delivery_stop ~= false then
 			local path = train_e.path
-			if path and path.total_distance > 4 then
+			-- Keep the old distance heuristic for saves already at a stop and for non-delivery waits.
+			if path and (train.at_delivery_stop or path.total_distance > 4) then
 				-- Check if train has been misdirected along a long rail path due to
 				-- the priority of the station at the end.
 				local last_rail = path.rails[#path.rails]
@@ -801,10 +889,7 @@ function on_train_changed(event)
 						(last_rail.get_rail_segment_stop(defines.rail_direction.front) or last_rail.get_rail_segment_stop(defines.rail_direction.back))
 				if to_stop and to_stop.train_stop_priority ~= 50 then
 					send_alert_station_non_default_priority(to_stop)
-					-- Fallthrough: still executing normal cybersyn behavior here even
-					-- though it will probably cause a wrong delivery. (This may be
-					-- a case where we want to lock the train or give it an invalid
-					-- schedule as is done elsewhere in the code.)
+					-- The actual destination is checked on arrival, not inferred from priority.
 				end
 
 				on_train_leaves_stop(map_data, mod_settings, train_id, train)
@@ -821,8 +906,9 @@ function on_train_changed(event)
 	elseif event.old_state == defines.train_state.no_path or event.old_state == defines.train_state.destination_full then
 		local train = map_data.trains[train_id]
 		if train and train.stuck_departure then
-			if train_e.state == defines.train_state.on_the_path or train_e.state == defines.train_state.manual_control then
-				-- finish delayed cleanup
+			if train_e.state == defines.train_state.on_the_path or train_e.state == defines.train_state.manual_control
+				or (train_e.state == defines.train_state.no_schedule and train_e.get_schedule().get_record_count() == 0) then
+				-- Match the immediate departure path when the schedule is cleared while blocked.
 				train.stuck_departure = nil
 				on_train_leaves_stop(map_data, mod_settings, train_id, train)
 			end

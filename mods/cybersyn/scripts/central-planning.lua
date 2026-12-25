@@ -203,16 +203,19 @@ end
 ---@param train Train
 ---@return boolean base_schedule_valid
 function validate_train_base_schedule(map_data, train_id, train)
-	local schedule = train.entity.get_schedule()
-	if orders.has_base(schedule) then return true end
+	local entity = train.entity
+	if orders.has_base(entity.get_schedule()) then return true end
 
-	local group = schedule.group
 	remove_train(map_data, train_id, train)
-	if not train.entity.valid then return false end
+	-- A failure or removal listener can register this train again or repair its base.
+	if map_data.trains[train_id] or not entity.valid then return false end
+	local schedule = entity.get_schedule()
+	if orders.has_base(schedule) then return false end
+	local group = schedule.group
 	if group and group ~= "" then
-		send_alert_train_group_base_schedule_broken(map_data, train.entity, group)
+		send_alert_train_group_base_schedule_broken(map_data, entity, group)
 	else
-		send_alert_train_base_schedule_broken(map_data, train.entity)
+		send_alert_train_base_schedule_broken(map_data, entity)
 	end
 	return false
 end
@@ -1227,11 +1230,11 @@ local function read_settings(t, signals, is_each, primary)
 					if primary then t.locked_slots = max(item_count, 0) end
 				elseif item_name == RESERVED_FLUID_CAPACITY then
 					t.reserved_fluid_capacity = max(item_count, 0)
-				elseif is_each then
+				elseif is_each and item_name ~= NETWORK_EACH then
 					t.network_mask[item_name] = item_count
 				end
 			end
-			if item_name == network_name then
+			if not is_each and item_name == network_name then
 				t.network_mask = item_count
 			end
 		end
@@ -1616,7 +1619,7 @@ function tick_init(map_data, mod_settings)
 			local station = map_data.stations[id]
 			if station then
 				local pre = station.allows_all_trains
-				if station.entity_comb1.valid then
+				if station.entity_stop.valid and station.entity_comb1.valid then
 					set_station_from_comb(station)
 					if station.allows_all_trains ~= pre then
 						update_stop_if_auto(map_data, station, true)

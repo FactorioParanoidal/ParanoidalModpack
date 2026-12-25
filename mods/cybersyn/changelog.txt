@@ -2,6 +2,13 @@
 Version: 2.2.2
 Date: 2026-10-29
   Changes:
+    - Keep each-network masks as tables and exclude controller signals. Refresh parked train masks, priority and depot flags on the existing combinator poll without changing active trips.
+    - Release reservations after silent destruction of registered stops. A replacement stop can reclaim controllers attached to an invalid stop.
+    - Preserve replacement routes and controller bindings made by removal listeners. Do not report a broken schedule after a listener restores the base.
+    - Release delivery and refuelling reservations when a train loses its entire route, including while blocked or already in manual mode. Recheck schedule-only edits on the next tick so a replacement route survives.
+    - Count a completed delivery only on departure from the requester, not its rail waypoint.
+    - Arm outputs at the rail waypoint but wait for the named stop before completing the leg, even after a diversion or blocked path. Accept ID-tagged arrivals without a waypoint and reject a namesake without overwriting a listener's replacement route.
+    - Fixed dual_pairs skipping a false key and passing it to the second table as an invalid cursor.
     - Skip repeated train scans for equivalent providers when no train passes the requester's layout check. Keep dispatch order and rejection counts unchanged.
     - Compute the train status locale key once per item row for the caption and tooltip.
     - Removed an unused station scan helper, unused local bindings in the planner, layout, manager and GUI styles, and the superseded LTN Manager shortcut assets and helper.

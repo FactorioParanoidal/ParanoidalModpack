@@ -9,7 +9,10 @@ local stats = require("scripts.stats")
 local lint = require("scripts.lint")
 local network_status = require("scripts.network-status")
 local rail_layout = require("scripts.rail-layout-invalidation")
-local refresh_rail_stop = require("scripts.layout").refresh_rail_stop
+local layout = require("scripts.layout")
+local refresh_rail_stop = layout.refresh_rail_stop
+local remove_and_lock_train = layout.remove_and_lock_train
+local compare = require("util").table.compare
 
 -- Ticks between chunks of the Refresh allow-lists job and confirm-button expiry checks, whatever the manager's
 -- update rate (updates at 0 too).
@@ -29,6 +32,7 @@ local function on_depot_built(map_data, stop, comb)
 	}
 	local depot_id = stop.unit_number --[[@as uint]]
 	map_data.depots[depot_id] = depot
+	script.register_on_object_destroyed(stop)
 	interface_raise_depot_created(depot_id)
 	lint.on_depot_changed(stop)
 end
@@ -72,10 +76,7 @@ function on_depot_broken(map_data, depot_id, depot)
 								if not returning() then goto continue end
 								if count ~= 1 or not stop.valid or map_data.depots[new_depot_id] ~= destination
 									or destination.removing or not destination.entity_comb.valid then
-									remove_train(map_data, train_id, train)
-									if not entity.valid or map_data.trains[train_id] then goto continue end
-									lock_train(entity)
-									if entity.valid then send_alert_depot_of_train_broken(map_data, entity) end
+									remove_and_lock_train(map_data, train_id, train, send_alert_depot_of_train_broken)
 									goto continue
 								end
 								if not train.in_interrupt then schedule.go_to_station(index) end
@@ -91,11 +92,7 @@ function on_depot_broken(map_data, depot_id, depot)
 			if train.se_is_being_teleported then
 				train.se_awaiting_removal = true
 			else
-				remove_train(map_data, train_id, train)
-				if not map_data.trains[train_id] and train.entity and train.entity.valid then
-					lock_train(train.entity)
-					if train.entity.valid then send_alert_depot_of_train_broken(map_data, train.entity) end
-				end
+				remove_and_lock_train(map_data, train_id, train, send_alert_depot_of_train_broken)
 			end
 		end
 		::continue::
@@ -125,6 +122,7 @@ local function on_refueler_built(map_data, stop, comb)
 	}
 	local id = stop.unit_number --[[@as uint]]
 	map_data.refuelers[id] = refueler
+	script.register_on_object_destroyed(stop)
 	set_refueler_from_comb(map_data, mod_settings, id, refueler)
 	update_stop_if_auto(map_data, refueler, false)
 	interface_raise_refueler_created(id)
@@ -141,11 +139,7 @@ function on_refueler_broken(map_data, refueler_id, refueler)
 			local is_f = train.refueler_id == refueler_id
 			if is_f then
 				if not train.se_is_being_teleported then
-					remove_train(map_data, train_id, train)
-					if not map_data.trains[train_id] and train.entity and train.entity.valid then
-						lock_train(train.entity)
-						if train.entity.valid then send_alert_refueler_of_train_broken(map_data, train.entity) end
-					end
+					remove_and_lock_train(map_data, train_id, train, send_alert_refueler_of_train_broken)
 				else
 					train.se_awaiting_removal = true
 				end
@@ -213,6 +207,7 @@ local function on_station_built(map_data, stop, comb1, comb2, secondary_inv_comb
 	local id = stop.unit_number --[[@as uint]]
 
 	map_data.stations[id] = station
+	script.register_on_object_destroyed(stop)
 	map_data.warmup_station_cycles[id] = 0
 	-- Inventory combinators adopted from a removed station may still show its red I; the new record has no failures.
 	for unit in pairs(station.secondary_inv_combs) do
@@ -240,11 +235,7 @@ function on_station_broken(map_data, station_id, station)
 				if (is_p and is_p_in_progress) or (is_r and is_r_in_progress) then
 					--train is attempting delivery to a stop that was destroyed, stop it
 					if not train.se_is_being_teleported then
-						remove_train(map_data, train_id, train)
-						if not map_data.trains[train_id] and train.entity and train.entity.valid then
-							lock_train(train.entity)
-							if train.entity.valid then send_alert_station_of_train_broken(map_data, train.entity) end
-						end
+						remove_and_lock_train(map_data, train_id, train, send_alert_station_of_train_broken)
 					else
 						train.se_awaiting_removal = true
 					end
@@ -416,11 +407,17 @@ local function on_combinator_built(map_data, comb, tags)
 		local station = map_data.stations[id]
 		local depot = map_data.depots[id]
 		local refueler = map_data.refuelers[id]
+		-- Retiring the previous role raises events that can replace either owner.
+		local function can_claim_stop()
+			return stop.valid and comb.valid and map_data.to_stop[unit_number] == stop
+				and map_data.to_output[unit_number] == out and not map_data.stations[id]
+				and not map_data.depots[id] and not map_data.refuelers[id]
+		end
 		if op == MODE_DEPOT then
 			if refueler then
 				on_refueler_broken(map_data, id, refueler)
 			end
-			if not station and not depot then
+			if can_claim_stop() then
 				on_depot_built(map_data, stop, comb)
 			end
 		elseif op == MODE_REFUELER then
@@ -445,7 +442,7 @@ local function on_combinator_built(map_data, comb, tags)
 			if depot then
 				on_depot_broken(map_data, id, depot)
 			end
-			if not station then
+			if can_claim_stop() then
 				local comb2 = search_for_station_combinators(map_data, stop, MODE_SECONDARY_IO, comb)
 
 				local secondary_inv_combs = search_for_station_combinators(map_data, stop, MODE_SECONDARY_INVENTORY, comb, true)
@@ -567,11 +564,12 @@ function on_combinator_broken(map_data, comb, skip_gui_events)
 	if out and out.valid then
 		out.destroy()
 	end
+	if map_data.to_output[comb_id] ~= out then return end
 	map_data.to_comb[comb_id] = nil
 	map_data.to_output[comb_id] = nil
 	map_data.to_stop[comb_id] = nil
 	map_data.to_comb_params[comb_id] = nil
-	lint.on_combinator_removed(comb)
+	if comb.valid then lint.on_combinator_removed(comb) end
 end
 
 ---@param map_data MapData
@@ -588,6 +586,30 @@ function on_combinator_ghost_broken(map_data, comb, skip_gui_events)
 	map_data.to_comb[comb_id] = nil
 	map_data.to_comb_params[comb_id] = nil
 	lint.on_ghost_changed(comb, true)
+end
+
+-- A parked train snapshots the depot settings. A wire change need not change
+-- the combinator parameters. Reindex only when network membership changes.
+local function refresh_depot_train(map_data, id, depot, params)
+	local train_id = depot.available_train_id
+	if not train_id then return end
+	local train = map_data.trains[train_id]
+	if not train or train.status ~= STATUS_D or train.depot_id ~= id then
+		depot.available_train_id = nil
+		return
+	end
+	if train.removing or train.dispatching or train.manifest or train.refueler_id or train.in_interrupt
+		or train.se_is_being_teleported or not train.entity.valid or train.entity.station ~= depot.entity_stop then return end
+	local name, mask, priority = read_refueler_network(depot.entity_comb, params, mod_settings)
+	local old = train.network_mask
+	if name == train.network_name and (old == mask or (type(old) == "table" and type(mask) == "table" and compare(old, mask))) then
+		train.priority = priority
+		local bits = params.second_constant or 0
+		train.disable_bypass = bit32.extract(bits, SETTING_DISABLE_DEPOT_BYPASS) > 0
+		train.use_any_depot = bit32.extract(bits, SETTING_USE_ANY_DEPOT) > 0
+	elseif add_available_train_to_depot(map_data, mod_settings, train_id, train, id, depot) then
+		interface_raise_train_status_changed(train_id, STATUS_D, STATUS_D)
+	end
 end
 
 ---@param map_data MapData
@@ -651,9 +673,10 @@ function combinator_update(map_data, comb, reset_display)
 			on_combinator_ghost_built(map_data, comb)
 		else
 			on_combinator_broken(map_data, comb, true)
+			if not comb.valid or map_data.to_output[unit_number] then return end
 			on_combinator_built(map_data, comb)
 			-- If anyone actually needs notification of changed ghosts, perhaps a new event can be added for that
-			interface_raise_combinator_changed(comb, old_params)
+			if comb.valid then interface_raise_combinator_changed(comb, old_params) end
 		end
 		return
 	end
@@ -674,20 +697,6 @@ function combinator_update(map_data, comb, reset_display)
 		if type == 1 or type == 2 or type == 5 then
 			--NOTE: these updates have to be queued to occur at tick init since central planning is expecting them not to change between ticks
 			queue_station_for_combinator_update(map_data, id)
-		elseif type == 3 then
-			local depot = entity --[[@as Depot]]
-			local train_id = depot.available_train_id
-			if train_id then
-				local train = map_data.trains[train_id]
-				if train and train.status == STATUS_D and train.depot_id == id and not train.se_is_being_teleported
-					and train.entity.valid and train.entity.station == depot.entity_stop then
-					if add_available_train_to_depot(map_data, mod_settings, train_id, train, id, depot) then
-						interface_raise_train_status_changed(train_id, STATUS_D, STATUS_D)
-					end
-				else
-					depot.available_train_id = nil
-				end
-			end
 		elseif type == 4 then
 			set_refueler_from_comb(map_data, mod_settings, id, entity --[[@as Refueler]])
 		end
@@ -699,7 +708,6 @@ function combinator_update(map_data, comb, reset_display)
 		if type == nil then
 			type, id, entity = comb_to_internal_entity(map_data, comb, unit_number)
 		end
-		--depots do not cache any combinator values so we don't have to update them here
 		if type == 1 or type == 2 or type == 5 then
 			--NOTE: these updates have to be queued to occur at tick init since central planning is expecting them not to change between ticks
 			queue_station_for_combinator_update(map_data, id)
@@ -713,11 +721,13 @@ function combinator_update(map_data, comb, reset_display)
 		end
 	end
 
-	if has_changed then
-		map_data.to_comb_params[unit_number] = params
-		if old_params ~= nil then
-			interface_raise_combinator_changed(comb, old_params)
-		end
+	if has_changed then map_data.to_comb_params[unit_number] = params end
+	if op == MODE_DEPOT then
+		if type == nil then type, id, entity = comb_to_internal_entity(map_data, comb, unit_number) end
+		if type == 3 then refresh_depot_train(map_data, id, entity, params) end
+	end
+	if has_changed and old_params and comb.valid and map_data.to_comb_params[unit_number] == params then
+		interface_raise_combinator_changed(comb, old_params)
 	end
 end
 
@@ -746,11 +756,11 @@ function on_stop_built_or_updated(map_data, stop, comb_forbidden)
 		if entity.valid and entity ~= comb_forbidden and entity.force == stop.force then
 			local id = entity.unit_number --[[@as uint]]
 			local adj_stop = map_data.to_stop[id]
-			if adj_stop == nil or adj_stop == stop then
+			if not (adj_stop and adj_stop.valid) or adj_stop == stop then
 				map_data.to_stop[id] = stop
 				local param = get_comb_params(entity)
 				local op = param.operation
-				if op == MODE_PRIMARY_IO then
+				if is_station_op(op) then
 					comb1 = entity
 				elseif op == MODE_SECONDARY_IO then
 					comb2 = entity
@@ -904,7 +914,7 @@ local function on_rotate(event)
 		local now = combinator_reach(entity)
 		if was ~= now or (was and not was.valid) then
 			on_combinator_broken(storage, entity, true)
-			on_combinator_built(storage, entity)
+			if entity.valid and not storage.to_output[unit] then on_combinator_built(storage, entity) end
 		end
 	end
 end
@@ -924,6 +934,14 @@ end
 local function on_object_destroyed(event)
 	Elevators.on_object_destroyed(event)
 	lint.on_object_destroyed(event)
+	-- Silent script destruction bypasses on_broken, even with dispatch paused.
+	-- Normal removals have already retired the record. Never read a dead stop.
+	if event.type ~= defines.target_type.entity then return end
+	local id = event.useful_id
+	local station, depot, refueler = storage.stations[id], storage.depots[id], storage.refuelers[id]
+	if station and not station.entity_stop.valid then on_station_broken(storage, id, station)
+	elseif depot and not depot.entity_stop.valid then on_depot_broken(storage, id, depot)
+	elseif refueler and not refueler.entity_stop.valid then on_refueler_broken(storage, id, refueler) end
 end
 
 local function on_paste(event)
@@ -1146,6 +1164,11 @@ local function main()
 	script.on_configuration_changed(function(e)
 		picker_dollies_compat.setup_picker_dollies_compat(true)
 		on_config_changed(e)
+		for _, stops in ipairs({storage.stations, storage.depots, storage.refuelers}) do
+			for _, row in pairs(stops) do
+				if row.entity_stop.valid then script.register_on_object_destroyed(row.entity_stop) end
+			end
+		end
 		manager.on_migration()
 		refresh_derived_state()
 		network_status.on_configuration_changed()

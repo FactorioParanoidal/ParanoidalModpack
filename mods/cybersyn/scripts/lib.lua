@@ -96,14 +96,14 @@ function dual_pairs(t1, t2)
 	return function()
 		if state then
 			key = next(t1, key)
-			if key then
+			if key ~= nil then
 				return key
 			end
 			state = false
 		end
 		repeat
 			key = next(t2, key)
-		until t1[key] == nil
+		until key == nil or t1[key] == nil
 		return key
 	end
 end

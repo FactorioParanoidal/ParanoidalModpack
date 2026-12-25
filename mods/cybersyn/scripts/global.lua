@@ -14,7 +14,7 @@
 ---@field public depots {[uint]: Depot}
 ---@field public refuelers {[uint]: Refueler}
 ---@field public trains {[uint]: Train}
----@field public pending_depot_arrivals {[uint]: {entity: LuaTrain, tick: uint}}? topology changes awaiting a settled train
+---@field public pending_depot_arrivals {[uint]: {entity: LuaTrain, tick: uint, owner: Train?}}? settled depot candidates (no owner) or empty bookings (same owner only)
 ---@field public available_trains {[string]: {[uint]: true?}} --{[network_name]: {[train_id]: true}}
 ---@field public to_refuelers {[string]: {[uint]: true?}} --{[network_name]: {[refeuler_id]: true}}
 ---@field public layouts {[uint]: TrainWagonKind[]}
@@ -163,6 +163,7 @@
 ---@field public dispatching true? scheduling is in progress, not yet booked
 ---@field public skip_path_checks_until int?
 ---@field public stuck_departure true?
+---@field public at_delivery_stop boolean? false while armed at a waypoint, true after a verified named visit, nil outside that leg or in older saves
 ---@field public in_interrupt boolean? a schedule record was inserted by an interrupt; kept by on_train_schedule_changed, read by tick_dispatch
 ---@field public last_state defines.train_state? LuaTrain.state at the last on_train_changed_state
 ---@field public state_tick uint? when last_state began (the load tick for trains that predate the field)

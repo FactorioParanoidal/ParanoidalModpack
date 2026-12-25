@@ -2,6 +2,7 @@
 local area = require("__flib__.bounding-box")
 local stats = require("scripts.stats")
 local cleanup = require("scripts.train-cleanup")
+local orders = require("scripts.delivery-orders")
 local rail_layout = require("scripts.rail-layout-invalidation")
 local abs = math.abs
 local floor = math.floor
@@ -91,6 +92,18 @@ function remove_train(map_data, train_id, train)
 	if map_data.trains[train_id] == train then map_data.trains[train_id] = nil end
 	train.removing = nil
 	interface_raise_train_removed(train_id, train)
+end
+
+-- Both the failure and removal events are synchronous. A listener may give
+-- the same LuaTrain a new schedule without re-registering it with Cybersyn.
+local function remove_and_lock_train(map_data, train_id, train, alert)
+	if train.removing or map_data.trains[train_id] ~= train then return end
+	local entity = train.entity
+	local route = orders.capture_route(entity)
+	remove_train(map_data, train_id, train)
+	if map_data.trains[train_id] or not orders.unchanged(entity, route) then return end
+	lock_train(entity)
+	if entity.valid and entity.manual_mode and not map_data.trains[train_id] then alert(map_data, entity) end
 end
 
 
@@ -825,4 +838,5 @@ end
 return {
 	cargo_caps = cargo_caps, cargo_space = cargo_space, manifest_reserve = manifest_reserve,
 	refresh_rail_stop = refresh_rail_layout_stop,
+	remove_and_lock_train = remove_and_lock_train,
 }

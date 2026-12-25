@@ -800,48 +800,12 @@ end
 function set_train_from_comb(mod_settings, train, comb)
 	--NOTE: this does nothing to update currently active deliveries
 	local params = get_comb_params(comb)
-	local signal = params.first_signal
-	local network_name = signal and signal.name or nil
-
 	local bits = params.second_constant or 0
-	local disable_bypass = bit_extract(bits, SETTING_DISABLE_DEPOT_BYPASS) > 0
-	local use_any_depot = bit_extract(bits, SETTING_USE_ANY_DEPOT) > 0
-
-	train.network_name = network_name
-	train.disable_bypass = disable_bypass
-	train.use_any_depot = use_any_depot
-
-	local is_each = train.network_name == NETWORK_EACH
-	if is_each then
-		train.network_mask = {}
-	else
-		train.network_mask = mod_settings.network_mask
-	end
-	train.priority = mod_settings.priority
-	local signals = comb.get_signals(defines.wire_connector_id.circuit_red, defines.wire_connector_id.circuit_green)
-	if signals then
-		for k, v in pairs(signals) do
-			local item_name = v.signal.name
-			local item_type = v.signal.type or "item"
-			local item_count = v.count
-			if item_name then
-				if item_type == "virtual" then
-					if item_name == SIGNAL_PRIORITY then
-						train.priority = item_count
-					elseif is_each then
-						if item_name ~= REQUEST_THRESHOLD and item_name ~= REQUEST_FLUID_THRESHOLD and  item_name ~= LOCKED_SLOTS then
-							train.network_mask[item_name] = item_count
-						end
-					end
-				end
-				if item_name == network_name then
-					train.network_mask = item_count
-				end
-			end
-		end
-	end
+	train.disable_bypass = bit_extract(bits, SETTING_DISABLE_DEPOT_BYPASS) > 0
+	train.use_any_depot = bit_extract(bits, SETTING_USE_ANY_DEPOT) > 0
+	train.network_name, train.network_mask, train.priority = read_refueler_network(comb, params, mod_settings)
 end
---- A refueler combinator's network, mask and priority as its parameters and circuit signals say now.
+--- Depots and refuelers use the same circuit network, mask and priority rules.
 ---@param comb LuaEntity
 ---@param params ArithmeticCombinatorParameters get_comb_params(comb)
 ---@param mod_settings CybersynModSettings
@@ -865,13 +829,13 @@ function read_refueler_network(comb, params, mod_settings)
 				if item_type == "virtual" then
 					if item_name == SIGNAL_PRIORITY then
 						priority = item_count
-					elseif is_each then
-						if item_name ~= REQUEST_THRESHOLD and item_name ~= REQUEST_FLUID_THRESHOLD and  item_name ~= LOCKED_SLOTS then
-							network_mask[item_name] = item_count
-						end
+					elseif is_each and item_name ~= NETWORK_EACH and item_name ~= REQUEST_THRESHOLD
+						and item_name ~= REQUEST_FLUID_THRESHOLD and item_name ~= LOCKED_SLOTS
+						and item_name ~= RESERVED_FLUID_CAPACITY then
+						network_mask[item_name] = item_count
 					end
 				end
-				if item_name == network_name then
+				if not is_each and item_name == network_name then
 					network_mask = item_count
 				end
 			end
