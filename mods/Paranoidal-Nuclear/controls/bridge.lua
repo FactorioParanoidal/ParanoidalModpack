@@ -430,7 +430,9 @@ local function callback_clear(ctx)
   if type(ctx.entities)~='table' or #ctx.entities~=#owned then return {ok=false,code='cleanup-blocked'} end
   local approved={};for _,e in ipairs(ctx.entities) do if not valid(e) then return {ok=false,code='cleanup-blocked'} end;approved[e.unit_number]=e end
   for _,e in ipairs(owned) do if approved[e.unit_number]~=e then return {ok=false,code='cleanup-blocked'} end end
-  G.erase(r,ctx.entities);a.rooms[id]=nil
+  r.retired=true
+  if not G.erase(r,ctx.entities) then return {ok=false,code='cleanup-blocked'} end
+  a.rooms[id]=nil
   if a.bindings[id]==ctx.binding_id then a.bindings[id]=nil end
   a.by_binding[ctx.binding_id]=nil;a.host_states[ctx.binding_id]=nil
   return {ok=true}

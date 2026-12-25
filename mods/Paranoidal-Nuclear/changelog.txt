@@ -16,6 +16,7 @@ Version: 9.0.0
     - Read signed frequency and phase errors and wave lock on the south-east instrument bank.
     - Number sectors clockwise from 01 at the north door. Existing magnet damage stays in place. Circuit readings now follow the new numbers (old 13 is 01).
   Bugfixes:
+    - Keep the hall record if an approved device or floor tile cannot be removed. Resubmit only the remaining devices and original tile expectations for inspection.
     - Continue cooling a hot liner past the ordinary rundown period. Retry all pending Helion setpoints when an invalid red-wire update is corrected, without replaying ignition.
     - Distinguish an existing reactor from a fresh blueprint revival, preserving its room and fuel on duplicate notifications.
     - Restore earlier visitors to their original positions if a blocked landing interrupts an old Helion hall refit.

@@ -42,13 +42,14 @@ local function tile(r,x,y)
     or pool(x,y-1,rx,ry) or pool(x,y+1,rx,ry) then return 'refined-hazard-concrete-left' end
   return 'refined-concrete'
 end
-local function tiles(r,remove)
+local function tiles(r)
   local list={}
   for y=-32,31 do for x=-32,31 do
-    local name=tile(r,x,y);local pos=point(r,x,y)
-    if not remove or name~='out-of-map' and r.surface.get_tile(pos).name==name then
-      list[#list+1]={name=remove and 'out-of-map' or name,position=pos}
-    end
+    local i=#list+1
+    -- Once a tile has been cleared we no longer own a replacement at that position.
+    local name
+    if r.cleanup_tiles then name=r.cleanup_tiles[i] or 'out-of-map' else name=tile(r,x,y) end
+    list[i]={name=name,position=point(r,x,y)}
   end end
   return list
 end
@@ -207,7 +208,7 @@ function G.build(r,b)
   local t=b.tier;local h=G.half(t)
   r.gallery=2;r.tier=t;r.half=h;r.host=b.entity
   r.parts={};r.targets={};r.by_key={};r.racks={};r.heads={};r.glows={};r.lenses={};r.numbers={};r.shown={}
-  r.surface.set_tiles(tiles(r,false),false,false,false)
+  r.surface.set_tiles(tiles(r),false,false,false)
   if b.fusion then windings(r,b);return end
   text(r,point(r,0,-h+2.6),b.entity.localised_name,1.12)
   for _,side in ipairs({-1,1}) do
@@ -356,11 +357,28 @@ function G.entities(r)
 end
 function G.manifest(r)
   if not(r.surface and r.surface.valid) then return {ok=false,code='room-unavailable'} end
-  return {ok=true,entities=G.entities(r),tiles=tiles(r,false)}
+  return {ok=true,entities=G.entities(r),tiles=tiles(r)}
 end
 function G.erase(r,entities)
-  for _,e in pairs(entities) do if e.valid then e.destroy() end end
+  local owned,reset=tiles(r),{}
+  for _,t in ipairs(owned) do
+    if t.name~='out-of-map' then
+      if r.surface.get_tile(t.position).name~=t.name then return false end
+      reset[#reset+1]={name='out-of-map',position=t.position}
+    end
+  end
+  for _,e in ipairs(entities) do if e.valid and not e.destroy() then return false end end
   for _,o in ipairs(r.draws) do if o.valid then o.destroy() end end
-  r.surface.set_tiles(tiles(r,true),false,false,false)
+  if #reset==0 then return true end
+  local ok,err=pcall(r.surface.set_tiles,reset,false,false,false)
+  -- set_tiles has no success result. Remember only the original expectations
+  -- for non-void remnants, never adopt a foreign tile as our next manifest.
+  local remaining={}
+  for i,t in ipairs(owned) do
+    if t.name~='out-of-map' and r.surface.get_tile(t.position).name~='out-of-map' then remaining[i]=t.name end
+  end
+  r.cleanup_tiles=remaining
+  if not ok then error(err,0) end
+  return not next(remaining)
 end
 return G

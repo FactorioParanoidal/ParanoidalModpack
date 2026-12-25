@@ -291,27 +291,33 @@ function Plots.try_clear(binding)
         Registry.remove_binding(binding)
         return true, "cleared"
     end
-    local context = room_context(binding, room)
-    local inspected, manifest = callback(kind, "inspect_cleanup", context)
-    if not inspected then return quarantine(binding, room, manifest.code or "cleanup-blocked") end
-    if not assigned(s, binding, room) then return quarantine(binding, room, "room-unavailable", true) end
-    -- A provider bug (bad LuaObject, sparse manifest, etc.) must quarantine only its slot.
-    local checked, entities = pcall(normalize_manifest, room, context, manifest)
-    if not checked or not entities then return quarantine(binding, room, "cleanup-blocked") end
-    -- The inspection callback may have re-entered the bridge.
-    if Registry.work(s).visitors[binding.id] or (binding.unresolved_bodies and next(binding.unresolved_bodies)) then
-        return false, "cleanup-blocked"
+    if not room.provider_cleared then
+        local context = room_context(binding, room)
+        local inspected, manifest = callback(kind, "inspect_cleanup", context)
+        if not inspected then return quarantine(binding, room, manifest.code or "cleanup-blocked") end
+        if not assigned(s, binding, room) then return quarantine(binding, room, "room-unavailable", true) end
+        -- A provider bug (bad LuaObject, sparse manifest, etc.) must quarantine only its slot.
+        local checked, entities = pcall(normalize_manifest, room, context, manifest)
+        if not checked or not entities then return quarantine(binding, room, "cleanup-blocked") end
+        -- The inspection callback may have re-entered the bridge.
+        if Registry.work(s).visitors[binding.id] or (binding.unresolved_bodies and next(binding.unresolved_bodies)) then
+            return false, "cleanup-blocked"
+        end
+        context.entities = entities -- exactly the handles approved above, not a new provider scan
+        local cleared, result = callback(kind, "clear_room", context)
+        if not cleared then return quarantine(binding, room, result.code or "cleanup-blocked") end
+        if not assigned(s, binding, room) then return quarantine(binding, room, "room-unavailable", true) end
+        -- The provider can now forget its manifest. A blocked vacancy check
+        -- must retry only the physical inspection, never grant another erase.
+        room.provider_cleared = true
     end
-    context.entities = entities -- exactly the handles approved above, not a new provider scan
-    local cleared, result = callback(kind, "clear_room", context)
-    if not cleared then return quarantine(binding, room, result.code or "cleanup-blocked") end
-    if not assigned(s, binding, room) then return quarantine(binding, room, "room-unavailable", true) end
     if binding.unresolved_bodies and next(binding.unresolved_bodies) then
         return quarantine(binding, room, "body-unconfirmed", true)
     end
     if Registry.work(s).visitors[binding.id] or not vacant(room.surface, slot_bounds(room.x, room.y)) then
         return quarantine(binding, room, "cleanup-blocked")
     end
+    room.provider_cleared = nil
     room.state, binding.state = "cleared", "cleared"
     room.revision, binding.revision = room.revision + 1, binding.revision + 1
     Registry.state().rooms_by_plot[room.plot] = nil
