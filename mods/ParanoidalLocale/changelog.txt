@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 1.26.0
   Compatibility:
+    - Исправлены описания простейшего и предсказательного арифметико-логических устройств в сводном словаре.
     - Убраны названия и описания модов переноса сохранений Factorissimo и Rampant.
     - Подсказка RSO о стартовых нефтяных скважинах учитывает настройки генератора карты и отделяет нефть от природного газа.
     - Уточнены названия четырёх общих этапов строительства шахты и «Гелиона».
@@ -37,6 +38,7 @@ Version: 1.26.0
     - Updated Ukrainian refining tip references to the active ore, slag and water prototype IDs.
     - Fixed the Russian Factory Planner belt, pump, rocket and solver labels to match the actual arguments and selected scope.
   Locale:
+    - Убрано старое название технологии транспортных энергощитов. Сохранён ключ действующей серии исследований.
     - Removed Russian labels for retired Nanobots and Rampant options.
     - Removed Russian labels for the retired aircraft legacy statistics and minime debug chat options.
     - Added the Russian mod name and description for Paranoidal Tooltip.

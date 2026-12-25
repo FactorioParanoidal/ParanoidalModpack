@@ -3,6 +3,7 @@ Version: 8.1.32
   Changes:
     - Set the default minimum evolution for Big Monsters saboteur operations to 30% without rewriting saved settings.
   Bugfixes:
+    - Correct English labels for alien research components, material samples, titanium drill bits and cobalt electrolysis. Fix I/O descriptions in English and Russian without changing prototype IDs.
     - Register shared build, clone and mining events once. Combine the entity filters without hiding new circuit neighbours from loaders or changing callback order.
     - Require KS_Power, MilesBobsExpansion2, Teleporters, bobequipment, scattergun_turret, carbon-capture2 and extendedangels before loading the pack's energy, module and Yuoki integrations.
     - Lock Bio fuel, solar additions, Bob's inserter overhaul, accumulators and solar panels on. Disabling them removed required recipes, machines or technologies.
@@ -81,6 +82,7 @@ Version: 8.1.32
     - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
     - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
   Changes:
+    - Keep the English and Russian quantum module names in the module dictionary, including the Russian technology fallbacks. Leave the circuit group name to the Beta 8 start menu in both languages.
     - Reduce repeated turret priority reads, loader circuit updates, drill and inserter searches, GPS drawings and wooden rail tip updates. Reuse product lookups during menu compaction.
     - Choose the shared wire shadow once, keeping transparency ahead of thick wire settings.
     - Remove obsolete generic impact sound lookups from both battery locomotive definitions.

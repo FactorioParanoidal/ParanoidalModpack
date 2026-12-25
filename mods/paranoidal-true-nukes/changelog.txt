@@ -2,6 +2,7 @@
 Version: 9.0.0
 Date: 2026-11-15
   Locale:
+    - German: corrected the 150-hour deadline for Arms race and restored the labels for both blast range settings.
     - Removed obsolete German entries for retired test packs, carriers, equipment, settings and achievements, including the now empty equipment name section.
     - Clarified setting descriptions against current code and modpack overrides, including units, dependencies and limits; setting values and gameplay are unchanged.
     - The cheat-mode achievement warning is Russian; achievement eligibility is unchanged.

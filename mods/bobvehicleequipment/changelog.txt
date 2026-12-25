@@ -20,6 +20,7 @@ Date: 06. 06. 2026
     - Paranoidal port to Factorio 2.1: factorio_version set to 2.1.
     - Paranoidal port to Factorio 2.1: recipes use categories (RecipePrototype::category and additional_categories were merged into categories; the first entry keeps the meaning of the former main category, a changed main category keeps the other entries).
   Locale:
+    - Restored the vehicle shield technology name in twelve languages and removed four duplicate entries under the retired key. Item and equipment tiers are unchanged.
     - Removed the unused vehicle solar panel MK6 label. All five existing panel tiers retain their names.
 ---------------------------------------------------------------------------------------------------
 Version: 2.1.0
