@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.0
+  Sounds:
+    - Removed the duplicate strand casting recording. Both machine families use casting-machine.ogg.
   Graphics:
     - Paranoidal: use C1 sheets for pellet pressing and flipped idle induction.
     - Paranoidal: Pack the normal and flipped induction furnace shadows into 15 cells each without changing the displayed frames.

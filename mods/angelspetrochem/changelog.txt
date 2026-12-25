@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.3
   Bugfixes:
+    - Keep the inherited centrifuge body instead of referencing six missing Base 2.0 sheets. Keep separate recipe-tinted lights and allow later tier reskins.
     - Handle optional Revamp hydrogen fuel and cobaltate separately and attach the RTG prerequisite only to the matching technologies.
     - Apply the fluid-control and rubber prerequisites to the current Bob barrel-processing and walking-vehicle IDs. Handle optional Warfare fluids independently of the recipes.
     - Isolate base turret fuel changes and avoid duplicated oil entries. Keep additional mining products, extra enriched-fuel inputs and other machines' crafting categories.

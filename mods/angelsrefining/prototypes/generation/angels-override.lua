@@ -41,7 +41,10 @@ if not angelsmods.refining.disable_ore_override then
     angelsmods.functions.remove_resource("uraninite")
     angelsmods.functions.remove_resource("fluorite")
 
-    data.raw["item"]["fluorite"].icon = "__angelsinfiniteores__/graphics/icons/up-fluorite.png"
-    data.raw["item"]["uraninite"].icon = "__angelsinfiniteores__/graphics/icons/up-uraninite.png"
+    if mods["angelsinfiniteores"] then
+      local items = data.raw.item
+      if items.fluorite then items.fluorite.icon = "__angelsinfiniteores__/graphics/icons/up-fluorite.png" end
+      if items.uraninite then items.uraninite.icon = "__angelsinfiniteores__/graphics/icons/up-uraninite.png" end
+    end
   end
 end

@@ -2,12 +2,14 @@
 Version: 2.0.5
 Date: 04.06.2026
   Optimizations:
+    - Reuse the identical casting machine recording for all four strand casting tiers. Preserve working and idle volumes and separate sound tables.
     - Align compact pellet press and flipped idle furnace sheets in standalone mode.
     - Skip the empty data-updates override flush after recycling is updated.
     - Group chemical disposal recipes and use one sintering schedule for disabled tiers, technology labels and the two optional oven badges. Resolve optional Bob furnaces individually.
   Features:
     - Paranoidal: add circuit network support to the two available sintering ovens (internal tiers 4 and 5).
   Bugfixes:
+    - Use the registered angels- entity names on 34 initial machine recipes, before the component recipe and oven tier overrides.
     - Match the Base plate and cable icon paths and supply actual sprite sizes to Angel's recipe icon substitutions, including Bob's wire and solder.
     - When solder smelting replaces Bob's alloys, remove the tin recipe unlock from either of its possible technologies.
     - Remove the redundant direct nitrogen prerequisite of battery III when silver smelting supplies it, including the Petrochem substitution.

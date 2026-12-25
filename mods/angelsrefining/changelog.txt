@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.4
   Changes:
+    - Only override Uranium Power ore icons when their items and the optional Infinite Ores graphics are present.
     - Skip starting item changes when a custom scenario offers only part of the freeplay item interface or returns malformed counts.
     - Remove the missing oil sound lookup on the hidden sea pump resource. No oil footsteps are added to water.
     - Removed a repeated results field from pure ore 3 sorting; the result list is unchanged.

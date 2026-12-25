@@ -59,6 +59,13 @@ circuit_connector_definitions["angels-strand-casting-machine"] =
     },
   })
 
+local function strand_casting_sound()
+  return {
+    sound = { filename = "__angelssmeltinggraphics__/sound/casting-machine.ogg", volume = 0.45 },
+    idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
+  }
+end
+
 data:extend({
   {
     type = "item",
@@ -179,10 +186,7 @@ data:extend({
         },
       },
     },
-    working_sound = {
-      sound = { filename = "__angelssmeltinggraphics__/sound/strand-casting-machine.ogg", volume = 0.45 },
-      idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
-    },
+    working_sound = strand_casting_sound(),
   },
   {
     type = "item",
@@ -303,10 +307,7 @@ data:extend({
         },
       },
     },
-    working_sound = {
-      sound = { filename = "__angelssmeltinggraphics__/sound/strand-casting-machine.ogg", volume = 0.45 },
-      idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
-    },
+    working_sound = strand_casting_sound(),
   },
   {
     type = "item",
@@ -427,10 +428,7 @@ data:extend({
         },
       },
     },
-    working_sound = {
-      sound = { filename = "__angelssmeltinggraphics__/sound/strand-casting-machine.ogg", volume = 0.45 },
-      idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
-    },
+    working_sound = strand_casting_sound(),
   },
   {
     type = "item",
@@ -555,9 +553,6 @@ data:extend({
         },
       },
     },
-    working_sound = {
-      sound = { filename = "__angelssmeltinggraphics__/sound/strand-casting-machine.ogg", volume = 0.45 },
-      idle_sound = { filename = "__base__/sound/idle1.ogg", volume = 0.6 },
-    },
+    working_sound = strand_casting_sound(),
   },
 })
