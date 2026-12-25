@@ -58,38 +58,44 @@ local templates = {
     ["angels-chemical-void"] = "angels-chemical-void-angels-gas-compressed-air",
     ["angels-water-void"] = "angels-water-void-clowns-water-radioactive-waste",
 }
--- A reused recipe ID can remove the last witness for a different fluid.
--- Count references so this only touches the two recipes involved.
+-- Never replace another recipe just because it has the generated ID.
+-- The coverage index is monotonic: only missing routes are added.
 local present = {}
 for category in pairs(port.voids) do present[category] = {} end
-local function index_void(recipe, delta)
+local function index_void(recipe)
     local fluids = present[bobmods.lib.recipe.get_category(recipe)]
     if not (fluids and recipe.ingredients) then return end
     for _, ingredient in pairs(recipe.ingredients) do
         if ingredient.type == "fluid" and ingredient.name then
-            local name = ingredient.name
-            local count = (fluids[name] or 0) + delta
-            fluids[name] = count > 0 and count or nil
+            fluids[ingredient.name] = true
         end
     end
 end
-for _, recipe in pairs(data.raw.recipe) do index_void(recipe, 1) end
+for _, recipe in pairs(data.raw.recipe) do index_void(recipe) end
+local function free_id(base)
+    if not data.raw.recipe[base] then return base end
+    local prefix = "paranoidal-" .. base
+    local id, suffix = prefix, 1
+    while data.raw.recipe[id] do
+        suffix = suffix + 1
+        id = prefix .. "-" .. suffix
+    end
+    return id
+end
 for category, names in pairs(port.voids) do
     for _, name in ipairs(names) do
         if not present[category][name] then
             local recipe = table.deepcopy(assert(data.raw.recipe[templates[category]]))
             local fluid = assert(data.raw.fluid[name])
-            recipe.name = category .. "-" .. name
+            recipe.name = free_id(category .. "-" .. name)
             recipe.ingredients[1].name = name
             recipe.localised_name = {"recipe-name." .. category, {"fluid-name." .. name}}
             recipe.icons = table.deepcopy(fluid.icons)
             recipe.icon, recipe.icon_size = fluid.icon, fluid.icon_size
             recipe.crafting_machine_tint = {primary = table.deepcopy(fluid.base_color), secondary = table.deepcopy(fluid.flow_color)}
             recipe.order = fluid.order
-            local previous = data.raw.recipe[recipe.name]
-            if previous then index_void(previous, -1) end
             data:extend({recipe})
-            index_void(recipe, 1)
+            index_void(recipe)
         end
     end
 end

@@ -3,9 +3,15 @@ assert(data.raw and data.raw.technology, "Ожидалось наличие data
 data.raw.technology["sand-processing"] = nil
 data.raw.technology["glass-processing"] = nil
 
-for name, tech in pairs(data.raw.technology) do
-	if tech.prerequisites then
-		bobmods.lib.tech.remove_prerequisite(name, "glass-processing")
-		bobmods.lib.tech.remove_prerequisite(name, "sand-processing")
+local private = require("__boblibrary__/private-list")
+for _, tech in pairs(data.raw.technology) do
+	local list = tech.prerequisites
+	if list then
+		for i = #list, 1, -1 do
+			if list[i] == "glass-processing" or list[i] == "sand-processing" then
+				if tech.prerequisites == list then tech.prerequisites = private(list) end
+				table.remove(tech.prerequisites, i)
+			end
+		end
 	end
 end

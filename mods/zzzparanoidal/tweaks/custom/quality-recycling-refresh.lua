@@ -374,7 +374,7 @@ for _, name in ipairs(sorted_keys(items)) do
 	-- Non-pure recipes survived the removal pass intentionally. An ID such as
 	-- scrap-recycling is already occupied; never replace it with a self recipe.
 	if recipes[key] or excluded[name] or item.parameter or (item.auto_recycle == false and not dormant[key]) or string.find(name, "creative-mod", 1, true)
-		or (item.hidden and not obtainable[name]) then
+		or (item.hidden and not obtainable[name] and not dormant[key]) then
 		-- В том числе скрытые предметы без доступного источника.
 		skipped = skipped + 1
 	else

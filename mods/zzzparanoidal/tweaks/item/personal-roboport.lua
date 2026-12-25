@@ -1,5 +1,6 @@
-if mods.bobequipment then
-	data.raw.item["bob-personal-roboport-mk3-equipment"].subgroup = "misc1"
-	data.raw.item["bob-personal-roboport-mk4-equipment"].subgroup = "misc1"
+if not (mods.bobequipment and data.raw["item-subgroup"].misc1) then return end
+for tier = 3, 4 do
+	local item = data.raw.item["bob-personal-roboport-mk" .. tier .. "-equipment"]
+	if item then item.subgroup = "misc1" end
 end
 

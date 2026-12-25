@@ -44,19 +44,22 @@ for _, name in ipairs(technologies) do
 		removed_technologies[name] = true
 	end
 end
+if not next(removed_recipes) and not next(removed_technologies) then return end
+local private = require("__boblibrary__/private-list")
+local function filter(list, removed, effects)
+	if not list then return end
+	local kept
+	for i = #list, 1, -1 do
+		local row = list[i]
+		local key = effects and row.type == "unlock-recipe" and row.recipe or row
+		if removed[key] then
+			kept = kept or private(list)
+			table.remove(kept, i)
+		end
+	end
+	return kept or list
+end
 for _, technology in pairs(data.raw.technology) do
-	if technology.effects then
-		local kept = {}
-		for _, effect in ipairs(technology.effects) do
-			if not (effect.type == "unlock-recipe" and removed_recipes[effect.recipe]) then kept[#kept + 1] = effect end
-		end
-		technology.effects = kept
-	end
-	if technology.prerequisites then
-		local kept = {}
-		for _, prerequisite in ipairs(technology.prerequisites) do
-			if not removed_technologies[prerequisite] then kept[#kept + 1] = prerequisite end
-		end
-		technology.prerequisites = kept
-	end
+	technology.effects = filter(technology.effects, removed_recipes, true)
+	technology.prerequisites = filter(technology.prerequisites, removed_technologies)
 end

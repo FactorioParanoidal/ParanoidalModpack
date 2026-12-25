@@ -283,15 +283,7 @@ do
         [require("removals.angels-sea-pump")] = true,
         [require("removals.angels-ground-water-pump")] = true,
     }
-    for _, technology in pairs(data.raw.technology) do
-        local effects = technology.effects
-        if effects then
-            for i = #effects, 1, -1 do
-                local effect = effects[i]
-                if effect.type == "unlock-recipe" and retired[effect.recipe] then table.remove(effects, i) end
-            end
-        end
-    end
+    require("tweaks.technology.unlock-batch").remove_where(function(recipe) return retired[recipe] end)
 end
 -- После всех копий насосов и скрытия морского насоса Angels.
 require("tweaks.entity.landfill-pumps")

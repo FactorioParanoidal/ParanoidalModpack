@@ -1,4 +1,5 @@
 local config = require("features.gas-reservoir.shared")
+local on_blueprint = require("controls.blueprint-tags")
 local M = {}
 local events = defines.events
 local locale = "paranoidal-gas-reservoir."
@@ -198,17 +199,10 @@ function M.on_built(event)
 	if gas ~= nil then configure_from_event(entity, gas, event.player_index) end
 end
 
-function M.on_blueprint(event)
-	local blueprint = event.stack
-	if not (blueprint and blueprint.valid and blueprint.valid_for_read and blueprint.is_blueprint) then
-		blueprint = event.record
-	end
-	if not (blueprint and blueprint.valid) then return end
-	for index, entity in pairs(event.mapping.get()) do
-		if tank(entity) then
-			local gas = configured_gas(entity)
-			blueprint.set_blueprint_entity_tag(index, config.tag, gas)
-		end
+local function write_blueprint(blueprint, index, entity)
+	if tank(entity) then
+		local gas = configured_gas(entity)
+		blueprint.set_blueprint_entity_tag(index, config.tag, gas)
 	end
 end
 
@@ -259,7 +253,7 @@ function M.install()
 	end)
 	on(events.on_gui_elem_changed, M.on_pick)
 	on(events.on_player_flushed_fluid, on_flushed)
-	on(events.on_player_setup_blueprint, M.on_blueprint)
+	on_blueprint(on, write_blueprint)
 	on(events.on_blueprint_settings_pasted, function(e)
 		local entity = e.entity
 		if not tank(entity) then return end

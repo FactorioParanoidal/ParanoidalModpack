@@ -17,7 +17,9 @@ for _, spec in ipairs(offshore) do
 	if pump then
 		pump.pumping_speed = spec.speed
 		pump.energy_usage = spec.energy
-		pump.energy_source.emissions_per_minute = { pollution = spec.pollution }
+		local emissions = pump.energy_source.emissions_per_minute or {}
+		emissions.pollution = spec.pollution
+		pump.energy_source.emissions_per_minute = emissions
 		if spec.name == "offshore-mk0-pump" then
 			pump.energy_source.fuel_categories = { "chemical" }
 		end

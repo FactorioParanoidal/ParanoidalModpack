@@ -34,17 +34,10 @@ for name in pairs(excluded) do
 		recipe.hide_from_player_crafting = true
 	end
 end
-for _, technology in pairs(data.raw.technology) do
-	if technology.max_level ~= "infinite" then
-		for index = #(technology.effects or {}), 1, -1 do
-			local effect = technology.effects[index]
-			-- bi-acid в Beta 8 существовал disabled без unlock: не скрываем сам старый рецепт.
-			if effect.type == "unlock-recipe" and (excluded[effect.recipe] or effect.recipe == "bi-acid") then
-				table.remove(technology.effects, index)
-			end
-		end
-	end
-end
+-- bi-acid в Beta 8 существовал disabled без unlock: не скрываем сам старый рецепт.
+require("tweaks.technology.unlock-batch").remove_where(function(recipe, _, owner)
+	return (excluded[recipe] or recipe == "bi-acid") and data.raw.technology[owner].max_level ~= "infinite"
+end)
 local cannon = data.raw.technology["bi-tech-bio-cannon"]
 if cannon and cannon.max_level ~= "infinite" then
 	cannon.enabled = false

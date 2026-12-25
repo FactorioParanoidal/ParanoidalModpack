@@ -7,7 +7,7 @@ local function CreateOffshorePump(pumpName, energySource, energyUsage, pumpingSp
 	local pump = table.deepcopy(ofshore_pump_template)
 	pump.name = pumpName
 	pump.minable = { mining_time = 1, result = pumpName }
-	pump.energy_source = energySource
+	pump.energy_source = table.deepcopy(energySource)
 	pump.energy_usage = energyUsage
 	pump.pumping_speed = pumpingSpeed
 	data:extend({ pump })

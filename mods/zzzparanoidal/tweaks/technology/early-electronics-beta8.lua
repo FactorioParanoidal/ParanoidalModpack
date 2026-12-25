@@ -59,11 +59,13 @@ local moves = {
 	{ "bob-stone-mixing-furnace", "burner-mechanics" },
 }
 local unlocks = require("tweaks.technology.unlock-batch")
-local transfers = {}
+local transfers, skipped = {}, {}
 for _, move in ipairs(moves) do
 	local recipe, owner = data.raw.recipe[move[1]], move[2]
 	if recipe and not recipe.hidden and (not owner or unlocks.active(installed[owner])) then
 		transfers[#transfers + 1] = {move[1], owner and {owner} or {}}
+	elseif recipe and not recipe.hidden and recipe.enabled == false then
+		skipped[move[1]] = true
 	end
 end
 unlocks.apply(transfers, false)
@@ -83,6 +85,11 @@ for name, targets in pairs(replacements) do
 	local ready = technology and technology.max_level ~= "infinite"
 	for _, target in ipairs(targets) do
 		if data.raw.technology[target] and not unlocks.active(installed[target]) then ready = false end
+	end
+	if ready and next(skipped) then
+		for _, effect in ipairs(technology.effects or {}) do
+			if effect.type == "unlock-recipe" and skipped[effect.recipe] then ready = false break end
+		end
 	end
 	-- A missing principal recipient is not an optional dependent.
 	if ready and unlocks.active(installed[targets[1]]) then

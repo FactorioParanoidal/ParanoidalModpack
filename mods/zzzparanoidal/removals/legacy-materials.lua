@@ -242,12 +242,18 @@ for name, technology in pairs(raw.technology) do
         end
     end
 end
+-- Factoriopedia alternatives use the ID family of their source. A recipe
+-- name can also be the name of an unrelated entity or item.
+local references = {recipe = recipe_owner, fluid = fluid_owner, technology = technology_owner,
+    ["recipe-category"] = category_owner}
+for kind in pairs(defines.prototypes.item) do references[kind] = item_owner end
+for kind in pairs(defines.prototypes.entity) do references[kind] = entity_owner end
 for kind, prototypes in pairs(raw) do
+    local owners = references[kind]
     for name, prototype in pairs(prototypes) do
-        local group = item_owner[name]
-        if not group or group.item_type ~= kind then
-            group = entity_types[name] == kind and entity_owner[name] or nil
-        end
+        local group = owners and owners[name]
+        if group and ((owners == item_owner and group.item_type ~= kind)
+            or (owners == entity_owner and entity_types[name] ~= kind)) then group = nil end
         if has_projectiles then
             check_trigger(prototype.action, group, name)
             check_trigger(prototype.final_action, group, name)
@@ -260,7 +266,7 @@ for kind, prototypes in pairs(raw) do
         check(recipe_owner, prototype.fixed_recipe, group, name)
         check(entity_owner, prototype.place_result, group, name)
         check(entity_owner, prototype.next_upgrade, group, name)
-        check(entity_owner, prototype.factoriopedia_alternative, group, name)
+        if owners then check(owners, prototype.factoriopedia_alternative, group, name) end
         check(entity_owner, prototype.deconstruction_alternative, group, name)
         check(entity_owner, prototype.damage_dealer, group, name)
         check_item(prototype.burnt_result, group, name)

@@ -1,6 +1,6 @@
 -- Рецепты, которые существуют в сборке, но ничем не открываются (аудит 2026-10-20).
--- Выполняется в самом конце data-final-fixes, после всех OV.execute().
-require("__zzzparanoidal__.paralib")
+-- Проверяем действующие технологии на момент этой правки после OV.execute().
+local active = require("tweaks.technology.unlock-batch").active
 
 -- Без открывающей технологии рецепт только засоряет меню и Factoriopedia: скрываем.
 -- *-dropship-unboxing — ERPCTbaAB2 заменяет их на random-dropship-unboxing;
@@ -12,7 +12,7 @@ local hide_candidates = {
 }
 local missing, count = {}, 0
 local brick, tech = "hazard-concrete-brick", "angels-stone-smelting-2"
-if data.raw.recipe[brick] and data.raw.technology[tech] then missing[brick], count = true, 1 end
+if data.raw.recipe[brick] and active(data.raw.technology[tech]) then missing[brick], count = true, 1 end
 for _, name in ipairs(hide_candidates) do
 	local recipe = data.raw.recipe[name]
 	if recipe and recipe.enabled == false and not recipe.hidden then
@@ -21,7 +21,7 @@ for _, name in ipairs(hide_candidates) do
 end
 if count == 0 then return end
 for _, technology in pairs(data.raw.technology) do
-	if technology.effects then
+	if technology.effects and technology.enabled ~= false and not technology.hidden then
 		for _, effect in pairs(technology.effects) do
 			if effect.type == "unlock-recipe" and missing[effect.recipe] then
 				missing[effect.recipe], count = nil, count - 1
@@ -31,7 +31,7 @@ for _, technology in pairs(data.raw.technology) do
 	end
 end
 -- Бетонный кирпич с полосами открывается вместе с бетонным кирпичом Angels.
-if missing[brick] then paralib.bobmods.lib.tech.add_recipe_unlock(tech, brick) end
+if missing[brick] then bobmods.lib.tech.add_recipe_unlock(tech, brick) end
 for _, name in ipairs(hide_candidates) do
 	if missing[name] then data.raw.recipe[name].hidden = true end
 end

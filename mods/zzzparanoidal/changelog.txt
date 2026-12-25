@@ -10,6 +10,16 @@ Version: 8.1.32
     - Refresh the expanded panel after native target edits, reordering and changes to the priority-only switch.
     - Transfer both the team preset link and the air target undo record by source unit when HeroTurretRedux replaces a turret or its ranked ghost.
     - Keep unpublished priorities and the local anti-flyer undo across matching fast replacements. Store each linked turret's own undo with the blueprint revision, not the publisher's undo.
+    - Import independent turret priority presets when copying into another force, including an isolated Blueprint Sandbox. Reuse matching copies and suffix conflicting names without overwriting existing presets.
+    - Clear stale links on unbound turret ghosts. Renaming a preset or changing its icon no longer discards unpublished turret settings in blueprints.
+    - Reject stale turret confirmations, validate imported priority lists and keep imported names unique within the editor limit. Carry anti-flyer undo through blueprints and construction even without a preset.
+    - Resolve the writable blueprint once for turrets, loader shells and gas reservoirs, including temporary clipboard blueprints.
+    - Keep a single deployment deadline per turret and respect a pre-existing script lock. Check the Hero turn interface before using it.
+    - Keep loader wires connected until their replacement path works. Reject stale or separated pairs and unrelated replacement handoffs, and retry a refused deferred shell swap once.
+    - Keep active recipe unlocks when a destination is missing. Isolate shared technology lists and avoid duplicate pole and anti-air grants. Retain the original sand and resin routes if an alias merge fails.
+    - Preserve unrelated fluid disposal recipes, pollutant entries and dormant factory recycling IDs. Protect references to retired prototypes by their Factoriopedia family.
+    - Handle incomplete equipment and MIRV providers, single trigger effects and missing settings more safely. Identify a missing fluid-void recipe in the regression scenario.
+    - Keep the item name and icon when the tips helper receives a single item instead of a list.
     - Leave post-build health and energy changes intact when HeroTurretRedux turns a turret. Let synchronous clones inherit the remaining deployment delay as soon as the replacement is identified.
     - Apply the satellite flight computer and thruster bills only after registering the rocket control unit. Bob's ingredient validation no longer rejects both bills and leaves the interim processor costs in place.
     - Apply the existing 12/16 pellet counts and 36-tile projectile range to the nested shotgun actions in Factorio 2.1. Keep the muzzle flash separate, the 2.1 spread and the gun's targeting range unchanged.
@@ -68,6 +78,7 @@ Version: 8.1.32
     - Use the shared ingot picture builder after atlas remapping and skip redundant copies of factory-linked belt animations.
     - Match obsolete vanilla belt copies in one pass by sheet and frame layout before synchronizing factory-linked speeds and graphics.
   Changes:
+    - Reduce repeated turret priority reads, loader circuit updates, drill and inserter searches, GPS drawings and wooden rail tip updates. Reuse product lookups during menu compaction.
     - Choose the shared wire shadow once, keeping transparency ahead of thick wire settings.
     - Remove obsolete generic impact sound lookups from both battery locomotive definitions.
     - Place Helion from Paranoidal Nuclear next to the MK III reactor in the Production tab when available.

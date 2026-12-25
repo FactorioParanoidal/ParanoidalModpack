@@ -136,11 +136,10 @@ local function on_chat(event)
 		if extra ~= "" then text = text ~= "" and text .. ": " .. extra or extra end
 	end
 
-	local s = marks()
-	local own = s[player.index] or {}
-	s[player.index] = own
+	-- Resolve first: a single message may contain ten tags but leave just
+	-- one visible. Invalid tags do not evict earlier valid pings.
+	local pending, count = {}, 0
 	local limit = setting("per-player")
-	local count = 0
 	for x, y, surface_name in message:gmatch("%[gps=%s*(%-?[%d%.]+)%s*,%s*(%-?[%d%.]+)%s*,?([^%]]*)%]") do
 		count = count + 1
 		if count > MAX_TAGS then break end
@@ -149,18 +148,21 @@ local function on_chat(event)
 		local surface = player.surface
 		if surface_name ~= "" then surface = game.get_surface(surface_name) end
 		x, y = tonumber(x), tonumber(y)
-		if surface and x and y then
-			own[#own + 1] = draw(surface, {x = x, y = y}, text, rule)
+		-- MapPosition uses signed 32-bit fixed point with eight fractional bits.
+		if surface and x and y and math.abs(x) < 2^23 and math.abs(y) + rule.radius + math.abs(rule.offset) < 2^23 then
+			pending[#pending + 1] = {surface = surface, position = {x = x, y = y}}
 		end
 	end
-	-- Сначала отбросить истёкшие, затем самые старые сверх лимита.
-	local kept = {}
-	for _, mark in ipairs(own) do
+	local kept, s = {}, marks()
+	for _, mark in ipairs(s[player.index] or {}) do
 		if alive(mark) then kept[#kept + 1] = mark end
 	end
-	while #kept > limit do
-		destroy(table.remove(kept, 1))
+	for i = math.max(1, #pending - limit + 1), #pending do
+		local p = pending[i]
+		local mark = draw(p.surface, p.position, text, rule)
+		if mark[1] then kept[#kept + 1] = mark end
 	end
+	while #kept > limit do destroy(table.remove(kept, 1)) end
 	s[player.index] = kept[1] and kept or nil
 end
 

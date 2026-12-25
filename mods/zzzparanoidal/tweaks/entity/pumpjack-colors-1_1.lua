@@ -1,6 +1,7 @@
 -- Reskins Bob 1.1: purple fourth tier and green fifth tier, on current 2.0 assets.
 -- Run after the recipe/item menu icons settle, before technology icon markers.
-if not (reskins and reskins.bobs and reskins.bobs.triggers.mining.entities) then return end
+local triggers = reskins and reskins.bobs and reskins.bobs.triggers
+if not (triggers and triggers.mining and triggers.mining.entities) then return end
 local drills = data.raw["mining-drill"]
 
 local function recolor(value, tint, animation_speed)

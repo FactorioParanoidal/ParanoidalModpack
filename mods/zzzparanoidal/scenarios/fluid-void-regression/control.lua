@@ -28,7 +28,8 @@ script.on_event(defines.events.on_tick, function(event)
     local entity, label = rig.entity, rig.entity.name .. ": " .. rig.fluid .. ", direction " .. rig.entity.direction
     assert(entity.get_fluid_count(rig.fluid) < rig.initial, "Fluid is not consumed by " .. label)
     assert(entity.products_finished > 0, "No voiding cycles completed by " .. label)
-    assert(entity.get_recipe().name == rig.recipe, "Wrong automatic recipe in " .. label)
+    local recipe = entity.get_recipe()
+    assert(recipe and recipe.name == rig.recipe, "Wrong automatic recipe in " .. label)
     assert(entity.get_inventory(defines.inventory.crafter_output).is_empty(), "Voiding must not create items: " .. label)
   end
   log("PASS: 16 fluid voiders consume nitrogen, oxygen, hydrogen and water without producing items")

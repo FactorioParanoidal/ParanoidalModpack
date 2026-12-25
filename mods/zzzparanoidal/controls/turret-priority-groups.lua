@@ -168,8 +168,8 @@ local function read_list(turret, list)
 end
 
 -- Записывает список: записи с первого отличия снимаются с конца и пишутся заново (без повторов по ходу записи).
-local function write_list(turret, names)
-	local old = read_list(turret)
+local function write_list(turret, names, old)
+	old = old or read_list(turret)
 	local first = 1
 	while first <= #names and names[first] == old[first] do first = first + 1 end
 	for i = #old, first, -1 do turret.set_priority_target(i, nil) end
@@ -199,24 +199,29 @@ end
 
 local function add_names(turret, names)
 	local list = read_list(turret)
+	local size = #list
 	local added = append(list, names)
-	write_list(turret, list)
+	if #added == 0 then return end
+	for i, name in ipairs(added) do turret.set_priority_target(size + i, name) end
 	local record = state().air[turret.unit_number]
-	if record and #added > 0 then
+	if record then
 		-- A ground target the player removes and adds back is now their own entry.
 		local ground, kept = set_of(not_flyers()), set_of(record.kept)
 		for _, name in ipairs(added) do
 			if ground[name] and not kept[name] then record.kept[#record.kept + 1] = name end
 		end
+		presets.refresh_undo_tag(turret)
 	end
 end
 
 local function remove_names(turret, names)
-	write_list(turret, without(read_list(turret), set_of(names)))
+	local list = read_list(turret)
+	write_list(turret, without(list, set_of(names)), list)
 end
 
 local function forget_air(turret)
 	state().air[turret.unit_number] = nil
+	presets.refresh_undo_tag(turret)
 end
 
 local function copy_names(list)
@@ -236,6 +241,7 @@ end
 local function remember_air(turret, record)
 	state().air[turret.unit_number] = copy_air(record)
 	if record then script.register_on_object_destroyed(turret) end
+	presets.refresh_undo_tag(turret)
 end
 
 -- `original` records the order before the toggle; `kept` distinguishes player ground
@@ -270,20 +276,18 @@ local function undo_air(list, record)
 end
 
 local function toggle_air(turret)
-	local s = state()
-	if air_on(turret) then
-		local record = s.air[turret.unit_number]
-		local list = read_list(turret)
+	local record = state().air[turret.unit_number]
+	local original = read_list(turret)
+	if record or (turret.ignore_unprioritised_targets and air_on(turret, set_of(original))) then
 		if record then
-			write_list(turret, undo_air(list, record))
+			write_list(turret, undo_air(original, record), original)
 			turret.ignore_unprioritised_targets = record.ignore
 		else
-			write_list(turret, without(list, set_of(not_flyers())))
+			write_list(turret, without(original, set_of(not_flyers())), original)
 			turret.ignore_unprioritised_targets = false
 		end
 		forget_air(turret)
 	else
-		local original = read_list(turret)
 		local flying = set_of(flyers())
 		local removed = {}
 		for _, name in ipairs(original) do if flying[name] then removed[#removed + 1] = name end end
@@ -292,7 +296,7 @@ local function toggle_air(turret)
 		local kept = {}
 		for _, name in ipairs(list) do if ground[name] then kept[#kept + 1] = name end end
 		append(list, not_flyers())
-		write_list(turret, list)
+		write_list(turret, list, original)
 		remember_air(turret, {original = original, kept = kept, removed = removed, ignore = turret.ignore_unprioritised_targets})
 		turret.ignore_unprioritised_targets = true
 	end
@@ -313,7 +317,9 @@ end
 
 local function opened_turret(player)
 	local entity = player.opened
-	if player.opened_gui_type == defines.gui_type.entity and is_turret(entity) then return entity end
+	if player.opened_gui_type == defines.gui_type.entity and is_turret(entity) and entity.force == player.force then
+		return entity
+	end
 	return nil
 end
 
@@ -345,11 +351,10 @@ local function include(total, cell, present)
 end
 
 -- A single pass over the turret list, then over the occupied pairs. Each tooltip respects
--- the opposite filter. Nothing about the turret is cached between actions or written to storage.
-local function summarize(g, p, targets)
+-- the opposite filter. Share the watcher's ordered names with the preset picker.
+local function summarize(g, p, names)
 	local seen, counts = {}, {}
-	for _, prototype in ipairs(targets) do
-		local name = prototype.name
+	for _, name in ipairs(names) do
 		local cell = g.by_name[name]
 		if cell and not seen[name] then
 			seen[name] = true
@@ -489,7 +494,7 @@ local function update(player, ask_clear, current_list)
 	local turret = opened_turret(player)
 	local s = state()
 	s.watching = s.watching or {}
-	s.watching[player.index] = nil
+	if not turret or not p.expanded then s.watching[player.index] = nil end
 	frame.visible = turret ~= nil
 	if not turret then return end
 	picker.close(frame)
@@ -504,10 +509,10 @@ local function update(player, ask_clear, current_list)
 	local icons = p.symbols == true
 	local filters = body[PREFIX .. (icons and "grid" or "filters")]
 	if not filters.visible then layout(body, g, icons) end
-	local list = current_list or targets(turret)
+	local list = read_list(turret, current_list)
 	local group = presets.current(turret)
-	s.watching[player.index] = {unit = turret.unit_number, list = read_list(turret, list), ignore = turret.ignore_unprioritised_targets,
-		id = group and group.id, version = group and group.version}
+	s.watching[player.index] = {unit = turret.unit_number, list = list, ignore = turret.ignore_unprioritised_targets,
+		id = group and group.id, version = group and group.version, members = group and table_size(group.members)}
 	picker.update(body, turret, icons and COMPACT or WIDTH, list)
 	local m, types, factions, present = summarize(g, p, list)
 	update_filter(filters, "who", g.categories, p.categories, types)
@@ -536,7 +541,8 @@ end
 local function changed(watch, turret, list)
 	local group = presets.current(turret)
 	if watch.unit ~= turret.unit_number or watch.id ~= (group and group.id)
-		or watch.version ~= (group and group.version) or watch.ignore ~= turret.ignore_unprioritised_targets
+		or watch.version ~= (group and group.version) or watch.members ~= (group and table_size(group.members))
+		or watch.ignore ~= turret.ignore_unprioritised_targets
 		or #watch.list ~= #list then return true end
 	for i, prototype in ipairs(list) do
 		if watch.list[i] ~= prototype.name then return true end
@@ -544,10 +550,25 @@ local function changed(watch, turret, list)
 	return false
 end
 
+local function confirm_order(player, turret, remember)
+	local watching = state().watching
+	local watch = watching and watching[player.index]
+	if not watch or watch.unit ~= turret.unit_number then return false end
+	if remember then
+		-- A native edit can precede the next refresh by up to 20 ticks.
+		watch.list, watch.ignore = read_list(turret), turret.ignore_unprioritised_targets
+		watch.members = table_size(presets.current(turret).members)
+		return true
+	end
+	return not changed(watch, turret, targets(turret))
+end
+
 local function refresh_open_panels()
 	presets.restore_legacy_ghosts()
 	local s = storage.turret_priority_groups
-	if not (s and s.watching) then return end
+	if not (s and s.watching and next(s.watching)) then return end
+	local first = next(s.watching)
+	local shared = next(s.watching, first) and {}
 	for index, watch in pairs(s.watching) do
 		local player = game.get_player(index)
 		local turret = player and player.connected and opened_turret(player)
@@ -555,7 +576,9 @@ local function refresh_open_panels()
 		if not (frame and frame.valid and frame.visible) then
 			s.watching[index] = nil
 		elseif frame[PREFIX .. "body"].visible then
-			local list = targets(turret)
+			local unit = turret.unit_number
+			local list = shared and shared[unit] or targets(turret)
+			if shared then shared[unit] = list end
 			if changed(watch, turret, list) then update(player, false, list) end
 		end
 	end
@@ -666,8 +689,8 @@ function M.on_click(event)
 	elseif name == "confirm" then
 		local confirm = element.parent
 		local tags = confirm.tags
-		if p.expanded and confirm.visible and tags.unit == turret.unit_number and tags.size == #targets(turret) then
-			write_list(turret, {})
+		if p.expanded and confirm.visible and tags.unit == turret.unit_number and confirm_order(player, turret) then
+			write_list(turret, {}, state().watching[player.index].list)
 			forget_air(turret)
 		end
 	elseif name == "air" then
@@ -681,7 +704,7 @@ end
 function M.on_opened(event)
 	if event.gui_type ~= defines.gui_type.entity then return end
 	local player = game.get_player(event.player_index)
-	if is_turret(event.entity) then
+	if is_turret(event.entity) and event.entity.force == player.force then
 		presets.track_ghost(event.entity)
 		ensure(player)
 	end
@@ -782,8 +805,11 @@ function M.install()
 	script.on_nth_tick(20, refresh_open_panels)
 	presets.install(on, {is_turret = is_turret, types = TYPES, read = read_list, write = write_list,
 		air = function(turret) return copy_air(state().air[turret.unit_number]) end,
-		air_for_unit = function(unit) return state().air[unit] end, restore_air = remember_air})
-	picker.install(on, opened_turret, frame_of, update)
+		air_for_unit = function(unit)
+			local s = storage.turret_priority_groups
+			return s and s.air[unit]
+		end, restore_air = remember_air})
+	picker.install(on, opened_turret, frame_of, update, confirm_order)
 	on(defines.events.script_raised_destroy, M.on_script_destroy)
 	on(defines.events.script_raised_built, M.on_script_built)
 	on(defines.events.on_object_destroyed, M.on_destroyed)

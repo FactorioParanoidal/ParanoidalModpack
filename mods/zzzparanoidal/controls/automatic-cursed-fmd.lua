@@ -133,6 +133,23 @@ local function usable(record, resource, area)
         and contains(area, witness.position)
 end
 
+-- A combined query gives a witness, not a tie-breaker. Probe only earlier
+-- names in the sorted list, and reuse that witness at its own position.
+local function first_ore(surface, probe, names, wrong_fluid)
+    probe.name = names
+    local witness = surface.find_entities_filtered(probe)[1]
+    if not witness then return end
+    local candidate = witness.name
+    for _, name in ipairs(names) do
+        if not wrong_fluid or resources[name].fluid ~= wrong_fluid then
+            if name == candidate then return name, witness end
+            probe.name = name
+            local found = surface.find_entities_filtered(probe)[1]
+            if found then return name, found end
+        end
+    end
+end
+
 local function choose(record)
     local entity = record.entity
     local observed = supplied_fluid(entity, record.input)
@@ -149,28 +166,18 @@ local function choose(record)
     -- A waiting witness only proves that a *wrong* ore is still present.
     -- A scripted deposit can appear under a stationary drill meanwhile.
     if candidates then
-        probe.name = candidates
-        if #candidates == 1 or surface.count_entities_filtered(probe) > 0 then
-            for _, name in ipairs(candidates) do
-                probe.name = name
-                local found = surface.find_entities_filtered(probe)[1]
-                if found then record.resource, record.witness, record.waits = name, found, nil; return name end
-            end
-        end
+        local name, found = first_ore(surface, probe, candidates)
+        if found then record.resource, record.witness, record.waits = name, found, nil; return name end
     end
     if record.waits == key and usable(record, record.resource, area) then return record.resource end
     -- With only unmineable dry resources, one bounded query suffices.
-    probe.name = list.wet
-    if #list.wet == 1 or surface.count_entities_filtered(probe) > 0 then
-        for _, name in ipairs(list.wet) do
-            if resources[name].fluid ~= record.fluid then
-                probe.name = name
-                local found = surface.find_entities_filtered(probe)[1]
-                if found then
-                    record.resource, record.witness, record.waits = name, found, key
-                    return name
-                end
-            end
+    -- With a known fluid, its bucket is a subset of wet. If it covers all
+    -- wet ores the failed search above has already ruled them all out.
+    if not (record.fluid and candidates and #candidates == #list.wet) then
+        local name, found = first_ore(surface, probe, list.wet, record.fluid)
+        if found then
+            record.resource, record.witness, record.waits = name, found, key
+            return name
         end
     end
     record.witness, record.waits = nil, nil
@@ -264,7 +271,7 @@ end
 
 local function depleted(event)
     local s, resource = state(), event.entity
-    if not s or not s.wake or not s.max_reach or s.max_reach == 0 or not (resource and resource.valid)
+    if not s or not s.wake or not s.max_reach or s.max_reach == 0 or not next(s.records) or not (resource and resource.valid)
         or not resources[resource.name] or resource.prototype.infinite_resource then return end
     local p, r = resource.position, s.max_reach
     for _, entity in pairs(resource.surface.find_entities_filtered({
@@ -282,7 +289,8 @@ end
 local function tick(event)
     local s = state()
     if not s or not s.wake then M.sync(); s = state() end -- existing saves after a code-only update
-    local wake, bucket = s.wake, s.buckets[event.tick % PERIOD]
+    local slot = event.tick % PERIOD
+    local wake, bucket = s.wake, s.buckets[slot]
     for id in pairs(wake) do
         wake[id] = nil
         local record = s.records[id]
@@ -298,6 +306,10 @@ local function tick(event)
         else
             update(record)
         end
+    end
+    if not next(bucket) then
+        s.buckets[slot] = nil
+        if not next(s.records) then s.max_reach = 0 end
     end
 end
 
