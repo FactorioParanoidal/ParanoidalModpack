@@ -1,6 +1,7 @@
 -- Shared runtime helpers of legendary ruins: positions, players, effects, entities, messages.
 local C = require("legendary.config")
 local enemy_mode = require("scripts.enemy-mode")
+local city_audio = require("scripts.city-audio")
 
 local K = {}
 
@@ -58,7 +59,8 @@ function K.players(site, margin)
 end
 
 function K.say(site, message, margin)
-  for _, p in ipairs(K.players(site, margin or (C.AWAKE_MARGIN + 64))) do p.player.print(message) end
+  local options = city_audio.notice(site)
+  for _, p in ipairs(K.players(site, margin or (C.AWAKE_MARGIN + 64))) do p.player.print(message, options) end
 end
 
 function K.float(site, pos, text, color)

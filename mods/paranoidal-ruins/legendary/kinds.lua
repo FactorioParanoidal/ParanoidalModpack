@@ -6,6 +6,9 @@ local NAMES = {
   -- citadels: need green-science weapons; rewards for the green-science era
   "colosseum", "hive", "director", "reactor", "oilfield", "quarantine", "hammer", "mothership",
   "observatory", "yggdrasil", "cemetery",
+  -- The city at 25:00. Append rather than renumber the original collection.
+  "orrery", "loom", "fold", "abyss", "flock",
+  "stormwire", "breath", "terminus", "sunwell", "titan",
 }
 
 local list, by_name = {}, {}

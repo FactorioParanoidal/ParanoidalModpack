@@ -389,4 +389,5 @@ def("pd-landfill-earthworks", function(b)
   b:scatter("wooden-chest", 3, { dead = 1 })
 end)
 
+require("ruins.city").large(def)
 return list

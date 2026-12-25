@@ -10,6 +10,7 @@ local kinds = require("legendary.kinds")
 local F = require("legendary.feats")
 local enemy_mode = require("scripts.enemy-mode")
 local notes = require("scripts.field-notes")
+local city_audio = require("scripts.city-audio")
 
 local S = {}
 
@@ -120,7 +121,7 @@ local function choose_kind(L, surface)
   -- A new world gets a hands-on introduction that needs no expedition stock.
   -- A tuned field instrument may then guide the next eligible discovery.
   if not next(L.spawned) then
-    local intro = { "frozen", "forge", "crypt", "mirrors" }
+    local intro = { "frozen", "forge", "crypt", "mirrors", "orrery", "loom" }
     return kinds.by_name[intro[math.random(#intro)]]
   end
   local target = notes.preferred(L, candidates)
@@ -501,12 +502,14 @@ local function discover(site, player)
   local name, caption, tier = player.name, S.caption(site), { "pd-legendary-tier." .. kind.tier }
   local message = name ~= "" and { "pd-legendary.discovered", name, caption, tier }
     or { "pd-legendary.discovered-anonymous", caption, tier }
-  game.print(message, { color = { 1, 0.75, 0.2 } })
-  force.print({ "pd-legendary-lore." .. site.kind })
+  game.print(message, city_audio.notice(site, { 1, 0.75, 0.2 }))
+  force.print({ "pd-legendary-lore." .. site.kind }, city_audio.notice(site))
   force.print(site.portal and { "pd-expedition.discover" } or { "pd-legendary-hint." .. site.kind },
-    { color = { 0.6, 0.9, 1 } })
-  if C.ferocity().truce then force.print({ "pd-legendary.truce-note" }) end
-  K.sound(site, "utility/new_objective", { x = site.x, y = site.y })
+    city_audio.notice(site, { 0.6, 0.9, 1 }))
+  if C.ferocity().truce then force.print({ "pd-legendary.truce-note" }, city_audio.notice(site)) end
+  if not city_audio.discover(site, force, C.DISCOVERY_MARGIN) then
+    K.sound(site, "utility/new_objective", { x = site.x, y = site.y })
+  end
   tag_for(site, force, site.state == "ruined" and "signal-skull" or site.state == "dormant" and "signal-lock" or "signal-unlock")
   -- Display sites and reconstructions never consume a journal entry.
   if site.portal and site.forced then return end
@@ -651,8 +654,10 @@ function S.solve(site, player)
   local caption = S.caption(site)
   local message = who and who ~= "" and { "pd-legendary.solved", who, caption }
     or { "pd-legendary.solved-anonymous", caption }
-  game.print(message, { color = { 0.4, 1, 0.4 } })
-  K.sound(site, "utility/research_completed", { x = site.x, y = site.y })
+  game.print(message, city_audio.notice(site, { 0.4, 1, 0.4 }))
+  if not city_audio.finale(site, K) then
+    K.sound(site, "utility/research_completed", { x = site.x, y = site.y })
+  end
   local home = E.home(site)
   for force_index in pairs(home and home.found or {}) do
     local force = game.forces[force_index]

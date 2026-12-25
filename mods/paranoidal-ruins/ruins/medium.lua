@@ -528,4 +528,5 @@ def("pd-landfill-yard", function(b)
   b:scatter("wooden-chest", 2, { dead = 1 })
 end)
 
+require("ruins.city").medium(def)
 return list

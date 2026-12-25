@@ -557,4 +557,5 @@ def("pd-landfill-cache", function(b)
   b:scatter(lib.ROCKS, 2)
 end)
 
+require("ruins.city").small(def)
 return list

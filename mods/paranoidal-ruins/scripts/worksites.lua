@@ -5,7 +5,7 @@ local function msg(key, ...) return { "pd-worksite." .. key, ... } end
 local function valid(e) return e and e.valid end
 local function original(e) return valid(e) and e.force == game.forces.neutral end
 
--- Only plain, stackable belt parts from the newly filled stock box. No item
+-- Only plain, stackable belt parts or plates from a new stock box. No item
 -- is generated here. A missing belt or rejected insertion leaves it in place.
 local BELT, UNDER = "bob-basic-transport-belt", "bob-basic-underground-belt"
 local function load_one(inv, belt, preferred)
@@ -138,7 +138,21 @@ function W.prepare(name, parts)
   if original(parts.survey) then work.survey = parts.survey end
   local scene, point = commission(name, parts)
   if scene and point then work.scene, work.point = scene, point end
-  if original(parts.stock) then
+  if name == "pd-stadium" and original(parts.runners) then
+    local inv = parts.runners.get_inventory(defines.inventory.chest)
+    if inv then
+      load_one(inv, parts.lap1, "iron-plate")
+      load_one(inv, parts.lap2, "copper-plate")
+    end
+  elseif (name == "pd-runway" or name == "pd-cinema") and original(parts.projector) then
+    local lamps = name == "pd-runway" and 10 or 1
+    for i = 1, lamps do
+      local lamp = parts["light" .. i]
+      if original(lamp) and lamp.type == "lamp" then lamp.always_on = true end
+      if i ~= 1 and i ~= 6 then link(parts["mast" .. (i-1)], parts["mast" .. i]) end
+    end
+    if lamps == 10 then link(parts.mast1, parts.cross); link(parts.cross, parts.mast6) end
+  elseif original(parts.stock) then
     local inv = parts.stock.get_inventory(defines.inventory.chest)
     if inv then
       load_one(inv, parts.top, UNDER)

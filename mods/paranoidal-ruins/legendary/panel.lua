@@ -7,6 +7,7 @@ local cargo = require("legendary.cargo")
 local relics = require("legendary.relics")
 local kinds = require("legendary.kinds")
 local notes = require("scripts.field-notes")
+local afterglow = require("legendary.afterglow")
 local G = {}
 local WINDOW, BAR = "pd_expedition_briefing", "pd_expedition_bar"
 local function msg(key, ...) return { "pd-expedition." .. key, ... } end
@@ -446,6 +447,10 @@ function G.journal(player, page)
   if not page then
     if count > 0 then player.print(msg("journal-hint", count, due)) end
     return
+  end
+  if page == 1 then
+    local line = afterglow.transmission(sites, force)
+    if line then player.print(line) end
   end
   if count == 0 then player.print(msg("journal-empty")); return end
   table.sort(rows, function(a, b)

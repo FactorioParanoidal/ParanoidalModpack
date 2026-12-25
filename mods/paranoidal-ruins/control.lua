@@ -9,6 +9,8 @@ local balance_base = require("ruins.base-balance")
 local legendary = require("legendary.init")
 local notes = require("scripts.field-notes")
 local worksites = require("scripts.worksites")
+local postcard = require("scripts.postcards")
+local city_audio = require("scripts.city-audio")
 local infected_ship = require("scripts.infected-ship")
 local enemy_mode = require("scripts.enemy-mode")
 
@@ -277,13 +279,16 @@ local function discover(player, ruin)
   if tags[key] ~= "danger" then notes.discover(player, ruin) end
 
   if setting("pd-ruins-discovery-messages") then
+    postcard(ruin, force)
     local caption = ruin_caption(ruin.size, ruin.name)
     if first then
       local types, without_enemy_bases = collection()
       local count, total = count_found(found[force.index], without_enemy_bases), total_types(types)
       local name = player.name
+      local voiced = city_audio.discover(ruin, force, DISCOVERY_MARGIN)
       force.print(name ~= "" and { "pd-ruins.discovered-new", name, caption, count, total }
-        or { "pd-ruins.discovered-new-anonymous", caption, count, total })
+        or { "pd-ruins.discovered-new-anonymous", caption, count, total },
+        { sound = voiced and defines.print_sound.never or nil })
     else
       player.print({ "pd-ruins.discovered-again", caption })
     end
@@ -496,7 +501,10 @@ script.on_event(defines.events.on_gui_closed, legendary.panel.closed)
 script.on_event({ defines.events.on_player_display_resolution_changed, defines.events.on_player_display_scale_changed }, legendary.panel.resized)
 script.on_event({ defines.events.on_player_changed_surface, defines.events.on_player_changed_force,
   defines.events.on_player_joined_game, defines.events.on_player_left_game, defines.events.on_player_died }, legendary.panel.changed)
-script.on_event(defines.events.on_player_removed, legendary.panel.removed)
+script.on_event(defines.events.on_player_removed, function(event)
+  if storage.city_audio_until then storage.city_audio_until[event.player_index] = nil end
+  legendary.panel.removed(event)
+end)
 script.on_event(defines.events.on_built_entity, legendary.on_built)
 script.on_event(defines.events.on_robot_built_entity, legendary.on_built)
 script.on_event(defines.events.script_raised_built, legendary.on_built)

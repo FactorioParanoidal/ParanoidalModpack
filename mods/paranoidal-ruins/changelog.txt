@@ -1,5 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.0.0
+  Features:
+    - The City at 25:00: 24 new street scenes, eight per size. Discovery messages include temporary chalk drawings. Two runners circle the stadium on real belts; the runway and open-air cinema can be relit.
+    - Added five trials and five citadels with original controls, murals and ten placeable relics. Find the signal hidden in the windows of the city. Each different natural hall cleared lights one window for participating forces; /ruins expeditions reads the message again.
+    - The orrery and loom can also be the first natural legendary find. Old rooms, stock, frequency settings and existing chunks are left intact.
+    - Added original one-shot sound effects to the first discovery of twelve street scenes and to the ten new halls. Each mural replaces the usual research chime. A single nearby electrical crack replaces overlapping explosions in Stormwire. Personal City volume can be set to zero.
   Locale:
     - Updated English and Russian objectives, live warnings, field lessons and relic descriptions. The Eternal Spring requests 1,200 crude oil each second; actual acceptance depends on free capacity. Its output has not been reduced.
     - Yggdrasil's hall now warns that the fifth fire mark destroys the World Tree and its entire reward. Earlier marks do not shrink the hall cargo. Existing outdoor vaults keep their own fire warnings.

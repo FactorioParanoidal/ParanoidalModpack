@@ -5,6 +5,7 @@ local K = require("legendary.kit")
 local C = require("legendary.config")
 local cargo = require("legendary.cargo")
 local enemies = require("scripts.enemy-mode")
+local afterglow = require("legendary.afterglow")
 local E = {}
 
 local PALE = { 0.6, 0.91, 1, 0.95 }
@@ -62,12 +63,14 @@ function E.paint(home, kind)
   local tint = home.state == "solved" and GREEN or home.state == "ruined" and RED or kind.tier == "trial" and PALE or GOLD
   local center = K.abs(home, 0, 0)
   K.circle(home, center, 3.8, { 0.02, 0.05, 0.1, 0.64 }, nil, true, true)
-  K.circle(home, center, 3.7, tint, nil, false, true)
-  K.circle(home, center, 2.8, tint, nil, false, true)
-  for i = 0, 7 do
-    local x, y = math.cos(i * math.pi / 4), math.sin(i * math.pi / 4)
-    local length = i % 2 == 0 and 4.7 or 3.6
-    K.keep(home, K.line(home, K.abs(home, x * 2.5, y * 2.5), K.abs(home, x * length, y * length), tint, nil, 4), true)
+  if not afterglow.sign(home, tint) then
+    K.circle(home, center, 3.7, tint, nil, false, true)
+    K.circle(home, center, 2.8, tint, nil, false, true)
+    for i = 0, 7 do
+      local x, y = math.cos(i * math.pi / 4), math.sin(i * math.pi / 4)
+      local length = i % 2 == 0 and 4.7 or 3.6
+      K.keep(home, K.line(home, K.abs(home, x * 2.5, y * 2.5), K.abs(home, x * length, y * length), tint, nil, 4), true)
+    end
   end
   if prototypes.item[kind.relic] then
     K.keep(home, rendering.draw_sprite({ surface = home.surface, sprite = "item/" .. kind.relic,
@@ -232,7 +235,10 @@ function E.leave(player, room)
   if not (room and room.parent and room.surface == player.physical_surface_index and foot(player)) then return end
   local home = E.home(room)
   local surface = home and K.surface(home)
-  if surface and home.state ~= "lost" and send(player, surface, { x = home.x, y = home.y + 2 }, 18) then return true end
+  if surface and home.state ~= "lost" and send(player, surface, { x = home.x, y = home.y + 2 }, 18) then
+    afterglow.street(home, player.force)
+    return true
+  end
   local fallback = surface or game.get_surface("nauvis")
   if fallback and send(player, fallback, player.force.get_spawn_position(fallback), 64) then
     player.print({ "pd-expedition.fallback" })

@@ -37,6 +37,11 @@ local daedalus = get("assembling-machine", "pd-relic-daedalus-workshop")
 local am2 = get("assembling-machine", "assembling-machine-2")
 if daedalus and am2 then daedalus.crafting_categories = union(am2.crafting_categories or daedalus.crafting_categories) end
 
+local crucible, chemical = get("assembling-machine", "pd-relic-crucible"), get("assembling-machine", "chemical-plant")
+if crucible and chemical then
+  crucible.crafting_categories = union(chemical.crafting_categories or crucible.crafting_categories)
+end
+
 local forge = get("furnace", "pd-relic-hephaestus-forge")
 if forge then
   local stone, steel = get("furnace", "stone-furnace"), get("furnace", "steel-furnace")
