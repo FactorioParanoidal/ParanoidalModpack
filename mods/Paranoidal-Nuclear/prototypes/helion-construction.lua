@@ -48,7 +48,7 @@ return function(host,tech)
     m.circuit_wire_max_distance=host.circuit_wire_max_distance
     m.circuit_connector={}
     for i=1,4 do m.circuit_connector[i]=table.deepcopy(host.circuit_connector) end
-    m.localised_name={'RSC.variant-stage',host.localised_name,stage}
+    m.localised_name={'RSC.variant-stage',host.localised_name,tostring(stage)}
     m.localised_description={'pnuc-helion.site',{'pnuc-helion.work'..stage}}
     if stage==2 then m.fluid_boxes[1].pipe_connections=inlets() end
     if assemblies[stage] then
