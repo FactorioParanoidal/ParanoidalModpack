@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 9.3.0
   Bugfixes:
+    - Clear cached character controls and pending passport translations when closing the journal by button, shortcut or GUI reset as well as Escape.
     - Reject foreign controls and invalid field updates in Premium diagnostics instead of reporting a successful action.
     - Stop overwriting mferrari_lib's ic_title_frame style. The RPG does not use it.
     - Keep shared XP pending while everyone is AFK or disconnected. Distribute it once to the next active recipients using each player's time multiplier.

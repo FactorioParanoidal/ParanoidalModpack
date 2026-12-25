@@ -5,7 +5,7 @@ Deferred_job.metatable = {__index = Deferred_job}
 function Deferred_job.new(Character, position, entity)
   local state =
   {
-    type = "Deferred_job",
+    type = "deferred_job",
     character = Character,
     position = position,
     entity = entity

@@ -116,8 +116,9 @@ function sensor:update_ui(owner)
         if not connected and not sensor_settings.show_offline then goto next_player end
         local label = gui_list[row] or gui_list.add{type="label", name=row}
         local direction = sensor_settings.show_direction and p ~= player
-        local position = (sensor_settings.show_position or direction) and p.position
-        local target_surface = (sensor_settings.show_surface or direction) and p.surface
+        -- Show where to find the player, not the position of their remote camera.
+        local position = (sensor_settings.show_position or direction) and p.physical_position
+        local target_surface = (sensor_settings.show_surface or direction) and p.physical_surface
 
         local desc = {''}
         if sensor_settings.show_player_index then
@@ -149,7 +150,7 @@ function sensor:update_ui(owner)
 
         if sensor_settings.show_direction then
             table.insert(desc, ' ')
-            if direction and not origin then origin, surface = player.position, player.surface end
+            if direction and not origin then origin, surface = player.physical_position, player.physical_surface end
             table.insert(desc, direction and directions(origin, surface, position, target_surface) or '')
         end
 

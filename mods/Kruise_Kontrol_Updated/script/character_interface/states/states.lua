@@ -24,5 +24,6 @@ States.take_item = require("take_item")
 States.take_item_from_belt = require("take_item_from_belt")
 States.upgrade = require("upgrade")
 States.deferred_job = require("deferred_job")
+States.Deferred_job = States.deferred_job -- Older saves use the capitalized tag.
 
 return States

@@ -1235,8 +1235,15 @@ function G.open(player, tab)
 end
 
 function G.close(player)
+	if not (player and player.valid) then return end
+	-- Direct destruction does not rely on a later on_gui_closed event.
+	local s = storage.rpg_stats
+	local st = s and s.players and s.players[player.index]
+	if st then st.char_ui, st.translation = nil, nil end
 	local frame = window(player)
 	if frame then frame.destroy() end
+	local legacy = player.gui.center[FRAME]
+	if legacy then legacy.destroy() end
 end
 
 -- Experience changed: on the character pages update the numbers in place (the scroll position
@@ -1402,11 +1409,7 @@ end
 
 function G.on_closed(event, player)
 	local element = event.element
-	if element and element.valid and element == window(player) then
-		local st = data.player(player.index)
-		st.char_ui, st.translation = nil, nil
-		element.destroy()
-	end
+	if element and element.valid and element == window(player) then G.close(player) end
 end
 
 G.FRAME = FRAME

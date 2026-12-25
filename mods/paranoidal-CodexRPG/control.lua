@@ -418,8 +418,7 @@ function InitPlayerGui(player)
 local name = player.name
 
 -- close main panel
-local frame = player.gui.center["char-panel"] or player.gui.screen["char-panel"] 
-if frame then frame.destroy() end
+stats_gui.close(player)
 
 -- remove previous versions
 if player.gui.top.chartopframe then  player.gui.top.chartopframe.destroy() end	
@@ -688,8 +687,7 @@ end
 
 
 function close_char_panel(player)
-local frame = player.gui.center["char-panel"] or player.gui.screen["char-panel"]
-if frame then frame.destroy() end
+	stats_gui.close(player)
 end
 
 -- I and the RPG button: open the journal on the character pages, or close it.
@@ -982,7 +980,7 @@ if stats_gui.on_click(event, player) then return end
 		end
 	
 	elseif name == "bt_destroy_my_parent" then if element and element.parent then element.parent.destroy() end
-	elseif name == "rpg_bt_close" then element.parent.parent.destroy()
+	elseif name == "rpg_bt_close" then stats_gui.close(player)
 	
 	end
 end

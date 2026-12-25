@@ -6,6 +6,7 @@ Date: 2026-07-23
   Graphics:
     - Added thumbnail.png (144x144): the picture of the mod in the mod list, made from the mod and base game graphics.
   Changes:
+    - Restore deferred jobs saved with either spelling of the state tag. New jobs use the registered lowercase tag.
     - Removed unregistered input descriptors, a disconnected event wrapper and unused movement helpers. Existing bindings and saved job states are unchanged.
     - Separate revival overflow from the reserved placement stack. Preserve condition before notifying subscribers, pass the paid instance to fast replacement and skip unsupported instance payments.
     - Keep pending returns with the original player through force mergers, controller restoration and respawn.
