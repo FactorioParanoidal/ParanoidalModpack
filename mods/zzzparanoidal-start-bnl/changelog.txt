@@ -8,6 +8,7 @@ Date: 2026-11-08
     - Added selective inline images to Russian mod-setting names; existing tooltip formatting, wording, saved values and mechanics are preserved.
     - Added selective inline images and restrained colour emphasis to Russian mod-setting tooltips; wording, setting values and mechanics are unchanged.
   Graphics:
+    - Для значка и первого варианта рекламной листовки используется один и тот же файл. Все четыре варианта на земле и конвейерах сохранены.
     - Тень капсулы берётся из штатных обломков; размер и смещение учитывают иной холст. Особая окраска маяка и приёмника BnL сохранена при замене графики штатного радара.
     - Paranoidal: Keep the distress beacon and receiver hull tints while reusing the baked Reskins radar rendering. Vanilla fallback is unchanged.
     - Axiom-6 uses mferrari_lib's infected spaceship hull instead of a green-tinted vanilla wreck. Its container, note, salvage, nearby car and safe-code quest are unchanged; without the optional library the previous appearance stays.

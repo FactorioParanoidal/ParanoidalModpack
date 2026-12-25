@@ -2,6 +2,7 @@
 Version: 2.3.8
 Date: 2026-06-01
   Changes:
+    - Removed five duplicate silver-aluminum reactor and technology bases superseded by silver-titanium. Kept the distinct heat exchanger item artwork.
     - Keep the laser beam library's default non-light layers instead of reading an undeclared global.
     - Removed a repeated blend mode field from the steel furnace remnant mask. Blending is unchanged.
     - Crop the two animated centrifuge masks and vertical steam engine mask frame by frame. Use the shared standalone animation splitter.

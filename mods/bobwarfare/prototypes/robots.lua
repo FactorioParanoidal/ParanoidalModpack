@@ -276,7 +276,7 @@ if settings.startup["bobmods-warfare-robotupdate"].value == true then
       },
       light = { intensity = 0.5, size = 4 },
       animation = {
-        filename = "__bobwarfare__/graphics/entities/robots/laser-robot-capsule.png",
+        filename = "__bobwarfare__/graphics/icons/laser-robot-capsule.png",
         frame_count = 1,
         width = 32,
         height = 32,

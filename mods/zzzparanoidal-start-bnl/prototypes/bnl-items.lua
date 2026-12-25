@@ -88,7 +88,7 @@ data:extend({
         icon_size = 64,
         -- four flyers (sale, Axiom cruise, Life & Crash insurance, a burnt one) on the ground and belts
         pictures = {
-            {filename = icons .. "advertising-flyer-1.png", size = 64, scale = 0.5},
+            {filename = icons .. "advertising-flyer.png", size = 64, scale = 0.5},
             {filename = icons .. "advertising-flyer-2.png", size = 64, scale = 0.5},
             {filename = icons .. "advertising-flyer-3.png", size = 64, scale = 0.5},
             {filename = icons .. "advertising-flyer-4.png", size = 64, scale = 0.5},

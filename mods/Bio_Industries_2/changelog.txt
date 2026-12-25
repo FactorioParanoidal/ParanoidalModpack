@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 2.0.34
   Graphics:
+    - Removed three duplicate fertilizer icons. The fluids and both recipes already use the same two originals.
     - Removed retired rail ties and icons along with superseded artillery sheets and weapon icons.
     - Removed six obsolete garden pipe images. The garden uses base assembler pipe pictures and the greenhouse has separate pipes.
     - Removed the retired stone crusher sheets, remnant, icon and five stone/concrete recipe icons. The crushed stone item keeps its artwork.
