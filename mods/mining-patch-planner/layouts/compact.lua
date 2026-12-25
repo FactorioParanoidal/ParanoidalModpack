@@ -123,13 +123,9 @@ end
 function layout:_placement_capable(state, coverage, power_grid)
 	local P, G = state.pole, state.grid
 	
-	local pole_lanes = {}
-	
 	local sx = state.best_attempt.sx
 	for iy, lane in pairs(state.belts) do
 		local ix, y = 1, lane.y
-		local pole_lane = {}
-		pole_lanes[#pole_lanes+1] = pole_lane
 		for x_step = coverage.pole_start, coverage.full_miner_width, coverage.pole_step do
 			local x = x_step + sx
 			local no_light = coverage.lamp_alter and ix % 2 == 0 or nil
@@ -150,19 +146,6 @@ function layout:_placement_capable(state, coverage, power_grid)
 			
 			ix = ix + 1
 		end
-		
-		local backtrack_built = false
-		for pole_i = #pole_lane, 1, -1 do
-			---@type GridPole
-			local backtrack_pole = pole_lane[pole_i]
-			if backtrack_pole.has_consumers then
-				backtrack_built = true
-				backtrack_pole.backtracked = backtrack_built
-				backtrack_pole.has_consumers = true
-			else
-				backtrack_pole.backtracked = backtrack_built
-			end
-		end
 	end
 end
 
@@ -174,13 +157,9 @@ end
 function layout:_placement_incapable(state, coverage, power_grid)
 	local P, G = state.pole, state.grid
 	
-	local pole_lanes = {}
-	
 	local sx = state.best_attempt.sx
 	for iy, lane in pairs(state.belts) do
 		local ix, y = 1, lane.y
-		local pole_lane = {}
-		pole_lanes[#pole_lanes+1] = pole_lane
 		for _, px in ipairs(coverage.pattern) do
 			local x = sx + px
 			local no_light = coverage.lamp_alter and ix % 2 == 0 or nil
@@ -200,19 +179,6 @@ function layout:_placement_incapable(state, coverage, power_grid)
 			power_grid:add_pole(pole)
 			
 			ix = ix + 1
-		end
-		
-		local backtrack_built = false
-		for pole_i = #pole_lane, 1, -1 do
-			---@type GridPole
-			local backtrack_pole = pole_lane[pole_i]
-			if backtrack_pole.has_consumers then
-				backtrack_built = true
-				backtrack_pole.backtracked = backtrack_built
-				backtrack_pole.has_consumers = true
-			else
-				backtrack_pole.backtracked = backtrack_built
-			end
 		end
 	end
 end

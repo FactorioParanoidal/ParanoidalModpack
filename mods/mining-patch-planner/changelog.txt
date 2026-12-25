@@ -2,6 +2,7 @@
 Version: 1.7.19
 Date: 2026-06-02
   Changes:
+    - Removed empty pole lane tables and reverse loops from both Compact placement paths. Pole order, connections and debug markers are unchanged.
     - Use the pipe specification's x coordinate for filled vertical runs.
     - Removed an unreachable loop that repeated area selections. Normal selections and debug adapter controls are unchanged.
     - Removed unused shortcut and advanced settings images, old shortcut definitions and the unreferenced empty belt task layout.

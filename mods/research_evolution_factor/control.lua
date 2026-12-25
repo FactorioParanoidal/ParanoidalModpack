@@ -70,14 +70,20 @@ local function unit_count(tech, level)
 	return math.max(1, math.floor(math.floor(count) * multiplier))
 end
 
--- Evolution exponent of one level.
-local function level_exponent(tech, level)
-	local exponent = params.constant_factor * 0.01 * params.constant_share(tech.name)
+-- Only the unit count varies across levels. Accumulate into the caller's sum
+-- so refunds and path estimates keep their original floating-point order.
+local function add_levels(sum, tech, first, last)
+	if first > last then return sum end
+	local constant = params.constant_factor * 0.01 * params.constant_share(tech.name)
 	local cost = pack_cost(tech)
-	if cost > 0 then
-		exponent = exponent + unit_count(tech, level) * cost * 0.00001 * params.linear_factor
+	for level = first, last do
+		local exponent = constant
+		if cost > 0 then
+			exponent = exponent + unit_count(tech, level) * cost * 0.00001 * params.linear_factor
+		end
+		sum = sum + exponent
 	end
-	return exponent
+	return sum
 end
 
 -- Highest finished level (prototype level - 1 when none).
@@ -106,10 +112,7 @@ end
 local function take_new_levels(tech)
 	local first = counted_level(tech) + 1
 	local last = finished_level(tech)
-	local sum = 0
-	for level = first, last do
-		sum = sum + level_exponent(tech, level)
-	end
+	local sum = add_levels(0, tech, first, last)
 	if last >= first then
 		storage.counted[tech.name] = last
 	end
@@ -164,9 +167,7 @@ local function refund()
 	for name, last in pairs(storage.counted) do
 		local tech = force.technologies[name]
 		if tech and ignored(tech) then
-			for level = tech.prototype.level, last do
-				sum = sum + level_exponent(tech, level)
-			end
+			sum = add_levels(sum, tech, tech.prototype.level, last)
 			names[#names + 1] = name
 		end
 	end
@@ -218,7 +219,6 @@ end
 -- Old save: evolution from scratch, from the researched technologies only.
 local function recalculate()
 	storage.counted = {}
-	storage.total = 0
 	storage.total = sweep()
 	local evolution = 1 - math.exp(-storage.total)
 	for _, force in pairs(enemy_forces()) do
@@ -314,9 +314,7 @@ remote.add_interface("research_evolution_factor", {
 				local proto = tech.prototype
 				local first = math.max(tech.level, counted_level(tech) + 1)
 				local last = infinite(proto) and tech.level or proto.max_level
-				for level = first, last do
-					sum = sum + level_exponent(tech, level)
-				end
+				sum = add_levels(sum, tech, first, last)
 			end
 		end
 		return sum
