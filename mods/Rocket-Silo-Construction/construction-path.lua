@@ -29,17 +29,20 @@ local function skip_excavation(surface)
     return surface.name:find('aquilo', 1, true) ~= nil
 end
 
-function M.work(stage)
+function M.work(stage, variant)
+    if variant == sites.helion and stage >= 5 then return 1 end
     return sites.excavation(stage) and storage.st_remove_stone_work or storage.st_insert_material_work
 end
 
 -- Only resolve the orbital entry rule for a new construction. A repair or a
 -- remote create_site names an exact stage. Stage six itself cannot be skipped.
-function M.next_stage(surface, start)
+function M.next_stage(surface, start, variant)
     local stage = start
     if stage == 1 and surface and orbit(surface) then stage = 4 end
     local skip_dig = stage <= 3 and skip_excavation(surface)
-    while stage < 6 and ((skip_dig and sites.excavation(stage)) or in_list(storage.skip_construction_stage, stage)) do
+    -- The silo's stage-five skip must not waive Helion's entire vessel.
+    local required = variant == sites.helion and 5 or 6
+    while stage < required and ((skip_dig and sites.excavation(stage)) or in_list(storage.skip_construction_stage, stage)) do
         stage = stage + 1
     end
     return stage
@@ -58,11 +61,13 @@ function M.pave(entity, variant, stage)
     local radius = (stage == 6 and 6 or 5) + (variant == sites.cargo and 1 or 0)
     local cx, cy = math.floor(position.x), math.floor(position.y)
     local tiles = {}
-    for dy = -radius, radius do
+    -- Helion is nine tiles across but ten deep, centred on a horizontal edge.
+    local north = -radius - (variant == sites.helion and 1 or 0)
+    for dy = north, radius do
         for dx = -radius, radius do
             local x, y = cx + dx, cy + dy
             local tile = surface.get_tile(x, y)
-            local inner = math.max(math.abs(dx), math.abs(dy)) < radius
+            local inner = math.abs(dx) < radius and dy > north and dy < radius
             local name = hazard and inner and hazard.name or 'concrete'
             if tile.name ~= name and tile.name ~= 'out-of-map' and not tile.collides_with('water_tile')
                 and not tile.prototype.is_foundation and not tile.to_be_deconstructed() then

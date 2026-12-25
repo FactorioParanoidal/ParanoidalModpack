@@ -11,9 +11,10 @@ local art='__angelspetrochemgraphics__/graphics/'
 local icon={{icon=art..'icons/fast-reactor-icon.png',icon_size=64,tint={.53,.81,1}},
   {icon=art..'icons/deuterium-fuel-cell.png',icon_size=64,scale=.24,shift={8,8}}}
 local e=table.deepcopy(source)
-e.name=name;e.icon=nil;e.icons=table.deepcopy(icon);e.minable.result=name;e.placeable_by={item=name,count=1}
+e.name=name;e.icon=nil;e.icons=table.deepcopy(icon);e.minable=nil;e.placeable_by={item=name,count=1}
 e.localised_name={'entity-name.'..name};e.localised_description={'entity-description.'..name}
 e.flags[#e.flags+1]='not-rotatable'
+e.flags[#e.flags+1]='not-deconstructable'
 e.fast_replaceable_group=nil;e.next_upgrade=nil;e.meltdown_action=nil
 e.consumption='240MW';e.scale_energy_usage=false;e.neighbour_bonus=0;e.neighbour_connectable=nil
 e.energy_source.fuel_categories={'bob-deuterium'};e.energy_source.effectivity=1
@@ -25,14 +26,8 @@ for _,side in ipairs({-1,1}) do
   e.picture.layers[#e.picture.layers+1]={filename='__Paranoidal-Nuclear__/graphics/gallery/gate-'..(side<0 and 'n' or 's')..'.png',
     width=144,height=96,scale=2/3,shift={0,side*4.44},tint={.7,1,1}}
 end
-local item={type='item',name=name,place_result=name,icons=icon,stack_size=5,
-  subgroup=raw.item['bob-nuclear-reactor-3'].subgroup,order='z[helion]',localised_name=e.localised_name,localised_description=e.localised_description}
-local recipe={type='recipe',name=name,enabled=false,energy_required=60,allow_productivity=false,
-  ingredients={{type='item',name='angels-burner-reactor',amount=1},{type='item',name='bob-nuclear-reactor-3',amount=1},
-    {type='item',name='bob-heat-pipe-4',amount=32},{type='item',name='bob-advanced-processing-unit',amount=160}},
-  results={{type='item',name=name,amount=1}},main_product=name,localised_name=e.localised_name}
-data:extend{e,item,recipe}
-tech.effects=tech.effects or {};tech.effects[#tech.effects+1]={type='unlock-recipe',recipe=name}
+local construction=require('prototypes.helion-construction')
+construction(e,tech)
 local magnet=table.deepcopy(raw['simple-entity-with-owner']['pnuc-gallery-shaft'])
 magnet.name='pnuc-gallery-magnet';magnet.max_health=10000
 -- A real repair target, not a console hotspot. Constructor clouds filter by
@@ -68,8 +63,12 @@ for level=1,10 do
   data:extend{{type='sprite',name='pnuc-evacuate-'..level,filename='__core__/graphics/white-square.png',
     width=10,height=10,flags={'gui-icon'},tint={a,.018*a,.012*a,a}}}
 end
-local mix={ignite='breakdown',release='rundown',quench='extinction',siren='evacuation'}
-for _,cue in ipairs({'lock','field','ignite','burn','lock-in','surge','release','arc','quench','alarm','siren'}) do
+local cues={'lock','reset','field','ramp','ignite','arc','arc-b','release','quench','alarm','siren'}
+for _,bed in ipairs({'preheat','burn','lock-in','surge'}) do
+  cues[#cues+1]=bed;cues[#cues+1]=bed..'-b'
+end
+for _,cue in ipairs(cues) do
   data:extend{{type='sound',name=name..'-'..cue,category='environment',
-    filename='__Paranoidal-Nuclear__/sound/helion/'..(mix[cue] or cue)..'.wav'}}
+    audible_distance_modifier=cue:sub(1,3)=='arc' and 1.8 or nil,
+    filename='__Paranoidal-Nuclear__/sound/induction/'..cue..'.wav'}}
 end

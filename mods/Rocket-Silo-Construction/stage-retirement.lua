@@ -95,6 +95,29 @@ function M.recover(event)
     player.print({'rsc-status.recover-none'})
 end
 
+-- A pre-project blueprint can revive the old host or a later machine. This
+-- is a new placement, never a paid stage. Return only actual cargo and, if
+-- stage one could not be allocated, the single kit that bought the placement.
+function M.undo_placement(entity, variant, refund)
+    local surface, position, force = entity.surface, entity.position, entity.force
+    if not refund and not entity.has_items_inside() then return entity.destroy() end
+    local slots, contents = 1, {}
+    for i = 1, entity.get_max_inventory_index() do
+        local inv = entity.get_inventory(i)
+        if inv and not inv.is_empty() then
+            for j = 1, #inv do
+                if inv[j].valid_for_read then contents[#contents + 1] = inv[j]; slots = slots + 1 end
+            end
+        end
+    end
+    local buffer = game.create_inventory(slots)
+    for i, stack in ipairs(contents) do buffer[i].set_stack(stack) end
+    if refund then buffer[slots].set_stack{name = variant.kit, count = 1, quality = entity.quality.name} end
+    if not entity.destroy() then buffer.destroy(); return false end
+    return_surplus(buffer, surface, position, force)
+    return true
+end
+
 function M.retire(entity, variant)
     if not entity.valid or entity.item_request_proxy or entity.to_be_deconstructed() or entity.to_be_upgraded()
         or not entity.can_be_destroyed() then return false end

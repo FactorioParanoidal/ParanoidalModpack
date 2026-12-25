@@ -2,6 +2,7 @@
 Version: 9.1.5
 Date: 2026. 10. 14
   Changes:
+    - Preserve Helion's reactor defect exemption on the construction kit. Do not generate production modes for its scripted stages.
     - Report refused mode changes and incomplete fluid restoration to the player pasting settings or placing a machine, as in the mode panel. Never retry an already applied change.
     - Reconcile mode fluids only after accounting for previously empty or unexpectedly fuller storages. Transfer the running craft and mode before reopening viewers, without displacing a newly opened window.
     - Keep a partially completed craft's decision through a pause. Carry a matching clone's decision against its own product counter. Wake newly opened machines and retire merged forces' cached warnings and levels.

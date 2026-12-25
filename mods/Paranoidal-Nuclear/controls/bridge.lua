@@ -2,6 +2,7 @@
 local G=require('__Paranoidal-Nuclear__.controls.gallery')
 local Z=require('__Paranoidal-Nuclear__.controls.zone')
 local E=require('__Paranoidal-Nuclear__.controls.helion-emergency')
+local Audio=require('__Paranoidal-Nuclear__.controls.helion-audio')
 local Magnets=require('__Paranoidal-Nuclear__.controls.helion-magnets')
 local H={use='pnuc_gallery_use'}
 local API='factorissimo-external-rooms'
@@ -180,41 +181,26 @@ function H.changed(e)
   local v=st().visits[e.player_index];local b=v and get(v.id)
   if v and (not valid(p) or not b or not H.access(p,b)) then H.sleep(e.player_index);close_tools(p) elseif v then tools(p,st().rooms[v.id]) end
 end
-function H.start(b)
-  if not Z.start(b) then return end
+local function fission_sound(b,path,volume)
   local e=b.entity
-  e.surface.play_sound{path='pnuc-cherenkov',position=e.position,volume_modifier=.90}
+  e.surface.play_sound{path=path,position=e.position,volume_modifier=volume*.90}
   for index,v in pairs(st().visits) do
     if v.id==e.unit_number then
       local p=game.get_player(index)
-      if valid(p) and active(p,v.id) then p.play_sound{path='pnuc-cherenkov'} end
+      if valid(p) and active(p,v.id) then p.play_sound{path=path,volume_modifier=volume} end
     end
   end
 end
--- Per-visitor audio. Room surfaces are shared by distant plots; never play
--- global GUI sounds and never repeat an ignition when somebody enters late.
-local cues={lock=.56,ignite=.62,release=.48,arc=.39,quench=.61}
+function H.start(b)
+  if Z.start(b) then fission_sound(b,'pnuc-cherenkov',1) end
+end
+-- The stop edge is shared by the switch, protection and red-wire commands.
+function Z.shutdown_sound(b) fission_sound(b,'pnuc-fission-stop',.86) end
+-- Room surfaces are shared by distant plots. Dispatch only to actual visitors.
 local function listen(index,v,s,tick)
   if v.sound==s.serial and tick<(v.nextSound or 0) then return end
   local p=game.get_player(index)
-  if not (valid(p) and active(p,v.id)) then return end
-  local function play(name,volume)
-    p.play_sound{path='pnuc-helion-'..name,volume_modifier=volume}
-  end
-  if v.sound~=nil and v.sound~=s.serial then
-    local volume=cues[s.cue]
-    if volume then play(s.cue,volume) end
-    if s.cue=='quench' then play('alarm',.28) end
-    if s.cue=='lock' and s.on then play('field',.36) end
-    if s.cue=='ignite' then v.nextSound=tick+38 end
-  end
-  v.sound=s.serial
-  if tick>=(v.nextSound or 0) then
-    if s.lit then
-      play(s.stage=='surge' and 'surge' or s.lock>.38 and 'lock-in' or 'burn',.14+.09*s.ion)
-      v.nextSound=tick+180
-    else v.nextSound=tick+60 end
-  end
+  if valid(p) and active(p,v.id) then Audio.listen(p,v,s,tick) end
 end
 function H.fast(tick)
   Z.advance(tick)
@@ -387,6 +373,7 @@ function H.bootstrap(hosts)
     root.modulated=nil
     for id,b in pairs(root.helions or {}) do
       if valid(b.entity) then
+        Z.mineable(b) -- includes hosts already registered in an older save
         if not b.fusion.magnets then Magnets.update(b.fusion) end
         local r=a.rooms[id];if r then G.refit(r,b) end
       end
@@ -448,6 +435,13 @@ local function callback_clear(ctx)
   a.by_binding[ctx.binding_id]=nil;a.host_states[ctx.binding_id]=nil
   return {ok=true}
 end
-remote.add_interface(CALLBACKS,{prepare_entry=callback_prepare,build_room=callback_build,visit_changed=callback_visit,
+-- A repeated script_raised_revive must not turn a live hall back into a pit.
+local function registered_helion(entity)
+  if not (valid(entity) and entity.name==Z.helion) then return false end
+  local b=Z.get(entity.unit_number)
+  return b~=nil and b.entity==entity and b.fusion~=nil
+end
+remote.add_interface(CALLBACKS,{registered_helion=registered_helion,
+  prepare_entry=callback_prepare,build_room=callback_build,visit_changed=callback_visit,
   inspect_cleanup=callback_inspect,clear_room=callback_clear})
 return H

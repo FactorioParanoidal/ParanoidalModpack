@@ -4,8 +4,9 @@ local sites = require('sites')
 local path = require('construction-path')
 local records = require('site-copies')
 local retirement = require('stage-retirement')
+local helion = require('helion-site')
 local display = require('construction-display')
-require('construction-cost')
+local cost = require('construction-cost')
 
 local completed_event = script.generate_event_name()
 local check, sweep
@@ -27,7 +28,8 @@ local function add(entity, fields)
 end
 
 local function restriction(entity, final)
-    if (final and storage.st_not_removable_silo) or (not final and storage.st_not_removable_site) then
+    if (final and (entity.name == sites.helion.final or storage.st_not_removable_silo))
+        or (not final and storage.st_not_removable_site) then
         entity.minable_flag = false
     end
 end
@@ -64,16 +66,18 @@ local function at_site(entity, surface, point, force)
     return position.x == point.x and position.y == point.y
 end
 
-local function publish(entity, variant, stage, final_building, previous, keep, completed)
+local function publish(entity, variant, stage, final_building, previous, keep, completed, helion_settings)
     local final = stage == 7
     local surface, point, force = entity.surface, entity.position, entity.force
     keep = transfer_protection(entity, previous, keep)
     if not at_site(entity, surface, point, force) then return end
     local row
     if not final then
-        row = add(entity, {busy = true, final_building = final_building, keep_indestructible = keep})
+        row = add(entity, {busy = true, final_building = final_building, keep_indestructible = keep,
+            helion_settings = helion_settings})
     end
-    script.raise_script_built{entity = entity}
+    if final and helion_settings then helion.revive(entity, helion_settings)
+    else script.raise_script_built{entity = entity} end
     if row then row.busy = nil end
     -- The built listener may consume, move or reassign this exact object.
     -- Do not pave a different world or send a wave against the new owner.
@@ -90,13 +94,14 @@ local function publish(entity, variant, stage, final_building, previous, keep, c
     if valid(survivor) then return survivor end
 end
 
-local function stalled(row)
+local function stalled(row, reason)
     local entity = row.silo
     if not valid(entity) then return end
     if row.entry then entity.disabled_by_script = true end
-    if not row.stalled then
-        row.stalled = true
-        entity.custom_status = {diode = defines.entity_status_diode.yellow, label = {'rsc-status.waiting'}}
+    reason = reason or 'rsc-status.waiting'
+    if row.stalled ~= reason then
+        row.stalled = reason
+        entity.custom_status = {diode = defines.entity_status_diode.yellow, label = {reason}}
     end
     return entity
 end
@@ -112,7 +117,7 @@ local function advance(row)
     row.busy = true
     local indoor = path.indoors(surface)
     local next_stage
-    if not indoor and valid(surface) then next_stage = row.entry or path.next_stage(surface, current + 1) end
+    if not indoor and valid(surface) then next_stage = row.entry or path.next_stage(surface, current + 1, variant) end
     row.busy = nil
     if not valid(old) then return end
     if not next_stage or records.record(old) ~= row or records.on_hold(row)
@@ -125,16 +130,21 @@ local function advance(row)
     local keep = row.keep_indestructible and not old.destructible
     -- Outstanding module and removal orders belong to the current machine.
     -- Do not retire it underneath an active robot or a pending move.
-    if old.item_request_proxy or not old.can_be_destroyed() then return stalled(row) end
+    if old.item_request_proxy then return stalled(row, 'rsc-status.requests') end
+    if not old.can_be_destroyed() then return stalled(row) end
     row.busy = true
     local entity = allocate(old.surface, name, old.position, old.force, path.quality(old.quality), old.last_user, final)
-    if not entity or not retirement.retire(old, variant) then
+    local placed = at_site(entity, surface, point, force)
+    local wired = placed and (variant ~= sites.helion or helion.link(old, entity))
+    if not wired or not retirement.retire(old, variant) then
         if valid(entity) then entity.destroy() end
         row.busy = nil
-        return stalled(row)
+        return stalled(row, placed and not wired and 'rsc-status.wires' or nil)
     end
     row.busy = nil
-    if at_site(entity, surface, point, force) then return publish(entity, variant, next_stage, final_building, unit, keep, not row.entry) end
+    if at_site(entity, surface, point, force) then
+        return publish(entity, variant, next_stage, final_building, unit, keep, not row.entry, row.helion_settings)
+    end
 end
 
 check = function(row)
@@ -147,6 +157,7 @@ check = function(row)
         entity.disabled_by_script = true
         local output = entity.get_output_inventory()
         if automated or not output or output.is_empty() then return advance(row) end
+        stalled(row, 'rsc-status.empty-output')
     end
     display.progress(row, automated, finished)
     display.effects(entity, row.stage, automated)
@@ -192,18 +203,52 @@ for _, variant in ipairs(sites.all) do
     end
 end
 
+-- A pre-existing ghost or an imported blueprint can still name the reactor
+-- itself. Later-stage ghosts also represent one kit, never paid work.
+if prototypes.entity[sites.helion.machines[1]] then
+    script.on_event(defines.events.on_player_setup_blueprint, helion.blueprint)
+    for stage = 2, 6 do
+        build_filters[#build_filters + 1] = {filter = 'name', name = sites.helion.machines[stage]}
+    end
+    build_filters[#build_filters + 1] = {filter = 'name', name = sites.helion.final}
+end
+
 local function built(event)
     local entity = event.entity
     if not valid(entity) or records.record(entity) then return end
     local variant, stage = sites.lookup(entity.name)
-    if stage ~= 1 then return end
+    if entity.name == sites.helion.final then
+        -- Script-created hosts (including RSC's own final announcement) are
+        -- not placements. Never dismantle an existing host on reannouncement.
+        if event.name == defines.events.script_raised_built or helion.publishing(entity) then return end
+        local rooms = remote.interfaces['pnuc-external-rooms']
+        if event.name == defines.events.script_raised_revive and rooms and rooms.registered_helion
+            and remote.call('pnuc-external-rooms', 'registered_helion', entity) then return end
+        if not valid(entity) then return end
+        variant = sites.helion
+    end
+    if not variant or (stage ~= 1 and variant ~= sites.helion) then return end
     local surface = entity.surface
     if path.indoors(surface) or not valid(entity) or entity.surface ~= surface then return end
-    local first = path.next_stage(surface, 1)
+    local first = path.next_stage(surface, 1, variant)
     if not valid(entity) or entity.surface ~= surface or records.record(entity) then return end
     local user = event.player_index and game.get_player(event.player_index)
     if user then entity.last_user = user end
-    local row = add(entity, {final_building = variant.final})
+    local targets = variant == sites.helion and helion.settings(event.tags) or nil
+    if stage ~= 1 then
+        local site = allocate(surface, variant.machines[first], entity.position, entity.force,
+            path.quality(entity.quality), entity.last_user, false)
+        if site and (not at_site(site, surface, entity.position, entity.force) or not helion.link(entity, site)) then
+            site.destroy(); site = nil
+        end
+        if not retirement.undo_placement(entity, variant, not site) then
+            if site then site.destroy() end
+        elseif valid(site) then
+            publish(site, variant, first, variant.final, nil, nil, false, targets)
+        end
+        return
+    end
+    local row = add(entity, {final_building = variant.final, helion_settings = targets})
     restriction(entity, false)
     if first ~= 1 or path.quality(entity.quality) ~= entity.quality.name then row.entry = first end
     check(row)
@@ -240,7 +285,8 @@ local function setup()
     for _, force in pairs(game.forces) do
         for _, variant in ipairs(sites.all) do
             local tech = force.technologies[variant.technology]
-            if tech and tech.researched then
+            -- A project retaining its own recipe ID has no unlock to swap.
+            if tech and tech.researched and variant.recipe ~= variant.final then
                 local kit, original = force.recipes[variant.recipe], force.recipes[variant.final]
                 local redirected = false
                 for _, effect in ipairs(tech.prototype.effects) do
@@ -261,7 +307,7 @@ script.on_init(setup)
 script.on_configuration_changed(setup)
 script.on_load(watch_sites)
 
-local interface = {}
+local interface = {open_helion_site = cost.open_helion_site}
 function interface.prepare_site_move(source, destination)
     if not valid(source) or not valid(destination) or path.indoors(destination.surface) then return false end
     return records.prepare(source, destination)

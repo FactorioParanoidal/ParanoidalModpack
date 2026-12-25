@@ -77,7 +77,9 @@ function R.tick(root,tick)
       if s.travel then F.advance_controls(s,b.settings) end
     end
     if not e.valid then root.helions[id]=nil
-    elseif s.on or s.coast<F.settle then
+    -- The plasma can settle long before an overheated liner has cooled.
+    -- Keep cooling even when the hall is empty or a hot save is resumed.
+    elseif s.on or s.coast<F.settle or s.wall>0 then
       T.meter(b,tick,F.period)
       local running,alarm=s.on,s.breach
       b.block=running and T.block(b) or nil

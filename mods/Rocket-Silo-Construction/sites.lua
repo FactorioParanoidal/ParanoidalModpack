@@ -13,14 +13,20 @@ local probe = {
     kit = 'rsc-excavation-site-sesprs', recipe = 'rsc-sesprs-excavation-site', icon = 'se-space-probe-rocket-silo',
     setting = 'rsc-st-enable-se-probe-silo',
 }
-local M = {main = main, cargo = cargo, probe = probe, all = {main, cargo, probe}}
+-- Nuclear loads after RSC and owns its prototypes and unlock. Its existing
+-- item and recipe now supply stage one, not a second, directly placeable host.
+local helion = {
+    suffix = '-helion', final = 'pnuc-helion', class = 'reactor', technology = 'angels-fusion-power-1',
+    kit = 'pnuc-helion', recipe = 'pnuc-helion',
+}
+local M = {main = main, cargo = cargo, probe = probe, helion = helion, all = {main, cargo, probe, helion}}
 local machines, finals = {}, {}
 for _, variant in ipairs(M.all) do
     finals[variant.final] = variant
     variant.machines, variant.recipes = {}, {}
     for stage = 1, 6 do
         local name = 'rsc-silo-stage' .. stage .. variant.suffix
-        local custom = variant == probe and stage >= 5
+        local custom = (variant == probe or variant == helion) and stage >= 5
         variant.machines[stage] = name
         variant.recipes[stage] = 'rsc-construction-stage' .. stage .. (custom and variant.suffix or '')
         machines[name] = {variant = variant, stage = stage}

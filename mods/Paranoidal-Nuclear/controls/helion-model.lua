@@ -81,7 +81,14 @@ function F.stop(s,trip)
   -- A trip may leave a real impact fading out, but never invents a bolt.
   cue(s,trip and 'quench' or 'release')
 end
-function F.can_reset(s) return s.trip~=nil and s.wall<.38 and s.ion<.06 end
+local wall_limit,ion_limit=.38,.06
+local wall_rate,ion_rate=.069,.53
+function F.can_reset(s) return s.trip~=nil and s.wall<wall_limit and s.ion<ion_limit end
+function F.reset_delay(s)
+  if not s.trip or F.can_reset(s) then return 0 end
+  -- Both limits are strict; at equality one more simulation step is needed.
+  return math.floor(max((s.wall-wall_limit)/wall_rate,(s.ion-ion_limit)/ion_rate))+1
+end
 function F.reset(s)
   if F.can_reset(s) then
     s.trip=nil;s.stage='off';s.strain=0;cue(s,'lock');return true
@@ -91,8 +98,8 @@ end
 local function cooldown(s,block)
   s.coast=s.coast+dt;s.duty=0;s.gain=0;s.cost=0;s.lit=false;s.warning=nil
   s.bus=0;s.alpha=0;s.pressure=0;s.surge=0;s.margin=1;s.strain=max(0,s.strain-dt)
-  s.wall=max(0,s.wall-dt*.069);s.field=max(0,s.field-dt*.36);s.current=max(0,s.current-dt*.46)
-  s.mass=max(0,s.mass-dt*.25);s.temp=max(0,s.temp-dt*.37);s.ion=max(0,s.ion-dt*.53)
+  s.wall=max(0,s.wall-dt*wall_rate);s.field=max(0,s.field-dt*.36);s.current=max(0,s.current-dt*.46)
+  s.mass=max(0,s.mass-dt*.25);s.temp=max(0,s.temp-dt*.37);s.ion=max(0,s.ion-dt*ion_rate)
   s.lock=track(s.lock,0,4);s.match=0;s.phaseError=0;s.beat=0
   s.spin=max(0,s.spin-dt*.28);s.drift=track(s.drift,0,2)
   s.stage=s.trip or block or (s.field+s.temp+s.ion>0 and 'coast' or 'off')

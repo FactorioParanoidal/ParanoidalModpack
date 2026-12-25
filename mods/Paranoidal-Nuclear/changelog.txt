@@ -2,11 +2,13 @@
 Version: 9.0.0
   Features:
     - Fit the three reactor pools with rail-mounted refuelling bridges, powered winches and sliding grippers. Show four distinct, larger rod assemblies in transit. Preserve existing layouts and transfer times. Optimise 27 new PNG layers losslessly.
-    - Build the Helion fusion reactor after fusion research. Its own deuterium burner feeds heat pipes through 16 ports. Enter the torus hall from either end.
+    - Fusion research now unlocks the Helion construction kit. Build the 9 by 10 reactor through Rocket-Silo-Construction, fitting the vessel and fusion core once each. Keep existing reactors and their halls. Completed reactors cannot be dismantled.
+    - Helion's deuterium burner feeds heat pipes through 16 ports. Enter the torus hall from either end.
     - Ignite Helion at a gentle initial load, tune 18 controls in one scrolling panel and store three personal settings. Match wave frequency and phase, sustain a hot burn or push the liner into a short power surge.
     - Connect a red command wire and green telemetry wire to any of the four reactors. Find the signal reference and example circuits in Tips and tricks.
     - Patrol the ring and repair individual magnets. Local impacts distort the plasma; three adjacent failed sectors on a live torus leave five seconds to evacuate before the vessel explodes.
-    - Expand the luminous shell during resonance. Add ignition, shutdown, trip and evacuation cues. Sample credits: sound/helion/CREDITS.txt.
+    - Expand the luminous shell during resonance. Replace the hall audio with 19 original synthesized cues. Hear both banks of magnets spin up, the plasma settle into different modes and discharges strike their actual sector. Add a separate rod-drop shutdown for all three fission tiers.
+    - Use the active-zone shortcut on a Helion site to see progress and outstanding supplies. A ghost shows the kit and full estimate. Show time to reset after a trip and signal rejected control inputs on the panel.
     - Track the vessel temperature trend and current cell reserve. The protection panel retains the trip reading, output and elapsed time until reset.
     - Read protection and plasma gauges across the north side of the hall, with heat output, temperature, fuel use and yield in the south-west bay. Double the travelling coil highlight.
     - Adjust Helion controls up to 125%. Actuators move to their new settings over five seconds. Manual shutdown remains immediate.
@@ -14,6 +16,9 @@ Version: 9.0.0
     - Read signed frequency and phase errors and wave lock on the south-east instrument bank.
     - Number sectors clockwise from 01 at the north door. Existing magnet damage stays in place. Circuit readings now follow the new numbers (old 13 is 01).
   Bugfixes:
+    - Continue cooling a hot liner past the ordinary rundown period. Retry all pending Helion setpoints when an invalid red-wire update is corrected, without replaying ignition.
+    - Distinguish an existing reactor from a fresh blueprint revival, preserving its room and fuel on duplicate notifications.
+    - Restore earlier visitors to their original positions if a blocked landing interrupts an old Helion hall refit.
     - Make damaged magnets selectable repair targets for repair packs and constructor nanobots. Apply repairs to the reactor even after shutdown.
     - Centre both internal gates on the torus, remove water ambience from the vacuum chamber and rework the magnetic spin-up and arc sounds.
     - Tie each white discharge to real magnet damage, including during bus overload. Recalculate the impact site as the torus moves, illuminate the damaged shoe and extend the pinch along the plasma loop.

@@ -3,6 +3,7 @@ Version: 9.20.0
 Date: 2026-11-16
   Bugfixes:
     - Recognize renamed Blueprint Sandboxes labs for reset, deletion and isolation changes. Check the registered lab and the actual parent rooms rather than trusting a surface name.
+    - Reject newly placed Helion reactors and legacy reactor ghosts indoors, just like their RSC construction sites. Leave existing hosts alone.
     - Check the complete map capture interface before registering or hiding floors. Retire obsolete capture events without replacing other handlers. Skip missing Jetpack methods and malformed flight records.
     - Put the Korean mining and research messages and factory floor name under their English counterparts' locale keys.
     - Match packed hull type as well as room and generation during recovery and rejected placement. Convert a redundant hull only in the slot that still holds its own item.

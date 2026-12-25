@@ -16,10 +16,7 @@ local function part(name, amount)
 end
 
 -- Only the original kit ingredients are quartered. The drills are a fixed cost.
-local area = settings.startup['bobmods-mining-areadrills']
-local drill = mods.SeaBlock and raw.item['thermal-extractor'] and 'thermal-extractor'
-    or (not area or area.value) and raw.item['bob-area-mining-drill-3'] and 'bob-area-mining-drill-3'
-    or first_item('electric-mining-drill')
+local excavation_drills = require('prototypes.excavation-drill')
 local function excavation_kit(variant)
     local source = raw.recipe[variant.final]
     local ingredients = {}
@@ -42,7 +39,7 @@ local function excavation_kit(variant)
         end
         ingredients[#ingredients + 1] = extra
     end
-    if variant ~= sites.probe then include({type = 'item', name = drill, amount = 100}) end
+    if variant ~= sites.probe then include(excavation_drills()) end
     if variant == sites.main and raw.item['advanced-processing-unit'] then
         include(part('advanced-processing-unit', 10))
     end

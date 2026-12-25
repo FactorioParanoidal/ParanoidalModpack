@@ -13,7 +13,7 @@ local function remember(index, row)
     index[entity.unit_number] = row
     if row.unpaid then return end
     row.stage = stage
-    row.work_value = row.work_value or path.work(stage)
+    row.work_value = row.work_value or path.work(stage, variant)
     row.final_building = row.final_building or variant.final
 end
 
@@ -135,7 +135,8 @@ function M.prepare(source, dest)
         -- copy of the paid total. Only finish may install the paid total.
         dest_finished = dest.products_finished,
         stage = paid.stage, work_value = paid.work_value, final_building = paid.final_building,
-        entry = paid.entry, keep_indestructible = paid.keep_indestructible and not source.destructible,
+        entry = paid.entry, helion_settings = paid.helion_settings,
+        keep_indestructible = paid.keep_indestructible and not source.destructible,
         disabled = source.disabled_by_script, minable = source.minable_flag, status = source.custom_status,
     }
     if not move.stage or not move.work_value or not craft_matches(dest, move) then return false end
@@ -215,6 +216,7 @@ function M.finish(dest)
         or not craft_matches(dest, move) then return false end
     copy.stage, copy.work_value, copy.final_building = move.stage, move.work_value, move.final_building
     copy.keep_indestructible, copy.entry = move.keep_indestructible, move.entry
+    copy.helion_settings = move.helion_settings
     copy.unpaid, copy.cloned_from, copy.transfer = nil, nil, nil
     dest.products_finished, dest.custom_status = move.finished, move.status
     dest.disabled_by_script, dest.minable_flag = move.disabled, move.minable

@@ -3,7 +3,9 @@ local pit=table.deepcopy(data.raw.tile.deepwater)
 pit.name='pnuc-gallery-well';pit.fluid=nil;pit.autoplace=nil
 pit.effect_color={.045,.28,.49};pit.effect_color_secondary={12,30,64}
 local out={pit,{type='sound',name='pnuc-cherenkov',filename='__Paranoidal-Nuclear__/sound/Cherenkov.ogg',
-  category='environment',audible_distance_modifier=1.8}}
+  category='environment',audible_distance_modifier=1.8},
+  {type='sound',name='pnuc-fission-stop',filename='__Paranoidal-Nuclear__/sound/induction/fission-stop.wav',
+    category='environment',audible_distance_modifier=1.8}}
 local function sprite(key,file,w,h,tint)
   out[#out+1]={type='sprite',name='pnuc-gallery-'..key,filename=root..file..'.png',width=w,height=h,
     flags={'gui-icon'},tint=tint,scale=.5}

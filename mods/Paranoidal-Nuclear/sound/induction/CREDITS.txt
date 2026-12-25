@@ -1,0 +1,9 @@
+Induction — original sound design for Paranoidal-Nuclear
+
+All 20 files in this directory are synthesized from oscillators, filtered
+noise, physical contact envelopes, resonant modes and delay lines. No recorded
+samples, music, or sounds from the earlier Helion library are used.
+
+Mono PCM, 44100 Hz, 16 bit. Preheat, burn, lock-in and surge each use a pair
+of overlapping takes. Start the next take after 90 game ticks, not at EOF.
+Fission-stop is the separate MK I–III rod-drive and pump rundown.

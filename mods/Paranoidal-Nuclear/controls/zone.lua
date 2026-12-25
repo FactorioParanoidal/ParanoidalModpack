@@ -12,7 +12,11 @@ end
 function Z.players() return state().players end
 function Z.get(id) return storage.pnuc_zones and storage.pnuc_zones.units[id] end
 function Z.mineable(b)
-  if b.hall_occupied or (b.fusion and b.fusion.breach) then
+  if b.fusion then
+    -- Older visits may still have a saved true flag. Never restore it.
+    b.original_minable=nil;b.entity.minable_flag=false
+    if b.entity.to_be_deconstructed() then b.entity.cancel_deconstruction(b.entity.force) end
+  elseif b.hall_occupied then
     if b.original_minable==nil then b.original_minable=b.entity.minable_flag end
     b.entity.minable_flag=false
   elseif b.original_minable~=nil then b.entity.minable_flag=b.original_minable;b.original_minable=nil end
@@ -62,14 +66,20 @@ local function schedule(b)
   local stop=b.stopped or b.ignition or interlock(b)
   T.drive(b,stop and 0 or c.duty,c.boost,c.saving)
 end
+local function stop(b,reason)
+  local was_on=not b.stopped
+  local root=state()
+  if root.starting then root.starting[b.entity.unit_number]=nil end
+  b.stopped=true;b.ignition=nil;b.afterglow=nil
+  b.reason=reason or 'standby'
+  schedule(b)
+  if was_on and Z.shutdown_sound then Z.shutdown_sound(b) end
+end
 local function install(b,s)
   b.settings=M.settings(s);b.layout=b.settings.layout;b.config=M.evaluate(b.settings);b.rev=b.rev+1
   b.stock=M.remaining(b.settings);b.set=b.nominal*b.config.output*(1+b.entity.neighbour_bonus)
   if b.config.duty==0 then b.afterglow=nil end
-  if b.config.trip then
-    b.stopped=true;b.ignition=nil;b.reason='trip'
-    local pending=state().starting;if pending then pending[b.entity.unit_number]=nil end
-  end
+  if b.config.trip then return stop(b,'trip') end
   schedule(b)
 end
 function Z.add(e,tags,source)
@@ -83,6 +93,7 @@ function Z.add(e,tags,source)
   b.nominal=e.prototype.get_max_energy_usage(e.quality)*60/1e6
   if t==4 then
     Helion.attach(b,source and source.settings or type(tags)=='table' and tags[Helion.tag],source)
+    Z.mineable(b)
     return b
   end
   local saved=source and source.settings or type(tags)=='table' and tags[tag] or b.settings
@@ -117,6 +128,11 @@ function Z.copy(event)
     if source and b then Z.apply(b,source.settings,b.rev) end
   end
 end
+-- RSC runs first and turns a blueprint of a complete host into a new site.
+local function same_host(source,def)
+  return def and source.valid and (source.name==def.name or
+    source.name==Helion.name and def.name=='rsc-silo-stage1-helion')
+end
 function Z.blueprint(event)
   local target=event.record
   local stack=event.stack
@@ -127,7 +143,7 @@ function Z.blueprint(event)
   local originals=event.mapping.get();local ox,oy
   for i,source in pairs(originals) do
     local d=defs[i]
-    if d and source.valid and d.name==source.name then
+    if same_host(source,d) then
       local dx,dy=source.position.x-d.position.x,source.position.y-d.position.y
       if ox and (math.abs(dx-ox)>.001 or math.abs(dy-oy)>.001) then return end
       ox,oy=dx,dy
@@ -135,19 +151,12 @@ function Z.blueprint(event)
   end
   for i,source in pairs(originals) do
     local def=defs[i]
-    if source.valid and Z.tiers[source.name] and def and source.name==def.name and source.quality.name==(def.quality or 'normal') then
+    if same_host(source,def) and Z.tiers[source.name] and source.quality.name==(def.quality or 'normal') then
       local b=Z.get(source.unit_number)
       if b and b.fusion then target.set_blueprint_entity_tag(i,Helion.tag,b.settings)
       elseif b then target.set_blueprint_entity_tag(i,tag,M.settings(b.settings)) end
     end
   end
-end
-local function stop(b,reason)
-  local root=state()
-  if root.starting then root.starting[b.entity.unit_number]=nil end
-  b.stopped=true;b.ignition=nil;b.afterglow=nil
-  b.reason=reason or 'standby'
-  schedule(b)
 end
 function Z.stop(b)
   if b.stopped then return end
